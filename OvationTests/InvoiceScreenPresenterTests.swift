@@ -921,6 +921,37 @@ struct InvoiceScreenPresenterTests {
                 invoice.add(LineItem.flat(Money(dollars: -500), describedAs: "Correction"))
                 return invoice
             },
+            // ovation#914. An invoice with no shoot, no date of the work and a line
+            // typed by hand, which is a draft made from scratch before it is dated.
+            FootCase(name: "no date of the work", leads: .workDateNotGiven,
+                     refusalAlone: said(.workDateNotGiven),
+                     refusalAsked: said(.workDateNotGiven),
+                     footAsked: said(.workDateNotGiven), footer: .fixed) {
+                let invoice = try Self.invoice($0, taxStatus: $1, shoot: nil)
+                invoice.invoiceDate = nil
+                invoice.add(LineItem.flat(Money(dollars: 400), describedAs: "Print"))
+                return invoice
+            },
+            FootCase(name: "no kind", leads: .kindNotChosen,
+                     refusalAlone: said(.kindNotChosen),
+                     refusalAsked: said(.kindNotChosen),
+                     footAsked: said(.kindNotChosen), footer: .fixed) {
+                let invoice = try Self.invoice($0, taxStatus: $1)
+                invoice.kind = .fromScratchBeforeItIsChosen
+                return invoice
+            },
+            // UNREACHABLE UNTIL THE GATE IS HANDED THE LAUNCH DAY (ovation#914): the
+            // three come from `LaunchCutoff.refusals(for:)`, which the screen does not
+            // ask yet. Each gets real cases here in the change that hands it over.
+            FootCase(name: "work before launch day", leads: .workBeforeLaunchDay,
+                     refusalAlone: unreachable, refusalAsked: unreachable,
+                     footAsked: unreachable, footer: .fixed) { try Self.invoice($0, taxStatus: $1) },
+            FootCase(name: "launch day not confirmed", leads: .launchDayNotConfirmed,
+                     refusalAlone: unreachable, refusalAsked: unreachable,
+                     footAsked: unreachable, footer: .fixed) { try Self.invoice($0, taxStatus: $1) },
+            FootCase(name: "launch day unreadable", leads: .launchDayUnreadable,
+                     refusalAlone: unreachable, refusalAsked: unreachable,
+                     footAsked: unreachable, footer: .fixed) { try Self.invoice($0, taxStatus: $1) },
             FootCase(name: "no due date", leads: nil,
                      refusalAlone: .some(ReviewGate.sentence(forCannotBeDrawn: .noDueDate)),
                      refusalAsked: .some(tax), footAsked: nobody, footer: .fixed) {
