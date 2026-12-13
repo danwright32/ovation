@@ -123,6 +123,43 @@ enum LaunchCutoff: Equatable, Sendable {
     }
 }
 
+extension LaunchCutoff {
+
+    /// Why the launch day stops this invoice going out (PRD 1d, ovation#914 R4).
+    ///
+    /// ASKED ONLY OF AN INVOICE NOT YET SENT, because the send is the moment it is
+    /// billed. A reminder about an invoice already out bills nothing, and every
+    /// imported QuickBooks invoice is dated before launch day and may still be
+    /// chased from here.
+    ///
+    /// THE RULE IS `LaunchDay.whoBills`, the one booked shoots are drafted by, never
+    /// a second comparison of days written here (L342, L370).
+    ///
+    /// NOT A PROPERTY OF THE INVOICE, for the reason the footer's are not: the day
+    /// is a setting, so `Invoice.refusals` cannot see it. An invoice with no date, or
+    /// one whose stored day is not a day, is refused by those rules instead, so
+    /// nothing here guesses a day.
+    ///
+    /// NOT YET ASKED BY `ReviewGate` (ovation#914). The gate has to be handed the
+    /// launch day the way it is handed the footer, and that hand off is made where
+    /// the app builds the invoice screen and the review, which waits on the screen
+    /// half of ovation#914.
+    func refusals(for invoice: Invoice) -> Set<InvoiceRefusal> {
+        guard case .notSent = invoice.sentStatus,
+              let stored = invoice.invoiceDate,
+              let workDay = BusinessCalendar.day(forKey: stored.dayKey) else { return [] }
+        switch self {
+        case .notConfirmed: return [.launchDayNotConfirmed]
+        case .unreadable: return [.launchDayUnreadable]
+        case .confirmed(let launchDay):
+            switch launchDay.whoBills(shootOn: workDay) {
+            case .quickBooks: return [.workBeforeLaunchDay]
+            case .ovation: return []
+            }
+        }
+    }
+}
+
 /// The launch day as stored, shared by the Settings pane that confirms it and the
 /// menu command that waits on it.
 ///

@@ -47,6 +47,12 @@ enum InvoiceKind: String, CaseIterable, Codable, Hashable, Sendable {
     /// cannot be made equal by a later edit without a test going red.
     static let fromAnImport = InvoiceKind.notRecorded
 
+    /// The kind a draft made from scratch has until Dan picks one (PRD 2a,
+    /// ovation#914). Nothing has been recorded, which is what this value says, and
+    /// `InvoiceRefusal.kindNotChosen` keeps such a draft from being sent, so no
+    /// invoice Ovation sends reaches the export without a kind.
+    static let fromScratchBeforeItIsChosen = InvoiceKind.notRecorded
+
     /// Whether this kind says anything about what the money was for.
     var wasRecorded: Bool {
         switch self {

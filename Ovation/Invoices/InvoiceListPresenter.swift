@@ -542,6 +542,12 @@ final class InvoiceListPresenter {
             // code that creates an invoice outside tests is the Debug sample world.
             case .nothingIsBeingCharged:
                 continue
+            // ovation#914. A MISSING KIND gets no word for the same reason, and the
+            // missing date of the work is already `Add date` above. The launch day's
+            // three are settings, like the footer's two, and are not this row's to say.
+            case .kindNotChosen, .workDateNotGiven, .workBeforeLaunchDay,
+                 .launchDayNotConfirmed, .launchDayUnreadable:
+                continue
             }
         }
         return nil
