@@ -252,7 +252,7 @@ struct DeleteDraftPanelTests {
         over.refund.amount = "750"
         // The longest a name gets in real use, said in full everywhere the panel
         // names the client, which is what a client with no shorter name is.
-        let longName = "The Metropolitan Youth Symphony Orchestra of Greater New York"
+        let longName = "The Example Harborview Youth Symphony Orchestra and Chorus"
         let long = DraftDeletion(client: longName, clientShort: longName, shoot: money.shoot,
                                  deposit: money.deposit, heldBefore: Money(dollars: 1_250),
                                  today: money.today)

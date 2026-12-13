@@ -60,9 +60,10 @@ struct DraftDeletion: Equatable {
     /// THE CLIENT IS CALLED BY ITS ONE NAME. Ovation records a single name for a
     /// client, so the sentences about the money use it whole.
     init(_ invoice: Invoice, client: String, shoot: String, today: BusinessDate) {
+        let payer = invoice.client
         self.init(client: client, clientShort: client, shoot: shoot,
                   deposit: Self.deposit(on: invoice),
-                  heldBefore: invoice.client?.moneyHeld ?? .zero, today: today)
+                  heldBefore: payer?.moneyHeld ?? .zero, today: today)
     }
 
     /// The money standing against the draft, named by its latest arrival.
