@@ -760,8 +760,8 @@ extension OvationSchemaV9 {
         /// IT IS THE NARROW QUESTION, AND THERE IS NO LONGER A BOOLEAN OVER IT
         /// (ovation#384). Since ovation#319 two of the reasons an invoice may not
         /// go out live on the footer, in Settings, and an invoice cannot read a
-        /// setting. `ReviewGate.refusal(for:footer:)` is the send gate because it
-        /// takes both. A `maySend` property used to sit here answering the narrow
+        /// setting. `ReviewGate.refusal(for:footer:launch:)` is the send gate because it
+        /// takes the footer and the launch day as well. A `maySend` property used to sit here answering the narrow
         /// question under the whole question's name, with a comment saying so, and
         /// a comment is enforced by nothing while reading as binding (L407): the
         /// token is now refused by `scripts/check-forbidden-constructs.sh`, so the

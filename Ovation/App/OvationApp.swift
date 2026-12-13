@@ -543,10 +543,15 @@ struct OvationApp: App {
                      // `check-invoice-footer-source.sh` refused the first version,
                      // which passed `.fixed` here. Read per opening rather than once,
                      // because Dan can change Settings between two invoices.
-                     openInvoice: { [invoiceList] id in
+                     //
+                     // THE LAUNCH DAY IS SETTINGS' TOO, for the same reason: work
+                     // before it is billed in QuickBooks, so a screen judged without
+                     // it would offer Review on an invoice that would bill twice.
+                     openInvoice: { [invoiceList, launchCutoff] id in
                          invoiceList?.screen(
                              for: id,
-                             footer: InvoiceFooterSetting(defaults: .standard).footer)
+                             footer: InvoiceFooterSetting(defaults: .standard).footer,
+                             launch: launchCutoff.cutoff)
                      },
                      // ovation#457. THE WRITE IS AN ACTOR'S, never the view's
                      // (PRD 51l). It answers with a sentence when it refuses, which
@@ -762,6 +767,7 @@ struct OvationApp: App {
                      reviewer: opened.map { container in
                          InvoiceReviewer(container: container,
                                          footer: { InvoiceFooterSetting(defaults: .standard).footer },
+                                         launch: { [launchCutoff] in launchCutoff.cutoff },
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
                                          makeSender: { settings in Self.gmailSender(for: settings) },
                                          clock: { Date() })

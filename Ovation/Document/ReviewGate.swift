@@ -27,10 +27,16 @@ enum ReviewGate {
     ///
     /// NOT BOUND TO THE MAIN ACTOR (ovation#42). The send asks it again AT THE PRESS,
     /// from the actor that owns the send's context, rather than trusting what the sheet
-    /// was told when it opened (L567). It reads the invoice and the footer and nothing
-    /// that belongs to a screen.
-    nonisolated static func refusal(for invoice: Invoice, footer: InvoiceFooter) -> String? {
-        let refusals = invoice.refusals.union(footer.refusals)
+    /// was told when it opened (L567). It reads the invoice, the footer and the launch
+    /// day, and nothing that belongs to a screen.
+    ///
+    /// IT TAKES THE LAUNCH DAY TOO, with no default, for the footer's reason: work
+    /// dated before it is billed in QuickBooks, so a caller able to leave it out could
+    /// bill a client twice (ovation#914). It covers every unsent invoice, however it
+    /// was made, and nothing already sent.
+    nonisolated static func refusal(for invoice: Invoice, footer: InvoiceFooter,
+                                    launch: LaunchCutoff) -> String? {
+        let refusals = invoice.refusals.union(footer.refusals).union(launch.refusals(for: invoice))
         // ASKED IN A WRITTEN ORDER, not over a Set, whose order is not a fact about
         // anything (L343). The two footer reasons come FIRST because they are not
         // about this invoice at all: they stop every invoice in the app, they are

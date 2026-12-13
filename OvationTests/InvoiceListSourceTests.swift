@@ -406,7 +406,7 @@ struct InvoiceListSourceTests {
         defer { source.stop() }
 
         let screen = try #require(source.screen(for: invoice.persistentModelID,
-                                                footer: .fixed))
+                                                footer: .fixed, launch: .beforeAnyFixture))
 
         #expect(screen.serviceTypes.map(\.name) == ["Rush turnaround"],
                 "the retired type was offered, or the active one was not")
@@ -427,10 +427,29 @@ struct InvoiceListSourceTests {
         defer { source.stop() }
 
         let screen = try #require(source.screen(for: invoice.persistentModelID,
-                                                footer: .fixed))
+                                                footer: .fixed, launch: .beforeAnyFixture))
 
         #expect(screen.serviceTypes.isEmpty)
         #expect(screen.mayAddLine(canMakeAType: false) == false)
         #expect(screen.mayAddLine(canMakeAType: true), "an empty list still offers making a type (ovation#490)")
+    }
+
+    /// THE SCREEN IS JUDGED BY THE LAUNCH DAY IT WAS OPENED WITH (ovation#914), so the
+    /// day Settings holds reaches the screen rather than stopping at the source.
+    @Test("a screen opened with a launch day after the draft's work refuses Review in the launch rule's words")
+    func thescreenIsJudgedByTheLaunchDayItIsGiven() throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let setUp = ModelContext(container)
+        let invoice = Self.invoice(setUp, for: Self.client(setUp))
+        try setUp.save()
+        let source = InvoiceListSource(over: container, problems: Self.problems(),
+                                       now: { Self.noon })
+        defer { source.stop() }
+        // The draft is dated 2026-11-12.
+        let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2026-11-13")))
+
+        let screen = try #require(source.screen(for: invoice.persistentModelID, footer: .fixed, launch: launch))
+
+        #expect(screen.refusal == ReviewGate.sentence(for: .workBeforeLaunchDay))
     }
 }

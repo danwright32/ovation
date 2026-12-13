@@ -57,7 +57,7 @@ struct InvoiceScreenViewTests {
             invoice.recordSendState(.sent(route: .ovationSentIt, at: noon))
         }
         if let number { invoice.number = number }
-        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: today,
+        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
                                       serviceTypes: offering ? Self.types(context) : [])
     }
 

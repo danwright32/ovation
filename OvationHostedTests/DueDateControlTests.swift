@@ -32,7 +32,7 @@ struct DueDateControlTests {
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
         invoice.dueDate = due.flatMap(BusinessCalendar.day(forKey:))
         context.insert(invoice)
-        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: today).dueChoices
+        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today).dueChoices
     }
 
     private static func text(in view: some View) throws -> [String] {

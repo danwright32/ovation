@@ -106,7 +106,7 @@ struct FromScratchInvoiceTests {
         let gmail = InvoiceSenderTests.FakeGmail()
         let noon = Self.noon
         let reviewer = InvoiceReviewer(
-            container: container, footer: { .fixed }, settingsFile: settings,
+            container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
             makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
             clock: { noon })
 
@@ -142,7 +142,7 @@ struct FromScratchInvoiceTests {
         let made = try #require(try Self.invoice(id, in: container))
 
         #expect(made.refusals.contains(.kindNotChosen))
-        let said = try #require(ReviewGate.refusal(for: made, footer: .fixed))
+        let said = try #require(ReviewGate.refusal(for: made, footer: .fixed, launch: .beforeAnyFixture))
         #expect(said == ReviewGate.sentence(for: .kindNotChosen))
         for kind in InvoiceKind.allCases where kind.wasRecorded {
             #expect(said.contains(kind.exportLabel.lowercased()), "\(kind) is not offered")
@@ -150,7 +150,7 @@ struct FromScratchInvoiceTests {
 
         made.kind = .printSale
         #expect(!made.refusals.contains(.kindNotChosen))
-        #expect(ReviewGate.refusal(for: made, footer: .fixed) == nil)
+        #expect(ReviewGate.refusal(for: made, footer: .fixed, launch: .beforeAnyFixture) == nil)
     }
 
     /// A QuickBooks invoice as the import writes one: kind not recorded, dated before
@@ -188,7 +188,7 @@ struct FromScratchInvoiceTests {
         let made = try #require(try Self.invoice(id, in: container))
 
         #expect(made.refusals.contains(.workDateNotGiven))
-        let said = try #require(ReviewGate.refusal(for: made, footer: .fixed))
+        let said = try #require(ReviewGate.refusal(for: made, footer: .fixed, launch: .beforeAnyFixture))
         #expect(said == "Waiting on the date of the work, which is this invoice's date.")
     }
 

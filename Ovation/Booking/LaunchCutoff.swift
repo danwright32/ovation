@@ -140,10 +140,9 @@ extension LaunchCutoff {
     /// one whose stored day is not a day, is refused by those rules instead, so
     /// nothing here guesses a day.
     ///
-    /// NOT YET ASKED BY `ReviewGate` (ovation#914). The gate has to be handed the
-    /// launch day the way it is handed the footer, and that hand off is made where
-    /// the app builds the invoice screen and the review, which waits on the screen
-    /// half of ovation#914.
+    /// ASKED THROUGH `ReviewGate`, which is handed the launch day the way it is
+    /// handed the footer, so the invoice screen, Review and the send all refuse what
+    /// this refuses.
     func refusals(for invoice: Invoice) -> Set<InvoiceRefusal> {
         guard case .notSent = invoice.sentStatus,
               let stored = invoice.invoiceDate,

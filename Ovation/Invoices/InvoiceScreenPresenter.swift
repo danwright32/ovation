@@ -330,7 +330,7 @@ final class InvoiceScreenPresenter {
 
     var mayReview: Bool { refusal == nil }
 
-    init(invoice: Invoice, footer: InvoiceFooter, today: BusinessDate,
+    init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
          serviceTypes: [ServiceType] = []) {
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
@@ -374,7 +374,7 @@ final class InvoiceScreenPresenter {
         // about one invoice (L118, L370). It is the whole question including the
         // footer's two reasons, because a screen offering Review must refuse
         // exactly what Review refuses (L651).
-        refusal = ReviewGate.refusal(for: invoice, footer: footer)
+        refusal = ReviewGate.refusal(for: invoice, footer: footer, launch: launch)
         // ONE READING, used by the question itself and by the foot's decision
         // about whether to repeat it, so the two cannot disagree (L16).
         // THE FIGURE IS DRAWN ON A SENT INVOICE AND THE CONTROLS ARE NOT, which

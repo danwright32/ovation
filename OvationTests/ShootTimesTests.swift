@@ -250,7 +250,7 @@ struct ShootTimesTests {
         try Self.shoot(on: invoice, from: "09:00", until: "08:00")
 
         #expect(invoice.refusals.contains(.durationLongerThanAShoot))
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "That is more than 12 hours, so it prices nothing. Check the times.")
     }
 
@@ -283,7 +283,7 @@ struct ShootTimesTests {
 
         #expect(shoot.billedHours == Hours(hundredths: 650))
         #expect(invoice.refusals.contains(.durationLongerThanAShoot) == false)
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == nil)
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil)
     }
 
     @Test("an invoice with no shoot at all cannot carry the duration refusal")

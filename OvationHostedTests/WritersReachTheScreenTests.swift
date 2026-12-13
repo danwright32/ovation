@@ -104,7 +104,7 @@ struct WritersReachTheScreenTests {
             invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today),
             openInvoice: { _ in
                 openings?.record("openInvoice")
-                return InvoiceScreenPresenter(invoice: draft.invoice, footer: .fixed, today: today,
+                return InvoiceScreenPresenter(invoice: draft.invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
                                               serviceTypes: [draft.type])
             },
             writeTime: spying ? { _, _, _ in heard.record("writeTime"); return nil } : nil,
@@ -444,7 +444,7 @@ struct WritersReachTheScreenTests {
         let draft = try Self.draft()
         let container = draft.context.container
         let noon = Self.noon
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, settingsFile: nil,
+        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
                                        clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
@@ -464,7 +464,7 @@ struct WritersReachTheScreenTests {
         let draft = try Self.draft()
         let container = draft.context.container
         let noon = Self.noon
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, settingsFile: nil,
+        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
                                        clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),

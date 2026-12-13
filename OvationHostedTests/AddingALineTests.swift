@@ -59,7 +59,7 @@ struct AddingALineTests {
                                     describedAs: "Photography", for: shoot))
         let types = try store.fetch(FetchDescriptor<ServiceType>())
         context = store
-        presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: Self.today,
+        presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: Self.today,
                                            serviceTypes: types)
     }
 

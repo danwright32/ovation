@@ -63,7 +63,7 @@ struct InvoiceScreenPresenterTests {
 
     private static func present(_ invoice: Invoice,
                                 types: [ServiceType] = []) -> InvoiceScreenPresenter {
-        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: today,
+        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
                                serviceTypes: types)
     }
 
@@ -798,12 +798,26 @@ struct InvoiceScreenPresenterTests {
         let invoice = try Self.invoice(try Self.store(), taxStatus: .neverRecorded)
         let noPayment = InvoiceFooter(payment: "  ", note: "", contact: "dan@example.com")
 
-        let screen = InvoiceScreenPresenter(invoice: invoice, footer: noPayment,
+        let screen = InvoiceScreenPresenter(invoice: invoice, footer: noPayment, launch: .beforeAnyFixture,
                                             today: Self.today)
 
         #expect(screen.taxQuestion != nil)
         #expect(screen.refusalAtTheFoot
                 == ReviewGate.sentence(for: .paymentInstructionsNotSet))
+    }
+
+    /// THE SCREEN REFUSES WHAT REVIEW REFUSES (ovation#914), so a draft whose work is
+    /// before launch day is not offered Review with nothing beside it.
+    @Test("a draft whose work is before launch day is not offered Review, and the foot says why")
+    func adraftBeforeLaunchDayIsNotOfferedReview() throws {
+        let invoice = try Self.invoice(try Self.store())
+        // The draft is dated 2026-11-12.
+        let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2026-11-13")))
+
+        let screen = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: launch, today: Self.today)
+
+        #expect(!screen.mayReview)
+        #expect(screen.refusalAtTheFoot == ReviewGate.sentence(for: .workBeforeLaunchDay))
     }
 
     /// AND WITH NO QUESTION ON SCREEN THE FOOT SAYS WHAT IT ALWAYS SAID, which is
@@ -975,7 +989,7 @@ struct InvoiceScreenPresenterTests {
         for each in cases {
             if case .some(let expected) = each.refusalAlone {
                 let invoice = try each.shape(try Self.store(), .notExempt)
-                let screen = InvoiceScreenPresenter(invoice: invoice, footer: each.footer,
+                let screen = InvoiceScreenPresenter(invoice: invoice, footer: each.footer, launch: .beforeAnyFixture,
                                                     today: Self.today)
                 #expect(screen.taxQuestion == nil, "\(each.name), not asked")
                 #expect(screen.refusal == expected, "\(each.name), not asked")
@@ -985,7 +999,7 @@ struct InvoiceScreenPresenterTests {
             if case .some(let expected) = each.refusalAsked,
                case .some(let foot) = each.footAsked {
                 let invoice = try each.shape(try Self.store(), .neverRecorded)
-                let screen = InvoiceScreenPresenter(invoice: invoice, footer: each.footer,
+                let screen = InvoiceScreenPresenter(invoice: invoice, footer: each.footer, launch: .beforeAnyFixture,
                                                     today: Self.today)
                 #expect(screen.taxQuestion != nil, "\(each.name), asked")
                 #expect(screen.refusal == expected, "\(each.name), asked")
@@ -1145,7 +1159,7 @@ struct InvoiceScreenPresenterTests {
         var footer = InvoiceFooter.fixed
         footer.payment = ""
 
-        let screen = InvoiceScreenPresenter(invoice: invoice, footer: footer, today: Self.today)
+        let screen = InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: .beforeAnyFixture, today: Self.today)
 
         #expect(screen.refusal == "Settings has no payment instructions, so no invoice can be sent.")
         #expect(screen.mayReview == false)

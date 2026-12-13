@@ -217,7 +217,8 @@ final class InvoiceListSource {
     ///
     /// A FRESH CONTEXT, for the reason the read above gives: it only ever fetches,
     /// so it cannot be the second writer ovation#84 forbids.
-    func screen(for id: PersistentIdentifier, footer: InvoiceFooter) -> InvoiceScreenPresenter? {
+    func screen(for id: PersistentIdentifier, footer: InvoiceFooter,
+                launch: LaunchCutoff) -> InvoiceScreenPresenter? {
         guard let makeReader else { return nil }
         let reader = makeReader()
         guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
@@ -229,7 +230,7 @@ final class InvoiceListSource {
         // is correct for a store with no types and indistinguishable from this
         // step being forgotten, so it is covered by a case of its own (L3).
         let types = (try? reader.fetch(FetchDescriptor<ServiceType>())) ?? []
-        return InvoiceScreenPresenter(invoice: invoice, footer: footer,
+        return InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: launch,
                                       today: .stamping(now()), serviceTypes: types)
     }
 
