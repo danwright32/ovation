@@ -336,7 +336,8 @@ actor InvoiceCloser {
     }
 
     private static func termDays(of invoice: Invoice) -> Int {
-        let standing = PaymentTerms.standing(days: invoice.client?.paymentTermDays).days
+        let client = invoice.client
+        let standing = PaymentTerms.standing(days: client?.paymentTermDays).days
         guard let issued = invoice.invoiceDate, let due = invoice.dueDate,
               let issuedStart = BusinessCalendar.startOfDay(forDayKey: issued.dayKey),
               let dueStart = BusinessCalendar.startOfDay(forDayKey: due.dayKey)

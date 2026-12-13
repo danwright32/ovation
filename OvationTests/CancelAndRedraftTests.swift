@@ -124,7 +124,8 @@ struct CancelAndRedraftTests {
         let world = try World()
         let invoice = world.sentInvoice(number: 1_212, dayKey: "2026-08-20")
         invoice.dueDate = nil
-        invoice.client?.paymentTermDays = 30
+        let client = invoice.client
+        client?.paymentTermDays = 30
         try world.save()
 
         let draft = try world.read(try await world.redraft(invoice))
