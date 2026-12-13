@@ -119,8 +119,8 @@ extension OvationSchemaV10 {
 
         /// What is still being held on the client's behalf.
         ///
-        /// REFUNDS COUNT AGAINST IT, and this is ovation#174. Cancelling an invoice
-        /// releases its allocations, which is right: the allocation is a statement
+        /// REFUNDS COUNT AGAINST IT, and this is ovation#174. Deleting a draft that
+        /// holds a deposit releases its allocations, which is right: the allocation is a statement
         /// about money that arrived and it stops standing. But where the money was
         /// REFUNDED it did not go back to being held, it left, and until this read
         /// through the refunds both this figure and `Client.moneyHeld` rose by the

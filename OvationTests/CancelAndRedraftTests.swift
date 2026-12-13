@@ -6,16 +6,16 @@ import Testing
 /// fresh draft for the same booking takes its place, in one step.
 ///
 /// IT IS `InvoiceCloser.cancel` AND NOTHING LOOSER. The refusals (a filed tax year,
-/// money nobody accounted for, a draft, an invoice already closed) and the money
-/// answer are the ones a plain cancel applies, so this suite holds the same rules
-/// through the second door rather than trusting that it shares them.
+/// money on the invoice, a draft, an invoice already closed) are the ones a plain
+/// cancel applies, so this suite holds the same rules through the second door
+/// rather than trusting that it shares them.
 ///
 /// FOUR THINGS MUST ALWAYS BE TRUE, and each has a case seen to fail:
 ///   R1. A cancelled invoice's number is never used again.
 ///   R2. A booking is never left with two live invoices, nor with none.
 ///   R3. An invoice from a tax year already filed is never cancelled.
-///   R4. Money paid on a cancelled invoice is kept for the client or recorded as
-///       refunded, never lost.
+///   R4. Money paid on a sent invoice is never lost by cancelling it: such an
+///       invoice is refused, and nothing is written.
 @MainActor
 struct CancelAndRedraftTests {
 
@@ -141,7 +141,7 @@ struct CancelAndRedraftTests {
         first.recordSendState(.sent(route: .ovationSentIt, at: World.now))
         try first.modelContext?.save()
 
-        _ = try await world.closer().cancelAndRedraft(firstID, reason: World.reason, money: nil,
+        _ = try await world.closer().cancelAndRedraft(firstID, reason: World.reason,
                                                       on: World.today, now: World.now)
 
         let key = record.booking.id.uuidString
@@ -184,9 +184,9 @@ struct CancelAndRedraftTests {
         let closer = world.closer()
         let other = world.closer()
 
-        async let one = closer.cancelAndRedraft(id, reason: World.reason, money: nil,
+        async let one = closer.cancelAndRedraft(id, reason: World.reason,
                                                 on: World.today, now: World.now)
-        async let two = other.cancelAndRedraft(id, reason: World.reason, money: nil,
+        async let two = other.cancelAndRedraft(id, reason: World.reason,
                                                on: World.today, now: World.now)
         let (a, b) = try await (one, two)
 
@@ -200,7 +200,7 @@ struct CancelAndRedraftTests {
         let world = try World()
         let invoice = world.sentInvoice(number: 1_200)
         try world.save()
-        try await world.closer().cancel(invoice.persistentModelID, reason: World.reason, money: nil,
+        try await world.closer().cancel(invoice.persistentModelID, reason: World.reason,
                                         on: World.today, now: World.now)
 
         await #expect(throws: CancellationRefusal.alreadyClosed(on: World.today.dayKey)) {
@@ -240,67 +240,37 @@ struct CancelAndRedraftTests {
 
     // MARK: R4
 
-    @Test("R4: money paid and not accounted for refuses, and nothing is cancelled or drafted")
-    func r4moneyMustBeAccountedFor() async throws {
+    @Test("R4: a sent invoice with a payment on it is refused with the amount, and nothing is written")
+    func r4apaidInvoiceIsRefused() async throws {
         let world = try World()
         let invoice = world.sentInvoice(number: 1_200)
-        world.pay(invoice, Money(dollars: 150))
+        world.pay(invoice, Money(dollars: 450))
         try world.save()
 
-        await #expect(throws: CancellationRefusal.moneyIsNotAccountedFor(paid: Money(dollars: 150))) {
+        await #expect(throws: CancellationRefusal.paidAgainst(amount: Money(dollars: 450))) {
             _ = try await world.redraft(invoice)
         }
-        let read = try world.reread(invoice)
-        #expect(read.closure == nil)
-        #expect(read.amountPaid == Money(dollars: 150))
-        #expect(try world.invoices().count == 1)
+        await #expect(throws: CancellationRefusal.paidAgainst(amount: Money(dollars: 450))) {
+            try await world.closer().cancel(invoice.persistentModelID, reason: World.reason,
+                                            on: World.today, now: World.now)
+        }
+        try world.expectUntouched(invoice, paid: Money(dollars: 450))
+        #expect(CancellationRefusal.paidAgainst(amount: Money(dollars: 450)).sentence
+                == "450.00 has been paid against this invoice, so it can't be cancelled. "
+                + "To correct it, use Edit and resend. Nothing has been changed.")
     }
 
-    @Test("R4: money kept for the client is held, and the held money pass places it on the redraft")
-    func r4keptMoneyIsHeldAndPlacedOnTheDraft() async throws {
+    @Test("R4: held money applied to a sent invoice counts as money on it, and is refused the same way")
+    func r4heldMoneyAppliedIsRefused() async throws {
         let world = try World()
         let invoice = world.sentInvoice(number: 1_200)
-        world.pay(invoice, Money(dollars: 150))
+        world.pay(invoice, Money(dollars: 80), source: .heldMoney)
         try world.save()
 
-        let draftID = try await world.closer().cancelAndRedraft(
-            invoice.persistentModelID, reason: World.reason, money: .heldForTheClient,
-            on: World.today, now: World.now)
-
-        let old = try world.reread(invoice)
-        #expect(old.amountPaid == .zero)
-        #expect(old.refunds.isEmpty)
-        #expect(old.client?.moneyHeld == Money(dollars: 150), "the money left the client")
-
-        try await PaymentAllocator(modelContainer: world.container).placeHeldMoney(on: World.today)
-
-        let draft = try world.read(draftID)
-        #expect(draft.amountPaid == Money(dollars: 150), "the held money did not reach the redraft")
-        #expect(draft.client?.moneyHeld == .zero)
-    }
-
-    @Test("R4: money refunded is recorded as a refund with its own date and method")
-    func r4refundedMoneyIsRecorded() async throws {
-        let world = try World()
-        let invoice = world.sentInvoice(number: 1_200)
-        let payment = world.pay(invoice, Money(dollars: 150))
-        try world.save()
-        let refundedOn = BusinessDate.stamping(World.now.addingTimeInterval(-86_400))
-
-        let draftID = try await world.closer().cancelAndRedraft(
-            invoice.persistentModelID, reason: World.reason,
-            money: .refunded(amount: Money(dollars: 150), on: refundedOn, method: .check),
-            on: World.today, now: World.now)
-
-        let old = try world.reread(invoice)
-        let refund = try #require(old.refunds.first)
-        #expect(old.refunds.count == 1)
-        #expect(refund.amount == Money(dollars: 150))
-        #expect(refund.refundedOn.dayKey == refundedOn.dayKey)
-        #expect(refund.method == .check)
-        #expect(refund.payment?.id == payment.id)
-        #expect(old.client?.moneyHeld == .zero)
-        #expect(try world.read(draftID).amountPaid == .zero)
+        await #expect(throws: CancellationRefusal.paidAgainst(amount: Money(dollars: 80))) {
+            _ = try await world.redraft(invoice)
+        }
+        try world.expectUntouched(invoice, paid: Money(dollars: 80))
     }
 
     // MARK: history
@@ -333,7 +303,7 @@ struct CancelAndRedraftTests {
         let world = try World()
         let invoice = world.sentInvoice(number: 1_200)
         try world.save()
-        try await world.closer().cancel(invoice.persistentModelID, reason: World.reason, money: nil,
+        try await world.closer().cancel(invoice.persistentModelID, reason: World.reason,
                                         on: World.today, now: World.now)
 
         let entry = InvoiceHistory(try world.reread(invoice)).entries.last
@@ -362,7 +332,7 @@ struct CancelAndRedraftTests {
 
         func redraft(_ invoice: Invoice) async throws -> PersistentIdentifier {
             try await closer().cancelAndRedraft(invoice.persistentModelID, reason: Self.reason,
-                                                money: nil, on: Self.today, now: Self.now)
+                                                on: Self.today, now: Self.now)
         }
 
         /// Read back through a FRESH context, because each writer has its own.
@@ -414,17 +384,30 @@ struct CancelAndRedraftTests {
         }
 
         @discardableResult
-        func pay(_ invoice: Invoice, _ amount: Money) -> Payment {
+        func pay(_ invoice: Invoice, _ amount: Money,
+                 source: AllocationSource = .recordedWithThePayment) -> Payment {
             let payment = Payment(client: invoice.client, amount: amount,
                                   method: .zelle, receivedOn: .stamping(Self.now))
             context.insert(payment)
             let allocation = PaymentAllocation(payment: payment, invoice: invoice,
                                                amount: amount, allocatedOn: .stamping(Self.now),
-                                               source: .recordedWithThePayment)
+                                               source: source)
             context.insert(allocation)
             payment.allocations.append(allocation)
             invoice.allocations.append(allocation)
             return payment
+        }
+
+        /// A refused cancellation wrote nothing: the invoice is open, its money still
+        /// stands against it, nothing was refunded, and no draft was made.
+        func expectUntouched(_ invoice: Invoice, paid: Money) throws {
+            let read = try reread(invoice)
+            #expect(read.closure == nil, "an invoice carrying money was cancelled")
+            #expect(read.amountPaid == paid, "the money on it moved")
+            #expect(read.allocations.allSatisfy { $0.releasedOn == nil })
+            #expect(read.refunds.isEmpty)
+            #expect(read.replacedBy == nil)
+            #expect(try invoices().count == 1, "a draft was made though the cancel was refused")
         }
 
         static func record(_ file: StaticString = #filePath) throws -> HandoffRecord {

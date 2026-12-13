@@ -8,27 +8,26 @@
 // do instead, because a control that is dead with no reason is one somebody
 // presses repeatedly and then works around (L109, L148).
 //
-// THE MONEY IS A REQUIRED ANSWER RATHER THAN A QUESTION A SCREEN MAY FORGET. The
-// plan says cancelling an invoice carrying payments asks what happened to the
-// money and records a refund with its own date. Written as an optional argument
-// that defaults to "nothing happened", the case that matters would be the quiet
-// one; here an invoice with money against it REFUSES until the caller says, so
-// the omission is impossible rather than discouraged (L621, L168).
+// A SENT INVOICE WITH MONEY ON IT IS NOT CANCELLED AT ALL. The only money ever
+// refunded is a deposit on a shoot called off before it happened, which is a
+// draft's, so a sent invoice carrying money (a payment or held money applied) is
+// refused by name, carrying the amount, and corrected by editing and resending.
+// Nothing is written. So cancelling never asks what happened to money, and never
+// releases or refunds any.
 //
 // IT IS A VERSION, NOT AN ERASURE. The number is never reused, because a gap in a
 // sequence is explainable and a number that means two different things is not.
-// The allocations are RELEASED rather than deleted (PRD 5.14d): an allocation is
-// a statement about money that actually arrived, so it outlives the invoice it
-// was pointed at, and deleting it would destroy the record of what was decided
-// and when (L529).
 //
 // A DRAFT IS NOT CANCELLED, IT IS DELETED. It was never issued, so there is no
 // income to remove and nothing a client has seen. Two words for two states, and
 // folding them would make a cancelled invoice and an abandoned draft the same row
 // (L11). PRD 1b records why the word changed from dismissing on 2026-09-20.
-// `delete` is that writer (ovation#692): only an unsent, unnumbered draft, and a
-// draft holding a deposit asks what happened to the money exactly as a
-// cancellation does (ovation#96), through the same refund writer below.
+// `delete` is that writer (ovation#692): only an unsent, unnumbered draft. A
+// draft holding a deposit REFUSES until the caller says what happened to the
+// money (ovation#96): kept releases the allocations to the client's held money,
+// and refunded records how much went back, when and how. The allocations are
+// RELEASED rather than deleted (PRD 5.14d): an allocation is a statement about
+// money that actually arrived, so it outlives the invoice it was pointed at.
 //
 // CANCEL AND REDRAFT IS A CANCELLATION AND A DRAFT IN ONE SAVE. It runs every
 // check and write `cancel` runs, through the same step, then makes a fresh draft
@@ -38,15 +37,15 @@
 //
 // IT IS A SERIALIZED WRITER for the same reason `PaymentAllocator` is: the checks
 // above are read, decide, write, and a screen's own context would make them
-// advice rather than enforcement. Everything one cancellation does happens in ONE
-// context and ONE save, so a crash cannot leave the allocations released and the
-// invoice still open (L33).
+// advice rather than enforcement: a payment landing between the money check and
+// the save is exactly the case. Everything one call does happens in ONE context
+// and ONE save, so a crash leaves all of it or none.
 import Foundation
 import SwiftData
 
-/// What happened to money that had already arrived. There is no default: the
-/// caller says which, or the cancellation refuses. Deleting a draft holding a
-/// deposit asks the same question with the same answers (ovation#96).
+/// What happened to a deposit on a draft being deleted (ovation#96). There is no
+/// default: the caller says which, or the deletion refuses. A sent invoice is never
+/// asked, because one carrying money is not cancelled.
 enum CancelledInvoiceMoney: Equatable, Sendable {
     /// It went back, on its own date, which is not the cancellation's date.
     case refunded(amount: Money, on: BusinessDate, method: PaymentMethod?)
@@ -58,11 +57,9 @@ enum CancelledInvoiceMoney: Equatable, Sendable {
 enum CancellationRefusal: Error, Equatable {
     /// The income was reported on a return that has been filed.
     case fromAPriorTaxYear(year: Int)
-    /// Money has arrived against it and the caller did not say what happened.
-    case moneyIsNotAccountedFor(paid: Money)
-    /// Money that never arrived cannot go back. Carries both numbers so the
-    /// caller can offer what is actually possible.
-    case refundExceedsWhatWasPaid(paid: Money, asked: Money)
+    /// Money stands against it, a payment or held money applied. Refunds happen
+    /// only with deposits, so it is corrected by editing and resending instead.
+    case paidAgainst(amount: Money)
     /// It is a draft. Deleting is the word for that (ovation#150, PRD 1b).
     case neverIssued
     /// It has been cancelled or dismissed already, carrying the day it happened.
@@ -77,14 +74,9 @@ enum CancellationRefusal: Error, Equatable {
                 + "already been reported. Cancelling it here would take income off a return "
                 + "that has been filed, so Ovation has left it standing. Raise it with your "
                 + "accountant and record what they decide."
-        case .moneyIsNotAccountedFor(let paid):
-            return "\(paid.exportAmount) has been paid against this invoice, so cancelling it "
-                + "needs an answer about the money: it was refunded, on its own date, or it "
-                + "stays on the client for the next invoice. Nothing has been changed."
-        case .refundExceedsWhatWasPaid(let paid, let asked):
-            return "The refund of \(asked.exportAmount) is more than the \(paid.exportAmount) "
-                + "that arrived against this invoice. Money that never arrived cannot go back. "
-                + "Nothing has been changed."
+        case .paidAgainst(let amount):
+            return "\(amount.exportAmount) has been paid against this invoice, so it can't be "
+                + "cancelled. To correct it, use Edit and resend. Nothing has been changed."
         case .neverIssued:
             return "This invoice has never been sent, so there is nothing to cancel: no client "
                 + "has seen it and no income was reported. Delete the draft instead, which "
@@ -150,24 +142,20 @@ enum DraftDeletionRefusal: Error, Equatable {
 @ModelActor
 actor InvoiceCloser {
 
-    /// Cancels one issued invoice.
+    /// Cancels one issued invoice that carries no money.
     ///
     /// - Parameters:
-    ///   - money: what happened to anything already paid. Required whenever
-    ///     something has been; refused when it is missing and needed, and
-    ///     ignored when nothing has arrived.
     ///   - on: the day the cancellation is recorded against.
     ///   - now: what decides which tax year is the current one. Injected rather
     ///     than read from the clock, so the prior year rule can be tested at a
     ///     chosen moment instead of only in whatever year the suite runs (L130).
     func cancel(_ invoiceID: PersistentIdentifier, reason: String,
-                money: CancelledInvoiceMoney?, on day: BusinessDate, now: Date) async throws {
+                on day: BusinessDate, now: Date) async throws {
         // THE SAME GATE `PaymentAllocator` TAKES (ovation#175). Being a
-        // serialized writer excludes a second cancellation and nothing else:
-        // this releases the very rows the allocator writes, from a different
-        // actor with its own context, so an allocation written while a
-        // cancellation was in flight survived it and the cancelled invoice kept
-        // a live allocation with the money neither released nor refunded.
+        // serialized writer excludes a second cancellation and nothing else: the
+        // money refusal reads the very rows the allocator writes, from a
+        // different actor with its own context, so a payment recorded while a
+        // cancellation was in flight would land on an invoice cancelled as unpaid.
         //
         // TAKEN BEFORE THE FETCH, not just around the writes, because the
         // refusals below are read, decide, write like every other rule here: an
@@ -177,7 +165,7 @@ actor InvoiceCloser {
         defer { gate.unlock() }
 
         let invoice = try fetchInvoice(invoiceID)
-        try closeAsCancelled(invoice, reason: reason, money: money, on: day, now: now)
+        try closeAsCancelled(invoice, reason: reason, on: day, now: now)
         try modelContext.save()
     }
 
@@ -186,8 +174,11 @@ actor InvoiceCloser {
     /// unnumbered until it is sent (ovation#47). Answers with the draft.
     ///
     /// EVERY RULE `cancel` APPLIES, APPLIED HERE THROUGH THE SAME STEP: the filed
-    /// year refusal, the required money answer and what each answer writes, the
-    /// number kept on the cancelled invoice, the allocations released.
+    /// year refusal, the refusal of an invoice carrying money, the number kept on
+    /// the cancelled invoice.
+    ///
+    /// THE DATES ARE KEPT. The due date follows from the date of the work, which the
+    /// draft keeps, so it is the date any draft for that shoot would carry.
     ///
     /// ONE CONTEXT AND ONE SAVE for the cancellation and the draft together, so a
     /// crash leaves either both or neither, and a booking is never left with two
@@ -203,8 +194,7 @@ actor InvoiceCloser {
     /// against the cancelled invoice's id, so a copy on the draft would show a
     /// credit nothing paid for.
     func cancelAndRedraft(_ invoiceID: PersistentIdentifier, reason: String,
-                          money: CancelledInvoiceMoney?, on day: BusinessDate,
-                          now: Date) async throws -> PersistentIdentifier {
+                          on day: BusinessDate, now: Date) async throws -> PersistentIdentifier {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
@@ -213,7 +203,7 @@ actor InvoiceCloser {
         if case .cancelled = invoice.closure, let draft = invoice.replacedBy, draft.closure == nil {
             return draft.persistentModelID
         }
-        try closeAsCancelled(invoice, reason: reason, money: money, on: day, now: now)
+        try closeAsCancelled(invoice, reason: reason, on: day, now: now)
         let draft = redraft(of: invoice, on: day)
         // A SAVE THAT FAILED IS UNDONE IN MEMORY TOO. Left in this actor's context,
         // the unsaved cancellation and link would answer the next press with a draft
@@ -244,8 +234,7 @@ actor InvoiceCloser {
     /// Every refusal and every write one cancellation makes, short of the save,
     /// which the caller makes once for all of its work.
     private func closeAsCancelled(_ invoice: Invoice, reason: String,
-                                  money: CancelledInvoiceMoney?, on day: BusinessDate,
-                                  now: Date) throws {
+                                  on day: BusinessDate, now: Date) throws {
         if let closure = invoice.closure {
             throw CancellationRefusal.alreadyClosed(on: closure.closedOn.dayKey)
         }
@@ -267,19 +256,13 @@ actor InvoiceCloser {
             throw CancellationRefusal.fromAPriorTaxYear(year: invoiceYear)
         }
 
+        // EVERY STANDING ALLOCATION COUNTS, a payment and held money applied alike,
+        // because either is money the client has put against this invoice.
         let paid = invoice.amountPaid
         if paid > .zero {
-            guard let money else {
-                throw CancellationRefusal.moneyIsNotAccountedFor(paid: paid)
-            }
-            if case .refunded(let amount, _, _) = money, amount > paid {
-                throw CancellationRefusal.refundExceedsWhatWasPaid(paid: paid, asked: amount)
-            }
+            throw CancellationRefusal.paidAgainst(amount: paid)
         }
 
-        // From here everything is in the caller's one context and one save.
-        recordRefund(of: money, paid: paid, against: invoice)
-        invoice.releaseActiveAllocations(on: day)
         invoice.closure = .cancelled(on: day, reason: reason)
     }
 
@@ -324,8 +307,8 @@ actor InvoiceCloser {
     /// stops the booking queue drafting that booking again by itself:
     /// `BookingDrafter` asks every shoot, deleted or not.
     ///
-    /// A DRAFT HOLDING MONEY REFUSES UNTIL THE CALLER SAYS WHAT HAPPENED TO IT, as
-    /// `cancel` does and for its reason: kept releases the allocations to the client's
+    /// A DRAFT HOLDING MONEY REFUSES UNTIL THE CALLER SAYS WHAT HAPPENED TO IT, so a
+    /// screen cannot forget to ask: kept releases the allocations to the client's
     /// held money, refunded records how much went back, when and how.
     ///
     /// ONE CONTEXT AND ONE SAVE, under the gate every writer of money takes.

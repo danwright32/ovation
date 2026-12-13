@@ -183,7 +183,7 @@ struct QuickBooksImportRevertTests {
             // that had simply not started yet (L159).
             started.set(Task {
                 try await InvoiceCloser(modelContainer: container).cancel(
-                    id, reason: "the show was cancelled", money: nil, on: day,
+                    id, reason: "the show was cancelled", on: day,
                     now: Date(timeIntervalSince1970: 1_772_553_600))
             })
             // WAITS ON THE CONDITION ITSELF (L290), the writer being queued on the
