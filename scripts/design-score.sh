@@ -10,8 +10,11 @@
 # Ovation's half of it, in order, stopping at the first failure:
 #
 #   1. the DESIGN side: the shared capture-web.mjs draws each frame of
-#      docs/design/<screen>.html (or the file --design names) in the shared
-#      Playwright's Chromium, and leaves the capture folder;
+#      docs/design/settled/<screen>.html (or the file --design names) in the
+#      shared Playwright's Chromium, and leaves the capture folder. Settled
+#      designs have that folder of their own because the hand drawn record's
+#      checks would refuse them, and check-settled-designs.sh holds each one to
+#      its seal and its decision map (ovation#928);
 #   2. the BUILT side: the hosted suite OvationHostedTests/<Screen>DesignScoreTests
 #      draws the real view for each frame from the committed fixture, through
 #      run-tests.sh --only, so it takes the sibling locks every other hosted run
@@ -66,7 +69,7 @@ no_score() { echo "design-score: $1" >&2; echo "design-score: NO SCORE" >&2; exi
 SCREEN="${1:-}"
 [ -n "${SCREEN}" ] && [ "${SCREEN#-}" = "${SCREEN}" ] || usage
 shift
-DESIGN="docs/design/${SCREEN}.html"
+DESIGN="docs/design/settled/${SCREEN}.html"
 PR=""
 while [ $# -gt 0 ]; do
   case "$1" in
