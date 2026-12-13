@@ -1,0 +1,28 @@
+{
+  "title": "Ovation, deleting a draft that holds a deposit",
+  "intro": "For Dan, deleting an unsent draft that a client has already paid a deposit against (ovation#96, ovation#692). Drawn inside the settled invoice window and its Delete this draft panel. Settled over two rounds on 2026-12-13: round 1, how far to go, chose the ambitious panel; round 2 kept the answer that needs no fields first. Approved by Dan.",
+  "requirements": [
+    {"number": "14o", "text": "Deleting a draft that holds a deposit asks what happened to the money before anything is deleted: the client keeps it for their next invoice, or it was refunded, with the refund's amount, date and method. The panel names the deposit by amount, method and date, says before the press where every dollar goes and what the client will then hold, and its button names the outcome."}
+  ],
+  "chrome": {"captured": "chrome.html", "from": "docs/design/invoice.html at de9baee, the draft state with the delete panel open, drawn headless at 1180 wide on 2026-12-13; the panel's slot emptied", "slot": "#askslot", "width": 1112},
+  "builder": "builder.js",
+  "styles": "screen.css",
+  "fixture": "fixture.json",
+  "howFar": {"offer": "toolu_01SzHji4LfNMhmKjM91YZUXm", "chose": "ambitious"},
+  "frames": [
+    {"id": "f1", "title": "Asked, not yet answered", "width": 1112, "variant": {"far": "ambitious", "order": "kept-first"}},
+    {"id": "f2", "title": "The client keeps it", "width": 1112, "variant": {"far": "ambitious", "order": "kept-first", "answer": "kept"}},
+    {"id": "f3", "title": "Refunded in full", "width": 1112, "variant": {"far": "ambitious", "order": "kept-first", "answer": "refunded"}},
+    {"id": "f4", "title": "Refunded in part", "width": 1112, "variant": {"far": "ambitious", "order": "kept-first", "answer": "refunded", "amount": "200.00"}}
+  ],
+  "decisions": [
+    {"id": "D1", "decision": "The panel names the deposit by its amount, method and date", "why": "A draft can hold more than one arrival over time, and the money question is only answerable about a named sum.", "requirement": "14o", "frames": ["f1", "f2", "f3", "f4"], "check": "The panel's text holds: Cedar Hill paid a $500.00 deposit by Zelle on 20 Aug 2026. What happened to it?"},
+    {"id": "D2", "decision": "Two answers, the client keeps it first, then It was refunded", "why": "Round 2: keeping it needs no other fields, so it leads.", "requirement": "14o", "frames": ["f1", "f2", "f3", "f4"], "check": "The deposit group's buttons read, in order: Cedar Hill keeps it, It was refunded"},
+    {"id": "D3", "decision": "Nothing is deleted until the question is answered, and the panel says why", "why": "There is no default answer about money (CancelledInvoiceMoney has none), so the delete stays inert with its reason beside it.", "requirement": "14o", "frames": ["f1"], "check": "The delete button is disabled and the panel says: Say what happened to the deposit."},
+    {"id": "D4", "decision": "It was refunded opens the payment sheet's amount, date and method fields, starting at the deposit, today and the deposit's method", "why": "The refund is a money record of its own date, recorded with the same controls a payment is.", "requirement": "14o", "frames": ["f3"], "check": "The refund fields read 500.00, 2 Oct 2026, and Zelle is the pressed method"},
+    {"id": "D5", "decision": "Before the press, one line says where every dollar goes and what the client will then hold", "why": "Round 1, the ambitious panel: a money decision is seen before it is made, and a part refund leaves exactly the rest held.", "requirement": "14o", "frames": ["f2", "f3", "f4"], "check": "f2 reads: The $500.00 stays on Cedar Hill, who will be holding $500.00 for their next invoice. f3 reads: $500.00 goes back by Zelle on 2 Oct 2026. Nothing stays on Cedar Hill. f4 reads: $200.00 goes back by Zelle on 2 Oct 2026. The other $300.00 stays on Cedar Hill, who will be holding $300.00 for their next invoice."},
+    {"id": "D6", "decision": "The delete button names the outcome", "why": "Round 1: what is pressed is what happens.", "requirement": "14o", "frames": ["f1", "f2", "f3", "f4"], "check": "The delete button reads Delete it on f1, Delete and keep it on Cedar Hill on f2, and Delete and record the refund on f3 and f4"},
+    {"id": "D7", "decision": "No loading state", "why": "The panel opens on figures the invoice screen already holds; nothing is fetched.", "noCode": "Nothing loads, so there is nothing to draw while it does.", "verify": "picture"}
+  ],
+  "exceptions": []
+}
