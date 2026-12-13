@@ -238,7 +238,9 @@ struct TaxExportReconciliation: Sendable {
                 // ONLY WHERE THERE IS NOTHING ORPHANED EITHER. Both firing would
                 // double the count of things to look at and give two names to one
                 // problem, which is the opposite of what separating them is for.
-                if standing.isEmpty && !isHeldForAClient {
+                // Money that all went back is accounted for by its refund rows,
+                // which the loop below checks.
+                if standing.isEmpty && !isHeldForAClient && payment.unallocated > .zero {
                     findings.append(.paymentAttachedToNothing(dayKey: payment.receivedOn.dayKey))
                 }
                 continue

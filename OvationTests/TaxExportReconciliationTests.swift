@@ -240,6 +240,58 @@ struct TaxExportReconciliationTests {
                 "held money is not income")
     }
 
+    /// Money that all went back is accounted for by its refund rows, so a deposit
+    /// refunded in full when its draft was deleted, or a payment refunded in full on a
+    /// cancellation, is neither held money nor a payment attached to nothing.
+    @Test("a payment refunded in full is accounted for, not attached to nothing")
+    func afullyRefundedPaymentIsAccountedFor() throws {
+        let world = try World()
+        let draft = world.invoice(dayKey: "2026-07-01", sent: false, number: nil)
+        let deposit = world.pay(draft, Money(dollars: 40), on: "2026-06-06")
+        for allocation in deposit.allocations { allocation.releasedOn = deposit.receivedOn }
+        draft.closure = .deleted(on: deposit.receivedOn, reason: "Booking fell through")
+        let refund = Refund(invoice: draft, payment: deposit, amount: Money(dollars: 40),
+                            refundedOn: deposit.receivedOn, method: .zelle)
+        world.context.insert(refund)
+        draft.refunds.append(refund)
+        deposit.refunds.append(refund)
+
+        let reconciliation = TaxExportReconciliation.check(
+            income: TaxExport.income(from: [draft], in: .calendarYear(2026)),
+            expenses: TaxExport.expenses(from: [], in: .calendarYear(2026)),
+            everyInvoice: [draft], everyExpense: [],
+            everyPayment: [deposit], everyRefund: [refund])
+
+        #expect(reconciliation.findings.isEmpty, "a fully refunded payment is accounted for")
+        #expect(reconciliation.manifest.paymentsHeldForClients == 0, "nothing of it is held")
+    }
+
+    /// The control for the test above: the same payment refunded in part still holds
+    /// the rest for its client, on the held money line.
+    @Test("a payment refunded in part holds the rest for its client")
+    func apartlyRefundedPaymentHoldsTheRest() throws {
+        let world = try World()
+        let draft = world.invoice(dayKey: "2026-07-01", sent: false, number: nil)
+        let deposit = world.pay(draft, Money(dollars: 40), on: "2026-06-06")
+        for allocation in deposit.allocations { allocation.releasedOn = deposit.receivedOn }
+        draft.closure = .deleted(on: deposit.receivedOn, reason: "Booking fell through")
+        let refund = Refund(invoice: draft, payment: deposit, amount: Money(dollars: 15),
+                            refundedOn: deposit.receivedOn, method: .zelle)
+        world.context.insert(refund)
+        draft.refunds.append(refund)
+        deposit.refunds.append(refund)
+
+        let reconciliation = TaxExportReconciliation.check(
+            income: TaxExport.income(from: [draft], in: .calendarYear(2026)),
+            expenses: TaxExport.expenses(from: [], in: .calendarYear(2026)),
+            everyInvoice: [draft], everyExpense: [],
+            everyPayment: [deposit], everyRefund: [refund])
+
+        #expect(reconciliation.findings.isEmpty)
+        #expect(reconciliation.manifest.paymentsHeldForClients == 1)
+        #expect(reconciliation.manifest.heldForClients == "25.00")
+    }
+
     /// ovation#96: a deposit counts when its invoice is sent,
     /// in that invoice's year (the shoot decides it), and not while it is unsent.
     @Test("a deposit on an unsent draft is not income, and once sent it counts in its shoot's year")
@@ -330,9 +382,10 @@ struct TaxExportReconciliationTests {
 
     @Test("a payment with a RELEASED allocation is still just an unattached payment")
     func areleasedAllocationIsNotACorruption() throws {
-        // The case that proves the new finding is not simply always firing. A
-        // released allocation is the ordinary end of a cancellation: the row is
-        // kept, the invoice is still there, and the money is back on the client.
+        // The case that proves the orphaned allocation finding is not simply always
+        // firing. A released allocation is not an orphan: the row is kept and no
+        // longer stands. With no client and no refund, nothing holds the money, so
+        // it is reported as attached to nothing.
         let world = try World()
         let payment = world.paymentWithAReleasedAllocation(Money(dollars: 75), on: "2026-06-06")
 
