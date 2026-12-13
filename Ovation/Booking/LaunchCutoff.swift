@@ -102,6 +102,11 @@ enum LaunchCutoff: Equatable, Sendable {
 
     /// Why the booking queue may not be drafted from, naming where that is fixed,
     /// or nil once a day is confirmed (L111, L399).
+    /// What the day decides, said under the launch day in Settings. It sits beside
+    /// the rule so the two name the same thing.
+    static let whatTheDayDecides = "Shoots before this day were invoiced in QuickBooks, "
+        + "so Ovation leaves them there and drafts only the ones from this day on."
+
     var whyDraftingWaits: String? {
         switch self {
         case .confirmed:

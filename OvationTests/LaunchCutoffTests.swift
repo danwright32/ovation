@@ -108,4 +108,11 @@ struct LaunchCutoffTests {
         #expect(why.contains("could not be read"), "it said \(why)")
         #expect(why != LaunchCutoff.notConfirmed.whyDraftingWaits)
     }
+
+    @Test("what Settings says the launch day decides names the shoot, as the rule does")
+    func settingsSaysTheShootDecides() {
+        #expect(LaunchCutoff.whatTheDayDecides
+            == "Shoots before this day were invoiced in QuickBooks, so Ovation leaves "
+            + "them there and drafts only the ones from this day on.")
+    }
 }
