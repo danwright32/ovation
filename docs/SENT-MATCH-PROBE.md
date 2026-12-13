@@ -71,7 +71,8 @@ returned more candidates than the app reads in one pass.
 
 ## How to run it again
 
-The command, its exit codes and its header are the probe's own (`scripts/probe-sent-match.sh`,
-ovation#41). Exit 0 means every mark met, 1 a mark missed, 2 unmeasured or could not run. A
+The command, its exit codes and its header are the probe's own (`scripts/measure-sent-match.sh`,
+ovation#41; named `measure-` so `scripts/test-output-privacy.sh` counts it among the scripts it
+must cover). Exit 0 means every mark met, 1 a mark missed, 2 unmeasured or could not run. A
 recorded result names the commit the probe ran from and the two lists' sizes, never the
 numbers' clients.
