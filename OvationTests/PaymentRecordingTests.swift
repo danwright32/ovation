@@ -118,19 +118,21 @@ struct PaymentRecordingTests {
         #expect(try Self.payments(container).isEmpty)
     }
 
-    @Test("a draft takes no payment, because nothing has been sent to be paid")
-    func aDraftIsRefused() async throws {
+    /// Money arriving before the invoice is sent is a deposit, recorded against the
+    /// draft. The rest of what a draft takes is `DepositTests`.
+    @Test("a draft takes a payment as a deposit, against the draft")
+    func aDraftTakesADeposit() async throws {
         let container = try Self.store()
         let context = ModelContext(container)
         let draft = Self.invoice(context, owing: Money(dollars: 100), sent: false)
         try context.save()
 
-        await #expect(throws: PaymentRecordingRefusal.invoiceIsNotSent) {
-            try await PaymentAllocator(modelContainer: container)
-                .record(Money(dollars: 100), method: .zelle, receivedOn: .stamping(Self.day),
-                        onto: draft.persistentModelID, press: UUID())
-        }
-        #expect(try Self.payments(container).isEmpty)
+        let recorded = try await PaymentAllocator(modelContainer: container)
+            .record(Money(dollars: 60), method: .zelle, receivedOn: .stamping(Self.day),
+                    onto: draft.persistentModelID, press: UUID())
+
+        #expect(recorded.allocated == Money(dollars: 60))
+        #expect(try Self.read(container, draft.id).amountOutstanding == Money(dollars: 40))
     }
 
     @Test("an invoice already paid in full takes no more, and says so rather than holding it")
@@ -221,7 +223,7 @@ struct PaymentRecordingTests {
         // Distinct causes get distinct messages (L11): two refusals sharing a
         // sentence would leave Dan unable to tell which one stopped him.
         let all: [PaymentRecordingRefusal] = [
-            .amountIsNotPositive(asked: .zero), .noSuchInvoice, .invoiceIsNotSent,
+            .amountIsNotPositive(asked: .zero), .noSuchInvoice, .noSuchClient, .sendIsUnsettled,
             .invoiceIsClosed, .nothingIsOwed, .noSuchPayment, .hasNoClearedStep,
         ]
         let sentences = all.map(\.sentence)

@@ -25,8 +25,10 @@
 // A DRAFT IS NOT CANCELLED, IT IS DELETED. It was never issued, so there is no
 // income to remove and nothing a client has seen. Two words for two states, and
 // folding them would make a cancelled invoice and an abandoned draft the same row
-// (L11). ovation#150 owns deleting, and PRD 1b records why the word changed from
-// dismissing on 2026-09-20.
+// (L11). PRD 1b records why the word changed from dismissing on 2026-09-20.
+// `delete` is that writer (ovation#692): only an unsent, unnumbered draft, and a
+// draft holding a deposit asks what happened to the money exactly as a
+// cancellation does (ovation#96), through the same refund writer below.
 //
 // IT IS A SERIALIZED WRITER for the same reason `PaymentAllocator` is: the checks
 // above are read, decide, write, and a screen's own context would make them
@@ -37,7 +39,8 @@ import Foundation
 import SwiftData
 
 /// What happened to money that had already arrived. There is no default: the
-/// caller says which, or the cancellation refuses.
+/// caller says which, or the cancellation refuses. Deleting a draft holding a
+/// deposit asks the same question with the same answers (ovation#96).
 enum CancelledInvoiceMoney: Equatable, Sendable {
     /// It went back, on its own date, which is not the cancellation's date.
     case refunded(amount: Money, on: BusinessDate, method: PaymentMethod?)
@@ -86,6 +89,54 @@ enum CancellationRefusal: Error, Equatable {
         case .noSuchInvoice:
             return "That invoice is no longer in the store, so there was nothing to cancel. "
                 + "It may have been removed by another window since this one read it."
+        }
+    }
+}
+
+/// Why a draft was not deleted (ovation#692). Each is its own case, so the panel can
+/// say which one stopped it.
+enum DraftDeletionRefusal: Error, Equatable {
+    /// It carries a number, so it may have been seen; a numbered invoice is
+    /// cancelled, never deleted (ovation#47).
+    case numbered(Int64)
+    /// It was sent. A client has it, so it is cancelled, never deleted.
+    case sent
+    /// Ovation could not settle whether it went out (ovation#45, ovation#460).
+    case sendIsUnsettled
+    /// It was cancelled or deleted already, carrying the day it happened.
+    case alreadyClosed(on: String)
+    /// A deposit stands against it and the caller did not say what happened to it.
+    case moneyIsNotAccountedFor(paid: Money)
+    /// Money that never arrived cannot go back.
+    case refundExceedsWhatWasPaid(paid: Money, asked: Money)
+    case noSuchInvoice
+
+    /// What Dan is told. Each names what to do rather than only refusing.
+    var sentence: String {
+        switch self {
+        case .numbered(let number):
+            return "This invoice already has number \(number), so it is not deleted: cancel it "
+                + "instead, which keeps the number explained. Nothing has been changed."
+        case .sent:
+            return "This invoice has been sent, so a client has it and it is not deleted. "
+                + "Cancel it instead. Nothing has been changed."
+        case .sendIsUnsettled:
+            return "Ovation has not settled whether this invoice went out, so it is not deleted "
+                + "until that is answered. Nothing has been changed."
+        case .alreadyClosed(let day):
+            return "This draft was already closed on \(day), and closing it again would overwrite "
+                + "the reason and the date recorded then. Nothing has been changed."
+        case .moneyIsNotAccountedFor(let paid):
+            return "\(paid.exportAmount) has been paid against this draft, so deleting it needs an "
+                + "answer about the money: it was refunded, on its own date, or it stays on the "
+                + "client for the next invoice. Nothing has been changed."
+        case .refundExceedsWhatWasPaid(let paid, let asked):
+            return "The refund of \(asked.exportAmount) is more than the \(paid.exportAmount) "
+                + "paid against this draft. Money that never arrived cannot go back. Nothing has "
+                + "been changed."
+        case .noSuchInvoice:
+            return "That draft is no longer in the store, so there was nothing to delete. It may "
+                + "have been removed by another window since this one read it."
         }
     }
 }
@@ -162,7 +213,65 @@ actor InvoiceCloser {
         }
 
         // From here everything is one context and one save.
-        //
+        recordRefund(of: money, paid: paid, against: invoice)
+        invoice.releaseActiveAllocations(on: day)
+        invoice.closure = .cancelled(on: day, reason: reason)
+        try modelContext.save()
+    }
+
+    /// Deletes one unsent, unnumbered draft (ovation#692, PRD 1b).
+    ///
+    /// THE ROW SURVIVES AS `.deleted`, with its shoots and their booking keys, for
+    /// the reason `InvoiceClosure.deleted` gives, and because the booking key is what
+    /// stops the booking queue drafting that booking again by itself:
+    /// `BookingDrafter` asks every shoot, deleted or not.
+    ///
+    /// A DRAFT HOLDING MONEY REFUSES UNTIL THE CALLER SAYS WHAT HAPPENED TO IT, as
+    /// `cancel` does and for its reason: kept releases the allocations to the client's
+    /// held money, refunded records how much went back, when and how.
+    ///
+    /// ONE CONTEXT AND ONE SAVE, under the gate every writer of money takes.
+    func delete(_ invoiceID: PersistentIdentifier, reason: String,
+                money: CancelledInvoiceMoney?, on day: BusinessDate) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
+            .first(where: { $0.persistentModelID == invoiceID }) else {
+            throw DraftDeletionRefusal.noSuchInvoice
+        }
+        if let closure = invoice.closure {
+            throw DraftDeletionRefusal.alreadyClosed(on: closure.closedOn.dayKey)
+        }
+        switch invoice.sentStatus {
+        case .notSent: break
+        case .sent: throw DraftDeletionRefusal.sent
+        case .attempting, .couldNotDetermine: throw DraftDeletionRefusal.sendIsUnsettled
+        }
+        // A NUMBER HELD BY A REVIEW COUNTS, because the number may already be on a
+        // copy somebody saw, and a gap in the sequence is cancel's to explain.
+        if let number = invoice.number { throw DraftDeletionRefusal.numbered(number) }
+
+        let paid = invoice.amountPaid
+        if paid > .zero {
+            guard let money else { throw DraftDeletionRefusal.moneyIsNotAccountedFor(paid: paid) }
+            if case .refunded(let amount, _, _) = money, amount > paid {
+                throw DraftDeletionRefusal.refundExceedsWhatWasPaid(paid: paid, asked: amount)
+            }
+        }
+
+        recordRefund(of: money, paid: paid, against: invoice)
+        invoice.releaseActiveAllocations(on: day)
+        invoice.closure = .deleted(on: day, reason: reason)
+        try modelContext.save()
+    }
+
+    /// Writes the refund rows for money that went back, where it did. Nothing where
+    /// nothing was paid or the money was kept. The caller has already refused a
+    /// refund larger than what was paid, and saves.
+    private func recordRefund(of money: CancelledInvoiceMoney?, paid: Money,
+                              against invoice: Invoice) {
         // ONE REFUND ROW PER PAYMENT IT ACTUALLY LEFT (ovation#174). It used to be
         // one row carrying `payment: nil`, and the consequence was not the missing
         // link, it was the money: nothing reduced what the payment still held, so
@@ -206,7 +315,7 @@ actor InvoiceCloser {
                 left = left - fromThisOne
             }
             // A REFUND THAT COULD NOT BE PLACED IS NEVER SILENTLY DROPPED. The
-            // guard above proves `amount <= paid` and `paid` is the sum of exactly
+            // caller's guard proves `amount <= paid` and `paid` is the sum of exactly
             // these allocations, so this cannot happen unless an allocation lost
             // its payment underneath us (ovation#176). Recording it against the
             // invoice alone keeps the money on the return; leaving it out would
@@ -218,9 +327,5 @@ actor InvoiceCloser {
                 invoice.refunds.append(refund)
             }
         }
-
-        invoice.releaseActiveAllocations(on: day)
-        invoice.closure = .cancelled(on: day, reason: reason)
-        try modelContext.save()
     }
 }

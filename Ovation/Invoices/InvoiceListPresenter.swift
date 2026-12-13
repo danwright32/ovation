@@ -303,11 +303,10 @@ final class InvoiceListPresenter {
     /// counts the same set. The design record's Cedar Hill fixture still draws its
     /// draft outside the band, and that arrangement is what this reversed.
     ///
-    /// IT IS DELIBERATELY NOT THE WHOLE QUESTION. Whether money can be recorded
-    /// against a draft at all, and where a deposit sits before the booking even
-    /// reaches Ovation, is ovation#96, which records in terms that it has no
-    /// answer yet. This answers only whether an existing draft counts toward the
-    /// more than one test, and leaves that issue everything else (L61, L542).
+    /// IT IS DELIBERATELY NOT THE WHOLE QUESTION. Money recorded against a draft,
+    /// and a deposit recorded before the booking reaches Ovation, are
+    /// `PaymentAllocator`'s (ovation#96). This answers only whether an existing
+    /// draft counts toward the more than one test.
     private static func clientsWhoseMoneyCouldSettleMoreThanOne(
         _ read: [(invoice: Invoice, standing: InvoiceStanding)],
         heldMoney: [Client: Money]

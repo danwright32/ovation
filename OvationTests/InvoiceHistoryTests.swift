@@ -155,6 +155,63 @@ struct InvoiceHistoryTests {
         #expect(!said.contains { $0.contains("Payment recorded") })
     }
 
+    /// ovation#96, decision 3. When a draft's total falls under the money on it, the
+    /// pass releases the share and writes what still fits in its place IN THE SAME
+    /// WRITE, so the two rows carry one stamped moment. The history says the move
+    /// once, as the amount that left, and never records one payment twice.
+    @Test("a share cut when the total fell says how much moved to held money, and the payment is recorded once")
+    func ashareCutByTheTotalSaysWhereItWent() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context, sent: false)
+        let payment = Self.pay(invoice, Money(dollars: 375), by: .zelle, on: Self.day(-6), in: context)
+        let first = try #require(invoice.allocations.only)
+        first.releasedOn = Self.day(-3)
+        context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: Money(dollars: 300),
+                                         allocatedOn: Self.day(-3), source: .recordedWithThePayment))
+
+        let said = Self.said(InvoiceHistory(invoice).entries)
+
+        #expect(said == ["2 Nov | Draft created",
+                         "6 Nov | Payment recorded | $375.00 by Zelle",
+                         "9 Nov | Moved to held money | $75.00"])
+    }
+
+    @Test("held money cut when the total fell says how much moved, and is applied once")
+    func heldMoneyCutByTheTotalSaysWhereItWent() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context, sent: false)
+        let deposit = Payment(client: invoice.client, amount: Money(dollars: 500), method: .zelle,
+                              receivedOn: Self.day(-20))
+        context.insert(deposit)
+        let applied = PaymentAllocation(payment: deposit, invoice: invoice, amount: Money(dollars: 375),
+                                        allocatedOn: Self.day(-6), source: .heldMoney)
+        context.insert(applied)
+        applied.releasedOn = Self.day(-3)
+        context.insert(PaymentAllocation(payment: deposit, invoice: invoice, amount: Money(dollars: 100),
+                                         allocatedOn: Self.day(-3), source: .heldMoney))
+
+        let said = Self.said(InvoiceHistory(invoice).entries)
+
+        #expect(Array(said.suffix(2)) == ["6 Nov | Held money applied | $375.00",
+                                          "9 Nov | Moved to held money | $275.00"])
+    }
+
+    @Test("a payment taken off a live draft whole says it moved to held money, and a cancellation still releases")
+    func apaymentTakenOffWholeSaysWhereItWent() throws {
+        let context = try Self.context()
+        let draft = Self.invoice(context, sent: false)
+        _ = Self.pay(draft, Money(dollars: 100), by: .zelle, on: Self.day(-6), in: context)
+        try #require(draft.allocations.only).releasedOn = Self.day(-3)
+        let cancelled = Self.invoice(context)
+        _ = Self.pay(cancelled, Money(dollars: 100), by: .zelle, on: Self.day(-6), in: context)
+        try #require(cancelled.allocations.only).releasedOn = Self.day(-1)
+        cancelled.closure = .cancelled(on: Self.day(-1), reason: "the concert moved")
+
+        #expect(Self.said(InvoiceHistory(draft).entries).last == "9 Nov | Moved to held money | $100.00")
+        #expect(Self.said(InvoiceHistory(cancelled).entries).suffix(2)
+                    == ["11 Nov | Payment released | $100.00", "11 Nov | Cancelled"])
+    }
+
     @Test("a cancelled invoice ends with Cancelled")
     func cancelled() throws {
         let context = try Self.context()
@@ -305,4 +362,9 @@ struct InvoiceHistoryTests {
         #expect(unpriced.isUnpriced)
         #expect(!unpriced.isPaidInFull)
     }
+}
+
+private extension Array {
+    /// The one element, or nil where there is not exactly one.
+    var only: Element? { count == 1 ? first : nil }
 }
