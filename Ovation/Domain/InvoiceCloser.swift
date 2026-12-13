@@ -47,7 +47,7 @@ import SwiftData
 /// default: the caller says which, or the deletion refuses. A sent invoice is never
 /// asked, because one carrying money is not cancelled.
 enum CancelledInvoiceMoney: Equatable, Sendable {
-    /// It went back, on its own date, which is not the cancellation's date.
+    /// It went back, on its own date, which is not the day the draft is deleted.
     case refunded(amount: Money, on: BusinessDate, method: PaymentMethod?)
     /// Nothing went back. The allocations are released and the money stays on the
     /// client for the next invoice, where PRD 5.14a already gives it a home.

@@ -12,7 +12,7 @@
 // copy passes that pin, which is the proof it describes the stores already out
 // there rather than a guess at them.
 //
-// WHY ALL ELEVEN, for the reason version 1's copy records: SwiftData keys an
+// WHY ALL OF THEM, for the reason version 1's copy records: SwiftData keys an
 // entity by its CLASS NAME, so a version that reuses another version's type for
 // anything it is related to dies casting the model, and every one of Ovation's
 // models sits in one relationship graph.

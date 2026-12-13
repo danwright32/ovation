@@ -1,5 +1,5 @@
-// Draws the veil and the short cancel confirmation Dan settled on 2026-10-08 ("Cancel
-// invoice 1123?" with Keep it and Cancel it), in the settled panel's own classes, with
+// Draws the veil and the short cancel confirmation Dan settled ("Cancel invoice"
+// and the fixture's number, with Keep it and Cancel it), in the settled panel's own classes, with
 // Cancel and redraft placed where the option says. Nothing else differs between options.
 function el(tag, cls, text) {
   var e = document.createElement(tag);
