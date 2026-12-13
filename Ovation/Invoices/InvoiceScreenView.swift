@@ -812,8 +812,11 @@ struct InvoiceScreenView: View {
     /// `ActionWord`, whose underline is the treatment reserved for the one action
     /// a surface is for, and `check-one-action-word.sh` refuses a second
     /// underline anywhere in the app's Swift.
+    ///
+    /// THE WORD IS THE LIST'S, read from the one place it is written, because the
+    /// list's row says it to bring Dan here and the two must stay one word.
     private var addWord: some View {
-        quietWord("Add a line") { lineBeingAdded = LineBeingAdded() }
+        quietWord(InvoiceListPresenter.Action.addALine) { lineBeingAdded = LineBeingAdded() }
     }
 
     /// CANCEL TAKES ADD A LINE'S PLACE, IN THE SAME SPOT, while a line is being

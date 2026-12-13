@@ -435,7 +435,7 @@ struct NewInvoiceTests {
         return (band.band, try #require(band.rows.first { $0.invoiceID == id }))
     }
 
-    @Test("a draft from scratch kept with no line sits with the drafts to send, says it has no price rather than comped, and offers Send, which the gate refuses for charging nothing")
+    @Test("a draft from scratch kept with no line sits with the drafts to send, says it has no price rather than comped, and offers Add a line until it has one, then Send")
     func adraftKeptWithNoLineIsListedAsADraftWithNoPrice() async throws {
         let (container, clients) = try Self.store()
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
@@ -454,9 +454,16 @@ struct NewInvoiceTests {
         #expect(listed.row.shootDate == "10 Nov 2026")
         #expect(listed.row.number == "draft")
         #expect(listed.row.amount == "no price")
-        #expect(listed.row.action == InvoiceListPresenter.Action.send)
+        #expect(listed.row.action == InvoiceListPresenter.Action.addALine)
         #expect(try Self.screen(id, in: container).refusal
                 == ReviewGate.sentence(for: .nothingIsBeingCharged))
+
+        try await Self.addLine(Money(dollars: 400), to: id, in: container)
+
+        let withALine = try Self.listed(id, in: container)
+        #expect(withALine.row.action == InvoiceListPresenter.Action.send)
+        #expect(withALine.row.amount != "no price")
+        #expect(try Self.screen(id, in: container).mayReview)
     }
 
     // MARK: leaving, and what a quit leaves

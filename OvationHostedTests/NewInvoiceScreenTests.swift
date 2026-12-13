@@ -445,6 +445,33 @@ struct NewInvoiceScreenTests {
         #expect(head.buttons.contains("Set the date of the work"))
     }
 
+    @Test("a draft with no line offers Add a line on its row in place of Send, and pressing it opens that draft on the invoice screen")
+    func addALineOnADraftWithNoLineOpensIt() async throws {
+        let stored = try Self.store(clients: ["Gallery Nine"])
+        let id = try await FromScratchDrafter(modelContainer: stored.0)
+            .draft(for: stored.1[0], kind: .printSale, workDay: BusinessCalendar.day(forKey: "2026-11-10"),
+                   at: Pricing.standardHourlyRate, on: Self.today)
+        let world = try Self.world(over: stored)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        #expect(try await Self.current(in: world.shell) == nil, "an invoice was open before anything was pressed")
+
+        let found = Found()
+        try await world.shell.inspection.inspect { view in
+            found.buttons = view.findAll(ViewType.Button.self)
+                .compactMap { try? $0.labelView().text().string() }
+            try view.find(button: InvoiceListPresenter.Action.addALine).tap()
+        }
+        #expect(!found.buttons.contains(InvoiceListPresenter.Action.send),
+                "Send was offered on a draft with nothing to send")
+
+        let screen = try await Self.screen(in: world.shell, "Add a line opened no draft") {
+            $0.presenter.editMenuFacts.id == id
+        }
+        #expect(screen.presenter.client == "Gallery Nine")
+        #expect(screen.presenter.lines.isEmpty, "the draft opened already has a line")
+    }
+
     @Test("a second New invoice leaves the first draft, which had no client, and opens its own")
     func asecondNewInvoiceLeavesTheFirst() async throws {
         let world = try Self.world()

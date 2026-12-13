@@ -340,11 +340,15 @@ final class InvoiceListPresenter {
         static let addDate = "Add date"
         static let addHours = "Add hours"
         static let addTaxStatus = "Add tax status"
+        /// ovation#914. What a draft with nothing on it waits for, in Send's place.
+        /// THE INVOICE SCREEN'S OWN CONTROL READS THIS SAME WORD, so the row and the
+        /// control it leads to cannot come to name the one act two ways.
+        static let addALine = "Add a line"
 
         /// Every word, in one list, so what follows cannot be asked about a word
         /// nobody added to it (L41, L113).
         static let all = [send, remind, markCleared, markUnsent, useItHere,
-                          addDate, addHours, addTaxStatus]
+                          addDate, addHours, addTaxStatus, addALine]
 
         /// Where pressing this word takes you, or nil where nothing does what the
         /// word says yet (ovation#450).
@@ -384,9 +388,12 @@ final class InvoiceListPresenter {
         ///                      pane. Named here rather than left out, because
         ///                      this is the one whose destination exists and is
         ///                      still out of reach.
+        ///   `Add a line`       the invoice screen, where a line is added to any
+        ///                      draft, booked or made from scratch (ovation#914).
+        ///                      LIVE.
         static func destination(of action: String, onADraftFromScratch: Bool) -> Destination? {
             switch action {
-            case addHours: return .theInvoiceScreen
+            case addHours, addALine: return .theInvoiceScreen
             case addDate: return onADraftFromScratch ? .theInvoiceScreen : nil
             case markUnsent: return .settleTheSend
             case send: return .theReviewSheet
@@ -547,20 +554,19 @@ final class InvoiceListPresenter {
             case .durationLongerThanAShoot, .discountExceedsSubtotal, .totalBelowZero,
                  .paymentInstructionsNotSet, .contactDetailsNotSet:
                 continue
-            // ovation#458. A MISSING FACT, unlike the five above, and still no word
-            // here. The words in this column are PRD 46a's vocabulary and the
-            // sidebar card counts by them, so an eighth is a change to a settled
-            // screen rather than a line in this switch, and ovation#450 owns that
-            // question for all of them at once. Until it is answered the row offers
-            // Send and the gate refuses by name, which is what the five above
-            // already do. File > New invoice reaches this state: its draft has no
-            // line until one is added, and it is kept in the list once it has
-            // a client (ovation#914).
+            // ovation#914. A MISSING FACT, unlike those above, and the row names
+            // it: a draft with nothing on it waits for a line, and Send on it could
+            // only be refused. It holds for any unsent draft, booked or made from
+            // scratch, and File > New invoice is what reaches it: its draft has no
+            // line until one is added, and is kept in the list once it has a
+            // client. Being a thing the draft waits for, it is not counted on the
+            // card, like every other word this function answers.
             case .nothingIsBeingCharged:
-                continue
-            // ovation#914. A MISSING KIND gets no word for the same reason, and the
-            // missing date of the work is already `Add date` above. The launch day's
-            // three are settings, like the footer's two, and are not this row's to say.
+                return Action.addALine
+            // ovation#914. A MISSING KIND has no word in this column, so the row
+            // goes on to whatever else the draft waits for, and the missing date of
+            // the work is already `Add date` above. The launch day's three are
+            // settings, like the footer's two, and are not this row's to say.
             case .kindNotChosen, .workDateNotGiven, .workBeforeLaunchDay,
                  .launchDayNotConfirmed, .launchDayUnreadable:
                 continue

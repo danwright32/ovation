@@ -59,7 +59,8 @@ struct ActionDestinationTests {
     /// (L41, L113).
     @Test("every other word has nowhere to go, and is enumerated rather than assumed")
     func everyotherWordHasNowhereToGo() {
-        let live = [InvoiceListPresenter.Action.addHours, InvoiceListPresenter.Action.markUnsent,
+        let live = [InvoiceListPresenter.Action.addHours, InvoiceListPresenter.Action.addALine,
+                    InvoiceListPresenter.Action.markUnsent,
                     InvoiceListPresenter.Action.send, InvoiceListPresenter.Action.remind]
         let expected = Set(InvoiceListPresenter.Action.all).subtracting(live)
 
@@ -85,22 +86,32 @@ struct ActionDestinationTests {
         }
     }
 
+    /// ovation#914. A LINE IS ADDED ON THE INVOICE SCREEN, on any draft, so the
+    /// word goes there whatever stands behind the row it is on.
+    @Test("Add a line opens the invoice screen, on a booked draft and on one made from scratch",
+          arguments: [false, true])
+    func addALineOpensTheInvoiceScreen(fromScratch: Bool) {
+        #expect(InvoiceListPresenter.Action.destination(of: InvoiceListPresenter.Action.addALine,
+                                                        onADraftFromScratch: fromScratch)
+                == .theInvoiceScreen)
+    }
+
     /// AND THE WORDS THEMSELVES ARE UNCHANGED, which is the constraint ovation#450
     /// names in as many words. PRD 46a counts the list's rows BY their action, so
     /// the sidebar card's five counts come off exactly these strings: a word
     /// softened into "Add hours when you can" would silently move a count (L683).
-    @Test("the eight words are exactly the eight the sidebar card counts by")
+    @Test("the words are exactly these, the ones the sidebar card counts by among them")
     func thewordsAreUnchanged() {
         #expect(InvoiceListPresenter.Action.all == [
             "Send", "Remind", "Mark cleared", "Mark unsent",
-            "Use it here", "Add date", "Add hours", "Add tax status",
+            "Use it here", "Add date", "Add hours", "Add tax status", "Add a line",
         ])
     }
 
     /// A WORD NOBODY DEFINED IS NOT LIVE. The lookup is over strings, so a typo
     /// at a call site must read as nowhere to go rather than as the live case,
     /// which would put back the dead control this exists to remove (L42).
-    @Test("a word that is not one of the eight has nowhere to go", arguments: [
+    @Test("a word that is not one of the list's own has nowhere to go", arguments: [
         "", "add hours", "Add Hours", "Add hours ", "Open",
     ])
     func anunknownWordIsNotLive(word: String) {

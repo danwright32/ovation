@@ -397,6 +397,59 @@ struct InvoiceListPresenterTests {
         #expect(list.bands.flatMap(\.rows).contains { $0.invoiceID == blocked.persistentModelID })
     }
 
+    // MARK: a draft with no line (ovation#914)
+
+    /// A draft that lacks only something to charge: a client whose tax status is
+    /// answered, a kind, a date, and no line. A booked one has its shoot's times,
+    /// so the hours are not what it waits for.
+    private static func linelessDraft(_ context: ModelContext, for client: Client,
+                                      offset: Int, booked: Bool) -> Invoice {
+        let invoice = Invoice(client: client, kind: .photography, invoiceDate: day(offset),
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        context.insert(invoice)
+        if booked {
+            let shoot = Shoot(name: "Autumn Evensong", when: .dayOnly(day(offset)), venue: nil)
+            shoot.shotFrom = ClockTime("19:00")
+            shoot.shotUntil = ClockTime("20:30")
+            invoice.add(shoot)
+        }
+        return invoice
+    }
+
+    @Test("a draft with no line offers Add a line where Send would be, is not counted to send, and says no price",
+          arguments: [false, true], [-2, 0, 3])
+    func adraftWithNoLineOffersAddALine(booked: Bool, offset: Int) throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harbor Light Opera")
+        let draft = Self.linelessDraft(context, for: client, offset: offset, booked: booked)
+        #expect(draft.wasMadeFromScratch == !booked, "the fixture is not the kind of draft it says")
+        #expect(draft.refusals == [.nothingIsBeingCharged], "something else stands in front of the line")
+
+        let list = Self.present([draft])
+
+        let row = try #require(list.bands.flatMap(\.rows).first { $0.invoiceID == draft.persistentModelID })
+        #expect(row.action == InvoiceListPresenter.Action.addALine)
+        #expect(row.amount == "no price")
+        #expect(!row.isCountedOnCard)
+        #expect(list.card.isEmpty, "a draft with nothing on it was counted as something to do")
+    }
+
+    @Test("once the draft has a line, Send is back on its row and the card counts it",
+          arguments: [false, true])
+    func adraftGivenALineOffersSendAgain(booked: Bool) throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harbor Light Opera")
+        let draft = Self.linelessDraft(context, for: client, offset: -2, booked: booked)
+        #expect(Self.present([draft]).bands.flatMap(\.rows).map(\.action)
+                == [InvoiceListPresenter.Action.addALine])
+
+        draft.add(LineItem.flat(Money(dollars: 400), describedAs: "Print, 16 by 20"))
+
+        let list = Self.present([draft])
+        #expect(list.bands.flatMap(\.rows).map(\.action) == [InvoiceListPresenter.Action.send])
+        #expect(list.card == [.init(label: "To send", count: 1)])
+    }
+
     @Test("a line with nothing to count is not drawn, because a card of zeroes is noise")
     func acardLineWithNothingIsNotDrawn() throws {
         let context = try Self.store()
