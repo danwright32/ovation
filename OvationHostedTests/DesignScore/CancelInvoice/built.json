@@ -1,7 +1,7 @@
 {
   "chrome": {
     "captured": "chrome.png",
-    "from": "frame f1 of docs/design/cancel-invoice.html, drawn by chrome-picture.mjs at 1112 wide with the round's slot emptied",
+    "from": "frame f1 of docs/design/settled/cancel-invoice.html, drawn by chrome-picture.mjs at 1112 wide with the round's slot emptied",
     "slot": [
       24,
       24,

@@ -1,5 +1,5 @@
 // ovation#47. The built side of the cancel panel's design score, against
-// docs/design/cancel-invoice.html:
+// docs/design/settled/cancel-invoice.html:
 //
 //     bash scripts/design-score.sh cancel-invoice
 //

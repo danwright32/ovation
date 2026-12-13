@@ -6,7 +6,7 @@ import Testing
 /// view: what the asking panel says at each step, what its two answers write, what
 /// the screen knows before it asks, and how a cancelled invoice reads afterwards.
 ///
-/// The settled design is `docs/design/cancel-invoice.html`, D1 to D5. What the panel
+/// The settled design is `docs/design/settled/cancel-invoice.html`, D1 to D5. What the panel
 /// looks like on screen and that the shell carries it are
 /// `OvationHostedTests/CancelInvoicePanelTests.swift`.
 @MainActor

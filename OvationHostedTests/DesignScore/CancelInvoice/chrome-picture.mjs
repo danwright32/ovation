@@ -15,7 +15,7 @@
 // beside the picture, so the snapshot dims and centers over exactly the area the
 // design does.
 //
-// Run it again whenever docs/design/cancel-invoice.html is settled again. It reads
+// Run it again whenever docs/design/settled/cancel-invoice.html is settled again. It reads
 // that file and writes chrome.png and built.json in this folder, nothing else.
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -24,7 +24,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..", "..");
-const design = join(repo, "docs", "design", "cancel-invoice.html");
+const design = join(repo, "docs", "design", "settled", "cancel-invoice.html");
 const tools = process.env.DESIGN_SCORE_TOOLS || join(homedir(), ".claude", "skills", "design-rounds", "score");
 const web = await import(pathToFileURL(join(tools, "capture-web.mjs")).href);
 
@@ -58,7 +58,7 @@ try {
   const built = {
     chrome: {
       captured: "chrome.png",
-      from: `frame ${frame} of docs/design/cancel-invoice.html, drawn by chrome-picture.mjs at ${width} wide with the round's slot emptied`,
+      from: `frame ${frame} of docs/design/settled/cancel-invoice.html, drawn by chrome-picture.mjs at ${width} wide with the round's slot emptied`,
       slot,
       width,
     },
