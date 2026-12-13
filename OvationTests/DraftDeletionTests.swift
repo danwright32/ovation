@@ -287,6 +287,24 @@ struct DraftDeletionTests {
         #expect(try world.presenter(today: today).deletion == nil, "a deleted draft is not asked about again")
     }
 
+    @Test("a delete that lands tells the screen nothing")
+    func aLandedDeleteSaysNothing() async {
+        #expect(await DraftDeletion.sentence(after: {}) == nil)
+    }
+
+    @Test("a delete the writer refuses tells the screen the refusal's own sentence")
+    func aRefusedDeleteSaysTheRefusal() async {
+        let said = await DraftDeletion.sentence(after: { throw DraftDeletionRefusal.sent })
+        #expect(said == DraftDeletionRefusal.sent.sentence)
+    }
+
+    @Test("a delete that fails for any other reason says the draft was not deleted, and why")
+    func aFailedDeleteSaysItWasNotDeleted() async {
+        struct StoreFault: Error, CustomStringConvertible { var description: String { "the disk is full" } }
+        let said = await DraftDeletion.sentence(after: { throw StoreFault() })
+        #expect(said == "That draft could not be deleted: the disk is full")
+    }
+
     @Test("what the kept line says the client will hold is what they hold once the delete has run")
     func theKeptLineIsWhatTheDeleteWrites() async throws {
         let world = try Self.world()

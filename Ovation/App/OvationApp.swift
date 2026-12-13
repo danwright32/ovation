@@ -729,15 +729,10 @@ struct OvationApp: App {
                      // for no reason, so none is recorded.
                      writeDeletion: opened.map { container in
                          { invoice, money in
-                             do {
+                             await DraftDeletion.sentence {
                                  try await InvoiceCloser(modelContainer: container)
                                      .delete(invoice, reason: "", money: money,
                                              on: .stamping(Date()))
-                                 return nil
-                             } catch let refusal as DraftDeletionRefusal {
-                                 return refusal.sentence
-                             } catch {
-                                 return "That draft could not be deleted: \(error)"
                              }
                          }
                      },

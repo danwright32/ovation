@@ -86,6 +86,20 @@ struct DraftDeletion: Equatable {
         return Deposit(amount: paid, arrivals: max(payments.count, 1),
                        method: latest.payment?.method ?? .notRecorded, on: arrived(latest))
     }
+
+    /// What the screen is told once a delete has been tried: nothing when it
+    /// landed, a refusal's own sentence, or any other failure named, so a fault
+    /// never reads as a delete that happened.
+    static func sentence(after attempt: @Sendable () async throws -> Void) async -> String? {
+        do {
+            try await attempt()
+            return nil
+        } catch let refusal as DraftDeletionRefusal {
+            return refusal.sentence
+        } catch {
+            return "That draft could not be deleted: \(error)"
+        }
+    }
 }
 
 /// What the panel holds while it is open, and everything derived from it.
