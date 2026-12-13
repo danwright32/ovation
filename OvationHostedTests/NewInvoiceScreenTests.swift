@@ -55,20 +55,17 @@ struct NewInvoiceScreenTests {
         }
     }
 
-    /// - Parameter refusing: where given, every change from the head is refused with
-    ///   this sentence in place of being written.
+    /// - Parameters:
+    ///   - stored: a store made beforehand with `store(clients:)`, for a case that
+    ///     needs an invoice in the list the window is built with. The window reads
+    ///     its list once, as it is built.
+    ///   - refusing: where given, every change from the head is refused with this
+    ///     sentence in place of being written.
     private static func world(clients names: [String] = ["Gallery Nine", "Larkspur Strings"],
+                              over stored: (ModelContainer, [PersistentIdentifier])? = nil,
                               refusing: String? = nil,
                               showing destination: Destination = .invoices) throws -> World {
-        let container = try OvationSchema.container(inMemory: true)
-        var made: [Client] = []
-        for name in names {
-            let client = Client(name: name, taxStatus: .notExempt)
-            client.email = "accounts@\(name.lowercased().filter(\.isLetter)).example"
-            container.mainContext.insert(client)
-            made.append(client)
-        }
-        try container.mainContext.save()
+        let (container, clients) = try stored ?? store(clients: names)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let source = InvoiceListSource(over: container, problems: problems, now: { noon })
         let command = NewInvoiceCommand()
@@ -100,8 +97,21 @@ struct NewInvoiceScreenTests {
             newInvoice: command)
         let shell = try root.inspect().find(ShellView.self).actualView()
         return World(container: container, source: source, command: command, problems: problems,
-                     rail: rail, shell: shell, clients: made.map(\.persistentModelID),
-                     writes: writes)
+                     rail: rail, shell: shell, clients: clients, writes: writes)
+    }
+
+    /// A store holding these clients, each one a draft can be reviewed for.
+    private static func store(clients names: [String]) throws -> (ModelContainer, [PersistentIdentifier]) {
+        let container = try OvationSchema.container(inMemory: true)
+        var made: [Client] = []
+        for name in names {
+            let client = Client(name: name, taxStatus: .notExempt)
+            client.email = "accounts@\(name.lowercased().filter(\.isLetter)).example"
+            container.mainContext.insert(client)
+            made.append(client)
+        }
+        try container.mainContext.save()
+        return (container, made.map(\.persistentModelID))
     }
 
     @MainActor
@@ -408,6 +418,31 @@ struct NewInvoiceScreenTests {
         await Task { @MainActor in }.value
         try await world.writes.settled()
         #expect(try Self.invoices(in: world.container).map(\.persistentModelID) == [world.command.asked].compactMap { $0 })
+    }
+
+    // MARK: coming back to one from the list
+
+    @Test("Add date on the list's row for a draft from scratch opens that draft on the invoice screen, where the date of the work is offered")
+    func addDateOnADraftFromScratchOpensItWhereTheDateIsSet() async throws {
+        let stored = try Self.store(clients: ["Gallery Nine"])
+        let id = try await FromScratchDrafter(modelContainer: stored.0)
+            .draft(for: stored.1[0], kind: nil, workDay: nil, at: Pricing.standardHourlyRate,
+                   on: Self.today)
+        let world = try Self.world(over: stored)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        #expect(try await Self.current(in: world.shell) == nil, "an invoice was open before anything was pressed")
+
+        try await world.shell.inspection.inspect { view in
+            try view.find(button: InvoiceListPresenter.Action.addDate).tap()
+        }
+
+        let screen = try await Self.screen(in: world.shell, "Add date opened no draft from scratch") {
+            $0.presenter.editMenuFacts.id == id && $0.presenter.fromScratch != nil
+        }
+        #expect(screen.presenter.client == "Gallery Nine")
+        let head = try await Self.words(of: world.shell)
+        #expect(head.buttons.contains("Set the date of the work"))
     }
 
     @Test("a second New invoice leaves the first draft, which had no client, and opens its own")

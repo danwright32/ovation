@@ -500,6 +500,11 @@ extension OvationSchemaV9 {
             bookingKey == nil && importKey == nil && importBatchID == nil && shoots.isEmpty
         }
 
+        /// Whether the invoice screen offers this invoice's client, kind and date of
+        /// the work to choose: nothing stands behind it and it has not gone out. The
+        /// one answer the screen's head and the list's `Add date` both read.
+        var isADraftFromScratch: Bool { wasMadeFromScratch && sentStatus == .notSent }
+
         func add(_ item: LineItem) {
             item.sortIndex = (lineItems.map(\.sortIndex).max() ?? -1) + 1
             lineItems.append(item)

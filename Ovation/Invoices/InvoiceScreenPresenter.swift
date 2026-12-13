@@ -434,7 +434,7 @@ final class InvoiceScreenPresenter {
         refusalAtTheFoot = refusal.map(answered.contains) == true ? nil : refusal
         shoots = invoice.orderedShoots.map { Self.timed($0, on: invoice) }
         mayEdit = invoice.sentStatus == .notSent
-        fromScratch = invoice.wasMadeFromScratch && invoice.sentStatus == .notSent
+        fromScratch = invoice.isADraftFromScratch
             ? FromScratchHead(
                 clients: ClientsPresenter.inNameOrder(clients).map {
                     FromScratchHead.ClientChoice(

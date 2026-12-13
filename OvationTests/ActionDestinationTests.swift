@@ -18,7 +18,7 @@ struct ActionDestinationTests {
     /// the shoot's times is what that screen offers (ovation#467).
     @Test("Add hours goes to the invoice screen, which is the screen that types them")
     func addhoursGoesToTheInvoiceScreen() {
-        #expect(InvoiceListPresenter.Action.destination(of: InvoiceListPresenter.Action.addHours)
+        #expect(InvoiceListPresenter.Action.destination(of: InvoiceListPresenter.Action.addHours, onADraftFromScratch: false)
                     == .theInvoiceScreen)
     }
 
@@ -29,7 +29,7 @@ struct ActionDestinationTests {
     func markunsentSettlesTheSend() {
         let word = InvoiceListPresenter.Action.markUnsent
         #expect(word == "Mark unsent")
-        #expect(InvoiceListPresenter.Action.destination(of: word) == .settleTheSend)
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == .settleTheSend)
         #expect(InvoiceListPresenter.cardLine(for: word) == "To confirm")
     }
 
@@ -39,7 +39,7 @@ struct ActionDestinationTests {
     @Test("Send opens the review sheet, and still counts under To send")
     func sendOpensTheReviewSheet() {
         let word = InvoiceListPresenter.Action.send
-        #expect(InvoiceListPresenter.Action.destination(of: word) == .theReviewSheet)
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == .theReviewSheet)
         #expect(InvoiceListPresenter.cardLine(for: word) == "To send")
     }
 
@@ -49,7 +49,7 @@ struct ActionDestinationTests {
     @Test("Remind opens the review sheet on a reminder, and still counts under To chase")
     func remindOpensTheReminder() {
         let word = InvoiceListPresenter.Action.remind
-        #expect(InvoiceListPresenter.Action.destination(of: word) == .theReminderSheet)
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == .theReminderSheet)
         #expect(InvoiceListPresenter.cardLine(for: word) == "To chase")
     }
 
@@ -64,9 +64,25 @@ struct ActionDestinationTests {
         let expected = Set(InvoiceListPresenter.Action.all).subtracting(live)
 
         let nowhere = Set(InvoiceListPresenter.Action.all
-            .filter { InvoiceListPresenter.Action.destination(of: $0) == nil })
+            .filter { InvoiceListPresenter.Action.destination(of: $0, onADraftFromScratch: false) == nil })
 
         #expect(nowhere == expected, "\(nowhere.symmetricDifference(expected)) disagrees")
+    }
+
+    /// ovation#914. A DRAFT MADE FROM SCRATCH SETS ITS OWN DATE ON THE INVOICE
+    /// SCREEN, so `Add date` on its row has somewhere to go, and on any other row
+    /// it still has not. No other word is moved by which row it is on.
+    @Test("on a draft made from scratch Add date opens the invoice screen, and every other word goes where it went")
+    func onADraftFromScratchAddDateOpensTheInvoiceScreen() {
+        let addDate = InvoiceListPresenter.Action.addDate
+        #expect(InvoiceListPresenter.Action.destination(of: addDate, onADraftFromScratch: true)
+                == .theInvoiceScreen)
+        #expect(InvoiceListPresenter.Action.destination(of: addDate, onADraftFromScratch: false) == nil)
+        for word in InvoiceListPresenter.Action.all where word != addDate {
+            #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: true)
+                    == InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false),
+                    "\(word) goes somewhere else on a draft made from scratch")
+        }
     }
 
     /// AND THE WORDS THEMSELVES ARE UNCHANGED, which is the constraint ovation#450
@@ -88,6 +104,6 @@ struct ActionDestinationTests {
         "", "add hours", "Add Hours", "Add hours ", "Open",
     ])
     func anunknownWordIsNotLive(word: String) {
-        #expect(InvoiceListPresenter.Action.destination(of: word) == nil)
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == nil)
     }
 }

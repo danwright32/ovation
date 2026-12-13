@@ -60,6 +60,9 @@ final class InvoiceListPresenter {
         /// search matches against: a combined invoice names only its last shoot,
         /// and a search for its first must still find it.
         var shootNames: [String] = []
+        /// ovation#914. Whether this is a draft made from scratch, whose own date is
+        /// set on the invoice screen, so `Add date` on it has somewhere to go.
+        var isADraftFromScratch = false
 
         /// Whether the card counts this row, which is decided by the ACTION and
         /// therefore cannot disagree with what the row offers.
@@ -354,7 +357,8 @@ final class InvoiceListPresenter {
         ///
         /// TOTAL, AND EACH ANSWER IS A DECISION. A word added later has to be
         /// answered here rather than taking a default that reads as considered
-        /// (L113, L129). Today four have somewhere to go, and this is the
+        /// (L113, L129). Today four have somewhere to go on every row and one more on
+        /// one kind of row, and this is the
         /// measurement rather than an impression:
         ///
         ///   `Add hours`        the invoice screen, which the list already opens
@@ -362,13 +366,13 @@ final class InvoiceListPresenter {
         ///                      (ovation#467). LIVE.
         ///   `Send`             the review sheet over that invoice, opened over
         ///                      the list (ovation#517). LIVE.
-        ///   `Add date`         setting the invoice's own date. The invoice screen
-        ///                      offers that on a draft made from scratch only
-        ///                      (ovation#914); on any other invoice it types the
-        ///                      SHOOT's times and nothing else. This word is
-        ///                      answered for every row at once, so it still goes
-        ///                      nowhere, and such a draft's date is set by
-        ///                      opening its row.
+        ///   `Add date`         setting the invoice's own date. ON A DRAFT MADE
+        ///                      FROM SCRATCH, the invoice screen, whose head
+        ///                      offers the date of the work (ovation#914). LIVE.
+        ///                      On any other invoice no screen offers it: there
+        ///                      the invoice screen types the SHOOT's times and
+        ///                      nothing else. It is the one word whose answer
+        ///                      depends on the row it is on.
         ///   `Use it here`      applying a client's held money to this invoice,
         ///                      PRD 14, which no screen offers.
         ///   `Mark cleared`     ovation#48.
@@ -381,9 +385,10 @@ final class InvoiceListPresenter {
         ///                      pane. Named here rather than left out, because
         ///                      this is the one whose destination exists and is
         ///                      still out of reach.
-        static func destination(of action: String) -> Destination? {
+        static func destination(of action: String, onADraftFromScratch: Bool) -> Destination? {
             switch action {
             case addHours: return .theInvoiceScreen
+            case addDate: return onADraftFromScratch ? .theInvoiceScreen : nil
             case markUnsent: return .settleTheSend
             case send: return .theReviewSheet
             case remind: return .theReminderSheet
@@ -434,7 +439,8 @@ final class InvoiceListPresenter {
             amount: amount(invoice),
             action: action(for: invoice, band: band),
             age: age(of: standing, in: band),
-            shootNames: shoots.map(\.name))
+            shootNames: shoots.map(\.name),
+            isADraftFromScratch: invoice.isADraftFromScratch)
     }
 
     /// The dates a combined invoice covers, as one span, and nil where there is
