@@ -214,7 +214,10 @@ struct InvoiceScreenView: View {
     /// Lets a hosted test reach this screen's `@State` while it is on screen
     /// (ovation#485), which is how the line being added is driven the way Dan
     /// drives it. Nothing in the app sends to it.
-    let inspection = Inspection<Self>()
+    ///
+    /// THE SHELL HANDS ITS OWN, because it builds this screen again whenever its
+    /// body runs, and a test can only hold the one that outlives each building.
+    var inspection = Inspection<InvoiceScreenView>()
 
     /// The design record's own column widths, named once so the header and every
     /// row are laid out by one declaration and cannot drift apart (L553).

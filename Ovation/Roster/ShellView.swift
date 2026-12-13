@@ -189,6 +189,12 @@ struct ShellView: View {
     /// never fires in the app (see `Inspection`).
     let inspection = Inspection<Self>()
 
+    /// The same for the invoice screen this shell draws. HELD HERE AND HANDED DOWN,
+    /// because the screen is built again each time this body runs and a hook made
+    /// there would be a different one each time, which no test could hold on to.
+    /// The screen's own `@State` reads as it is on screen only through this.
+    let screenInspection = Inspection<InvoiceScreenView>()
+
     var body: some View {
         HStack(spacing: 0) {
             rail
@@ -821,7 +827,16 @@ struct ShellView: View {
                     refusedReview: refusedReview,
                     resend: reviewer == nil ? nil : { kind in startResend(kind) },
                     refusedResend: refusedResend,
-                    history: historyControls)
+                    history: historyControls,
+                    inspection: screenInspection)
+                // THE SCREEN IS THE INVOICE'S, NOT THIS PLACE IN THE WINDOW'S. One
+                // invoice can take another's place without the list between them
+                // (New invoice pressed over an open one), and a screen kept by its
+                // place would keep what it holds for itself, a panel left open or
+                // a line half added, and draw it over the invoice that arrived.
+                // The same invoice read again after a write keeps its identity,
+                // and so keeps what is being typed.
+                .id(open.editMenuFacts.id)
             } else if let invoices {
                 InvoiceListView(presenter: invoices, heldMoney: heldMoney,
                                 selected: $selectedInvoice,

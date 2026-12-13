@@ -488,6 +488,49 @@ struct NewInvoiceScreenTests {
         #expect(try Self.invoices(in: world.container).map(\.persistentModelID) == [second])
     }
 
+    /// What the invoice screen holds AS IT IS ON SCREEN: which invoice, and whether
+    /// its date panel is open. Read through the hook the shell hands its screen,
+    /// because a screen read out of the shell's body has state that was never
+    /// installed, and its panel reads as closed whatever is on screen.
+    private static func onScreen(in shell: ShellView) async throws
+        -> (invoice: PersistentIdentifier, panelIsOpen: Bool) {
+        let found = Found()
+        try await shell.screenInspection.inspect { view in
+            found.screen = try view.actualView()
+            found.panel = try? view.find(AnotherDatePanel.self).actualView()
+        }
+        let screen = try #require(found.screen, "no invoice screen is on screen")
+        return (screen.presenter.editMenuFacts.id, found.panel != nil)
+    }
+
+    @Test("New invoice pressed over an open draft starts the new draft's screen with nothing the last one left open: a date panel open on the first is closed on the second")
+    func anewDraftsScreenKeepsNothingTheLastOneLeftOpen() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        _ = try await Self.pressNewInvoice(in: world)
+        let first = try #require(world.command.asked)
+        try await world.shell.screenInspection.inspect { view in
+            try view.find(button: "Set the date of the work").tap()
+        }
+        let before = try await Self.onScreen(in: world.shell)
+        try #require(before.invoice == first)
+        try #require(before.panelIsOpen, "the panel never opened on the first draft, so nothing below is measured")
+
+        _ = try await Self.pressNewInvoice(in: world)
+
+        let second = try #require(world.command.asked)
+        var after = try await Self.onScreen(in: world.shell)
+        var tries = 0
+        while after.invoice != second, tries < 300 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            after = try await Self.onScreen(in: world.shell)
+            tries += 1
+        }
+        try #require(after.invoice == second, "the screen on screen never became the second draft's")
+        #expect(!after.panelIsOpen, "the second draft opened with the first draft's date panel over it")
+    }
+
     // MARK: what the menu is told
 
     @Test("while the payment sheet is open the shell tells New invoice why it must wait, and stops when the sheet closes")
