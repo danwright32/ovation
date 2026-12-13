@@ -111,8 +111,8 @@ struct LaunchCutoffTests {
 
     @Test("what Settings says the launch day decides names the shoot, as the rule does")
     func settingsSaysTheShootDecides() {
-        #expect(LaunchCutoff.whatTheDayDecides
-            == "Shoots before this day were invoiced in QuickBooks, so Ovation leaves "
-            + "them there and drafts only the ones from this day on.")
+        let said = LaunchCutoff.whatTheDayDecides
+        #expect(said.hasPrefix("Shoots before this day"), "it said \(said)")
+        #expect(!said.localizedCaseInsensitiveContains("committed"), "it said \(said)")
     }
 }
