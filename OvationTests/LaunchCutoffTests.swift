@@ -1,60 +1,46 @@
 import Foundation
 import Testing
 
-/// ovation#655, PRD 1d. Which bookings QuickBooks already billed, decided by one
-/// rule that the stopgap draft command and ovation#32's drain both ask.
-///
-/// THE DAY IS NEW YORK'S, and the cases are placed where that matters: a booking
-/// committed late in the evening the day before launch is already the launch day
-/// in UTC, and a rule reading the instant in UTC (or in whatever zone the Mac is
-/// set to) would draft a booking QuickBooks has billed (L39, L504).
+/// ovation#655, ovation#718, PRD 1d. Which bookings QuickBooks already billed,
+/// decided by the shoot's day through one rule that the stopgap draft command and
+/// ovation#32's drain both ask. The New York evening edge is covered where the
+/// shoot day is read from a record, in `BookingDrafterTests`.
 ///
 /// EVERY CASE USES A THROWAWAY DEFAULTS SUITE, because the setting WRITES and a
-/// test that reached `.standard` would confirm a launch day on Dan's real Ovation
-/// (L201, L2).
+/// test that reached `.standard` would confirm a launch day on Dan's real Ovation.
 @MainActor
 struct LaunchCutoffTests {
-
-    private static func instant(_ iso: String) throws -> Date {
-        try #require(ISO8601DateFormatter().date(from: iso))
-    }
 
     private static let launch = LaunchDay(dayKey: "2026-10-08")!
 
     // MARK: the rule
 
-    @Test("a booking committed the day before launch was billed in QuickBooks")
-    func thedayBeforeIsQuickBooks() throws {
-        let committed = try Self.instant("2026-10-07T17:00:00Z")
-
-        #expect(Self.launch.whoBills(bookingCommittedAt: committed)
-                == .quickBooks(committedOn: "2026-10-07"))
+    private static func shootDay(_ key: String) throws -> BusinessDate {
+        try #require(BusinessCalendar.day(forKey: key))
     }
 
-    @Test("a booking committed on launch day is Ovation's to draft")
-    func launchDayIsOvations() throws {
-        let committed = try Self.instant("2026-10-08T17:00:00Z")
-
-        #expect(Self.launch.whoBills(bookingCommittedAt: committed) == .ovation)
+    @Test("a shoot the day before launch was billed in QuickBooks")
+    func ashootTheDayBeforeIsQuickBooks() throws {
+        #expect(Self.launch.whoBills(shootOn: try Self.shootDay("2026-10-07"))
+                == .quickBooks(shootOn: "2026-10-07"))
     }
 
-    /// 23:30 in New York on the 7th is 03:30 UTC on the 8th. Read in UTC this
-    /// booking is on launch day and would be drafted a second time.
-    @Test("late on the evening before launch, in New York, is still before launch")
-    func lateTheEveningBeforeIsStillBefore() throws {
-        let committed = try Self.instant("2026-10-08T03:30:00Z")
-
-        #expect(Self.launch.whoBills(bookingCommittedAt: committed)
-                == .quickBooks(committedOn: "2026-10-07"))
+    @Test("a shoot on launch day is Ovation's to draft")
+    func ashootOnLaunchDayIsOvations() throws {
+        #expect(Self.launch.whoBills(shootOn: try Self.shootDay("2026-10-08")) == .ovation)
     }
 
-    /// And the other edge: 00:30 in New York on the 8th is launch day, though
-    /// it is only four and a half hours into the UTC day.
-    @Test("just after midnight on launch day, in New York, is launch day")
-    func justAfterMidnightIsLaunchDay() throws {
-        let committed = try Self.instant("2026-10-08T04:30:00Z")
+    @Test("a shoot months after launch is Ovation's to draft")
+    func alaterShootIsOvations() throws {
+        #expect(Self.launch.whoBills(shootOn: try Self.shootDay("2027-03-14")) == .ovation)
+    }
 
-        #expect(Self.launch.whoBills(bookingCommittedAt: committed) == .ovation)
+    /// The rule compares days, so a shoot a year before launch on the same month
+    /// and day is still before it.
+    @Test("a shoot on the same month and day a year earlier is before launch")
+    func thesameDateAYearEarlierIsBefore() throws {
+        #expect(Self.launch.whoBills(shootOn: try Self.shootDay("2025-10-08"))
+                == .quickBooks(shootOn: "2025-10-08"))
     }
 
     @Test("a day key that is not a calendar day is refused rather than made plausible")

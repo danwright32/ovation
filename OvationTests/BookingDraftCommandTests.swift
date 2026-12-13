@@ -295,10 +295,11 @@ struct BookingDraftCommandTests {
         #expect(command.mayRun)
     }
 
-    /// The measured record was committed on 2026-09-06; with launch day the 7th it
+    /// The measured record's shoot was on 2026-09-06; with launch day the 7th it
     /// was billed in QuickBooks, so the press makes no draft and SAYS so, rather
-    /// than drafting nothing in silence (L98, L12).
-    @Test("a booking from before launch day is left to QuickBooks, and the press says so")
+    /// than drafting nothing in silence. The sentence names the shoot, which is
+    /// what decided it (ovation#718), and not when it was committed.
+    @Test("a shoot from before launch day is left to QuickBooks, and the press says so by its shoot")
     func abookingBeforeLaunchIsLeftToQuickBooks() async throws {
         let container = try OvationSchema.container(inMemory: true)
         let command = BookingDraftCommand(launchCutoff: try Self.launchedEarlier("2026-09-07"),
@@ -314,6 +315,8 @@ struct BookingDraftCommandTests {
         let raised = try #require(problems.open.first { $0.kind == .bookingsLeftToQuickBooks })
         #expect(raised.sentence.contains("QuickBooks"), "it said \(raised.sentence)")
         #expect(raised.sentence.contains("7 Sep 2026"), "it does not name launch day: \(raised.sentence)")
+        #expect(raised.sentence.contains("shoot"), "it does not say the shoot decided it: \(raised.sentence)")
+        #expect(!raised.sentence.contains("committed"), "it still judges by commit: \(raised.sentence)")
         guard case .finished(_, let said) = command.progress else {
             Issue.record("the press did not finish: \(command.progress)")
             return
