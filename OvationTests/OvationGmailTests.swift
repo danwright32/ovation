@@ -334,7 +334,10 @@ struct BackstageGrantTests {
 
             #expect(try await manager.validAccessToken() == "saved")
             #expect(manager.isConnected)
-            #expect(OvationGmail.mailbox(connection: { manager }) != nil)
+            guard case .readable = OvationGmail.mailbox(connection: { manager }) else {
+                Issue.record("a fully granted token gave no mailbox")
+                return
+            }
         }
     }
 
@@ -352,7 +355,10 @@ struct BackstageGrantTests {
                 _ = try await manager.validAccessToken()
             }
             // The mailbox match reads nothing and writes nothing until the grant is renewed.
-            #expect(OvationGmail.mailbox(connection: { manager }) == nil)
+            guard case .notSignedIn = OvationGmail.mailbox(connection: { manager }) else {
+                Issue.record("a send only token was not read as needing a sign in")
+                return
+            }
         }
     }
 

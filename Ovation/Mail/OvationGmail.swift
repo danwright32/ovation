@@ -133,17 +133,22 @@ enum OvationGmail {
         }))
     }
 
-    /// Gmail for the derived Sent match (ovation#45), or nil where it cannot be read.
+    /// Gmail for the derived Sent match (ovation#45), or why it cannot be read.
     ///
     /// IT NEVER SIGNS IN. A sign in that is not connected for every approved scope,
-    /// which is every grant made before `gmail.readonly` was approved, gives nil, and
-    /// the match then reads nothing and writes nothing until the next Send asks Dan to
-    /// sign in. A background check must never open a browser.
+    /// which is every grant made before `gmail.readonly` was approved, is `notSignedIn`,
+    /// and the match then reads nothing and writes nothing until the next Send asks Dan
+    /// to sign in. A background check must never open a browser.
+    ///
+    /// A SIGN IN THAT COULD NOT BE BUILT IS ITS OWN ANSWER, carrying why, so the check
+    /// can raise it rather than read it as an ordinary missing sign in.
     @MainActor
     static func mailbox(connection make: @MainActor () throws -> (any GmailSignIn)?)
-        -> (any GmailMailboxReading)? {
-        guard let gmail = try? make(), gmail.isConnected else { return nil }
-        return GmailRESTMailbox(token: { try await gmail.validAccessToken() })
+        -> SentFolderMailbox {
+        let built: (any GmailSignIn)?
+        do { built = try make() } catch { return .couldNotSetUp(reason: error.localizedDescription) }
+        guard let gmail = built, gmail.isConnected else { return .notSignedIn }
+        return .readable(GmailRESTMailbox(token: { try await gmail.validAccessToken() }))
     }
 
     /// The one predicate both the sentence and the factory read, so a scope the

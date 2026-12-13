@@ -8,8 +8,10 @@
 //   Gmail could not be read at all   nothing is written
 //   could not determine              a draft becomes could not determine
 //   no sent message, read cleanly    could not determine becomes a draft again
-//   anything but a sent message      a send still under way is left as it is, so
-//                                    its record of where the message went survives
+//
+// A SEND STILL UNDER WAY IS NEVER OVERWRITTEN, whatever the reading says, a sent
+// message included (Dan, ovation#45). Ovation's own send settles it, so its record of
+// where the message went survives, and it is not read at all.
 //
 // A SHARED NUMBER IS A REFUSAL, NEVER A PICK (L521), and as ovation#45 decided, it
 // writes could not determine on every unsettled draft on it. It is DECIDED FROM THE
@@ -36,6 +38,8 @@ struct InvoiceToCheck: Equatable, Sendable {
 struct StuckInvoice: Equatable, Sendable {
     let number: Int64
     let since: Date
+    /// Another invoice carries the number too, so Gmail is never read for it.
+    let sharesItsNumber: Bool
 }
 
 @ModelActor
@@ -93,25 +97,27 @@ actor SentFolderRecorder {
     /// Judged by `isUnsettled`, the rule that decides what is read, so an invoice that
     /// is never read again (a closed one) is never stuck for ever.
     func stuck() throws -> [StuckInvoice] {
-        try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
+        let invoices = try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
+        let carriers = Dictionary(grouping: invoices.compactMap(\.number), by: { $0 }).mapValues(\.count)
+        return invoices
             .compactMap { invoice -> StuckInvoice? in
                 guard Self.isUnsettled(invoice), case .couldNotDetermine(let since) = invoice.sentStatus,
                       let number = invoice.number
                 else { return nil }
-                return StuckInvoice(number: number, since: since)
+                return StuckInvoice(number: number, since: since, sharesItsNumber: (carriers[number] ?? 0) > 1)
             }
             .sorted { $0.number < $1.number }
     }
 
-    /// Open, numbered, and not established as sent: a draft no review is holding, a
-    /// send under way, or one that could not be determined.
+    /// Open, numbered, and not established as sent: a draft no review is holding, or
+    /// one that could not be determined. Never a send under way.
     private static func isUnsettled(_ invoice: Invoice) -> Bool {
         guard invoice.closure == nil, invoice.number != nil else { return false }
         switch invoice.sentStatus {
         // A REVIEW HOLDING THE NUMBER owns the draft until it sends or lets go.
         case .notSent: return !invoice.numberHeldByAReview
-        case .attempting, .couldNotDetermine: return true
-        case .sent: return false
+        case .couldNotDetermine: return true
+        case .attempting, .sent: return false
         }
     }
 

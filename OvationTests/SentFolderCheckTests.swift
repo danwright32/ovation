@@ -34,12 +34,16 @@ struct SentFolderCheckTests {
             .first { $0.persistentModelID == id }).sentStatus
     }
 
+    /// `access` stands in for the whole answer about Gmail; without it a mailbox is
+    /// readable and nil is no sign in.
     private static func check(_ container: ModelContainer, mailbox: (any GmailMailboxReading)?,
+                              access: SentFolderMailbox? = nil,
                               problems: ProblemsStore = ProblemsStore(journal: InMemoryProblemsJournal()),
                               now: @escaping () -> Date = { noon }, perPass: Int = 50,
                               sleep: @escaping SentFolderCheck.Sleep = { _ in throw CancellationError() })
         -> SentFolderCheck {
-        SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container), mailbox: { mailbox },
+        SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container),
+                        mailbox: { access ?? mailbox.map(SentFolderMailbox.readable) ?? .notSignedIn },
                         problems: problems, now: now, invoicesPerPass: perPass, sleep: sleep)
     }
 
@@ -133,7 +137,57 @@ struct SentFolderCheckTests {
 
         let raised = Self.openProblems(problems)
         #expect(raised.map(\.subject) == ["1123"])
-        #expect(raised.first?.sentence.contains("invoice 1123") == true)
+        #expect(raised.first?.sentence == SentFolderCheck.sentence(number: 1_123, sharesItsNumber: false))
+        #expect(raised.first?.sentence.contains("checks Gmail every hour") == true)
+    }
+
+    /// A shared number is never read from Gmail, so telling Dan Gmail is checked hourly
+    /// for it would be false.
+    @Test("a stuck invoice on a number another invoice carries is told so, not that Gmail is checked")
+    func astuckSharedNumberGetsItsOwnSentence() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: container)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:]), problems: problems,
+                         now: { Self.noon.addingTimeInterval(SentFolderCheck.stuckAfter + 60) }).pass()
+
+        let raised = Self.openProblems(problems)
+        #expect(raised.map(\.subject) == ["1123"])
+        #expect(raised.first?.sentence == SentFolderCheck.sentence(number: 1_123, sharesItsNumber: true))
+        #expect(raised.first?.sentence.contains("Gmail every hour") == false)
+    }
+
+    @Test("a Gmail sign in that could not be set up raises one problem saying why, and reads nothing")
+    func asignInThatCannotBeSetUpIsRaised() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let draft = try Self.add(.notSent, number: 1_123, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let check = Self.check(container, mailbox: nil,
+                               access: .couldNotSetUp(reason: "the client file is unusable"), problems: problems)
+
+        await check.pass()
+        await check.pass()
+
+        let raised = problems.open.filter { $0.kind == .gmailCouldNotBeSetUp }
+        #expect(raised.count == 1)
+        #expect(raised.first?.occurrences == 1)
+        #expect(raised.first?.sentence.contains("the client file is unusable") == true)
+        #expect(try Self.status(draft, in: container) == .notSent)
+    }
+
+    @Test("that problem clears itself once the sign in can be set up again")
+    func asignInSetUpAgainClearsIt() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.notSent, number: 1_123, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        await Self.check(container, mailbox: nil, access: .couldNotSetUp(reason: "broken"), problems: problems).pass()
+        #expect(problems.open.contains { $0.kind == .gmailCouldNotBeSetUp })
+
+        await Self.check(container, mailbox: nil, problems: problems).pass()
+
+        #expect(!problems.open.contains { $0.kind == .gmailCouldNotBeSetUp })
     }
 
     @Test("an invoice could not determine for under a day raises nothing")
@@ -201,7 +255,8 @@ struct SentFolderCheckTests {
 
     /// `start()` is what the app calls at launch (scripts/check-launch-sequence-wired.sh
     /// holds that it does), so it is driven here rather than `run()`. The sleep reports
-    /// that the first pass has finished and then waits until `stop()` cancels it.
+    /// that the first pass has finished, then waits on a stream that never yields, which
+    /// ends when `stop()` cancels the loop: no clock is involved.
     @Test("starting the check runs a pass at once, before any hour has passed",
           .timeLimit(.minutes(1)))
     func startRunsAPassAtOnce() async throws {
@@ -209,15 +264,18 @@ struct SentFolderCheckTests {
         try Self.add(.notSent, number: 1_123, to: container)
         let mailbox = FakeMailbox(ids: [], messages: [:])
         let (passesDone, signal) = AsyncStream.makeStream(of: Void.self)
+        let (never, keptOpen) = AsyncStream.makeStream(of: Void.self)
         let check = Self.check(container, mailbox: mailbox, sleep: { _ in
             signal.yield()
-            try await Task.sleep(for: .seconds(3_600))
+            for await _ in never {}
+            throw CancellationError()
         })
 
         check.start()
         var waiting = passesDone.makeAsyncIterator()
         _ = await waiting.next()
         check.stop()
+        keptOpen.finish()
 
         #expect(await mailbox.queries == [SentFolderMatch.query(for: 1_123)])
     }
@@ -255,22 +313,40 @@ struct SentFolderMailboxTests {
     func notConnectedIsNoMailbox() {
         let connection = FakeConnection(connected: false, connectFails: false)
 
-        #expect(OvationGmail.mailbox(connection: { connection }) == nil)
+        #expect(OvationGmail.mailbox(connection: { connection }).isNotSignedIn)
         #expect(connection.connects == 0)
     }
 
-    @Test("a build that does not reach Gmail, or one whose sign in cannot be set up, gives no mailbox")
+    @Test("a build that does not reach Gmail gives no mailbox and no failure")
     func nosignInIsNoMailbox() {
-        struct Broken: Error {}
-        #expect(OvationGmail.mailbox(connection: { nil }) == nil)
-        #expect(OvationGmail.mailbox(connection: { throw Broken() }) == nil)
+        #expect(OvationGmail.mailbox(connection: { nil }).isNotSignedIn)
+    }
+
+    @Test("a sign in that cannot be set up is a failure naming why, never the same as no sign in")
+    func asignInThatCannotBeSetUpSaysWhy() {
+        struct Broken: LocalizedError { var errorDescription: String? { "the client file is unusable" } }
+        guard case .couldNotSetUp(let reason) = OvationGmail.mailbox(connection: { throw Broken() }) else {
+            Issue.record("a sign in that could not be built was not reported as a failure")
+            return
+        }
+        #expect(reason.contains("the client file is unusable"))
     }
 
     @Test("a connected sign in gives a mailbox")
     func connectedIsAMailbox() {
         let connection = FakeConnection(connected: true, connectFails: false)
 
-        #expect(OvationGmail.mailbox(connection: { connection }) != nil)
+        guard case .readable = OvationGmail.mailbox(connection: { connection }) else {
+            Issue.record("a connected sign in gave no mailbox")
+            return
+        }
         #expect(connection.connects == 0)
+    }
+}
+
+private extension SentFolderMailbox {
+    var isNotSignedIn: Bool {
+        if case .notSignedIn = self { return true }
+        return false
     }
 }

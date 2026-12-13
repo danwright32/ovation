@@ -68,7 +68,8 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
     ///
     /// WHAT RESOLVES IT is ovation#42's send: an answer from Gmail moves it to
     /// `sent`, a refusal Gmail gave moves it back to `notSent`, and no answer at
-    /// all leaves it here. Dan settled on 2026-09-21 that he may clear one by hand
+    /// all leaves it here. The mailbox match (ovation#45) never overwrites it, as
+    /// Dan decided there, a sent message it finds included. Dan settled on 2026-09-21 that he may clear one by hand
     /// but may never assert a send, and that clearing it does NOT release the
     /// number, because he can be wrong and keeping the number turns a wrong answer
     /// into a duplicate of the same document rather than two invoices sharing one.

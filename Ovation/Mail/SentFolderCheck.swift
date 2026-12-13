@@ -9,8 +9,14 @@
 // message reads, one call at a time. A pass over more numbers than that takes up the
 // rest on the next.
 //
-// A PASS THAT CANNOT READ GMAIL WRITES NOTHING (Dan, ovation#45): no sign in for the
-// read scope, or a Gmail that cannot be reached, says nothing about any invoice.
+// A PASS THAT CANNOT READ GMAIL WRITES NOTHING FROM GMAIL (Dan, ovation#45): no sign
+// in for the read scope, or a Gmail that cannot be reached, says nothing about any
+// invoice. The shared number rule is still written, because it is decided from the
+// store and never from Gmail.
+//
+// A SIGN IN THAT CANNOT EVEN BE BUILT IS RAISED, not taken for no sign in: one is
+// Dan's to renew at the next Send, the other leaves every pass reading nothing until
+// somebody looks, so it is raised once and clears itself when a pass can build one.
 //
 // THE PROBLEM IT RAISES CLEARS ITSELF. An invoice could not determine for over a day
 // is raised once, by number, and every pass resolves the problem for any invoice no
@@ -23,11 +29,23 @@ import SwiftData
 extension ProblemKind {
     /// An invoice whose send Ovation could not determine from Gmail for over a day.
     static let sendCouldNotBeDetermined = ProblemKind("invoice-sent.could-not-determine")
+    /// Ovation's Gmail sign in could not even be built, so no pass reads Gmail.
+    static let gmailCouldNotBeSetUp = ProblemKind("invoice-sent.gmail-could-not-be-set-up")
+}
+
+/// What a pass has to read Gmail with.
+enum SentFolderMailbox {
+    case readable(any GmailMailboxReading)
+    /// No sign in for every approved scope, or a build that may not reach Gmail. Not a
+    /// failure: the next Send asks Dan to sign in.
+    case notSignedIn
+    /// The sign in could not be built at all, and why.
+    case couldNotSetUp(reason: String)
 }
 
 @MainActor
 final class SentFolderCheck {
-    typealias Mailbox = @MainActor () -> (any GmailMailboxReading)?
+    typealias Mailbox = @MainActor () -> SentFolderMailbox
     typealias Sleep = @Sendable (Duration) async throws -> Void
 
     static let interval: Duration = .seconds(3_600)
@@ -57,7 +75,8 @@ final class SentFolderCheck {
         self.sleep = sleep
     }
 
-    /// Over the real store and Ovation's own Gmail sign in, which it never opens.
+    /// Over the real store and Ovation's own Gmail sign in, built afresh each pass and
+    /// never connected, so no pass opens a browser.
     convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date) {
         self.init(recorder: SentFolderRecorder(modelContainer: container),
                   mailbox: { OvationGmail.mailbox(connection: { try OvationGmail.authManager() }) },
@@ -93,7 +112,9 @@ final class SentFolderCheck {
             _ = try? await recorder.recordSharedNumber(shared.number, now: now())
         }
         let readable = numbers.filter { !$0.sharesItsNumber }
-        if let mailbox = mailbox(), !readable.isEmpty {
+        let access = mailbox()
+        sayWhetherGmailCanBeSetUp(access)
+        if case .readable(let mailbox) = access, !readable.isEmpty {
             for invoice in turn(of: readable) {
                 let verdict = await SentFolderMatch.read(number: invoice.number, from: mailbox).verdict
                 if verdict == .mailboxUnreachable { break }
@@ -113,6 +134,26 @@ final class SentFolderCheck {
         return (0..<count).map { numbers[(start + $0) % numbers.count] }
     }
 
+    private func sayWhetherGmailCanBeSetUp(_ access: SentFolderMailbox) {
+        let moment = now()
+        let id = Problem.identity(kind: .gmailCouldNotBeSetUp, subject: nil)
+        let open = problems.open.contains { $0.id == id }
+        switch access {
+        case .couldNotSetUp(let reason):
+            guard !open else { return }
+            _ = problems.raise(kind: .gmailCouldNotBeSetUp, subject: nil,
+                               sentence: Self.couldNotSetUpSentence(reason: reason), now: moment)
+        case .readable, .notSignedIn:
+            guard open else { return }
+            _ = problems.resolve(id, because: "the Gmail sign in could be set up again", now: moment)
+        }
+    }
+
+    static func couldNotSetUpSentence(reason: String) -> String {
+        "Ovation could not set up its Gmail sign in (\(reason)), so it cannot check Gmail for "
+            + "invoices sent from outside Ovation. It tries again every hour."
+    }
+
     private func sayWhatIsStuck() async {
         guard let stuck = try? await recorder.stuck() else { return }
         let moment = now()
@@ -127,13 +168,22 @@ final class SentFolderCheck {
             let id = Problem.identity(kind: .sendCouldNotBeDetermined, subject: String(invoice.number))
             guard !problems.open.contains(where: { $0.id == id }) else { continue }
             _ = problems.raise(kind: .sendCouldNotBeDetermined, subject: String(invoice.number),
-                               sentence: Self.sentence(number: invoice.number), now: moment)
+                               sentence: Self.sentence(number: invoice.number,
+                                                       sharesItsNumber: invoice.sharesItsNumber),
+                               now: moment)
         }
     }
 
     /// What Dan reads. It claims only what was measured: Gmail did not show either way.
-    static func sentence(number: Int64) -> String {
-        "For over a day, Ovation has not been able to tell from Gmail whether invoice \(String(number)) "
+    /// A shared number is never read from Gmail, and marking it unsent is undone by the
+    /// next pass, so its sentence promises neither.
+    static func sentence(number: Int64, sharesItsNumber: Bool) -> String {
+        if sharesItsNumber {
+            return "Invoice \(String(number))'s number is also on another invoice, so Ovation cannot "
+                + "tell from Gmail which of them went to the client, and does not check Gmail for it. "
+                + "Until that is settled the invoice cannot be changed or sent again."
+        }
+        return "For over a day, Ovation has not been able to tell from Gmail whether invoice \(String(number)) "
             + "went to the client. Until that is settled the invoice cannot be changed or sent again. "
             + "Ovation checks Gmail every hour and marks it sent once Gmail shows it went. "
             + "If it never went, mark it unsent."
