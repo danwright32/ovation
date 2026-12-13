@@ -1,0 +1,352 @@
+// Probe 6, ovation#41. docs/SENT-MATCH-PROBE.md holds its pass marks, written before it
+// existed, and this decides each one from what it read. Built and run by
+// scripts/measure-sent-match.sh, whose header says how to call it.
+//
+// THE SEARCH AND THE JUDGMENT ARE THE APP'S. `SentFolderMatch.read` is compiled from
+// the app's own file (a symlink beside this one), so a mark met here is met by the code
+// the hourly check runs, not by a neighbor of it.
+//
+// IT READS ONLY. It asks Google for gmail.readonly alone, it opens no browser, and it
+// writes nothing to Ovation's store or to Gmail. The one file it can change is the
+// sign in's own token file, when Google hands back a fresh access token, exactly as
+// the app does on every read.
+//
+// IT PRINTS IDS AND BOOLEANS. Each message is fetched restricted to its id, labelIds
+// and internalDate (`GmailRESTMailbox`), and nothing here prints even those beyond the
+// four booleans the doc names, so no subject, address or snippet can reach a terminal
+// (docs/PRIVACY-FLOOR.md). scripts/test-output-privacy.sh drives it with a client name
+// planted in a message Gmail should never have returned.
+//
+// A RUN THAT COULD NOT READ GMAIL JUDGES NOTHING. Any reading that failed, partway or at
+// the start, ends the run with exit 3 and no marks, because a mark judged on the numbers
+// that happened to be read describes a smaller list than the one given.
+//
+// OVATION_SENT_MATCH_FIXTURE and OVATION_SENT_MATCH_CREDENTIALS_DIR are test seams, for
+// scripts/test-measure-sent-match.sh: a file standing in for Gmail, and a folder standing
+// in for the app's sign in. Neither is needed to run it for real.
+import BackstageGoogle
+import Foundation
+
+enum ProbeExit: Int32 {
+    case everyMarkMet = 0
+    case aMarkMissed = 1
+    case unmeasured = 2
+    case couldNotRun = 3
+    case usedWrongly = 4
+}
+
+/// Why the probe stopped short of judging, in the sentence it prints.
+struct Refusal: Error {
+    let sentence: String
+    init(_ sentence: String) { self.sentence = sentence }
+}
+
+func finish(_ code: ProbeExit, refusal: String? = nil) -> Never {
+    if let refusal { FileHandle.standardError.write(Data((refusal + "\n").utf8)) }
+    exit(code.rawValue)
+}
+
+let usage = """
+Usage: scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
+       Each list is invoice numbers separated by commas, or "" for none. Every flag is
+       given once, and no number is in two lists.
+"""
+
+// MARK: the three lists
+
+enum ProbeList: CaseIterable {
+    case outside, ovation, notSent
+
+    var flag: String {
+        switch self {
+        case .outside: "--outside"
+        case .ovation: "--ovation"
+        case .notSent: "--not-sent"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .outside: "SENT FROM OUTSIDE OVATION"
+        case .ovation: "SENT BY OVATION"
+        case .notSent: "KNOWN NOT SENT"
+        }
+    }
+
+    /// The doc's Enough cases mark.
+    var fewestCases: Int {
+        switch self {
+        case .outside: 3
+        case .ovation: 2
+        case .notSent: 3
+        }
+    }
+}
+
+func parse(_ arguments: [String]) -> Result<[ProbeList: [Int64]], Refusal> {
+    var lists: [ProbeList: [Int64]] = [:]
+    var remaining = arguments[...]
+    while let flag = remaining.popFirst() {
+        guard let list = ProbeList.allCases.first(where: { $0.flag == flag }) else {
+            let place = arguments.count - remaining.count
+            return .failure(Refusal("Argument \(place) is not one of --outside, --ovation or --not-sent."))
+        }
+        guard lists[list] == nil else { return .failure(Refusal("\(flag) was given twice.")) }
+        guard let value = remaining.popFirst() else { return .failure(Refusal("\(flag) needs a list of numbers.")) }
+        var numbers: [Int64] = []
+        if !value.isEmpty {
+            // A REFUSAL NAMES THE ENTRY BY ITS PLACE, never its text: what was typed in
+            // place of a number could be anything, a client's name included.
+            for (place, part) in value.split(separator: ",", omittingEmptySubsequences: false).enumerated() {
+                let text = part.trimmingCharacters(in: .whitespaces)
+                guard let number = Int64(text), number > 0, text.allSatisfy(\.isASCII) else {
+                    return .failure(Refusal("Entry \(place + 1) of \(flag) is not an invoice number."))
+                }
+                numbers.append(number)
+            }
+        }
+        lists[list] = numbers
+    }
+    for list in ProbeList.allCases where lists[list] == nil {
+        return .failure(Refusal("\(list.flag) is missing. Give \"\" where there are none."))
+    }
+    var seen: Set<Int64> = []
+    for list in ProbeList.allCases {
+        for number in lists[list] ?? [] {
+            guard seen.insert(number).inserted else {
+                return .failure(Refusal("Invoice \(number) is given twice, and one invoice cannot be in two lists."))
+            }
+        }
+    }
+    return .success(lists)
+}
+
+// MARK: where Gmail is read from
+
+/// The only scope the probe asks for, one the app is approved for
+/// (`OvationGmail.approvedScopes`; test-measure-sent-match.sh holds the two together).
+let readScope = "https://www.googleapis.com/auth/gmail.readonly"
+
+let noSignIn = "COULD NOT RUN: Ovation has no Gmail sign in that can read mail, so nothing was judged. "
+    + "The next Send from Ovation asks you to sign in to Google again; run this again after that."
+
+@MainActor
+func mailbox(environment: [String: String]) -> Result<any GmailMailboxReading, Refusal> {
+    if let fixture = environment["OVATION_SENT_MATCH_FIXTURE"] {
+        return FixtureMailbox.load(fixture)
+    }
+    let directory = environment["OVATION_SENT_MATCH_CREDENTIALS_DIR"]
+        .map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? StoreLocation.liveCredentialsDirectory()
+    guard let directory else {
+        return .failure(Refusal("COULD NOT RUN: this build of the probe may not reach live Google, "
+            + "which only a Release build outside a test run may, so nothing was judged."))
+    }
+    let manager: GmailAuthManager
+    do {
+        manager = try GmailAuthManager(credentialsDirectory: directory, scopes: [readScope],
+                                       productName: "Ovation")
+    } catch {
+        return .failure(Refusal("COULD NOT RUN: Gmail could not be set up (\(error.localizedDescription)), "
+            + "so nothing was judged."))
+    }
+    guard manager.isConnected else { return .failure(Refusal(noSignIn)) }
+    return .success(GmailRESTMailbox(token: { try await manager.validAccessToken() }))
+}
+
+/// Gmail as a file, for the suite. Searches are keyed by invoice number and answered only
+/// for the app's own query for that number, so a probe searching anything else finds nothing.
+struct FixtureMailbox: GmailMailboxReading {
+    enum Search: Sendable {
+        case found(ids: [String], hasMore: Bool)
+        case fails(GmailReadFailure)
+    }
+
+    let searches: [Int64: Search]
+    let messages: [String: Data]
+
+    static func load(_ path: String) -> Result<any GmailMailboxReading, Refusal> {
+        guard let data = FileManager.default.contents(atPath: path),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return .failure(Refusal("COULD NOT RUN: the fixture mailbox at \(path) could not be read."))
+        }
+        var searches: [Int64: Search] = [:]
+        for (key, value) in (root["searches"] as? [String: [String: Any]]) ?? [:] {
+            guard let number = Int64(key) else { continue }
+            switch value["fail"] {
+            case let status as Int: searches[number] = .fails(.answered(status: status))
+            case let word as String where word == "unreachable": searches[number] = .fails(.unreachable)
+            case let word as String where word == "unreadable": searches[number] = .fails(.unreadable)
+            default:
+                searches[number] = .found(ids: (value["ids"] as? [String]) ?? [],
+                                          hasMore: (value["hasMore"] as? Bool) ?? false)
+            }
+        }
+        var messages: [String: Data] = [:]
+        for (id, value) in (root["messages"] as? [String: Any]) ?? [:] {
+            messages[id] = try? JSONSerialization.data(withJSONObject: value)
+        }
+        return .success(FixtureMailbox(searches: searches, messages: messages))
+    }
+
+    func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {
+        guard let entry = searches.first(where: { SentFolderMatch.query(for: $0.key) == query })?.value else {
+            return SentFolderSearchPage(messageIDs: [], hasMore: false)
+        }
+        switch entry {
+        case .fails(let failure): throw failure
+        case .found(let ids, let hasMore):
+            return SentFolderSearchPage(messageIDs: Array(ids.prefix(maxResults)),
+                                        hasMore: hasMore || ids.count > maxResults)
+        }
+    }
+
+    func message(_ id: String) async throws -> Data {
+        guard let data = messages[id] else { throw GmailReadFailure.answered(status: 404) }
+        return data
+    }
+}
+
+// MARK: reading and judging
+
+/// A reading Gmail did not finish, which says nothing about the invoice.
+func failedToRead(_ verdict: SentFolderVerdict) -> String? {
+    switch verdict {
+    case .mailboxUnreachable: return "Gmail could not be reached, or would not let the probe read"
+    case .couldNotDetermine(.gmailFailed(let status)): return "Gmail answered with error \(status)"
+    case .couldNotDetermine(.gmailAnswerUnreadable): return "Gmail's answer to a search could not be read"
+    case .couldNotDetermine(.readingFailed): return "the reading failed outside Gmail's own errors"
+    case .couldNotDetermine(.unreadableMessage(let id)): return "Gmail's answer for message \(id) could not be read"
+    case .sentByUser, .noSentMessage, .couldNotDetermine: return nil
+    }
+}
+
+/// What the app's hourly check would record from this reading.
+func recorded(_ verdict: SentFolderVerdict) -> String {
+    switch verdict {
+    case .sentByUser: "sent"
+    case .noSentMessage: "not sent"
+    case .couldNotDetermine(.labelIdsMissing): "could not determine (a candidate has no labelIds)"
+    case .couldNotDetermine(.sentMomentMissing): "could not determine (a sent candidate has no internalDate)"
+    case .couldNotDetermine(.moreCandidatesThanRead): "could not determine (more matches than it reads in one pass)"
+    case .couldNotDetermine, .mailboxUnreachable: "nothing (Gmail could not be read)"
+    }
+}
+
+func yes(_ value: Bool) -> String { value ? "yes" : "no" }
+
+func list(_ numbers: [Int64]) -> String {
+    numbers.isEmpty ? "none" : numbers.map { String($0) }.joined(separator: ", ")
+}
+
+@MainActor
+func run() async -> Never {
+    let lists: [ProbeList: [Int64]]
+    switch parse(Array(CommandLine.arguments.dropFirst())) {
+    case .success(let parsed): lists = parsed
+    case .failure(let problem): finish(.usedWrongly, refusal: "USED WRONGLY: \(problem.sentence)\n\(usage)")
+    }
+
+    let reader: any GmailMailboxReading
+    switch mailbox(environment: ProcessInfo.processInfo.environment) {
+    case .success(let made): reader = made
+    case .failure(let refusal): finish(.couldNotRun, refusal: refusal.sentence)
+    }
+
+    var readings: [(list: ProbeList, reading: SentFolderReading)] = []
+    for list in ProbeList.allCases {
+        for number in lists[list] ?? [] {
+            let reading = await SentFolderMatch.read(number: number, from: reader)
+            if let failure = failedToRead(reading.verdict) {
+                finish(.couldNotRun, refusal: "COULD NOT RUN: \(failure) while reading invoice \(number), "
+                    + "so nothing was judged and no mark is reported as met.")
+            }
+            readings.append((list, reading))
+        }
+    }
+
+    var out: [String] = []
+    for (list, reading) in readings {
+        out.append("\(list.title) \(reading.number): \(reading.candidates.count) candidates; "
+            + "the app would record: \(recorded(reading.verdict))")
+        for candidate in reading.candidates {
+            out.append("  message \(candidate.messageID): labelIds \(yes(candidate.hasLabelIds)), "
+                + "SENT \(yes(candidate.carriesSent)), DRAFT \(yes(candidate.carriesDraft)), "
+                + "accepted as sent \(yes(candidate.acceptedAsSent))")
+        }
+    }
+
+    func found(_ reading: SentFolderReading) -> Bool { reading.candidates.contains(where: \.acceptedAsSent) }
+    func numbers(_ list: ProbeList, where test: (SentFolderReading) -> Bool) -> [Int64] {
+        readings.filter { $0.list == list && test($0.reading) }.map(\.reading.number)
+    }
+    let candidates = readings.flatMap(\.reading.candidates)
+    let outsideMissed = numbers(.outside) { !found($0) }
+    let controlMissed = numbers(.ovation) { !found($0) }
+    let falsePositives = numbers(.notSent, where: found)
+    let draftsAccepted = candidates.filter { $0.carriesDraft && $0.acceptedAsSent }.map(\.messageID)
+    let draftsSeen = candidates.filter(\.carriesDraft).count
+    let unlabelled = candidates.filter { !$0.hasLabelIds }.map(\.messageID)
+    let short = ProbeList.allCases.filter { (lists[$0] ?? []).count < $0.fewestCases }
+
+    out.append("Totals")
+    for list in ProbeList.allCases {
+        let given = lists[list] ?? []
+        let foundSent = numbers(list, where: found).count
+        out.append("  \(list.title): \(given.count) given, \(foundSent) with a candidate accepted as sent")
+    }
+    out.append("  candidates: \(candidates.count), carrying DRAFT: \(draftsSeen), "
+        + "DRAFT accepted as sent: \(draftsAccepted.count), without labelIds: \(unlabelled.count)")
+
+    var missed: [String] = []
+    var unmeasured: [String] = []
+    func mark(_ name: String, _ met: Bool, _ detail: String) {
+        out.append("  \(name): \(met ? "met" : "MISSED") (\(detail))")
+        if !met { missed.append(name) }
+    }
+    out.append("Marks")
+    mark("Found outside Ovation", outsideMissed.isEmpty, "missed: \(list(outsideMissed))")
+    mark("Found, control", controlMissed.isEmpty, "missed: \(list(controlMissed))")
+    mark("No false positives", falsePositives.isEmpty, "accepted as sent: \(list(falsePositives))")
+    mark("Drafts refused", draftsAccepted.isEmpty,
+         "accepted: \(draftsAccepted.isEmpty ? "none" : draftsAccepted.joined(separator: ", "))")
+    mark("Labels present", unlabelled.isEmpty,
+         "without labelIds: \(unlabelled.isEmpty ? "none" : unlabelled.joined(separator: ", "))")
+    if draftsSeen == 0 {
+        out.append("  Drafts seen: UNMEASURED (no candidate carried DRAFT; make the draft control and run again)")
+        unmeasured.append("Drafts seen")
+    } else {
+        out.append("  Drafts seen: met (\(draftsSeen))")
+    }
+    if short.isEmpty {
+        out.append("  Enough cases: met")
+    } else {
+        let gaps = short.map { "\((lists[$0] ?? []).count) of \($0.fewestCases) \($0.title)" }
+        out.append("  Enough cases: UNMEASURED (\(gaps.joined(separator: "; ")))")
+        unmeasured.append("Enough cases")
+    }
+
+    out.append("Reported, not judged")
+    let several = readings.filter { $0.reading.candidates.filter(\.acceptedAsSent).count > 1 }.map(\.reading.number)
+    let tooMany = readings.filter { $0.reading.verdict == .couldNotDetermine(.moreCandidatesThanRead) }
+        .map(\.reading.number)
+    out.append("  numbers with more than one candidate accepted as sent: \(list(several))")
+    out.append("  numbers with more matches than the app reads in one pass: \(list(tooMany))")
+
+    // A MISSED MARK WINS OVER UNMEASURED: the miss is a finding whatever else is short.
+    let code: ProbeExit
+    if !missed.isEmpty {
+        out.append("Result: A MARK MISSED (\(missed.joined(separator: ", ")))")
+        code = .aMarkMissed
+    } else if !unmeasured.isEmpty {
+        out.append("Result: UNMEASURED (\(unmeasured.joined(separator: ", "))): not a pass")
+        code = .unmeasured
+    } else {
+        out.append("Result: EVERY MARK MET")
+        code = .everyMarkMet
+    }
+    print(out.joined(separator: "\n"))
+    finish(code)
+}
+
+await run()

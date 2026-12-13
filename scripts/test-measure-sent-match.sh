@@ -1,0 +1,222 @@
+#!/bin/bash
+# ovation-runs-on: macos
+# The probe builds against BackstageGoogle, which imports AppKit and builds only on a Mac,
+# so it cannot measure on Linux and the macOS build job runs it (ovation#161).
+#
+# The suite for scripts/measure-sent-match.sh, probe 6 of ovation#41.
+#
+# EVERY EXIT CODE THE DOC DECLARES IS PRODUCED HERE (docs/SENT-MATCH-PROBE.md, "How to run
+# it again"), including the ones easy to leave untested: a run Gmail stopped partway, a probe
+# that did not build, and a missed mark beside a short case count, where the miss must win.
+#
+# GMAIL IS A FILE HERE, and the sign in an empty folder. Every run points the probe at one or
+# the other through its own seams, so no case can read Dan's mailbox or his real sign in, and
+# the probe is built into this suite's own scratch folder rather than his Caches.
+#
+# WHAT THE PROBE IS MADE OF IS CHECKED TOO, because a probe measuring a copy of the app's match,
+# or the match against a different backstage, would meet every mark while measuring nothing
+# the app runs.
+set -uo pipefail
+cd "$(dirname "$0")/.." || exit 1
+. "$(dirname "$0")/lib/test-harness.sh"
+harness_begin "sent match probe tests" 28
+
+TARGET="scripts/measure-sent-match.sh"
+PACKAGE="scripts/measure-sent-match"
+require_target "$TARGET"
+require_target "$PACKAGE/Package.swift"
+require_target "$PACKAGE/Package.resolved"
+require_target "$PACKAGE/Sources/MeasureSentMatch/main.swift"
+harness_temp_dir WORK
+
+if [ "$(uname -s)" != "Darwin" ] || ! command -v xcrun >/dev/null 2>&1; then
+    harness_cannot_measure "The probe builds against BackstageGoogle, which needs a Mac with Xcode." \
+        "Run this suite on a Mac; the macOS build job does."
+fi
+
+# ---------------------------------------------------------------------------
+# What the probe is made of.
+# ---------------------------------------------------------------------------
+# THE APP'S OWN FILES, through symlinks: each must resolve to the file the app compiles.
+SAME_FILES="$(python3 -B - <<'PY'
+import os
+pairs = [("SentFolderMatch.swift", "Ovation/Mail/SentFolderMatch.swift"),
+         ("StoreLocation.swift", "Ovation/App/StoreLocation.swift"),
+         ("AppEnvironment.swift", "Ovation/App/AppEnvironment.swift")]
+same = 0
+for name, app in pairs:
+    probe = os.path.join("scripts/measure-sent-match/Sources/MeasureSentMatch", name)
+    if os.path.islink(probe) and os.path.realpath(probe) == os.path.realpath(app):
+        same += 1
+print(same)
+PY
+)"
+check "the probe compiles the app's match and sign in location, linked rather than copied (of 3)" \
+    "$SAME_FILES" "3"
+
+# BACKSTAGE AT THE APP'S REVISION, because the judgment itself lives there.
+PINS="$(python3 -B - <<'PY'
+import json
+def pin(path):
+    pins = json.load(open(path))["pins"]
+    return next((p["state"].get("revision") for p in pins if p["identity"] == "backstage"), "none")
+print(pin("scripts/measure-sent-match/Package.resolved") + " "
+      + pin("Ovation.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"))
+PY
+)"
+check "the probe pins backstage at the revision the app pins" \
+    "$(awk '{ print ($1 == $2 && $1 != "none") ? "same" : $0 }' <<< "$PINS")" "same"
+
+# ONE SCOPE, READ ONLY, AND ONE THE APP IS APPROVED FOR. OvationGmail is where the approved
+# list lives; the probe constructs its own sign in outside the tree that rule scans.
+SCOPES="$(grep -o '"https://www.googleapis.com/auth/[a-z.]*"' "$PACKAGE/Sources/MeasureSentMatch/main.swift" | sort -u)"
+check "the probe asks Google for gmail.readonly and nothing else" \
+    "$SCOPES" '"https://www.googleapis.com/auth/gmail.readonly"'
+check "and the app is approved to ask for that scope (1 = yes)" \
+    "$(sed -n '/approvedScopes: \[String\] = \[/,/\]/p' Ovation/Mail/OvationGmail.swift \
+        | grep -c "$SCOPES")" "1"
+
+# ---------------------------------------------------------------------------
+# Running it. Every run is pointed away from Dan's sign in.
+# ---------------------------------------------------------------------------
+BUILD="$WORK/build"
+mkdir -p "$WORK/no-sign-in"
+probe() {
+    OVATION_SENT_MATCH_BUILD_DIR="$BUILD" OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" \
+        ./scripts/measure-sent-match.sh "$@"
+}
+probe_on() {
+    local mailbox="$1"
+    shift
+    OVATION_SENT_MATCH_FIXTURE="$mailbox" probe "$@"
+}
+# THE BUILT PROBE, RUN WITHOUT REBUILDING, for the cases about what it judges. The script
+# builds on every run, about three seconds even when nothing changed, and hands its arguments
+# to this same binary unchanged with exec, so the cases about the script itself (the build,
+# the commit line, the sign in) go through it and the rest do not pay for a build each.
+judge() {
+    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" "$BUILT" "$@"
+}
+judge_on() {
+    local mailbox="$1"
+    shift
+    OVATION_SENT_MATCH_FIXTURE="$mailbox" judge "$@"
+}
+
+# mailbox <file> <number:candidates>...
+# Candidates joined by +: S sent, D a draft, N a message with no labelIds field. X in place
+# of candidates is a Gmail that cannot be reached for that search, E one that answers 500.
+# A number not named has no candidates at all.
+mailbox() {
+    python3 -B - "$@" <<'PY'
+import json, sys
+out, searches, messages, n = sys.argv[1], {}, {}, 0
+for spec in sys.argv[2:]:
+    number, candidates = spec.split(":")
+    if candidates == "X":
+        searches[number] = {"fail": "unreachable"}
+        continue
+    if candidates == "E":
+        searches[number] = {"fail": 500}
+        continue
+    ids = []
+    for kind in candidates.split("+"):
+        n += 1
+        mid = "m%d" % n
+        ids.append(mid)
+        message = {"id": mid, "internalDate": "1700000000000"}
+        if kind == "S":
+            message["labelIds"] = ["SENT"]
+        elif kind == "D":
+            message["labelIds"] = ["DRAFT"]
+        messages[mid] = message
+    searches[number] = {"ids": ids}
+json.dump({"searches": searches, "messages": messages}, open(out, "w"))
+PY
+}
+
+LISTS=(--outside 1201,1202,1203 --ovation 1210,1211 --not-sent 1220,1221,1222)
+
+# The build every case below runs on. A probe that does not build answers 3 to everything,
+# so it is its own failure here rather than a reason the cases below were right.
+mailbox "$WORK/met.json" 1201:S+D 1202:S 1203:S 1210:S 1211:S
+MET_OUT="$(probe_on "$WORK/met.json" "${LISTS[@]}" 2>&1)"; MET_STATUS=$?
+check "every mark met is 0" "$MET_STATUS" "0"
+[ "$MET_STATUS" = "0" ] || head -n 20 <<< "$MET_OUT" | sed 's/^/        /'
+check "and it names the commit it was built from (1 = yes)" \
+    "$(grep -c '^Probe built from commit ' <<< "$MET_OUT")" "1"
+BUILT="$(xcrun swift build --package-path "$PACKAGE" --scratch-path "$BUILD" -c release --show-bin-path 2>/dev/null)/MeasureSentMatch"
+
+# 4: used wrongly, before anything is read.
+check_exit "a missing list is 4" 4 judge --outside 1201 --ovation 1210
+check_exit "a list holding something other than invoice numbers is 4" 4 \
+    judge --outside 1201,x --ovation 1210 --not-sent ""
+check_exit "an invoice in two lists is 4" 4 judge --outside 1201 --ovation 1201 --not-sent ""
+check_exit "an argument it does not know is 4" 4 judge --outside 1201 --ovation 1210 --not-sent "" --sent 3
+
+# 3: could not run.
+NO_SIGN_IN="$(probe "${LISTS[@]}" 2>&1)"; NO_SIGN_IN_STATUS=$?
+check "no Gmail sign in that can read mail is 3" "$NO_SIGN_IN_STATUS" "3"
+check "and it says the next Send signs in again (1 = yes)" \
+    "$(grep -c 'The next Send from Ovation asks you to sign in to Google again' <<< "$NO_SIGN_IN")" "1"
+mailbox "$WORK/unreachable-partway.json" 1201:S 1202:X 1203:S 1210:S 1211:S
+PARTWAY="$(judge_on "$WORK/unreachable-partway.json" "${LISTS[@]}" 2>&1)"; PARTWAY_STATUS=$?
+check "a Gmail that stops answering partway is 3" "$PARTWAY_STATUS" "3"
+check "and it prints no marks and no result (0 = none)" "$(grep -c -E '^Marks|^Result' <<< "$PARTWAY")" "0"
+mailbox "$WORK/gmail-error.json" 1201:S 1202:S 1203:E 1210:S 1211:S
+check_exit "a Gmail answering with an error is 3" 3 judge_on "$WORK/gmail-error.json" "${LISTS[@]}"
+mkdir -p "$WORK/broken/Sources/Broken"
+cat > "$WORK/broken/Package.swift" <<'SWIFT'
+// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(name: "Broken", targets: [.executableTarget(name: "Broken")])
+SWIFT
+echo 'let x: Int = "not a number"' > "$WORK/broken/Sources/Broken/main.swift"
+BROKEN="$(OVATION_SENT_MATCH_PACKAGE="$WORK/broken" OVATION_SENT_MATCH_BUILD_DIR="$WORK/broken-build" \
+    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" ./scripts/measure-sent-match.sh "${LISTS[@]}" 2>&1)"
+BROKEN_STATUS=$?
+check "a probe that does not build is 3" "$BROKEN_STATUS" "3"
+check "and it says the probe did not build (1 = yes)" "$(grep -c 'the probe did not build' <<< "$BROKEN")" "1"
+
+# 1: a mark missed.
+mailbox "$WORK/outside-missed.json" 1201:S+D 1202:D 1203:S 1210:S 1211:S
+check_exit "an invoice sent from outside Ovation with only a draft found is 1" 1 \
+    judge_on "$WORK/outside-missed.json" "${LISTS[@]}"
+mailbox "$WORK/control-missed.json" 1201:S+D 1202:S 1203:S 1210:S
+check_exit "an invoice Ovation sent with nothing found is 1" 1 judge_on "$WORK/control-missed.json" "${LISTS[@]}"
+mailbox "$WORK/false-positive.json" 1201:S+D 1202:S 1203:S 1210:S 1211:S 1221:S
+check_exit "a known not sent invoice with a sent message is 1" 1 judge_on "$WORK/false-positive.json" "${LISTS[@]}"
+mailbox "$WORK/unlabelled.json" 1201:S+D 1202:S+N 1203:S 1210:S 1211:S
+UNLABELLED="$(judge_on "$WORK/unlabelled.json" "${LISTS[@]}" 2>&1)"; UNLABELLED_STATUS=$?
+check "a candidate with no labelIds is 1" "$UNLABELLED_STATUS" "1"
+check "and it is reported by id (1 = yes)" "$(grep -c 'Labels present: MISSED (without labelIds: m4)' <<< "$UNLABELLED")" "1"
+
+# 2: UNMEASURED.
+check_exit "too few invoices sent from outside Ovation is 2" 2 \
+    judge_on "$WORK/met.json" --outside 1201,1202 --ovation 1210,1211 --not-sent 1220,1221,1222
+check_exit "too few invoices Ovation sent cannot be made up by more from outside, and is 2" 2 \
+    judge_on "$WORK/met.json" --outside 1201,1202,1203 --ovation 1210 --not-sent 1220,1221,1222
+mailbox "$WORK/no-draft.json" 1201:S 1202:S 1203:S 1210:S 1211:S
+check_exit "no draft among the candidates is 2" 2 judge_on "$WORK/no-draft.json" "${LISTS[@]}"
+
+# A MISSED MARK WINS OVER UNMEASURED, so a miss is never hidden behind a request for cases.
+check_exit "a missed mark beside a short case count is 1, not 2" 1 \
+    judge_on "$WORK/outside-missed.json" --outside 1201,1202 --ovation 1210,1211 --not-sent 1220,1221,1222
+
+# IT PRINTS IDS AND BOOLEANS. A message carrying a client's name where Gmail's `fields`
+# should have kept it out must still print no part of it.
+python3 -B - "$WORK/met.json" "$WORK/leaky.json" <<'PY'
+import json, sys
+mailbox = json.load(open(sys.argv[1]))
+for message in mailbox["messages"].values():
+    message["snippet"] = "Invoice for Zzyzx Fictional Ensemble"
+    message["payload"] = {"headers": [{"name": "To", "value": "someone@zzyzxfictional.example"}]}
+json.dump(mailbox, open(sys.argv[2], "w"))
+PY
+LEAKY="$(judge_on "$WORK/leaky.json" "${LISTS[@]}" 2>&1)"
+check "a message carrying a client's name prints none of it (0 = none)" \
+    "$(grep -c -i 'zzyzx' <<< "$LEAKY")" "0"
+check "and the run reached every candidate line, so the case measured something (of 6)" \
+    "$(grep -c '^  message m[0-9]*: labelIds ' <<< "$LEAKY")" "6"
+
+harness_end

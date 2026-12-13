@@ -90,7 +90,12 @@ returned more candidates than the app reads in one pass.
 
 The command, its exit codes and its header are the probe's own (`scripts/measure-sent-match.sh`,
 ovation#41; named `measure-` so `scripts/test-output-privacy.sh` counts it among the scripts it
-must cover). One code per outcome (L11):
+must cover). Each list is invoice numbers separated by commas, or `""` for none:
+
+    bash scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
+
+Beside each number it also prints what the app's hourly check would record from that reading,
+which is reported and not judged. One code per outcome (L11):
 
 | Exit | Meaning |
 | --- | --- |
