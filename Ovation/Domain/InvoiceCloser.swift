@@ -291,7 +291,7 @@ actor InvoiceCloser {
         let draft = Invoice(client: invoice.client, kind: invoice.kind,
                             invoiceDate: invoice.invoiceDate, hourlyRate: invoice.hourlyRate,
                             taxRate: invoice.taxRate, createdOn: day)
-        draft.dueDate = invoice.dueDate
+        draft.dueDate = Self.dueDate(redrafting: invoice, on: day)
         draft.discount = invoice.discount
         draft.bookingKey = invoice.bookingKey
         modelContext.insert(draft)
@@ -311,6 +311,40 @@ actor InvoiceCloser {
 
         invoice.replacedBy = draft
         return draft
+    }
+
+    /// When a redraft falls due: the original's own terms, counted again from the
+    /// day the draft is made, so a draft made weeks after the original is not past
+    /// due before it is sent.
+    ///
+    /// THE TERMS ARE READ FROM THE TWO DATES, the days the original ran from its
+    /// invoice date to its due date, because an invoice stores the dates and not
+    /// the term. Where they cannot be read (no due date, no invoice date, or a due
+    /// date before the invoice date), the client's standing terms count, which is
+    /// what a new draft for that client is dated by.
+    ///
+    /// AN INVOICE DATED AHEAD OF THE DAY IT IS REDRAFTED COUNTS FROM ITS INVOICE
+    /// DATE, which the draft keeps. Counted from the earlier day, its due date
+    /// could land before its invoice date, which nothing else in the app will
+    /// write and the document refuses to print.
+    static func dueDate(redrafting invoice: Invoice, on day: BusinessDate) -> BusinessDate? {
+        var from = day
+        if let issued = invoice.invoiceDate, issued.dayKey > day.dayKey {
+            from = issued
+        }
+        return BusinessCalendar.day(termDays(of: invoice), after: from)
+    }
+
+    private static func termDays(of invoice: Invoice) -> Int {
+        let standing = PaymentTerms.standing(days: invoice.client?.paymentTermDays).days
+        guard let issued = invoice.invoiceDate, let due = invoice.dueDate,
+              let issuedStart = BusinessCalendar.startOfDay(forDayKey: issued.dayKey),
+              let dueStart = BusinessCalendar.startOfDay(forDayKey: due.dayKey)
+        else { return standing }
+        // Signed, through the one day helper: the clamped `wholeDays` would read a
+        // due date before the invoice date as terms of nothing.
+        let days = BusinessCalendar.dayNumber(for: dueStart) - BusinessCalendar.dayNumber(for: issuedStart)
+        return days >= 0 ? days : standing
     }
 
     /// Deletes one unsent, unnumbered draft (ovation#692, PRD 1b).

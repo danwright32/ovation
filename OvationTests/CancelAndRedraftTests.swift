@@ -49,7 +49,6 @@ struct CancelAndRedraftTests {
         #expect(draft.taxRate == old.taxRate)
         #expect(draft.bookingKey == old.bookingKey)
         #expect(draft.invoiceDate?.dayKey == old.invoiceDate?.dayKey)
-        #expect(draft.dueDate?.dayKey == old.dueDate?.dayKey)
         #expect(draft.discount == old.discount)
         #expect(draft.createdOn?.dayKey == World.today.dayKey)
         #expect(draft.allocations.isEmpty && draft.refunds.isEmpty && draft.sentMessages.isEmpty)
@@ -84,6 +83,55 @@ struct CancelAndRedraftTests {
 
         // The cancelled invoice keeps everything it went out with.
         #expect(old.orderedShoots.count == 1 && old.orderedLineItems.count == 2)
+    }
+
+    // MARK: when the draft falls due
+
+    @Test("the draft of an invoice dated weeks ago falls due the original's own terms after the day it is made, not on the original's due date",
+          arguments: [0, 7, 14, 30])
+    func theDraftFallsDueItsTermsAfterTheDayItIsMade(terms: Int) async throws {
+        let world = try World()
+        let invoice = world.sentInvoice(number: 1_210, dayKey: "2026-08-20")
+        let issued = try #require(invoice.invoiceDate)
+        invoice.dueDate = BusinessCalendar.day(terms, after: issued)
+        try world.save()
+
+        let draft = try world.read(try await world.redraft(invoice))
+
+        let expected = try #require(BusinessCalendar.day(terms, after: World.today))
+        let due = draft.dueDate?.dayKey
+        #expect(due == expected.dayKey)
+        let originalDue = try world.reread(invoice).dueDate?.dayKey
+        #expect(due != originalDue, "the cancelled invoice's due date was copied onto the draft")
+        let stillIssued = draft.invoiceDate?.dayKey
+        #expect(stillIssued == "2026-08-20")
+    }
+
+    @Test("an invoice dated after the day it is redrafted keeps its terms counted from its invoice date, so the draft never falls due before it is dated")
+    func aDraftDatedAheadCountsFromItsInvoiceDate() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice(number: 1_211, dayKey: "2026-10-20")
+        try world.save()
+
+        let draft = try world.read(try await world.redraft(invoice))
+
+        let due = draft.dueDate?.dayKey
+        #expect(due == "2026-11-03")
+    }
+
+    @Test("where the original stored no due date to read its terms from, the draft falls due the client's standing terms after the day it is made")
+    func withNoTermsToReadTheClientsStandingTermsCount() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice(number: 1_212, dayKey: "2026-08-20")
+        invoice.dueDate = nil
+        invoice.client?.paymentTermDays = 30
+        try world.save()
+
+        let draft = try world.read(try await world.redraft(invoice))
+
+        let expected = try #require(BusinessCalendar.day(30, after: World.today))
+        let due = draft.dueDate?.dayKey
+        #expect(due == expected.dayKey)
     }
 
     @Test("the cancelled invoice lands in the list's cancelled group and the draft in a draft group")
