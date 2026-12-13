@@ -259,7 +259,7 @@ struct DepositTests {
         #expect(try world.payments().isEmpty)
     }
 
-    // MARK: held money moving by itself (part 2, Dan's decisions of 2026-12-12)
+    // MARK: held money moving by itself
 
     /// Decision 1: a deposit recorded on a draft still at 0.00 is held, and moves
     /// onto that draft by itself once its hours are entered.
@@ -493,7 +493,7 @@ struct DepositTests {
         #expect(try world.invoice(draft.invoice).closure == nil)
     }
 
-    /// Dan, 2026-12-12: a deleted draft stays deleted, and the booking queue never
+    /// A deleted draft stays deleted, and the booking queue never
     /// drafts that booking again by itself.
     @Test("a deleted draft's booking is never drafted again by the queue")
     func adeletedDraftsBookingIsNotDraftedAgain() async throws {

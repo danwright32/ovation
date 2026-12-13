@@ -61,7 +61,7 @@ struct TaxExportManifest: Codable, Equatable, Sendable {
     let refundsAgainstInvoicesOutsideTheRange: Int
 
     /// Money held for clients: payments for a client still holding money no invoice
-    /// has taken, how many and how much (ovation#96, Dan 2026-12-12). A deposit
+    /// has taken, how many and how much (ovation#96). A deposit
     /// recorded before its booking arrived, or held off a draft still at 0.00, is
     /// this, and so is the rest of an overpayment. It is not income: a deposit counts
     /// only through the invoice it lands on, once that invoice is sent.
@@ -214,7 +214,7 @@ struct TaxExportReconciliation: Sendable {
         var held = Money.zero
         for payment in everyPayment {
             let standing = payment.allocations.filter { $0.releasedOn == nil }
-            // HELD FOR A CLIENT IS ACCOUNTED FOR (Dan, 2026-12-12): counted on its own
+            // HELD FOR A CLIENT IS ACCOUNTED FOR: counted on its own
             // line, never as income, and never a refusal. Money with no client is
             // held for nobody, so it still falls through to the finding below.
             let isHeldForAClient = payment.client != nil && payment.unallocated > .zero

@@ -261,8 +261,8 @@ actor PaymentAllocator {
     /// actually written (PRD 14), and the invoice takes only what it owes: the rest
     /// is unallocated on the client, which is where PRD 14a puts an overpayment.
     ///
-    /// A DRAFT STILL AT 0.00 TAKES THE PAYMENT AS HELD MONEY, all of it (Dan,
-    /// 2026-12-12): one waiting on its shoot's times owes an amount nobody knows yet
+    /// A DRAFT STILL AT 0.00 TAKES THE PAYMENT AS HELD MONEY, all of it:
+    /// one waiting on its shoot's times owes an amount nobody knows yet
     /// (`ceiling(of:)`), so the money is held for the client and the held money pass
     /// puts it on the draft once the draft is priced. A draft priced and already
     /// covered owes nothing, as a sent invoice does.
@@ -323,8 +323,8 @@ actor PaymentAllocator {
                                allocated: share, held: amount - share)
     }
 
-    /// Records a deposit for a client before any invoice exists to take it (ovation#96,
-    /// decision 2 of 2026-09-23): the booking has not reached Ovation yet, so the money
+    /// Records a deposit for a client before any invoice exists to take it (ovation#96):
+    /// the booking has not reached Ovation yet, so the money
     /// is held for the client, and the held money pass moves it onto their draft once
     /// one is open and priced. The Clients screen names it `Deposit received <date>`
     /// (PRD 14l) because no invoice it was recorded against carries a number.
@@ -411,7 +411,7 @@ actor PaymentAllocator {
     /// gives back whatever an invoice's shrinking total has left it holding more
     /// of than it is owed. Answers the invoices it changed, in no order.
     ///
-    /// A DEPOSIT RECORDED ON A DRAFT IS GIVEN BACK TOO (Dan, 2026-12-12): an edit
+    /// A DEPOSIT RECORDED ON A DRAFT IS GIVEN BACK TOO: an edit
     /// that drops a draft's total below the money recorded on it moves the amount
     /// over the new total to the client's held money. Only on a draft, because a
     /// sent invoice's total does not change, and a payment recorded against one is
@@ -601,13 +601,13 @@ actor PaymentAllocator {
     /// unit amount, so that draft TOTALS a rate it was never priced at while
     /// `isUnpriced` says it has no price. Read as the total, held money went onto a
     /// draft nobody had priced and a deposit recorded on one was split against a
-    /// figure no screen shows. Dan's 0.00 draft (ovation#96) is this one.
+    /// figure no screen shows. The 0.00 draft in ovation#96 is this one.
     private static func ceiling(of invoice: Invoice) -> Money {
         invoice.isUnpriced ? .zero : invoice.total
     }
 
     /// What this invoice may still take, below zero where it already holds more than
-    /// `ceiling(of:)`. Every placing and recording rule here reads this (L16).
+    /// `ceiling(of:)`. Every placing and recording rule here reads this.
     private static func owed(on invoice: Invoice) -> Money {
         ceiling(of: invoice) - invoice.amountPaid
     }

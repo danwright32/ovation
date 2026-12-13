@@ -212,7 +212,7 @@ struct TaxExportReconciliationTests {
                 "money belonging to no client is not held for anybody")
     }
 
-    /// ovation#96, Dan 2026-12-12: money held for a client (a deposit recorded before
+    /// ovation#96: money held for a client (a deposit recorded before
     /// its booking arrived, or one held off a draft still at 0.00) does not refuse the
     /// export. It is its own manifest line, held for clients and not income.
     @Test("money held for a client is its own manifest line, not income, and does not refuse the run")
@@ -241,7 +241,7 @@ struct TaxExportReconciliationTests {
                 "held money is not income")
     }
 
-    /// ovation#96, decision 4 of 2026-09-23: a deposit counts when its invoice is sent,
+    /// ovation#96: a deposit counts when its invoice is sent,
     /// in that invoice's year (the shoot decides it), and not while it is unsent.
     @Test("a deposit on an unsent draft is not income, and once sent it counts in its shoot's year")
     func adepositCountsOnceItsInvoiceIsSent() throws {

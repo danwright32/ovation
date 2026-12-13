@@ -94,7 +94,7 @@ enum CancellationRefusal: Error, Equatable {
 }
 
 /// Why a draft was not deleted (ovation#692). Each is its own case, so the panel can
-/// say which one stopped it (L11).
+/// say which one stopped it.
 enum DraftDeletionRefusal: Error, Equatable {
     /// It carries a number, so it may have been seen; a numbered invoice is
     /// cancelled, never deleted (ovation#47).
@@ -223,8 +223,8 @@ actor InvoiceCloser {
     ///
     /// THE ROW SURVIVES AS `.deleted`, with its shoots and their booking keys, for
     /// the reason `InvoiceClosure.deleted` gives, and because the booking key is what
-    /// stops the booking queue drafting that booking again by itself (Dan,
-    /// 2026-12-12): `BookingDrafter` asks every shoot, deleted or not.
+    /// stops the booking queue drafting that booking again by itself:
+    /// `BookingDrafter` asks every shoot, deleted or not.
     ///
     /// A DRAFT HOLDING MONEY REFUSES UNTIL THE CALLER SAYS WHAT HAPPENED TO IT, as
     /// `cancel` does and for its reason: kept releases the allocations to the client's

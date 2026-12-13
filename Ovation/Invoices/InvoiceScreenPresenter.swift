@@ -709,7 +709,7 @@ final class InvoiceScreenPresenter {
     /// draft, as a deposit (ovation#96), but where the draft's foot offers it waits on
     /// that issue's design round, so a draft keeps the Review it always had. An
     /// unsettled send is refused by the recorder (`sendIsUnsettled`), and this never
-    /// offers it a press the write would refuse (L651).
+    /// offers it a press the write would refuse.
     private static func footAction(for invoice: Invoice) -> FootAction {
         if invoice.closure != nil { return .none }
         guard case .sent = invoice.sentStatus else { return .review }
