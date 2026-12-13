@@ -18,7 +18,6 @@
 // sheet would refuse is refused here in the same words, and the panel cannot come
 // to read a figure the sheet does not.
 import Foundation
-import SwiftData
 
 /// What the panel knows about the draft it is asked to delete, read once.
 struct DraftDeletion: Equatable {
