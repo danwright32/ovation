@@ -3,10 +3,10 @@
 #
 #     scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
 #
-# ovation#41, for ovation#45's found in the mailbox route. docs/SENT-MATCH-PROBE.md holds the
-# pass marks, written before this existed, and the three lists: invoices Dan sent from Spark or
-# Gmail itself, invoices Ovation sent, and numbered drafts that never went. Each list is numbers
-# separated by commas, or "" for none.
+# ovation#41, for ovation#45's found in the mailbox route. The pass marks live in
+# docs/SENT-MATCH-PROBE.md and are fixed before any run. It is given three lists: invoices Dan
+# sent from Spark or Gmail itself, invoices Ovation sent, and numbered drafts that never went.
+# Each list is numbers separated by commas, or "" for none.
 #
 # IT RUNS THE APP'S OWN MATCH. The Swift package in scripts/measure-sent-match/ compiles
 # Ovation/Mail/SentFolderMatch.swift through a symlink, never a copy, so a mark met here is met

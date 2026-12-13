@@ -1,7 +1,7 @@
 # Probe 6: can a sent invoice be found in Gmail and told apart from a draft
 
-ovation#41, plan Phase 0b probe 6, PRD 5.10a. This file holds the pass marks, written before
-the probe exists or runs, so a result cannot be read as a pass whatever it says. Each mark is
+ovation#41, plan Phase 0b probe 6, PRD 5.10a. The pass marks live in this file and are fixed
+before any run, so a result cannot be read as a pass whatever it says. Each mark is
 stated as something the probe's own output decides, so it can be measured again later by
 running the same command, rather than read from a dated sentence (L316).
 
@@ -20,9 +20,11 @@ measures the feature rather than a neighbor of it:
 3. Judge each candidate with backstage's shared `GmailSentStatus.wasSentByUser`: `SENT`
    present and `DRAFT` absent, refusing when `labelIds` is missing.
 
-It prints, per number: the count of candidates, and per candidate its message id and four
-booleans (labelIds present, SENT present, DRAFT present, accepted as sent). Then totals.
-Nothing else. Scope `gmail.readonly` only, and no mode returns message content
+It prints, per number: the count of candidates and what the app's hourly check would record
+from that reading, and per candidate its message id and four booleans (labelIds present, SENT
+present, DRAFT present, accepted as sent). Then the totals, each mark met, missed or
+UNMEASURED, the two lines reported and not judged (below), and a result line. It prints no
+subject, address, snippet or body. Scope `gmail.readonly` only, and no mode returns message content
 (docs/PRIVACY-FLOOR.md; `scripts/test-output-privacy.sh` covers it).
 
 ## Inputs, and why the probe needs to be told what is true
@@ -94,8 +96,8 @@ must cover). Each list is invoice numbers separated by commas, or `""` for none:
 
     bash scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
 
-Beside each number it also prints what the app's hourly check would record from that reading,
-which is reported and not judged. One code per outcome (L11):
+What the app would record beside each number is reported and not judged. One code per
+outcome (L11):
 
 | Exit | Meaning |
 | --- | --- |

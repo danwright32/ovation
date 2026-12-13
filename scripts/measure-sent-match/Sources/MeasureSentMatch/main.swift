@@ -1,5 +1,5 @@
-// Probe 6, ovation#41. docs/SENT-MATCH-PROBE.md holds its pass marks, written before it
-// existed, and this decides each one from what it read. Built and run by
+// Probe 6, ovation#41. The pass marks live in docs/SENT-MATCH-PROBE.md and are fixed before
+// any run; this decides each one from what it read. Built and run by
 // scripts/measure-sent-match.sh, whose header says how to call it.
 //
 // THE SEARCH AND THE JUDGMENT ARE THE APP'S. `SentFolderMatch.read` is compiled from
