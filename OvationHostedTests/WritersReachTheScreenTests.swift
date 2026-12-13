@@ -375,6 +375,36 @@ struct WritersReachTheScreenTests {
         })
     }
 
+    /// A change to the panel's choice clears the refusal sentence, but the draft was
+    /// still not what the screen thought, so closing must still read it again.
+    @Test("after a refused delete, Keep it reads the invoice again even when the panel was changed since")
+    func arefusedDeleteIsReadAgainAfterAnEdit() async throws {
+        let draft = try Self.draft()
+        let edits = InvoiceEditCommand()
+        let openings = Heard()
+        let refusal = DraftDeletionRefusal.moneyIsNotAccountedFor(paid: Money(dollars: 500)).sentence
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: Heard(), edits: edits, spying: false,
+            writeDeletion: .some({ _, _ in refusal }), openings: openings))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(draft, in: shell)
+        let ask = try #require(edits.askToDeleteTheDraft, "the shell gave the menu nothing to open")
+        ask(draft.invoice.persistentModelID)
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.isOpen == true })
+        try #require(try await Self.current(in: shell)?.deletion).delete(nil)
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.refused == refusal })
+
+        try #require(try await Self.current(in: shell)?.deletion).edited()
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.refused == nil })
+        let before = openings.names.count
+        try #require(try await Self.current(in: shell)?.deletion).close()
+
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.isOpen == false })
+        #expect(openings.names.count == before + 1,
+                "Keep it after a refusal left the screen showing what was refused")
+    }
+
     /// ovation#510. The payment controls offer Record AND Mark cleared, so they
     /// need both writers: one without the other would draw a word that does
     /// nothing (L109).

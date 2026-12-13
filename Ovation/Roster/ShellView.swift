@@ -128,6 +128,9 @@ struct ShellView: View {
     @State private var deletingIsOpen = false
     @State private var deletionIsRunning = false
     @State private var refusedDeletion: String?
+    /// Outlives the refusal's sentence, which an edit to the panel clears, so
+    /// closing the panel still reads the refused draft again.
+    @State private var deletionWasRefused = false
 
     /// Which client's page is open on the Clients screen. Held here because the
     /// screen is rebuilt after every write, and a selection kept inside it would be
@@ -625,7 +628,7 @@ struct ShellView: View {
         deletionIsRunning = true
         refusedDeletion = await writeDeletion?(openedInvoiceID, money)
         deletionIsRunning = false
-        if refusedDeletion == nil { leaveTheInvoice() }
+        if refusedDeletion == nil { leaveTheInvoice() } else { deletionWasRefused = true }
     }
 
     /// Keep it, Escape and a click outside the panel.
@@ -636,8 +639,9 @@ struct ShellView: View {
     /// nothing the invoice is gone, and the list is what is left to show.
     private func closeTheDeletePanel() {
         deletingIsOpen = false
-        guard refusedDeletion != nil else { return }
+        guard deletionWasRefused else { return }
         refusedDeletion = nil
+        deletionWasRefused = false
         guard let openedInvoiceID else { return }
         if let fresh = openInvoice?(openedInvoiceID) {
             openedInvoice = fresh
@@ -658,6 +662,7 @@ struct ShellView: View {
         refusedResend = nil
         deletingIsOpen = false
         refusedDeletion = nil
+        deletionWasRefused = false
         historyIsOpen = false
         historyMarks = []
         publishWhatIsOpen()
@@ -755,6 +760,7 @@ struct ShellView: View {
         edits?.askToDeleteTheDraft = writeDeletion == nil ? nil : { invoice in
             guard openedInvoiceID == invoice else { return }
             refusedDeletion = nil
+            deletionWasRefused = false
             deletingIsOpen = true
         }
     }
