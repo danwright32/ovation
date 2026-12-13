@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 36
+harness_begin "sent match probe tests" 38
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -232,14 +232,16 @@ check "a full pass is 0 and says the pass was recorded (1 = yes)" \
 check "and the pass reads back from that domain as a recorded time (1 = yes)" \
     "$(defaults read "$WORK/defaults/full" "$PASS_KEY" 2>/dev/null \
         | grep -c -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')" "1"
-PASS_DOMAIN="$WORK/defaults/missed" judge_on "$WORK/outside-missed.json" ${LISTS[@]+"${LISTS[@]}"} >/dev/null 2>&1
-MISSED_STATUS=$?
-PASS_DOMAIN="$WORK/defaults/unmeasured" judge_on "$WORK/no-draft.json" ${LISTS[@]+"${LISTS[@]}"} >/dev/null 2>&1
-UNMEASURED_STATUS=$?
-PASS_DOMAIN="$WORK/defaults/partway" judge_on "$WORK/unreachable-partway.json" ${LISTS[@]+"${LISTS[@]}"} >/dev/null 2>&1
-STOPPED_STATUS=$?
-check "a missed mark, an unmeasured run and a run Gmail stopped are 1, 2 and 3" \
-    "$MISSED_STATUS $UNMEASURED_STATUS $STOPPED_STATUS" "1 2 3"
+PASS_DOMAIN="$WORK/defaults/missed"
+check_exit "a missed mark, given a domain for the pass, is 1" 1 \
+    judge_on "$WORK/outside-missed.json" ${LISTS[@]+"${LISTS[@]}"}
+PASS_DOMAIN="$WORK/defaults/unmeasured"
+check_exit "an unmeasured run, given a domain for the pass, is 2" 2 \
+    judge_on "$WORK/no-draft.json" ${LISTS[@]+"${LISTS[@]}"}
+PASS_DOMAIN="$WORK/defaults/partway"
+check_exit "a run Gmail stopped, given a domain for the pass, is 3" 3 \
+    judge_on "$WORK/unreachable-partway.json" ${LISTS[@]+"${LISTS[@]}"}
+unset PASS_DOMAIN
 RECORDED=0
 for short in missed unmeasured partway; do
     defaults read "$WORK/defaults/$short" "$PASS_KEY" >/dev/null 2>&1 && RECORDED=$((RECORDED + 1))
