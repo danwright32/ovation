@@ -199,6 +199,29 @@ struct SentFolderCheckTests {
         #expect(SentFolderCheck.interval == .seconds(3_600))
     }
 
+    /// `start()` is what the app calls at launch (scripts/check-launch-sequence-wired.sh
+    /// holds that it does), so it is driven here rather than `run()`. The sleep reports
+    /// that the first pass has finished and then waits until `stop()` cancels it.
+    @Test("starting the check runs a pass at once, before any hour has passed",
+          .timeLimit(.minutes(1)))
+    func startRunsAPassAtOnce() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.notSent, number: 1_123, to: container)
+        let mailbox = FakeMailbox(ids: [], messages: [:])
+        let (passesDone, signal) = AsyncStream.makeStream(of: Void.self)
+        let check = Self.check(container, mailbox: mailbox, sleep: { _ in
+            signal.yield()
+            try await Task.sleep(for: .seconds(3_600))
+        })
+
+        check.start()
+        var waiting = passesDone.makeAsyncIterator()
+        _ = await waiting.next()
+        check.stop()
+
+        #expect(await mailbox.queries == [SentFolderMatch.query(for: 1_123)])
+    }
+
     @Test("a pass reads at most its bound of invoices, and the next pass takes up the rest")
     func apassIsBounded() async throws {
         let container = try OvationSchema.container(inMemory: true)
