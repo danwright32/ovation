@@ -318,6 +318,13 @@ final class InvoiceScreenPresenter {
     /// and is done in the one place that already does it (PRD 51l).
     let editMenuFacts: InvoiceEditCommand.Open
 
+    /// What the Delete this draft panel says and asks about this invoice, or nil
+    /// where it is not a draft that can be deleted (PRD 1b, 14o).
+    ///
+    /// NIL BY THE WRITER'S OWN ANSWER, the one the Edit menu's entry reads through
+    /// `editMenuFacts`, so the entry and the panel it opens cannot disagree.
+    let deletion: DraftDeletion?
+
     /// Whether the times may be typed at all.
     ///
     /// AN ORDINARY DRAFT ONLY. A sent invoice's times priced a document a client
@@ -384,6 +391,8 @@ final class InvoiceScreenPresenter {
         discountBeingEdited = invoice.sentStatus == .notSent
             ? Self.discountEdit(invoice.discount) : nil
         editMenuFacts = InvoiceEditCommand.Open(invoice)
+        deletion = invoice.whyItIsNotADraftToDelete == nil
+            ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil
         let asking = Self.taxQuestion(for: invoice)
         taxQuestion = asking
         let shown = BodyRemedy.allCases.filter { remedy in
