@@ -16,9 +16,10 @@
 // the round's slot emptied, and the slot as the rectangle the invoice screen
 // covers. Both name fixture.json, and the first test holds them to that.
 //
-// THE PANEL FLOATS WHERE THE APP FLOATS EVERY PANEL, centered over the invoice
-// screen. The design draws it centered on the whole window and 64 points below
-// its top, so the picture half measures that difference too.
+// THE PANEL REACHES THE WHOLE WINDOW, as the design draws it: the veil over the
+// rail and the title bar too, and the panel centered on the window, 64 points
+// below its top. built.json names the window in the chrome picture, so the panel
+// drawn in the slot finds it as it finds ShellView's window in the app.
 import Foundation
 import SwiftData
 import SwiftUI
@@ -199,6 +200,7 @@ struct DeleteWithDepositDesignScoreTests {
         let built = try DesignScoreSpec(Self.builtPath)
         #expect(built.chromeSize == CGSize(width: 1112, height: 900))
         #expect(built.slot == CGRect(x: 232, y: 62, width: 856, height: 522))
+        #expect(built.window == CGRect(x: 24, y: 24, width: 1064, height: 560))
         #expect(try Self.settled()["fixture"] as? String == built.fixtureURL.lastPathComponent)
         let fixture = try built.fixture(DeleteWithDepositFixture.self)
         #expect(fixture.deposit.amount == 500)

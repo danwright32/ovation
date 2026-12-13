@@ -170,4 +170,127 @@ struct FloatingSheetTests {
         let sheet = FloatingSheet(below: 0, outside: nil, escape: nil) { Text("card") }
         #expect(throws: Never.self) { try sheet.inspect().zStack().callOnExitCommand() }
     }
+
+    /// What a sheet floated over a screen's content was drawn as, in a window laid
+    /// out as the shell lays it out: the rail at the left, the title bar over the
+    /// content, and the window's space named as `ShellView` names it.
+    private struct InShell {
+        let bitmap: NSBitmapImageRep
+        let scale: CGFloat
+        let box: CGRect
+
+        /// How bright the window is at a point, 1 for the white it was drawn on.
+        @MainActor func brightness(_ x: CGFloat, _ y: CGFloat) -> CGFloat {
+            let color = bitmap.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)
+            return color.map { min($0.redComponent, $0.greenComponent, $0.blueComponent) } ?? 0
+        }
+
+        @MainActor func green(_ point: CGPoint) -> CGFloat {
+            bitmap.colorAt(x: Int(point.x * scale), y: Int(point.y * scale))?
+                .usingColorSpace(.sRGB)?.greenComponent ?? 0
+        }
+
+        @MainActor func isCard(_ point: CGPoint) -> Bool {
+            FloatingSheetTests.isCard(bitmap, Int(point.x * scale), Int(point.y * scale))
+        }
+    }
+
+    private static let shellWindow = CGSize(width: 1064, height: 560)
+    private static let panelSize = CGSize(width: 420, height: 200)
+
+    /// What draws the picture: a real window, as the app is drawn, or SwiftUI's own
+    /// renderer, as the design score draws the built side.
+    enum Camera { case window, renderer }
+
+    private static func drawInShell(reach: FloatingSheet<AnyView>.Reach,
+                                    lift: FloatingSheet<AnyView>.Lift = .panel,
+                                    camera: Camera = .window) throws -> InShell {
+        let card = AnyView(
+            ZStack(alignment: .top) {
+                Color(nsColor: Self.card)
+                // A dark block on the card, so a shadow cast onto the card shows.
+                Color.black.frame(width: 200, height: 60).padding(.top, 20)
+            }
+            .frame(width: panelSize.width, height: panelSize.height))
+        let shell = HStack(spacing: 0) {
+            Color.white.frame(width: OvationWindow.railWidth)
+            VStack(spacing: 0) {
+                Color.white.frame(height: ShellView.titleBarHeight)
+                FloatingSheet(below: 0, dim: .faint, reach: reach, place: .top(64), lift: lift) { card }
+            }
+        }
+        .ovationWindowSpace()
+        let bitmap: NSBitmapImageRep
+        switch camera {
+        case .window:
+            let url = FileManager.default.temporaryDirectory
+                .appending(path: "floating-sheet-in-shell-\(UUID().uuidString).png")
+            defer { try? FileManager.default.removeItem(at: url) }
+            try OffscreenShot.capture(shell, size: shellWindow, scheme: .light, to: url)
+            bitmap = try #require(NSBitmapImageRep(data: try Data(contentsOf: url)))
+        case .renderer:
+            let renderer = ImageRenderer(content: shell.frame(width: shellWindow.width, height: shellWindow.height))
+            renderer.scale = 2
+            let picture = try #require(renderer.cgImage, "the renderer drew nothing")
+            bitmap = NSBitmapImageRep(cgImage: picture)
+        }
+        let scale = CGFloat(bitmap.pixelsWide) / shellWindow.width
+
+        // Every pixel of the card's color, read on a coarse grid then edged exactly.
+        var cardPixels: [(Int, Int)] = []
+        for y in stride(from: 0, to: bitmap.pixelsHigh, by: 2) {
+            for x in stride(from: 0, to: bitmap.pixelsWide, by: 2) where isCard(bitmap, x, y) {
+                cardPixels.append((x, y))
+            }
+        }
+        let xs = cardPixels.map(\.0), ys = cardPixels.map(\.1)
+        let left = try #require(xs.min(), "no card drawn"), right = try #require(xs.max())
+        let top = try #require(ys.min()), bottom = try #require(ys.max())
+        let box = CGRect(x: CGFloat(left) / scale, y: CGFloat(top) / scale,
+                         width: CGFloat(right - left) / scale, height: CGFloat(bottom - top) / scale)
+        return InShell(bitmap: bitmap, scale: scale, box: box)
+    }
+
+    @Test("a panel reaching the window dims the rail and the title bar, and sits where it is placed from the window's top, centered on the window")
+    func aPanelReachingTheWindow() throws {
+        let drawn = try Self.drawInShell(reach: .window)
+        let window = Self.shellWindow
+
+        #expect(abs(drawn.box.minX - (window.width - Self.panelSize.width) / 2) <= 2,
+                "the panel's left is \(drawn.box.minX)")
+        #expect(abs(drawn.box.minY - 64) <= 2, "the panel's top is \(drawn.box.minY)")
+        #expect(drawn.brightness(100, 300) < 0.95, "the rail is not dimmed")
+        #expect(drawn.brightness(600, 20) < 0.95, "the title bar is not dimmed")
+        #expect(drawn.brightness(900, 500) < 0.95, "the content is not dimmed")
+    }
+
+    /// The control: a sheet reaching only its container leaves the rail and the
+    /// title bar alone and centers on the content, so the test above can tell the two.
+    @Test("a sheet reaching its container leaves the rail and the title bar undimmed and centers on the content")
+    func aSheetReachingItsContainer() throws {
+        let drawn = try Self.drawInShell(reach: .container)
+        let content = Self.shellWindow.width - OvationWindow.railWidth
+
+        #expect(abs(drawn.box.minX - (OvationWindow.railWidth + (content - Self.panelSize.width) / 2)) <= 2,
+                "the panel's left is \(drawn.box.minX)")
+        #expect(abs(drawn.box.minY - (ShellView.titleBarHeight + 64)) <= 2, "the panel's top is \(drawn.box.minY)")
+        #expect(drawn.brightness(100, 300) > 0.99, "the rail is dimmed")
+        #expect(drawn.brightness(600, 20) > 0.99, "the title bar is dimmed")
+    }
+
+    /// The card's shadow is cast by its outline. Nothing drawn on the card casts one
+    /// onto it, as the dark block would if the shadow were applied to each thing drawn,
+    /// which SwiftUI's renderer does where a window does not.
+    @Test("nothing drawn on a sheet casts a shadow onto the sheet itself, in a window or the renderer",
+          arguments: ["panel", "sheet"], ["window", "renderer"])
+    func nothingOnTheCardCastsAShadow(_ lift: String, _ camera: String) throws {
+        let drawn = try Self.drawInShell(reach: .window, lift: lift == "panel" ? .panel : .sheet,
+                                         camera: camera == "window" ? .window : .renderer)
+        let underTheBlock = CGPoint(x: drawn.box.midX, y: drawn.box.minY + 20 + 60 + 16)
+        let farFromIt = CGPoint(x: drawn.box.minX + 10, y: drawn.box.maxY - 10)
+        #expect(drawn.isCard(underTheBlock) && drawn.isCard(farFromIt), "a point read is not on the card")
+        let shaded = drawn.green(underTheBlock), clear = drawn.green(farFromIt)
+        #expect(abs(shaded - clear) < 0.02, "the card under its dark block is \(shaded) green, and \(clear) away from it")
+    }
 }
+

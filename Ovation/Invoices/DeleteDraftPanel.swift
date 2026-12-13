@@ -49,7 +49,11 @@ struct DeleteDraftPanel: View {
     }
 
     var body: some View {
-        FloatingSheet(below: 0, dim: .faint, outside: keepIt, escape: keepIt) {
+        // OVER THE WHOLE WINDOW, as the design record draws the invoice's small
+        // panels: the veil covers the rail and the title bar too, and the panel is
+        // centered on the window, 64 points below its top.
+        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(64), lift: .panel,
+                      outside: keepIt, escape: keepIt) {
             card
         }
         .onChange(of: form) { edited() }
@@ -60,6 +64,7 @@ struct DeleteDraftPanel: View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Delete this draft")
                 .font(.system(size: 21, design: .serif))
+                .designLine(size: 21, multiple: 1.55, design: .serif)
                 .foregroundStyle(OvationPalette.ink)
                 .padding(.bottom, -2)
             paragraph(form.says)
@@ -87,7 +92,7 @@ struct DeleteDraftPanel: View {
             if let outcome = form.outcome {
                 Text(outcome)
                     .font(.system(size: 13))
-                    .lineSpacing(3)
+                    .designLine(size: 13, multiple: 1.45)
                     .foregroundStyle(OvationPalette.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -99,12 +104,13 @@ struct DeleteDraftPanel: View {
             }
             actions
         }
-        .padding(.top, 16)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 14)
+        // The design's 16, 18 and 14 points of padding, inside its 1 point border.
+        .padding(.top, 16 + 1)
+        .padding(.horizontal, 18 + 1)
+        .padding(.bottom, 14 + 1)
         .frame(width: width, alignment: .leading)
         .overlay(RoundedRectangle(cornerRadius: FloatingSheet<EmptyView>.cornerRadius)
-            .stroke(OvationPalette.rule, lineWidth: 1))
+            .strokeBorder(OvationPalette.rule, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Delete this draft")
     }
@@ -116,7 +122,7 @@ struct DeleteDraftPanel: View {
         strong.foregroundColor = OvationPalette.ink
         return Text(AttributedString(phrase.before) + strong + AttributedString(phrase.after))
             .font(.system(size: 13))
-            .lineSpacing(3)
+            .designLine(size: 13, multiple: 1.45)
             .foregroundStyle(OvationPalette.soft)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -147,23 +153,29 @@ struct DeleteDraftPanel: View {
         if let why = isDeleting ? "Deleting" : form.whyNot {
             Text(why)
                 .font(.system(size: 12))
+                .designLine(size: 12, multiple: 1.55)
                 .foregroundStyle(OvationPalette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     @ViewBuilder private var buttons: some View {
-        Button("Keep it", action: keepIt)
-            .buttonStyle(WholeTarget())
-            .font(.system(size: 13.5))
-            .foregroundStyle(OvationPalette.quiet)
-            .fixedSize()
+        Button(action: keepIt) {
+            Text("Keep it")
+                .designLine(size: 13.5, multiple: 1.55)
+        }
+        .buttonStyle(WholeTarget())
+        .font(.system(size: 13.5))
+        .foregroundStyle(OvationPalette.quiet)
+        .fixedSize()
         Button(action: pressDelete) {
             Text(form.deleteWord)
+                .designLine(size: 13.5, multiple: 1.55, weight: mayDelete ? .semibold : .regular)
                 .multilineTextAlignment(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(WholeTarget())
+        // Inert, it is drawn in `faint` alone, the design's grayed word.
+        .buttonStyle(WholeTarget(fadesWhenDisabled: false))
         .font(.system(size: 13.5, weight: mayDelete ? .semibold : .regular))
         .foregroundStyle(mayDelete ? OvationPalette.harm : OvationPalette.faint)
         .disabled(!mayDelete)

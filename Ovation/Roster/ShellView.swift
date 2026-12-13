@@ -205,6 +205,9 @@ struct ShellView: View {
         // top padding was always the design's room for the traffic lights; it sat
         // under a system title bar only because this never reached the top.
         .ignoresSafeArea(.container, edges: .top)
+        // The window's space, from its top left corner, where a panel floated over
+        // a screen finds the whole window to dim and to be placed on.
+        .ovationWindowSpace()
         // THE MINIMUM IS HALF DAN'S SCREEN (ovation#110), from `OvationWindow`,
         // which the design record's check reads too. It was a literal 900 here,
         // chosen rather than measured and wider than the half screen he uses.

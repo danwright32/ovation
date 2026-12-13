@@ -50,35 +50,138 @@ struct FloatingSheet<Content: View>: View {
         }
     }
 
+    /// What the dim covers and the card is placed in.
+    enum Reach {
+        /// The view the sheet is put over, as every sheet but the invoice's small
+        /// panels.
+        case container
+        /// The whole window, title bar and rail included, as the design record
+        /// draws the veil behind the invoice's small panels and places them on it.
+        /// The window is found through `OvationWindow.coordinateSpace`; its right
+        /// and bottom edges are taken to be the container's, which holds for every
+        /// screen, since each runs to both.
+        case window
+    }
+
+    /// Where the card sits in what the sheet reaches.
+    enum Place: Equatable {
+        /// Centered both ways, clear of the edges by `margin`.
+        case centered
+        /// Centered across, its top this far below the top of what it reaches.
+        case top(CGFloat)
+
+        var alignment: Alignment {
+            switch self {
+            case .centered: .center
+            case .top: .top
+            }
+        }
+
+        var insets: EdgeInsets {
+            switch self {
+            case .centered:
+                EdgeInsets(top: FloatingSheet.margin, leading: FloatingSheet.margin,
+                           bottom: FloatingSheet.margin, trailing: FloatingSheet.margin)
+            case .top(let top):
+                EdgeInsets(top: top, leading: FloatingSheet.margin, bottom: FloatingSheet.margin,
+                           trailing: FloatingSheet.margin)
+            }
+        }
+    }
+
+    /// The shadow the card casts. The payment sheet's is the design record's
+    /// `0 14px 34px rgba(0,0,0,.28)`; the invoice's small panels cast its `.newpanel`
+    /// pair, `0 2px 4px rgba(0,0,0,.12), 0 26px 56px rgba(0,0,0,.30)`. A CSS blur is
+    /// twice the radius SwiftUI is given for the same spread.
+    enum Lift {
+        case sheet, panel
+
+        struct Shadow {
+            let opacity: Double
+            let radius: CGFloat
+            let y: CGFloat
+        }
+
+        var shadows: [Shadow] {
+            switch self {
+            case .sheet: [Shadow(opacity: 0.28, radius: 17, y: 14)]
+            case .panel: [Shadow(opacity: 0.30, radius: 28, y: 26), Shadow(opacity: 0.12, radius: 2, y: 2)]
+            }
+        }
+    }
+
     var dim: Dim
+    var reach: Reach
+    var place: Place
+    var lift: Lift
     var outside: (() -> Void)?
     var escape: (() -> Void)?
     let content: () -> Content
 
-    init(below: CGFloat, dim: Dim = .light, outside: (() -> Void)? = nil,
-         escape: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(below: CGFloat, dim: Dim = .light, reach: Reach = .container, place: Place = .centered,
+         lift: Lift = .sheet, outside: (() -> Void)? = nil, escape: (() -> Void)? = nil,
+         @ViewBuilder content: @escaping () -> Content) {
         self.below = below
         self.dim = dim
+        self.reach = reach
+        self.place = place
+        self.lift = lift
         self.outside = outside
         self.escape = escape
         self.content = content
     }
 
     var body: some View {
-        ZStack {
+        switch reach {
+        case .container:
+            sheet
+        case .window:
+            GeometryReader { space in
+                let frame = space.frame(in: .named(OvationWindow.coordinateSpace))
+                sheet
+                    .frame(width: frame.maxX, height: frame.maxY)
+                    .offset(x: -frame.minX, y: -frame.minY)
+            }
+        }
+    }
+
+    private var sheet: some View {
+        ZStack(alignment: place.alignment) {
             dim.colour
                 .contentShape(Rectangle())
                 .onTapGesture { outside?() }
                 .accessibilityHidden(true)
                 .padding(.top, below)
-            content()
-                .background(OvationPalette.background)
-                .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
-                .shadow(color: .black.opacity(0.28), radius: 17, y: 14)
+            card
                 .accessibilityAddTraits(.isModal)
-                .padding(Self.margin)
+                .padding(place.insets)
                 .padding(.top, below)
         }
         .onExitCommand { escape?() }
+    }
+
+    /// THE SHADOW IS CAST BY THE CARD'S OUTLINE, a shape of its own behind it, and
+    /// never by the card's content: SwiftUI's renderer gives every word and pill on
+    /// the card a shadow of its own when the content casts it, smudging the card.
+    private var card: some View {
+        content()
+            .background(OvationPalette.background)
+            .clipShape(RoundedRectangle(cornerRadius: Self.cornerRadius))
+            .background {
+                ZStack {
+                    ForEach(Array(lift.shadows.enumerated()), id: \.offset) { _, shadow in
+                        RoundedRectangle(cornerRadius: Self.cornerRadius)
+                            .fill(OvationPalette.background)
+                            .shadow(color: .black.opacity(shadow.opacity), radius: shadow.radius, y: shadow.y)
+                    }
+                }
+            }
+    }
+}
+
+extension View {
+    /// Names this view's space as the window's, for a sheet that reaches the window.
+    func ovationWindowSpace() -> some View {
+        coordinateSpace(name: OvationWindow.coordinateSpace)
     }
 }
