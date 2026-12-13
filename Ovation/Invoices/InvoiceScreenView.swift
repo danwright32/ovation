@@ -275,9 +275,9 @@ struct InvoiceScreenView: View {
         .background(OvationPalette.background)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay {
-            // FLOATING OVER THE SCREEN, never a system sheet, which would hang
-            // from the title bar (PRD 48a). The two panels float the same way
-            // (ovation#547).
+            // FLOATING, never a system sheet, which would hang from the title bar
+            // (PRD 48a). Delete this draft floats over the whole window, as its
+            // settled design draws it; the others float over this screen.
             if let deletion, deletion.isOpen, let facts = presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
