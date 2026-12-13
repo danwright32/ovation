@@ -27,16 +27,24 @@ Nothing else. Scope `gmail.readonly` only, and no mode returns message content
 
 ## Inputs, and why the probe needs to be told what is true
 
-A count of matches says nothing about whether they are right. The probe is given two lists:
+A count of matches says nothing about whether they are right. The probe is given three lists,
+and counts each apart:
 
-- **KNOWN SENT**: numbers of invoices known to have reached a client. Every invoice Ovation
-  sent itself (route `ovation-sent-it`) belongs here, because Gmail's send places the message
-  in Sent by construction. Add any number Dan knows he sent from Spark.
+- **SENT FROM OUTSIDE OVATION**: numbers of invoices Dan knows he sent from Spark or from Gmail
+  itself, outside Ovation. These are the case ovation#45 exists for, and the only list that
+  measures it: their subject and attachment were written by hand or by another tool, so
+  whether the search finds them at all is exactly what is unknown. They must be real sends,
+  never one made for the run, because a staged message would copy Ovation's own wording and
+  prove nothing about how Dan's real sends are written.
+- **SENT BY OVATION**: numbers of invoices Ovation sent itself (route `ovation-sent-it`).
+  Gmail's send places the message in Sent by construction, with Ovation's own subject, so
+  these are the control: they show the search and the judgment work at all, and they can
+  never stand in for the list above.
 - **KNOWN NOT SENT**: numbers of numbered drafts Dan confirms never went.
 
 **The draft control.** Unless the mailbox already holds an abandoned draft for one of the
-KNOWN SENT numbers, Dan makes one by hand before the run: a new Gmail draft whose subject is
-`Invoice <one KNOWN SENT number>`, left unsent. Without at least one draft candidate, the
+sent numbers, Dan makes one by hand before the run: a new Gmail draft whose subject is
+`Invoice <one sent number>`, left unsent. Without at least one draft candidate, the
 half of the question about drafts is unmeasured, never passed.
 
 ## Pass marks
@@ -45,12 +53,16 @@ Each mark is decided from the totals the probe prints.
 
 | Mark | What counts | Threshold |
 | --- | --- | --- |
-| Found | KNOWN SENT numbers with at least one candidate accepted as sent | every one of them (zero misses) |
+| Found outside Ovation | SENT FROM OUTSIDE OVATION numbers with at least one candidate accepted as sent | every one of them (zero misses) |
+| Found, control | SENT BY OVATION numbers with at least one candidate accepted as sent | every one of them (zero misses) |
 | No false positives | KNOWN NOT SENT numbers with any candidate accepted as sent | zero |
 | Drafts refused | candidates carrying DRAFT that were accepted as sent | zero |
 | Drafts seen | candidates carrying DRAFT, over all numbers | at least one, or the run is UNMEASURED |
 | Labels present | candidate responses with no `labelIds` field | zero (each one is reported by id) |
-| Enough cases | KNOWN SENT numbers given, KNOWN NOT SENT numbers given | at least 5, at least 3, or UNMEASURED |
+| Enough cases | numbers given in each list, counted apart | at least 3 SENT FROM OUTSIDE OVATION, at least 2 SENT BY OVATION, at least 3 KNOWN NOT SENT, or UNMEASURED |
+
+No count of Ovation's own sends makes up for too few sent from outside it: the control
+and the outside lists are never added together.
 
 Reported and not judged: numbers with more than one candidate accepted as sent (replies and
 reminders carry the same subject; the app takes the earliest), and numbers whose search
@@ -59,9 +71,14 @@ returned more candidates than the app reads in one pass.
 ## What each outcome decides (the plan's kill conditions)
 
 - **Every mark met**: the found in the mailbox route ships as PRD 5.10a writes it.
-- **A miss under Found**: 5.10a goes back to Dan. The derived route would leave invoices sent
-  from Spark looking like drafts, which is the gap L162 describes, and it is not closed by
-  quietly shipping.
+- **A miss under Found outside Ovation**: 5.10a goes back to Dan. The derived route would
+  leave invoices sent from Spark looking like drafts, which is the gap L162 describes, and it
+  is not closed by quietly shipping. This holds however well the control did.
+- **Fewer than 3 SENT FROM OUTSIDE OVATION numbers exist to give**: UNMEASURED, and the half
+  of 5.10a the route exists for is unproven. Whether to ship the route on the control alone is
+  Dan's decision, never a reading of this run as a pass.
+- **A miss under Found, control**: the search or the judgment is broken for Ovation's own
+  wording, and nothing ships until that is found.
 - **A false positive among non drafts**: the route additionally requires a PDF attachment and
   a recipient on the invoice before it accepts a message, and the probe is extended to report
   those two booleans.
@@ -73,6 +90,20 @@ returned more candidates than the app reads in one pass.
 
 The command, its exit codes and its header are the probe's own (`scripts/measure-sent-match.sh`,
 ovation#41; named `measure-` so `scripts/test-output-privacy.sh` counts it among the scripts it
-must cover). Exit 0 means every mark met, 1 a mark missed, 2 unmeasured or could not run. A
-recorded result names the commit the probe ran from and the two lists' sizes, never the
+must cover). One code per outcome (L11):
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | every mark met |
+| 1 | a mark missed |
+| 2 | UNMEASURED: every mark that could be judged was met, but a case count or the draft control is short |
+| 3 | could not run: Gmail could not be read, there is no sign in, or the probe did not build, so nothing was judged |
+| 4 | used wrongly: an argument is missing or malformed |
+
+**A missed mark wins over UNMEASURED.** A run that misses a mark and is also short of cases
+exits 1, because the miss is a finding whatever else is short, and an exit of 2 would hide it
+behind a request for more cases. A run that could not read Gmail exits 3 even partway, and
+reports nothing as met.
+
+A recorded result names the commit the probe ran from and the three lists' sizes, never the
 numbers' clients.
