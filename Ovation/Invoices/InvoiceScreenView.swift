@@ -329,11 +329,11 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// The asking panel as this screen floats it: over the screen, dimmed as the
-    /// screen's other panels are, closing on Escape only where the panel allows.
+    /// The asking panel as this screen floats it: over the screen, behind the veil
+    /// its design record draws, closing on Escape only where the panel allows.
     /// Named so the design score draws the same composition the screen does.
     static func askingSheet(_ asking: AskingControls) -> some View {
-        FloatingSheet(below: 0, escape: asking.escape) {
+        FloatingSheet(below: 0, dim: .faint, escape: asking.escape) {
             AskingPanel(content: asking.panel, press: asking.press)
         }
     }

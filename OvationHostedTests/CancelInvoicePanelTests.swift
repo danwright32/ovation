@@ -352,6 +352,17 @@ struct CancelInvoicePanelTests {
 
     // MARK: a launch with no store
 
+    @Test("the asking panel dims the screen behind it at the .14 its design record draws, lighter than a sheet's dim")
+    func theAskingDimIsTheRecords() throws {
+        let panel = AskingPanelContent(title: "Cancel invoice 1042?", says: nil, actions: [])
+        let sheet = InvoiceScreenView.askingSheet(.init(panel: panel, press: { _ in }, escape: nil))
+        let drawn = try #require(sheet as? FloatingSheet<AskingPanel>)
+        let dim = drawn.dim
+        #expect(dim == .faint)
+        let faint = FloatingSheet<AskingPanel>.Dim.faint.colour
+        #expect(faint == OvationPalette.ink.opacity(0.14))
+    }
+
     @Test("with no cancellation writer the menu is given no action, and pressing nothing opens no panel")
     func noWriterNoAction() async throws {
         let world = try Self.world()
