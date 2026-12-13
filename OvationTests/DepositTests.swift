@@ -91,7 +91,7 @@ struct DepositTests {
     }
 
     /// Waits on the condition itself, bounded, so a pass that never comes fails with
-    /// its name rather than hanging the run (L290).
+    /// its name rather than hanging the run.
     private static func eventually(_ condition: () throws -> Bool) async throws -> Bool {
         for _ in 0..<300 {
             if try condition() { return true }

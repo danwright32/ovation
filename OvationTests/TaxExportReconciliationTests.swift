@@ -194,9 +194,8 @@ struct TaxExportReconciliationTests {
 
     @Test("a payment attached to no invoice at all is reported")
     func anunattachedPaymentIsReported() throws {
-        // Money that arrived and belongs to nothing is either a payment nobody
-        // allocated or a released allocation nobody redid. Either way it is not
-        // on the return and somebody has to look.
+        // Money that arrived and belongs to no invoice and to no client is held
+        // for nobody, so it is not on the return and somebody has to look.
         let world = try World()
         let payment = world.unallocatedPayment(Money(dollars: 75), on: "2026-06-06")
 
@@ -536,8 +535,8 @@ struct TaxExportReconciliationTests {
             return payment
         }
 
-        /// The ordinary end of a cancellation: the row is kept, it no longer
-        /// stands, and the money is back on the client.
+        /// A payment with no client whose allocation was released: the row is kept,
+        /// it no longer stands, and nothing holds the money.
         func paymentWithAReleasedAllocation(_ amount: Money, on dayKey: String) -> Payment {
             let payment = unallocatedPayment(amount, on: dayKey)
             let instant = BusinessCalendar.startOfDay(forDayKey: dayKey)!

@@ -118,9 +118,8 @@ struct PaymentRecordingTests {
         #expect(try Self.payments(container).isEmpty)
     }
 
-    /// ovation#96 reversed the refusal this used to assert: money arriving before
-    /// the invoice is sent is a deposit, recorded against the draft. The rest of
-    /// what a draft takes is `DepositTests`.
+    /// Money arriving before the invoice is sent is a deposit, recorded against the
+    /// draft. The rest of what a draft takes is `DepositTests`.
     @Test("a draft takes a payment as a deposit, against the draft")
     func aDraftTakesADeposit() async throws {
         let container = try Self.store()
