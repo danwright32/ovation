@@ -97,7 +97,7 @@ struct FloatingSheet<Content: View>: View {
         case sheet, panel
 
         struct Shadow {
-            let opacity: Double
+            let opacity: CGFloat
             let radius: CGFloat
             let y: CGFloat
         }
