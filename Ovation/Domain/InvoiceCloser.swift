@@ -66,6 +66,44 @@ enum CancellationRefusal: Error, Equatable {
     case alreadyClosed(on: String)
     case noSuchInvoice
 
+    /// Why this invoice may not be cancelled, or nil when it may: every refusal a
+    /// cancellation makes, in the order it makes them, read without writing.
+    ///
+    /// ONE RULE FOR THE WRITER AND THE SCREEN. `InvoiceCloser` throws what this
+    /// answers, and the invoice screen asks it before it asks Dan, so the panel
+    /// cannot refuse an invoice the writer would cancel, nor ask about one it
+    /// would refuse.
+    static func refusing(_ invoice: Invoice, now: Date) -> CancellationRefusal? {
+        if let closure = invoice.closure {
+            return .alreadyClosed(on: closure.closedOn.dayKey)
+        }
+
+        // SENT IS THE TEST, not the presence of a number, because Sent is what
+        // makes it income at all (PRD 24b, ovation#45). An invoice with a number
+        // that was never sent is still a draft.
+        guard invoice.sentStatus.wasSent else {
+            return .neverIssued
+        }
+
+        // THE STAMPED DAY DECIDES THE YEAR, never the instant. An invoice dated 31
+        // December in Dan's shooting zone is already the next year in UTC, and a
+        // rule reading the instant would refuse a December invoice cancelled in
+        // the same week (ovation#55).
+        if let dayKey = invoice.invoiceDate?.dayKey,
+           let invoiceYear = BusinessCalendar.year(forDayKey: dayKey),
+           invoiceYear < BusinessCalendar.year(for: now) {
+            return .fromAPriorTaxYear(year: invoiceYear)
+        }
+
+        // EVERY STANDING ALLOCATION COUNTS, a payment and held money applied alike,
+        // because either is money the client has put against this invoice.
+        let paid = invoice.amountPaid
+        if paid > .zero {
+            return .paidAgainst(amount: paid)
+        }
+        return nil
+    }
+
     /// What Dan is told. Each names what to do rather than only refusing.
     var sentence: String {
         switch self {
@@ -235,34 +273,9 @@ actor InvoiceCloser {
     /// which the caller makes once for all of its work.
     private func closeAsCancelled(_ invoice: Invoice, reason: String,
                                   on day: BusinessDate, now: Date) throws {
-        if let closure = invoice.closure {
-            throw CancellationRefusal.alreadyClosed(on: closure.closedOn.dayKey)
+        if let refusal = CancellationRefusal.refusing(invoice, now: now) {
+            throw refusal
         }
-
-        // SENT IS THE TEST, not the presence of a number, because Sent is what
-        // makes it income at all (PRD 24b, ovation#45). An invoice with a number
-        // that was never sent is still a draft.
-        guard invoice.sentStatus.wasSent else {
-            throw CancellationRefusal.neverIssued
-        }
-
-        // THE STAMPED DAY DECIDES THE YEAR, never the instant. An invoice dated 31
-        // December in Dan's shooting zone is already the next year in UTC, and a
-        // rule reading the instant would refuse a December invoice cancelled in
-        // the same week (ovation#55).
-        if let dayKey = invoice.invoiceDate?.dayKey,
-           let invoiceYear = BusinessCalendar.year(forDayKey: dayKey),
-           invoiceYear < BusinessCalendar.year(for: now) {
-            throw CancellationRefusal.fromAPriorTaxYear(year: invoiceYear)
-        }
-
-        // EVERY STANDING ALLOCATION COUNTS, a payment and held money applied alike,
-        // because either is money the client has put against this invoice.
-        let paid = invoice.amountPaid
-        if paid > .zero {
-            throw CancellationRefusal.paidAgainst(amount: paid)
-        }
-
         invoice.closure = .cancelled(on: day, reason: reason)
     }
 

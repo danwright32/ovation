@@ -88,6 +88,10 @@ struct ShellView: View {
     /// invoice on screen, or taking it back off. Nil where this launch has no
     /// store to write to.
     var writeHeldMoney: ((PersistentIdentifier, HeldMoneyChange) async -> String?)?
+    /// ovation#47, PRD 13 and 13a. Cancelling the sent invoice on screen, or
+    /// cancelling and redrafting it, answering with what happened. Nil where this
+    /// launch has no store to write to, and then the Edit menu has no action.
+    var writeCancellation: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?
 
     /// ovation#568. The Clients screen, derived in the same read as the list, or
     /// nil where that read failed (or in a hosted test written before it existed).
@@ -118,6 +122,11 @@ struct ShellView: View {
     /// Why the last Use it here, Use it or Remove did nothing, held here for the
     /// reason the payment's refusals are: the screen is rebuilt after every write.
     @State private var refusedHeldMoney: String?
+    /// ovation#47. The asking panel for cancelling the invoice on screen, or nil
+    /// while it is closed. Held here for the reason the payment sheet's state is:
+    /// the screen is rebuilt after the write, and a panel kept inside it would
+    /// lose the outcome it was about to say.
+    @State private var cancelAsking: CancelInvoiceAsking?
 
     /// Which client's page is open on the Clients screen. Held here because the
     /// screen is rebuilt after every write, and a selection kept inside it would be
@@ -680,6 +689,88 @@ struct ShellView: View {
         edits?.removeReferralCredit = writeReferralCredit == nil ? nil : { invoice in
             Task { await creditChanged(invoice, .remove) }
         }
+        edits?.cancelInvoice = writeCancellation == nil ? nil : { invoice in
+            askToCancel(invoice)
+        }
+    }
+
+    // MARK: cancelling (ovation#47)
+
+    /// Opens the asking panel for the invoice the menu was describing, on the
+    /// question, or on the refusal where the screen already knows of one.
+    ///
+    /// ONLY FOR THE INVOICE ON SCREEN, and only where it has something to cancel:
+    /// the panel floats over that screen and names its number, so a press that
+    /// arrives about any other invoice opens nothing.
+    private func askToCancel(_ invoice: PersistentIdentifier) {
+        guard invoice == openedInvoiceID, let facts = openedInvoice?.cancelling else { return }
+        cancelAsking = CancelInvoiceAsking(invoice: invoice, number: facts.number,
+                                           refusal: facts.refusal)
+    }
+
+    /// The panel as the screen draws it, or nil while it is closed.
+    private var askingControls: InvoiceScreenView.AskingControls? {
+        guard let asking = cancelAsking, asking.invoice == openedInvoiceID else { return nil }
+        return InvoiceScreenView.AskingControls(
+            panel: asking.panel,
+            press: { action in
+                guard let press = CancelInvoiceAsking.Press(rawValue: action.id) else { return }
+                pressedTheCancelPanel(press)
+            },
+            escape: asking.escapes ? { pressedTheCancelPanel(asking.wayOut) } : nil)
+    }
+
+    private func pressedTheCancelPanel(_ press: CancelInvoiceAsking.Press) {
+        guard var asking = cancelAsking else { return }
+        switch asking.press(press) {
+        case .nothing:
+            cancelAsking = asking
+        case .close:
+            cancelAsking = nil
+        case .write(let choice):
+            cancelAsking = asking
+            Task { await cancelled(asking.invoice, choice) }
+        }
+    }
+
+    /// Writes the cancellation, then re-reads the invoice, so the band, the foot
+    /// and the menu all change together or not at all.
+    ///
+    /// A REDRAFT OPENS THE DRAFT IT MADE, in place of the invoice it cancelled,
+    /// which is the whole of the one step: the mistake is corrected on the draft.
+    private func cancelled(_ invoice: PersistentIdentifier, _ choice: CancelInvoice.Choice) async {
+        guard let write = writeCancellation else { return }
+        let outcome = await write(invoice, choice)
+        guard var asking = cancelAsking, asking.invoice == invoice else {
+            // The panel is gone, so there is nowhere to say it; the screen still
+            // has to stop describing the invoice as it was.
+            if let openedInvoiceID { openedInvoice = openInvoice?(openedInvoiceID) }
+            publishWhatIsOpen()
+            return
+        }
+        switch asking.finished(outcome) {
+        case .stay:
+            cancelAsking = asking
+            if let openedInvoiceID { openedInvoice = openInvoice?(openedInvoiceID) }
+        case .open(let draft):
+            cancelAsking = nil
+            forgetWhatWasSaidOnTheInvoice()
+            openedInvoiceID = draft
+            openedInvoice = openInvoice?(draft)
+        }
+        publishWhatIsOpen()
+    }
+
+    /// Everything the shell holds about the one invoice on screen besides which it
+    /// is, cleared when that invoice stops being the one on screen.
+    private func forgetWhatWasSaidOnTheInvoice() {
+        payingIsOpen = false
+        refusedPayment = nil
+        refusedClearing = nil
+        refusedHeldMoney = nil
+        refusedResend = nil
+        historyIsOpen = false
+        historyMarks = []
     }
 
     @ViewBuilder
@@ -706,13 +797,8 @@ struct ShellView: View {
                     close: {
                         openedInvoice = nil
                         openedInvoiceID = nil
-                        payingIsOpen = false
-                        refusedPayment = nil
-                        refusedClearing = nil
-                        refusedHeldMoney = nil
-                        refusedResend = nil
-                        historyIsOpen = false
-                        historyMarks = []
+                        cancelAsking = nil
+                        forgetWhatWasSaidOnTheInvoice()
                         publishWhatIsOpen()
                     },
                     setTime: writeTime == nil ? nil : { shoot, edge, time in
@@ -745,7 +831,8 @@ struct ShellView: View {
                     refusedReview: refusedReview,
                     resend: reviewer == nil ? nil : { kind in startResend(kind) },
                     refusedResend: refusedResend,
-                    history: historyControls)
+                    history: historyControls,
+                    asking: askingControls)
             } else if let invoices {
                 InvoiceListView(presenter: invoices, heldMoney: heldMoney,
                                 selected: $selectedInvoice,
