@@ -30,6 +30,12 @@
 // draft holding a deposit asks what happened to the money exactly as a
 // cancellation does (ovation#96), through the same refund writer below.
 //
+// CANCEL AND REDRAFT IS A CANCELLATION AND A DRAFT IN ONE SAVE. It runs every
+// check and write `cancel` runs, through the same step, then makes a fresh draft
+// for the same client and shoots with the same lines, linked to the cancelled
+// invoice by `Invoice.replacedBy`. The link is what each history names the other
+// by, and what a second press finds instead of making a second draft.
+//
 // IT IS A SERIALIZED WRITER for the same reason `PaymentAllocator` is: the checks
 // above are read, decide, write, and a screen's own context would make them
 // advice rather than enforcement. Everything one cancellation does happens in ONE
@@ -170,17 +176,76 @@ actor InvoiceCloser {
         await gate.lock()
         defer { gate.unlock() }
 
-        // FETCHED RATHER THAN SUBSCRIPTED, and this is measured rather than
-        // stylistic: `self[id, as:]` on a model deleted since the caller read it
-        // TRAPS with "this model instance was invalidated", which takes the whole
-        // process down instead of refusing. `PaymentAllocator` already learned it
-        // (ovation#108), and the test that catches it here crashed the test
-        // runner, which then reported the remaining test as a passing run.
+        let invoice = try fetchInvoice(invoiceID)
+        try closeAsCancelled(invoice, reason: reason, money: money, on: day, now: now)
+        try modelContext.save()
+    }
+
+    /// Cancels one issued invoice and makes the draft that replaces it, for the
+    /// same client and shoots with the same kind, lines, rates and booking key,
+    /// unnumbered until it is sent (ovation#47). Answers with the draft.
+    ///
+    /// EVERY RULE `cancel` APPLIES, APPLIED HERE THROUGH THE SAME STEP: the filed
+    /// year refusal, the required money answer and what each answer writes, the
+    /// number kept on the cancelled invoice, the allocations released.
+    ///
+    /// ONE CONTEXT AND ONE SAVE for the cancellation and the draft together, so a
+    /// crash leaves either both or neither, and a booking is never left with two
+    /// live invoices or with none.
+    ///
+    /// A SECOND PRESS ANSWERS WITH THE FIRST DRAFT. An invoice already cancelled
+    /// this way carries the draft it was replaced by, so a retry, or a second press
+    /// waiting behind the first at the gate, finds that draft rather than making
+    /// another. Once that draft has itself been deleted there is nothing to find,
+    /// and the press is refused as already closed.
+    ///
+    /// THE REFERRAL CREDIT IS NOT CARRIED. Its hours are a ledger spend recorded
+    /// against the cancelled invoice's id, so a copy on the draft would show a
+    /// credit nothing paid for.
+    func cancelAndRedraft(_ invoiceID: PersistentIdentifier, reason: String,
+                          money: CancelledInvoiceMoney?, on day: BusinessDate,
+                          now: Date) async throws -> PersistentIdentifier {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        let invoice = try fetchInvoice(invoiceID)
+        if case .cancelled = invoice.closure, let draft = invoice.replacedBy, draft.closure == nil {
+            return draft.persistentModelID
+        }
+        try closeAsCancelled(invoice, reason: reason, money: money, on: day, now: now)
+        let draft = redraft(of: invoice, on: day)
+        // A SAVE THAT FAILED IS UNDONE IN MEMORY TOO. Left in this actor's context,
+        // the unsaved cancellation and link would answer the next press with a draft
+        // that was never stored.
+        do {
+            try modelContext.save()
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+        return draft.persistentModelID
+    }
+
+    /// FETCHED RATHER THAN SUBSCRIPTED, and this is measured rather than
+    /// stylistic: `self[id, as:]` on a model deleted since the caller read it
+    /// TRAPS with "this model instance was invalidated", which takes the whole
+    /// process down instead of refusing. `PaymentAllocator` already learned it
+    /// (ovation#108), and the test that catches it here crashed the test runner,
+    /// which then reported the remaining test as a passing run.
+    private func fetchInvoice(_ invoiceID: PersistentIdentifier) throws -> Invoice {
         guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID }) else {
             throw CancellationRefusal.noSuchInvoice
         }
+        return invoice
+    }
 
+    /// Every refusal and every write one cancellation makes, short of the save,
+    /// which the caller makes once for all of its work.
+    private func closeAsCancelled(_ invoice: Invoice, reason: String,
+                                  money: CancelledInvoiceMoney?, on day: BusinessDate,
+                                  now: Date) throws {
         if let closure = invoice.closure {
             throw CancellationRefusal.alreadyClosed(on: closure.closedOn.dayKey)
         }
@@ -212,11 +277,44 @@ actor InvoiceCloser {
             }
         }
 
-        // From here everything is one context and one save.
+        // From here everything is in the caller's one context and one save.
         recordRefund(of: money, paid: paid, against: invoice)
         invoice.releaseActiveAllocations(on: day)
         invoice.closure = .cancelled(on: day, reason: reason)
-        try modelContext.save()
+    }
+
+    /// The draft that replaces a cancelled invoice, inserted and linked to it, not
+    /// yet saved. No number, no send, no money: those belong to the cancelled one
+    /// or arrive later, and a number comes only from review.
+    ///
+    /// THE SHOOTS ARE COPIED, not moved, because a shoot belongs to one invoice and
+    /// the cancelled invoice keeps everything it went out with. Each copy carries
+    /// its booking key, which is what keeps the booking queue from drafting the
+    /// booking again.
+    private func redraft(of invoice: Invoice, on day: BusinessDate) -> Invoice {
+        let draft = Invoice(client: invoice.client, kind: invoice.kind,
+                            invoiceDate: invoice.invoiceDate, hourlyRate: invoice.hourlyRate,
+                            taxRate: invoice.taxRate, createdOn: day)
+        draft.dueDate = invoice.dueDate
+        draft.discount = invoice.discount
+        draft.bookingKey = invoice.bookingKey
+        modelContext.insert(draft)
+
+        var copies: [UUID: Shoot] = [:]
+        for shoot in invoice.orderedShoots {
+            let copy = Shoot(name: shoot.name, when: shoot.when, venue: shoot.venue)
+            copy.bookingKey = shoot.bookingKey
+            copy.shotFrom = shoot.shotFrom
+            copy.shotUntil = shoot.shotUntil
+            draft.add(copy)
+            copies[shoot.id] = copy
+        }
+        for line in invoice.orderedLineItems {
+            draft.add(line.copy(for: line.shoot.flatMap { copies[$0.id] }))
+        }
+
+        invoice.replacedBy = draft
+        return draft
     }
 
     /// Deletes one unsent, unnumbered draft (ovation#692, PRD 1b).
