@@ -529,7 +529,7 @@ struct PaymentTests {
                 "the allocation was released, not deleted, so what happened is still readable")
     }
 
-    @Test("released money can be allocated again, which is what cancelling leaves behind")
+    @Test("released money can be allocated again, which is what deleting a draft with a deposit leaves behind")
     func releasedMoneyCanBeUsedAgain() async throws {
         let container = try Self.store()
         let context = ModelContext(container)
@@ -581,7 +581,7 @@ struct PaymentTests {
         #expect(partly.amountOutstanding == Money(cents: 58_875))
     }
 
-    @Test("a released allocation stops counting towards the invoice, which is what cancelling means")
+    @Test("a released allocation stops counting towards the invoice it was released from")
     func aReleasedAllocationStopsCountingOnTheInvoice() async throws {
         let container = try Self.store()
         let context = ModelContext(container)

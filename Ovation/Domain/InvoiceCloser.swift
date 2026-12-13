@@ -215,8 +215,8 @@ actor InvoiceCloser {
     /// year refusal, the refusal of an invoice carrying money, the number kept on
     /// the cancelled invoice.
     ///
-    /// THE DATES ARE KEPT. The due date follows from the date of the work, which the
-    /// draft keeps, so it is the date any draft for that shoot would carry.
+    /// THE DRAFT IS DATED THE DAY IT IS MADE, and falls due the cancelled invoice's
+    /// terms after that day; the shoots keep their own days (see `redraft`).
     ///
     /// ONE CONTEXT AND ONE SAVE for the cancellation and the draft together, so a
     /// crash leaves either both or neither, and a booking is never left with two

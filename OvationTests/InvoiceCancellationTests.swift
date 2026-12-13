@@ -270,6 +270,15 @@ struct InvoiceCancellationTests {
         #expect(held.closure == nil, "the context still answers with a closure that was never stored")
     }
 
+    @Test("every save the closing writers make undoes itself on failure")
+    func everyClosingSaveUndoesItself() throws {
+        let source = try String(contentsOf: URL(fileURLWithPath: "\(#filePath)")
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Ovation/Domain/InvoiceCloser.swift"), encoding: .utf8)
+        #expect(!source.contains("modelContext.save()"),
+                "a closing writer saves without undoing a failed save")
+    }
+
     @Test("a closing save that works is kept")
     func aSaveThatWorksIsKept() throws {
         let world = try World()
