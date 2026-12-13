@@ -17,7 +17,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 32
+harness_begin "settled design check tests" 33
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -101,6 +101,17 @@ cp vendor/design-rounds/check-decision-map.py "$CRASH/check-decision-map.py"
 OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$CRASH" run_on "$GOOD")"; ST=$?
 check "a vendored tool that crashes on its seal check is a fault in the check, not a refused design" \
     "$ST $(grep -c '^REFUSED: settled.html' <<< "$OUT")" "4 0"
+
+# A SETTLED DESIGN THE CHECK CANNOT OPEN is a fault here, never a refused design,
+# so the push gate says the check broke rather than that a design was changed.
+LOCKED="$WORK/locked"
+mkdir -p "$LOCKED"
+cp "$GOOD/settled.html" "$LOCKED/settled.html"
+chmod 000 "$LOCKED/settled.html"
+OUT="$(run_on "$LOCKED")"; ST=$?
+chmod 644 "$LOCKED/settled.html"
+check "a settled design that cannot be opened is a fault in the check" \
+    "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
 
 # A KIND OF REFUSAL THE SKILL ADDS LATER is named like the rest, because the kinds
 # are read from the vendored tool itself, which a refresh replaces whole.

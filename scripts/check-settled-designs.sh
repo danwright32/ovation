@@ -54,8 +54,9 @@ Exit codes, one per outcome. There is no CANNOT MEASURE: the tools are in
 the tree, and the python3 they need is the one running this.
     0  every settled design holds, or there are none, and it says which
     1  refused: a file, naming it and why, or a vendored copy missing or behind
-    4  a tool answered in a way this check does not read, a fault here, which the
-       push gate refuses as a fault on this machine rather than a refused design.
+    4  a tool answered in a way this check does not read, or the system would not
+       hand over a file or folder: a fault here, which the push gate refuses as a
+       fault on this machine rather than a refused design.
 """
 import os
 import re
@@ -233,5 +234,16 @@ def main():
     return 0
 
 
+def run():
+    """main, with a file or folder the system will not hand over read as a fault here,
+    so it never reaches the push gate as a refused design."""
+    try:
+        return main()
+    except OSError as error:
+        print("CHECK FAULT: %s" % error)
+        print("Nothing was decided about the settled designs.")
+        return 4
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(run())
