@@ -30,23 +30,45 @@ import SwiftUI
 struct WholeTarget<Area: Shape>: PrimitiveButtonStyle {
     /// The shape a click is taken across, in the label's own frame.
     let area: Area
+    /// Whether a disabled button is drawn faded, as the plain style draws it. A
+    /// label that draws its own disabled color, as the design records' grayed
+    /// words do, sets this false, or it is faded twice and drops below the
+    /// contrast its color was chosen for.
+    let fadesWhenDisabled: Bool
 
-    init(_ area: Area) {
+    init(_ area: Area, fadesWhenDisabled: Bool = true) {
         self.area = area
+        self.fadesWhenDisabled = fadesWhenDisabled
     }
 
-    func makeBody(configuration: Configuration) -> some View {
-        Button(action: configuration.trigger) {
-            configuration.label.contentShape(area)
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if fadesWhenDisabled {
+            Button(action: configuration.trigger) {
+                configuration.label.contentShape(area)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button(action: configuration.trigger) {
+                configuration.label.contentShape(area)
+            }
+            .buttonStyle(Unfaded())
         }
-        .buttonStyle(.plain)
+    }
+}
+
+/// The plain style's look without its fade: the label as drawn, dimmed only while
+/// pressed. Disabled, the button still takes no press, because that is the
+/// button's own and not its style's.
+private struct Unfaded: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
 extension WholeTarget where Area == Rectangle {
     /// The label's whole frame, which is right for anything drawn square or not
     /// drawn at all.
-    init() {
-        self.init(Rectangle())
+    init(fadesWhenDisabled: Bool = true) {
+        self.init(Rectangle(), fadesWhenDisabled: fadesWhenDisabled)
     }
 }
