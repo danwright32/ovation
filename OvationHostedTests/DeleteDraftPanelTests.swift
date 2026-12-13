@@ -224,6 +224,59 @@ struct DeleteDraftPanelTests {
         #expect(try Self.button("Delete it", in: panel).isDisabled())
     }
 
+    // MARK: as drawn
+
+    /// Both spellings, as ReviewSheetShotTests reads them: xcodebuild strips the
+    /// TEST_RUNNER_ prefix on the way in, and a run from a shell does not.
+    private static var shotDirectory: URL? {
+        let environment = ProcessInfo.processInfo.environment
+        let named = environment["OVATION_SHOT_DIR"]
+            ?? environment["TEST_RUNNER_OVATION_SHOT_DIR"] ?? ""
+        return named.isEmpty ? nil : URL(fileURLWithPath: named)
+    }
+
+    @Test("the panel is captured in each state a person meets, or it says it captured nothing")
+    func captureThePanel() throws {
+        guard let directory = Self.shotDirectory else {
+            print("DELETE PANEL SHOTS: no TEST_RUNNER_OVATION_SHOT_DIR, so nothing was captured.")
+            return
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let money = try Self.facts()
+        var kept = DraftDeletionForm(money)
+        kept.answer = .kept
+        var part = DraftDeletionForm(money)
+        part.answer = .refunded
+        part.refund.amount = "200.00"
+        var over = part
+        over.refund.amount = "750"
+        // The longest a name gets in real use, said in full everywhere the panel
+        // names the client, which is what a client with no shorter name is.
+        let longName = "The Metropolitan Youth Symphony Orchestra of Greater New York"
+        let long = DraftDeletion(client: longName, clientShort: longName, shoot: money.shoot,
+                                 deposit: money.deposit, heldBefore: Money(dollars: 1_250),
+                                 today: money.today)
+        var longKept = DraftDeletionForm(long)
+        longKept.answer = .kept
+        let states: [(String, DraftDeletion, DraftDeletionForm?, String?)] = [
+            ("long-name-asked", long, nil, nil),
+            ("long-name-kept", long, longKept, nil),
+            ("no-money", try Self.facts(deposit: nil), nil, nil),
+            ("asked", money, nil, nil),
+            ("kept", money, kept, nil),
+            ("part-refund", money, part, nil),
+            ("over-refund", money, over, nil),
+            ("refused", money, kept, DraftDeletionRefusal.moneyIsNotAccountedFor(paid: Money(dollars: 500)).sentence),
+        ]
+        for (name, facts, form, refused) in states {
+            let panel = DeleteDraftPanel(facts: facts, starting: form, refused: refused,
+                                         isDeleting: false, delete: { _ in }, close: {})
+            let url = directory.appending(path: "delete-draft-\(name).png")
+            try OffscreenShot.capture(panel, size: CGSize(width: 856, height: 522), scheme: .light, to: url)
+            #expect(FileManager.default.fileExists(atPath: url.path), "\(name) was not written")
+        }
+    }
+
     // MARK: on the invoice screen
 
     /// A draft priced at $500.00, with a $500.00 Zelle deposit standing against it.

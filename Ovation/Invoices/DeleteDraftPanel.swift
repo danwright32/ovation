@@ -49,7 +49,7 @@ struct DeleteDraftPanel: View {
     }
 
     var body: some View {
-        FloatingSheet(below: 0, outside: keepIt, escape: keepIt) {
+        FloatingSheet(below: 0, dim: .faint, outside: keepIt, escape: keepIt) {
             card
         }
         .onChange(of: form) { edited() }
@@ -72,6 +72,9 @@ struct DeleteDraftPanel: View {
                         }
                     }
                 }
+                // A name too long for the row breaks onto a second line inside its
+                // pill, rather than being cut short.
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("The deposit")
             }
@@ -118,25 +121,52 @@ struct DeleteDraftPanel: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    /// ONE ROW WHERE IT FITS, as the design draws it: why Delete is inert at the
+    /// left, the two buttons at the right. The button names the outcome and the
+    /// client, so with a long name or a long reason the row is wider than the
+    /// panel, and the reason then takes a line of its own above the buttons
+    /// rather than every word in the row being broken to share it.
     private var actions: some View {
-        HStack(spacing: 14) {
-            if let why = isDeleting ? "Deleting" : form.whyNot {
-                Text(why)
-                    .font(.system(size: 12))
-                    .foregroundStyle(OvationPalette.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                whyNot
+                Spacer(minLength: 0)
+                buttons
             }
-            Spacer(minLength: 0)
-            Button("Keep it", action: keepIt)
-                .buttonStyle(WholeTarget())
-                .foregroundStyle(OvationPalette.quiet)
-            Button(form.deleteWord, action: pressDelete)
-                .buttonStyle(WholeTarget())
-                .fontWeight(mayDelete ? .semibold : .regular)
-                .foregroundStyle(mayDelete ? OvationPalette.harm : OvationPalette.faint)
-                .disabled(!mayDelete)
+            VStack(alignment: .leading, spacing: 8) {
+                whyNot
+                HStack(spacing: 14) {
+                    Spacer(minLength: 0)
+                    buttons
+                }
+            }
         }
-        .font(.system(size: 13.5))
+    }
+
+    @ViewBuilder private var whyNot: some View {
+        if let why = isDeleting ? "Deleting" : form.whyNot {
+            Text(why)
+                .font(.system(size: 12))
+                .foregroundStyle(OvationPalette.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        Button("Keep it", action: keepIt)
+            .buttonStyle(WholeTarget())
+            .font(.system(size: 13.5))
+            .foregroundStyle(OvationPalette.quiet)
+            .fixedSize()
+        Button(action: pressDelete) {
+            Text(form.deleteWord)
+                .multilineTextAlignment(.trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .buttonStyle(WholeTarget())
+        .font(.system(size: 13.5, weight: mayDelete ? .semibold : .regular))
+        .foregroundStyle(mayDelete ? OvationPalette.harm : OvationPalette.faint)
+        .disabled(!mayDelete)
     }
 
     private var mayDelete: Bool { !isDeleting && form.handsOver != nil }
