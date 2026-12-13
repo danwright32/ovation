@@ -5,7 +5,7 @@ import Testing
 /// ovation#96 and ovation#692, PRD 1b and 14o. What the Delete this draft panel
 /// says, asks and hands the delete, as values, with no view drawn.
 ///
-/// THE SENTENCES ARE THE SETTLED DESIGN'S, `docs/design/delete-with-deposit.html`
+/// THE SENTENCES ARE THE SETTLED DESIGN'S, `docs/design/settled/delete-with-deposit.html`
 /// decisions D1 to D6, and its fixture is the one drawn here: Cedar Hill, a $500.00
 /// deposit by Zelle on 20 Aug 2026, read on 2 Oct 2026.
 ///

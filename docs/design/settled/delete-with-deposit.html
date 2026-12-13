@@ -38,7 +38,7 @@
 <h2>Decisions</h2>
 <ol class="dr-decisions"><li id="D1"><strong>D1</strong> The panel names the deposit by its amount, method and date. A draft can hold more than one arrival over time, and the money question is only answerable about a named sum. <span class="dr-how"><a href="#req-14o">Requirement 14o</a>. Checked on f1, f2, f3, f4: The panel&#x27;s text holds: Cedar Hill paid a $500.00 deposit by Zelle on 20 Aug 2026. What happened to it?</span></li><li id="D2"><strong>D2</strong> Two answers, the client keeps it first, then It was refunded. Round 2: keeping it needs no other fields, so it leads. <span class="dr-how"><a href="#req-14o">Requirement 14o</a>. Checked on f1, f2, f3, f4: The deposit group&#x27;s buttons read, in order: Cedar Hill keeps it, It was refunded.</span></li><li id="D3"><strong>D3</strong> Nothing is deleted until the question is answered, and the panel says why. There is no default answer about money (CancelledInvoiceMoney has none), so the delete stays inert with its reason beside it. <span class="dr-how"><a href="#req-14o">Requirement 14o</a>. Checked on f1: The delete button is disabled and the panel says: Say what happened to the deposit.</span></li><li id="D4"><strong>D4</strong> It was refunded opens the payment sheet&#x27;s amount, date and method fields, starting at the deposit, today and the deposit&#x27;s method. The refund is a money record of its own date, recorded with the same controls a payment is. <span class="dr-how"><a href="#req-14o">Requirement 14o</a>. Checked on f3: The refund fields read 500.00, 2 Oct 2026, and Zelle is the pressed method.</span></li><li id="D5"><strong>D5</strong> Before the press, one line says where every dollar goes and what the client will then hold. Round 1, the ambitious panel: a money decision is seen before it is made, and a part refund leaves exactly the rest held. <span class="dr-how"><a href="#req-14o">Requirement 14o</a>. Checked on f2, f3, f4: f2 reads: The $500.00 stays on Cedar Hill, who will be holding $500.00 for their next invoice. f3 reads: $500.00 goes back by Zelle on 2 Oct 2026. Nothing stays on Cedar Hill. f4 reads: $200.00 goes back by Zelle on 2 Oct 2026. The other $300.00 stays on Cedar Hill, who will be holding $300.00 for their next invoice.</span></li><li id="D6"><strong>D6</strong> The delete button names the outcome. Round 1: what is pressed is what happens. <span class="dr-how"><a href="#req-14o">Requirement 14o</a>. Checked on f1, f2, f3, f4: The delete button reads Delete it on f1, Delete and keep it on Cedar Hill on f2, and Delete and record the refund on f3 and f4.</span></li><li id="D7"><strong>D7</strong> No loading state. The panel opens on figures the invoice screen already holds; nothing is fetched. <span class="dr-how">No code: Nothing loads, so there is nothing to draw while it does. Held by the picture half.</span></li></ol>
 <h2>Exceptions Dan approved</h2>
-<p>None. A deliberate difference from this design is a new design round, or an exception Dan approves in his own words, recorded here.</p>
+<ol><li><strong>X1</strong>, decision D1, 2026-12-13: "1.5 Use the full name" (picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says &quot;Cedar Hill paid a $500.00 deposit&quot;, but a client in Ovation has only one name, so the app says &quot;Cedar Hill Youth Orchestra paid a $500.00 deposit&quot;)</li><li><strong>X2</strong>, decision D2, 2026-12-13: "1.5 Use the full name" (picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says &quot;Cedar Hill paid a $500.00 deposit&quot;, but a client in Ovation has only one name, so the app says &quot;Cedar Hill Youth Orchestra paid a $500.00 deposit&quot;)</li><li><strong>X3</strong>, decision D5, 2026-12-13: "1.5 Use the full name" (picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says &quot;Cedar Hill paid a $500.00 deposit&quot;, but a client in Ovation has only one name, so the app says &quot;Cedar Hill Youth Orchestra paid a $500.00 deposit&quot;)</li><li><strong>X4</strong>, decision D6, 2026-12-13: "1.5 Use the full name" (picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says &quot;Cedar Hill paid a $500.00 deposit&quot;, but a client in Ovation has only one name, so the app says &quot;Cedar Hill Youth Orchestra paid a $500.00 deposit&quot;)</li></ol>
 <h2>Frames</h2>
 <h3>Asked, not yet answered <span class="dr-meta">f1, 1112 wide</span></h3><iframe class="dr-frame" data-frame="f1" title="Asked, not yet answered" style="width:1112px;height:400px"></iframe><h3>The client keeps it <span class="dr-meta">f2, 1112 wide</span></h3><iframe class="dr-frame" data-frame="f2" title="The client keeps it" style="width:1112px;height:400px"></iframe><h3>Refunded in full <span class="dr-meta">f3, 1112 wide</span></h3><iframe class="dr-frame" data-frame="f3" title="Refunded in full" style="width:1112px;height:400px"></iframe><h3>Refunded in part <span class="dr-meta">f4, 1112 wide</span></h3><iframe class="dr-frame" data-frame="f4" title="Refunded in part" style="width:1112px;height:400px"></iframe>
 
@@ -161,7 +161,36 @@
 </script>
 <script type="application/json" id="design-exceptions">
 {
- "exceptions": []
+ "exceptions": [
+  {
+   "id": "X1",
+   "decision": "D1",
+   "words": "1.5 Use the full name",
+   "date": "2026-12-13",
+   "source": "picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says \"Cedar Hill paid a $500.00 deposit\", but a client in Ovation has only one name, so the app says \"Cedar Hill Youth Orchestra paid a $500.00 deposit\""
+  },
+  {
+   "id": "X2",
+   "decision": "D2",
+   "words": "1.5 Use the full name",
+   "date": "2026-12-13",
+   "source": "picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says \"Cedar Hill paid a $500.00 deposit\", but a client in Ovation has only one name, so the app says \"Cedar Hill Youth Orchestra paid a $500.00 deposit\""
+  },
+  {
+   "id": "X3",
+   "decision": "D5",
+   "words": "1.5 Use the full name",
+   "date": "2026-12-13",
+   "source": "picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says \"Cedar Hill paid a $500.00 deposit\", but a client in Ovation has only one name, so the app says \"Cedar Hill Youth Orchestra paid a $500.00 deposit\""
+  },
+  {
+   "id": "X4",
+   "decision": "D6",
+   "words": "1.5 Use the full name",
+   "date": "2026-12-13",
+   "source": "picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says \"Cedar Hill paid a $500.00 deposit\", but a client in Ovation has only one name, so the app says \"Cedar Hill Youth Orchestra paid a $500.00 deposit\""
+  }
+ ]
 }
 </script>
 <script type="application/json" id="how-far">
@@ -253,4 +282,4 @@ Array.prototype.forEach.call(document.querySelectorAll("iframe[data-frame]"), fu
 });
 </script>
 </body></html>
-<!-- design-settled sha256:28160e3a4036da7a5f60990d225c5d5c189f254b746cb949519f8c89c6a7a72d -->
+<!-- design-settled sha256:4962ed334fd216d32343af3168e4673c650424b5fc8f406c9f28a6d00f7c02d6 -->

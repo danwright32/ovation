@@ -24,5 +24,10 @@
     {"id": "D6", "decision": "The delete button names the outcome", "why": "Round 1: what is pressed is what happens.", "requirement": "14o", "frames": ["f1", "f2", "f3", "f4"], "check": "The delete button reads Delete it on f1, Delete and keep it on Cedar Hill on f2, and Delete and record the refund on f3 and f4"},
     {"id": "D7", "decision": "No loading state", "why": "The panel opens on figures the invoice screen already holds; nothing is fetched.", "noCode": "Nothing loads, so there is nothing to draw while it does.", "verify": "picture"}
   ],
-  "exceptions": []
+  "exceptions": [
+    {"id": "X1", "decision": "D1", "words": "1.5 Use the full name", "date": "2026-12-13", "source": "picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says \"Cedar Hill paid a $500.00 deposit\", but a client in Ovation has only one name, so the app says \"Cedar Hill Youth Orchestra paid a $500.00 deposit\""},
+    {"id": "X2", "decision": "D2", "words": "1.5 Use the full name", "date": "2026-12-13", "source": "picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says \"Cedar Hill paid a $500.00 deposit\", but a client in Ovation has only one name, so the app says \"Cedar Hill Youth Orchestra paid a $500.00 deposit\""},
+    {"id": "X3", "decision": "D5", "words": "1.5 Use the full name", "date": "2026-12-13", "source": "picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says \"Cedar Hill paid a $500.00 deposit\", but a client in Ovation has only one name, so the app says \"Cedar Hill Youth Orchestra paid a $500.00 deposit\""},
+    {"id": "X4", "decision": "D6", "words": "1.5 Use the full name", "date": "2026-12-13", "source": "picker in session https://claude.ai/code/session_01Evy514JudCXNSG2wfzH8yd, answering: the design says \"Cedar Hill paid a $500.00 deposit\", but a client in Ovation has only one name, so the app says \"Cedar Hill Youth Orchestra paid a $500.00 deposit\""}
+  ]
 }

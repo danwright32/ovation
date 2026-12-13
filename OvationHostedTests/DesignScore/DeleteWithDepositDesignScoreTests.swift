@@ -1,5 +1,5 @@
 // ovation#96 and ovation#692. The Delete this draft panel as built, drawn for the
-// design match score against docs/design/delete-with-deposit.html:
+// design match score against docs/design/settled/delete-with-deposit.html:
 //
 //     bash scripts/design-score.sh delete-with-deposit
 //
