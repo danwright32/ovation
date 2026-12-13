@@ -21,7 +21,7 @@ struct SentFolderRecorderTests {
 
     @discardableResult
     private static func add(_ status: SentStatus, number: Int64? = 1_123, to container: ModelContainer,
-                            heldByAReview: Bool = false) throws -> PersistentIdentifier {
+                            heldByAReview: Bool = false, closed: Bool = false) throws -> PersistentIdentifier {
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
         context.insert(client)
@@ -32,6 +32,10 @@ struct SentFolderRecorderTests {
         // AFTER the send state, which ends any hold (ovation#362).
         invoice.recordSendState(status)
         if heldByAReview, let number { invoice.holdNumberForAReview(number) }
+        if closed {
+            invoice.closure = .deleted(on: try #require(BusinessCalendar.day(forKey: "2026-11-13")),
+                                       reason: "never billed")
+        }
         context.insert(invoice)
         try context.save()
         return invoice.persistentModelID
@@ -196,5 +200,41 @@ struct SentFolderRecorderTests {
 
         #expect(try await SentFolderRecorder(modelContainer: container).stuck()
             == [StuckInvoice(number: 1_125, since: Self.noon)])
+    }
+
+    /// A closed invoice is never read again, so it would never settle, and a problem
+    /// raised for it would stand for ever. What is stuck is judged by the same rule
+    /// that decides what is read.
+    @Test("a closed invoice could not determine is not stuck, because it is never read again")
+    func aclosedInvoiceIsNotStuck() async throws {
+        let container = try Self.container()
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_125, to: container, closed: true)
+        let recorder = SentFolderRecorder(modelContainer: container)
+
+        #expect(try await recorder.numbersToCheck().isEmpty)
+        #expect(try await recorder.stuck().isEmpty)
+    }
+
+    /// The shared number rule is decided from the store, before Gmail is asked, so it
+    /// holds whatever the mailbox answered, even when it could not be read at all.
+    @Test("one number on two invoices makes the draft could not determine even when Gmail could not be read")
+    func asharedNumberIsDecidedFromTheStore() async throws {
+        let container = try Self.container()
+        let draft = try Self.add(.notSent, to: container)
+        try Self.add(.notSent, to: container)
+
+        #expect(try await SentFolderRecorder(modelContainer: container).recordSharedNumber(1_123, now: Self.noon) == 2)
+        #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
+    }
+
+    @Test("a Gmail that could not be read writes nothing even on a number two invoices share")
+    func unreachableWritesNothingOnASharedNumber() async throws {
+        let container = try Self.container()
+        let draft = try Self.add(.notSent, to: container)
+        try Self.add(.notSent, to: container)
+
+        #expect(try await SentFolderRecorder(modelContainer: container)
+            .record(.mailboxUnreachable, number: 1_123, now: Self.noon) == 0)
+        #expect(try Self.status(draft, in: container) == .notSent)
     }
 }

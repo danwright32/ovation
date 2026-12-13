@@ -85,14 +85,17 @@ final class SentFolderCheck {
 
     /// One reading of every unsettled invoice this pass reaches, then the problems.
     func pass() async {
-        if let mailbox = mailbox(), let numbers = try? await recorder.numbersToCheck(), !numbers.isEmpty {
-            for invoice in turn(of: numbers) {
-                let verdict: SentFolderVerdict
-                if invoice.sharesItsNumber {
-                    verdict = .couldNotDetermine(.numberOnMoreThanOneInvoice)
-                } else {
-                    verdict = await SentFolderMatch.read(number: invoice.number, from: mailbox).verdict
-                }
+        let numbers = (try? await recorder.numbersToCheck()) ?? []
+        // A SHARED NUMBER IS DECIDED FROM THE STORE, before and without Gmail, so it
+        // costs no call and does not wait on a sign in. Every one is written each
+        // pass; a write that failed is tried again on the next.
+        for shared in numbers where shared.sharesItsNumber {
+            _ = try? await recorder.recordSharedNumber(shared.number, now: now())
+        }
+        let readable = numbers.filter { !$0.sharesItsNumber }
+        if let mailbox = mailbox(), !readable.isEmpty {
+            for invoice in turn(of: readable) {
+                let verdict = await SentFolderMatch.read(number: invoice.number, from: mailbox).verdict
                 if verdict == .mailboxUnreachable { break }
                 // A WRITE THAT FAILED IS READ AGAIN NEXT PASS, which rereads the
                 // invoice from scratch, so the finding is not lost.

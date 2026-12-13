@@ -118,6 +118,27 @@ struct SentFolderMatchTests {
             == .couldNotDetermine(.gmailFailed(status: 500)))
     }
 
+    /// Each its own refusal, never a made up status, so the probe counts them apart.
+    @Test("an answer Gmail gave that could not be read could not determine, named as such")
+    func anunreadableAnswerIsItsOwnRefusal() async {
+        let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .unreadable)
+
+        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+            == .couldNotDetermine(.gmailAnswerUnreadable))
+    }
+
+    @Test("a failure that is not one of Gmail's could not determine, named as such")
+    func anunclassedFailureIsItsOwnRefusal() async {
+        struct Unclassed: Error {}
+        struct ThrowingMailbox: GmailMailboxReading {
+            func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage { throw Unclassed() }
+            func message(_ id: String) async throws -> Data { throw Unclassed() }
+        }
+
+        #expect(await SentFolderMatch.read(number: 1_123, from: ThrowingMailbox()).verdict
+            == .couldNotDetermine(.readingFailed))
+    }
+
     @Test("a message read that fails partway could not determine")
     func amessageReadErrorCouldNotDetermine() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: [:], messageFailure: .answered(status: 429))

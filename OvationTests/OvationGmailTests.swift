@@ -24,8 +24,8 @@ struct OvationGmailTests {
     /// has to mirror Google's policy by hand, permanently exempts anything they
     /// reclassify, and is named for the question it appears to answer (L41, L257,
     /// L42, L72).
-    /// gmail.readonly is the derived Sent match's (ovation#45), approved by Dan on the
-    /// issue: the mailbox is read to find an invoice sent from Spark.
+    /// gmail.readonly is allowed because the mailbox is read to find an invoice sent
+    /// from Spark (ovation#45).
     @Test("the approved list is exactly gmail.send and gmail.readonly, and it is the whole list")
     func theapprovedListIsExactlySendAndRead() {
         #expect(OvationGmail.approvedScopes == ["https://www.googleapis.com/auth/gmail.send",
@@ -252,11 +252,15 @@ final class FakeConnection: GmailSignIn {
 /// with Ovation's own scopes against a throwaway credentials folder and a fake
 /// network, and assert the sentence Dan would read (L263).
 ///
-/// AND THE INSTALLED APP'S OWN SHAPE, which is the case that decides whether the
-/// move is safe to ship: a token as 0.3.0 saved it must still hand out its access
-/// token with no new sign in and no network. The token file format did not change
-/// between the two versions, and this is what proves that rather than a reading
-/// of the diff (L1013).
+/// AND THE TOKEN FILE'S OWN SHAPE (L1013): a token in the format the installed app
+/// saves, granted every approved scope, hands out its access token with no new sign
+/// in and no network.
+///
+/// THE TOKEN THE INSTALLED APP HOLDS TODAY IS GRANTED ONLY gmail.send, and since
+/// gmail.readonly was approved (ovation#45) that grant is short of what Ovation
+/// asks for. Its cases prove what follows: it reads as not connected, the mailbox
+/// match gets no Gmail to read, and the next Send asks Dan to sign in again rather
+/// than sending with it.
 @MainActor
 struct BackstageGrantTests {
 
@@ -322,14 +326,52 @@ struct BackstageGrantTests {
         }
     }
 
-    @Test("a token as the installed app saved it still sends, with no sign in and no network")
-    func theinstalledShapeStillWorks() async throws {
+    @Test("a token granted every approved scope hands out its access token, with no sign in and no network")
+    func afullyGrantedTokenWorks() async throws {
         try await Self.inFolder(client: Self.usableClient()) { folder in
             try Self.saveToken(in: folder, accessToken: "saved", granted: OvationGmail.approvedScopes)
             let manager = try Self.manager(in: folder, reply: nil)
 
             #expect(try await manager.validAccessToken() == "saved")
             #expect(manager.isConnected)
+            #expect(OvationGmail.mailbox(connection: { manager }) != nil)
+        }
+    }
+
+    private static let sendOnly = ["https://www.googleapis.com/auth/gmail.send"]
+
+    @Test("the installed app's token, granted only gmail.send, reads as needing a new grant naming gmail.readonly")
+    func asendOnlyTokenNeedsANewGrant() async throws {
+        try await Self.inFolder(client: Self.usableClient()) { folder in
+            try Self.saveToken(in: folder, accessToken: "saved", granted: Self.sendOnly)
+            let manager = try Self.manager(in: folder, reply: nil)
+
+            #expect(!manager.isConnected)
+            await #expect(throws: GmailAuthManager.AuthError.scopesNotGranted(
+                ["https://www.googleapis.com/auth/gmail.readonly"])) {
+                _ = try await manager.validAccessToken()
+            }
+            // The mailbox match reads nothing and writes nothing until the grant is renewed.
+            #expect(OvationGmail.mailbox(connection: { manager }) == nil)
+        }
+    }
+
+    /// Dan accepted on ovation#45 that the next Send asks him to sign in again. Under
+    /// a test run the package refuses to open a browser, so reaching that refusal is
+    /// how this proves the send went to sign in rather than sending on the old grant.
+    @Test("with the gmail.send only token, the next Send goes to sign in again rather than sending")
+    func asendOnlyTokenMakesTheNextSendSignIn() async throws {
+        try await Self.inFolder(client: Self.usableClient()) { folder in
+            try Self.saveToken(in: folder, accessToken: "saved", granted: Self.sendOnly)
+            let manager = try Self.manager(in: folder, reply: nil)
+            let settings = SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example",
+                                           destination: .clients)
+            let route = try OvationGmail.sender(for: settings, connection: { manager }).get()
+
+            let why = await route.ready()
+
+            #expect(why?.sentence.hasPrefix("Gmail could not be connected") == true)
+            #expect(why?.sentence.contains("refused because this process is a test run") == true)
         }
     }
 

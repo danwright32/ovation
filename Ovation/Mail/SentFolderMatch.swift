@@ -57,14 +57,16 @@ struct SentFolderCandidate: Equatable, Sendable {
 /// Why a reading could not answer. Each is its own case so the probe can count them
 /// apart and a refusal names what it measured (L11).
 enum SentFolderRefusal: Equatable, Sendable {
+    /// Gmail answered a request with this error status.
     case gmailFailed(status: Int)
+    /// Gmail answered and its answer to the search was not its own shape.
+    case gmailAnswerUnreadable
+    /// The reading failed in a way that is not one of Gmail's classed failures.
+    case readingFailed
     case labelIdsMissing(messageID: String)
     case sentMomentMissing(messageID: String)
     case unreadableMessage(messageID: String)
     case moreCandidatesThanRead
-    /// More than one invoice carries the number, so no message can say which went
-    /// (L521). Decided from the store, before Gmail is asked.
-    case numberOnMoreThanOneInvoice
 }
 
 enum SentFolderVerdict: Equatable, Sendable {
@@ -152,7 +154,8 @@ enum SentFolderMatch {
         switch error as? GmailReadFailure {
         case .unreachable: return .mailboxUnreachable
         case .answered(let status): return .couldNotDetermine(.gmailFailed(status: status))
-        case .unreadable, nil: return .couldNotDetermine(.gmailFailed(status: 0))
+        case .unreadable: return .couldNotDetermine(.gmailAnswerUnreadable)
+        case nil: return .couldNotDetermine(.readingFailed)
         }
     }
 

@@ -109,6 +109,19 @@ struct SentFolderCheckTests {
         #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
     }
 
+    @Test("a number on two invoices is decided from the store even with no way to read Gmail")
+    func asharedNumberNeedsNoGmail() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let draft = try Self.add(.notSent, number: 1_123, to: container)
+        try Self.add(.notSent, number: 1_123, to: container)
+        let alone = try Self.add(.notSent, number: 1_124, to: container)
+
+        await Self.check(container, mailbox: nil).pass()
+
+        #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
+        #expect(try Self.status(alone, in: container) == .notSent)
+    }
+
     @Test("an invoice could not determine for over a day raises one problem naming it")
     func stuckOverADayRaisesAProblem() async throws {
         let container = try OvationSchema.container(inMemory: true)

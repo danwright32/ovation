@@ -11,8 +11,12 @@
 //   anything but a sent message      a send still under way is left as it is, so
 //                                    its record of where the message went survives
 //
-// A SHARED NUMBER IS A REFUSAL, NEVER A PICK (L521): every unsettled invoice on it
-// becomes could not determine, whatever the mailbox holds.
+// A SHARED NUMBER IS A REFUSAL, NEVER A PICK (L521), and Dan's decision is that it
+// writes could not determine on every unsettled draft on it. It is DECIDED FROM THE
+// STORE, before Gmail is asked and whether or not Gmail can be read
+// (`recordSharedNumber`): no message could say which of two invoices went, so the
+// mailbox has nothing to add. The table above is about what a reading of Gmail
+// writes, and a reading of a shared number is never taken.
 //
 // ASSUME IT RUNS TWICE, and beside Ovation's own send. Each write reads the invoice
 // afresh in a context of its own and acts only on the state it finds then, so a
@@ -49,7 +53,11 @@ actor SentFolderRecorder {
     }
 
     /// Writes what a reading for `number` establishes. Returns how many invoices changed.
+    ///
+    /// A number found shared at the moment of writing takes the shared number rule,
+    /// unless Gmail could not be read at all, which writes nothing here.
     func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) throws -> Int {
+        guard verdict != .mailboxUnreachable else { return 0 }
         let context = ModelContext(modelContainer)
         let onIt = try context.fetch(FetchDescriptor<Invoice>()).filter { $0.number == number }
         var changed = 0
@@ -64,11 +72,31 @@ actor SentFolderRecorder {
         return changed
     }
 
-    /// Every invoice whose send could not be determined, lowest number first.
+    /// Writes the shared number rule for `number`, decided from the store before Gmail
+    /// is asked: every unsettled draft on it becomes could not determine. Returns how
+    /// many invoices changed.
+    func recordSharedNumber(_ number: Int64, now: Date) throws -> Int {
+        let context = ModelContext(modelContainer)
+        let onIt = try context.fetch(FetchDescriptor<Invoice>()).filter { $0.number == number }
+        guard onIt.count > 1 else { return 0 }
+        var changed = 0
+        for invoice in onIt where Self.isUnsettled(invoice) {
+            guard let next = Self.unsure(from: invoice.sentStatus, now: now) else { continue }
+            invoice.recordSendState(next)
+            changed += 1
+        }
+        if changed > 0 { try context.save() }
+        return changed
+    }
+
+    /// Every unsettled invoice whose send could not be determined, lowest number first.
+    /// Judged by `isUnsettled`, the rule that decides what is read, so an invoice that
+    /// is never read again (a closed one) is never stuck for ever.
     func stuck() throws -> [StuckInvoice] {
         try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
             .compactMap { invoice -> StuckInvoice? in
-                guard case .couldNotDetermine(let since) = invoice.sentStatus, let number = invoice.number
+                guard Self.isUnsettled(invoice), case .couldNotDetermine(let since) = invoice.sentStatus,
+                      let number = invoice.number
                 else { return nil }
                 return StuckInvoice(number: number, since: since)
             }

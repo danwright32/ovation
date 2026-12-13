@@ -14,10 +14,10 @@
 //
 // WHY THE LIST IS WHAT IT IS. `gmail.send` is a SENSITIVE scope, while
 // `gmail.readonly`, `gmail.metadata` and `gmail.modify` are RESTRICTED. Each is
-// added by the issue that needs it, paying that cost knowingly: `gmail.readonly`
-// by ovation#45, whose derived Sent match reads the mailbox to find an invoice
-// sent from Spark (approved by Dan on that issue). `gmail.modify` waits for
-// ovation#75's receipts route.
+// added by the issue that needs it, paying that cost knowingly. `gmail.readonly`
+// is allowed because the derived Sent match reads the mailbox to find an invoice
+// sent from Spark, which nothing else can see (ovation#45). `gmail.modify` waits
+// for ovation#75's receipts route.
 //
 // ADDING A SCOPE ASKS DAN TO SIGN IN AGAIN. A stored grant is judged against
 // every scope a manager wants, so a token granted only `gmail.send` reads as not
