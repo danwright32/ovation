@@ -25,17 +25,21 @@ struct ChoicePill: View {
 
     var body: some View {
         Button(action: press) {
+            // The design record's `.dpick`: 12 point words on a 1.55 line, 1 by 7
+            // points of padding inside a 1 point border, in `--soft`, and in
+            // `--on-ink` on the accent once chosen.
             Text(word)
                 .font(.system(size: 12))
-                .foregroundStyle(chosen ? OvationPalette.background : OvationPalette.quiet)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 1)
+                .designLine(size: 12, multiple: 1.55)
+                .foregroundStyle(chosen ? OvationPalette.onInk : OvationPalette.soft)
+                .padding(.horizontal, 7 + 1)
+                .padding(.vertical, 1 + 1)
                 .background(
                     RoundedRectangle(cornerRadius: 5)
                         .fill(chosen ? OvationPalette.accent : OvationPalette.chrome)
                         .overlay(RoundedRectangle(cornerRadius: 5)
-                            .stroke(chosen ? OvationPalette.accent : OvationPalette.rule,
-                                    lineWidth: 1))
+                            .strokeBorder(chosen ? OvationPalette.accent : OvationPalette.rule,
+                                          lineWidth: 1))
                 )
         }
         .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5)))

@@ -40,6 +40,8 @@ enum OvationPalette {
     /// a role the name denies, and the day the two diverge nothing would find it
     /// (L176, L213).
     static let accent = Color(hex: 0x3B2B21)
+    /// Words drawn on the accent, `--on-ink` in the same file.
+    static let onInk = Color(hex: 0xF8F7F5)
     /// A word that destroys something, `button.harm` in `docs/design/invoice.html`,
     /// which is the one value here that file states and `palette.css` does not.
     ///
