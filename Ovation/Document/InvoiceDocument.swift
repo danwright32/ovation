@@ -166,9 +166,11 @@ struct InvoiceDocument: Equatable, Sendable {
         guard let number = invoice.number ?? numberIfUnissued else { throw Refusal.noNumber }
         guard let invoiceDate = invoice.invoiceDate else { throw Refusal.noInvoiceDate }
         // THE CLIENT IS ASKED FOR BEFORE THE DUE DATE, because the due date is
-        // counted from the client's standing terms: a draft made from scratch has
-        // neither until its client is chosen, and naming the due date there would
-        // send Dan to set a date that choosing the client sets (ovation#914).
+        // counted from the client's standing terms, on a booked draft as on one
+        // made from scratch (`Invoice.standingDueDate`). An invoice with neither is
+        // missing the client first: naming the due date would send Dan to set a
+        // date that the client's terms set, on an invoice that still has nobody to
+        // go to (ovation#914). One with a client and no due date is still told so.
         guard let client = invoice.client else { throw Refusal.noClient }
         guard let dueDate = invoice.dueDate else { throw Refusal.noDueDate }
         chargedUnder = invoice.taxStatusCharged
