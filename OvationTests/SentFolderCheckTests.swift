@@ -196,6 +196,11 @@ struct SentFolderCheckTests {
         #expect(raised.map(\.subject) == ["1123"])
         #expect(raised.first?.sentence == SentFolderCheck.sentence(number: 1_123, sharesItsNumber: true))
         #expect(raised.first?.sentence.contains("Gmail every hour") == false)
+        // Dan, ovation#45: the way out is to cancel the one that was not sent. Both
+        // carry Ovation's unsettled state, which cancel refuses, so Mark unsent first.
+        let sentence = SentFolderCheck.sentence(number: 1_123, sharesItsNumber: true)
+        #expect(sentence.contains("the invoices numbered 1123"))
+        #expect(sentence.contains("Mark unsent on the one that was not sent, then cancel it"))
     }
 
     @Test("a Gmail sign in that could not be set up raises one problem saying why, and reads nothing")

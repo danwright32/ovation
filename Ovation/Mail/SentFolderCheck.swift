@@ -213,13 +213,16 @@ final class SentFolderCheck {
     }
 
     /// What Dan reads. It claims only what was measured: Gmail did not show either way.
-    /// A shared number is never read from Gmail, and marking it unsent is undone by the
-    /// next pass, so its sentence promises neither.
+    /// A shared number is never read from Gmail. Canceling the invoice that was not
+    /// sent frees the number (Dan, ovation#45); cancel refuses a send Ovation has not
+    /// settled, which the shared number rule writes, so Mark unsent comes first.
     static func sentence(number: Int64, sharesItsNumber: Bool) -> String {
         if sharesItsNumber {
             return "Invoice \(String(number))'s number is also on another invoice, so Ovation cannot "
                 + "tell from Gmail which of them went to the client, and does not check Gmail for it. "
-                + "Until that is settled the invoice cannot be changed or sent again."
+                + "Of the invoices numbered \(String(number)), Mark unsent on the one that was not sent, "
+                + "then cancel it; the next hourly check then reads Gmail for the other. "
+                + "Until then neither can be changed or sent again."
         }
         return "For over a day, Ovation has not been able to tell from Gmail whether invoice \(String(number)) "
             + "went to the client. Until that is settled the invoice cannot be changed or sent again. "

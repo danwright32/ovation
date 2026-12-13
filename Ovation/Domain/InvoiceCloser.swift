@@ -22,10 +22,13 @@
 // was pointed at, and deleting it would destroy the record of what was decided
 // and when (L529).
 //
-// A DRAFT IS NOT CANCELLED, IT IS DELETED. It was never issued, so there is no
-// income to remove and nothing a client has seen. Two words for two states, and
+// AN UNNUMBERED DRAFT IS NOT CANCELLED, IT IS DELETED. It was never issued, so there
+// is no income to remove and nothing a client has seen. Two words for two states, and
 // folding them would make a cancelled invoice and an abandoned draft the same row
-// (L11). PRD 1b records why the word changed from dismissing on 2026-09-20.
+// (L11). PRD 1b records why the word changed from dismissing on 2026-09-20. A
+// NUMBERED draft never sent is cancelled (Dan, ovation#45): its number may be on a
+// copy somebody saw, so the gap is explained, and it counts as income nowhere
+// because it was never sent.
 // `delete` is that writer (ovation#692): only an unsent, unnumbered draft, and a
 // draft holding a deposit asks what happened to the money exactly as a
 // cancellation does (ovation#96), through the same refund writer below.
@@ -57,8 +60,11 @@ enum CancellationRefusal: Error, Equatable {
     /// Money that never arrived cannot go back. Carries both numbers so the
     /// caller can offer what is actually possible.
     case refundExceedsWhatWasPaid(paid: Money, asked: Money)
-    /// It is a draft. Deleting is the word for that (ovation#150, PRD 1b).
+    /// An unnumbered draft never sent. Deleting is the word for that (ovation#150,
+    /// PRD 1b).
     case neverIssued
+    /// Ovation has not settled whether it went out (ovation#45), as delete refuses it.
+    case sendIsUnsettled
     /// It has been cancelled or dismissed already, carrying the day it happened.
     case alreadyClosed(on: String)
     case noSuchInvoice
@@ -83,6 +89,10 @@ enum CancellationRefusal: Error, Equatable {
             return "This invoice has never been sent, so there is nothing to cancel: no client "
                 + "has seen it and no income was reported. Delete the draft instead, which "
                 + "takes it out of the list without pretending it was ever issued."
+        case .sendIsUnsettled:
+            return "Ovation has not settled whether this invoice went out, so it is not canceled "
+                + "until that is answered. If it never went, Mark unsent first, then cancel it. "
+                + "Nothing has been changed."
         case .alreadyClosed(let day):
             return "This invoice was already closed on \(day), and closing it again would "
                 + "overwrite the reason and the date recorded then. Nothing has been changed."
@@ -185,18 +195,23 @@ actor InvoiceCloser {
             throw CancellationRefusal.alreadyClosed(on: closure.closedOn.dayKey)
         }
 
-        // SENT IS THE TEST, not the presence of a number, because Sent is what
-        // makes it income at all (PRD 24b, ovation#45). An invoice with a number
-        // that was never sent is still a draft.
-        guard invoice.sentStatus.wasSent else {
-            throw CancellationRefusal.neverIssued
+        // A SENT INVOICE OR A NUMBERED ONE NEVER SENT (Dan, ovation#45). The number
+        // may be on a copy somebody saw, so a gap in the sequence is explained by a
+        // cancellation; an unnumbered draft is deleted instead. A send Ovation has not
+        // settled is refused, as delete refuses it, until Dan says it did not go.
+        let wasSent = invoice.sentStatus.wasSent
+        switch invoice.sentStatus {
+        case .sent: break
+        case .attempting, .couldNotDetermine: throw CancellationRefusal.sendIsUnsettled
+        case .notSent: if invoice.number == nil { throw CancellationRefusal.neverIssued }
         }
 
         // THE STAMPED DAY DECIDES THE YEAR, never the instant. An invoice dated 31
         // December in Dan's shooting zone is already the next year in UTC, and a
         // rule reading the instant would refuse a December invoice cancelled in
-        // the same week (ovation#55).
-        if let dayKey = invoice.invoiceDate?.dayKey,
+        // the same week (ovation#55). Only a sent invoice was ever reported as
+        // income, so only a sent one is refused for it (PRD 24b).
+        if wasSent, let dayKey = invoice.invoiceDate?.dayKey,
            let invoiceYear = BusinessCalendar.year(forDayKey: dayKey),
            invoiceYear < BusinessCalendar.year(for: now) {
             throw CancellationRefusal.fromAPriorTaxYear(year: invoiceYear)
