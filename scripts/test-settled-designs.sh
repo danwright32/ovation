@@ -100,7 +100,7 @@ mkdir -p "$CRASH"
 cp vendor/design-rounds/check-decision-map.py "$CRASH/check-decision-map.py"
 OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$CRASH" run_on "$GOOD")"; ST=$?
 check "a vendored tool that crashes is a fault in the check, not a refused design" \
-    "$ST $(grep -c '^REFUSED: settled.html' <<< "$OUT")" "3 0"
+    "$ST $(grep -c '^REFUSED: settled.html' <<< "$OUT")" "4 0"
 
 # A HAND DRAWN PAGE belongs one folder up, where the record checks judge it.
 HAND="$WORK/hand"

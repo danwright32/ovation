@@ -54,8 +54,8 @@ Exit codes, one per outcome. There is no CANNOT MEASURE: the tools are in
 the tree, and the python3 they need is the one running this.
     0  every settled design holds, or there are none, and it says which
     1  refused: a file, naming it and why, or a vendored copy missing or behind
-    3  a tool answered in a way this check does not read, a fault here. Not 2,
-       which the push gate reads as nothing measurable on this machine.
+    4  a tool answered in a way this check does not read, a fault here, which the
+       push gate refuses as a fault on this machine rather than a refused design.
 """
 import os
 import subprocess
@@ -166,7 +166,7 @@ def main():
         behind = copies_problems()
     except ToolFault as fault:
         print("CHECK FAULT: %s" % fault)
-        return 3
+        return 4
     if behind:
         for line in behind:
             print(line)
@@ -205,7 +205,7 @@ def main():
         print("CHECK FAULT: %s" % fault)
         print("Nothing was decided about the settled designs. The vendored tools may have "
               "changed how they answer; read the output above against this check.")
-        return 3
+        return 4
 
     if refused:
         for name, reason, detail in sorted(refused, key=lambda r: r[0]):
