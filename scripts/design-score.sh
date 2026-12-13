@@ -56,8 +56,9 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-. "${REPO_ROOT}/scripts/lib/vendor-copy.sh" \
-  || { echo "design-score: scripts/lib/vendor-copy.sh is missing" >&2; echo "design-score: NO SCORE" >&2; exit 2; }
+. "${REPO_ROOT}/scripts/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
+require_lib "${REPO_ROOT}/scripts/lib/vendor-copy.sh"
+. "${REPO_ROOT}/scripts/lib/vendor-copy.sh"
 TOOLS="${DESIGN_SCORE_TOOLS:-${HOME}/.claude/skills/design-rounds/score}"
 ADAPTER="${REPO_ROOT}/vendor/design-score/DesignScoreCapture.swift"
 REPO_SLUG="danwright32/ovation"

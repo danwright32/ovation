@@ -53,6 +53,7 @@ mkdir -p "$REPO/scripts" "$REPO/docs/design/settled" "$REPO/OvationHostedTests/D
 mkdir -p "$REPO/scripts/lib"
 cp "$TARGET" "$REPO/scripts/design-score.sh"
 cp scripts/lib/vendor-copy.sh "$REPO/scripts/lib/vendor-copy.sh"
+cp scripts/lib/require.sh "$REPO/scripts/lib/require.sh"
 cat > "$REPO/scripts/run-tests.sh" <<'SH'
 #!/bin/bash
 echo "tests $* capture=${TEST_RUNNER_DESIGN_SCORE_CAPTURE:-} commit=${TEST_RUNNER_DESIGN_SCORE_COMMIT:-} dirty=${TEST_RUNNER_DESIGN_SCORE_DIRTY:-}" >> "$FAKE_LOG"
