@@ -6,10 +6,16 @@
 // the app's own file (a symlink beside this one), so a mark met here is met by the code
 // the hourly check runs, not by a neighbor of it.
 //
-// IT READS ONLY. It asks Google for gmail.readonly alone, it opens no browser, and it
-// writes nothing to Ovation's store or to Gmail. The one file it can change is the
-// sign in's own token file, when Google hands back a fresh access token, exactly as
-// the app does on every read.
+// IT READS GMAIL ONLY. It asks Google for gmail.readonly alone, it opens no browser, and
+// it writes nothing to Ovation's store or to Gmail. It changes two things: the sign in's
+// own token file, when Google hands back a fresh access token, exactly as the app does on
+// every read, and, when every mark is met and on nothing less, the one setting that lets
+// the app's hourly check record what it finds (`SentMatchProbePass`, ovation#45).
+//
+// THE PASS IS READ BACK BY ANOTHER PROCESS before it is reported as recorded. This
+// process's own defaults answer with the value it set even when the write never landed,
+// which was measured in a folder it could not write; `defaults read` answers from what
+// was stored.
 //
 // IT PRINTS IDS AND BOOLEANS. Each message is fetched restricted to its id, labelIds
 // and internalDate (`GmailRESTMailbox`), and nothing here prints even those beyond the
@@ -23,7 +29,10 @@
 //
 // OVATION_SENT_MATCH_FIXTURE and OVATION_SENT_MATCH_CREDENTIALS_DIR are test seams, for
 // scripts/test-measure-sent-match.sh: a file standing in for Gmail, and a folder standing
-// in for the app's sign in. Neither is needed to run it for real.
+// in for the app's sign in. OVATION_SENT_MATCH_PASS_DOMAIN names the defaults domain the
+// pass goes to in place of the installed app's, and a run using either of the other two
+// must name it, so no run over a stand in can record a pass for the installed app. None
+// is needed to run it for real.
 import BackstageGoogle
 import Foundation
 
@@ -33,6 +42,7 @@ enum ProbeExit: Int32 {
     case unmeasured = 2
     case couldNotRun = 3
     case usedWrongly = 4
+    case passNotRecorded = 5
 }
 
 /// Why the probe stopped short of judging, in the sentence it prints.
@@ -239,12 +249,47 @@ func list(_ numbers: [Int64]) -> String {
     numbers.isEmpty ? "none" : numbers.map { String($0) }.joined(separator: ", ")
 }
 
+/// Where a full pass is recorded: the installed app's own domain, unless a run names
+/// another. A run over a stand in for Gmail or for the sign in must name one.
+func passDomain(environment: [String: String]) -> Result<String, Refusal> {
+    if let named = environment["OVATION_SENT_MATCH_PASS_DOMAIN"], !named.isEmpty { return .success(named) }
+    if environment["OVATION_SENT_MATCH_FIXTURE"] != nil || environment["OVATION_SENT_MATCH_CREDENTIALS_DIR"] != nil {
+        return .failure(Refusal("a run over a stand in for Gmail or for the sign in must name "
+            + "OVATION_SENT_MATCH_PASS_DOMAIN, so it can never record a pass for the installed app."))
+    }
+    return .success(SentMatchProbePass.shippingDomain)
+}
+
+/// Records the pass, then reads it back through `defaults`, as another process would.
+func recordThePass(in domain: String) -> Bool {
+    guard let defaults = UserDefaults(suiteName: domain) else { return false }
+    SentMatchProbePass(defaults: defaults).record(at: Date())
+    defaults.synchronize()
+    guard let written = defaults.object(forKey: SentMatchProbePass.key) as? String else { return false }
+    let reading = Process()
+    reading.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+    reading.arguments = ["read", domain, SentMatchProbePass.key]
+    let output = Pipe()
+    reading.standardOutput = output
+    reading.standardError = FileHandle.nullDevice
+    do { try reading.run() } catch { return false }
+    let readBack = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    reading.waitUntilExit()
+    return reading.terminationStatus == 0
+        && readBack.trimmingCharacters(in: .whitespacesAndNewlines) == written
+}
+
 @MainActor
 func run() async -> Never {
     let lists: [ProbeList: [Int64]]
     switch parse(Array(CommandLine.arguments.dropFirst())) {
     case .success(let parsed): lists = parsed
     case .failure(let problem): finish(.usedWrongly, refusal: "USED WRONGLY: \(problem.sentence)\n\(usage)")
+    }
+    let domain: String
+    switch passDomain(environment: ProcessInfo.processInfo.environment) {
+    case .success(let named): domain = named
+    case .failure(let problem): finish(.usedWrongly, refusal: "USED WRONGLY: \(problem.sentence)")
     }
 
     let reader: any GmailMailboxReading
@@ -346,6 +391,14 @@ func run() async -> Never {
         code = .everyMarkMet
     }
     print(out.joined(separator: "\n"))
+    if code == .everyMarkMet {
+        guard recordThePass(in: domain) else {
+            finish(.passNotRecorded, refusal: "COULD NOT RECORD: every mark was met, but the pass could not "
+                + "be written where Ovation reads it, so Ovation still records nothing from Gmail. Run this again.")
+        }
+        print("Recorded the pass where Ovation reads it: from its next hourly check, Ovation records "
+            + "what it finds in Gmail.")
+    }
     finish(code)
 }
 

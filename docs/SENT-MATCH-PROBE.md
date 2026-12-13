@@ -20,11 +20,13 @@ measures the feature rather than a neighbor of it:
 3. Judge each candidate with backstage's shared `GmailSentStatus.wasSentByUser`: `SENT`
    present and `DRAFT` absent, refusing when `labelIds` is missing.
 
-It prints, per number: the count of candidates and what the app's hourly check would record
-from that reading, and per candidate its message id and four booleans (labelIds present, SENT
-present, DRAFT present, accepted as sent). Then the totals, each mark met, missed or
-UNMEASURED, the two lines reported and not judged (below), and a result line. It prints no
-subject, address, snippet or body. Scope `gmail.readonly` only, and no mode returns message content
+It prints first the commit it was built from, or that the probe has uncommitted changes and
+so names none. Then, per number: the count of candidates and what the app's hourly check
+would record from that reading, and per candidate its message id and four booleans (labelIds
+present, SENT present, DRAFT present, accepted as sent). Then the totals, each mark met,
+missed or UNMEASURED, the two lines reported and not judged (below), a result line, and on
+every mark met a line saying the pass was recorded (below). It prints no subject, address,
+snippet or body. Scope `gmail.readonly` only, and no mode returns message content
 (docs/PRIVACY-FLOOR.md; `scripts/test-output-privacy.sh` covers it).
 
 ## Inputs, and why the probe needs to be told what is true
@@ -70,9 +72,28 @@ Reported and not judged: numbers with more than one candidate accepted as sent (
 reminders carry the same subject; the app takes the earliest), and numbers whose search
 returned more candidates than the app reads in one pass.
 
+## The pass the app waits for
+
+The app's hourly Gmail check (ovation#45) reads Gmail but records nothing until this probe has
+passed on the Mac it runs on (Dan, 2026-12-13). Until then a failed or never run probe leaves
+every invoice as it was, and an invoice stuck for over a day is named in the problems list
+with a sentence saying Ovation is waiting for its Gmail check to be confirmed, never that
+anything is wrong.
+
+On every mark met, and on nothing less, the probe records the pass in the installed app's own
+defaults domain (`com.danwright.ovation`, key `mail.sent-match-probe.passed-at`, the time it
+passed), which is where the app's standard defaults live. It reads the value back through
+`defaults`, as another process, before printing `Recorded the pass where Ovation reads it`,
+because the process that wrote it reports its own copy whether or not the write landed. The
+open app sees it at its next hourly check; a Debug build reads its own domain and never sees
+it. The key and the domain live in `Ovation/Mail/SentMatchProbePass.swift`, which the app reads
+and the probe compiles through a symlink. A missed mark, an UNMEASURED run, or a run that
+could not read Gmail records nothing.
+
 ## What each outcome decides (the plan's kill conditions)
 
-- **Every mark met**: the found in the mailbox route ships as PRD 5.10a writes it.
+- **Every mark met**: the found in the mailbox route ships as PRD 5.10a writes it, and the
+  pass is recorded, so the app starts recording what its hourly check finds.
 - **A miss under Found outside Ovation**: 5.10a goes back to Dan. The derived route would
   leave invoices sent from Spark looking like drafts, which is the gap L162 describes, and it
   is not closed by quietly shipping. This holds however well the control did.
@@ -105,7 +126,8 @@ outcome (L11):
 | 1 | a mark missed |
 | 2 | UNMEASURED: every mark that could be judged was met, but a case count or the draft control is short |
 | 3 | could not run: Gmail could not be read, there is no sign in, or the probe did not build, so nothing was judged |
-| 4 | used wrongly: an argument is missing or malformed |
+| 4 | used wrongly: an argument is missing or malformed, or a run over a stand in for Gmail names no domain for its pass |
+| 5 | every mark met, but the pass could not be recorded where Ovation reads it, so the app still records nothing |
 
 **A missed mark wins over UNMEASURED.** A run that misses a mark and is also short of cases
 exits 1, because the miss is a finding whatever else is short, and an exit of 2 would hide it

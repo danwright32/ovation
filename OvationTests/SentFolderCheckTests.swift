@@ -35,16 +35,19 @@ struct SentFolderCheckTests {
     }
 
     /// `access` stands in for the whole answer about Gmail; without it a mailbox is
-    /// readable and nil is no sign in.
+    /// readable and nil is no sign in. `probePassed` is whether the sent match probe has
+    /// passed on this Mac; the cases about anything else take it as passed.
     private static func check(_ container: ModelContainer, mailbox: (any GmailMailboxReading)?,
                               access: SentFolderMailbox? = nil,
                               problems: ProblemsStore = ProblemsStore(journal: InMemoryProblemsJournal()),
                               now: @escaping () -> Date = { noon }, perPass: Int = 50,
+                              probePassed: @escaping @MainActor () -> Bool = { true },
                               sleep: @escaping SentFolderCheck.Sleep = { _ in throw CancellationError() })
         -> SentFolderCheck {
         SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container),
                         mailbox: { access ?? mailbox.map(SentFolderMailbox.readable) ?? .notSignedIn },
-                        problems: problems, now: now, invoicesPerPass: perPass, sleep: sleep)
+                        problems: problems, now: now, mayRecord: probePassed,
+                        invoicesPerPass: perPass, sleep: sleep)
     }
 
     private static func openProblems(_ problems: ProblemsStore) -> [Problem] {
@@ -293,6 +296,77 @@ struct SentFolderCheckTests {
 
         let searched = Set(await mailbox.queries)
         #expect(searched == Set([1_121, 1_122, 1_123].map { SentFolderMatch.query(for: $0) }))
+    }
+
+    @Test("until the sent match probe has passed, a pass reads Gmail but records nothing")
+    func beforeTheProbePassesNothingIsRecorded() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let found = try Self.add(.notSent, number: 1_123, to: container)
+        let shared = try Self.add(.notSent, number: 1_130, to: container)
+        try Self.add(.notSent, number: 1_130, to: container)
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.sentJSON])
+
+        await Self.check(container, mailbox: mailbox, probePassed: { false }).pass()
+
+        #expect(await mailbox.queries == [SentFolderMatch.query(for: 1_123)])
+        #expect(try Self.status(found, in: container) == .notSent)
+        #expect(try Self.status(shared, in: container) == .notSent)
+    }
+
+    @Test("the pass the probe writes is read afresh, so the next pass after it records")
+    func onceTheProbePassesTheNextPassRecords() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Self.add(.notSent, number: 1_123, to: container)
+        let throwaway = try ThrowawayDefaults()
+        let written = SentMatchProbePass(defaults: throwaway.defaults)
+        let check = Self.check(container, mailbox: FakeMailbox(ids: ["m1"], messages: ["m1": Self.sentJSON]),
+                               probePassed: { written.hasPassed })
+        await check.pass()
+        #expect(try Self.status(id, in: container) == .notSent)
+
+        SentMatchProbePass(defaults: throwaway.defaults).record(at: Self.noon)
+        await check.pass()
+
+        #expect(try Self.status(id, in: container)
+            == .sent(route: .foundInTheMailbox, at: Date(timeIntervalSince1970: 1_794_506_400)))
+    }
+
+    @Test("until the probe has passed, a stuck invoice says Ovation is waiting, and nothing else is raised")
+    func beforeTheProbePassesOnlyTheWaitIsSaid() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: container)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_130, to: container)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_130, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+
+        await Self.check(container, mailbox: nil, access: .couldNotSetUp(reason: "broken"), problems: problems,
+                         now: { Self.noon.addingTimeInterval(SentFolderCheck.stuckAfter + 60) },
+                         probePassed: { false }).pass()
+
+        #expect(Set(problems.open.map(\.kind)) == [.sendWaitingOnGmailCheck])
+        #expect(Set(problems.open.compactMap(\.subject)) == ["1123", "1130"])
+        #expect(problems.open.allSatisfy { $0.sentence == SentFolderCheck.waitingSentence(number: Int64($0.subject ?? "") ?? 0) })
+        #expect(SentFolderCheck.waitingSentence(number: 1_123).contains("waiting for its Gmail check to be confirmed"))
+    }
+
+    @Test("once the probe has passed, the waiting notice gives way to the ordinary one")
+    func theWaitGivesWayOnceTheProbePasses() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let throwaway = try ThrowawayDefaults()
+        let written = SentMatchProbePass(defaults: throwaway.defaults)
+        let check = Self.check(container, mailbox: nil, problems: problems,
+                               now: { Self.noon.addingTimeInterval(SentFolderCheck.stuckAfter + 60) },
+                               probePassed: { written.hasPassed })
+        await check.pass()
+        #expect(problems.open.map(\.kind) == [.sendWaitingOnGmailCheck])
+
+        written.record(at: Self.noon)
+        await check.pass()
+
+        #expect(problems.open.map(\.kind) == [.sendCouldNotBeDetermined])
+        #expect(problems.open.first?.subject == "1123")
     }
 }
 

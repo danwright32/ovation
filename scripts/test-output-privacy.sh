@@ -818,7 +818,8 @@ check "and none when the file cannot be read at all" \
 # The sent match probe, ovation#41. It reads Dan's real mailbox, asking Gmail for each
 # message's id, labels and date only. The fixture mailbox carries a name in the fields Gmail
 # should never have returned, and a name is typed in place of an invoice number, so both the
-# reading and the refusal are judged. On a machine that cannot build the probe it refuses
+# reading and the refusal are judged. Both name a domain for the pass, which a run over a
+# stand in must, or the probe refuses before reading and the check measures nothing. On a machine that cannot build the probe it refuses
 # before reading, which prints nothing either; scripts/test-measure-sent-match.sh, on the
 # macOS job, checks the reading really reached every candidate line.
 SENT_MAILBOX="$WORK/sent-mailbox.json"
@@ -832,11 +833,11 @@ JSON
 mkdir -p "$WORK/sent-no-sign-in"
 check "the sent match probe prints no identity when it reads a mailbox" \
     "$(leaks_in "$(OVATION_SENT_MATCH_BUILD_DIR="$WORK/sent-build" OVATION_SENT_MATCH_FIXTURE="$SENT_MAILBOX" \
-        OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" \
+        OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/sent-pass" \
         ./scripts/measure-sent-match.sh --outside 1201 --ovation "" --not-sent "" 2>&1)")" "clean"
 check "and none when it refuses a name given in place of a number" \
     "$(leaks_in "$(OVATION_SENT_MATCH_BUILD_DIR="$WORK/sent-build" \
-        OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" \
+        OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/sent-pass" \
         ./scripts/measure-sent-match.sh --outside "$CLIENT" --ovation "" --not-sent "" 2>&1)")" "clean"
 
 # ---------------------------------------------------------------------------

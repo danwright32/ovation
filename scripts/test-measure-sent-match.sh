@@ -11,7 +11,9 @@
 #
 # GMAIL IS A FILE HERE, and the sign in an empty folder. Every run points the probe at one or
 # the other through its own seams, so no case can read Dan's mailbox or his real sign in, and
-# the probe is built into this suite's own scratch folder rather than his Caches.
+# the probe is built into this suite's own scratch folder rather than his Caches. Every run
+# also names a defaults domain in this suite's folder for the pass it records on every mark
+# met, so no case can record a pass for the installed app.
 #
 # WHAT THE PROBE IS MADE OF IS CHECKED TOO, because a probe measuring a copy of the app's match,
 # or the match against a different backstage, would meet every mark while measuring nothing
@@ -19,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 28
+harness_begin "sent match probe tests" 36
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -41,6 +43,7 @@ fi
 SAME_FILES="$(python3 -B - <<'PY'
 import os
 pairs = [("SentFolderMatch.swift", "Ovation/Mail/SentFolderMatch.swift"),
+         ("SentMatchProbePass.swift", "Ovation/Mail/SentMatchProbePass.swift"),
          ("StoreLocation.swift", "Ovation/App/StoreLocation.swift"),
          ("AppEnvironment.swift", "Ovation/App/AppEnvironment.swift")]
 same = 0
@@ -51,8 +54,19 @@ for name, app in pairs:
 print(same)
 PY
 )"
-check "the probe compiles the app's match and sign in location, linked rather than copied (of 3)" \
-    "$SAME_FILES" "3"
+check "the probe compiles the app's match, pass and sign in location, linked rather than copied (of 4)" \
+    "$SAME_FILES" "4"
+
+# THE PASS GOES WHERE THE INSTALLED APP READS IT: the app reads its standard defaults, which
+# for the installed build is the bundle identifier project.yml gives the app, and the probe
+# names no domain of its own.
+check "the pass is recorded in the installed app's own defaults domain" \
+    "$(sed -n 's/.*static let shippingDomain = "\(.*\)".*/\1/p' Ovation/Mail/SentMatchProbePass.swift)" \
+    "$(awk '/PRODUCT_BUNDLE_IDENTIFIER:/ { print $2; exit }' project.yml)"
+check "and the probe takes that domain from the app's file, naming none itself (1 = yes)" \
+    "$(grep -c 'com\.danwright' "$PACKAGE/Sources/MeasureSentMatch/main.swift" \
+        | awk -v uses="$(grep -c 'SentMatchProbePass\.shippingDomain' "$PACKAGE/Sources/MeasureSentMatch/main.swift")" \
+            '{ print ($1 == 0 && uses > 0) ? 1 : 0 }')" "1"
 
 # BACKSTAGE AT THE APP'S REVISION, because the judgment itself lives there.
 PINS="$(python3 -B - <<'PY'
@@ -80,9 +94,11 @@ check "and the app is approved to ask for that scope (1 = yes)" \
 # Running it. Every run is pointed away from Dan's sign in.
 # ---------------------------------------------------------------------------
 BUILD="$WORK/build"
-mkdir -p "$WORK/no-sign-in"
+mkdir -p "$WORK/no-sign-in" "$WORK/defaults"
+PASS_KEY="mail.sent-match-probe.passed-at"
 probe() {
     OVATION_SENT_MATCH_BUILD_DIR="$BUILD" OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" \
+        OVATION_SENT_MATCH_PASS_DOMAIN="${PASS_DOMAIN:-$WORK/defaults/any-run}" \
         ./scripts/measure-sent-match.sh "$@"
 }
 probe_on() {
@@ -95,7 +111,8 @@ probe_on() {
 # to this same binary unchanged with exec, so the cases about the script itself (the build,
 # the commit line, the sign in) go through it and the rest do not pay for a build each.
 judge() {
-    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" "$BUILT" "$@"
+    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" \
+        OVATION_SENT_MATCH_PASS_DOMAIN="${PASS_DOMAIN:-$WORK/defaults/any-run}" "$BUILT" "$@"
 }
 judge_on() {
     local mailbox="$1"
@@ -173,7 +190,8 @@ let package = Package(name: "Broken", targets: [.executableTarget(name: "Broken"
 SWIFT
 echo 'let x: Int = "not a number"' > "$WORK/broken/Sources/Broken/main.swift"
 BROKEN="$(OVATION_SENT_MATCH_PACKAGE="$WORK/broken" OVATION_SENT_MATCH_BUILD_DIR="$WORK/broken-build" \
-    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" ./scripts/measure-sent-match.sh ${LISTS[@]+"${LISTS[@]}"} 2>&1)"
+    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/defaults/any-run" \
+    ./scripts/measure-sent-match.sh ${LISTS[@]+"${LISTS[@]}"} 2>&1)"
 BROKEN_STATUS=$?
 check "a probe that does not build is 3" "$BROKEN_STATUS" "3"
 check "and it says the probe did not build (1 = yes)" "$(grep -c 'the probe did not build' <<< "$BROKEN")" "1"
@@ -202,6 +220,41 @@ check_exit "no draft among the candidates is 2" 2 judge_on "$WORK/no-draft.json"
 # A MISSED MARK WINS OVER UNMEASURED, so a miss is never hidden behind a request for cases.
 check_exit "a missed mark beside a short case count is 1, not 2" 1 \
     judge_on "$WORK/outside-missed.json" --outside 1201,1202 --ovation 1210,1211 --not-sent 1220,1221,1222
+
+# THE PASS IS RECORDED ON EVERY MARK MET AND ON NOTHING LESS (Dan, ovation#45): the app's
+# hourly check records nothing from Gmail until it is there. Read back with `defaults`, as
+# another process, because the process that wrote it reports its own copy whether or not the
+# write landed.
+FULL_OUT="$(PASS_DOMAIN="$WORK/defaults/full" judge_on "$WORK/met.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"
+FULL_STATUS=$?
+check "a full pass is 0 and says the pass was recorded (1 = yes)" \
+    "$FULL_STATUS:$(grep -c '^Recorded the pass where Ovation reads it' <<< "$FULL_OUT")" "0:1"
+check "and the pass reads back from that domain as a recorded time (1 = yes)" \
+    "$(defaults read "$WORK/defaults/full" "$PASS_KEY" 2>/dev/null \
+        | grep -c -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')" "1"
+PASS_DOMAIN="$WORK/defaults/missed" judge_on "$WORK/outside-missed.json" ${LISTS[@]+"${LISTS[@]}"} >/dev/null 2>&1
+MISSED_STATUS=$?
+PASS_DOMAIN="$WORK/defaults/unmeasured" judge_on "$WORK/no-draft.json" ${LISTS[@]+"${LISTS[@]}"} >/dev/null 2>&1
+UNMEASURED_STATUS=$?
+PASS_DOMAIN="$WORK/defaults/partway" judge_on "$WORK/unreachable-partway.json" ${LISTS[@]+"${LISTS[@]}"} >/dev/null 2>&1
+STOPPED_STATUS=$?
+check "a missed mark, an unmeasured run and a run Gmail stopped are 1, 2 and 3" \
+    "$MISSED_STATUS $UNMEASURED_STATUS $STOPPED_STATUS" "1 2 3"
+RECORDED=0
+for short in missed unmeasured partway; do
+    defaults read "$WORK/defaults/$short" "$PASS_KEY" >/dev/null 2>&1 && RECORDED=$((RECORDED + 1))
+done
+check "and none of them records a pass (0 = none)" "$RECORDED" "0"
+check_exit "a run over a stand in for Gmail naming no domain for its pass is 4, before reading" 4 \
+    env OVATION_SENT_MATCH_FIXTURE="$WORK/no-draft.json" OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" \
+        "$BUILT" ${LISTS[@]+"${LISTS[@]}"}
+mkdir -p "$WORK/unwritable"
+chmod 555 "$WORK/unwritable"
+PASS_DOMAIN="$WORK/unwritable/ovation"
+check_exit "every mark met with a pass that does not land is 5, never 0" 5 \
+    judge_on "$WORK/met.json" ${LISTS[@]+"${LISTS[@]}"}
+unset PASS_DOMAIN
+chmod 755 "$WORK/unwritable"
 
 # IT PRINTS IDS AND BOOLEANS. A message carrying a client's name where Gmail's `fields`
 # should have kept it out must still print no part of it.

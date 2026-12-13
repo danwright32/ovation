@@ -11,8 +11,15 @@
 //
 // A PASS THAT CANNOT READ GMAIL WRITES NOTHING FROM GMAIL (Dan, ovation#45): no sign
 // in for the read scope, or a Gmail that cannot be reached, says nothing about any
-// invoice. The shared number rule is still written, because it is decided from the
-// store and never from Gmail.
+// invoice. The shared number rule is still written once the probe has passed (below),
+// because it is decided from the store and never from Gmail.
+//
+// NOTHING IS RECORDED UNTIL THE SENT MATCH PROBE HAS PASSED ON THIS MAC (Dan,
+// ovation#45). The match is unproven against a real mailbox until then, so a pass still
+// reads Gmail but writes no status, the shared number rule included, and raises nothing
+// alarming: an invoice stuck for over a day is named with a sentence saying Ovation is
+// waiting for its Gmail check to be confirmed. `SentMatchProbePass` is read each pass,
+// so the first pass after the probe records its pass records as below.
 //
 // A SIGN IN THAT CANNOT EVEN BE BUILT IS RAISED, not taken for no sign in: one is
 // Dan's to renew at the next Send, the other leaves every pass reading nothing until
@@ -31,6 +38,9 @@ extension ProblemKind {
     static let sendCouldNotBeDetermined = ProblemKind("invoice-sent.could-not-determine")
     /// Ovation's Gmail sign in could not even be built, so no pass reads Gmail.
     static let gmailCouldNotBeSetUp = ProblemKind("invoice-sent.gmail-could-not-be-set-up")
+    /// An invoice stuck for over a day while the sent match probe has not yet passed on
+    /// this Mac, so nothing is recorded from Gmail for it.
+    static let sendWaitingOnGmailCheck = ProblemKind("invoice-sent.waiting-on-gmail-check")
 }
 
 /// What a pass has to read Gmail with.
@@ -57,6 +67,8 @@ final class SentFolderCheck {
     private let mailbox: Mailbox
     private let problems: ProblemsStore
     private let now: () -> Date
+    /// Whether the sent match probe has passed on this Mac, read at the start of each pass.
+    private let mayRecord: @MainActor () -> Bool
     private let perPass: Int
     private let sleep: Sleep
     /// Where the next pass starts in the list of numbers, so a list longer than one
@@ -65,22 +77,25 @@ final class SentFolderCheck {
     private var running: Task<Void, Never>?
 
     init(recorder: SentFolderRecorder, mailbox: @escaping Mailbox, problems: ProblemsStore,
-         now: @escaping () -> Date, invoicesPerPass: Int = SentFolderCheck.invoicesPerPass,
+         now: @escaping () -> Date, mayRecord: @escaping @MainActor () -> Bool,
+         invoicesPerPass: Int = SentFolderCheck.invoicesPerPass,
          sleep: @escaping Sleep = { try await Task.sleep(for: $0) }) {
         self.recorder = recorder
         self.mailbox = mailbox
         self.problems = problems
         self.now = now
+        self.mayRecord = mayRecord
         self.perPass = max(1, invoicesPerPass)
         self.sleep = sleep
     }
 
     /// Over the real store and Ovation's own Gmail sign in, built afresh each pass and
     /// never connected, so no pass opens a browser.
-    convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date) {
+    convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date,
+                     probePass: SentMatchProbePass) {
         self.init(recorder: SentFolderRecorder(modelContainer: container),
                   mailbox: { OvationGmail.mailbox(connection: { try OvationGmail.authManager() }) },
-                  problems: problems, now: now)
+                  problems: problems, now: now, mayRecord: { probePass.hasPassed })
     }
 
     /// Starts the loop, once: a pass now, then one every hour until `stop()`.
@@ -104,26 +119,30 @@ final class SentFolderCheck {
 
     /// One reading of every unsettled invoice this pass reaches, then the problems.
     func pass() async {
+        let recording = mayRecord()
         let numbers = (try? await recorder.numbersToCheck()) ?? []
         // A SHARED NUMBER IS DECIDED FROM THE STORE, before and without Gmail, so it
         // costs no call and does not wait on a sign in. Every one is written each
         // pass; a write that failed is tried again on the next.
-        for shared in numbers where shared.sharesItsNumber {
-            _ = try? await recorder.recordSharedNumber(shared.number, now: now())
+        if recording {
+            for shared in numbers where shared.sharesItsNumber {
+                _ = try? await recorder.recordSharedNumber(shared.number, now: now())
+            }
         }
         let readable = numbers.filter { !$0.sharesItsNumber }
         let access = mailbox()
-        sayWhetherGmailCanBeSetUp(access)
+        if recording { sayWhetherGmailCanBeSetUp(access) }
         if case .readable(let mailbox) = access, !readable.isEmpty {
             for invoice in turn(of: readable) {
                 let verdict = await SentFolderMatch.read(number: invoice.number, from: mailbox).verdict
                 if verdict == .mailboxUnreachable { break }
+                guard recording else { continue }
                 // A WRITE THAT FAILED IS READ AGAIN NEXT PASS, which rereads the
                 // invoice from scratch, so the finding is not lost.
                 _ = try? await recorder.record(verdict, number: invoice.number, now: now())
             }
         }
-        await sayWhatIsStuck()
+        await sayWhatIsStuck(waitingOnTheProbe: !recording)
     }
 
     /// This pass's share of the numbers, starting where the last pass stopped.
@@ -149,28 +168,47 @@ final class SentFolderCheck {
         }
     }
 
+    /// What Dan reads while the probe has not passed: nothing is wrong that he must fix,
+    /// and nothing from Gmail will settle the invoice until the check is confirmed.
+    static func waitingSentence(number: Int64) -> String {
+        "Ovation cannot yet tell whether invoice \(String(number)) went to the client: it is "
+            + "waiting for its Gmail check to be confirmed on this Mac before it settles sends from Gmail. "
+            + "Until then the invoice cannot be changed or sent again."
+    }
+
     static func couldNotSetUpSentence(reason: String) -> String {
         "Ovation could not set up its Gmail sign in (\(reason)), so it cannot check Gmail for "
             + "invoices sent from outside Ovation. It tries again every hour."
     }
 
-    private func sayWhatIsStuck() async {
+    /// Names every invoice stuck for over a day under the kind that fits whether the
+    /// probe has passed, and resolves the other kind, so the notice changes the pass the
+    /// probe's pass is first read.
+    private func sayWhatIsStuck(waitingOnTheProbe: Bool) async {
         guard let stuck = try? await recorder.stuck() else { return }
         let moment = now()
+        let kind: ProblemKind = waitingOnTheProbe ? .sendWaitingOnGmailCheck : .sendCouldNotBeDetermined
         let overADay = stuck.filter { moment.timeIntervalSince($0.since) > Self.stuckAfter }
         let subjects = Set(overADay.map { String($0.number) })
-        for problem in problems.open where problem.kind == .sendCouldNotBeDetermined {
+        for problem in problems.open
+        where problem.kind == .sendCouldNotBeDetermined || problem.kind == .sendWaitingOnGmailCheck {
+            if problem.kind != kind {
+                _ = problems.resolve(problem.id, because: waitingOnTheProbe
+                                        ? "Ovation is waiting for its Gmail check to be confirmed"
+                                        : "Ovation's Gmail check is confirmed on this Mac", now: moment)
+                continue
+            }
             guard let subject = problem.subject, !subjects.contains(subject) else { continue }
             _ = problems.resolve(problem.id, because: "invoice \(subject) is no longer waiting on Gmail",
                                  now: moment)
         }
         for invoice in overADay {
-            let id = Problem.identity(kind: .sendCouldNotBeDetermined, subject: String(invoice.number))
+            let id = Problem.identity(kind: kind, subject: String(invoice.number))
             guard !problems.open.contains(where: { $0.id == id }) else { continue }
-            _ = problems.raise(kind: .sendCouldNotBeDetermined, subject: String(invoice.number),
-                               sentence: Self.sentence(number: invoice.number,
-                                                       sharesItsNumber: invoice.sharesItsNumber),
-                               now: moment)
+            let sentence = waitingOnTheProbe
+                ? Self.waitingSentence(number: invoice.number)
+                : Self.sentence(number: invoice.number, sharesItsNumber: invoice.sharesItsNumber)
+            _ = problems.raise(kind: kind, subject: String(invoice.number), sentence: sentence, now: moment)
         }
     }
 

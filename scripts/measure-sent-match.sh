@@ -12,10 +12,14 @@
 # Ovation/Mail/SentFolderMatch.swift through a symlink, never a copy, so a mark met here is met
 # by the code the hourly check runs. A copy would go on passing while the app's file moved on.
 #
-# IT READS ONLY. It asks Google for gmail.readonly alone, through the sign in the app already
-# holds, and never opens a browser or writes to Ovation's store or to Gmail. With no sign in that
+# IT READS GMAIL ONLY. It asks Google for gmail.readonly alone, through the sign in the app
+# already holds, and never opens a browser or writes to Ovation's store or to Gmail. With no sign in that
 # can read mail, which is every grant made before ovation#45 approved that scope, it says so and
 # exits 3: the next Send from Ovation asks Dan to sign in again.
+#
+# EVERY MARK MET, AND NOTHING LESS, RECORDS THE PASS where the installed app reads it, its own
+# defaults domain (ovation#45): until then the app's hourly Gmail check records nothing. The
+# pass is read back by another process before the probe says it was recorded.
 #
 # IT PRINTS IDS AND BOOLEANS, never a subject, address or snippet (docs/PRIVACY-FLOOR.md), and
 # scripts/test-output-privacy.sh holds it to that.
@@ -32,12 +36,16 @@
 #      control is short. Not a pass
 #   3  could not run: Gmail could not be read, there is no sign in, or the probe did not build,
 #      so nothing was judged
-#   4  used wrongly: an argument is missing or malformed
+#   4  used wrongly: an argument is missing or malformed, or a run over a stand in names no
+#      domain for its pass
+#   5  every mark met, but the pass could not be recorded where Ovation reads it
 #
 # Seams, for scripts/test-measure-sent-match.sh only:
 #
 #   OVATION_SENT_MATCH_PACKAGE          the Swift package, defaulting to the one beside this
 #   OVATION_SENT_MATCH_BUILD_DIR        where it is built, defaulting to the user's Caches folder
+#   OVATION_SENT_MATCH_PASS_DOMAIN      the defaults domain a full pass goes to, in place of the
+#                                       installed app's; a run using either seam below must name it
 #   OVATION_SENT_MATCH_FIXTURE          a file standing in for Gmail (read by the probe itself)
 #   OVATION_SENT_MATCH_CREDENTIALS_DIR  a folder standing in for the app's sign in (likewise)
 set -uo pipefail
@@ -77,7 +85,7 @@ fi
 # A RECORDED RESULT NAMES THE COMMIT IT RAN FROM (the doc), so a run from a tree whose probe or
 # matching code differs from that commit says it names none.
 COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
-CHANGED="$(git -C "${REPO_ROOT}" status --porcelain -- Ovation/Mail/SentFolderMatch.swift \
+CHANGED="$(git -C "${REPO_ROOT}" status --porcelain -- Ovation/Mail/SentFolderMatch.swift Ovation/Mail/SentMatchProbePass.swift \
     Ovation/App/StoreLocation.swift Ovation/App/AppEnvironment.swift \
     scripts/measure-sent-match scripts/measure-sent-match.sh 2>/dev/null)"
 if [ -n "${CHANGED}" ]; then

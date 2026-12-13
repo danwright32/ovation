@@ -478,7 +478,8 @@ struct OvationApp: App {
             // whatever is committed.
             list = InvoiceListSource(over: container, problems: store, now: Date.init)
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
-            checking = SentFolderCheck(over: container, problems: store, now: Date.init)
+            checking = SentFolderCheck(over: container, problems: store, now: Date.init,
+                                           probePass: SentMatchProbePass(defaults: .standard))
         }
         opened = openedStore.container
         roster = rosterPair?.roster
