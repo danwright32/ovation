@@ -70,6 +70,8 @@ VENDORED = ("design_file.py", "check-decision-map.py")
 VENDOR_LIB = os.path.join(REPO, "scripts", "lib", "vendor-copy.sh")
 SEAL_TOOL = os.path.join(COPIES, "design_file.py")
 MAP_TOOL = os.path.join(COPIES, "check-decision-map.py")
+# The kinds check-decision-map.py documents for its exit 1, each opening a line.
+REFUSAL_KINDS = ("UNMAPPED", "AMBIGUOUS", "DUPLICATE", "UNSTATED", "MISTYPED", "UNLISTED", "NO-ISSUE")
 
 
 class ToolFault(Exception):
@@ -108,13 +110,16 @@ def map_problems(path):
     if done.returncode == 0:
         return None
     if done.returncode == 1:
+        # A decision's text is printed raw after its id and can hold a newline, so only
+        # a line opening with a kind the tool documents for exit 1 names a decision.
         ids = []
         for line in lines:
-            if line.startswith("DECISION-MAP "):
-                continue
             words = line.split(" ", 2)
-            if len(words) >= 2:
+            if len(words) >= 2 and words[0] in REFUSAL_KINDS:
                 ids.append("%s %s" % (words[0], words[1].rstrip(":")))
+        if not ids:
+            raise ToolFault("check-decision-map.py refused %s, and no line it printed opened with "
+                            "a kind of refusal it documents" % os.path.basename(path))
         return "its decision map is refused", ids
     if done.returncode == 2:
         why = next((l for l in lines if l.startswith("DECISION-MAP UNREADABLE: ")), "")

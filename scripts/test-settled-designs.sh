@@ -17,7 +17,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 28
+harness_begin "settled design check tests" 30
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -81,6 +81,16 @@ check "a decision with no owner is refused" "$ST" "1"
 check "naming the file and its decision map" "$(grep -c '^REFUSED: settled.html: its decision map is refused' <<< "$OUT")" "1"
 check "and the decision, by its id" "$(grep -cx "  UNMAPPED D1" <<< "$OUT")" "1"
 check "and not the seal, which holds" "$(grep -c 'seal does not hold' <<< "$OUT")" "0"
+
+# A DECISION WHOSE TEXT HOLDS A NEWLINE. The map tool prints that text raw after
+# the id, so its second line must not be read as another refused decision.
+WRAP="$WORK/wrap"
+mkdir -p "$WRAP"
+sed 's/"The page is called Team capacity"/"The page is called\\nTeam capacity"/' "$WORK/unowned.html" > "$WORK/wrapped.html"
+seal "$WORK/wrapped.html" "$WRAP/settled.html"
+OUT="$(run_on "$WRAP")"; ST=$?
+check "a decision whose text holds a newline is refused once" "$ST $(grep -c '^  [A-Z-]* ' <<< "$OUT")" "1 1"
+check "and its text's second line is not named as a decision" "$(grep -c '^  Team capacity' <<< "$OUT")" "0"
 
 # A HAND DRAWN PAGE belongs one folder up, where the record checks judge it.
 HAND="$WORK/hand"
