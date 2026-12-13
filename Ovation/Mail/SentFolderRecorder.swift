@@ -11,7 +11,7 @@
 //   anything but a sent message      a send still under way is left as it is, so
 //                                    its record of where the message went survives
 //
-// A SHARED NUMBER IS A REFUSAL, NEVER A PICK (L521), and Dan's decision is that it
+// A SHARED NUMBER IS A REFUSAL, NEVER A PICK (L521), and as ovation#45 decided, it
 // writes could not determine on every unsettled draft on it. It is DECIDED FROM THE
 // STORE, before Gmail is asked and whether or not Gmail can be read
 // (`recordSharedNumber`): no message could say which of two invoices went, so the
