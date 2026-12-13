@@ -416,10 +416,10 @@ judge_nan_warnings() {
 # planted blocks the next run of a DIFFERENT app, which is the failure this
 # whole thing exists to prevent.
 release_locks() {
-  # The lock is only ever taken on descriptor 9, so it is closed by that number:
-  # the Slack drafts gate cannot follow a command built with eval, and refused
-  # every run of this script while one stood here (claude-config#5056). A bare
-  # close, with no redirection that exec would make permanent (ovation#281).
+  # The lock is only ever taken on descriptor 9, so it is closed by that number
+  # rather than through eval, which the Slack drafts gate cannot follow
+  # (claude-config#5056). A bare close, with no redirection that exec would make
+  # permanent (ovation#281).
   [ -n "${FLOCK_FD}" ] && exec 9>&- || true
   [ -n "${DIR_LOCK_HELD}" ] && rm -rf "${DIR_LOCK}" 2>/dev/null || true
   DIR_LOCK_HELD=""
