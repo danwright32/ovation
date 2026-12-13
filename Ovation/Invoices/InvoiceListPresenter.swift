@@ -357,9 +357,8 @@ final class InvoiceListPresenter {
         ///
         /// TOTAL, AND EACH ANSWER IS A DECISION. A word added later has to be
         /// answered here rather than taking a default that reads as considered
-        /// (L113, L129). Today four have somewhere to go on every row and one more on
-        /// one kind of row, and this is the
-        /// measurement rather than an impression:
+        /// (L113, L129). Each word's answer, as measured, with LIVE on the ones
+        /// that have somewhere to go:
         ///
         ///   `Add hours`        the invoice screen, which the list already opens
         ///                      and which is where the shoot's times are typed

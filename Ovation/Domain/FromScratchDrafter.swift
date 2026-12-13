@@ -51,8 +51,9 @@ enum FromScratchLeaving: Equatable, Sendable {
     /// It has a client, so it is an ordinary draft and stays.
     case keptWithItsClient
     /// It has no client and is not a blank draft any more: it has a number, a send,
-    /// money against it or a closure. Kept, because removing any of those removes a
-    /// fact about money or about the number sequence (L5).
+    /// an allocation, a refund or a closure, or a booking, an import or a shoot
+    /// stands behind it. Kept, because removing any of those removes a fact about
+    /// money, about the number sequence or about work that was booked (L5).
     case keptBecauseItIsNoLongerBlank
     /// There was nothing there to leave.
     case alreadyGone
@@ -129,8 +130,18 @@ actor FromScratchDrafter {
         return invoice.persistentModelID
     }
 
-    /// Called when Dan leaves a draft made from scratch. Removes it when it has no
-    /// client, and keeps it otherwise.
+    /// Called when Dan leaves a draft made from scratch. Removes it only when it has
+    /// no client AND is still blank, and says which of these it came to:
+    ///
+    ///   - it has a client: kept, an ordinary draft (`keptWithItsClient`);
+    ///   - it has no client and is no longer blank, because it took a number, was
+    ///     sent, has an allocation or a refund against it, was closed, or has a
+    ///     booking, an import or a shoot behind it: kept
+    ///     (`keptBecauseItIsNoLongerBlank`);
+    ///   - it has no client and none of those: removed with its lines (`discarded`);
+    ///   - the store no longer holds it: nothing done (`alreadyGone`).
+    ///
+    /// The rule itself is `leaving(_:)`, which the launch's sweep applies too.
     ///
     /// UNDER THE MONEY GATE, because removing an invoice removes its lines, and the
     /// line writer and the payment allocator write under it too.

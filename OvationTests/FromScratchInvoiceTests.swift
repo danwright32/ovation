@@ -11,8 +11,8 @@ import Testing
 @MainActor
 struct FromScratchInvoiceTests {
 
-    /// 2026-11-12 at noon in New York, the day every draft here is made on.
-    private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
+    /// Noon in New York on 2026-11-12, the day every draft here is made on.
+    private static let noon = Date(timeIntervalSince1970: 1_794_502_800)
     private static let madeOn = BusinessDate.stamping(noon)
     private static let rate = Money(dollars: 250)
 

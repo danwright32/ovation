@@ -86,25 +86,33 @@ enum ReviewGate {
     /// figure is drawn and a different thing under the main action" (L113, L118).
     /// `sentence(for:)` above is that file's `tip`; this is its `says`.
     ///
-    /// NIL WHERE THE DESIGN HAS NO SHORT FORM, which is every refusal that is not
-    /// a state of waiting: the two Settings ones and the two about money are not
-    /// things the amount column can say, and `waiting.js` gives them no `says`
-    /// either. A caller with nil draws the figure it has.
+    /// A SHORT FORM ONLY WHERE A SHOOT'S FIGURE IS WHAT IS MISSING, because the
+    /// short form stands in that figure's place: the shoot's times not given, in
+    /// part or whole, and times that come to longer than a shoot. `waiting.js`
+    /// gives a `says` to exactly those. Every other refusal is nil here, WAITING
+    /// OR NOT, and the foot's sentence is where it is said:
+    ///
+    ///   - the tax status never recorded, which waits on a fact about the client,
+    ///     and to which `waiting.js` gives a `tip` and a null `says`;
+    ///   - the kind not chosen and the date of the work not given, which wait on
+    ///     a draft made from scratch, where no shoot stands behind the invoice
+    ///     and so no figure's place exists to say them in. The screen's head
+    ///     says them itself, as the words that set them;
+    ///   - the discount, the total and the empty invoice, which are about money
+    ///     already typed or not yet charged;
+    ///   - the footer's lines and the launch day's, which are settings and stop
+    ///     more than this invoice.
+    ///
+    /// A caller with nil draws the figure it has.
     static func says(for refusal: InvoiceRefusal) -> String? {
         switch refusal {
         case .shootTimesNotGiven: return "Needs the times"
         case .shootEndTimeNotGiven: return "Needs the end time"
         case .shootStartTimeNotGiven: return "Needs the start time"
         case .durationLongerThanAShoot: return "Longer than a shoot"
-        // NOT STATES OF WAITING, so the amount column has nothing to say for them
-        // and the foot's sentence is where they are reported.
         case .taxStatusNeverRecorded, .discountExceedsSubtotal, .totalBelowZero,
-             .paymentInstructionsNotSet, .contactDetailsNotSet, .nothingIsBeingCharged:
-            return nil
-        // ovation#914. NO SHORT FORM YET: the draft's header that would say them
-        // waits on its design round, and a short form chosen here would be one
-        // nobody settled.
-        case .kindNotChosen, .workDateNotGiven, .workBeforeLaunchDay,
+             .paymentInstructionsNotSet, .contactDetailsNotSet, .nothingIsBeingCharged,
+             .kindNotChosen, .workDateNotGiven, .workBeforeLaunchDay,
              .launchDayNotConfirmed, .launchDayUnreadable:
             return nil
         }

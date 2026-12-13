@@ -850,6 +850,9 @@ struct InvoiceScreenPresenterTests {
         /// What the foot draws with the question present.
         let footAsked: String??
         let footer: InvoiceFooter
+        /// The launch day the gate is handed: one long past unless the case is
+        /// about the launch day itself.
+        var launch: LaunchCutoff = .beforeAnyFixture
         let shape: (ModelContext, TaxStatus) throws -> Invoice
     }
 
@@ -870,6 +873,8 @@ struct InvoiceScreenPresenterTests {
         func said(_ refusal: InvoiceRefusal) -> String?? { .some(ReviewGate.sentence(for: refusal)) }
         let nobody: String?? = .some(nil)
         let unreachable: String?? = nil
+        // A launch day after the work on every invoice this suite builds.
+        let afterEveryFixture = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2100-01-01")))
 
         let cases: [FootCase] = [
             FootCase(name: "nothing refused", leads: nil,
@@ -954,18 +959,23 @@ struct InvoiceScreenPresenterTests {
                 invoice.kind = .fromScratchBeforeItIsChosen
                 return invoice
             },
-            // UNREACHABLE UNTIL THE GATE IS HANDED THE LAUNCH DAY (ovation#914): the
-            // three come from `LaunchCutoff.refusals(for:)`, which the screen does not
-            // ask yet. Each gets real cases here in the change that hands it over.
+            // THE SAME ORDINARY INVOICE IN ALL THREE, because what refuses it is the
+            // launch day the gate is handed and nothing about the invoice.
             FootCase(name: "work before launch day", leads: .workBeforeLaunchDay,
-                     refusalAlone: unreachable, refusalAsked: unreachable,
-                     footAsked: unreachable, footer: .fixed) { try Self.invoice($0, taxStatus: $1) },
+                     refusalAlone: said(.workBeforeLaunchDay),
+                     refusalAsked: said(.workBeforeLaunchDay),
+                     footAsked: said(.workBeforeLaunchDay), footer: .fixed,
+                     launch: afterEveryFixture) { try Self.invoice($0, taxStatus: $1) },
             FootCase(name: "launch day not confirmed", leads: .launchDayNotConfirmed,
-                     refusalAlone: unreachable, refusalAsked: unreachable,
-                     footAsked: unreachable, footer: .fixed) { try Self.invoice($0, taxStatus: $1) },
+                     refusalAlone: said(.launchDayNotConfirmed),
+                     refusalAsked: said(.launchDayNotConfirmed),
+                     footAsked: said(.launchDayNotConfirmed), footer: .fixed,
+                     launch: .notConfirmed) { try Self.invoice($0, taxStatus: $1) },
             FootCase(name: "launch day unreadable", leads: .launchDayUnreadable,
-                     refusalAlone: unreachable, refusalAsked: unreachable,
-                     footAsked: unreachable, footer: .fixed) { try Self.invoice($0, taxStatus: $1) },
+                     refusalAlone: said(.launchDayUnreadable),
+                     refusalAsked: said(.launchDayUnreadable),
+                     footAsked: said(.launchDayUnreadable), footer: .fixed,
+                     launch: .unreadable(stored: "the twelfth")) { try Self.invoice($0, taxStatus: $1) },
             FootCase(name: "no due date", leads: nil,
                      refusalAlone: .some(ReviewGate.sentence(forCannotBeDrawn: .noDueDate)),
                      refusalAsked: .some(tax), footAsked: nobody, footer: .fixed) {
@@ -989,7 +999,7 @@ struct InvoiceScreenPresenterTests {
         for each in cases {
             if case .some(let expected) = each.refusalAlone {
                 let invoice = try each.shape(try Self.store(), .notExempt)
-                let screen = InvoiceScreenPresenter(invoice: invoice, footer: each.footer, launch: .beforeAnyFixture,
+                let screen = InvoiceScreenPresenter(invoice: invoice, footer: each.footer, launch: each.launch,
                                                     today: Self.today)
                 #expect(screen.taxQuestion == nil, "\(each.name), not asked")
                 #expect(screen.refusal == expected, "\(each.name), not asked")
@@ -999,7 +1009,7 @@ struct InvoiceScreenPresenterTests {
             if case .some(let expected) = each.refusalAsked,
                case .some(let foot) = each.footAsked {
                 let invoice = try each.shape(try Self.store(), .neverRecorded)
-                let screen = InvoiceScreenPresenter(invoice: invoice, footer: each.footer, launch: .beforeAnyFixture,
+                let screen = InvoiceScreenPresenter(invoice: invoice, footer: each.footer, launch: each.launch,
                                                     today: Self.today)
                 #expect(screen.taxQuestion != nil, "\(each.name), asked")
                 #expect(screen.refusal == expected, "\(each.name), asked")
