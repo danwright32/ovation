@@ -36,14 +36,17 @@ mkdir -p "$GOOD"
 
 # A machine without the skill cannot answer either question, and the probe asks
 # the check itself about one page, so a skip is only ever the check's own words
-# for that.
+# for that, as harness_require_browser does for a missing browser. That helper is
+# not used because test-design-draws.sh takes every caller of it for a rendering
+# suite. Any other answer goes on to the cases, where a fault is judged.
 mkdir -p "$WORK/probe"
 echo "<p>" > "$WORK/probe/probe.html"
-harness_require_browser \
-    "the design rounds skill is not on this machine, so no seal and no decision map could be read" \
-    "pull the shared config, or name the skill's folder with OVATION_DESIGN_ROUNDS" \
-    --or "design rounds skill" \
-    env OVATION_SETTLED_ROOT="$WORK/probe" "./$TARGET"
+PROBE="$(OVATION_SETTLED_ROOT="$WORK/probe" "./$TARGET" 2>&1)"
+if [ "$?" = "3" ] && grep -qE '^CANNOT MEASURE: the design rounds skill' <<< "$PROBE"; then
+    harness_cannot_measure \
+        "the design rounds skill is not on this machine, so no seal and no decision map could be read" \
+        "pull the shared config, or name the skill's folder with OVATION_DESIGN_ROUNDS"
+fi
 
 # The tools are here, so a missing fixture is the skill having moved its file,
 # which is a fault to fix here rather than nothing to measure.
