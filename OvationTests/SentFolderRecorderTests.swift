@@ -214,6 +214,26 @@ struct SentFolderRecorderTests {
             == [StuckInvoice(number: 1_125, since: Self.noon, sharesItsNumber: true)])
     }
 
+    /// Dan, ovation#45: canceling or deleting the duplicate frees the number, so the
+    /// invoice left on it is judged against Gmail as usual.
+    @Test("a closed invoice no longer carries its number, so the one left on it is read alone")
+    func aclosedInvoiceStopsCarryingItsNumber() async throws {
+        let container = try Self.container()
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_125, to: container)
+        try Self.add(.notSent, number: 1_125, to: container, closed: true)
+        let draft = try Self.add(.notSent, number: 1_126, to: container)
+        try Self.add(.notSent, number: 1_126, to: container, closed: true)
+        let recorder = SentFolderRecorder(modelContainer: container)
+
+        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_125, sharesItsNumber: false),
+                                                       InvoiceToCheck(number: 1_126, sharesItsNumber: false)])
+        #expect(try await recorder.record(.noSentMessage, number: 1_126, now: Self.noon) == 0)
+        #expect(try await recorder.recordSharedNumber(1_126, now: Self.noon) == 0)
+        #expect(try Self.status(draft, in: container) == .notSent)
+        #expect(try await recorder.stuck()
+            == [StuckInvoice(number: 1_125, since: Self.noon, sharesItsNumber: false)])
+    }
+
     /// A closed invoice is never read again, so it would never settle, and a problem
     /// raised for it would stand for ever. What is stuck is judged by the same rule
     /// that decides what is read.

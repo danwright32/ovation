@@ -29,6 +29,20 @@ struct SentFolderCheckTests {
         return invoice.persistentModelID
     }
 
+    /// Closes one invoice in place, as canceling or deleting it leaves the row.
+    private static func close(_ id: PersistentIdentifier, by closing: Closing, in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        let day = try #require(BusinessCalendar.day(forKey: "2026-11-13"))
+        switch closing {
+        case .canceling: invoice.closure = .cancelled(on: day, reason: "the duplicate")
+        case .deleting: invoice.closure = .deleted(on: day, reason: "the duplicate")
+        }
+        try context.save()
+    }
+
+    enum Closing: CaseIterable, Sendable { case canceling, deleting }
+
     private static func status(_ id: PersistentIdentifier, in container: ModelContainer) throws -> SentStatus {
         try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == id }).sentStatus
@@ -114,6 +128,28 @@ struct SentFolderCheckTests {
 
         #expect(await mailbox.queries.isEmpty)
         #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
+    }
+
+    /// Dan, ovation#45: a canceled or deleted invoice stops counting as a carrier of its
+    /// number, so closing the duplicate frees the other for the next pass.
+    @Test("once the other invoice on a number is closed, the next pass reads Gmail for the one left",
+          arguments: Closing.allCases)
+    func closingTheDuplicateFreesTheNumber(closing: Closing) async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let left = try Self.add(.notSent, number: 1_123, to: container)
+        let duplicate = try Self.add(.notSent, number: 1_123, to: container)
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.sentJSON])
+        let check = Self.check(container, mailbox: mailbox)
+        await check.pass()
+        #expect(try Self.status(left, in: container) == .couldNotDetermine(checkedAt: Self.noon))
+        #expect(await mailbox.queries.isEmpty)
+
+        try Self.close(duplicate, by: closing, in: container)
+        await check.pass()
+
+        #expect(await mailbox.queries == [SentFolderMatch.query(for: 1_123)])
+        #expect(try Self.status(left, in: container)
+            == .sent(route: .foundInTheMailbox, at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
 
     @Test("a number on two invoices is decided from the store even with no way to read Gmail")

@@ -18,7 +18,10 @@
 // STORE, before Gmail is asked and whether or not Gmail can be read
 // (`recordSharedNumber`): no message could say which of two invoices went, so the
 // mailbox has nothing to add. The table above is about what a reading of Gmail
-// writes, and a reading of a shared number is never taken.
+// writes, and a reading of a shared number is never taken. ONLY AN OPEN INVOICE
+// CARRIES ITS NUMBER (Dan, ovation#45): a canceled or deleted one is never sent again,
+// so closing the duplicate frees the number and the next pass reads Gmail for the
+// invoice left on it.
 //
 // ASSUME IT RUNS TWICE, and beside Ovation's own send. Each write reads the invoice
 // afresh in a context of its own and acts only on the state it finds then, so a
@@ -48,7 +51,7 @@ actor SentFolderRecorder {
     /// Every number carried by an invoice whose send is unsettled, once each, lowest first.
     func numbersToCheck() throws -> [InvoiceToCheck] {
         let invoices = try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
-        let carriers = Dictionary(grouping: invoices.filter { $0.number != nil }, by: { $0.number! })
+        let carriers = Dictionary(grouping: invoices.filter(Self.carriesItsNumber), by: { $0.number! })
         return carriers.keys.sorted().compactMap { number in
             let onIt = carriers[number] ?? []
             guard onIt.contains(where: Self.isUnsettled) else { return nil }
@@ -63,7 +66,7 @@ actor SentFolderRecorder {
     func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) throws -> Int {
         guard verdict != .mailboxUnreachable else { return 0 }
         let context = ModelContext(modelContainer)
-        let onIt = try context.fetch(FetchDescriptor<Invoice>()).filter { $0.number == number }
+        let onIt = try Self.carriers(of: number, in: context)
         var changed = 0
         for invoice in onIt where Self.isUnsettled(invoice) {
             let next = onIt.count > 1 ? Self.unsure(from: invoice.sentStatus, now: now)
@@ -81,7 +84,7 @@ actor SentFolderRecorder {
     /// many invoices changed.
     func recordSharedNumber(_ number: Int64, now: Date) throws -> Int {
         let context = ModelContext(modelContainer)
-        let onIt = try context.fetch(FetchDescriptor<Invoice>()).filter { $0.number == number }
+        let onIt = try Self.carriers(of: number, in: context)
         guard onIt.count > 1 else { return 0 }
         var changed = 0
         for invoice in onIt where Self.isUnsettled(invoice) {
@@ -98,7 +101,8 @@ actor SentFolderRecorder {
     /// is never read again (a closed one) is never stuck for ever.
     func stuck() throws -> [StuckInvoice] {
         let invoices = try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
-        let carriers = Dictionary(grouping: invoices.compactMap(\.number), by: { $0 }).mapValues(\.count)
+        let carriers = Dictionary(grouping: invoices.filter(Self.carriesItsNumber).compactMap(\.number),
+                                  by: { $0 }).mapValues(\.count)
         return invoices
             .compactMap { invoice -> StuckInvoice? in
                 guard Self.isUnsettled(invoice), case .couldNotDetermine(let since) = invoice.sentStatus,
@@ -109,10 +113,19 @@ actor SentFolderRecorder {
             .sorted { $0.number < $1.number }
     }
 
+    /// Open and numbered: the invoices a number is shared between.
+    private static func carriesItsNumber(_ invoice: Invoice) -> Bool {
+        invoice.closure == nil && invoice.number != nil
+    }
+
+    private static func carriers(of number: Int64, in context: ModelContext) throws -> [Invoice] {
+        try context.fetch(FetchDescriptor<Invoice>()).filter { carriesItsNumber($0) && $0.number == number }
+    }
+
     /// Open, numbered, and not established as sent: a draft no review is holding, or
     /// one that could not be determined. Never a send under way.
     private static func isUnsettled(_ invoice: Invoice) -> Bool {
-        guard invoice.closure == nil, invoice.number != nil else { return false }
+        guard carriesItsNumber(invoice) else { return false }
         switch invoice.sentStatus {
         // A REVIEW HOLDING THE NUMBER owns the draft until it sends or lets go.
         case .notSent: return !invoice.numberHeldByAReview
