@@ -86,6 +86,10 @@ enum BookingDraftRefusal: Equatable, Sendable {
     /// check never measured, and the remedy is the opposite: nothing is wrong
     /// with the data, something is wrong with Ovation (L11).
     case ovationCouldNotResolveTheClient
+    /// The booking's shoot day is not a calendar day, so who bills it cannot be
+    /// told. Leaving it to QuickBooks could drop a real bill, and drafting it
+    /// could bill a client twice. Carries the day exactly as Downbeat wrote it.
+    case shootDayUnreadable(stated: String)
 
     /// What the app says. Every refusal has one, so none can reach a screen mute
     /// and leave pressing the control again as the only diagnosis (L109).
@@ -98,6 +102,10 @@ enum BookingDraftRefusal: Equatable, Sendable {
         case .ovationCouldNotResolveTheClient:
             return "Ovation could not settle which client this booking is for, which is a "
                 + "fault in Ovation rather than in the booking."
+        case .shootDayUnreadable(let stated):
+            return "This booking's shoot day reads \u{201C}\(stated)\u{201D}, which is not a "
+                + "date, so Ovation cannot tell whether QuickBooks billed it. Correct "
+                + "the shoot's date in Downbeat."
         }
     }
 }
@@ -107,14 +115,14 @@ enum BookingDraftOutcome: Equatable, Sendable {
     case drafted(invoice: PersistentIdentifier)
     /// This booking, or the booking it reruns, already has an invoice.
     case alreadyDrafted(bookingKey: String)
-    /// Committed before launch day, so QuickBooks invoiced it and no draft is
-    /// made (PRD 1d, ovation#655). Carries the day it was committed on.
-    case billedInQuickBooks(committedOn: String)
-    /// Committed before launch day AND already holding an Ovation draft, which an
+    /// A shoot before launch day, so QuickBooks invoiced it and no draft is made
+    /// (PRD 1d, ovation#655, ovation#718). Carries the shoot's day.
+    case billedInQuickBooks(shootOn: String)
+    /// A shoot before launch day AND already holding an Ovation draft, which an
     /// earlier build could make before it knew the cutoff. Its own case because
     /// "already drafted" hides that the draft is a second invoice, and "billed in
     /// QuickBooks, no draft made" would be false (L11).
-    case draftedThoughBilledInQuickBooks(bookingKey: String, committedOn: String)
+    case draftedThoughBilledInQuickBooks(bookingKey: String, shootOn: String)
     case refused(BookingDraftRefusal)
 }
 
@@ -131,7 +139,10 @@ actor BookingDrafter {
     /// without first having been told which ones QuickBooks billed (L168).
     func draft(from record: HandoffRecord, at rate: Money,
                on day: BusinessDate, launchDay: LaunchDay) throws -> BookingDraftOutcome {
-        let whoBills = launchDay.whoBills(bookingCommittedAt: record.committedAt)
+        // THE SHOOT DECIDES WHO BILLS IT (ovation#718), read as Downbeat's own day
+        // key, authored in New York, never re-derived from the start instant.
+        let shootDay = BusinessCalendar.day(forKey: record.booking.startDate)
+        let whoBills = shootDay.map { launchDay.whoBills(shootOn: $0) }
 
         // ALREADY DRAFTED IS ASKED FIRST, of the shoots, which is where the key
         // lives. Both this booking's id and the one it reruns, because a rerun
@@ -144,16 +155,20 @@ actor BookingDrafter {
             return keys.contains(key)
         }) {
             let key = already.bookingKey ?? keys[0]
-            if case .quickBooks(let committedOn) = whoBills {
-                return .draftedThoughBilledInQuickBooks(bookingKey: key, committedOn: committedOn)
+            if case .quickBooks(let shootOn) = whoBills {
+                return .draftedThoughBilledInQuickBooks(bookingKey: key, shootOn: shootOn)
             }
             return .alreadyDrafted(bookingKey: key)
         }
 
         // BEFORE ANY CLIENT IS MATCHED OR CREATED. A booking QuickBooks billed is
-        // not Ovation's, so the roster must not grow from it either.
-        if case .quickBooks(let committedOn) = whoBills {
-            return .billedInQuickBooks(committedOn: committedOn)
+        // not Ovation's, so the roster must not grow from it either, and neither
+        // may it from one whose biller cannot be told.
+        guard let whoBills, let shootDay else {
+            return .refused(.shootDayUnreadable(stated: record.booking.startDate))
+        }
+        if case .quickBooks(let shootOn) = whoBills {
+            return .billedInQuickBooks(shootOn: shootOn)
         }
 
         var held = try modelContext.fetch(FetchDescriptor<Client>())
@@ -188,10 +203,7 @@ actor BookingDrafter {
 
         // THE INVOICE IS DATED FROM THE SHOOT, never from `committedAt`, which is
         // the distinction an unconsumed record turning up months later depends
-        // on. A booking whose day Ovation cannot parse gets no date, which is a
-        // state the invoice list already has a group for (ovation#49), rather
-        // than today's date standing in for one nobody recorded (L192).
-        let shootDay = BusinessCalendar.day(forKey: record.booking.startDate)
+        // on. A booking whose day cannot be read was refused above.
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: shootDay,
                               hourlyRate: rate, taxRate: .newYorkCity, createdOn: day)
         // THE CLIENT'S STANDING TERMS, set on the Clients screen (PRD 51j), and PRD
@@ -199,11 +211,11 @@ actor BookingDrafter {
         // the screen shows them by, so the draft is dated by the term the client's
         // page says.
         let term = PaymentTerms.standing(days: client.paymentTermDays)
-        invoice.dueDate = shootDay.flatMap { BusinessCalendar.day(term.days, after: $0) }
+        invoice.dueDate = BusinessCalendar.day(term.days, after: shootDay)
         modelContext.insert(invoice)
 
         let shoot = Shoot(name: record.booking.shootName,
-                          when: shootDay.map(ShootWhen.dayOnly),
+                          when: ShootWhen.dayOnly(shootDay),
                           venue: record.booking.venueName)
         shoot.bookingKey = record.booking.id.uuidString
         invoice.add(shoot)

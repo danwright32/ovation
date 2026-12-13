@@ -39,9 +39,11 @@ struct BookingDrafterTests {
     /// editing the real bytes rather than by constructing a value, so a fixture
     /// cannot drift into a shape Downbeat never writes (L48).
     private static func record(booking edits: [String: Any] = [:],
-                               client clientEdits: [String: Any] = [:]) throws -> HandoffRecord {
+                               client clientEdits: [String: Any] = [:],
+                               committedAt: String? = nil) throws -> HandoffRecord {
         var object = try #require(try JSONSerialization.jsonObject(with: try fixtureData())
                                     as? [String: Any])
+        if let committedAt { object["committedAt"] = committedAt }
         var booking = try #require(object["booking"] as? [String: Any])
         for (key, value) in edits { booking[key] = value }
         object["booking"] = booking
@@ -62,9 +64,8 @@ struct BookingDrafterTests {
     /// belongs is caught rather than agreeing by coincidence.
     private static let draftedOn = BusinessDate.stamping(Date(timeIntervalSince1970: 1_790_352_000))
 
-    /// A launch day before the fixture was committed (13:28 in New York on
-    /// 2026-09-06), so every case not about the cutoff is Ovation's to draft
-    /// (ovation#655, PRD 1d).
+    /// A launch day before the fixture's shoot (2026-09-06 in New York), so every
+    /// case not about the cutoff is Ovation's to draft (ovation#655, PRD 1d).
     private static let launchedEarlier = LaunchDay(dayKey: "2026-09-01")!
 
     private static func store() throws -> ModelContainer {
@@ -307,12 +308,12 @@ struct BookingDrafterTests {
         #expect(count == 2)
     }
 
-    // MARK: the launch cutoff (ovation#655, PRD 1d)
+    // MARK: the launch cutoff (ovation#655, ovation#718, PRD 1d)
 
-    /// THE MEASURED RECORD, committed 2026-09-06 in New York, with launch day the
-    /// day after. Until launch every committed booking was also invoiced in
+    /// THE MEASURED RECORD, shot (and committed) on 2026-09-06 in New York, with
+    /// launch day the day after. Until launch every shoot is invoiced in
     /// QuickBooks, so a draft here is a second invoice to a real client.
-    @Test("a booking committed the day before launch is left to QuickBooks, and no draft is made")
+    @Test("a shoot the day before launch is left to QuickBooks, and no draft is made")
     func thedayBeforeLaunchIsNotDrafted() async throws {
         let container = try Self.store()
         let record = try Self.record()
@@ -322,7 +323,7 @@ struct BookingDrafterTests {
             .draft(from: record, at: Pricing.standardHourlyRate, on: Self.draftedOn,
                    launchDay: LaunchDay(dayKey: "2026-09-07")!)
 
-        #expect(outcome == .billedInQuickBooks(committedOn: "2026-09-06"))
+        #expect(outcome == .billedInQuickBooks(shootOn: "2026-09-06"))
         let drafts = try Self.invoices(in: container)
         #expect(drafts.isEmpty, "a draft was made for a booking QuickBooks billed")
     }
@@ -344,7 +345,7 @@ struct BookingDrafterTests {
 
     /// THE POSITIVE CONTROL for the case above, on the same record: a drafter
     /// that refused everything would pass that one (L159).
-    @Test("the same booking with launch day on the day it was committed is drafted")
+    @Test("the same booking with launch day on its shoot day is drafted")
     func launchDayItselfIsDrafted() async throws {
         let container = try Self.store()
         let record = try Self.record()
@@ -355,7 +356,7 @@ struct BookingDrafterTests {
                    launchDay: LaunchDay(dayKey: "2026-09-06")!)
 
         guard case .drafted = outcome else {
-            Issue.record("a booking committed on launch day was not drafted: \(outcome)")
+            Issue.record("a shoot on launch day was not drafted: \(outcome)")
             return
         }
         let count = try Self.invoices(in: container).count
@@ -381,9 +382,85 @@ struct BookingDrafterTests {
                                               launchDay: LaunchDay(dayKey: "2026-09-07")!)
 
         #expect(outcome == .draftedThoughBilledInQuickBooks(
-            bookingKey: record.booking.id.uuidString, committedOn: "2026-09-06"))
+            bookingKey: record.booking.id.uuidString, shootOn: "2026-09-06"))
         let count = try Self.invoices(in: container).count
         #expect(count == 1)
+    }
+
+    /// THE CASE ovation#718 IS ABOUT. Dan invoices on the shoot day or the morning
+    /// after, so a booking entered in Downbeat before launch for a shoot after it
+    /// has been billed nowhere, and leaving it to QuickBooks drops a real bill.
+    @Test("a booking committed before launch for a shoot after it is drafted")
+    func abookingCommittedBeforeLaunchForALaterShootIsDrafted() async throws {
+        let container = try Self.store()
+        let record = try Self.record(booking: ["startDate": "2027-01-15",
+                                               "endDate": "2027-01-15",
+                                               "startsAt": "2027-01-15T23:00:00Z",
+                                               "endsAt": "2027-01-16T02:00:00Z"])
+        try Self.knownClient(in: container, downbeatID: record.client.id)
+
+        let outcome = try await BookingDrafter(modelContainer: container)
+            .draft(from: record, at: Pricing.standardHourlyRate, on: Self.draftedOn,
+                   launchDay: LaunchDay(dayKey: "2027-01-01")!)
+
+        guard case .drafted = outcome else {
+            Issue.record("a shoot after launch, committed before it, was not drafted: \(outcome)")
+            return
+        }
+        let count = try Self.invoices(in: container).count
+        #expect(count == 1)
+    }
+
+    /// A RERUN carries a fresh commit time from Downbeat, after launch, for the
+    /// same shoot. Judged by when it was committed it would be drafted; the shoot
+    /// was before launch, so QuickBooks billed it.
+    @Test("a booking re-sent after launch for a shoot before it is left to QuickBooks")
+    func arerunAfterLaunchOfAnEarlierShootIsLeftToQuickBooks() async throws {
+        let container = try Self.store()
+        let record = try Self.record(booking: ["id": UUID().uuidString,
+                                               "isRerunOf": UUID().uuidString],
+                                     committedAt: "2026-09-20T15:00:00Z")
+        try Self.knownClient(in: container, downbeatID: record.client.id)
+
+        let outcome = try await BookingDrafter(modelContainer: container)
+            .draft(from: record, at: Pricing.standardHourlyRate, on: Self.draftedOn,
+                   launchDay: LaunchDay(dayKey: "2026-09-07")!)
+
+        #expect(outcome == .billedInQuickBooks(shootOn: "2026-09-06"))
+        #expect(try Self.invoices(in: container).isEmpty)
+    }
+
+    /// THE DAY IS DOWNBEAT'S, authored in New York, and never re-derived from the
+    /// start instant: 23:30 in New York on the 6th is already the 7th in UTC, and
+    /// a rule reading the instant there would draft a shoot QuickBooks billed.
+    @Test("a shoot late on the evening before launch, in New York, is still before launch")
+    func ashootLateTheEveningBeforeIsStillBefore() async throws {
+        let container = try Self.store()
+        let record = try Self.record(booking: ["startsAt": "2026-09-07T03:30:00Z",
+                                               "endsAt": "2026-09-07T05:00:00Z"])
+        try Self.knownClient(in: container, downbeatID: record.client.id)
+
+        let outcome = try await BookingDrafter(modelContainer: container)
+            .draft(from: record, at: Pricing.standardHourlyRate, on: Self.draftedOn,
+                   launchDay: LaunchDay(dayKey: "2026-09-07")!)
+
+        #expect(outcome == .billedInQuickBooks(shootOn: "2026-09-06"))
+    }
+
+    /// WHO BILLS IT CANNOT BE TOLD, so it is refused by name. Leaving it to
+    /// QuickBooks could drop a real bill, and drafting it could bill twice.
+    @Test("a booking whose shoot day cannot be read is refused, and creates no client")
+    func anunreadableShootDayIsRefused() async throws {
+        let container = try Self.store()
+        let record = try Self.record(booking: ["startDate": "6 Sept 2026"])
+
+        let outcome = try await BookingDrafter(modelContainer: container)
+            .draft(from: record, at: Pricing.standardHourlyRate, on: Self.draftedOn,
+                   launchDay: Self.launchedEarlier)
+
+        #expect(outcome == .refused(.shootDayUnreadable(stated: "6 Sept 2026")))
+        #expect(try Self.invoices(in: container).isEmpty)
+        #expect(try Self.clients(in: container).isEmpty)
     }
 
     // MARK: which client, and every answer to it
@@ -487,6 +564,7 @@ struct BookingDrafterTests {
         BookingDraftRefusal.clientIsAmbiguous(count: 2),
         .clientNeedsConfirming(named: "Ashgrove Chamber Players"),
         .ovationCouldNotResolveTheClient,
+        .shootDayUnreadable(stated: "6 Sept 2026"),
     ])
     func everyRefusalSaysWhatHappened(refusal: BookingDraftRefusal) {
         #expect(refusal.sentence.count > 20, "\(refusal) says \(refusal.sentence)")
