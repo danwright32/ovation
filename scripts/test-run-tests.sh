@@ -3059,5 +3059,12 @@ check "the inner runs opened live data brackets this suite could read back" \
 check "and every one of them measured this suite's throwaway root, never a real path" \
     "$(grep -v -x -F -- "$LIVE_DATA_ROOT" "$OVATION_LIVE_DATA_BRACKET_LOG" 2>/dev/null | sort | uniq -c | sed 's/^ *//')" ""
 
+# THE RUNNER BUILDS NO COMMAND WITH EVAL (claude-config#5056). The Slack drafts
+# gate reads every Bash call before it runs and treats an eval as able to rebind
+# any variable, so one eval anywhere in the runner left it unable to say where
+# REPO_ROOT points and refused every run of this suite.
+check "the runner builds no command with eval, so the Slack drafts gate can read it" \
+    "$(grep -n -w 'eval' "$TARGET" | grep -v '^[0-9]*: *#')" ""
+
 echo "interrupted runs that needed more than one interrupt: $LOST_INTERRUPT_RUNS (ovation#554)"
 harness_end
