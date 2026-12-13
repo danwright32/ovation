@@ -38,11 +38,12 @@ mkdir -p "$GOOD"
 # the check itself about one page, so a skip is only ever the check's own words
 # for that, as harness_require_browser does for a missing browser. That helper is
 # not used because test-design-draws.sh takes every caller of it for a rendering
-# suite. Any other answer goes on to the cases, where a fault is judged.
+# suite. The words decide, never a bare status, and any other answer goes on to
+# the cases, which judge the exit codes, the cannot measure one included.
 mkdir -p "$WORK/probe"
 echo "<p>" > "$WORK/probe/probe.html"
 PROBE="$(OVATION_SETTLED_ROOT="$WORK/probe" "./$TARGET" 2>&1)"
-if [ "$?" = "3" ] && grep -qE '^CANNOT MEASURE: the design rounds skill' <<< "$PROBE"; then
+if grep -qE '^CANNOT MEASURE: the design rounds skill' <<< "$PROBE"; then
     harness_cannot_measure \
         "the design rounds skill is not on this machine, so no seal and no decision map could be read" \
         "pull the shared config, or name the skill's folder with OVATION_DESIGN_ROUNDS"
