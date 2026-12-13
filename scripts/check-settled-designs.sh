@@ -22,11 +22,15 @@ holds every file in that folder to two things:
     file whose decision map or frames block is missing or is not JSON;
   - `check-decision-map.py <file>` passes, so no decision is left with no owner.
 
-BOTH ANSWERS COME FROM THE SKILL'S OWN TOOLS, never a copy here. The seal and the
-map are the skill's rules, and a copied reader agrees with the writer only until
-the writer changes (L370). The tools live beside the skill, which is on Dan's
-Macs and on no CI runner. Without them a settled design cannot be read either
-way, so this answers CANNOT MEASURE, its own code, and never passes it.
+BOTH ANSWERS COME FROM THE SKILL'S OWN TOOLS, never logic written here. The seal
+and the map are the skill's rules, and a reader written again agrees with the
+writer only until the writer changes (L370). The skill is on Dan's Macs and on no
+CI runner, so the two tools are vendored, verbatim, in vendor/design-rounds/, and
+this runs those copies, which is what lets CI measure it. A copy is held to the
+skill's file by the rule design-score.sh holds its adapter to
+(lib/vendor-copy.sh): on a machine that has the skill, a copy that differs is
+refused before anything is judged with it, naming the cp that refreshes it.
+Where the skill is not there, that is said, and the copies still judge.
 
 WHAT IS NOT JUDGED, with the reason (L233): a name starting with a dot, which is
 the system's (macOS writes .DS_Store into every folder Finder shows, and git
@@ -41,15 +45,17 @@ Prints file names, the seal's reason and each refused decision's id, never a
 decision's text, which quotes the screen. The refusal names the command that
 prints a map's decisions in full.
 
-Seams: OVATION_SETTLED_ROOT, the folder (default docs/design/settled), and
-OVATION_DESIGN_ROUNDS, the skill's folder holding both tools (default
-~/.claude/skills/design-rounds).
+Seams: OVATION_SETTLED_ROOT, the folder (default docs/design/settled);
+OVATION_DESIGN_ROUNDS, the skill's folder the copies are compared with (default
+~/.claude/skills/design-rounds); OVATION_VENDORED_DESIGN_ROUNDS, the copies
+(default vendor/design-rounds).
 
-Exit codes, one per outcome (L11):
+Exit codes, one per outcome (L11). There is no CANNOT MEASURE: the tools are in
+the tree, and the python3 they need is the one running this.
     0  every settled design holds, or there are none, and it says which
-    1  a file was refused, naming it and why
-    2  a tool answered in a way this check does not read, which is a fault here
-    3  CANNOT MEASURE: the skill's tools are not on this machine
+    1  refused: a file, naming it and why, or a vendored copy missing or behind
+    3  a tool answered in a way this check does not read, a fault here. Not 2,
+       which the push gate reads as nothing measurable on this machine.
 """
 import os
 import subprocess
@@ -57,10 +63,13 @@ import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("OVATION_SETTLED_ROOT") or os.path.join(REPO, "docs", "design", "settled")
-TOOLS = os.environ.get("OVATION_DESIGN_ROUNDS") or os.path.join(
+SKILL = os.environ.get("OVATION_DESIGN_ROUNDS") or os.path.join(
     os.path.expanduser("~"), ".claude", "skills", "design-rounds")
-SEAL_TOOL = os.path.join(TOOLS, "design_file.py")
-MAP_TOOL = os.path.join(TOOLS, "check-decision-map.py")
+COPIES = os.environ.get("OVATION_VENDORED_DESIGN_ROUNDS") or os.path.join(REPO, "vendor", "design-rounds")
+VENDORED = ("design_file.py", "check-decision-map.py")
+VENDOR_LIB = os.path.join(REPO, "scripts", "lib", "vendor-copy.sh")
+SEAL_TOOL = os.path.join(COPIES, "design_file.py")
+MAP_TOOL = os.path.join(COPIES, "check-decision-map.py")
 
 
 class ToolFault(Exception):
@@ -115,7 +124,50 @@ def map_problems(path):
                     % (done.returncode, os.path.basename(path), (done.stdout or done.stderr).strip()[:300]))
 
 
+def copies_problems():
+    """Each vendored copy that is missing or no longer the skill's file, as refusal lines."""
+    problems = []
+    compared = 0
+    for name in VENDORED:
+        copy = os.path.join(COPIES, name)
+        shared = os.path.join(SKILL, name)
+        if not os.path.isfile(copy):
+            problems.append("REFUSED: %s is missing, so nothing here can read a settled design. "
+                            "Restore it from git, or copy it from the design rounds skill." % shown(copy))
+            continue
+        if not os.path.isfile(shared):
+            continue
+        compared += 1
+        done = subprocess.run(["bash", "-c", '. "$1" && vendor_copy_current "$2" "$3"', "bash",
+                               VENDOR_LIB, shared, copy], capture_output=True, text=True)
+        refresh = done.stdout.strip()
+        if done.returncode == 0:
+            continue
+        if done.returncode == 1 and refresh.startswith("cp "):
+            problems.append("REFUSED: %s differs from the design rounds skill's file, so settled "
+                            "designs would be judged by rules the skill no longer holds. Refresh "
+                            "it with:\n  %s" % (shown(copy), refresh))
+            continue
+        raise ToolFault("lib/vendor-copy.sh exited %d comparing %s: %s"
+                        % (done.returncode, name, (refresh or done.stderr.strip())[:300]))
+    if compared == 0 and not problems:
+        print("NOTE: the design rounds skill is not at %s, so the copies in %s were not compared "
+              "with it. They still judge." % (SKILL, shown(COPIES)))
+    return problems
+
+
 def main():
+    try:
+        behind = copies_problems()
+    except ToolFault as fault:
+        print("CHECK FAULT: %s" % fault)
+        return 3
+    if behind:
+        for line in behind:
+            print(line)
+        print("Nothing was judged with copies that are missing or behind.")
+        return 1
+
     if not os.path.isdir(ROOT):
         print("OK: no settled designs under %s (there is no such folder), so there was "
               "nothing to check." % shown(ROOT))
@@ -135,17 +187,6 @@ def main():
         else:
             pages.append(name)
 
-    missing = [p for p in (SEAL_TOOL, MAP_TOOL) if not os.path.isfile(p)]
-    if pages and missing:
-        for name, reason, _ in refused:
-            print("REFUSED: %s: %s" % (name, reason))
-        print("CANNOT MEASURE: the design rounds skill's %s %s not at %s, so %d settled "
-              "design(s) under %s went unmeasured. That is not a pass. Pull the shared "
-              "config, or name the skill's folder with OVATION_DESIGN_ROUNDS."
-              % (" and ".join(os.path.basename(p) for p in missing),
-                 "is" if len(missing) == 1 else "are", TOOLS, len(pages), shown(ROOT)))
-        return 1 if refused else 3
-
     try:
         for name in pages:
             path = os.path.join(ROOT, name)
@@ -157,9 +198,9 @@ def main():
                 refused.append((name, mapped[0], mapped[1]))
     except ToolFault as fault:
         print("CHECK FAULT: %s" % fault)
-        print("Nothing was decided about the settled designs. The skill's tools may have "
+        print("Nothing was decided about the settled designs. The vendored tools may have "
               "changed how they answer; read the output above against this check.")
-        return 2
+        return 3
 
     if refused:
         for name, reason, detail in sorted(refused, key=lambda r: r[0]):

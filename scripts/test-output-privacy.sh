@@ -421,8 +421,9 @@ check "and none when the record is self contained" \
 
 # The settled design guard (ovation#928) names a refused decision by its id and
 # never its text, because a decision quotes the screen. The fixture puts a client
-# and a venue in an unowned decision's text. Without the design rounds skill it
-# answers CANNOT MEASURE, which must be as clean.
+# and a venue in an unowned decision's text. It judges with its vendored copies,
+# so this reaches the refusal on every runner, and a skill folder whose copy
+# differs makes it refuse on the copies instead, which must be as clean.
 SETTLED_ROOT="$WORK/settled"
 mkdir -p "$SETTLED_ROOT"
 cat > "$SETTLED_ROOT/invoice-list.html" <<HTML
@@ -432,8 +433,10 @@ HTML
 check "the settled design guard prints no identity when it refuses" \
     "$(leaks_in "$(OVATION_SETTLED_ROOT="$SETTLED_ROOT" \
         ./scripts/check-settled-designs.sh 2>&1)")" "clean"
-check "and none when it cannot measure" \
-    "$(leaks_in "$(OVATION_SETTLED_ROOT="$SETTLED_ROOT" OVATION_DESIGN_ROUNDS="$WORK/no-skill" \
+mkdir -p "$WORK/moved-skill"
+echo "# $CLIENT at $VENUE" > "$WORK/moved-skill/design_file.py"
+check "and none when a vendored copy is behind the skill" \
+    "$(leaks_in "$(OVATION_SETTLED_ROOT="$SETTLED_ROOT" OVATION_DESIGN_ROUNDS="$WORK/moved-skill" \
         ./scripts/check-settled-designs.sh 2>&1)")" "clean"
 
 # The rule inlining guard reads a record of the same shape, and an earlier

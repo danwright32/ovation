@@ -50,7 +50,9 @@ PY
 # designs, the adapter's copy and one snapshot suite.
 REPO="$WORK/repo"
 mkdir -p "$REPO/scripts" "$REPO/docs/design/settled" "$REPO/OvationHostedTests/DesignScore" "$REPO/vendor/design-score" "$REPO/elsewhere"
+mkdir -p "$REPO/scripts/lib"
 cp "$TARGET" "$REPO/scripts/design-score.sh"
+cp scripts/lib/vendor-copy.sh "$REPO/scripts/lib/vendor-copy.sh"
 cat > "$REPO/scripts/run-tests.sh" <<'SH'
 #!/bin/bash
 echo "tests $* capture=${TEST_RUNNER_DESIGN_SCORE_CAPTURE:-} commit=${TEST_RUNNER_DESIGN_SCORE_COMMIT:-} dirty=${TEST_RUNNER_DESIGN_SCORE_DIRTY:-}" >> "$FAKE_LOG"

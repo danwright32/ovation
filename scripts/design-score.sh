@@ -56,6 +56,8 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "${REPO_ROOT}/scripts/lib/vendor-copy.sh" \
+  || { echo "design-score: scripts/lib/vendor-copy.sh is missing" >&2; echo "design-score: NO SCORE" >&2; exit 2; }
 TOOLS="${DESIGN_SCORE_TOOLS:-${HOME}/.claude/skills/design-rounds/score}"
 ADAPTER="${REPO_ROOT}/vendor/design-score/DesignScoreCapture.swift"
 REPO_SLUG="danwright32/ovation"
@@ -89,9 +91,9 @@ grep -rqsE "struct ${SUITE}([^A-Za-z0-9_]|$)" "${REPO_ROOT}/OvationHostedTests" 
 for tool in capture-web.mjs design_score.py swiftui/DesignScoreTests/DesignScoreCapture.swift; do
   [ -f "${TOOLS}/${tool}" ] || no_score "the design score's tools are not at ${TOOLS} (${tool} is missing); pull the shared config, or name them with DESIGN_SCORE_TOOLS"
 done
-if ! cmp -s "${TOOLS}/swiftui/DesignScoreTests/DesignScoreCapture.swift" "${ADAPTER}"; then
+if ! refresh="$(vendor_copy_current "${TOOLS}/swiftui/DesignScoreTests/DesignScoreCapture.swift" "${ADAPTER}")"; then
   no_score "Ovation's copy of the SwiftUI adapter differs from the shared one, so the build side would be drawn by code the score was not written against. Refresh it with:
-  cp \"${TOOLS}/swiftui/DesignScoreTests/DesignScoreCapture.swift\" \"${ADAPTER}\""
+  ${refresh}"
 fi
 
 COMMIT="$(git -C "${REPO_ROOT}" rev-parse HEAD 2>/dev/null)" || no_score "${REPO_ROOT} is not a git checkout, so the score could not name what it measured"
