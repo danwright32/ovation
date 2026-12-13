@@ -64,9 +64,8 @@ struct BookingDrafterTests {
     /// belongs is caught rather than agreeing by coincidence.
     private static let draftedOn = BusinessDate.stamping(Date(timeIntervalSince1970: 1_790_352_000))
 
-    /// A launch day before the fixture was committed (13:28 in New York on
-    /// 2026-09-06), so every case not about the cutoff is Ovation's to draft
-    /// (ovation#655, PRD 1d).
+    /// A launch day before the fixture's shoot (2026-09-06 in New York), so every
+    /// case not about the cutoff is Ovation's to draft (ovation#655, PRD 1d).
     private static let launchedEarlier = LaunchDay(dayKey: "2026-09-01")!
 
     private static func store() throws -> ModelContainer {

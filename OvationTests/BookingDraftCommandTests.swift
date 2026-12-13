@@ -34,8 +34,8 @@ struct BookingDraftCommandTests {
     }
 
     /// A launch day confirmed in a throwaway defaults suite, never Dan's (L201).
-    /// The default is a day before the fixture was committed (2026-09-06 in New
-    /// York), so the cases that are not about the cutoff draft as they always did.
+    /// The default is a day before the fixture's shoot (2026-09-06 in New York),
+    /// so the cases that are not about the cutoff draft as they always did.
     private static func launchedEarlier(_ day: String = "2026-09-01") throws -> LaunchCutoffSetting {
         let throwaway = try ThrowawayDefaults()
         let setting = LaunchCutoffSetting(defaults: throwaway.defaults)
