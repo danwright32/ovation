@@ -204,7 +204,7 @@ actor InvoiceCloser {
 
         let invoice = try fetchInvoice(invoiceID)
         try closeAsCancelled(invoice, reason: reason, on: day, now: now)
-        try modelContext.save()
+        try modelContext.saveUndoingOnFailure()
     }
 
     /// Cancels one issued invoice and makes the draft that replaces it, for the
@@ -243,15 +243,7 @@ actor InvoiceCloser {
         }
         try closeAsCancelled(invoice, reason: reason, on: day, now: now)
         let draft = redraft(of: invoice, on: day)
-        // A SAVE THAT FAILED IS UNDONE IN MEMORY TOO. Left in this actor's context,
-        // the unsaved cancellation and link would answer the next press with a draft
-        // that was never stored.
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw error
-        }
+        try modelContext.saveUndoingOnFailure()
         return draft.persistentModelID
     }
 
@@ -393,7 +385,7 @@ actor InvoiceCloser {
         recordRefund(of: money, paid: paid, against: invoice)
         invoice.releaseActiveAllocations(on: day)
         invoice.closure = .deleted(on: day, reason: reason)
-        try modelContext.save()
+        try modelContext.saveUndoingOnFailure()
     }
 
     /// Writes the refund rows for money that went back, where it did. Nothing where
@@ -455,6 +447,21 @@ actor InvoiceCloser {
                 modelContext.insert(refund)
                 invoice.refunds.append(refund)
             }
+        }
+    }
+}
+
+extension ModelContext {
+    /// Saves, and on failure discards every unsaved change before rethrowing.
+    /// A closing writer keeps one context across presses, so a closure left in
+    /// it after a failed save would answer the next press as already closed, or
+    /// with a draft that was never stored.
+    func saveUndoingOnFailure(using save: (ModelContext) throws -> Void = { try $0.save() }) throws {
+        do {
+            try save(self)
+        } catch {
+            rollback()
+            throw error
         }
     }
 }

@@ -253,6 +253,32 @@ struct InvoiceCancellationTests {
         #expect(reason == "the first reason")
     }
 
+    @Test("a closing save that fails is undone in the context, so a retry is not refused as already closed")
+    func aFailedSaveIsUndoneInTheContext() throws {
+        struct DiskFull: Error {}
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 11)
+        try world.save()
+        invoice.closure = .cancelled(on: .stamping(World.now), reason: "never stored")
+
+        #expect(throws: DiskFull.self) {
+            try world.context.saveUndoingOnFailure(using: { _ in throw DiskFull() })
+        }
+
+        #expect(!world.context.hasChanges, "the unsaved closure stayed in the context")
+        let held = try #require(try world.context.fetch(FetchDescriptor<Invoice>()).first)
+        #expect(held.closure == nil, "the context still answers with a closure that was never stored")
+    }
+
+    @Test("a closing save that works is kept")
+    func aSaveThatWorksIsKept() throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 11)
+        invoice.closure = .cancelled(on: .stamping(World.now), reason: "stored")
+        try world.context.saveUndoingOnFailure()
+        #expect(try world.reread(invoice).closure != nil)
+    }
+
     @Test("an invoice that is not there is refused by name rather than crashing")
     func amissingInvoiceIsRefused() async throws {
         let world = try World()

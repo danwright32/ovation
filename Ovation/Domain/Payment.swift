@@ -157,9 +157,10 @@ extension OvationSchemaV10 {
 
 /// One decision that a share of one payment settles one invoice.
 ///
-/// IT IS RELEASED, NEVER DELETED (PRD 5.14d). Cancelling an invoice that carries
-/// allocations returns the money to unallocated on the client, and the money
-/// still exists and still arrived. Deleting the row would destroy the record of
+/// IT IS RELEASED, NEVER DELETED (PRD 5.14d). Deleting a draft that holds a
+/// deposit returns the money to unallocated on the client, and the money still
+/// exists and still arrived; a sent invoice carrying money is refused, never
+/// cancelled. Deleting the row would destroy the record of
 /// what was decided and when, which is the question an audit exists to answer
 /// (L529).
 extension OvationSchemaV10 {

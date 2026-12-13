@@ -378,7 +378,8 @@ extension OvationSchemaV10 {
 
         /// NULLIFY, NOT CASCADE, and the difference is PRD 5.14d. An allocation is a
         /// statement about money that actually arrived, so it outlives the invoice it
-        /// was pointed at; cancelling RELEASES it rather than destroying it.
+        /// was pointed at; deleting a draft RELEASES it rather than destroying it,
+        /// and cancelling an invoice that carries money is refused.
         @Relationship(deleteRule: .nullify, inverse: \PaymentAllocation.invoice)
         var allocations: [PaymentAllocation] = []
 
