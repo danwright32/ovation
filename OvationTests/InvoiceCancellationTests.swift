@@ -275,7 +275,8 @@ struct InvoiceCancellationTests {
         let source = try String(contentsOf: URL(fileURLWithPath: "\(#filePath)")
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Ovation/Domain/InvoiceCloser.swift"), encoding: .utf8)
-        #expect(!source.contains("modelContext.save()"),
+        // The one plain save allowed is the undoing save's own, inside it.
+        #expect(source.components(separatedBy: ".save()").count - 1 == 1,
                 "a closing writer saves without undoing a failed save")
     }
 

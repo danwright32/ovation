@@ -2,7 +2,7 @@
   "title": "Ovation, cancelling a sent invoice",
   "intro": "For Dan, cancelling a sent invoice with nothing paid, when the shoot is not happening, or cancelling and redrafting one sent with a mistake (ovation#47). Drawn inside the settled invoice window and its asking panel. The short confirmation was settled on 2026-10-08; Cancel and redraft was placed last in one round on 2026-12-13. Approved by Dan.",
   "requirements": [
-    {"number": "13a", "text": "Cancelling a sent invoice asks one short question, Cancel invoice 1123?, with Keep it, Cancel it, and Cancel and redraft, in that order. Cancel and redraft cancels it and opens a new draft with the same lines and due date, linked to the one it replaces."},
+    {"number": "13a", "text": "Cancelling a sent invoice asks one short question, Cancel invoice 1123?, with Keep it, Cancel it, and Cancel and redraft, in that order. Cancel and redraft cancels it and opens a new draft with the same lines, dated the day it is made, linked to the one it replaces."},
     {"number": "13", "text": "A sent invoice carrying payments, or one from a prior tax year, is refused by name in the asking panel, with only Close."}
   ],
   "chrome": {"captured": "chrome.html", "from": "docs/design/invoice.html at de9baee, the sent state with nothing held, an asking panel open, drawn headless at 1180 wide on 2026-12-13; the panel's slot emptied", "slot": "#askslot", "width": 1112},

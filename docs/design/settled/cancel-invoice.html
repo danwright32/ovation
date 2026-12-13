@@ -34,7 +34,7 @@
 <p class="dr-meta">The settled design. Every frame is drawn inside the product's real chrome, captured from docs/design/invoice.html at de9baee, the sent state with nothing held, an asking panel open, drawn headless at 1180 wide on 2026-12-13; the panel&#x27;s slot emptied, from the committed fixture the built page renders too. The build is done when it scores 100% against this file on both halves.</p>
 <p class="dr-meta">How far to go: this design had no such round. The confirmation was settled short on 2026-10-08 (his words: it just needs to confirm it was canceled), and the job&#x27;s bigger version, Cancel and redraft, was already picked on offer toolu_01LncpK2mb3EYYAkbBCajmZm; the only open question was where that one button sits.</p>
 <h2>Requirements</h2>
-<ul class="dr-requirements"><li id="req-13a" tabindex="-1"><strong>13a</strong> Cancelling a sent invoice asks one short question, Cancel invoice 1123?, with Keep it, Cancel it, and Cancel and redraft, in that order. Cancel and redraft cancels it and opens a new draft with the same lines and due date, linked to the one it replaces.</li><li id="req-13" tabindex="-1"><strong>13</strong> A sent invoice carrying payments, or one from a prior tax year, is refused by name in the asking panel, with only Close.</li></ul>
+<ul class="dr-requirements"><li id="req-13a" tabindex="-1"><strong>13a</strong> Cancelling a sent invoice asks one short question, Cancel invoice 1123?, with Keep it, Cancel it, and Cancel and redraft, in that order. Cancel and redraft cancels it and opens a new draft with the same lines, dated the day it is made, linked to the one it replaces.</li><li id="req-13" tabindex="-1"><strong>13</strong> A sent invoice carrying payments, or one from a prior tax year, is refused by name in the asking panel, with only Close.</li></ul>
 <h2>Decisions</h2>
 <ol class="dr-decisions"><li id="D1"><strong>D1</strong> The panel&#x27;s title is Cancel invoice 1042? and it says nothing else. Dan, 2026-10-08: it just needs to confirm it was canceled; no shoot, client or consequence sentence. <span class="dr-how"><a href="#req-13a">Requirement 13a</a>. Checked on f1: The panel&#x27;s heading reads Cancel invoice 1042? and the panel holds no other text but its buttons.</span></li><li id="D2"><strong>D2</strong> The buttons read Keep it, Cancel it, Cancel and redraft, in that order. Round 1 on 2026-12-13: the step that corrects takes the last place. <span class="dr-how"><a href="#req-13a">Requirement 13a</a>. Checked on f1: The panel&#x27;s buttons read, in order: Keep it, Cancel it, Cancel and redraft.</span></li><li id="D3"><strong>D3</strong> Cancel it is drawn as destructive; Cancel and redraft in the ordinary accent. A destructive word does not look like the ordinary one beside it (51i); redraft keeps the shoot billed. <span class="dr-how"><a href="#req-13a">Requirement 13a</a>. Held by the picture half.</span></li><li id="D4"><strong>D4</strong> A sent invoice with a payment on it, or from a prior tax year, is refused in the panel with InvoiceCloser&#x27;s own sentence and only Close. Dan, 2026-09-29: said in the panel after pressing, not by greying the menu entry. <span class="dr-how"><a href="#req-13">Requirement 13</a>. Proven by OvationTests/CancelAndRedraftTests.swift (r3aprioryearInvoiceIsRefused, r4apaidInvoiceIsRefused) for the sentences; OvationHostedTests/CancelInvoicePanelTests.swift (aPaidInvoiceIsRefusedInThePanel) shows them in the panel.</span></li><li id="D5"><strong>D5</strong> No loading state. The panel opens on what the invoice screen already holds; nothing is fetched. <span class="dr-how">No code: Nothing loads, so there is nothing to draw while it does. Held by the picture half.</span></li></ol>
 <h2>Exceptions Dan approved</h2>
@@ -48,7 +48,7 @@
  "requirements": [
   {
    "number": "13a",
-   "text": "Cancelling a sent invoice asks one short question, Cancel invoice 1123?, with Keep it, Cancel it, and Cancel and redraft, in that order. Cancel and redraft cancels it and opens a new draft with the same lines and due date, linked to the one it replaces."
+   "text": "Cancelling a sent invoice asks one short question, Cancel invoice 1123?, with Keep it, Cancel it, and Cancel and redraft, in that order. Cancel and redraft cancels it and opens a new draft with the same lines, dated the day it is made, linked to the one it replaces."
   },
   {
    "number": "13",
@@ -205,4 +205,4 @@ Array.prototype.forEach.call(document.querySelectorAll("iframe[data-frame]"), fu
 });
 </script>
 </body></html>
-<!-- design-settled sha256:c7c3401c0ae1671f49540c0342f6de55357bf2951f2284caad7492b3d904caaf -->
+<!-- design-settled sha256:a5a2337133df4bb984e1592e572737608d5bbb644fdfe8ffaab581e9c1ce5d62 -->

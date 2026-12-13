@@ -2,7 +2,7 @@
 // asking panel says at each step, and the one place its two answers reach
 // `InvoiceCloser`.
 //
-// THE QUESTION IS SHORT AND SAYS NOTHING ELSE (Dan, in `docs/design/
+// THE QUESTION IS SHORT AND SAYS NOTHING ELSE (Dan, in `docs/design/settled/
 // cancel-invoice.html` D1): "Cancel invoice 1042?" with Keep it, Cancel it, and
 // Cancel and redraft, in that order. No shoot, no client, no consequence.
 //
