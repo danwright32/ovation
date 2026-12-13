@@ -46,7 +46,9 @@ struct FromScratchHeading: View {
                 if let clients = head.clients {
                     ActionWord(word: head.clientIsChosen ? "Change" : "Choose", size: 13,
                                press: { clientsAreOpen.toggle() },
-                               spoken: head.clientIsChosen ? "Change the client" : "Choose a client")
+                               spoken: head.clientIsChosen
+                                   ? "Change the client"
+                                   : InvoiceListPresenter.Action.chooseAClient)
                         .fixedSize()
                         .popover(isPresented: $clientsAreOpen, arrowEdge: .bottom) {
                             clientList(of: clients)

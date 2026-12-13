@@ -134,7 +134,12 @@ final class InvoiceScreenPresenter {
     /// The four columns, in the design's order.
     static let columns = ["Description", "Hours", "Rate", "Amount"]
 
+    /// The client's name, or `noClient` where the invoice has none.
     let client: String
+    /// What stands where a client's name would, on this screen and on the
+    /// invoice list's row alike, so one invoice is never nameless in one place and
+    /// said to have no client in the other.
+    static let noClient = "No client"
     /// The shoot and its date, under the client. Never empty: an invoice with no
     /// shoot says so, because an empty line reads as a screen still loading (L10).
     let shoot: String
@@ -393,7 +398,7 @@ final class InvoiceScreenPresenter {
         // Bound first rather than read as `invoice.client?.member`: that form trips a
         // compiler fault that depends on how files are batched (ovation#497).
         let invoiceClient = invoice.client
-        client = invoiceClient?.name ?? "No client"
+        client = invoiceClient?.name ?? Self.noClient
         shoot = Self.shootLine(invoice)
         lines = Self.rows(of: invoice)
         let charged = Self.moneyRows(invoice)

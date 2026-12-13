@@ -19,10 +19,13 @@
 // fills, so it decides the tax year and the list group exactly as a shoot date does.
 // There is no second date field (R3).
 //
-// A BLANK DRAFT LEFT WITHOUT A CLIENT IS DISCARDED (Dan, 2026-12-12, R5). A draft
-// with a client is ordinary and stays until it is sent or deleted. Leaving is
-// Back to the list or a second New invoice. A quit is heard by no writer, so the
-// next launch removes what it left, by the same rule.
+// A DRAFT LEFT WITH NO CLIENT AND NOTHING TYPED ON IT IS DISCARDED (ovation#914,
+// R5). Typed on it means a line, a discount or a referral credit: a draft with no
+// client and any of those is kept, in the invoice list, until Dan chooses its
+// client or deletes it, because throwing it away would throw away what he typed.
+// A draft with a client is ordinary and stays until it is sent or deleted.
+// Leaving is Back to the list or a second New invoice. A quit is heard by no
+// writer, so the next launch removes what it left, by the same rule.
 //
 // ITS CLIENT, KIND AND DATE OF THE WORK ARE SET ON THE INVOICE SCREEN, one at a
 // time, by `apply`, and only while the draft is unsent and nothing stands behind
@@ -46,14 +49,15 @@ enum FromScratchDraftRefusal: Error, Equatable, Sendable {
 
 /// What leaving a draft made from scratch came to.
 enum FromScratchLeaving: Equatable, Sendable {
-    /// It had no client, so it was removed with everything on it.
+    /// It had no client and nothing typed on it, so it was removed.
     case discarded
     /// It has a client, so it is an ordinary draft and stays.
     case keptWithItsClient
-    /// It has no client and is not a blank draft any more: it has a number, a send,
-    /// an allocation, a refund or a closure, or a booking, an import or a shoot
-    /// stands behind it. Kept, because removing any of those removes a fact about
-    /// money, about the number sequence or about work that was booked (L5).
+    /// It has no client and is not a blank draft any more: it has a line, a
+    /// discount or a referral credit typed on it, or a number, a send, an
+    /// allocation, a refund or a closure, or a booking, an import or a shoot stands
+    /// behind it. Kept, because removing any of those removes what Dan typed or a
+    /// fact about money, about the number sequence or about work that was booked.
     case keptBecauseItIsNoLongerBlank
     /// There was nothing there to leave.
     case alreadyGone
@@ -67,7 +71,8 @@ enum FromScratchChange: Equatable, Sendable {
     case kind(InvoiceKind)
     /// The date of the work, which is the invoice date.
     case workDay(BusinessDate)
-    /// He went back to the list or started another, so a draft with no client goes.
+    /// He went back to the list or started another, so a draft with no client and
+    /// nothing typed on it goes.
     case left
 }
 
@@ -134,11 +139,11 @@ actor FromScratchDrafter {
     /// no client AND is still blank, and says which of these it came to:
     ///
     ///   - it has a client: kept, an ordinary draft (`keptWithItsClient`);
-    ///   - it has no client and is no longer blank, because it took a number, was
-    ///     sent, has an allocation or a refund against it, was closed, or has a
-    ///     booking, an import or a shoot behind it: kept
-    ///     (`keptBecauseItIsNoLongerBlank`);
-    ///   - it has no client and none of those: removed with its lines (`discarded`);
+    ///   - it has no client and is no longer blank, because a line, a discount or a
+    ///     referral credit was typed on it, or it took a number, was sent, has an
+    ///     allocation or a refund against it, was closed, or has a booking, an
+    ///     import or a shoot behind it: kept (`keptBecauseItIsNoLongerBlank`);
+    ///   - it has no client and none of those: removed (`discarded`);
     ///   - the store no longer holds it: nothing done (`alreadyGone`).
     ///
     /// The rule itself is `leaving(_:)`, which the launch's sweep applies too.
@@ -172,11 +177,17 @@ actor FromScratchDrafter {
               invoice.number == nil, invoice.allocations.isEmpty, invoice.refunds.isEmpty,
               invoice.closure == nil
         else { return .keptBecauseItIsNoLongerBlank }
+        // WHAT DAN TYPED IS NEVER THROWN AWAY FOR HIM. A kind or a date of the work
+        // alone is not counted as typed: each is one choice in the head, made again
+        // in a moment, and a draft holding only those is still an empty page.
+        guard invoice.lineItems.isEmpty, invoice.discount == nil,
+              invoice.referralCredit == nil
+        else { return .keptBecauseItIsNoLongerBlank }
         return .discarded
     }
 
-    /// Removes every draft a quit left with no client, and answers how many went.
-    /// Run at launch, before any screen has the store, so nothing it removes is open.
+    /// Removes every draft a quit left with no client and nothing typed on it, and
+    /// answers how many went. Run at launch, before any screen has the store, so nothing it removes is open.
     func discardDraftsLeftBlank() async throws -> Int {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
@@ -244,12 +255,14 @@ actor FromScratchDrafter {
 }
 
 extension ProblemKind {
-    /// The launch could not remove the drafts a quit left with no client.
+    /// The launch could not remove the drafts a quit left with no client and nothing
+    /// typed on them.
     static let blankDraftsNotDiscarded = ProblemKind("invoices.blank-drafts-not-discarded")
 }
 
 /// The launch's one call into the sweep that removes the drafts a quit left with no
-/// client. Awaited before any screen has the store, so no draft it removes is open.
+/// client and nothing typed on them. Awaited before any screen has the store, so
+/// no draft it removes is open.
 ///
 /// A SWEEP THAT FAILS IS SAID IN THE PROBLEMS LIST, and a later launch whose sweep
 /// worked resolves it. Failing leaves every draft where it was, in the invoice
@@ -257,8 +270,9 @@ extension ProblemKind {
 @MainActor
 enum BlankDraftsLeftAtQuit {
 
-    static let couldNotDiscard = "A new invoice left with no client could not be removed. "
-        + "It is in the invoice list as a draft, and Ovation will try again next launch."
+    static let couldNotDiscard = "A new invoice left with no client and nothing on it could "
+        + "not be removed. It is in the invoice list as a draft, and Ovation will try "
+        + "again next launch."
 
     /// One sweep with its work supplied, which is how the suite makes one fail.
     static func discard(sweep: () async throws -> Int, problems: ProblemsStore,
@@ -267,8 +281,10 @@ enum BlankDraftsLeftAtQuit {
         do {
             _ = try await sweep()
             if problems.open.contains(where: { $0.id == id }) {
-                _ = problems.resolve(id, because: "a later launch removed the drafts left with no client",
-                                     now: now)
+                _ = problems.resolve(
+                    id, because: "a later launch removed the drafts left with no client and "
+                        + "nothing on them",
+                    now: now)
             }
         } catch {
             _ = problems.raise(kind: .blankDraftsNotDiscarded, subject: nil,

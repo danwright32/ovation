@@ -421,7 +421,89 @@ struct NewInvoiceScreenTests {
         #expect(try Self.invoices(in: world.container).map(\.persistentModelID) == [world.command.asked].compactMap { $0 })
     }
 
+    /// A line typed by hand, through the line writer the invoice screen uses.
+    private static func addLine(_ amount: Money, to id: PersistentIdentifier,
+                                in container: ModelContainer) async throws {
+        let context = container.mainContext
+        let type = ServiceType(name: "Print, 16 by 20", role: .ordinary, defaultUnitAmount: amount)
+        context.insert(type)
+        try context.save()
+        try await InvoiceLineWriter(modelContainer: container)
+            .addLine(ofType: type.persistentModelID, amount: amount, to: id)
+    }
+
+    @Test("Back to the list on a new draft with no client and a line on it keeps the draft and its line")
+    func backToTheListKeepsADraftWithNoClientAndALine() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+        let id = try #require(world.command.asked)
+        try await Self.addLine(Money(dollars: 400), to: id, in: world.container)
+
+        screen.close()
+
+        try await Self.closed(in: world.shell)
+        await Task { @MainActor in }.value
+        try await world.writes.settled()
+        #expect(world.writes.asked == 1, "the shell never told the writer the draft was left, so nothing was decided")
+        let kept = try Self.invoices(in: world.container)
+        #expect(kept.map(\.persistentModelID) == [id], "a draft with a line on it was thrown away")
+        #expect(kept.first?.lineItems.count == 1)
+    }
+
+    @Test("a second New invoice over a draft with no client and a line on it keeps that draft")
+    func asecondNewInvoiceKeepsADraftWithALine() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        _ = try await Self.pressNewInvoice(in: world)
+        let first = try #require(world.command.asked)
+        try await Self.addLine(Money(dollars: 400), to: first, in: world.container)
+
+        _ = try await Self.pressNewInvoice(in: world)
+
+        let second = try #require(world.command.asked)
+        await Task { @MainActor in }.value
+        try await world.writes.settled()
+        #expect(world.writes.asked == 1, "the shell never told the writer the first draft was left")
+        #expect(Set(try Self.invoices(in: world.container).map(\.persistentModelID)) == [first, second])
+    }
+
     // MARK: coming back to one from the list
+
+    @Test("a kept draft with a line and no client says No client on its row and offers Choose a client in place of Send, and pressing it opens that draft with its client still to choose")
+    func chooseAClientOnAKeptDraftOpensIt() async throws {
+        let stored = try Self.store(clients: ["Gallery Nine"])
+        let id = try await FromScratchDrafter(modelContainer: stored.0)
+            .draft(for: nil, kind: .printSale, workDay: BusinessCalendar.day(forKey: "2026-11-10"),
+                   at: Pricing.standardHourlyRate, on: Self.today)
+        try await Self.addLine(Money(dollars: 400), to: id, in: stored.0)
+        let world = try Self.world(over: stored)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        #expect(try await Self.current(in: world.shell) == nil, "an invoice was open before anything was pressed")
+
+        let found = Found()
+        try await world.shell.inspection.inspect { view in
+            found.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            found.buttons = view.findAll(ViewType.Button.self)
+                .compactMap { try? $0.labelView().text().string() }
+            try view.find(button: InvoiceListPresenter.Action.chooseAClient).tap()
+        }
+        #expect(found.words.contains("No client"), "the row does not say the draft has no client")
+        #expect(!found.buttons.contains(InvoiceListPresenter.Action.send),
+                "Send was offered on a draft with nobody to send it to")
+
+        let screen = try await Self.screen(in: world.shell, "Choose a client opened no draft") {
+            $0.presenter.editMenuFacts.id == id
+        }
+        #expect(screen.presenter.client == "No client")
+        #expect(screen.presenter.fromScratch?.clientIsChosen == false)
+        #expect(screen.presenter.lines.count == 1)
+        let head = try await Self.words(of: world.shell)
+        #expect(head.buttons.contains("Choose"))
+    }
 
     @Test("Add date on the list's row for a draft from scratch opens that draft on the invoice screen, where the date of the work is offered")
     func addDateOnADraftFromScratchOpensItWhereTheDateIsSet() async throws {
@@ -702,6 +784,107 @@ struct NewInvoiceScreenTests {
         written += 1
         #expect(written == 7)
         print("NEW INVOICE SHOTS: wrote \(written) into \(directory.path)")
+    }
+
+    /// A draft kept with a line and no client, on its row in the list beside a
+    /// draft that is ready to send, and open on its own screen, each at the window
+    /// and at half the screen.
+    @Test("a draft kept with a line and no client is captured in the list and on its screen, and dark draws the same, or it says it captured nothing")
+    func captureADraftKeptWithNoClient() async throws {
+        guard let directory = Self.shotDirectory else {
+            print("KEPT DRAFT SHOTS: no TEST_RUNNER_OVATION_SHOT_DIR, so nothing was captured.")
+            return
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let fixture = try await Self.listWithAKeptDraft()
+        defer { fixture.source.stop() }
+        let list = fixture.list
+        let screen = try #require(fixture.source.screen(for: fixture.kept, footer: .fixed,
+                                                        launch: .beforeAnyFixture))
+
+        var written = 0
+        for (width, size) in [("", CGSize(width: 856, height: 560)),
+                              ("-half-screen", CGSize(width: 556, height: 560))] {
+            let pictures: [(String, AnyView)] = [
+                ("list", AnyView(InvoiceListView(presenter: list, selected: .constant(nil),
+                                                 open: { _ in }, settle: { _ in }, review: { _ in }))),
+                ("screen", AnyView(InvoiceScreenView(
+                    presenter: screen, close: {}, changeFromScratch: { _ in },
+                    addLine: { _, _ in }, createType: { _, _ in }, review: {},
+                    history: .init(isOpen: false, marked: [], toggle: {})))),
+            ]
+            for (name, view) in pictures {
+                let file = directory.appending(path: "kept-with-no-client-\(name)\(width).png")
+                let dark = directory.appending(path: "dark-check-kept-with-no-client-\(name)\(width).png")
+                try OffscreenShot.capture(view, size: size, scheme: .light, to: file)
+                try OffscreenShot.capture(view, size: size, scheme: .dark, to: dark)
+                #expect(try Data(contentsOf: file) == Data(contentsOf: dark),
+                        "\(name)\(width) draws differently in dark")
+                try FileManager.default.removeItem(at: dark)
+                written += 1
+            }
+        }
+        #expect(written == 4)
+        print("KEPT DRAFT SHOTS: wrote \(written) into \(directory.path)")
+    }
+
+    /// A list of two drafts made from scratch on one day: one with a client and a
+    /// line, which offers Send, and one kept with a line and no client.
+    private static func listWithAKeptDraft() async throws
+        -> (source: InvoiceListSource, list: InvoiceListPresenter, kept: PersistentIdentifier) {
+        let stored = try Self.store(clients: ["Gallery Nine"])
+        let drafter = FromScratchDrafter(modelContainer: stored.0)
+        let day = try #require(BusinessCalendar.day(forKey: "2026-11-10"))
+        let ready = try await drafter.draft(for: stored.1.first, kind: .printSale, workDay: day,
+                                            at: Pricing.standardHourlyRate, on: Self.today)
+        try await Self.addLine(Money(dollars: 250), to: ready, in: stored.0)
+        let kept = try await drafter.draft(for: nil, kind: .printSale, workDay: day,
+                                           at: Pricing.standardHourlyRate, on: Self.today)
+        try await Self.addLine(Money(dollars: 400), to: kept, in: stored.0)
+        #expect(try await drafter.leave(kept) == .keptBecauseItIsNoLongerBlank)
+
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let source = InvoiceListSource(over: stored.0, problems: problems, now: { Self.noon })
+        return (source, try #require(source.list), kept)
+    }
+
+    /// Where the rules across a written picture of the list fall, top to bottom, in
+    /// its own pixels: each run of rows whose left edge is not the page's color.
+    private static func rules(across file: URL) throws -> [Int] {
+        let picture = try #require(NSBitmapImageRep(data: Data(contentsOf: file)))
+        var rules: [Int] = []
+        var onARule = false
+        let page = try #require(picture.colorAt(x: 2, y: 0))
+        for y in 0..<picture.pixelsHigh {
+            let isRule = try #require(picture.colorAt(x: 2, y: y)) != page
+            if isRule, !onARule { rules.append(y) }
+            onARule = isRule
+        }
+        return rules
+    }
+
+    @Test("the row that waits on Choose a client is as tall as the row beside it that offers Send",
+          arguments: [CGFloat(856), 556])
+    func theRowWaitingOnAClientIsAsTallAsAnyOther(width: CGFloat) async throws {
+        let fixture = try await Self.listWithAKeptDraft()
+        defer { fixture.source.stop() }
+        let actions = fixture.list.bands.flatMap(\.rows).compactMap(\.action)
+        #expect(actions == [InvoiceListPresenter.Action.send, InvoiceListPresenter.Action.chooseAClient])
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "ovation-kept-draft-row-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "list.png")
+        try OffscreenShot.capture(
+            InvoiceListView(presenter: fixture.list, selected: .constant(nil),
+                            open: { _ in }, settle: { _ in }, review: { _ in }),
+            size: CGSize(width: width, height: 560), scheme: .light, to: file)
+
+        // The rule under the column header, then one under each row.
+        let rules = try Self.rules(across: file)
+        try #require(rules.count == 3, "the picture holds \(rules.count) rules, not the header's and two rows'")
+        #expect(rules[1] - rules[0] == rules[2] - rules[1],
+                "the two rows are \(rules[1] - rules[0]) and \(rules[2] - rules[1]) pixels tall")
     }
 
     /// The head's own corner of a written picture, as bytes: its two rows of

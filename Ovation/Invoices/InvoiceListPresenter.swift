@@ -344,11 +344,15 @@ final class InvoiceListPresenter {
         /// THE INVOICE SCREEN'S OWN CONTROL READS THIS SAME WORD, so the row and the
         /// control it leads to cannot come to name the one act two ways.
         static let addALine = "Add a line"
+        /// ovation#914. What a draft with nobody to send it to waits for, in Send's
+        /// place. THE HEAD'S OWN CONTROL IS SPOKEN AS THIS SAME WORD, where a draft
+        /// made from scratch chooses its client.
+        static let chooseAClient = "Choose a client"
 
         /// Every word, in one list, so what follows cannot be asked about a word
         /// nobody added to it (L41, L113).
         static let all = [send, remind, markCleared, markUnsent, useItHere,
-                          addDate, addHours, addTaxStatus, addALine]
+                          addDate, addHours, addTaxStatus, addALine, chooseAClient]
 
         /// Where pressing this word takes you, or nil where nothing does what the
         /// word says yet (ovation#450).
@@ -374,8 +378,8 @@ final class InvoiceListPresenter {
         ///                      offers the date of the work (ovation#914). LIVE.
         ///                      On any other invoice no screen offers it: there
         ///                      the invoice screen types the SHOOT's times and
-        ///                      nothing else. It is the one word whose answer
-        ///                      depends on the row it is on.
+        ///                      nothing else. Its answer depends on the row it
+        ///                      is on.
         ///   `Use it here`      applying a client's held money to this invoice,
         ///                      PRD 14, which no screen offers.
         ///   `Mark cleared`     ovation#48.
@@ -391,10 +395,15 @@ final class InvoiceListPresenter {
         ///   `Add a line`       the invoice screen, where a line is added to any
         ///                      draft, booked or made from scratch (ovation#914).
         ///                      LIVE.
+        ///   `Choose a client`  ON A DRAFT MADE FROM SCRATCH, the invoice screen,
+        ///                      whose head chooses the client (ovation#914). LIVE.
+        ///                      On any other invoice no screen offers it: a booked
+        ///                      invoice's client is its booking's. Like `Add date`,
+        ///                      its answer depends on the row it is on.
         static func destination(of action: String, onADraftFromScratch: Bool) -> Destination? {
             switch action {
             case addHours, addALine: return .theInvoiceScreen
-            case addDate: return onADraftFromScratch ? .theInvoiceScreen : nil
+            case addDate, chooseAClient: return onADraftFromScratch ? .theInvoiceScreen : nil
             case markUnsent: return .settleTheSend
             case send: return .theReviewSheet
             case remind: return .theReminderSheet
@@ -433,7 +442,9 @@ final class InvoiceListPresenter {
         let client = invoice.client
         return Row(
             invoiceID: invoice.persistentModelID,
-            client: client?.name ?? "",
+            // A draft kept with no client says so, in the screen's own words. An
+            // empty cell would read as a row still loading.
+            client: client?.name ?? InvoiceScreenPresenter.noClient,
             shoot: shoots.last?.name ?? "",
             otherShoots: max(shoots.count - 1, 0),
             shootDate: span(of: shoots)
@@ -572,6 +583,14 @@ final class InvoiceListPresenter {
                 continue
             }
         }
+        // ovation#914. NOBODY TO SEND IT TO is a missing fact too, and the last one
+        // asked, as the gate asks it: the gate reads this vocabulary first and the
+        // document's own refusals, the missing client among them, after. A draft
+        // made from scratch is kept with no client once something is typed on it,
+        // and Send on it could only be refused. Bound first rather than read as
+        // `invoice.client == nil` inline, for the compiler fault in ovation#497.
+        let client = invoice.client
+        if client == nil { return Action.chooseAClient }
         return nil
     }
 

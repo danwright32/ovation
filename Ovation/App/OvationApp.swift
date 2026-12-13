@@ -464,7 +464,8 @@ struct OvationApp: App {
             // ovation#362. Before any screen has the store, so no review is open yet.
             await AbandonedReviewNumbers.giveBack(over: container, problems: store, now: Date())
             // ovation#914. Before any screen has the store, for the same reason: a
-            // draft from scratch a quit left with no client is open on no screen.
+            // draft from scratch a quit left with no client and nothing on it is open
+            // on no screen.
             await BlankDraftsLeftAtQuit.discard(over: container, problems: store, now: Date())
             let context = ModelContext(container)
             rosterPair = RosterLaunch.presenters(

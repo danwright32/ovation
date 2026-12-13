@@ -557,7 +557,52 @@ struct NewInvoiceTests {
 
     // MARK: leaving, and what a quit leaves
 
-    @Test("leaving a new draft that was never given a client discards it")
+    @Test("leaving a new draft with no client and a line on it keeps the draft and its line")
+    func leavingADraftWithNoClientAndALineKeepsIt() async throws {
+        let (container, _) = try Self.store()
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        try await Self.addLine(Money(dollars: 400), to: id, in: container)
+
+        try await FromScratchDrafter(modelContainer: container).apply(.left, to: id)
+
+        #expect(try Self.invoice(id, in: container)?.lineItems.count == 1)
+    }
+
+    @Test("a draft kept with a line and no client is listed as having no client, waits on Choose a client where Send would be, is not counted to send, and opens with a client still to choose")
+    func adraftKeptWithNoClientIsListedAsWaitingOnAClient() async throws {
+        let (container, clients) = try Self.store()
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let drafter = FromScratchDrafter(modelContainer: container)
+        try await drafter.apply(.kind(.printSale), to: id)
+        try await drafter.apply(.workDay(try Self.day("2026-11-10")), to: id)
+        try await Self.addLine(Money(dollars: 400), to: id, in: container)
+        try await drafter.apply(.left, to: id)
+
+        let listed = try Self.listed(id, in: container)
+        #expect(listed.band == .draftNeedsSending)
+        #expect(listed.row.client == "No client")
+        #expect(listed.row.action == InvoiceListPresenter.Action.chooseAClient)
+        #expect(listed.row.action != InvoiceListPresenter.Action.send)
+        #expect(!listed.row.isCountedOnCard)
+        #expect(listed.row.isADraftFromScratch)
+        #expect(listed.row.amount != "no price")
+
+        let screen = try Self.screen(id, in: container)
+        #expect(screen.client == "No client")
+        #expect(screen.fromScratch?.clientIsChosen == false)
+        #expect(screen.lines.count == 1)
+        #expect(!screen.mayReview)
+        #expect(screen.refusal == "This invoice has no client, so there is nobody to send it to.")
+
+        // And once it has a client it is an ordinary draft to send.
+        try await drafter.apply(.client(clients[0]), to: id)
+        let chosen = try Self.listed(id, in: container)
+        #expect(chosen.row.client == "Gallery Nine")
+        #expect(chosen.row.action == InvoiceListPresenter.Action.send)
+        #expect(chosen.row.isCountedOnCard)
+    }
+
+    @Test("leaving a new draft that was never given a client, with nothing on it, discards it")
     func leavingADraftWithNoClientDiscardsIt() async throws {
         let (container, _) = try Self.store()
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
@@ -581,13 +626,18 @@ struct NewInvoiceTests {
         #expect(try Self.invoice(id, in: container) != nil)
     }
 
-    @Test("the launch removes the drafts a quit left with no client, and keeps every other invoice")
+    @Test("the launch removes the drafts a quit left with no client and nothing on them, and keeps every other invoice, a clientless draft with a line or a discount among them")
     func theLaunchRemovesWhatAQuitLeft() async throws {
         let (container, clients) = try Self.store()
         let command = NewInvoiceCommand()
         let leftBlank = try await Self.press(command, in: container, problems: Self.problems())
+        let leftWithAKind = try await Self.press(command, in: container, problems: Self.problems())
+        try await FromScratchDrafter(modelContainer: container).apply(.kind(.printSale), to: leftWithAKind)
         let leftWithALine = try await Self.press(command, in: container, problems: Self.problems())
         try await Self.addLine(Money(dollars: 400), to: leftWithALine, in: container)
+        let leftWithADiscount = try await Self.press(command, in: container, problems: Self.problems())
+        try await InvoiceDiscountWriter(modelContainer: container)
+            .setDiscount(try #require(Discount(percentBasisPoints: 1_000)), on: leftWithADiscount)
         let withAClient = try await Self.press(command, in: container, problems: Self.problems())
         try await FromScratchDrafter(modelContainer: container).apply(.client(clients[0]), to: withAClient)
         let numbered = try await Self.press(command, in: container, problems: Self.problems())
@@ -605,8 +655,9 @@ struct NewInvoiceTests {
         await BlankDraftsLeftAtQuit.discard(over: container, problems: problems, now: Self.noon)
 
         #expect(try Self.invoice(leftBlank, in: container) == nil)
-        #expect(try Self.invoice(leftWithALine, in: container) == nil)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<LineItem>()).isEmpty)
+        #expect(try Self.invoice(leftWithAKind, in: container) == nil)
+        #expect(try Self.invoice(leftWithALine, in: container)?.lineItems.count == 1)
+        #expect(try Self.invoice(leftWithADiscount, in: container)?.discount != nil)
         #expect(try Self.invoice(withAClient, in: container) != nil)
         #expect(try Self.invoice(numbered, in: container) != nil)
         #expect(try Self.invoice(booked.persistentModelID, in: container) != nil)
@@ -621,7 +672,7 @@ struct NewInvoiceTests {
         await BlankDraftsLeftAtQuit.discard(sweep: { throw Refused() }, problems: problems, now: Self.noon)
 
         let said = try #require(problems.open.first { $0.kind == .blankDraftsNotDiscarded })
-        #expect(said.sentence == "A new invoice left with no client could not be removed. "
+        #expect(said.sentence == "A new invoice left with no client and nothing on it could not be removed. "
                 + "It is in the invoice list as a draft, and Ovation will try again next launch.")
 
         await BlankDraftsLeftAtQuit.discard(sweep: { 0 }, problems: problems,

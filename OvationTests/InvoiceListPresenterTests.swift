@@ -450,6 +450,45 @@ struct InvoiceListPresenterTests {
         #expect(list.card == [.init(label: "To send", count: 1)])
     }
 
+    // MARK: a draft with no client (ovation#914)
+
+    @Test("a draft with a line and no client says No client, waits on Choose a client where Send would be, and is not counted to send",
+          arguments: [false, true])
+    func adraftWithNoClientWaitsOnAClient(booked: Bool) throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harbor Light Opera")
+        let draft = Self.linelessDraft(context, for: client, offset: -2, booked: booked)
+        draft.add(LineItem.flat(Money(dollars: 400), describedAs: "Print, 16 by 20"))
+        #expect(Self.present([draft]).bands.flatMap(\.rows).map(\.action)
+                == [InvoiceListPresenter.Action.send], "the fixture waits on something besides its client")
+
+        draft.client = nil
+
+        let list = Self.present([draft])
+        let row = try #require(list.bands.flatMap(\.rows).first)
+        #expect(row.client == "No client")
+        #expect(row.action == InvoiceListPresenter.Action.chooseAClient)
+        #expect(!row.isCountedOnCard)
+        #expect(list.card.isEmpty, "a draft with nobody to send it to was counted to send")
+    }
+
+    /// THE SEND GATE ASKS FOR THE LINE BEFORE THE CLIENT, and the row names what
+    /// the gate would say, so the two cannot name different things.
+    @Test("a draft with neither a line nor a client names the line first, as the send gate does")
+    func adraftWithNeitherNamesTheLineFirst() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harbor Light Opera")
+        let draft = Self.linelessDraft(context, for: client, offset: -2, booked: false)
+        draft.client = nil
+
+        let row = try #require(Self.present([draft]).bands.flatMap(\.rows).first)
+
+        #expect(row.client == "No client")
+        #expect(row.action == InvoiceListPresenter.Action.addALine)
+        #expect(ReviewGate.refusal(for: draft, footer: .fixed, launch: .beforeAnyFixture)
+                == ReviewGate.sentence(for: .nothingIsBeingCharged))
+    }
+
     @Test("a line with nothing to count is not drawn, because a card of zeroes is noise")
     func acardLineWithNothingIsNotDrawn() throws {
         let context = try Self.store()

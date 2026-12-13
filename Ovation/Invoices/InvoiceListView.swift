@@ -409,6 +409,11 @@ struct InvoiceListView: View {
                            press: Self.press(action, on: row, open: open, settle: settle, review: review,
                                              remind: remind),
                            notYet: Self.notYet(action, on: row))
+                    // ON ONE LINE, WHATEVER THE WORD. A word wider than its column
+                    // runs left into the gap before the amount, as the design
+                    // record draws `Add tax status`, where wrapping it would make
+                    // its row taller than the rows around it.
+                    .fixedSize()
             }
         }
     }

@@ -72,14 +72,20 @@ struct ActionDestinationTests {
 
     /// ovation#914. A DRAFT MADE FROM SCRATCH SETS ITS OWN DATE ON THE INVOICE
     /// SCREEN, so `Add date` on its row has somewhere to go, and on any other row
-    /// it still has not. No other word is moved by which row it is on.
-    @Test("on a draft made from scratch Add date opens the invoice screen, and every other word goes where it went")
+    /// it still has not. `Choose a client` is the same: only such a draft chooses
+    /// its client on its screen. No other word is moved by which row it is on.
+    @Test("on a draft made from scratch Add date and Choose a client open the invoice screen, and every other word goes where it went")
     func onADraftFromScratchAddDateOpensTheInvoiceScreen() {
         let addDate = InvoiceListPresenter.Action.addDate
         #expect(InvoiceListPresenter.Action.destination(of: addDate, onADraftFromScratch: true)
                 == .theInvoiceScreen)
         #expect(InvoiceListPresenter.Action.destination(of: addDate, onADraftFromScratch: false) == nil)
-        for word in InvoiceListPresenter.Action.all where word != addDate {
+        let chooseAClient = InvoiceListPresenter.Action.chooseAClient
+        #expect(InvoiceListPresenter.Action.destination(of: chooseAClient, onADraftFromScratch: true)
+                == .theInvoiceScreen)
+        #expect(InvoiceListPresenter.Action.destination(of: chooseAClient, onADraftFromScratch: false) == nil)
+        #expect(InvoiceListPresenter.cardLine(for: chooseAClient) == nil, "a draft waiting on a client was counted as work to do")
+        for word in InvoiceListPresenter.Action.all where word != addDate && word != chooseAClient {
             #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: true)
                     == InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false),
                     "\(word) goes somewhere else on a draft made from scratch")
@@ -105,6 +111,7 @@ struct ActionDestinationTests {
         #expect(InvoiceListPresenter.Action.all == [
             "Send", "Remind", "Mark cleared", "Mark unsent",
             "Use it here", "Add date", "Add hours", "Add tax status", "Add a line",
+            "Choose a client",
         ])
     }
 

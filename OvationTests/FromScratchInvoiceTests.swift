@@ -258,17 +258,75 @@ struct FromScratchInvoiceTests {
 
     // MARK: R5
 
-    @Test("R5: a blank draft left without a client is discarded")
-    func r5ablankDraftWithNoClientIsDiscarded() async throws {
+    @Test("R5: a draft left without a client and with nothing on it is discarded, even with its kind and date chosen")
+    func r5adraftWithNoClientAndNothingOnItIsDiscarded() async throws {
         let (container, _) = try Self.storeWithAClient()
         let drafter = FromScratchDrafter(modelContainer: container)
-        let id = try await drafter.draft(for: nil, kind: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
-        try await Self.addLine(Money(dollars: 400), to: id, in: container)
+        let id = try await drafter.draft(for: nil, kind: .printSale, workDay: try Self.day("2026-11-10"),
+                                         at: Self.rate, on: Self.madeOn)
 
         #expect(try await drafter.leave(id) == .discarded)
         #expect(try ModelContext(container).fetch(FetchDescriptor<Invoice>()).isEmpty)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<LineItem>()).isEmpty)
         #expect(try await drafter.leave(id) == .alreadyGone)
+    }
+
+    /// What Dan can have put on a draft that has no client yet.
+    enum TypedOnIt: CaseIterable { case aLine, aDiscount, aReferralCredit }
+
+    /// Puts one thing on the draft and nothing else. THE CREDIT IS SET ON THE ROW,
+    /// because its writer refuses an invoice with no client: a draft holds one with
+    /// no client only if the client went after the credit was spent.
+    private static func put(_ typed: TypedOnIt, on id: PersistentIdentifier,
+                            in container: ModelContainer) async throws {
+        switch typed {
+        case .aLine:
+            try await addLine(Money(dollars: 400), to: id, in: container)
+        case .aDiscount:
+            try await InvoiceDiscountWriter(modelContainer: container)
+                .setDiscount(try #require(Discount(percentBasisPoints: 1_000)), on: id)
+        case .aReferralCredit:
+            let context = ModelContext(container)
+            let draft = try #require(try context.fetch(FetchDescriptor<Invoice>())
+                .first { $0.persistentModelID == id })
+            draft.referralCredit = try #require(
+                ReferralCredit(hours: Hours(hundredths: 100), at: Pricing.standardHourlyRate,
+                               earnedFrom: nil))
+            try context.save()
+        }
+    }
+
+    @Test("R5: a draft left without a client is kept when it has a line, a discount or a referral credit on it, each alone",
+          arguments: TypedOnIt.allCases)
+    func r5adraftWithNoClientAndSomethingOnItIsKept(typed: TypedOnIt) async throws {
+        let (container, _) = try Self.storeWithAClient()
+        let drafter = FromScratchDrafter(modelContainer: container)
+        let id = try await drafter.draft(for: nil, kind: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
+        try await Self.put(typed, on: id, in: container)
+
+        #expect(try await drafter.leave(id) == .keptBecauseItIsNoLongerBlank)
+
+        let kept = try #require(try Self.invoice(id, in: container), "what was typed went with the draft")
+        switch typed {
+        case .aLine: #expect(kept.lineItems.count == 1)
+        case .aDiscount: #expect(kept.discount != nil)
+        case .aReferralCredit: #expect(kept.referralCredit != nil)
+        }
+        // AND THE LAUNCH'S SWEEP AGREES, being the same rule.
+        #expect(try await drafter.discardDraftsLeftBlank() == 0)
+        #expect(try Self.invoice(id, in: container) != nil)
+    }
+
+    @Test("R5: a kept draft with no client is discarded once what was on it is taken off again")
+    func r5adraftEmptiedAgainIsDiscarded() async throws {
+        let (container, _) = try Self.storeWithAClient()
+        let drafter = FromScratchDrafter(modelContainer: container)
+        let id = try await drafter.draft(for: nil, kind: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
+        try await Self.put(.aDiscount, on: id, in: container)
+        #expect(try await drafter.leave(id) == .keptBecauseItIsNoLongerBlank)
+
+        try await InvoiceDiscountWriter(modelContainer: container).setDiscount(nil, on: id)
+
+        #expect(try await drafter.leave(id) == .discarded)
     }
 
     @Test("R5: a draft with a client stays when it is left, as an ordinary draft")
