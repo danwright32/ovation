@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design score runner tests" 25
+harness_begin "design score runner tests" 26
 
 TARGET="scripts/design-score.sh"
 require_target "$TARGET"
@@ -49,15 +49,20 @@ PY
 # A throwaway repository holding the runner, a stand in for run-tests.sh, two
 # designs, the adapter's copy and one snapshot suite.
 REPO="$WORK/repo"
-mkdir -p "$REPO/scripts" "$REPO/docs/design" "$REPO/OvationHostedTests/DesignScore" "$REPO/vendor/design-score" "$REPO/elsewhere"
+mkdir -p "$REPO/scripts" "$REPO/docs/design/settled" "$REPO/OvationHostedTests/DesignScore" "$REPO/vendor/design-score" "$REPO/elsewhere"
+mkdir -p "$REPO/scripts/lib"
 cp "$TARGET" "$REPO/scripts/design-score.sh"
+cp scripts/lib/vendor-copy.sh "$REPO/scripts/lib/vendor-copy.sh"
+cp scripts/lib/require.sh "$REPO/scripts/lib/require.sh"
 cat > "$REPO/scripts/run-tests.sh" <<'SH'
 #!/bin/bash
 echo "tests $* capture=${TEST_RUNNER_DESIGN_SCORE_CAPTURE:-} commit=${TEST_RUNNER_DESIGN_SCORE_COMMIT:-} dirty=${TEST_RUNNER_DESIGN_SCORE_DIRTY:-}" >> "$FAKE_LOG"
 exit "${FAKE_TESTS_EXIT:-0}"
 SH
-echo "<!doctype html>" > "$REPO/docs/design/proof.html"
-echo "<!doctype html>" > "$REPO/docs/design/clients.html"
+echo "<!doctype html>" > "$REPO/docs/design/settled/proof.html"
+echo "<!doctype html>" > "$REPO/docs/design/settled/clients.html"
+# A hand drawn page one folder up is not a settled design, and is never scored.
+echo "<!doctype html>" > "$REPO/docs/design/invoice.html"
 echo "<!doctype html>" > "$REPO/elsewhere/other.html"
 cp "$TOOLS/swiftui/DesignScoreTests/DesignScoreCapture.swift" "$REPO/$ADAPTER_REL"
 echo "struct ProofDesignScoreTests {}" > "$REPO/OvationHostedTests/DesignScore/ProofDesignScoreTests.swift"
@@ -77,7 +82,10 @@ OUT="$(run)"; ST=$?
 check "with no screen named it refuses as could not score" "$ST" "2"
 OUT="$(run nowhere)"; ST=$?
 check "a screen with no design file refuses as could not score" "$ST" "2"
-check "and names the file it looked for" "$(grep -c 'docs/design/nowhere.html' <<< "$OUT")" "1"
+check "and names the file it looked for, in the settled folder" "$(grep -c 'docs/design/settled/nowhere.html' <<< "$OUT")" "1"
+OUT="$(run invoice)"; ST=$?
+check "a hand drawn page one folder up is not taken for the settled design" \
+    "$ST $(grep -c 'docs/design/settled/invoice.html' <<< "$OUT")" "2 1"
 check "and ran nothing" "$(grep -c . "$LOG")" "0"
 OUT="$(run clients)"; ST=$?
 check "a design with no snapshot suite refuses, naming the suite it needs" \
@@ -96,7 +104,7 @@ git -C "$REPO" checkout -q -- "$ADAPTER_REL"
 OUT="$(run proof)"; ST=$?
 check "a matched score exits 0" "$ST" "0"
 check "the design side is drawn alone, from the design file" \
-    "$(grep -c "^capture --design $REPO/docs/design/proof.html --out .* --design-only$" "$LOG")" "1"
+    "$(grep -c "^capture --design $REPO/docs/design/settled/proof.html --out .* --design-only$" "$LOG")" "1"
 CAPTURE="$(sed -n 's/^capture .* --out \([^ ]*\) .*/\1/p' "$LOG")"
 check "then the screen's snapshot suite runs through the test runner" \
     "$(grep -c '^tests --only OvationHostedTests/ProofDesignScoreTests ' "$LOG")" "1"
@@ -110,10 +118,10 @@ check "the score reads the same folder" "$(grep -c "^score-tool score $CAPTURE$"
 OUT="$(FAKE_SCORE_EXIT=1 run proof)"; ST=$?
 check "not matched yet is the score's 1, passed through" "$ST" "1"
 
-echo changed > "$REPO/docs/design/proof.html"
+echo changed > "$REPO/docs/design/settled/proof.html"
 run proof >/dev/null
 check "a checkout with uncommitted changes says so to the snapshot" "$(field dirty)" "1"
-git -C "$REPO" checkout -q -- docs/design/proof.html
+git -C "$REPO" checkout -q -- docs/design/settled/proof.html
 
 OUT="$(FAKE_CAPTURE_EXIT=2 run proof)"; ST=$?
 check "a design side that failed stops the run, as could not score" "$ST $(logged tests)" "2 0"
