@@ -81,7 +81,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 368
+harness_begin "test runner lock tests" 369
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -3061,8 +3061,8 @@ check "and every one of them measured this suite's throwaway root, never a real 
 
 # THE RUNNER BUILDS NO COMMAND WITH EVAL (claude-config#5056). The Slack drafts
 # gate reads every Bash call before it runs and treats an eval as able to rebind
-# any variable, so one eval anywhere in the runner left it unable to say where
-# REPO_ROOT points and refused every run of this suite.
+# any variable, so one eval anywhere in the runner leaves it unable to say where
+# REPO_ROOT points, and it refuses the run.
 check "the runner builds no command with eval, so the Slack drafts gate can read it" \
     "$(grep -n -w 'eval' "$TARGET" | grep -v '^[0-9]*: *#')" ""
 
