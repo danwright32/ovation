@@ -58,6 +58,7 @@ the tree, and the python3 they need is the one running this.
        push gate refuses as a fault on this machine rather than a refused design.
 """
 import os
+import re
 import subprocess
 import sys
 
@@ -70,8 +71,16 @@ VENDORED = ("design_file.py", "check-decision-map.py")
 VENDOR_LIB = os.path.join(REPO, "scripts", "lib", "vendor-copy.sh")
 SEAL_TOOL = os.path.join(COPIES, "design_file.py")
 MAP_TOOL = os.path.join(COPIES, "check-decision-map.py")
-# The kinds check-decision-map.py documents for its exit 1, each opening a line.
-REFUSAL_KINDS = ("UNMAPPED", "AMBIGUOUS", "DUPLICATE", "UNSTATED", "MISTYPED", "UNLISTED", "NO-ISSUE")
+
+
+def refusal_kinds():
+    """The kinds of refusal the vendored map tool writes, read from its own code, so a
+    refresh of the copy that adds a kind needs no edit here."""
+    with open(MAP_TOOL, encoding="utf-8") as handle:
+        kinds = set(re.findall(r'problems\.append\("([A-Z][A-Z-]*) ', handle.read()))
+    if not kinds:
+        raise ToolFault("no kind of refusal could be read from %s" % shown(MAP_TOOL))
+    return kinds
 
 
 class ToolFault(Exception):
@@ -111,15 +120,16 @@ def map_problems(path):
         return None
     if done.returncode == 1:
         # A decision's text is printed raw after its id and can hold a newline, so only
-        # a line opening with a kind the tool documents for exit 1 names a decision.
+        # a line opening with a kind the tool writes names a decision.
+        kinds = refusal_kinds()
         ids = []
         for line in lines:
             words = line.split(" ", 2)
-            if len(words) >= 2 and words[0] in REFUSAL_KINDS:
+            if len(words) >= 2 and words[0] in kinds:
                 ids.append("%s %s" % (words[0], words[1].rstrip(":")))
         if not ids:
             raise ToolFault("check-decision-map.py refused %s, and no line it printed opened with "
-                            "a kind of refusal it documents" % os.path.basename(path))
+                            "a kind of refusal it writes" % os.path.basename(path))
         return "its decision map is refused", ids
     if done.returncode == 2:
         why = next((l for l in lines if l.startswith("DECISION-MAP UNREADABLE: ")), "")

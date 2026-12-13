@@ -17,7 +17,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 31
+harness_begin "settled design check tests" 32
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -99,8 +99,18 @@ mkdir -p "$CRASH"
 { printf 'import sys\nif "--sealed" in sys.argv:\n    raise RuntimeError("boom")\n'; cat vendor/design-rounds/design_file.py; } > "$CRASH/design_file.py"
 cp vendor/design-rounds/check-decision-map.py "$CRASH/check-decision-map.py"
 OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$CRASH" run_on "$GOOD")"; ST=$?
-check "a vendored tool that crashes is a fault in the check, not a refused design" \
+check "a vendored tool that crashes on its seal check is a fault in the check, not a refused design" \
     "$ST $(grep -c '^REFUSED: settled.html' <<< "$OUT")" "4 0"
+
+# A KIND OF REFUSAL THE SKILL ADDS LATER is named like the rest, because the kinds
+# are read from the vendored tool itself, which a refresh replaces whole.
+NEWKIND="$WORK/newkind-copies"
+mkdir -p "$NEWKIND"
+cp vendor/design-rounds/design_file.py "$NEWKIND/design_file.py"
+printf 'import sys\nproblems = []\nproblems.append("ORPHANED D7: a made up kind")\nfor p in problems:\n    print(p)\nprint("DECISION-MAP REFUSED: 1 problem(s)")\nsys.exit(1)\n' > "$NEWKIND/check-decision-map.py"
+OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$NEWKIND" run_on "$GOOD")"; ST=$?
+check "a kind of refusal the vendored map tool adds is named, by its id" \
+    "$ST $(grep -cx '  ORPHANED D7' <<< "$OUT")" "1 1"
 
 # A HAND DRAWN PAGE belongs one folder up, where the record checks judge it.
 HAND="$WORK/hand"
