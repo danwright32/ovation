@@ -1,4 +1,8 @@
-# Sourced, never run. `require_lib` loads a library or REFUSES, by name.
+# Sourced, never run. `require_lib` checks a library is there or REFUSES, by
+# name. It never loads it: the caller does, with a dot command of the same path
+# on the next line, because the Slack drafts gate cannot follow a function that
+# sources its own argument and reads a dot command whose path is written out
+# (claude-config#5056).
 #
 # ovation#399. Bash's `.` on a missing file writes to stderr, returns non zero,
 # and CARRIES ON, and these scripts run without `-e`. Measured 2026-09-17 in a
@@ -8,7 +12,7 @@
 # guard that goes green because part of it could not run is indistinguishable
 # from one that verified everything (L98, L530, L488).
 #
-# SO EVERY SCRIPT LOADS ITS LIBRARIES THROUGH THIS, and loads THIS with the one
+# SO EVERY SCRIPT CHECKS ITS LIBRARIES THROUGH THIS, and loads THIS with the one
 # line that refuses if it is missing itself:
 #
 #     . "<dir>/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
@@ -17,7 +21,7 @@
 # function definition, whose status is 0: a library whose last command can fail
 # would read as missing, which is why the other libraries go through the -f test
 # below rather than through `||`. `scripts/test-require-lib.sh` scans every
-# script that is not a test for a library loaded any other way.
+# script that is not a test for a load not straight after its check.
 #
 # Exit 2, never 1: a refusal because the check could not RUN is not a finding
 # that something is wrong, and the gates here treat 2 as "cannot measure".
@@ -27,6 +31,4 @@ require_lib() {
         echo "    Nothing was verified, which is not the same as nothing being wrong." >&2
         exit 2
     fi
-    # shellcheck disable=SC1090
-    . "$1"
 }

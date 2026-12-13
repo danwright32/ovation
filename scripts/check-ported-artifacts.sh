@@ -53,7 +53,7 @@
 #     OVATION_PORT_SCAN_ROOT         where to look for ported files
 #     OVATION_SIBLING_SEARCH_ROOTS   colon separated roots to resolve siblings in
 set -uo pipefail
-# ovation#399: every library is loaded through require_lib, which refuses by name
+# ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
 
@@ -61,6 +61,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCAN_ROOT="${OVATION_PORT_SCAN_ROOT:-$REPO_ROOT}"
 # shellcheck source=lib/repo-git.sh
 require_lib "$(dirname "${BASH_SOURCE[0]}")/lib/repo-git.sh"
+. "$(dirname "${BASH_SOURCE[0]}")/lib/repo-git.sh"
 
 # THE SIBLINGS ARE LOOKED FOR BESIDE OVATION'S PRIMARY CHECKOUT (ovation#314), as
 # the library works that out, and nowhere else. This used to be folder names
