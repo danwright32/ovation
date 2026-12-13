@@ -62,6 +62,9 @@ enum SentFolderRefusal: Equatable, Sendable {
     case sentMomentMissing(messageID: String)
     case unreadableMessage(messageID: String)
     case moreCandidatesThanRead
+    /// More than one invoice carries the number, so no message can say which went
+    /// (L521). Decided from the store, before Gmail is asked.
+    case numberOnMoreThanOneInvoice
 }
 
 enum SentFolderVerdict: Equatable, Sendable {

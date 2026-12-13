@@ -228,6 +228,7 @@ extension ProblemKind {
         .exportFailed: "Export failed",
         .exportWrittenButNotRecorded: "Export not recorded",
         .exportCouldNotBeRun: "Export did not run",
+        .sendCouldNotBeDetermined: "Unsure if sent",
     ]
 
     /// The year end export's outcomes, named for the year they are about, which is
@@ -270,6 +271,8 @@ extension ProblemKind {
     /// for the same reason (ovation#655).
     static let sharingOneLine: Set<ProblemKind> = [
         .archiveNoLongerVerifies, .bookingRecordUnreadable, .bookingDraftAlsoBilledInQuickBooks,
+        // ovation#45. Raised by invoice number, so several stuck invoices share a line.
+        .sendCouldNotBeDetermined,
     ]
 
     /// "21:00", the time in a broken backup's archive name, which is what tells two
