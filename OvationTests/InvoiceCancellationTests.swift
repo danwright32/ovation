@@ -278,6 +278,8 @@ struct InvoiceCancellationTests {
         // The one plain save allowed is the undoing save's own, inside it.
         #expect(source.components(separatedBy: ".save()").count - 1 == 1,
                 "a closing writer saves without undoing a failed save")
+        #expect(source.contains("saveUndoingOnFailure(using save: (ModelContext) throws -> Void = { try $0.save() })"),
+                "the one plain save is not the undoing save's own")
     }
 
     @Test("a closing save that works is kept")

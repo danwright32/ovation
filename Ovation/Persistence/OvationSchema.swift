@@ -490,8 +490,8 @@ enum OvationSchemaV9: VersionedSchema {
 /// that can drift.
 ///
 /// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 11
-/// means taking a frozen copy of these eleven classes the way the nine shape files
-/// hold versions 1 to 9, because a version cannot reuse another's types for
+/// means taking a frozen copy of these classes the way each older version's shape
+/// file holds that version's, because a version cannot reuse another's types for
 /// anything it is related to. That is measured rather than assumed; the
 /// measurement and its error message are on `OvationSchemaV1.models`.
 enum OvationSchemaV10: VersionedSchema {

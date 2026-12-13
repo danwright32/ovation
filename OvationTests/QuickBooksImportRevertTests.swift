@@ -324,13 +324,24 @@ struct QuickBooksImportRevertTests {
             func ungated() throws {
                 try modelContext.save()
             }
+
+            func gatedUndoing() async throws {
+                let gate = MoneyWriteGates.gate(for: modelContainer)
+                await gate.lock()
+                try modelContext.saveUndoingOnFailure()
+            }
+
+            func ungatedUndoing() throws {
+                try modelContext.saveUndoingOnFailure()
+            }
         }
         """.utf8).write(to: app.appending(path: "Writer.swift"))
 
         let sites = try Self.saveSites(in: app)
 
-        #expect(sites.map(\.site) == ["Ovation/Writer.swift#gated", "Ovation/Writer.swift#ungated"])
-        #expect(sites.map(\.gated) == [true, false])
+        #expect(sites.map(\.site) == ["Ovation/Writer.swift#gated", "Ovation/Writer.swift#ungated",
+                                      "Ovation/Writer.swift#gatedUndoing", "Ovation/Writer.swift#ungatedUndoing"])
+        #expect(sites.map(\.gated) == [true, false, true, false])
     }
 
     private static func repository(_ file: StaticString = #filePath) -> URL {
