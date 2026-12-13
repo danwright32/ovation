@@ -143,10 +143,99 @@ struct NewInvoiceTests {
 
         let head = try #require(try Self.screen(id, in: container).fromScratch)
 
-        #expect(head.clients.map(\.name) == ["atelier Brun", "Gallery Nine", "Larkspur Strings"])
-        #expect(Set(head.clients.map(\.id)) == Set(clients))
+        let listed = try #require(head.clients)
+        #expect(listed.map(\.name) == ["atelier Brun", "Gallery Nine", "Larkspur Strings"])
+        #expect(Set(listed.map(\.id)) == Set(clients))
         #expect(!head.clientIsChosen)
-        #expect(head.clients.allSatisfy { !$0.isCurrent })
+        #expect(listed.allSatisfy { !$0.isCurrent })
+    }
+
+    // MARK: clients that could not be read
+
+    /// A source over this store whose read of a screen's clients fails, which a
+    /// real store cannot be asked to do.
+    private static func sourceThatCannotReadClients(over container: ModelContainer,
+                                                    problems: ProblemsStore) -> InvoiceListSource {
+        InvoiceListSource(
+            read: {
+                let reader = ModelContext(container)
+                return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
+                        clients: try reader.fetch(FetchDescriptor<Client>()))
+            },
+            problems: problems, now: { noon },
+            makeReader: { ModelContext(container) },
+            readClients: { _ in throw CocoaError(.fileReadUnknown) })
+    }
+
+    @Test("a draft whose clients could not be read opens with no client list, never an empty one, and the failure is reported")
+    func clientsThatCouldNotBeReadAreNotAnEmptyList() async throws {
+        let (container, _) = try Self.store(clients: ["Gallery Nine", "Larkspur Strings"])
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let problems = Self.problems()
+        let source = Self.sourceThatCannotReadClients(over: container, problems: problems)
+        defer { source.stop() }
+        #expect(problems.open.isEmpty, "something was wrong before the screen was read")
+
+        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture),
+                                  "the draft did not open at all")
+
+        let head = try #require(screen.fromScratch)
+        #expect(head.clients == nil, "clients that were never read were handed over as a list")
+        #expect(problems.open.map(\.kind) == [ProblemKind.invoicesUnreadable], "the failure was not reported")
+        #expect(problems.open.first?.sentence.contains("could not read the clients") == true)
+    }
+
+    /// THE CONTROL. A store holding no client is read, and holds none: an empty
+    /// list and no report, which the case above must not be mistaken for.
+    @Test("a store with no client at all gives an empty list and reports nothing")
+    func astoreWithNoClientIsAnEmptyListAndNoReport() async throws {
+        let (container, _) = try Self.store(clients: [])
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let problems = Self.problems()
+        let source = InvoiceListSource(over: container, problems: problems, now: { Self.noon })
+        defer { source.stop() }
+
+        let head = try #require(source.screen(for: id, footer: .fixed,
+                                              launch: .beforeAnyFixture)?.fromScratch)
+
+        #expect(head.clients == [])
+        #expect(problems.open.isEmpty)
+    }
+
+    @Test("a draft that has a client is still read as having one when the clients could not be read, so leaving it is not leaving a blank draft")
+    func achosenClientIsKnownWithoutTheList() async throws {
+        let (container, clients) = try Self.store(clients: ["Gallery Nine", "Larkspur Strings"])
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        try await FromScratchDrafter(modelContainer: container).apply(.client(clients[1]), to: id)
+        let source = Self.sourceThatCannotReadClients(over: container, problems: Self.problems())
+        defer { source.stop() }
+
+        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+
+        #expect(screen.client == "Larkspur Strings")
+        let head = try #require(screen.fromScratch)
+        #expect(head.clients == nil)
+        #expect(head.clientIsChosen)
+    }
+
+    @Test("an invoice that is not a draft from scratch reads no clients, so their read failing reports nothing")
+    func aninvoiceThatChoosesNoClientNeverReadsThem() async throws {
+        let (container, clients) = try Self.store(clients: ["Gallery Nine"])
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        try await FromScratchDrafter(modelContainer: container).apply(.client(clients[0]), to: id)
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        invoice.number = 1042
+        invoice.recordSendState(.sent(route: .billedInQuickBooks, at: Self.noon))
+        try context.save()
+        let problems = Self.problems()
+        let source = Self.sourceThatCannotReadClients(over: container, problems: problems)
+        defer { source.stop() }
+
+        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+
+        #expect(screen.fromScratch == nil)
+        #expect(problems.open.isEmpty)
     }
 
     @Test("the kind picker offers exactly the kinds an invoice can be given, and none is chosen on a new draft")
@@ -242,7 +331,7 @@ struct NewInvoiceTests {
         #expect(screen.client == "Larkspur Strings")
         let head = try #require(screen.fromScratch)
         #expect(head.clientIsChosen)
-        #expect(head.clients.filter(\.isCurrent).map(\.name) == ["Larkspur Strings"])
+        #expect(head.clients?.filter(\.isCurrent).map(\.name) == ["Larkspur Strings"])
     }
 
     @Test("Review is refused in the gate's own sentence until the date, the kind and the client are all set")

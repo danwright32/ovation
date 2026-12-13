@@ -41,11 +41,18 @@ struct FromScratchHeading: View {
                     .font(.system(size: 25, weight: .regular, design: .serif))
                     .foregroundStyle(OvationPalette.ink)
                     .lineLimit(1)
-                ActionWord(word: head.clientIsChosen ? "Change" : "Choose", size: 13,
-                           press: { clientsAreOpen.toggle() },
-                           spoken: head.clientIsChosen ? "Change the client" : "Choose a client")
-                    .fixedSize()
-                    .popover(isPresented: $clientsAreOpen, arrowEdge: .bottom) { clientList }
+                // NO WORD WHERE THE CLIENTS COULD NOT BE READ. A word that opens a
+                // list with nothing in it reads as a store holding no client, so
+                // the screen's head says what happened in its place.
+                if let clients = head.clients {
+                    ActionWord(word: head.clientIsChosen ? "Change" : "Choose", size: 13,
+                               press: { clientsAreOpen.toggle() },
+                               spoken: head.clientIsChosen ? "Change the client" : "Choose a client")
+                        .fixedSize()
+                        .popover(isPresented: $clientsAreOpen, arrowEdge: .bottom) {
+                            clientList(of: clients)
+                        }
+                }
             }
             HStack(alignment: .firstTextBaseline, spacing: 0) {
                 ActionWord(word: head.kind ?? "Choose a kind", size: 13,
@@ -68,10 +75,11 @@ struct FromScratchHeading: View {
 
     /// THE ONE LIST, SCROLLED, because a studio's clients outgrow a window where the
     /// four payment terms never could.
-    private var clientList: some View {
-        Self.clientList(Self.clientRows(for: head.clients), choose: { choice in
+    private func clientList(
+        of clients: [InvoiceScreenPresenter.FromScratchHead.ClientChoice]) -> some View {
+        Self.clientList(Self.clientRows(for: clients), choose: { choice in
             clientsAreOpen = false
-            guard let asked = Self.change(choosing: choice, among: head.clients) else { return }
+            guard let asked = Self.change(choosing: choice, among: clients) else { return }
             change(asked)
         })
     }

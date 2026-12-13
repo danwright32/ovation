@@ -352,9 +352,20 @@ final class InvoiceScreenPresenter {
             let isCurrent: Bool
         }
 
-        /// Every client the store holds and no other, in the Clients screen's order.
-        let clients: [ClientChoice]
-        var clientIsChosen: Bool { clients.contains(where: \.isCurrent) }
+        /// Every client the store holds and no other, in the Clients screen's order,
+        /// or nil where they could not be read out of it. NEVER AN EMPTY LIST
+        /// STANDING FOR A FAILURE: a store holding no client is an empty list, and
+        /// a list that was never read offers nothing to choose and says why.
+        let clients: [ClientChoice]?
+        /// Whether the draft has a client. READ OFF THE DRAFT, never off the list,
+        /// so clients that could not be read do not make a draft that has one look
+        /// like a blank draft, which leaving the screen removes.
+        let clientIsChosen: Bool
+        /// What the head says where the clients could not be read. It names what
+        /// cannot be done here and points at the rail, where the failure itself is
+        /// written, as the list's and the Clients screen's own such states do.
+        static let clientsCouldNotBeRead = "The clients could not be read, so this invoice's client "
+            + "cannot be chosen or changed here. What went wrong is at the foot of the rail."
         /// `InvoiceKind.offered`, in its order.
         let kinds: [KindChoice]
         /// The kind as chosen, or nil until one is.
@@ -368,8 +379,10 @@ final class InvoiceScreenPresenter {
 
     var mayReview: Bool { refusal == nil }
 
+    /// - Parameter clients: what a draft made from scratch chooses its client from,
+    ///   or nil where they could not be read out of the store.
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
-         serviceTypes: [ServiceType] = [], clients: [Client] = []) {
+         serviceTypes: [ServiceType] = [], clients: [Client]? = []) {
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
         self.serviceTypes = serviceTypes
@@ -436,11 +449,14 @@ final class InvoiceScreenPresenter {
         mayEdit = invoice.sentStatus == .notSent
         fromScratch = invoice.isADraftFromScratch
             ? FromScratchHead(
-                clients: ClientsPresenter.inNameOrder(clients).map {
-                    FromScratchHead.ClientChoice(
-                        id: $0.persistentModelID, key: $0.id.uuidString, name: $0.name,
-                        isCurrent: $0.persistentModelID == invoiceClient?.persistentModelID)
+                clients: clients.map { read in
+                    ClientsPresenter.inNameOrder(read).map {
+                        FromScratchHead.ClientChoice(
+                            id: $0.persistentModelID, key: $0.id.uuidString, name: $0.name,
+                            isCurrent: $0.persistentModelID == invoiceClient?.persistentModelID)
+                    }
                 },
+                clientIsChosen: invoiceClient != nil,
                 kinds: InvoiceKind.offered.map {
                     FromScratchHead.KindChoice(kind: $0, says: $0.exportLabel,
                                                isCurrent: $0 == invoice.kind)

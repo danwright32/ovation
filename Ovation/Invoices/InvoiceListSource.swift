@@ -44,7 +44,9 @@ import Foundation
 import SwiftData
 
 extension ProblemKind {
-    /// Raised when the store opened but its invoices could not be read out of it.
+    /// Raised when the store opened but its invoices could not be read out of it,
+    /// and when the clients an invoice screen chooses from could not be, with a
+    /// sentence that says which.
     ///
     /// ITS OWN KIND rather than the roster's, because the two failures need
     /// different sentences: one means no invoice can be sent, the other means the
@@ -95,6 +97,8 @@ final class InvoiceListSource {
     /// How to make a read only context, where there is a store at all. Nil under
     /// the closure based initialiser, which a test drives without one.
     private let makeReader: (() -> ModelContext)?
+    /// How the clients a screen chooses from are read out of a reader.
+    private let readClients: (ModelContext) throws -> [Client]
     private let problems: ProblemsStore
     private let now: () -> Date
     private var notices: StoreWriteNotices?
@@ -106,10 +110,15 @@ final class InvoiceListSource {
     ///     decided against a day (PRD 46), so an app left open overnight would go
     ///     on banding against the day it was opened and an invoice would fall due
     ///     with the screen never saying so (L175, L74).
+    ///   - readClients: a parameter only so a test can make this one read fail,
+    ///     which a real store cannot be asked to do.
     init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date,
-         makeReader: (() -> ModelContext)? = nil) {
+         makeReader: (() -> ModelContext)? = nil,
+         readClients: @escaping (ModelContext) throws -> [Client]
+             = { try $0.fetch(FetchDescriptor<Client>()) }) {
         self.read = read
         self.makeReader = makeReader
+        self.readClients = readClients
         self.problems = problems
         self.now = now
         reread()
@@ -233,8 +242,28 @@ final class InvoiceListSource {
         // ovation#914. THE CLIENTS COME FROM THAT READ TOO, and only a draft made
         // from scratch reads them: its client is chosen from the ones the store
         // holds, so the screen is handed exactly those.
-        let clients = invoice.wasMadeFromScratch
-            ? (try? reader.fetch(FetchDescriptor<Client>())) ?? [] : []
+        //
+        // NIL WHERE THEY COULD NOT BE READ, never an empty list, which is what a
+        // store holding no client gives. It is reported the way a failed read of
+        // the list is and under the same kind, because it is the same store not
+        // giving up its rows, and the next read of the list that works retracts
+        // it: that read takes the clients out too.
+        var clients: [Client]? = []
+        if invoice.isADraftFromScratch {
+            do {
+                clients = try readClients(reader)
+            } catch {
+                clients = nil
+                _ = problems.raise(
+                    kind: .invoicesUnreadable,
+                    subject: nil,
+                    sentence: "Ovation opened its database but could not read the clients out "
+                        + "of it: \(error). A new invoice's client is chosen from them, so until "
+                        + "this is fixed the invoice on screen cannot be given a client, or have "
+                        + "its client changed.",
+                    now: now())
+            }
+        }
         return InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: launch,
                                       today: .stamping(now()), serviceTypes: types,
                                       clients: clients)

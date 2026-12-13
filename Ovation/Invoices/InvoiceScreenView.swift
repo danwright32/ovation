@@ -481,6 +481,16 @@ struct InvoiceScreenView: View {
         VStack(alignment: .leading, spacing: 0) {
             headingRow
             times
+            if let head = presenter.fromScratch, head.clients == nil {
+                // SAID WHERE THE CLIENT IS CHOSEN, in the face a refused write is
+                // said in, and on its own lines beneath the heading: the heading's
+                // row has no room for a sentence at half the screen.
+                Text(InvoiceScreenPresenter.FromScratchHead.clientsCouldNotBeRead)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OvationPalette.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 4)
+            }
             if let refused {
                 // NEVER RED. A refused write is not something that went wrong
                 // with the invoice, it is a state that changed underneath the

@@ -217,7 +217,7 @@ struct NewInvoiceScreenTests {
         #expect(world.rail.selected == .invoices)
         #expect(try Self.invoices(in: world.container).map(\.persistentModelID) == [world.command.asked].compactMap { $0 })
         #expect(screen.presenter.client == "No client")
-        #expect(screen.presenter.fromScratch?.clients.map(\.name) == ["Gallery Nine", "Larkspur Strings"])
+        #expect(screen.presenter.fromScratch?.clients?.map(\.name) == ["Gallery Nine", "Larkspur Strings"])
         #expect(screen.presenter.shoots.isEmpty, "a draft from scratch was given shoot times")
         let head = try await Self.words(of: world.shell)
         #expect(head.words.contains("No client"))
@@ -349,14 +349,15 @@ struct NewInvoiceScreenTests {
         let head = try #require(world.source.screen(for: id, footer: .fixed,
                                                     launch: .beforeAnyFixture)?.fromScratch)
 
-        let rows = FromScratchHeading.clientRows(for: head.clients)
+        let clients = try #require(head.clients)
+        let rows = FromScratchHeading.clientRows(for: clients)
 
         #expect(rows.map(\.says) == ["Gallery Nine", "Gallery Nine", "Larkspur Strings"])
         #expect(Set(rows.map(\.id)).count == 3, "two rows share an identity")
-        for (row, client) in zip(rows, head.clients) {
-            #expect(FromScratchHeading.change(choosing: row, among: head.clients) == .client(client.id))
+        for (row, client) in zip(rows, clients) {
+            #expect(FromScratchHeading.change(choosing: row, among: clients) == .client(client.id))
         }
-        #expect(Set(head.clients.map(\.id)) == Set(world.clients))
+        #expect(Set(clients.map(\.id)) == Set(world.clients))
     }
 
     @Test("each kind becomes a row, and pressing one writes that kind")
@@ -594,6 +595,45 @@ struct NewInvoiceScreenTests {
         #expect(!buttons.contains("Set the date of the work"))
     }
 
+    // MARK: clients that could not be read
+
+    /// The words and the buttons of the screen for a draft from scratch handed
+    /// these clients, where nil is clients that could not be read.
+    private static func drawn(clients: [Client]?) throws -> (words: [String], buttons: [String]) {
+        let (container, id) = try draftFromScratch()
+        let invoice = try #require(try container.mainContext.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                               today: today, clients: clients)
+        let screen = InvoiceScreenView(presenter: presenter, close: {}, changeFromScratch: { _ in })
+        let words = try screen.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        let buttons = try screen.inspect().findAll(ViewType.Button.self)
+            .compactMap { try? $0.labelView().text().string() }
+        return (words, buttons)
+    }
+
+    @Test("where the clients could not be read the head says so and where to look, offers no client to choose, and still offers the kind and the date")
+    func clientsThatCouldNotBeReadAreSaidInTheHead() throws {
+        let drawn = try Self.drawn(clients: nil)
+
+        #expect(drawn.words.contains("The clients could not be read, so this invoice's client cannot be "
+                                     + "chosen or changed here. What went wrong is at the foot of the rail."))
+        #expect(!drawn.buttons.contains("Choose"), "a list that was never read was offered to choose from")
+        #expect(!drawn.buttons.contains("Change"))
+        #expect(drawn.buttons.contains("Choose a kind"))
+        #expect(drawn.buttons.contains("Set the date of the work"))
+    }
+
+    /// THE CONTROL. Clients that were read and are none is a different state, and
+    /// the head must not say a read failed that did not.
+    @Test("where the store holds no client the head offers Choose and says nothing could not be read")
+    func astoreWithNoClientIsNotSaidToBeUnreadable() throws {
+        let drawn = try Self.drawn(clients: [])
+
+        #expect(drawn.buttons.contains("Choose"))
+        #expect(!drawn.words.contains { $0.contains("could not be read") })
+    }
+
     // MARK: the pictures
 
     private static var shotDirectory: URL? {
@@ -603,10 +643,10 @@ struct NewInvoiceScreenTests {
         return named.isEmpty ? nil : URL(fileURLWithPath: named)
     }
 
-    /// The head as Dan meets it, new and filled in, at the window and at half his
-    /// screen, and the client list at a studio's count, which no two client fixture
-    /// can show. The lists hang in popovers, which are windows of their own, so the
-    /// client list is photographed by itself.
+    /// The head as Dan meets it, new, filled in and with clients that could not be
+    /// read, at the window and at half his screen, and the client list at a studio's
+    /// count, which no two client fixture can show. The lists hang in popovers, which
+    /// are windows of their own, so the client list is photographed by itself.
     @Test("the head of a draft from scratch and its client list are captured, and dark draws the same, or it says it captured nothing")
     func captureTheHead() async throws {
         guard let directory = Self.shotDirectory else {
@@ -621,6 +661,10 @@ struct NewInvoiceScreenTests {
                                   problems: world.problems)?.value
         let id = try #require(world.command.asked)
         let blank = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let asMade = try #require(try ModelContext(world.container).fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        let unread = InvoiceScreenPresenter(invoice: asMade, footer: .fixed, launch: .beforeAnyFixture,
+                                            today: Self.today, clients: nil)
         let drafter = FromScratchDrafter(modelContainer: world.container)
         try await drafter.apply(.client(try #require(world.clients.last)), to: id)
         try await drafter.apply(.kind(.printSale), to: id)
@@ -628,7 +672,7 @@ struct NewInvoiceScreenTests {
         let filled = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
 
         var written = 0
-        for (name, presenter) in [("new", blank), ("filled", filled)] {
+        for (name, presenter) in [("new", blank), ("filled", filled), ("clients-unread", unread)] {
             for (width, size) in [("", CGSize(width: 856, height: 560)),
                                   ("-half-screen", CGSize(width: 556, height: 560))] {
                 let file = directory.appending(path: "invoice-from-scratch-\(name)\(width).png")
@@ -649,13 +693,14 @@ struct NewInvoiceScreenTests {
             }
         }
         let head = try #require(blank.fromScratch)
-        #expect(head.clients.count == 41)
+        let held = try #require(head.clients)
+        #expect(held.count == 41)
         let list = directory.appending(path: "invoice-from-scratch-client-list.png")
         try OffscreenShot.capture(
-            FromScratchHeading.clientList(FromScratchHeading.clientRows(for: head.clients), choose: { _ in }),
+            FromScratchHeading.clientList(FromScratchHeading.clientRows(for: held), choose: { _ in }),
             size: CGSize(width: 420, height: 400), scheme: .light, to: list)
         written += 1
-        #expect(written == 5)
+        #expect(written == 7)
         print("NEW INVOICE SHOTS: wrote \(written) into \(directory.path)")
     }
 
