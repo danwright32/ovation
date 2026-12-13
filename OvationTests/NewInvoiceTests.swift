@@ -568,7 +568,7 @@ struct NewInvoiceTests {
         #expect(try Self.invoice(id, in: container)?.lineItems.count == 1)
     }
 
-    @Test("a draft kept with a line and no client is listed as having no client, waits on Choose a client where Send would be, is not counted to send, and opens with a client still to choose")
+    @Test("a draft kept with a line and no client is listed as having no client, waits on Choose where Send would be, is not counted to send, and opens with a client still to choose")
     func adraftKeptWithNoClientIsListedAsWaitingOnAClient() async throws {
         let (container, clients) = try Self.store()
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())

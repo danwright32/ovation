@@ -472,7 +472,7 @@ struct NewInvoiceScreenTests {
 
     // MARK: coming back to one from the list
 
-    @Test("a kept draft with a line and no client says No client on its row and offers Choose a client in place of Send, and pressing it opens that draft with its client still to choose")
+    @Test("a kept draft with a line and no client says No client on its row and offers Choose in place of Send, and pressing it opens that draft with its client still to choose")
     func chooseAClientOnAKeptDraftOpensIt() async throws {
         let stored = try Self.store(clients: ["Gallery Nine"])
         let id = try await FromScratchDrafter(modelContainer: stored.0)
@@ -495,14 +495,15 @@ struct NewInvoiceScreenTests {
         #expect(!found.buttons.contains(InvoiceListPresenter.Action.send),
                 "Send was offered on a draft with nobody to send it to")
 
-        let screen = try await Self.screen(in: world.shell, "Choose a client opened no draft") {
+        let screen = try await Self.screen(in: world.shell, "Choose opened no draft") {
             $0.presenter.editMenuFacts.id == id
         }
         #expect(screen.presenter.client == "No client")
         #expect(screen.presenter.fromScratch?.clientIsChosen == false)
         #expect(screen.presenter.lines.count == 1)
         let head = try await Self.words(of: world.shell)
-        #expect(head.buttons.contains("Choose"))
+        #expect(head.buttons.contains(InvoiceListPresenter.Action.chooseAClient),
+                "the head does not offer the word the row was pressed on")
     }
 
     @Test("Add date on the list's row for a draft from scratch opens that draft on the invoice screen, where the date of the work is offered")
@@ -863,7 +864,7 @@ struct NewInvoiceScreenTests {
         return rules
     }
 
-    @Test("the row that waits on Choose a client is as tall as the row beside it that offers Send",
+    @Test("the row that waits on Choose is as tall as the row beside it that offers Send",
           arguments: [CGFloat(856), 556])
     func theRowWaitingOnAClientIsAsTallAsAnyOther(width: CGFloat) async throws {
         let fixture = try await Self.listWithAKeptDraft()

@@ -72,9 +72,9 @@ struct ActionDestinationTests {
 
     /// ovation#914. A DRAFT MADE FROM SCRATCH SETS ITS OWN DATE ON THE INVOICE
     /// SCREEN, so `Add date` on its row has somewhere to go, and on any other row
-    /// it still has not. `Choose a client` is the same: only such a draft chooses
+    /// it still has not. `Choose` is the same: only such a draft chooses
     /// its client on its screen. No other word is moved by which row it is on.
-    @Test("on a draft made from scratch Add date and Choose a client open the invoice screen, and every other word goes where it went")
+    @Test("on a draft made from scratch Add date and Choose open the invoice screen, and every other word goes where it went")
     func onADraftFromScratchAddDateOpensTheInvoiceScreen() {
         let addDate = InvoiceListPresenter.Action.addDate
         #expect(InvoiceListPresenter.Action.destination(of: addDate, onADraftFromScratch: true)
@@ -111,7 +111,7 @@ struct ActionDestinationTests {
         #expect(InvoiceListPresenter.Action.all == [
             "Send", "Remind", "Mark cleared", "Mark unsent",
             "Use it here", "Add date", "Add hours", "Add tax status", "Add a line",
-            "Choose a client",
+            "Choose",
         ])
     }
 

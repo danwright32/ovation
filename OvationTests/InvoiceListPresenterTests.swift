@@ -452,7 +452,7 @@ struct InvoiceListPresenterTests {
 
     // MARK: a draft with no client (ovation#914)
 
-    @Test("a draft with a line and no client says No client, waits on Choose a client where Send would be, and is not counted to send",
+    @Test("a draft with a line and no client says No client, waits on Choose where Send would be, and is not counted to send",
           arguments: [false, true])
     func adraftWithNoClientWaitsOnAClient(booked: Bool) throws {
         let context = try Self.store()

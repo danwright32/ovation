@@ -44,11 +44,11 @@ struct FromScratchHeading: View {
                 // list with nothing in it reads as a store holding no client, so
                 // the screen's head says what happened in its place.
                 if let clients = head.clients {
-                    ActionWord(word: head.clientIsChosen ? "Change" : "Choose", size: 13,
+                    ActionWord(word: head.clientIsChosen
+                                   ? "Change" : InvoiceListPresenter.Action.chooseAClient,
+                               size: 13,
                                press: { clientsAreOpen.toggle() },
-                               spoken: head.clientIsChosen
-                                   ? "Change the client"
-                                   : InvoiceListPresenter.Action.chooseAClient)
+                               spoken: head.clientIsChosen ? "Change the client" : "Choose a client")
                         .fixedSize()
                         .popover(isPresented: $clientsAreOpen, arrowEdge: .bottom) {
                             clientList(of: clients)

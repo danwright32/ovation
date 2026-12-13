@@ -345,9 +345,11 @@ final class InvoiceListPresenter {
         /// control it leads to cannot come to name the one act two ways.
         static let addALine = "Add a line"
         /// ovation#914. What a draft with nobody to send it to waits for, in Send's
-        /// place. THE HEAD'S OWN CONTROL IS SPOKEN AS THIS SAME WORD, where a draft
-        /// made from scratch chooses its client.
-        static let chooseAClient = "Choose a client"
+        /// place. ONE WORD, because the client cell beside it already says there is
+        /// no client. THE HEAD'S OWN CONTROL READS THIS SAME WORD, where a draft made
+        /// from scratch chooses its client, so the row and the control it leads to
+        /// cannot come to name the one act two ways.
+        static let chooseAClient = "Choose"
 
         /// Every word, in one list, so what follows cannot be asked about a word
         /// nobody added to it (L41, L113).
@@ -395,7 +397,7 @@ final class InvoiceListPresenter {
         ///   `Add a line`       the invoice screen, where a line is added to any
         ///                      draft, booked or made from scratch (ovation#914).
         ///                      LIVE.
-        ///   `Choose a client`  ON A DRAFT MADE FROM SCRATCH, the invoice screen,
+        ///   `Choose`           ON A DRAFT MADE FROM SCRATCH, the invoice screen,
         ///                      whose head chooses the client (ovation#914). LIVE.
         ///                      On any other invoice no screen offers it: a booked
         ///                      invoice's client is its booking's. Like `Add date`,
