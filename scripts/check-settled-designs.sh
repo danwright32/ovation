@@ -24,7 +24,7 @@ holds every file in that folder to two things:
 
 BOTH ANSWERS COME FROM THE SKILL'S OWN TOOLS, never logic written here. The seal
 and the map are the skill's rules, and a reader written again agrees with the
-writer only until the writer changes (L370). The skill is on Dan's Macs and on no
+writer only until the writer changes. The skill is on Dan's Macs and on no
 CI runner, so the two tools are vendored, verbatim, in vendor/design-rounds/, and
 this runs those copies, which is what lets CI measure it. A copy is held to the
 skill's file by the rule design-score.sh holds its adapter to
@@ -32,7 +32,7 @@ skill's file by the rule design-score.sh holds its adapter to
 refused before anything is judged with it, naming the cp that refreshes it.
 Where the skill is not there, that is said, and the copies still judge.
 
-WHAT IS NOT JUDGED, with the reason (L233): a name starting with a dot, which is
+WHAT IS NOT JUDGED, with the reason: a name starting with a dot, which is
 the system's (macOS writes .DS_Store into every folder Finder shows, and git
 ignores it), never a design. Anything else that is not an html file is refused,
 a folder included, because nothing in this folder may escape both checks.
@@ -50,7 +50,7 @@ OVATION_DESIGN_ROUNDS, the skill's folder the copies are compared with (default
 ~/.claude/skills/design-rounds); OVATION_VENDORED_DESIGN_ROUNDS, the copies
 (default vendor/design-rounds).
 
-Exit codes, one per outcome (L11). There is no CANNOT MEASURE: the tools are in
+Exit codes, one per outcome. There is no CANNOT MEASURE: the tools are in
 the tree, and the python3 they need is the one running this.
     0  every settled design holds, or there are none, and it says which
     1  refused: a file, naming it and why, or a vendored copy missing or behind

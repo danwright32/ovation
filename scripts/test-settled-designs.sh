@@ -12,7 +12,7 @@
 # THE SETTLED PAGE HERE IS BUILT AND SEALED BY THIS SUITE, from the seal's
 # published form (the last line, the SHA-256 of every byte above it), not by the
 # skill. So the vendored reader is judging a seal it did not write, and a copy
-# that read the seal wrongly would fail the first case (L58). That make-settled.py
+# that read the seal wrongly would fail the first case. That make-settled.py
 # writes pages this reader accepts is the skill's own suite's claim, held there.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
