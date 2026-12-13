@@ -57,9 +57,12 @@ enum PaymentRecordingRefusal: Error, Equatable {
     /// Nothing typed, or a negative figure: a payment of nothing records no money.
     case amountIsNotPositive(asked: Money)
     case noSuchInvoice
-    /// A draft has not been sent, so nothing has been asked of the client yet.
-    /// Money arriving first is a deposit, which is ovation#96, not this.
-    case invoiceIsNotSent
+    /// A deposit was recorded for a client no longer in the store.
+    case noSuchClient
+    /// Ovation could not settle whether this invoice went out (ovation#45,
+    /// ovation#460), so it is neither a draft taking a deposit nor a sent invoice
+    /// taking a payment until that is answered.
+    case sendIsUnsettled
     /// A cancelled or deleted invoice takes no money (PRD 13, 14d).
     case invoiceIsClosed
     /// Paid in full already. More money would only be held, and holding it
@@ -78,8 +81,10 @@ enum PaymentRecordingRefusal: Error, Equatable {
             return "A payment needs an amount above nothing, so it was not recorded."
         case .noSuchInvoice:
             return "That invoice is no longer there, so the payment was not recorded."
-        case .invoiceIsNotSent:
-            return "This invoice has not been sent, so it takes no payment yet."
+        case .noSuchClient:
+            return "That client is no longer there, so the deposit was not recorded."
+        case .sendIsUnsettled:
+            return "Ovation has not settled whether this invoice went out, so the payment was not recorded."
         case .invoiceIsClosed:
             return "This invoice was cancelled, so it takes no payment."
         case .nothingIsOwed:
@@ -222,11 +227,11 @@ actor PaymentAllocator {
         // other, and that is honest rather than tidy: each refusal names the
         // number that actually binds it, and neither answers for the other (L11).
         //
-        // IT READS WHAT IS OUTSTANDING, NOT THE TOTAL. `amountOutstanding` is
-        // derived from the allocations that still stand, so two allocations that
-        // are each under the total and together are not are caught, and a release
-        // gives the room back with nothing having to remember to undo a flag.
-        let owed = invoice.amountOutstanding
+        // IT READS WHAT IS OUTSTANDING, NOT THE TOTAL. `owed(on:)` is derived from
+        // the allocations that still stand, so two allocations that are each under
+        // the total and together are not are caught, and a release gives the room
+        // back with nothing having to remember to undo a flag.
+        let owed = Self.owed(on: invoice)
         guard amount <= owed else {
             throw AllocationRefusal.wouldExceedWhatIsOwed(outstanding: owed, asked: amount)
         }
@@ -243,7 +248,8 @@ actor PaymentAllocator {
         try modelContext.save()
     }
 
-    /// Records money that arrived for one sent invoice (ovation#510, PRD 51m).
+    /// Records money that arrived for one sent invoice (ovation#510, PRD 51m), or for
+    /// one draft, where it is a deposit (ovation#96).
     ///
     /// THE PAYMENT AND ITS ALLOCATION ARE ONE SAVE. Written as two, a failure
     /// between them leaves money arrived and pointed at nothing, which the Clients
@@ -254,6 +260,12 @@ actor PaymentAllocator {
     /// MORE THAN IS OWED IS RECORDED IN FULL, because the payment is the amount
     /// actually written (PRD 14), and the invoice takes only what it owes: the rest
     /// is unallocated on the client, which is where PRD 14a puts an overpayment.
+    ///
+    /// A DRAFT STILL AT 0.00 TAKES THE PAYMENT AS HELD MONEY, all of it (Dan,
+    /// 2026-12-12): one waiting on its shoot's times owes an amount nobody knows yet
+    /// (`ceiling(of:)`), so the money is held for the client and the held money pass
+    /// puts it on the draft once the draft is priced. A draft priced and already
+    /// covered owes nothing, as a sent invoice does.
     ///
     /// ONE PRESS IS ONE PAYMENT, HOWEVER IT ARRIVES. `press` becomes the payment's
     /// identity, so a double click or a retry after a write that looked like it
@@ -284,22 +296,66 @@ actor PaymentAllocator {
                                    allocated: Money.sum(of: standing.map(\.amount)),
                                    held: earlier.unallocated)
         }
-        guard case .sent = invoice.sentStatus else { throw PaymentRecordingRefusal.invoiceIsNotSent }
         guard invoice.closure == nil else { throw PaymentRecordingRefusal.invoiceIsClosed }
-        let owed = invoice.amountOutstanding
-        guard owed > .zero else { throw PaymentRecordingRefusal.nothingIsOwed }
+        let isDraft: Bool
+        switch invoice.sentStatus {
+        case .notSent: isDraft = true
+        case .sent: isDraft = false
+        case .attempting, .couldNotDetermine: throw PaymentRecordingRefusal.sendIsUnsettled
+        }
+        let owed = Self.owed(on: invoice)
+        guard owed > .zero || (isDraft && Self.ceiling(of: invoice) == .zero) else {
+            throw PaymentRecordingRefusal.nothingIsOwed
+        }
 
         let payment = Payment(client: invoice.client, amount: amount, method: method,
                               receivedOn: day)
         payment.id = press
         modelContext.insert(payment)
-        let share = amount < owed ? amount : owed
-        modelContext.insert(PaymentAllocation(payment: payment, invoice: invoice,
-                                              amount: share, allocatedOn: day,
-                                              source: .recordedWithThePayment))
+        let share = min(amount, max(owed, .zero))
+        if share > .zero {
+            modelContext.insert(PaymentAllocation(payment: payment, invoice: invoice,
+                                                  amount: share, allocatedOn: day,
+                                                  source: .recordedWithThePayment))
+        }
         try modelContext.save()
         return RecordedPayment(payment: payment.persistentModelID,
                                allocated: share, held: amount - share)
+    }
+
+    /// Records a deposit for a client before any invoice exists to take it (ovation#96,
+    /// decision 2 of 2026-09-23): the booking has not reached Ovation yet, so the money
+    /// is held for the client, and the held money pass moves it onto their draft once
+    /// one is open and priced. The Clients screen names it `Deposit received <date>`
+    /// (PRD 14l) because no invoice it was recorded against carries a number.
+    ///
+    /// ONE PRESS IS ONE PAYMENT, exactly as `record` keeps it, and under the same gate.
+    @discardableResult
+    func recordDeposit(
+        _ amount: Money,
+        method: PaymentMethod,
+        receivedOn day: BusinessDate,
+        for clientID: PersistentIdentifier,
+        press: UUID
+    ) async throws -> RecordedPayment {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        guard amount > .zero else { throw PaymentRecordingRefusal.amountIsNotPositive(asked: amount) }
+        if let earlier = try modelContext.fetch(FetchDescriptor<Payment>(
+            predicate: #Predicate { $0.id == press })).first {
+            return RecordedPayment(payment: earlier.persistentModelID,
+                                   allocated: earlier.allocated, held: earlier.unallocated)
+        }
+        guard let client = try find(clientID, as: Client.self) else {
+            throw PaymentRecordingRefusal.noSuchClient
+        }
+        let payment = Payment(client: client, amount: amount, method: method, receivedOn: day)
+        payment.id = press
+        modelContext.insert(payment)
+        try modelContext.save()
+        return RecordedPayment(payment: payment.persistentModelID, allocated: .zero, held: amount)
     }
 
     /// Marks a check cleared on the day Mark cleared is pressed (PRD 15, 51n).
@@ -355,6 +411,12 @@ actor PaymentAllocator {
     /// gives back whatever an invoice's shrinking total has left it holding more
     /// of than it is owed. Answers the invoices it changed, in no order.
     ///
+    /// A DEPOSIT RECORDED ON A DRAFT IS GIVEN BACK TOO (Dan, 2026-12-12): an edit
+    /// that drops a draft's total below the money recorded on it moves the amount
+    /// over the new total to the client's held money. Only on a draft, because a
+    /// sent invoice's total does not change, and a payment recorded against one is
+    /// a refund or a correction if it ever comes off, never this pass's to move.
+    ///
     /// PRD 14h: a client with money held and EXACTLY ONE open invoice has it put
     /// on that invoice, as much as fits. PRD 14j: with more than one, nothing is
     /// put on any of them, and each offers `Use it here` instead. Which invoices
@@ -382,23 +444,15 @@ actor PaymentAllocator {
         for client in try modelContext.fetch(FetchDescriptor<Client>()) {
             let live = client.invoices.filter { $0.closure == nil }
             // AN INVOICE MAY NEVER TAKE MORE THAN IT IS OWED (ovation#108), and a
-            // draft's total moves as it is edited. Where it has fallen below the
-            // held money on it, the held money is put back and what still fits
-            // goes on again, so the record keeps both decisions (PRD 5.14d).
-            for invoice in live where invoice.amountOutstanding < .zero {
-                let standing = invoice.allocations.filter { $0.releasedOn == nil && $0.isHeldMoney }
-                guard !standing.isEmpty else { continue }
-                let heldOnIt = Money.sum(of: standing.map(\.amount))
-                for allocation in standing { allocation.releasedOn = day }
-                let fits = min(heldOnIt, max(invoice.amountOutstanding, .zero))
-                spread(fits, of: client, onto: invoice, on: day)
-                touched.append(invoice.persistentModelID)
+            // draft's total moves as it is edited.
+            for invoice in live where Self.owed(on: invoice) < .zero {
+                if giveBack(over: invoice, on: day) { touched.append(invoice.persistentModelID) }
             }
 
             let open = InvoiceStanding.invoicesOpenForHeldMoney(of: client, on: day)
             guard open.count == 1, let only = open.first,
                   only.heldMoneyRemovedOn == nil else { continue }
-            let fits = min(client.moneyHeld, only.amountOutstanding)
+            let fits = min(client.moneyHeld, Self.owed(on: only))
             guard fits > .zero else { continue }
             spread(fits, of: client, onto: only, on: day)
             if !touched.contains(only.persistentModelID) {
@@ -432,7 +486,7 @@ actor PaymentAllocator {
             .filter { $0.releasedOn == nil && $0.isHeldMoney }.map(\.amount))
         guard let client = invoice.client else { throw HeldMoneyRefusal.invoiceHasNoClient }
         if alreadyOn > .zero,
-           invoice.amountOutstanding <= .zero || client.moneyHeld <= .zero {
+           Self.owed(on: invoice) <= .zero || client.moneyHeld <= .zero {
             return HeldMoneyApplied(applied: alreadyOn, stillHeld: client.moneyHeld)
         }
         guard Self.isOpenForHeldMoney(invoice, on: day) else {
@@ -444,13 +498,11 @@ actor PaymentAllocator {
         // AN UNPRICED DRAFT IS OPEN AND OWES AN AMOUNT NOBODY KNOWS YET
         // (ovation#582), so nothing fits on it, and "nothing is owed" would be
         // untrue. Asked before the arithmetic, which cannot tell the two apart.
-        guard !invoice.isUnpriced || invoice.amountOutstanding > .zero else {
-            throw HeldMoneyRefusal.invoiceIsUnpriced
-        }
-        let fits = min(client.moneyHeld, invoice.amountOutstanding)
+        guard !invoice.isUnpriced else { throw HeldMoneyRefusal.invoiceIsUnpriced }
+        let owed = Self.owed(on: invoice)
+        let fits = min(client.moneyHeld, owed)
         guard fits > .zero else {
-            throw invoice.amountOutstanding > .zero
-                ? HeldMoneyRefusal.clientHoldsNothing : HeldMoneyRefusal.nothingIsOwed
+            throw owed > .zero ? HeldMoneyRefusal.clientHoldsNothing : HeldMoneyRefusal.nothingIsOwed
         }
         spread(fits, of: client, onto: invoice, on: day)
         // PRESSING IT TAKES BACK AN EARLIER `Remove`, so Ovation may again keep this
@@ -499,6 +551,65 @@ actor PaymentAllocator {
         invoice.heldMoneyRemovedOn = day
         try modelContext.save()
         return Money.sum(of: standing.map(\.amount))
+    }
+
+    /// Takes off an invoice whatever its total no longer covers, held money first and
+    /// then, on a draft only, the deposit recorded on it, newest money first. Answers
+    /// whether it changed anything.
+    ///
+    /// A SHARE IS CUT BY RELEASING IT AND WRITING WHAT STILL FITS IN ITS PLACE, from
+    /// the same payment, with the same source, in the same write and stamped with the
+    /// same day. An allocation is released and never edited (PRD 5.14d), so the record
+    /// keeps both decisions, and the shared moment is what lets the invoice history
+    /// say the move once, as the amount that left, rather than recording one payment
+    /// twice. The cut amount is no longer allocated, which is what makes it the
+    /// client's held money (PRD 14a).
+    private func giveBack(over invoice: Invoice, on day: BusinessDate) -> Bool {
+        var over = Money.zero - Self.owed(on: invoice)
+        guard over > .zero else { return false }
+        let isDraft: Bool
+        if case .notSent = invoice.sentStatus { isDraft = true } else { isDraft = false }
+        let newestFirst: (PaymentAllocation, PaymentAllocation) -> Bool = {
+            ($0.allocatedOn, $0.id.uuidString) > ($1.allocatedOn, $1.id.uuidString)
+        }
+        let standing = invoice.allocations.filter { $0.releasedOn == nil && $0.payment != nil }
+        let held = standing.filter(\.isHeldMoney).sorted(by: newestFirst)
+        let recorded = isDraft ? standing.filter { !$0.isHeldMoney }.sorted(by: newestFirst) : []
+        var changed = false
+        for allocation in held + recorded where over > .zero {
+            let back = min(allocation.amount, over)
+            allocation.releasedOn = day
+            let stays = allocation.amount - back
+            if stays > .zero {
+                // NIL WAS ONLY EVER WRITTEN BEFORE VERSION 5, and there it means the
+                // money was recorded with its payment (`PaymentAllocation.source`).
+                modelContext.insert(PaymentAllocation(
+                    payment: allocation.payment, invoice: invoice, amount: stays, allocatedOn: day,
+                    source: allocation.source ?? .recordedWithThePayment))
+            }
+            over = over - back
+            changed = true
+        }
+        return changed
+    }
+
+    /// The most money this invoice may take: its total, or nothing while it waits on
+    /// its shoot's times (PRD 3c, ovation#582).
+    ///
+    /// NOT THE TOTAL ALONE, because a draft drafted from a booking carries its
+    /// photography line with no hours, and a line with no hours is charged at its
+    /// unit amount, so that draft TOTALS a rate it was never priced at while
+    /// `isUnpriced` says it has no price. Read as the total, held money went onto a
+    /// draft nobody had priced and a deposit recorded on one was split against a
+    /// figure no screen shows. Dan's 0.00 draft (ovation#96) is this one.
+    private static func ceiling(of invoice: Invoice) -> Money {
+        invoice.isUnpriced ? .zero : invoice.total
+    }
+
+    /// What this invoice may still take, below zero where it already holds more than
+    /// `ceiling(of:)`. Every placing and recording rule here reads this (L16).
+    private static func owed(on invoice: Invoice) -> Money {
+        ceiling(of: invoice) - invoice.amountPaid
     }
 
     /// Whether this invoice is one the client's held money could settle, asked

@@ -5,7 +5,9 @@
 // what the SYSTEM did (`Draft created`, `Sent`, `Payment recorded`, `Cleared`), kept
 // against the same events said as what happened, and each entry here is a field the
 // store actually holds: `Invoice.createdOn`, `SentStatus`, each allocation and its
-// payment, a check's `clearedOn`, a release, a refund and the invoice's closure.
+// payment, a check's `clearedOn`, a release, a refund and the invoice's closure. A
+// share cut because a draft's total fell is two rows the allocator writes with one
+// stamped day, and is said once, as the money that moved to held money (ovation#96).
 //
 // EACH MESSAGE SENT IS LISTED FROM ITS OWN RECORD (ovation#596, schema version 7):
 // the send that issued the invoice says who it went to, and every reminder and copy
@@ -85,11 +87,34 @@ struct InvoiceHistory: Equatable {
                                   more: Self.goneTo(message.recipients)))
         }
 
+        // A SHARE CUT BECAUSE THE TOTAL FELL (ovation#96) is a release and, where some
+        // of it still fits, the allocation `PaymentAllocator` wrote in its place in the
+        // same write: same payment, same source, smaller, stamped with the very day the
+        // other was released. The pair is one move, said once as the amount that left,
+        // and the replacement adds no line of its own, or one payment would read as
+        // recorded twice.
+        var replacement: [UUID: PaymentAllocation] = [:]
+        for released in invoice.allocations {
+            guard let day = released.releasedOn, let payment = released.payment else { continue }
+            let candidates = invoice.allocations.filter {
+                $0.id != released.id && $0.payment?.id == payment.id && $0.allocatedOn == day
+                    && $0.isHeldMoney == released.isHeldMoney && $0.amount < released.amount
+            }
+            // THE LARGEST, because a share cut twice at one moment leaves a chain of
+            // shrinking replacements and each link replaces the one just above it.
+            if let next = candidates.max(by: { $0.amount < $1.amount }) {
+                replacement[released.id] = next
+            }
+        }
+        let replacements = Set(replacement.values.map(\.id))
+
         var clearedPayments: Set<String> = []
         for allocation in invoice.allocations {
             let figure = "$" + PDFText.amount(allocation.amount)
             let key = allocation.id.uuidString
-            if allocation.isHeldMoney {
+            if replacements.contains(allocation.id) {
+                // Said by the release it replaces.
+            } else if allocation.isHeldMoney {
                 found.append(Sortable(day: allocation.allocatedOn, rank: 2, id: "held-\(key)",
                                       what: "Held money applied", more: figure))
             } else if let payment = allocation.payment {
@@ -110,9 +135,8 @@ struct InvoiceHistory: Equatable {
                 }
             }
             if let released = allocation.releasedOn {
-                found.append(Sortable(day: released, rank: 4, id: "released-\(key)",
-                                      what: allocation.isHeldMoney ? "Held money removed" : "Payment released",
-                                      more: figure))
+                found.append(Self.release(of: allocation, on: released, in: invoice,
+                                          replacedBy: replacement[allocation.id]))
             }
         }
 
@@ -143,6 +167,31 @@ struct InvoiceHistory: Equatable {
         if invoice.createdOn == nil { missing.append(Self.creationNotRecorded) }
         if invoice.sentStatus.wasSent, issuing == nil { missing.append(Self.firstSendNotRecorded) }
         unrecorded = missing
+    }
+
+    /// The line for one released allocation, saying where the money went.
+    ///
+    /// CUT BECAUSE THE TOTAL FELL, or a recorded payment taken off a draft that is
+    /// still open, which only that pass does: the money moved to the client's held
+    /// money. Released by the cancellation or deletion that closed the invoice, on
+    /// that day: released, as before. Held money taken off whole is `Remove`, or the
+    /// pass taking it all, and both put it back in the client's held money.
+    private static func release(of allocation: PaymentAllocation, on day: BusinessDate,
+                                in invoice: Invoice,
+                                replacedBy next: PaymentAllocation?) -> Sortable {
+        let id = "released-" + allocation.id.uuidString
+        if let next {
+            return Sortable(day: day, rank: 4, id: id, what: "Moved to held money",
+                            more: "$" + PDFText.amount(allocation.amount - next.amount))
+        }
+        let figure = "$" + PDFText.amount(allocation.amount)
+        if allocation.isHeldMoney {
+            return Sortable(day: day, rank: 4, id: id, what: "Held money removed", more: figure)
+        }
+        if let closure = invoice.closure, closure.closedOn == day {
+            return Sortable(day: day, rank: 4, id: id, what: "Payment released", more: figure)
+        }
+        return Sortable(day: day, rank: 4, id: id, what: "Moved to held money", more: figure)
     }
 
     /// "to a@b.example, c@d.example", or nil where no address was recorded.

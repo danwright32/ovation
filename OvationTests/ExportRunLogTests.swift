@@ -241,7 +241,8 @@ struct ExportRunLogTests {
             incomeRows: incomeRows, incomeTotal: "0.00", salesTax: "0.00", notIncluded: [:],
             expenseRows: expenseRows, expenseTotal: "0.00", expensesNeedingACategory: 0,
             paymentsAgainstInvoicesOutsideTheRange: 0,
-            refundsAgainstInvoicesOutsideTheRange: 0, findings: 0)
+            refundsAgainstInvoicesOutsideTheRange: 0,
+            paymentsHeldForClients: nil, heldForClients: nil, findings: 0)
     }
 
     private static func finished(daysAgo: Int, incomeRows: Int,

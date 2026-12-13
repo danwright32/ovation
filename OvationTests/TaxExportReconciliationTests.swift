@@ -208,6 +208,70 @@ struct TaxExportReconciliationTests {
 
         #expect(!reconciliation.isComplete)
         #expect(reconciliation.findings.contains(.paymentAttachedToNothing(dayKey: "2026-06-06")))
+        #expect(reconciliation.manifest.paymentsHeldForClients == 0,
+                "money belonging to no client is not held for anybody")
+    }
+
+    /// ovation#96, Dan 2026-12-12: money held for a client (a deposit recorded before
+    /// its booking arrived, or one held off a draft still at 0.00) does not refuse the
+    /// export. It is its own manifest line, held for clients and not income.
+    @Test("money held for a client is its own manifest line, not income, and does not refuse the run")
+    func heldMoneyIsItsOwnLine() throws {
+        let world = try World()
+        let deposit = world.heldPayment(Money(dollars: 75), on: "2026-06-06")
+        let paidInFull = world.invoice(dayKey: "2026-05-01", sent: true, number: 1)
+        let settled = world.pay(paidInFull, Money(dollars: 100), on: "2026-05-20")
+        let overpaid = world.heldPayment(Money(dollars: 30), on: "2026-07-01")
+        let invoice = world.invoice(dayKey: "2026-07-01", sent: true, number: 2)
+        let allocation = PaymentAllocation(payment: overpaid, invoice: invoice, amount: Money(dollars: 20),
+                                           allocatedOn: overpaid.receivedOn,
+                                           source: .recordedWithThePayment)
+        world.context.insert(allocation)
+
+        let reconciliation = TaxExportReconciliation.check(
+            income: TaxExport.income(from: [paidInFull, invoice], in: .calendarYear(2026)),
+            expenses: TaxExport.expenses(from: [], in: .calendarYear(2026)),
+            everyInvoice: [paidInFull, invoice], everyExpense: [],
+            everyPayment: [deposit, settled, overpaid], everyRefund: [])
+
+        #expect(reconciliation.isComplete, "held money is accounted for, not a finding")
+        #expect(reconciliation.manifest.paymentsHeldForClients == 2)
+        #expect(reconciliation.manifest.heldForClients == "85.00")
+        #expect(reconciliation.manifest.incomeTotal == (paidInFull.total + invoice.total).exportAmount,
+                "held money is not income")
+    }
+
+    /// ovation#96, decision 4 of 2026-09-23: a deposit counts when its invoice is sent,
+    /// in that invoice's year (the shoot decides it), and not while it is unsent.
+    @Test("a deposit on an unsent draft is not income, and once sent it counts in its shoot's year")
+    func adepositCountsOnceItsInvoiceIsSent() throws {
+        let world = try World()
+        let draft = world.invoice(dayKey: "2027-03-01", sent: false, number: nil)
+        let deposit = world.pay(draft, Money(dollars: 40), on: "2026-11-01")
+
+        func check(_ year: Int) -> TaxExportReconciliation {
+            TaxExportReconciliation.check(
+                income: TaxExport.income(from: [draft], in: .calendarYear(year)),
+                expenses: TaxExport.expenses(from: [], in: .calendarYear(year)),
+                everyInvoice: [draft], everyExpense: [],
+                everyPayment: [deposit], everyRefund: [])
+        }
+
+        let unsent = check(2026)
+        #expect(unsent.isComplete)
+        #expect(unsent.manifest.incomeRows == 0)
+        #expect(unsent.manifest.incomeTotal == "0.00", "a deposit on an unsent draft is not income")
+        #expect(check(2027).manifest.incomeRows == 0, "nor in the shoot's year while unsent")
+
+        draft.number = 1
+        draft.recordSendState(.sent(route: .ovationSentIt, at: Date(timeIntervalSince1970: 1_780_000_000)))
+
+        let shootYear = check(2027)
+        #expect(shootYear.isComplete)
+        #expect(shootYear.manifest.incomeRows == 1)
+        #expect(shootYear.manifest.incomeTotal == draft.total.exportAmount)
+        #expect(check(2026).manifest.incomeRows == 0,
+                "the deposit's own date never moves the invoice into its year")
     }
 
     @Test("an allocation whose invoice was destroyed is its own finding, not an unattached payment")
@@ -364,6 +428,23 @@ struct TaxExportReconciliationTests {
         #expect(read == manifest)
     }
 
+    /// The run log decodes every manifest it ever wrote with this type, so a line
+    /// added since must not make an older run record unreadable (ovation#96).
+    @Test("a manifest recorded before the held money line still reads, saying it was not counted")
+    func anolderManifestStillReads() throws {
+        let data = try JSONEncoder().encode(try World().emptyManifest())
+        var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["paymentsHeldForClients"] != nil, "the line this case removes is written today")
+        object["paymentsHeldForClients"] = nil
+        object["heldForClients"] = nil
+        let older = try JSONSerialization.data(withJSONObject: object)
+
+        let read = try JSONDecoder().decode(TaxExportManifest.self, from: older)
+
+        #expect(read.paymentsHeldForClients == nil)
+        #expect(read.heldForClients == nil)
+    }
+
     @Test("nothing in the manifest or a finding is a client's name")
     func themanifestNamesNobody() throws {
         // docs/PRIVACY-FLOOR.md. The manifest travels beside the file and is what
@@ -467,6 +548,17 @@ struct TaxExportReconciliationTests {
             allocation.releasedOn = .stamping(instant)
             context.insert(allocation)
             payment.allocations.append(allocation)
+            return payment
+        }
+
+        /// Money a client holds: a payment for a client with nothing allocated from it.
+        func heldPayment(_ amount: Money, on dayKey: String) -> Payment {
+            let instant = BusinessCalendar.startOfDay(forDayKey: dayKey)!
+            let client = Client(name: "A fictional ensemble", taxStatus: .notExempt)
+            context.insert(client)
+            let payment = Payment(client: client, amount: amount, method: .zelle,
+                                  receivedOn: .stamping(instant))
+            context.insert(payment)
             return payment
         }
 
