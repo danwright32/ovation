@@ -12,7 +12,6 @@
 //
 // THE CLIENT IS PICKED FROM THE CLIENTS OVATION HOLDS AND CANNOT BE TYPED, because
 // Ovation never creates a client here.
-import SwiftData
 import SwiftUI
 
 struct FromScratchHeading: View {
