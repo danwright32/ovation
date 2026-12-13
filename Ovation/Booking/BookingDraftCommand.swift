@@ -15,8 +15,8 @@
 // IT WAITS ON THE LAUNCH DAY (ovation#655, PRD 1d). Until the day Ovation took
 // over billing is confirmed in Settings, every queued booking may also have been
 // invoiced in QuickBooks, so the command is refused by name and says where that
-// is fixed. Once it is, a booking committed before that day is reported as left
-// to QuickBooks and never drafted, through `LaunchDay.whoBills`, the one rule
+// is fixed. Once it is, a booking whose shoot was before that day is reported as
+// left to QuickBooks and never drafted, through `LaunchDay.whoBills`, the one rule
 // ovation#32's drain uses too.
 //
 // IT IS NEVER HIDDEN, only disabled with the reason said out loud, because a
@@ -41,12 +41,12 @@ extension ProblemKind {
     /// A record is in the queue and Ovation cannot read it, which is a booking
     /// that may never be invoiced (PRD 1).
     static let bookingRecordUnreadable = ProblemKind("booking-queue.unreadable")
-    /// Bookings committed before launch day were left to QuickBooks, which billed
+    /// Shoots before launch day were left to QuickBooks, which billed
     /// them, and no draft was made (PRD 1d, ovation#655). Said out loud because a
     /// press that read records and drafted none of them is otherwise
     /// indistinguishable from one that failed (L98).
     static let bookingsLeftToQuickBooks = ProblemKind("booking-queue.left-to-quickbooks")
-    /// A booking committed before launch day ALREADY has an Ovation draft, made by
+    /// A shoot before launch day ALREADY has an Ovation draft, made by
     /// a build that did not yet know the cutoff. That draft is a second invoice to
     /// a client QuickBooks already billed, so it stays open until dealt with.
     static let bookingDraftAlsoBilledInQuickBooks = ProblemKind("booking-queue.drafted-and-billed-in-quickbooks")
@@ -226,17 +226,17 @@ final class BookingDraftCommand {
                     already += 1
                 case .billedInQuickBooks:
                     leftToQuickBooks += 1
-                case .draftedThoughBilledInQuickBooks(_, let committedOn):
+                case .draftedThoughBilledInQuickBooks(_, let shootOn):
                     // COUNTED APART FROM THOSE LEFT TO QUICKBOOKS, whose sentence
                     // says Ovation made no draft, which is false here (L11). Raised
                     // on its own by file, because the draft is the part Dan has to
                     // act on: sent, it bills the client a second time.
                     draftedThoughBilled += 1
-                    let day = BusinessCalendar.day(forKey: committedOn)
-                        .flatMap(BusinessCalendar.shortDate) ?? committedOn
+                    let day = BusinessCalendar.day(forKey: shootOn)
+                        .flatMap(BusinessCalendar.shortDate) ?? shootOn
                     said.append(Report.Said(
                         kind: .bookingDraftAlsoBilledInQuickBooks, subject: queued.file,
-                        sentence: "\(queued.file) was committed on \(day), before launch "
+                        sentence: "\(queued.file) is for a shoot on \(day), before launch "
                                 + "day (\(launchDay.written)), so QuickBooks invoiced it, "
                                 + "and it also has a draft in Ovation made by an earlier "
                                 + "build. Do not send that draft: it would bill the "
@@ -265,7 +265,7 @@ final class BookingDraftCommand {
         if leftToQuickBooks > 0 {
             said.append(Report.Said(
                 kind: .bookingsLeftToQuickBooks, subject: "booking-queue",
-                sentence: "\(leftToQuickBooks) booking(s) in the queue were committed "
+                sentence: "\(leftToQuickBooks) booking(s) in the queue are for a shoot "
                         + "before launch day (\(launchDay.written)), so QuickBooks "
                         + "invoiced them and Ovation made no draft."))
         }

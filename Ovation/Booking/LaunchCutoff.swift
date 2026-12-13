@@ -1,14 +1,17 @@
-// ovation#655, PRD 1d. WHICH BOOKINGS QUICKBOOKS ALREADY BILLED, decided by one
-// rule.
+// ovation#655, ovation#718, PRD 1d. WHICH BOOKINGS QUICKBOOKS ALREADY BILLED,
+// decided by one rule.
 //
-// UNTIL LAUNCH EVERY COMMITTED BOOKING WAS INVOICED TWICE OVER, in a sense: it
-// left a queue file for Ovation AND was invoiced in QuickBooks, because Ovation
-// could not send yet. Nothing joins the two (a draft carries no number, so the
-// QuickBooks importer's refusal of a number already held never sees it), so the
-// only thing standing between a queued booking and a second invoice to a real
-// client is this day. A booking committed before it was billed in QuickBooks and
-// is never drafted; one committed on or after it is Ovation's (Dan, 2026-09-12,
-// ovation#252).
+// NOTHING JOINS A QUEUED BOOKING TO ITS QUICKBOOKS INVOICE (a draft carries no
+// number, so the QuickBooks importer's refusal of a number already held never
+// sees it), so this day is the only thing standing between a queued booking and
+// a second invoice to a real client.
+//
+// THE SHOOT DECIDES, NEVER THE COMMIT. Dan invoices on the shoot day or the
+// morning after, so every shoot before launch day was billed in QuickBooks, and
+// every shoot on or after it is Ovation's, however early it was entered in
+// Downbeat. Judged by when the booking was committed, a shoot booked in December
+// for January would be left to QuickBooks and billed nowhere, and a rerun sent
+// after launch for an earlier shoot would be billed twice.
 //
 // ONE RULE, ASKED BY EVERY CALLER. `LaunchDay.whoBills` is the predicate, and the
 // stopgap draft command (ovation#461) reaches it through `BookingDrafter`, which
@@ -18,10 +21,9 @@
 // nothing can draft without having one confirmed (L168).
 //
 // THE DAY IS NEW YORK'S. PRD 1d takes the cutoff "from the one business calendar
-// rather than the machine's locale", so `committedAt` is read through
-// `BusinessCalendar.dayKey`: a booking committed at 23:30 in New York the evening
-// before launch is already launch day in UTC, and reading it there would draft a
-// booking QuickBooks billed (L39).
+// rather than the machine's locale", so the shoot day is Downbeat's own day key,
+// authored in New York, and never re-derived from the start instant: a shoot at
+// 23:30 in New York the evening before launch is already launch day in UTC.
 //
 // THE PLACEHOLDER IS NOT A CONFIRMED DAY. PRD 1d records the cutoff as 2026-09-12
 // AND says that date is a placeholder, and that the drain refuses until it has
@@ -64,20 +66,19 @@ struct LaunchDay: Equatable, Hashable, Sendable {
         BusinessCalendar.day(forKey: dayKey).flatMap(BusinessCalendar.shortDate) ?? dayKey
     }
 
-    /// Who billed a booking, decided by the day it was committed on.
+    /// Who billed a shoot, decided by the day it was on.
     enum WhoBills: Equatable, Sendable {
-        /// Committed before launch, so QuickBooks invoiced it. Carries the day it
-        /// was committed on, which is what a report about it has to name.
-        case quickBooks(committedOn: String)
-        /// Committed on launch day or after.
+        /// A shoot before launch, so QuickBooks invoiced it. Carries the shoot's
+        /// day, which is what a report about it has to name.
+        case quickBooks(shootOn: String)
+        /// A shoot on launch day or after.
         case ovation
     }
 
     /// THE RULE. Day keys are ISO ordered, so comparing the strings compares the
     /// days (`BusinessCalendar.dayKeyFormat`).
-    func whoBills(bookingCommittedAt committedAt: Date) -> WhoBills {
-        let committedOn = BusinessCalendar.dayKey(for: committedAt)
-        return committedOn < dayKey ? .quickBooks(committedOn: committedOn) : .ovation
+    func whoBills(shootOn shootDay: BusinessDate) -> WhoBills {
+        shootDay.dayKey < dayKey ? .quickBooks(shootOn: shootDay.dayKey) : .ovation
     }
 }
 
@@ -107,8 +108,8 @@ enum LaunchCutoff: Equatable, Sendable {
             return nil
         case .notConfirmed:
             return "Confirm Ovation's launch day in Settings, under Bookings, first. "
-                + "Bookings committed before that day were invoiced in QuickBooks, "
-                + "and drafting them here would bill those clients twice."
+                + "Shoots before that day were invoiced in QuickBooks, and drafting "
+                + "them here would bill those clients twice."
         case .unreadable:
             return "The launch day saved in Settings could not be read, so Ovation "
                 + "cannot tell which bookings QuickBooks already invoiced. Confirm it "
