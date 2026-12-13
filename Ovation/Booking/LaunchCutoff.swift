@@ -1,12 +1,17 @@
 // ovation#655, ovation#718, PRD 1d. WHICH BOOKINGS QUICKBOOKS ALREADY BILLED,
 // decided by one rule.
 //
+// NOTHING JOINS A QUEUED BOOKING TO ITS QUICKBOOKS INVOICE (a draft carries no
+// number, so the QuickBooks importer's refusal of a number already held never
+// sees it), so this day is the only thing standing between a queued booking and
+// a second invoice to a real client.
+//
 // THE SHOOT DECIDES, NEVER THE COMMIT. Dan invoices on the shoot day or the
 // morning after, so every shoot before launch day was billed in QuickBooks, and
 // every shoot on or after it is Ovation's, however early it was entered in
 // Downbeat. Judged by when the booking was committed, a shoot booked in December
 // for January would be left to QuickBooks and billed nowhere, and a rerun sent
-// after launch for an earlier shoot would be billed twice (Dan, 2026-12-12).
+// after launch for an earlier shoot would be billed twice.
 //
 // ONE RULE, ASKED BY EVERY CALLER. `LaunchDay.whoBills` is the predicate, and the
 // stopgap draft command (ovation#461) reaches it through `BookingDrafter`, which
