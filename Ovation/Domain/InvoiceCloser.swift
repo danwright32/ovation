@@ -287,9 +287,14 @@ actor InvoiceCloser {
     /// the cancelled invoice keeps everything it went out with. Each copy carries
     /// its booking key, which is what keeps the booking queue from drafting the
     /// booking again.
+    ///
+    /// THE DRAFT IS DATED THE DAY IT IS MADE, not the day the cancelled invoice
+    /// was, and falls due the same terms after it. The document words its terms as
+    /// the days from the invoice date to the due date, so a draft that kept the old
+    /// invoice date would print terms nobody agreed. The shoots keep their own days.
     private func redraft(of invoice: Invoice, on day: BusinessDate) -> Invoice {
         let draft = Invoice(client: invoice.client, kind: invoice.kind,
-                            invoiceDate: invoice.invoiceDate, hourlyRate: invoice.hourlyRate,
+                            invoiceDate: day, hourlyRate: invoice.hourlyRate,
                             taxRate: invoice.taxRate, createdOn: day)
         draft.dueDate = Self.dueDate(redrafting: invoice, on: day)
         draft.discount = invoice.discount
@@ -323,16 +328,11 @@ actor InvoiceCloser {
     /// date before the invoice date), the client's standing terms count, which is
     /// what a new draft for that client is dated by.
     ///
-    /// AN INVOICE DATED AHEAD OF THE DAY IT IS REDRAFTED COUNTS FROM ITS INVOICE
-    /// DATE, which the draft keeps. Counted from the earlier day, its due date
-    /// could land before its invoice date, which nothing else in the app will
-    /// write and the document refuses to print.
+    /// COUNTED FROM THE DAY THE DRAFT IS MADE WHATEVER DAY THE ORIGINAL WAS DATED,
+    /// one dated ahead included, because that day is the draft's own invoice date
+    /// and the two dates have to stay the terms apart.
     static func dueDate(redrafting invoice: Invoice, on day: BusinessDate) -> BusinessDate? {
-        var from = day
-        if let issued = invoice.invoiceDate, issued.dayKey > day.dayKey {
-            from = issued
-        }
-        return BusinessCalendar.day(termDays(of: invoice), after: from)
+        BusinessCalendar.day(termDays(of: invoice), after: day)
     }
 
     private static func termDays(of invoice: Invoice) -> Int {
