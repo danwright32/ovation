@@ -77,7 +77,7 @@
 # waiting" lines, 30 by default). The arrival queue is "<OVATION_DIR_LOCK>.queue", derived from
 # it, so a throwaway lock brings a throwaway queue (downbeat#524).
 set -uo pipefail
-# ovation#399: every library is loaded through require_lib, which refuses by name
+# ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
 
@@ -120,8 +120,10 @@ XCODEGEN="${OVATION_XCODEGEN:-$(command -v xcodegen || echo /opt/homebrew/bin/xc
 
 # shellcheck source=lib/dir-lock.sh
 require_lib "${HERE}/lib/dir-lock.sh"
+. "${HERE}/lib/dir-lock.sh"
 # shellcheck source=lib/ensure-xcode-project.sh
 require_lib "${HERE}/lib/ensure-xcode-project.sh"
+. "${HERE}/lib/ensure-xcode-project.sh"
 
 # GUARDED BEFORE ANY DELETE. Both of these come from seams, and a recursive
 # delete built from an empty variable is not the place to rely on a caller having
@@ -159,6 +161,7 @@ fi
 # wait on this refusal until its deadline (test-run-tests.sh case 524c).
 # shellcheck source=lib/lock-queue.sh
 require_lib "${HERE}/lib/lock-queue.sh"
+. "${HERE}/lib/lock-queue.sh"
 # What stands between this run and the lock right now, in WHY_NOT, or nothing
 # when the lock was just taken. Asked the same way whether or not it waits, so the
 # two modes cannot come to disagree about what a turn is.

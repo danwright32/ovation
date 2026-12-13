@@ -54,7 +54,7 @@
 # line of work `branch`. Ovation needs all three kinds of fact: which commit,
 # whether the tree was clean, and where it came from.
 set -uo pipefail
-# ovation#399: every library is loaded through require_lib, which refuses by name
+# ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
 
@@ -105,6 +105,7 @@ ovation_pids_from_table() {
 # record's whole purpose is to be believed later (L416).
 # shellcheck source=lib/repo-git.sh
 require_lib "${OVATION_INSTALLER_DIR}/lib/repo-git.sh"
+. "${OVATION_INSTALLER_DIR}/lib/repo-git.sh"
 
 # How many tracked files differ, or NOTHING when git cannot be asked.
 #
@@ -270,6 +271,7 @@ if [ -z "${OVATION_SKIP_BUILD:-}" ]; then
   # uses, so there is one rule about when a project is made rather than two.
   # shellcheck source=lib/ensure-xcode-project.sh
   require_lib "${REPO_ROOT}/scripts/lib/ensure-xcode-project.sh"
+  . "${REPO_ROOT}/scripts/lib/ensure-xcode-project.sh"
   ensure_xcode_project "${REPO_ROOT}" \
       "${OVATION_XCODE_PROJECT:-${REPO_ROOT}/Ovation.xcodeproj}" \
       "${OVATION_XCODEGEN:-$(command -v xcodegen || echo /opt/homebrew/bin/xcodegen)}" \
