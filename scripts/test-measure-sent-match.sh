@@ -140,7 +140,7 @@ LISTS=(--outside 1201,1202,1203 --ovation 1210,1211 --not-sent 1220,1221,1222)
 # The build every case below runs on. A probe that does not build answers 3 to everything,
 # so it is its own failure here rather than a reason the cases below were right.
 mailbox "$WORK/met.json" 1201:S+D 1202:S 1203:S 1210:S 1211:S
-MET_OUT="$(probe_on "$WORK/met.json" "${LISTS[@]}" 2>&1)"; MET_STATUS=$?
+MET_OUT="$(probe_on "$WORK/met.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; MET_STATUS=$?
 check "every mark met is 0" "$MET_STATUS" "0"
 [ "$MET_STATUS" = "0" ] || head -n 20 <<< "$MET_OUT" | sed 's/^/        /'
 check "and it names the commit it was built from (1 = yes)" \
@@ -155,16 +155,16 @@ check_exit "an invoice in two lists is 4" 4 judge --outside 1201 --ovation 1201 
 check_exit "an argument it does not know is 4" 4 judge --outside 1201 --ovation 1210 --not-sent "" --sent 3
 
 # 3: could not run.
-NO_SIGN_IN="$(probe "${LISTS[@]}" 2>&1)"; NO_SIGN_IN_STATUS=$?
+NO_SIGN_IN="$(probe ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; NO_SIGN_IN_STATUS=$?
 check "no Gmail sign in that can read mail is 3" "$NO_SIGN_IN_STATUS" "3"
 check "and it says the next Send signs in again (1 = yes)" \
     "$(grep -c 'The next Send from Ovation asks you to sign in to Google again' <<< "$NO_SIGN_IN")" "1"
 mailbox "$WORK/unreachable-partway.json" 1201:S 1202:X 1203:S 1210:S 1211:S
-PARTWAY="$(judge_on "$WORK/unreachable-partway.json" "${LISTS[@]}" 2>&1)"; PARTWAY_STATUS=$?
+PARTWAY="$(judge_on "$WORK/unreachable-partway.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; PARTWAY_STATUS=$?
 check "a Gmail that stops answering partway is 3" "$PARTWAY_STATUS" "3"
 check "and it prints no marks and no result (0 = none)" "$(grep -c -E '^Marks|^Result' <<< "$PARTWAY")" "0"
 mailbox "$WORK/gmail-error.json" 1201:S 1202:S 1203:E 1210:S 1211:S
-check_exit "a Gmail answering with an error is 3" 3 judge_on "$WORK/gmail-error.json" "${LISTS[@]}"
+check_exit "a Gmail answering with an error is 3" 3 judge_on "$WORK/gmail-error.json" ${LISTS[@]+"${LISTS[@]}"}
 mkdir -p "$WORK/broken/Sources/Broken"
 cat > "$WORK/broken/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
@@ -173,7 +173,7 @@ let package = Package(name: "Broken", targets: [.executableTarget(name: "Broken"
 SWIFT
 echo 'let x: Int = "not a number"' > "$WORK/broken/Sources/Broken/main.swift"
 BROKEN="$(OVATION_SENT_MATCH_PACKAGE="$WORK/broken" OVATION_SENT_MATCH_BUILD_DIR="$WORK/broken-build" \
-    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" ./scripts/measure-sent-match.sh "${LISTS[@]}" 2>&1)"
+    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" ./scripts/measure-sent-match.sh ${LISTS[@]+"${LISTS[@]}"} 2>&1)"
 BROKEN_STATUS=$?
 check "a probe that does not build is 3" "$BROKEN_STATUS" "3"
 check "and it says the probe did not build (1 = yes)" "$(grep -c 'the probe did not build' <<< "$BROKEN")" "1"
@@ -181,13 +181,13 @@ check "and it says the probe did not build (1 = yes)" "$(grep -c 'the probe did 
 # 1: a mark missed.
 mailbox "$WORK/outside-missed.json" 1201:S+D 1202:D 1203:S 1210:S 1211:S
 check_exit "an invoice sent from outside Ovation with only a draft found is 1" 1 \
-    judge_on "$WORK/outside-missed.json" "${LISTS[@]}"
+    judge_on "$WORK/outside-missed.json" ${LISTS[@]+"${LISTS[@]}"}
 mailbox "$WORK/control-missed.json" 1201:S+D 1202:S 1203:S 1210:S
-check_exit "an invoice Ovation sent with nothing found is 1" 1 judge_on "$WORK/control-missed.json" "${LISTS[@]}"
+check_exit "an invoice Ovation sent with nothing found is 1" 1 judge_on "$WORK/control-missed.json" ${LISTS[@]+"${LISTS[@]}"}
 mailbox "$WORK/false-positive.json" 1201:S+D 1202:S 1203:S 1210:S 1211:S 1221:S
-check_exit "a known not sent invoice with a sent message is 1" 1 judge_on "$WORK/false-positive.json" "${LISTS[@]}"
+check_exit "a known not sent invoice with a sent message is 1" 1 judge_on "$WORK/false-positive.json" ${LISTS[@]+"${LISTS[@]}"}
 mailbox "$WORK/unlabelled.json" 1201:S+D 1202:S+N 1203:S 1210:S 1211:S
-UNLABELLED="$(judge_on "$WORK/unlabelled.json" "${LISTS[@]}" 2>&1)"; UNLABELLED_STATUS=$?
+UNLABELLED="$(judge_on "$WORK/unlabelled.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; UNLABELLED_STATUS=$?
 check "a candidate with no labelIds is 1" "$UNLABELLED_STATUS" "1"
 check "and it is reported by id (1 = yes)" "$(grep -c 'Labels present: MISSED (without labelIds: m4)' <<< "$UNLABELLED")" "1"
 
@@ -197,7 +197,7 @@ check_exit "too few invoices sent from outside Ovation is 2" 2 \
 check_exit "too few invoices Ovation sent cannot be made up by more from outside, and is 2" 2 \
     judge_on "$WORK/met.json" --outside 1201,1202,1203 --ovation 1210 --not-sent 1220,1221,1222
 mailbox "$WORK/no-draft.json" 1201:S 1202:S 1203:S 1210:S 1211:S
-check_exit "no draft among the candidates is 2" 2 judge_on "$WORK/no-draft.json" "${LISTS[@]}"
+check_exit "no draft among the candidates is 2" 2 judge_on "$WORK/no-draft.json" ${LISTS[@]+"${LISTS[@]}"}
 
 # A MISSED MARK WINS OVER UNMEASURED, so a miss is never hidden behind a request for cases.
 check_exit "a missed mark beside a short case count is 1, not 2" 1 \
@@ -213,7 +213,7 @@ for message in mailbox["messages"].values():
     message["payload"] = {"headers": [{"name": "To", "value": "someone@zzyzxfictional.example"}]}
 json.dump(mailbox, open(sys.argv[2], "w"))
 PY
-LEAKY="$(judge_on "$WORK/leaky.json" "${LISTS[@]}" 2>&1)"
+LEAKY="$(judge_on "$WORK/leaky.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"
 check "a message carrying a client's name prints none of it (0 = none)" \
     "$(grep -c -i 'zzyzx' <<< "$LEAKY")" "0"
 check "and the run reached every candidate line, so the case measured something (of 6)" \
