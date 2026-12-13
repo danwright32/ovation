@@ -239,7 +239,7 @@ enum ReviewGate {
 
     /// "photography, print sale, licensing or other": every kind Dan can pick.
     private static var choosableKinds: String {
-        let names = InvoiceKind.allCases.filter(\.wasRecorded).map { $0.exportLabel.lowercased() }
+        let names = InvoiceKind.offered.map { $0.exportLabel.lowercased() }
         guard let last = names.last else { return "" }
         let rest = names.dropLast()
         return rest.isEmpty ? last : rest.joined(separator: ", ") + " or " + last

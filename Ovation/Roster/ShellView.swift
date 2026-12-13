@@ -107,6 +107,14 @@ struct ShellView: View {
     /// (ovation#485). Nil where this launch has no store, and then Review is not offered.
     var reviewer: InvoiceReviewer?
 
+    /// ovation#914. One change to a draft made from scratch: its client, its kind,
+    /// its date of the work, or that it was left. Nil where this launch has no store
+    /// to write to.
+    var writeFromScratch: ((PersistentIdentifier, FromScratchChange) async -> String?)?
+    /// File > New invoice, declared on the app outside every view. The shell opens
+    /// the draft each press makes, and tells the menu when it cannot take one.
+    var newInvoice: NewInvoiceCommand?
+
     /// ovation#510. Whether the payment sheet is open, whether a press is being
     /// recorded, and why the last payment or clearing did nothing. Held here
     /// because the screen is rebuilt after every write, and a sheet that closed
@@ -228,7 +236,80 @@ struct ShellView: View {
         .onChange(of: invoices?.reading) { _, _ in
             if let openedInvoiceID { openedInvoice = openInvoice?(openedInvoiceID) }
         }
+        // ovation#914. EVERY PRESS OF NEW INVOICE MAKES A NEW DRAFT, so every press
+        // changes what is asked for and the shell opens it.
+        .onChange(of: newInvoice?.asked) { _, asked in
+            if let asked { openTheNewDraft(asked) }
+        }
+        .onChange(of: whyNoNewInvoiceNow, initial: true) { _, why in
+            newInvoice?.whyTheScreenIsBusy = why
+        }
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
+    }
+
+    // MARK: an invoice from scratch (ovation#914)
+
+    /// Why New invoice cannot open a draft at this moment, or nil. A sheet over the
+    /// window belongs to the invoice under it, and a draft opened beneath one would
+    /// leave the sheet describing an invoice that is no longer on screen.
+    private var whyNoNewInvoiceNow: String? {
+        if openReview != nil {
+            return "A review is open. Close it before starting a new invoice."
+        }
+        if payingIsOpen {
+            return "A payment is being recorded. Close it before starting a new invoice."
+        }
+        return nil
+    }
+
+    /// Opens the draft New invoice has just made, on the invoice screen, whatever
+    /// the window was showing.
+    private func openTheNewDraft(_ id: PersistentIdentifier) {
+        leaveWhatIsOpen()
+        forgetTheInvoiceOnScreen()
+        shell.go(to: .invoices)
+        openedInvoiceID = id
+        openedInvoice = openInvoice?(id)
+        publishWhatIsOpen()
+    }
+
+    /// Tells the writer the invoice on screen is being left, which removes a draft
+    /// made from scratch that was never given a client. Asked only of such a draft,
+    /// and the writer decides again from the store, because this screen is a
+    /// photograph of it.
+    private func leaveWhatIsOpen() {
+        guard let openedInvoiceID, let writeFromScratch,
+              openedInvoice?.fromScratch?.clientIsChosen == false else { return }
+        Task { refusedOnTheList = await writeFromScratch(openedInvoiceID, .left) }
+    }
+
+    /// Everything the shell holds about the invoice on screen, let go together, so
+    /// the next one opened starts with none of it.
+    private func forgetTheInvoiceOnScreen() {
+        openedInvoice = nil
+        openedInvoiceID = nil
+        payingIsOpen = false
+        refusedPayment = nil
+        refusedClearing = nil
+        refusedHeldMoney = nil
+        refusedResend = nil
+        refusedWrite = nil
+        historyIsOpen = false
+        historyMarks = []
+        publishWhatIsOpen()
+    }
+
+    /// One change from the draft's head, written and then read back, so the head,
+    /// the foot's refusal and the due date change together or not at all.
+    private func changedFromScratch(_ change: FromScratchChange) async {
+        guard let openedInvoiceID else { return }
+        let refusal = await writeFromScratch?(openedInvoiceID, change)
+        // The draft can be left while the write is in flight, and what the write
+        // said is then about an invoice that is no longer on screen.
+        guard self.openedInvoiceID == openedInvoiceID else { return }
+        refusedWrite = refusal
+        openedInvoice = openInvoice?(openedInvoiceID)
+        publishWhatIsOpen()
     }
 
     // MARK: the review (ovation#42)
@@ -704,16 +785,8 @@ struct ShellView: View {
                 InvoiceScreenView(
                     presenter: open,
                     close: {
-                        openedInvoice = nil
-                        openedInvoiceID = nil
-                        payingIsOpen = false
-                        refusedPayment = nil
-                        refusedClearing = nil
-                        refusedHeldMoney = nil
-                        refusedResend = nil
-                        historyIsOpen = false
-                        historyMarks = []
-                        publishWhatIsOpen()
+                        leaveWhatIsOpen()
+                        forgetTheInvoiceOnScreen()
                     },
                     setTime: writeTime == nil ? nil : { shoot, edge, time in
                         Task { await typed(shoot, edge, time) }
@@ -723,6 +796,9 @@ struct ShellView: View {
                     },
                     refusedDate: refusedDate,
                     refused: refusedWrite,
+                    changeFromScratch: writeFromScratch == nil ? nil : { change in
+                        Task { await changedFromScratch(change) }
+                    },
                     answerTax: writeTaxStatus == nil ? nil : { client, status in
                         Task { await answered(client, status) }
                     },

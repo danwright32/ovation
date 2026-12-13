@@ -60,6 +60,14 @@ struct InvoiceScreenView: View {
     /// where it is said, which is the design record's own rule for the tax status.
     var refused: String?
 
+    /// ovation#914. Choosing the client, the kind or the date of the work on a
+    /// draft made from scratch, or nil where the caller has nowhere to put them, in
+    /// which case the head says all three as text and offers no control.
+    var changeFromScratch: ((FromScratchChange) -> Void)?
+    /// Whether the panel the date of the work is typed into is open. Held here for
+    /// the reason `anotherDateIsOpen` is: the panel floats over this whole screen.
+    @State private var workDateIsOpen = false
+
     /// ovation#457. Recording the client's tax status, or nil where the caller has
     /// nowhere to put it.
     ///
@@ -270,7 +278,20 @@ struct InvoiceScreenView: View {
                     AnotherDatePanel(due: presenter.due, example: first.day, refused: refusedDate,
                                      save: save, close: { anotherDateIsOpen = false })
                 }
+            } else if workDateIsOpen, let head = presenter.fromScratch,
+                      let change = changeFromScratch {
+                // THE REFUSAL OF A WRITE IS SAID IN THE HEAD, under the word that was
+                // pressed, because the panel closes as it saves.
+                FloatingSheet(below: 0, escape: { workDateIsOpen = false }) {
+                    AnotherDatePanel(asks: .workDay, due: head.workDay ?? "",
+                                     example: head.today, refused: nil,
+                                     save: { change(.workDay($0)) },
+                                     close: { workDateIsOpen = false })
+                }
             }
+        }
+        .onChange(of: presenter.fromScratch == nil) { _, gone in
+            if gone { workDateIsOpen = false }
         }
         // A panel that can no longer be drawn is closed, not left pending to open
         // on its own when the invoice can be edited again.
@@ -477,21 +498,34 @@ struct InvoiceScreenView: View {
 
     private var headingRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(presenter.client)
-                    .font(.system(size: 25, weight: .regular, design: .serif))
-                    .foregroundStyle(OvationPalette.ink)
-                    .lineLimit(1)
-                Text(presenter.shoot)
-                    .font(.system(size: 13))
-                    .foregroundStyle(OvationPalette.quiet)
-                    .lineLimit(1)
+            if let head = presenter.fromScratch, let change = changeFromScratch {
+                // ovation#914. NOT COMBINED INTO ONE ELEMENT, as the heading below
+                // is, because each word here is a control of its own and combining
+                // would swallow all three.
+                FromScratchHeading(client: presenter.client, head: head, change: change,
+                                   askForTheDate: { workDateIsOpen = true })
+                    // OFFERED THE ROOM BEFORE THE REST OF THE ROW. Its second row
+                    // never shrinks, so where that row is the wider one the head
+                    // reads as a fixed width, the row offers it an even share, and
+                    // the client's name is cut short with room to spare beside it.
+                    .layoutPriority(1)
+            } else {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(presenter.client)
+                        .font(.system(size: 25, weight: .regular, design: .serif))
+                        .foregroundStyle(OvationPalette.ink)
+                        .lineLimit(1)
+                    Text(presenter.shoot)
+                        .font(.system(size: 13))
+                        .foregroundStyle(OvationPalette.quiet)
+                        .lineLimit(1)
+                }
+                // ONE ELEMENT FOR WHAT THE INVOICE IS, and the two words beside it stay
+                // buttons of their own (L20). Combining the whole row made VoiceOver read
+                // one label and swallowed History and Back to the list with it.
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("\(presenter.client), \(presenter.shoot), \(presenter.state)")
             }
-            // ONE ELEMENT FOR WHAT THE INVOICE IS, and the two words beside it stay
-            // buttons of their own (L20). Combining the whole row made VoiceOver read
-            // one label and swallowed History and Back to the list with it.
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(presenter.client), \(presenter.shoot), \(presenter.state)")
             Spacer(minLength: 0)
             // WHICH THE INVOICE IS, which the design record draws at the top right
             // and which carries ovation#411's held number.
@@ -501,8 +535,9 @@ struct InvoiceScreenView: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(OvationPalette.faint)
                 .fixedSize()
-                // Said once, in the element above, never twice (L605).
-                .accessibilityHidden(true)
+                // Said once, in the element above, never twice (L605). A draft made
+                // from scratch has no such element, so there it is said here.
+                .accessibilityHidden(presenter.fromScratch == nil || changeFromScratch == nil)
             // THE WORD STAYS IN THE HEADER (PRD 51d), kept against the foot, an edge
             // pull and the View menu, and it says what pressing it will do.
             if let history {

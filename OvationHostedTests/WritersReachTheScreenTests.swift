@@ -123,7 +123,8 @@ struct WritersReachTheScreenTests {
             clients: ClientsPresenter(clients: [draft.client]),
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
-            edits: edits, reviewer: reviewer)
+            edits: edits, reviewer: reviewer,
+            writeFromScratch: spying ? { _, _ in heard.record("writeFromScratch"); return nil } : nil)
     }
 
     /// What an inspection found, carried out of its closure.
@@ -202,6 +203,9 @@ struct WritersReachTheScreenTests {
                         screen.heldMoney.map { held in { held.apply(invoice) } }))
         presses.append(("held money: Remove", "writeHeldMoney",
                         screen.heldMoney.map { held in { held.remove(invoice) } }))
+        // ovation#914. A choice made in the head of a draft made from scratch.
+        presses.append(("changeFromScratch", "writeFromScratch",
+                        screen.changeFromScratch.map { change in { change(.kind(.printSale)) } }))
         presses.append(("Edit menu: add a discount", "writeDiscount",
                         edits.addDiscount.map { add in { add(invoice, InvoiceEditCommand.whatItAdds) } }))
         presses.append(("Edit menu: apply the referral credit", "writeReferralCredit",

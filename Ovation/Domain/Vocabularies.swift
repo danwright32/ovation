@@ -61,6 +61,11 @@ enum InvoiceKind: String, CaseIterable, Codable, Hashable, Sendable {
         }
     }
 
+    /// The kinds Dan can give an invoice, in the vocabulary's own order. The picker
+    /// on a draft made from scratch, the writer behind it and the sentence that
+    /// refuses a draft with no kind all read this one list.
+    static var offered: [InvoiceKind] { allCases.filter(\.wasRecorded) }
+
     /// How the kind appears in its own column in income.csv (PRD 5.25a).
     var exportLabel: String {
         switch self {

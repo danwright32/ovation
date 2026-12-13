@@ -230,8 +230,14 @@ final class InvoiceListSource {
         // is correct for a store with no types and indistinguishable from this
         // step being forgotten, so it is covered by a case of its own (L3).
         let types = (try? reader.fetch(FetchDescriptor<ServiceType>())) ?? []
+        // ovation#914. THE CLIENTS COME FROM THAT READ TOO, and only a draft made
+        // from scratch reads them: its client is chosen from the ones the store
+        // holds, so the screen is handed exactly those.
+        let clients = invoice.wasMadeFromScratch
+            ? (try? reader.fetch(FetchDescriptor<Client>())) ?? [] : []
         return InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: launch,
-                                      today: .stamping(now()), serviceTypes: types)
+                                      today: .stamping(now()), serviceTypes: types,
+                                      clients: clients)
     }
 
     /// Stops listening for writes. Idempotent.

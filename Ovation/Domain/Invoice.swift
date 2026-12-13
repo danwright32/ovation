@@ -493,6 +493,13 @@ extension OvationSchemaV9 {
 
         var orderedShoots: [Shoot] { shoots.sorted { $0.sortIndex < $1.sortIndex } }
 
+        /// Whether nothing stands behind this invoice: no booking, no import and no
+        /// shoot. Its client, kind and date of the work are then Dan's to set, where
+        /// a booked invoice takes them from its booking (ovation#914).
+        var wasMadeFromScratch: Bool {
+            bookingKey == nil && importKey == nil && importBatchID == nil && shoots.isEmpty
+        }
+
         func add(_ item: LineItem) {
             item.sortIndex = (lineItems.map(\.sortIndex).max() ?? -1) + 1
             lineItems.append(item)

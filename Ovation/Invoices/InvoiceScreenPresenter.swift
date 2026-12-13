@@ -328,10 +328,48 @@ final class InvoiceScreenPresenter {
     /// guarded (L196).
     let mayEdit: Bool
 
+    /// What the head of a draft made from scratch offers, or nil on every other
+    /// invoice. ovation#914, PRD 2 and 2a.
+    ///
+    /// ONLY WHILE NOTHING STANDS BEHIND THE INVOICE AND IT IS UNSENT, which is the
+    /// rule `FromScratchDrafter.apply` refuses by, read off the same two facts: a
+    /// booked draft takes its client, kind and date from its booking, and a sent
+    /// invoice keeps what the client was told.
+    let fromScratch: FromScratchHead?
+
+    struct FromScratchHead: Equatable {
+        struct ClientChoice: Equatable {
+            let id: PersistentIdentifier
+            /// What the list tells two clients of one name apart by.
+            let key: String
+            let name: String
+            let isCurrent: Bool
+        }
+
+        struct KindChoice: Equatable {
+            let kind: InvoiceKind
+            let says: String
+            let isCurrent: Bool
+        }
+
+        /// Every client the store holds and no other, in the Clients screen's order.
+        let clients: [ClientChoice]
+        var clientIsChosen: Bool { clients.contains(where: \.isCurrent) }
+        /// `InvoiceKind.offered`, in its order.
+        let kinds: [KindChoice]
+        /// The kind as chosen, or nil until one is.
+        var kind: String? { kinds.first(where: \.isCurrent)?.says }
+        /// The date of the work, written, or nil until it is given.
+        let workDay: String?
+        /// The day the screen was read on, which a refused typed date shows as its
+        /// example when the draft has no date of its own yet.
+        let today: BusinessDate
+    }
+
     var mayReview: Bool { refusal == nil }
 
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
-         serviceTypes: [ServiceType] = []) {
+         serviceTypes: [ServiceType] = [], clients: [Client] = []) {
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
         self.serviceTypes = serviceTypes
@@ -396,6 +434,20 @@ final class InvoiceScreenPresenter {
         refusalAtTheFoot = refusal.map(answered.contains) == true ? nil : refusal
         shoots = invoice.orderedShoots.map { Self.timed($0, on: invoice) }
         mayEdit = invoice.sentStatus == .notSent
+        fromScratch = invoice.wasMadeFromScratch && invoice.sentStatus == .notSent
+            ? FromScratchHead(
+                clients: ClientsPresenter.inNameOrder(clients).map {
+                    FromScratchHead.ClientChoice(
+                        id: $0.persistentModelID, key: $0.id.uuidString, name: $0.name,
+                        isCurrent: $0.persistentModelID == invoiceClient?.persistentModelID)
+                },
+                kinds: InvoiceKind.offered.map {
+                    FromScratchHead.KindChoice(kind: $0, says: $0.exportLabel,
+                                               isCurrent: $0 == invoice.kind)
+                },
+                workDay: invoice.invoiceDate.flatMap(BusinessCalendar.shortDate),
+                today: today)
+            : nil
     }
 
     /// One term the due control offers.
@@ -494,6 +546,14 @@ final class InvoiceScreenPresenter {
     /// The shoot and its day, or what the invoice has instead.
     private static func shootLine(_ invoice: Invoice) -> String {
         let shoots = invoice.orderedShoots
+        if invoice.wasMadeFromScratch {
+            // ovation#914. An invoice with nothing behind it says what it is for and
+            // the date of the work where a booked one names its shoot, and says
+            // which of the two is still missing.
+            let kind = invoice.kind.wasRecorded ? invoice.kind.exportLabel : "No kind chosen"
+            let day = invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "no date given"
+            return "\(kind), \(day)"
+        }
         guard let first = shoots.first else {
             // PRD 4 puts rush turnaround and preview images on the invoice rather
             // than on a shoot, so an invoice can legitimately have none. It says so

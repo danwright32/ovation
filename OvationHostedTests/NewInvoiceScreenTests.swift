@@ -1,0 +1,610 @@
+import AppKit
+import SwiftData
+import SwiftUI
+import Testing
+import ViewInspector
+@testable import Ovation
+
+/// ovation#914, PRD 2 and 2a. File > New invoice ON SCREEN: the draft it makes opens on
+/// the invoice screen, its head offers an existing client, a kind and the date of the
+/// work, each choice is written and read back, and leaving a draft nobody gave a
+/// client removes it.
+///
+/// OVER A REAL STORE IN MEMORY AND THE REAL WRITER, through the shell `RootView`
+/// builds, so the hops from the command to the screen and from the head to
+/// `FromScratchDrafter` are the app's own. The one hop no test can drive is the menu
+/// entry's own press, declared on the app's scene; the last case reads that entry
+/// off the real menu bar.
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct NewInvoiceScreenTests {
+
+    private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
+    private static let today = BusinessDate.stamping(noon)
+
+    /// The window the app builds, over a store that lives as long as the test.
+    struct World {
+        let container: ModelContainer
+        let source: InvoiceListSource
+        let command: NewInvoiceCommand
+        let problems: ProblemsStore
+        let rail: ShellPresenter
+        let shell: ShellView
+        let clients: [PersistentIdentifier]
+    }
+
+    /// - Parameter refusing: where given, every change from the head is refused with
+    ///   this sentence in place of being written.
+    private static func world(clients names: [String] = ["Gallery Nine", "Larkspur Strings"],
+                              refusing: String? = nil,
+                              showing destination: Destination = .invoices) throws -> World {
+        let container = try OvationSchema.container(inMemory: true)
+        var made: [Client] = []
+        for name in names {
+            let client = Client(name: name, taxStatus: .notExempt)
+            client.email = "accounts@\(name.lowercased().filter(\.isLetter)).example"
+            container.mainContext.insert(client)
+            made.append(client)
+        }
+        try container.mainContext.save()
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let source = InvoiceListSource(over: container, problems: problems, now: { noon })
+        let command = NewInvoiceCommand()
+        let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
+        blocking.email = "c0@example.example"
+        let rail = ShellPresenter(selected: destination, rosterHasWork: { true })
+        let root = RootView(
+            presenter: LaunchPresenter(store: problems), store: problems,
+            roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
+            shell: rail,
+            invoices: source.list,
+            openInvoice: { id in source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture) },
+            writePayment: { _, _ in nil },
+            writeCleared: { _ in nil },
+            writeFromScratch: { invoice, change in
+                if let refusing, change != .left { return refusing }
+                do {
+                    try await FromScratchDrafter(modelContainer: container).apply(change, to: invoice)
+                    return nil
+                } catch let refusal as FromScratchChangeRefusal {
+                    return refusal.sentence
+                } catch {
+                    return "\(error)"
+                }
+            },
+            newInvoice: command)
+        let shell = try root.inspect().find(ShellView.self).actualView()
+        return World(container: container, source: source, command: command, problems: problems,
+                     rail: rail, shell: shell, clients: made.map(\.persistentModelID))
+    }
+
+    @MainActor
+    final class Found {
+        var screen: InvoiceScreenView?
+        var words: [String] = []
+        var buttons: [String] = []
+        var panel: AnotherDatePanel?
+    }
+
+    /// The invoice screen as the shell draws it now, or nil while the list is showing.
+    private static func current(in shell: ShellView) async throws -> InvoiceScreenView? {
+        let found = Found()
+        try await shell.inspection.inspect { view in
+            found.screen = try? view.find(InvoiceScreenView.self).actualView()
+        }
+        return found.screen
+    }
+
+    /// Waits on a condition of the screen and gives up at a bound, so a change that
+    /// never arrives fails with its name in place of a stalled run.
+    private static func screen(in shell: ShellView, _ what: Comment,
+                               where holds: (InvoiceScreenView) -> Bool) async throws
+        -> InvoiceScreenView {
+        var found = try await current(in: shell)
+        var tries = 0
+        while !(found.map(holds) ?? false), tries < 300 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            found = try await current(in: shell)
+            tries += 1
+        }
+        let screen = try #require(found, what)
+        try #require(holds(screen), what)
+        return screen
+    }
+
+    /// Waits for the list to be showing again.
+    private static func closed(in shell: ShellView) async throws {
+        var open = try await current(in: shell) != nil
+        var tries = 0
+        while open, tries < 300 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            open = try await current(in: shell) != nil
+            tries += 1
+        }
+        try #require(!open, "the invoice screen never closed")
+    }
+
+    private static func invoices(in container: ModelContainer) throws -> [Invoice] {
+        try ModelContext(container).fetch(FetchDescriptor<Invoice>())
+    }
+
+    /// Waits until the store holds this many invoices.
+    private static func settle(_ container: ModelContainer, at count: Int) async throws {
+        var tries = 0
+        while try invoices(in: container).count != count, tries < 300 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            tries += 1
+        }
+    }
+
+    /// One choice made in the head, the way its lists and its panel make one.
+    private static func choose(_ change: FromScratchChange, on screen: InvoiceScreenView) throws {
+        let write = try #require(screen.changeFromScratch, "the head was given no way to write")
+        write(change)
+    }
+
+    /// Presses New invoice the way the menu does, and answers the screen it opened.
+    private static func pressNewInvoice(in world: World) async throws -> InvoiceScreenView {
+        let before = world.command.asked
+        await world.command.press(now: noon, container: world.container,
+                                  problems: world.problems)?.value
+        let asked = try #require(world.command.asked, "the press made no draft")
+        try #require(asked != before, "the press asked for the draft that was already asked for")
+        return try await Self.screen(in: world.shell, "the new draft never reached the invoice screen") {
+            $0.presenter.editMenuFacts.id == asked && $0.presenter.fromScratch != nil
+        }
+    }
+
+    private static func words(of shell: ShellView) async throws -> Found {
+        let found = Found()
+        try await shell.inspection.inspect { view in
+            let heading = try view.find(FromScratchHeading.self)
+            found.words = heading.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            found.buttons = heading.findAll(ViewType.Button.self)
+                .compactMap { try? $0.labelView().text().string() }
+        }
+        return found
+    }
+
+    // MARK: Command N
+
+    @Test("New invoice opens the draft it made on the invoice screen, whatever screen was showing, with a client, a kind and a date to choose")
+    func newInvoiceOpensItsDraftOnTheInvoiceScreen() async throws {
+        // ON THE CLIENTS SCREEN, so the case sees New invoice bring the invoices back.
+        let world = try Self.world(showing: .clients)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        #expect(world.rail.selected == .clients)
+
+        let screen = try await Self.pressNewInvoice(in: world)
+
+        #expect(world.rail.selected == .invoices)
+        #expect(try Self.invoices(in: world.container).map(\.persistentModelID) == [world.command.asked].compactMap { $0 })
+        #expect(screen.presenter.client == "No client")
+        #expect(screen.presenter.fromScratch?.clients.map(\.name) == ["Gallery Nine", "Larkspur Strings"])
+        #expect(screen.presenter.shoots.isEmpty, "a draft from scratch was given shoot times")
+        let head = try await Self.words(of: world.shell)
+        #expect(head.words.contains("No client"))
+        #expect(head.buttons == ["Choose", "Choose a kind", "Set the date of the work"])
+        #expect(world.problems.open.isEmpty)
+    }
+
+    @Test("Review is not offered on the new draft, and the foot says the gate's sentence for what is missing first")
+    func theNewDraftIsRefusedReviewAtTheFoot() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+
+        let screen = try await Self.pressNewInvoice(in: world)
+
+        #expect(!screen.presenter.mayReview)
+        let said = ReviewGate.sentence(for: .workDateNotGiven)
+        #expect(screen.presenter.refusalAtTheFoot == said)
+        let found = Found()
+        try await world.shell.inspection.inspect { view in
+            found.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+        #expect(found.words.contains(said), "the foot did not say why Review is refused")
+    }
+
+    // MARK: choosing from the head
+
+    @Test("a kind, a client and a date chosen in the head are written, and the head reads each back as its word")
+    func whatTheHeadChoosesIsWrittenAndReadBack() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        var screen = try await Self.pressNewInvoice(in: world)
+        let id = try #require(world.command.asked)
+
+        try Self.choose(.kind(.printSale), on: screen)
+        screen = try await Self.screen(in: world.shell, "the kind never reached the head") {
+            $0.presenter.fromScratch?.kind == "Print sale"
+        }
+        try Self.choose(.client(world.clients[1]), on: screen)
+        screen = try await Self.screen(in: world.shell, "the client never reached the head") {
+            $0.presenter.client == "Larkspur Strings"
+        }
+        let workDay = try #require(BusinessCalendar.day(forKey: "2026-11-10"))
+        try Self.choose(.workDay(workDay), on: screen)
+        screen = try await Self.screen(in: world.shell, "the date never reached the head") {
+            $0.presenter.fromScratch?.workDay == "10 Nov 2026"
+        }
+
+        let written = try #require(try Self.invoices(in: world.container)
+            .first { $0.persistentModelID == id })
+        #expect(written.kind == .printSale)
+        #expect(written.client?.name == "Larkspur Strings")
+        #expect(written.invoiceDate == workDay)
+        let head = try await Self.words(of: world.shell)
+        #expect(head.words.contains("Larkspur Strings"))
+        #expect(head.buttons == ["Change", "Print sale", "10 Nov 2026"])
+        #expect(screen.refused == nil)
+    }
+
+    @Test("a change the writer refuses is said in the head, and the draft keeps what it had")
+    func arefusedChangeIsSaidInTheHead() async throws {
+        let refusal = FromScratchChangeRefusal.clientNotHeld.sentence
+        let world = try Self.world(refusing: refusal)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+
+        try Self.choose(.client(world.clients[0]), on: screen)
+
+        let after = try await Self.screen(in: world.shell, "the refusal never reached the head") {
+            $0.refused == refusal
+        }
+        #expect(after.presenter.client == "No client")
+        let found = Found()
+        try await world.shell.inspection.inspect { view in
+            found.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+        #expect(found.words.contains(refusal))
+    }
+
+    @Test("Set the date of the work opens the panel that asks for it, and a date saved there is the head's change")
+    func theDateWordOpensThePanelForTheDateOfTheWork() async throws {
+        let (container, id) = try Self.draftFromScratch()
+        let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
+                                       now: { Self.noon })
+        defer { source.stop() }
+        let presenter = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        final class Heard { var changes: [FromScratchChange] = [] }
+        let heard = Heard()
+        let screen = InvoiceScreenView(presenter: presenter, close: {},
+                                       changeFromScratch: { heard.changes.append($0) })
+        ViewHosting.host(view: screen)
+        defer { ViewHosting.expel() }
+        let found = Found()
+        try await screen.inspection.inspect { view in
+            found.panel = try? view.find(AnotherDatePanel.self).actualView()
+        }
+        #expect(found.panel == nil, "the panel was open before anything asked for it")
+
+        try await screen.inspection.inspect { view in
+            try view.find(button: "Set the date of the work").tap()
+        }
+        try await screen.inspection.inspect { view in
+            let panel = try view.find(AnotherDatePanel.self)
+            found.panel = try panel.actualView()
+            found.words = panel.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+
+        let panel = try #require(found.panel, "pressing Set the date of the work opened no panel")
+        #expect(found.words.contains("The date of the work"))
+        #expect(!found.words.contains("When this invoice is due"))
+        let workDay = try #require(BusinessCalendar.day(forKey: "2026-11-10"))
+        panel.save(workDay)
+        #expect(heard.changes == [.workDay(workDay)])
+    }
+
+    // MARK: the lists, as the one list draws them
+
+    /// The popover each list is presented in is its own window, beyond a view tree
+    /// test, so the translation into the list and back is the part a test can hold.
+    @Test("each client becomes a row under its own identity, so two clients of one name write the one that was pressed")
+    func eachClientRowFindsItsOwnClientBack() async throws {
+        let world = try Self.world(clients: ["Gallery Nine", "Larkspur Strings", "Gallery Nine"])
+        defer { world.source.stop() }
+        await world.command.press(now: Self.noon, container: world.container,
+                                  problems: world.problems)?.value
+        let id = try #require(world.command.asked)
+        let head = try #require(world.source.screen(for: id, footer: .fixed,
+                                                    launch: .beforeAnyFixture)?.fromScratch)
+
+        let rows = FromScratchHeading.clientRows(for: head.clients)
+
+        #expect(rows.map(\.says) == ["Gallery Nine", "Gallery Nine", "Larkspur Strings"])
+        #expect(Set(rows.map(\.id)).count == 3, "two rows share an identity")
+        for (row, client) in zip(rows, head.clients) {
+            #expect(FromScratchHeading.change(choosing: row, among: head.clients) == .client(client.id))
+        }
+        #expect(Set(head.clients.map(\.id)) == Set(world.clients))
+    }
+
+    @Test("each kind becomes a row, and pressing one writes that kind")
+    func eachKindRowFindsItsOwnKindBack() async throws {
+        let (container, id) = try Self.draftFromScratch()
+        let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
+                                       now: { Self.noon })
+        defer { source.stop() }
+        let head = try #require(source.screen(for: id, footer: .fixed,
+                                              launch: .beforeAnyFixture)?.fromScratch)
+
+        let rows = FromScratchHeading.kindRows(for: head.kinds)
+
+        #expect(rows.map(\.says) == ["Photography", "Print sale", "Licensing", "Other"])
+        for (row, kind) in zip(rows, InvoiceKind.offered) {
+            #expect(FromScratchHeading.change(choosing: row, among: head.kinds) == .kind(kind))
+        }
+    }
+
+    // MARK: leaving
+
+    @Test("Back to the list on a new draft with no client removes the draft from the store")
+    func backToTheListDiscardsADraftWithNoClient() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+        try Self.choose(.kind(.licensing), on: screen)
+        let kinded = try await Self.screen(in: world.shell, "the kind never reached the head") {
+            $0.presenter.fromScratch?.kind == "Licensing"
+        }
+        #expect(try Self.invoices(in: world.container).count == 1)
+
+        kinded.close()
+
+        try await Self.settle(world.container, at: 0)
+        #expect(try Self.invoices(in: world.container).isEmpty, "the draft nobody gave a client is still there")
+        try await Self.closed(in: world.shell)
+    }
+
+    @Test("Back to the list on a new draft that has a client keeps the draft")
+    func backToTheListKeepsADraftWithAClient() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+        try Self.choose(.client(world.clients[0]), on: screen)
+        let chosen = try await Self.screen(in: world.shell, "the client never reached the head") {
+            $0.presenter.client == "Gallery Nine"
+        }
+
+        chosen.close()
+
+        try await Self.closed(in: world.shell)
+        // A discard would be a write in a task of its own, so it is given time to land.
+        try await Task.sleep(nanoseconds: 200_000_000)
+        #expect(try Self.invoices(in: world.container).map(\.persistentModelID) == [world.command.asked].compactMap { $0 })
+    }
+
+    @Test("a second New invoice leaves the first draft, which had no client, and opens its own")
+    func asecondNewInvoiceLeavesTheFirst() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        _ = try await Self.pressNewInvoice(in: world)
+        let first = try #require(world.command.asked)
+
+        _ = try await Self.pressNewInvoice(in: world)
+
+        let second = try #require(world.command.asked)
+        #expect(second != first)
+        try await Self.settle(world.container, at: 1)
+        #expect(try Self.invoices(in: world.container).map(\.persistentModelID) == [second])
+    }
+
+    // MARK: what the menu is told
+
+    @Test("while the payment sheet is open the shell tells New invoice why it must wait, and stops when the sheet closes")
+    func theShellTellsTheMenuWhileASheetIsOpen() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+        #expect(world.command.whyItCannotRun(container: world.container) == nil)
+
+        let payment = try #require(screen.payment, "the screen was given no payment controls")
+        payment.open()
+        for _ in 0..<300 where world.command.whyTheScreenIsBusy == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(world.command.whyItCannotRun(container: world.container)
+                == "A payment is being recorded. Close it before starting a new invoice.")
+        #expect(world.command.press(now: Self.noon, container: world.container,
+                                    problems: world.problems) == nil)
+        #expect(try Self.invoices(in: world.container).count == 1, "a draft was made under an open sheet")
+
+        payment.close()
+        for _ in 0..<300 where world.command.whyTheScreenIsBusy != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(world.command.whyItCannotRun(container: world.container) == nil)
+    }
+
+    // MARK: with nothing to write through
+
+    /// A draft from scratch in a store of its own, with one client to choose.
+    private static func draftFromScratch() throws -> (ModelContainer, PersistentIdentifier) {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = container.mainContext
+        let client = Client(name: "Gallery Nine", taxStatus: .notExempt)
+        context.insert(client)
+        let invoice = Invoice.draft(for: nil, kind: .fromScratchBeforeItIsChosen, workDay: nil,
+                                    at: Money(dollars: 250), createdOn: today)
+        context.insert(invoice)
+        try context.save()
+        return (container, invoice.persistentModelID)
+    }
+
+    @Test("with nowhere to write, the head says the three as words and offers no control")
+    func withNoWriterTheHeadOffersNoControl() throws {
+        let (container, id) = try Self.draftFromScratch()
+        let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
+                                       now: { Self.noon })
+        defer { source.stop() }
+        let presenter = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+
+        let screen = InvoiceScreenView(presenter: presenter, close: {})
+
+        #expect(throws: (any Error).self) { _ = try screen.inspect().find(FromScratchHeading.self) }
+        let words = try screen.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        #expect(words.contains("No client"))
+        #expect(words.contains("No kind chosen, no date given"))
+        let buttons = try screen.inspect().findAll(ViewType.Button.self)
+            .compactMap { try? $0.labelView().text().string() }
+        #expect(!buttons.contains("Choose"))
+        #expect(!buttons.contains("Set the date of the work"))
+    }
+
+    // MARK: the pictures
+
+    private static var shotDirectory: URL? {
+        let environment = ProcessInfo.processInfo.environment
+        let named = environment["OVATION_SHOT_DIR"]
+            ?? environment["TEST_RUNNER_OVATION_SHOT_DIR"] ?? ""
+        return named.isEmpty ? nil : URL(fileURLWithPath: named)
+    }
+
+    /// The head as Dan meets it, new and filled in, at the window and at half his
+    /// screen, and the client list at a studio's count, which no two client fixture
+    /// can show. The lists hang in popovers, which are windows of their own, so the
+    /// client list is photographed by itself.
+    @Test("the head of a draft from scratch and its client list are captured, and dark draws the same, or it says it captured nothing")
+    func captureTheHead() async throws {
+        guard let directory = Self.shotDirectory else {
+            print("NEW INVOICE SHOTS: no TEST_RUNNER_OVATION_SHOT_DIR, so nothing was captured.")
+            return
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let names = (1...40).map { "Client number \($0) of the Hudson Valley" } + ["Gallery Nine"]
+        let world = try Self.world(clients: names)
+        defer { world.source.stop() }
+        await world.command.press(now: Self.noon, container: world.container,
+                                  problems: world.problems)?.value
+        let id = try #require(world.command.asked)
+        let blank = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let drafter = FromScratchDrafter(modelContainer: world.container)
+        try await drafter.apply(.client(try #require(world.clients.last)), to: id)
+        try await drafter.apply(.kind(.printSale), to: id)
+        try await drafter.apply(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), to: id)
+        let filled = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+
+        var written = 0
+        for (name, presenter) in [("new", blank), ("filled", filled)] {
+            for (width, size) in [("", CGSize(width: 856, height: 560)),
+                                  ("-half-screen", CGSize(width: 556, height: 560))] {
+                let file = directory.appending(path: "invoice-from-scratch-\(name)\(width).png")
+                let dark = directory.appending(path: "dark-check-from-scratch-\(name)\(width).png")
+                for (scheme, url) in [(ColorScheme.light, file), (.dark, dark)] {
+                    try OffscreenShot.capture(
+                        InvoiceScreenView(presenter: presenter, close: {},
+                                          changeFromScratch: { _ in },
+                                          addLine: { _, _ in }, createType: { _, _ in },
+                                          review: {},
+                                          history: .init(isOpen: false, marked: [], toggle: {})),
+                        size: size, scheme: scheme, to: url)
+                }
+                #expect(try Data(contentsOf: file) == Data(contentsOf: dark),
+                        "\(name)\(width) draws differently in dark")
+                try FileManager.default.removeItem(at: dark)
+                written += 1
+            }
+        }
+        let head = try #require(blank.fromScratch)
+        #expect(head.clients.count == 41)
+        let list = directory.appending(path: "invoice-from-scratch-client-list.png")
+        try OffscreenShot.capture(
+            FromScratchHeading.clientList(FromScratchHeading.clientRows(for: head.clients), choose: { _ in }),
+            size: CGSize(width: 420, height: 400), scheme: .light, to: list)
+        written += 1
+        #expect(written == 5)
+        print("NEW INVOICE SHOTS: wrote \(written) into \(directory.path)")
+    }
+
+    /// The head's own corner of a written picture, as bytes: its two rows of
+    /// words, clear of the words at the right at either width.
+    private static func headCorner(of file: URL, drawnAt width: CGFloat) throws -> [UInt8] {
+        let picture = try #require(NSBitmapImageRep(data: Data(contentsOf: file)))
+        let scale = CGFloat(picture.pixelsWide) / width
+        let corner = CGRect(x: 0, y: 0, width: 300 * scale, height: 68 * scale)
+        let image = try #require(picture.cgImage?.cropping(to: corner))
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let drew = bytes.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: image.width,
+                                          height: image.height, bitsPerComponent: 8,
+                                          bytesPerRow: image.width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return true
+        }
+        try #require(drew, "the head's corner could not be read back")
+        return bytes
+    }
+
+    @Test("at half the screen the head's words draw as they do at the window's width, none cut short",
+          arguments: [false, true])
+    func theHeadIsNotCutShortAtHalfTheScreen(filled: Bool) async throws {
+        // A NAME SHORTER THAN THE ROW UNDER IT, which is the case where the row
+        // under it decides how wide the head is.
+        let world = try Self.world(clients: ["Al Roe"])
+        defer { world.source.stop() }
+        await world.command.press(now: Self.noon, container: world.container,
+                                  problems: world.problems)?.value
+        let id = try #require(world.command.asked)
+        if filled {
+            let drafter = FromScratchDrafter(modelContainer: world.container)
+            try await drafter.apply(.client(try #require(world.clients.first)), to: id)
+            try await drafter.apply(.kind(.printSale), to: id)
+            try await drafter.apply(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), to: id)
+        }
+        let presenter = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "ovation-from-scratch-head-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        var corners: [[UInt8]] = []
+        for width in [CGFloat(856), 556] {
+            let file = directory.appending(path: "head-\(Int(width)).png")
+            try OffscreenShot.capture(
+                InvoiceScreenView(presenter: presenter, close: {},
+                                  changeFromScratch: { _ in },
+                                  addLine: { _, _ in }, createType: { _, _ in },
+                                  review: {},
+                                  history: .init(isOpen: false, marked: [], toggle: {})),
+                size: CGSize(width: width, height: 560), scheme: .light, to: file)
+            corners.append(try Self.headCorner(of: file, drawnAt: width))
+        }
+        // Compared outside the expectation, which would otherwise print both pictures.
+        let holdsWords = Set(corners[0]).count > 2
+        #expect(holdsWords, "the corner compared holds no words, so the comparison says nothing")
+        let drawTheSame = corners[0] == corners[1]
+        #expect(drawTheSame, "the head draws differently at half the screen than at the window's width")
+    }
+
+    // MARK: the menu bar
+
+    /// The entry is declared on the app's scene, which no test can build, so it is
+    /// read off the menu bar of the app this test is hosted in.
+    @Test("the File menu holds New invoice on Command N")
+    func theFileMenuHoldsNewInvoiceOnCommandN() throws {
+        let bar = try #require(NSApp.mainMenu, "the test host has no menu bar")
+        let entries = bar.items.compactMap(\.submenu).flatMap(\.items)
+            .filter { $0.title == NewInvoiceCommand.title }
+
+        let entry = try #require(entries.first, "no menu holds \(NewInvoiceCommand.title)")
+        #expect(entries.count == 1)
+        #expect(entry.menu?.title == "File")
+        #expect(entry.keyEquivalent == "n")
+        #expect(entry.keyEquivalentModifierMask == .command)
+        let onCommandN = bar.items.compactMap(\.submenu).flatMap(\.items)
+            .filter { $0.keyEquivalent == "n" && $0.keyEquivalentModifierMask == .command }
+        #expect(onCommandN.map(\.title) == [NewInvoiceCommand.title],
+                "another entry answers Command N")
+    }
+}

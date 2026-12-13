@@ -130,9 +130,40 @@ struct DueDateControl: View {
 /// it. The refusal shows the shape rather than describing a format, in the
 /// vocabulary of what is already on screen (L399, L50).
 struct AnotherDatePanel: View {
-    /// The due date as it stands, which the field starts with.
+    /// Which of an invoice's dates the panel is asking for. One panel for both, so
+    /// a date is typed, read and refused the same way wherever it is asked.
+    enum Asks {
+        case due
+        /// The date of the work on a draft made from scratch (ovation#914).
+        case workDay
+
+        var title: String {
+            switch self {
+            case .due: return "When this invoice is due"
+            case .workDay: return "The date of the work"
+            }
+        }
+
+        var label: String {
+            switch self {
+            case .due: return "Due"
+            case .workDay: return "Date"
+            }
+        }
+
+        var spoken: String {
+            switch self {
+            case .due: return "Due date"
+            case .workDay: return "Date of the work"
+            }
+        }
+    }
+
+    let asks: Asks
+    /// The date as it stands, which the field starts with.
     let due: String
-    /// This invoice's own date, the example a refusal shows.
+    /// The example a refusal shows: this invoice's own date, or today where the
+    /// date being asked for is the invoice's own.
     let example: BusinessDate
     /// Why the last save did not happen, said rather than swallowed.
     let refused: String?
@@ -144,8 +175,9 @@ struct AnotherDatePanel: View {
     /// ViewInspector's way into the hosted panel, so a test can type into it (L442).
     let inspection = Inspection<Self>()
 
-    init(due: String, example: BusinessDate, refused: String?,
+    init(asks: Asks = .due, due: String, example: BusinessDate, refused: String?,
          save: @escaping (BusinessDate) -> Void, close: @escaping () -> Void) {
+        self.asks = asks
         self.due = due
         self.example = example
         self.refused = refused
@@ -156,10 +188,10 @@ struct AnotherDatePanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("When this invoice is due")
+            Text(asks.title)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(OvationPalette.ink)
-            Text("Due")
+            Text(asks.label)
                 .font(.system(size: 12))
                 .foregroundStyle(OvationPalette.quiet)
             TextField("", text: $typed)
@@ -167,7 +199,7 @@ struct AnotherDatePanel: View {
                 .font(.system(size: 13))
                 .frame(width: 220)
                 .onSubmit(commit)
-                .accessibilityLabel("Due date")
+                .accessibilityLabel(asks.spoken)
             if badlyTyped {
                 // THE EXAMPLE IS THIS INVOICE'S OWN DATE, which is already on
                 // screen beside the field, rather than a date from nowhere.
