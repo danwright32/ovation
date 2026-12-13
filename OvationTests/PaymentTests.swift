@@ -320,13 +320,12 @@ struct PaymentTests {
     /// own docstring claimed could not interleave with it.
     @Test("an allocation cannot slip past a cancellation that is already in flight")
     func acancellationAndAnAllocationCannotInterleave() async throws {
-        // `InvoiceCloser.cancel` releases the very rows `PaymentAllocator`
-        // writes, from a DIFFERENT actor with its own context, and
-        // `releaseActiveAllocations` iterates only what that context can see. So
-        // an allocation written while a cancellation was in flight survived it:
-        // the cancelled invoice kept a live allocation, the money was neither
-        // released nor refunded, and the export could not see it because the
-        // payment did have an active allocation.
+        // `InvoiceCloser.cancel` refuses an invoice carrying money, and it reads
+        // that from the very rows `PaymentAllocator` writes, from a DIFFERENT
+        // actor with its own context. So an allocation written while a
+        // cancellation was in flight would land on an invoice cancelled as
+        // unpaid: a cancelled invoice with a live allocation, which no refusal
+        // ever saw. Behind the gate, the cancellation sees the money and refuses.
         //
         // HELD THERE ON PURPOSE, not raced and hoped for (L157). The allocator
         // carries a seam that runs after it has decided and before it writes;
@@ -339,8 +338,8 @@ struct PaymentTests {
         // cancellation reached its fetch before or after the allocation saved.
         // With the gate taken out of `cancel` that version did go red on
         // 2026-09-24, but only because the cancellation happened to get there
-        // first; had it arrived after the save it would have released the row
-        // and passed with no gate at all. Waiting on the gate's own count of who
+        // first; had it arrived after the save it would have seen the money and
+        // passed with no gate at all. Waiting on the gate's own count of who
         // is queued, rather than on a duration (L290), removes the choice: a
         // cancellation that takes the gate is seen queued behind the allocation,
         // and one that does not runs to completion inside this window, so the
@@ -371,7 +370,7 @@ struct PaymentTests {
         await allocator.setBeforeWriting { @Sendable in
             await cancelled.start {
                 try await closer.cancel(invoiceID, reason: "called off",
-                                        money: .heldForTheClient, on: day, now: now)
+                                        on: day, now: now)
             }
             for _ in 0 ..< 10_000 {
                 if gate.waiting > 0 { await cancelled.sawItQueue(); return }
@@ -382,21 +381,20 @@ struct PaymentTests {
 
         try await allocator.allocate(Money(dollars: 50), from: paymentID,
                                      to: invoiceID, on: day)
-        await cancelled.finish()
+        let refusal = await cancelled.finish()
 
         #expect(await cancelled.queued,
                 "the cancellation never queued on the money gate while an allocation held it")
+        #expect(refusal as? CancellationRefusal == .paidAgainst(amount: Money(dollars: 50)),
+                "the cancellation did not see the money that landed while it waited: \(String(describing: refusal))")
         let reader = ModelContext(container)
         let read = try #require(try reader.fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == invoiceID })
-        #expect(read.closure != nil, "the cancellation happened")
-        #expect(read.allocations.allSatisfy { $0.releasedOn != nil },
-                "and nothing was left standing against a cancelled invoice")
-        #expect(read.amountPaid == .zero)
+        #expect(read.closure == nil, "an invoice carrying money was cancelled")
+        #expect(read.amountPaid == Money(dollars: 50), "and the money stands where it landed")
         let readPayment = try #require(try reader.fetch(FetchDescriptor<Payment>())
             .first { $0.persistentModelID == paymentID })
-        #expect(readPayment.unallocated == Money(dollars: 500),
-                "so every penny is back on the client rather than owed by nobody")
+        #expect(readPayment.unallocated == Money(dollars: 450))
     }
 
     /// Whether the invoice has been closed, read through a context of its own so
@@ -531,7 +529,7 @@ struct PaymentTests {
                 "the allocation was released, not deleted, so what happened is still readable")
     }
 
-    @Test("released money can be allocated again, which is what cancelling leaves behind")
+    @Test("released money can be allocated again, which is what deleting a draft with a deposit leaves behind")
     func releasedMoneyCanBeUsedAgain() async throws {
         let container = try Self.store()
         let context = ModelContext(container)
@@ -583,7 +581,7 @@ struct PaymentTests {
         #expect(partly.amountOutstanding == Money(cents: 58_875))
     }
 
-    @Test("a released allocation stops counting towards the invoice, which is what cancelling means")
+    @Test("a released allocation stops counting towards the invoice it was released from")
     func aReleasedAllocationStopsCountingOnTheInvoice() async throws {
         let container = try Self.store()
         let context = ModelContext(container)
@@ -677,8 +675,9 @@ struct PaymentTests {
             work = Task { try await body() }
         }
 
-        func finish() async {
-            do { try await work?.value } catch { Issue.record("the cancellation failed: \(error)") }
+        /// What the cancellation threw, or nil where it went through.
+        func finish() async -> Error? {
+            do { try await work?.value; return nil } catch { return error }
         }
     }
 }

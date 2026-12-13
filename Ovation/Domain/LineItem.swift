@@ -13,7 +13,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV9 {
+extension OvationSchemaV10 {
     @Model
     final class LineItem {
         var id: UUID = UUID()
@@ -117,6 +117,18 @@ extension OvationSchemaV9 {
             guard let billedHours else { return unitAmount }
             return Money.charge(for: billedHours, at: unitAmount)
         }
+
+        /// This line charged the same way on another invoice, where `shoot` is that
+        /// invoice's copy of this line's shoot (ovation#47, Cancel and redraft).
+        ///
+        /// THE COPY NAMES A SHOOT ONLY WHERE THIS LINE DOES, so a flat charge stays
+        /// unable to reach one, which is the rule `hourly` and `flat` exist to keep.
+        func copy(for shoot: Shoot?) -> LineItem {
+            let line = LineItem(summary: summary, hours: hours, unitAmount: unitAmount)
+            line.serviceType = serviceType
+            line.shoot = self.shoot == nil ? nil : shoot
+            return line
+        }
     }
 }
 
@@ -138,7 +150,7 @@ enum ServiceRole: String, CaseIterable, Codable, Hashable, Sendable {
     case ordinary = "ordinary"
 }
 
-extension OvationSchemaV9 {
+extension OvationSchemaV10 {
     @Model
     final class ServiceType {
         var id: UUID = UUID()
@@ -171,5 +183,5 @@ extension OvationSchemaV9 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias LineItem = OvationSchemaV9.LineItem
-typealias ServiceType = OvationSchemaV9.ServiceType
+typealias LineItem = OvationSchemaV10.LineItem
+typealias ServiceType = OvationSchemaV10.ServiceType

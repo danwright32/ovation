@@ -1,0 +1,24 @@
+{
+  "title": "Ovation, cancelling a sent invoice",
+  "intro": "For Dan, cancelling a sent invoice with nothing paid, when the shoot is not happening, or cancelling and redrafting one sent with a mistake (ovation#47). Drawn inside the settled invoice window and its asking panel. The short confirmation was settled on 2026-10-08; Cancel and redraft was placed last in one round on 2026-12-13. Approved by Dan.",
+  "requirements": [
+    {"number": "13a", "text": "Cancelling a sent invoice asks one short question, Cancel invoice 1123?, with Keep it, Cancel it, and Cancel and redraft, in that order. Cancel and redraft cancels it and opens a new draft with the same lines, dated the day it is made, linked to the one it replaces."},
+    {"number": "13", "text": "A sent invoice carrying payments, or one from a prior tax year, is refused by name in the asking panel, with only Close."}
+  ],
+  "chrome": {"captured": "chrome.html", "from": "docs/design/invoice.html at de9baee, the sent state with nothing held, an asking panel open, drawn headless at 1180 wide on 2026-12-13; the panel's slot emptied", "slot": "#askslot", "width": 1112},
+  "builder": "builder.js",
+  "styles": "screen.css",
+  "fixture": "fixture.json",
+  "howFar": {"none": "The confirmation was settled short on 2026-10-08 (his words: it just needs to confirm it was canceled), and the job's bigger version, Cancel and redraft, was already picked on offer toolu_01LncpK2mb3EYYAkbBCajmZm; the only open question was where that one button sits."},
+  "frames": [
+    {"id": "f1", "title": "Asking before cancelling", "width": 1112, "variant": {"place": "last"}}
+  ],
+  "decisions": [
+    {"id": "D1", "decision": "The panel's title is Cancel invoice 1042? and it says nothing else", "why": "Dan, 2026-10-08: it just needs to confirm it was canceled; no shoot, client or consequence sentence.", "requirement": "13a", "frames": ["f1"], "check": "The panel's heading reads Cancel invoice 1042? and the panel holds no other text but its buttons"},
+    {"id": "D2", "decision": "The buttons read Keep it, Cancel it, Cancel and redraft, in that order", "why": "Round 1 on 2026-12-13: the step that corrects takes the last place.", "requirement": "13a", "frames": ["f1"], "check": "The panel's buttons read, in order: Keep it, Cancel it, Cancel and redraft"},
+    {"id": "D3", "decision": "Cancel it is drawn as destructive; Cancel and redraft in the ordinary accent", "why": "A destructive word does not look like the ordinary one beside it (51i); redraft keeps the shoot billed.", "requirement": "13a", "verify": "picture"},
+    {"id": "D4", "decision": "A sent invoice with a payment on it, or from a prior tax year, is refused in the panel with InvoiceCloser's own sentence and only Close", "why": "Dan, 2026-09-29: said in the panel after pressing, not by greying the menu entry.", "requirement": "13", "verify": "elsewhere", "provenBy": "OvationTests/CancelAndRedraftTests.swift (r3aprioryearInvoiceIsRefused, r4apaidInvoiceIsRefused) for the sentences; OvationHostedTests/CancelInvoicePanelTests.swift (aPaidInvoiceIsRefusedInThePanel) shows them in the panel"},
+    {"id": "D5", "decision": "No loading state", "why": "The panel opens on what the invoice screen already holds; nothing is fetched.", "noCode": "Nothing loads, so there is nothing to draw while it does.", "verify": "picture"}
+  ],
+  "exceptions": []
+}

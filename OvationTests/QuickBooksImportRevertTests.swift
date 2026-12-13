@@ -183,7 +183,7 @@ struct QuickBooksImportRevertTests {
             // that had simply not started yet (L159).
             started.set(Task {
                 try await InvoiceCloser(modelContainer: container).cancel(
-                    id, reason: "the show was cancelled", money: nil, on: day,
+                    id, reason: "the show was cancelled", on: day,
                     now: Date(timeIntervalSince1970: 1_772_553_600))
             })
             // WAITS ON THE CONDITION ITSELF (L290), the writer being queued on the
@@ -252,10 +252,14 @@ struct QuickBooksImportRevertTests {
         "Ovation/App/OvationApp.swift#startLaunch": "saves only the client import at launch, before any screen",
         "Ovation/Document/ReviewSampleWorld.swift#presenter": "an in memory sample world, never the store",
         "Ovation/Persistence/OvationSchema.swift#run": "a migration stage, before the store opens",
+        "Ovation/Domain/InvoiceCloser.swift#saveUndoingOnFailure":
+            "the save itself; each closing writer that calls it holds the gate, and those calls are sites of their own",
     ]
 
-    /// Every `.save()` in the app, as "path#declaration", with whether the
-    /// declaration it sits in takes the gate before that save.
+    /// Every `.save()` and `.saveUndoingOnFailure(` in the app, as
+    /// "path#declaration", with whether the declaration it sits in takes the gate
+    /// before that save. Both spellings, because a writer saving through the
+    /// undoing save is still a save.
     private static func saveSites(in app: URL) throws -> [(site: String, file: String, gated: Bool)] {
         let declaration = try Regex(#"^ {0,4}(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:private|fileprivate|nonisolated|static|public|internal|override|final)\s+)*(?:func|let|var)\s+(\w+)"#)
         // RESOLVED ON BOTH SIDES, because the temporary folder a case writes into
@@ -267,7 +271,8 @@ struct QuickBooksImportRevertTests {
         for case let url as URL in walker where url.pathExtension == "swift" {
             let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
             let path = "Ovation/" + url.resolvingSymlinksInPath().path.dropFirst(root.count + 1)
-            for (index, line) in lines.enumerated() where line.contains(".save()") {
+            for (index, line) in lines.enumerated()
+            where line.contains(".save()") || line.contains(".saveUndoingOnFailure(") {
                 guard !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
                 var start = index
                 var name = "(file)"
@@ -319,13 +324,24 @@ struct QuickBooksImportRevertTests {
             func ungated() throws {
                 try modelContext.save()
             }
+
+            func gatedUndoing() async throws {
+                let gate = MoneyWriteGates.gate(for: modelContainer)
+                await gate.lock()
+                try modelContext.saveUndoingOnFailure()
+            }
+
+            func ungatedUndoing() throws {
+                try modelContext.saveUndoingOnFailure()
+            }
         }
         """.utf8).write(to: app.appending(path: "Writer.swift"))
 
         let sites = try Self.saveSites(in: app)
 
-        #expect(sites.map(\.site) == ["Ovation/Writer.swift#gated", "Ovation/Writer.swift#ungated"])
-        #expect(sites.map(\.gated) == [true, false])
+        #expect(sites.map(\.site) == ["Ovation/Writer.swift#gated", "Ovation/Writer.swift#ungated",
+                                      "Ovation/Writer.swift#gatedUndoing", "Ovation/Writer.swift#ungatedUndoing"])
+        #expect(sites.map(\.gated) == [true, false, true, false])
     }
 
     private static func repository(_ file: StaticString = #filePath) -> URL {
