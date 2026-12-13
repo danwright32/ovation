@@ -2,3 +2,4 @@
 # check-writers-wired.sh refuses one missing from here, a line with no issue, and a line for a
 # writer the app now uses. Tab separated: writer, issue, why it is not wired yet.
 InvoiceCloser	ovation#47	Cancelling an invoice has its logic and no control; ovation#47 is the control and the money question.
+FromScratchDrafter	ovation#914	The File menu New invoice command and the draft header that call it wait on their design round; the drafter and its rules are built and tested.
