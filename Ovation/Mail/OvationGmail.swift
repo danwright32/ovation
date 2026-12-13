@@ -12,11 +12,17 @@
 // question asked here is "was this approved", and the answer for anything not
 // written below is no.
 //
-// WHY THE LIST IS ONLY `gmail.send` TODAY. Verified 2026-09-19: `gmail.send` is a
-// SENSITIVE scope, while `gmail.readonly`, `gmail.metadata` and `gmail.modify` are
-// RESTRICTED. Reading and modifying get added by the issues that need them,
-// ovation#41 and ovation#45 for the derived Sent match and ovation#75 for the
-// receipts route, each paying that cost knowingly rather than inheriting it.
+// WHY THE LIST IS WHAT IT IS. `gmail.send` is a SENSITIVE scope, while
+// `gmail.readonly`, `gmail.metadata` and `gmail.modify` are RESTRICTED. Each is
+// added by the issue that needs it, paying that cost knowingly: `gmail.readonly`
+// by ovation#45, whose derived Sent match reads the mailbox to find an invoice
+// sent from Spark (approved by Dan on that issue). `gmail.modify` waits for
+// ovation#75's receipts route.
+//
+// ADDING A SCOPE ASKS DAN TO SIGN IN AGAIN. A stored grant is judged against
+// every scope a manager wants, so a token granted only `gmail.send` reads as not
+// connected, the next Send opens Google's consent page once, and until then the
+// mailbox match reads nothing (`mailbox(connection:)`).
 //
 // THE PACKAGE SUPPLIES NO DEFAULT, which is the whole reason it was extracted
 // (backstage#3): a consumer that names no scopes does not compile, and an empty
@@ -45,6 +51,7 @@ enum OvationGmail {
     /// compare (L343, L339).
     static let approvedScopes: [String] = [
         "https://www.googleapis.com/auth/gmail.send",
+        "https://www.googleapis.com/auth/gmail.readonly",
     ]
 
     /// Why this ask is refused, or nil where every scope in it is approved.

@@ -24,22 +24,25 @@ struct OvationGmailTests {
     /// has to mirror Google's policy by hand, permanently exempts anything they
     /// reclassify, and is named for the question it appears to answer (L41, L257,
     /// L42, L72).
-    @Test("the approved list is exactly gmail.send, and it is the whole list")
-    func theapprovedListIsExactlySend() {
-        #expect(OvationGmail.approvedScopes == ["https://www.googleapis.com/auth/gmail.send"])
+    /// gmail.readonly is the derived Sent match's (ovation#45), approved by Dan on the
+    /// issue: the mailbox is read to find an invoice sent from Spark.
+    @Test("the approved list is exactly gmail.send and gmail.readonly, and it is the whole list")
+    func theapprovedListIsExactlySendAndRead() {
+        #expect(OvationGmail.approvedScopes == ["https://www.googleapis.com/auth/gmail.send",
+                                                "https://www.googleapis.com/auth/gmail.readonly"])
     }
 
     @Test("a scope nobody approved is refused by name")
     func anunapprovedScopeIsRefused() {
-        // gmail.readonly is the one Ovation will actually want next (ovation#41's
-        // probe and ovation#45's derived Sent match), so it is the honest example:
-        // the refusal is what makes adding it a decision rather than a diff.
+        // gmail.modify is the one Ovation will want next (ovation#75's receipts
+        // route), so it is the honest example: the refusal is what makes adding it
+        // a decision rather than a diff.
         let refusal = OvationGmail.refusal(forAsking: [
             "https://www.googleapis.com/auth/gmail.send",
-            "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/gmail.modify",
         ])
 
-        #expect(refusal?.contains("gmail.readonly") == true,
+        #expect(refusal?.contains("gmail.modify") == true,
                 "the refusal must name the scope, not only that something was wrong")
     }
 
@@ -290,7 +293,7 @@ struct BackstageGrantTests {
             try Self.saveToken(in: folder, accessToken: nil, granted: OvationGmail.approvedScopes)
             let manager = try Self.manager(in: folder, reply: #"{"access_token":"new","expires_in":3599,"scope":"https://www.googleapis.com/auth/gmail.readonly","token_type":"Bearer"}"#)
 
-            await #expect(throws: GmailAuthManager.AuthError.scopesNotGranted(OvationGmail.approvedScopes)) {
+            await #expect(throws: GmailAuthManager.AuthError.scopesNotGranted(["https://www.googleapis.com/auth/gmail.send"])) {
                 _ = try await manager.validAccessToken()
             }
         }
@@ -308,12 +311,12 @@ struct BackstageGrantTests {
         }
     }
 
-    @Test("a refresh granting gmail.send hands out the new token")
+    @Test("a refresh granting every approved scope hands out the new token")
     func acoveringRefreshSucceeds() async throws {
         // The positive control for both refusals above (L159).
         try await Self.inFolder(client: Self.usableClient()) { folder in
             try Self.saveToken(in: folder, accessToken: nil, granted: OvationGmail.approvedScopes)
-            let manager = try Self.manager(in: folder, reply: #"{"access_token":"new","expires_in":3599,"scope":"https://www.googleapis.com/auth/gmail.send","token_type":"Bearer"}"#)
+            let manager = try Self.manager(in: folder, reply: #"{"access_token":"new","expires_in":3599,"scope":"https://www.googleapis.com/auth/gmail.send https://www.googleapis.com/auth/gmail.readonly","token_type":"Bearer"}"#)
 
             #expect(try await manager.validAccessToken() == "new")
         }
