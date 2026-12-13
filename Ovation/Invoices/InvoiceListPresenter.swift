@@ -60,8 +60,9 @@ final class InvoiceListPresenter {
         /// search matches against: a combined invoice names only its last shoot,
         /// and a search for its first must still find it.
         var shootNames: [String] = []
-        /// ovation#914. Whether this is a draft made from scratch, whose own date is
-        /// set on the invoice screen, so `Add date` on it has somewhere to go.
+        /// ovation#914. Whether this is a draft made from scratch, whose date and
+        /// client are set on the invoice screen, so `Add date` and `Choose` on it
+        /// open that screen.
         var isADraftFromScratch = false
 
         /// Whether the card counts this row, which is decided by the ACTION and
