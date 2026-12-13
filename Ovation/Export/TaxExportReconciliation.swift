@@ -60,6 +60,18 @@ struct TaxExportManifest: Codable, Equatable, Sendable {
     let paymentsAgainstInvoicesOutsideTheRange: Int
     let refundsAgainstInvoicesOutsideTheRange: Int
 
+    /// Money held for clients: payments for a client still holding money no invoice
+    /// has taken, how many and how much (ovation#96). A deposit
+    /// recorded before its booking arrived, or held off a draft still at 0.00, is
+    /// this, and so is the rest of an overpayment. It is not income: a deposit counts
+    /// only through the invoice it lands on, once that invoice is sent.
+    ///
+    /// OPTIONAL BECAUSE A RUN RECORD WRITTEN BEFORE THIS LINE EXISTED is decoded with
+    /// this type (`ExportRun.manifest`), and nil there is the truth: that run did
+    /// not count it.
+    let paymentsHeldForClients: Int?
+    let heldForClients: String?
+
     /// How many findings the reconciliation raised. A manifest carrying a count
     /// above zero describes a run that must not be handed to an accountant.
     let findings: Int
@@ -82,9 +94,9 @@ enum TaxExportFinding: Equatable, Hashable, Sendable {
     /// by sum rather than by identity, and that is stated rather than implied.
     case expenseRowsDisagree(expected: Int, found: Int)
     case expenseTotalDisagrees(expected: String, found: String)
-    /// Money that arrived and belongs to no invoice at all. Either nobody
-    /// allocated it or its allocation was released and nobody redid it; both are
-    /// money correctly sitting on a client until somebody decides where it goes.
+    /// Money that arrived and belongs to no invoice and to no client either, so it
+    /// is not held for anybody and nothing accounts for it. Money held for a client
+    /// is not this: it is the manifest's held money line (ovation#96).
     case paymentAttachedToNothing(dayKey: String)
     /// An allocation that still STANDS and whose invoice is gone (ovation#176).
     ///
@@ -198,8 +210,18 @@ struct TaxExportReconciliation: Sendable {
         // is a row, attached to one outside the range and counted as that, or a
         // finding. Nothing is allowed to be merely absent.
         var paymentsOutside = 0
+        var paymentsHeld = 0
+        var held = Money.zero
         for payment in everyPayment {
             let standing = payment.allocations.filter { $0.releasedOn == nil }
+            // HELD FOR A CLIENT IS ACCOUNTED FOR: counted on its own
+            // line, never as income, and never a refusal. Money with no client is
+            // held for nobody, so it still falls through to the finding below.
+            let isHeldForAClient = payment.client != nil && payment.unallocated > .zero
+            if isHeldForAClient {
+                paymentsHeld += 1
+                held = held + payment.unallocated
+            }
 
             // AN ALLOCATION THAT OUTLIVED ITS INVOICE IS ITS OWN FINDING
             // (ovation#176). It is reported per allocation rather than per
@@ -216,7 +238,9 @@ struct TaxExportReconciliation: Sendable {
                 // ONLY WHERE THERE IS NOTHING ORPHANED EITHER. Both firing would
                 // double the count of things to look at and give two names to one
                 // problem, which is the opposite of what separating them is for.
-                if standing.isEmpty {
+                // Money that all went back is accounted for by its refund rows,
+                // which the loop below checks.
+                if standing.isEmpty && !isHeldForAClient && payment.unallocated > .zero {
                     findings.append(.paymentAttachedToNothing(dayKey: payment.receivedOn.dayKey))
                 }
                 continue
@@ -249,6 +273,8 @@ struct TaxExportReconciliation: Sendable {
             expensesNeedingACategory: expenses.needingACategory,
             paymentsAgainstInvoicesOutsideTheRange: paymentsOutside,
             refundsAgainstInvoicesOutsideTheRange: refundsOutside,
+            paymentsHeldForClients: paymentsHeld,
+            heldForClients: held.exportAmount,
             findings: findings.count)
 
         return TaxExportReconciliation(
