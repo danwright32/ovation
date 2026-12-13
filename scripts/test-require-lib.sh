@@ -1,12 +1,16 @@
 #!/bin/bash
-# A script whose library is missing refuses, and none loads a library another way.
+# A script whose library is missing refuses, and every library is loaded by a
+# dot command straight after require_lib has checked that same path.
 #
 # ovation#399. Bash's `.` on a missing file carries on, so check-ci-workflow.sh
 # with its libraries absent printed a true summary of nothing and exited 0.
+# require_lib checks and never loads: the Slack drafts gate cannot follow a
+# function that sources its own argument (claude-config#5056), and reads a dot
+# command whose path is written out.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "require lib tests" 7
+harness_begin "require lib tests" 9
 
 LIB="scripts/lib/require.sh"
 require_target "$LIB"
@@ -19,10 +23,13 @@ check "a missing library refuses with exit 2" "$ST" "2"
 check "and nothing after it runs" "$(printf '%s' "$OUT" | grep -c CARRIED-ON)" "0"
 check "and it names the missing file" "$(printf '%s' "$OUT" | grep -c "nope.sh is missing")" "1"
 
-# 3. The CONTROL: a present library is loaded and the script carries on.
+# 3. The CONTROL: a present library passes the check, the dot command after it
+#    loads it, and the script carries on.
 printf 'lib_says() { echo LOADED; }\n' > "$WORK/present.sh"
-OUT="$( bash -c ". '$ROOT/$LIB'; require_lib '$WORK/present.sh'; lib_says" 2>&1 )"; ST=$?
-check "a present library loads and the script carries on" "$ST:$OUT" "0:LOADED"
+OUT="$( bash -c ". '$ROOT/$LIB'; require_lib '$WORK/present.sh'; . '$WORK/present.sh'; lib_says" 2>&1 )"; ST=$?
+check "a present library passes the check, loads, and the script carries on" "$ST:$OUT" "0:LOADED"
+OUT="$( bash -c ". '$ROOT/$LIB'; require_lib '$WORK/present.sh'; type lib_says >/dev/null 2>&1 && echo LOADED || echo NOT-LOADED" 2>&1 )"
+check "require_lib on its own loads nothing" "$OUT" "NOT-LOADED"
 
 # 4. THE MEASURED CASE, on a copy of this tree with one library removed: the CI
 #    workflow check refuses rather than summarising nothing and passing.
@@ -37,18 +44,37 @@ check_exit "the CI workflow check with a library missing refuses with 2, never 0
 rm "$COPY/scripts/lib/require.sh"
 check_exit "with the helper itself missing, it still refuses with 2" 2 in_copy
 
-# 6. THE CLASS, not the instance (L30): no script that is not a test loads a file
-#    any way but the bootstrap line or require_lib. Enumerated from the tree, so a
-#    script added tomorrow is covered without anybody listing it (L41, L96).
-BARE=0
-while IFS= read -r f; do
-    while IFS= read -r line; do
-        case "$line" in
-            *'lib/require.sh" 2>/dev/null ||'*) ;;
-            *) BARE=$((BARE + 1)); echo "    bare source in ${f#"$ROOT"/}: $line" >&2 ;;
-        esac
-    done < <(grep -E '^[[:space:]]*(\.|source)[[:space:]]+"' "$f")
-done < <(find "$ROOT/scripts" -name '*.sh' ! -name 'test-*' ! -name 'require.sh' -type f; echo "$ROOT/scripts/git-hooks/pre-push")
-check "no script that is not a test loads a library except through require_lib" "$BARE" "0"
+# 6. THE CLASS, not the instance (L30): in every script that is not a test, a
+#    file is loaded only by the bootstrap line or by a dot command on the line
+#    straight after require_lib of the same path, and every require_lib is
+#    followed by that dot command. Enumerated from the tree, so a script added
+#    tomorrow is covered without anybody listing it (L41, L96).
+pairing_scan() {
+    awk -v file="$2" '
+        function path(s) { sub(/^[[:space:]]*(require_lib|\.|source)[[:space:]]+/, "", s); sub(/[[:space:]]+$/, "", s); return s }
+        function unloaded() { if (prev != "") print "    require_lib not followed by its load in " file ": " prev }
+        /lib\/require\.sh" 2>\/dev\/null \|\|/ { unloaded(); prev = ""; next }
+        /^[[:space:]]*(\.|source)[[:space:]]+"/ {
+            if (prev == "" || path($0) != prev) print "    load not straight after require_lib of its path in " file ": " $0
+            prev = ""; next
+        }
+        { unloaded() }
+        /^[[:space:]]*require_lib[[:space:]]+"/ { prev = path($0); next }
+        { prev = "" }
+        END { unloaded() }
+    ' "$1"
+}
+UNPAIRED="$(
+    { find "$ROOT/scripts" -name '*.sh' ! -name 'test-*' ! -name 'require.sh' -type f; echo "$ROOT/scripts/git-hooks/pre-push"; } |
+    while IFS= read -r f; do pairing_scan "$f" "${f#"$ROOT"/}"; done
+)"
+[ -n "$UNPAIRED" ] && printf '%s\n' "$UNPAIRED" >&2
+check "every library is loaded straight after require_lib checks the same path" \
+    "$(printf '%s' "$UNPAIRED" | grep -c .)" "0"
+
+# 7. And the scan is seen to catch both halves, on a script written here.
+printf '#!/bin/bash\nrequire_lib "a.sh"\necho x\n. "b.sh"\n' > "$WORK/unpaired.sh"
+check "the pairing scan names a check with no load and a load with no check" \
+    "$(pairing_scan "$WORK/unpaired.sh" unpaired.sh | grep -c .)" "2"
 
 harness_end

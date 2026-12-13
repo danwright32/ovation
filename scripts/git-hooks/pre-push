@@ -23,7 +23,7 @@
 #   the custody never staged check          ovation#4, added below
 #   the ported artifact ancestry check      added below
 set -uo pipefail
-# ovation#399: every library is loaded through require_lib, which refuses by name
+# ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
 . "$(dirname "${BASH_SOURCE[0]}")/../lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
 
@@ -615,6 +615,7 @@ if [ ! -f "${INPUTS_LIB}" ]; then
 fi
 # shellcheck source=../lib/xcode-phase-inputs.sh
 require_lib "${INPUTS_LIB}"
+. "${INPUTS_LIB}"
 
 INPUTS_UNKNOWN=""
 FIRST_RELEVANT=""
@@ -689,6 +690,7 @@ if [ -z "${SKIP_XCODE}" ] && [ -z "${TEST_COMMAND}" ]; then
     fi
     # shellcheck source=../lib/built-product.sh
     require_lib "${PRODUCT_LIB}"
+    . "${PRODUCT_LIB}"
     # ASKED AS A FUNCTION, because it is asked twice: before, and again after the
     # gate has built them (ovation#381), through the same predicate both times.
     products_missing_now() {

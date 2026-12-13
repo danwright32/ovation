@@ -32,7 +32,7 @@
 #
 # It prints paths, job names and counts. There is nothing here to redact.
 set -uo pipefail
-# ovation#399: every library is loaded through require_lib, which refuses by name
+# ovation#399: every library is checked by require_lib, which refuses by name,
 # rather than carrying on without it. See scripts/lib/require.sh.
 . "$(dirname "${BASH_SOURCE[0]}")/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
 
@@ -394,6 +394,7 @@ fi
 # including one nobody has invented yet, refuses: an allow list fails closed and
 # a refuse list is silent about whatever it does not mention (L96).
 require_lib "$REPO_ROOT/scripts/lib/script-roles.sh"
+. "$REPO_ROOT/scripts/lib/script-roles.sh"
 
 # READ FROM STEPS, NOT FROM THE WHOLE FILE. Both workflow files here explain
 # themselves at length and name scripts while doing it, and a rule reading every
@@ -402,6 +403,7 @@ require_lib "$REPO_ROOT/scripts/lib/script-roles.sh"
 # lib/workflow-text.sh, because scripts/test-preconditions.sh asks the reverse
 # question of the same files and two readers drift (ovation#221, L370).
 require_lib "$REPO_ROOT/scripts/lib/workflow-text.sh"
+. "$REPO_ROOT/scripts/lib/workflow-text.sh"
 NAMED_CHECKS="$(workflow_step_text "$DIR" | grep -oE 'check-[a-z0-9-]+\.(sh|py)' | sort -u)"
 NAMED_COUNT="$(printf '%s' "$NAMED_CHECKS" | grep -c . || true)"
 
