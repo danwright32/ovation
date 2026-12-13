@@ -362,9 +362,13 @@ final class InvoiceListPresenter {
         ///                      (ovation#467). LIVE.
         ///   `Send`             the review sheet over that invoice, opened over
         ///                      the list (ovation#517). LIVE.
-        ///   `Add date`         setting the invoice's own date, which no screen
-        ///                      offers: the invoice screen types the SHOOT's
-        ///                      times and nothing else.
+        ///   `Add date`         setting the invoice's own date. The invoice screen
+        ///                      offers that on a draft made from scratch only
+        ///                      (ovation#914); on any other invoice it types the
+        ///                      SHOOT's times and nothing else. This word is
+        ///                      answered for every row at once, so it still goes
+        ///                      nowhere, and such a draft's date is set by
+        ///                      opening its row.
         ///   `Use it here`      applying a client's held money to this invoice,
         ///                      PRD 14, which no screen offers.
         ///   `Mark cleared`     ovation#48.
@@ -467,6 +471,12 @@ final class InvoiceListPresenter {
     /// from the other would draw two states that need opposite actions the same way.
     private static func amount(_ invoice: Invoice) -> String {
         if invoice.isUnpriced { return "no price" }
+        // A DRAFT WITH NO LINE HAS NO PRICE EITHER, and is not a comp. A comped
+        // invoice carries a line priced at zero; this one comes to zero because
+        // nothing was put on it yet, which File > New invoice leaves in the list
+        // as soon as the draft has a client. Asked of a draft only, so what an
+        // invoice already sent says here does not move.
+        if case .notSent = invoice.sentStatus, invoice.lineItems.isEmpty { return "no price" }
         // A COMPED SHOOT SAYS SO RATHER THAN SHOWING 0.00 (PRD 1b). A zero invoice
         // is an ordinary invoice that happens to total nothing, occasionally
         // drafted because a corporate client's accounts payable needs the
@@ -538,8 +548,9 @@ final class InvoiceListPresenter {
             // screen rather than a line in this switch, and ovation#450 owns that
             // question for all of them at once. Until it is answered the row offers
             // Send and the gate refuses by name, which is what the five above
-            // already do. Nothing in the app can reach this state today: the only
-            // code that creates an invoice outside tests is the Debug sample world.
+            // already do. File > New invoice reaches this state: its draft has no
+            // line until one is added, and it is kept in the list once it has
+            // a client (ovation#914).
             case .nothingIsBeingCharged:
                 continue
             // ovation#914. A MISSING KIND gets no word for the same reason, and the

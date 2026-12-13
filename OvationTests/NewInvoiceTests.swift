@@ -8,8 +8,8 @@ import Testing
 @MainActor
 struct NewInvoiceTests {
 
-    /// 2026-11-12 at noon in New York.
-    private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
+    /// Noon in New York on 2026-11-12.
+    private static let noon = Date(timeIntervalSince1970: 1_794_502_800)
     private static let today = BusinessDate.stamping(noon)
 
     private static func day(_ key: String) throws -> BusinessDate {
@@ -383,6 +383,80 @@ struct NewInvoiceTests {
         }
         #expect(try #require(try Self.invoice(booked.persistentModelID, in: container)).kind == .photography)
         #expect(try #require(try Self.invoice(sent.persistentModelID, in: container)).kind == .printSale)
+    }
+
+    /// What of the current client's can sit on a draft.
+    enum TheClients: String, CaseIterable, Sendable { case money, credit }
+
+    @Test("a draft carrying its client's money or credit refuses another client in its own sentence, and keeps the client it had",
+          arguments: TheClients.allCases)
+    func adraftCarryingItsClientsMoneyRefusesAnotherClient(carrying: TheClients) async throws {
+        let (container, clients) = try Self.store(clients: ["Gallery Nine", "Larkspur Strings"])
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let drafter = FromScratchDrafter(modelContainer: container)
+        try await drafter.apply(.client(clients[0]), to: id)
+        let context = container.mainContext
+        let draft = try #require(try context.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        switch carrying {
+        case .money:
+            let payment = Payment(client: draft.client, amount: Money(dollars: 100), method: .zelle,
+                                  receivedOn: Self.today)
+            context.insert(payment)
+            context.insert(PaymentAllocation(payment: payment, invoice: draft, amount: Money(dollars: 100),
+                                             allocatedOn: Self.today, source: .recordedWithThePayment))
+        case .credit:
+            draft.referralCredit = try #require(
+                ReferralCredit(hours: Hours(hundredths: 100), at: Pricing.standardHourlyRate,
+                               earnedFrom: nil))
+        }
+        try context.save()
+
+        await #expect(throws: FromScratchChangeRefusal.carriesTheClientsMoney) {
+            try await drafter.apply(.client(clients[1]), to: id)
+        }
+
+        #expect(try #require(try Self.invoice(id, in: container)).client?.name == "Gallery Nine")
+        #expect(FromScratchChangeRefusal.carriesTheClientsMoney.sentence
+                == "This invoice has the current client's money or credit on it. Take "
+                + "that off before choosing another client.")
+    }
+
+    // MARK: what the list shows for one
+
+    /// The list's row for this invoice and the band it sits in, as the app reads them.
+    private static func listed(_ id: PersistentIdentifier, in container: ModelContainer) throws
+        -> (band: InvoiceBand, row: InvoiceListPresenter.Row) {
+        let source = InvoiceListSource(over: container, problems: problems(), now: { noon })
+        defer { source.stop() }
+        let bands = try #require(source.list, "the list could not be read").bands
+        let band = try #require(bands.first { $0.rows.contains { $0.invoiceID == id } },
+                                "the list holds no row for the draft")
+        return (band.band, try #require(band.rows.first { $0.invoiceID == id }))
+    }
+
+    @Test("a draft from scratch kept with no line sits with the drafts to send, says it has no price rather than comped, and offers Send, which the gate refuses for charging nothing")
+    func adraftKeptWithNoLineIsListedAsADraftWithNoPrice() async throws {
+        let (container, clients) = try Self.store()
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let drafter = FromScratchDrafter(modelContainer: container)
+        try await drafter.apply(.client(clients[0]), to: id)
+
+        // With a client alone the first thing missing is the date, which the row names.
+        #expect(try Self.listed(id, in: container).row.action == InvoiceListPresenter.Action.addDate)
+
+        try await drafter.apply(.kind(.printSale), to: id)
+        try await drafter.apply(.workDay(try Self.day("2026-11-10")), to: id)
+
+        let listed = try Self.listed(id, in: container)
+        #expect(listed.band == .draftNeedsSending)
+        #expect(listed.row.client == "Gallery Nine")
+        #expect(listed.row.shootDate == "10 Nov 2026")
+        #expect(listed.row.number == "draft")
+        #expect(listed.row.amount == "no price")
+        #expect(listed.row.action == InvoiceListPresenter.Action.send)
+        #expect(try Self.screen(id, in: container).refusal
+                == ReviewGate.sentence(for: .nothingIsBeingCharged))
     }
 
     // MARK: leaving, and what a quit leaves

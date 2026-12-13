@@ -19,7 +19,8 @@ import ViewInspector
 @Suite(.timeLimit(.minutes(1)))
 struct NewInvoiceScreenTests {
 
-    private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
+    /// Noon in New York on 2026-11-12.
+    private static let noon = Date(timeIntervalSince1970: 1_794_502_800)
     private static let today = BusinessDate.stamping(noon)
 
     /// The window the app builds, over a store that lives as long as the test.
@@ -31,6 +32,27 @@ struct NewInvoiceScreenTests {
         let rail: ShellPresenter
         let shell: ShellView
         let clients: [PersistentIdentifier]
+        let writes: Writes
+    }
+
+    /// The head's writes as the shell asked for them, counted in and out, so a
+    /// test can wait for the ones in flight by name.
+    @MainActor
+    final class Writes {
+        private(set) var asked = 0
+        private(set) var answered = 0
+        func begin() { asked += 1 }
+        func end() { answered += 1 }
+
+        /// Waits until every write asked for has answered.
+        func settled() async throws {
+            var tries = 0
+            while answered != asked, tries < 300 {
+                try await Task.sleep(nanoseconds: 10_000_000)
+                tries += 1
+            }
+            try #require(answered == asked, "a write the shell asked for never answered")
+        }
     }
 
     /// - Parameter refusing: where given, every change from the head is refused with
@@ -50,6 +72,7 @@ struct NewInvoiceScreenTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let source = InvoiceListSource(over: container, problems: problems, now: { noon })
         let command = NewInvoiceCommand()
+        let writes = Writes()
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.email = "c0@example.example"
         let rail = ShellPresenter(selected: destination, rosterHasWork: { true })
@@ -62,6 +85,8 @@ struct NewInvoiceScreenTests {
             writePayment: { _, _ in nil },
             writeCleared: { _ in nil },
             writeFromScratch: { invoice, change in
+                writes.begin()
+                defer { writes.end() }
                 if let refusing, change != .left { return refusing }
                 do {
                     try await FromScratchDrafter(modelContainer: container).apply(change, to: invoice)
@@ -75,7 +100,8 @@ struct NewInvoiceScreenTests {
             newInvoice: command)
         let shell = try root.inspect().find(ShellView.self).actualView()
         return World(container: container, source: source, command: command, problems: problems,
-                     rail: rail, shell: shell, clients: made.map(\.persistentModelID))
+                     rail: rail, shell: shell, clients: made.map(\.persistentModelID),
+                     writes: writes)
     }
 
     @MainActor
@@ -375,8 +401,12 @@ struct NewInvoiceScreenTests {
         chosen.close()
 
         try await Self.closed(in: world.shell)
-        // A discard would be a write in a task of its own, so it is given time to land.
-        try await Task.sleep(nanoseconds: 200_000_000)
+        // A DISCARD WOULD BE A WRITE IN A TASK OF ITS OWN, started by the close.
+        // That task was queued on the main actor before this one, so it has asked
+        // for its write by the time this one has run, and the write is then waited
+        // for by name.
+        await Task { @MainActor in }.value
+        try await world.writes.settled()
         #expect(try Self.invoices(in: world.container).map(\.persistentModelID) == [world.command.asked].compactMap { $0 })
     }
 
