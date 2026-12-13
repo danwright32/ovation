@@ -34,9 +34,7 @@ struct LaunchDaySettingsView: View {
                     .accessibilityAddTraits(.isHeader)
                 // THE DOMAIN, said once (L604): what the day decides, which the
                 // reader cannot know from the control.
-                Text("Bookings committed before this day were invoiced in QuickBooks, "
-                     + "so Ovation leaves them there and drafts only the ones from "
-                     + "this day on.")
+                Text(LaunchCutoff.whatTheDayDecides)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

@@ -108,4 +108,11 @@ struct LaunchCutoffTests {
         #expect(why.contains("could not be read"), "it said \(why)")
         #expect(why != LaunchCutoff.notConfirmed.whyDraftingWaits)
     }
+
+    @Test("what Settings says the launch day decides names the shoot, as the rule does")
+    func settingsSaysTheShootDecides() {
+        let said = LaunchCutoff.whatTheDayDecides
+        #expect(said.hasPrefix("Shoots before this day"), "it said \(said)")
+        #expect(!said.localizedCaseInsensitiveContains("committed"), "it said \(said)")
+    }
 }

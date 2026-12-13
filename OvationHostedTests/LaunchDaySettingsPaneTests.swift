@@ -99,6 +99,19 @@ struct LaunchDaySettingsPaneTests {
         #expect(throws: Never.self) { try stayed.inspect().find(text: said) }
     }
 
+    /// The pane draws the rule's own sentence, so Settings and the rule cannot come
+    /// to name different things.
+    @Test("the pane says what the day decides in the rule's own sentence")
+    func thePaneDrawsTheRulesSentence() throws {
+        let throwaway = try ThrowawayDefaults()
+        let pane = LaunchDaySettingsPane(
+            setting: LaunchCutoffSetting(defaults: throwaway.defaults), today: Self.today)
+
+        #expect(throws: Never.self) {
+            try pane.inspect().find(text: LaunchCutoff.whatTheDayDecides)
+        }
+    }
+
     /// THE PANE IS REACHABLE, which is the other half of being wired.
     @Test("Settings presents a Bookings pane")
     func settingsPresentsThePane() throws {
