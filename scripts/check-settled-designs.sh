@@ -93,11 +93,11 @@ def seal_problem(path):
     said = done.stdout.strip()
     if done.returncode == 0:
         return None
-    if done.returncode == 1:
-        reason = said.splitlines()[-1] if said else ""
-        if reason.startswith("not sealed: "):
-            reason = reason[len("not sealed: "):]
-        return reason or "design_file.py refused it and gave no reason"
+    # Python also exits 1 when the tool crashes, so a refusal is only an exit 1 whose
+    # last line is the tool's own "not sealed: " reason.
+    reason = said.splitlines()[-1] if said else ""
+    if done.returncode == 1 and reason.startswith("not sealed: "):
+        return reason[len("not sealed: "):] or "design_file.py refused it and gave no reason"
     raise ToolFault("design_file.py --sealed exited %d on %s: %s"
                     % (done.returncode, os.path.basename(path), (said or done.stderr.strip())[:300]))
 

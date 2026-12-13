@@ -17,7 +17,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 30
+harness_begin "settled design check tests" 31
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -91,6 +91,16 @@ seal "$WORK/wrapped.html" "$WRAP/settled.html"
 OUT="$(run_on "$WRAP")"; ST=$?
 check "a decision whose text holds a newline is refused once" "$ST $(grep -c '^  [A-Z-]* ' <<< "$OUT")" "1 1"
 check "and its text's second line is not named as a decision" "$(grep -c '^  Team capacity' <<< "$OUT")" "0"
+
+# A VENDORED TOOL THAT CRASHES on its seal check exits 1 as a refusal does, with a traceback in place
+# of a reason, so it must read as a fault here and never as a refused design.
+CRASH="$WORK/crashing-copies"
+mkdir -p "$CRASH"
+{ printf 'import sys\nif "--sealed" in sys.argv:\n    raise RuntimeError("boom")\n'; cat vendor/design-rounds/design_file.py; } > "$CRASH/design_file.py"
+cp vendor/design-rounds/check-decision-map.py "$CRASH/check-decision-map.py"
+OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$CRASH" run_on "$GOOD")"; ST=$?
+check "a vendored tool that crashes is a fault in the check, not a refused design" \
+    "$ST $(grep -c '^REFUSED: settled.html' <<< "$OUT")" "3 0"
 
 # A HAND DRAWN PAGE belongs one folder up, where the record checks judge it.
 HAND="$WORK/hand"
