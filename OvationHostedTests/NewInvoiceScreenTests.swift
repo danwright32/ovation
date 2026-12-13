@@ -204,6 +204,17 @@ struct NewInvoiceScreenTests {
 
     // MARK: Command N
 
+    @Test("a draft from scratch offers its clients in name order, whatever order the store holds them in")
+    func theClientChoicesAreInNameOrder() async throws {
+        let world = try Self.world(clients: ["Larkspur Strings", "Gallery Nine"], showing: .invoices)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+
+        let screen = try await Self.pressNewInvoice(in: world)
+
+        #expect(screen.presenter.fromScratch?.clients?.map(\.name) == ["Gallery Nine", "Larkspur Strings"])
+    }
+
     @Test("New invoice opens the draft it made on the invoice screen, whatever screen was showing, with a client, a kind and a date to choose")
     func newInvoiceOpensItsDraftOnTheInvoiceScreen() async throws {
         // ON THE CLIENTS SCREEN, so the case sees New invoice bring the invoices back.
