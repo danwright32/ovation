@@ -67,9 +67,9 @@ struct InvoiceSenderTests {
     final class ScratchDocuments: @unchecked Sendable {
         let store: DocumentStore
         let root: URL
-        init() {
-            root = URL.temporaryDirectory
-                .appending(path: "ovation-sent-\(UUID().uuidString)", directoryHint: .isDirectory)
+        init(at root: URL = URL.temporaryDirectory
+                .appending(path: "ovation-sent-\(UUID().uuidString)", directoryHint: .isDirectory)) {
+            self.root = root
             store = DocumentStore(root: root)
         }
         deinit { try? FileManager.default.removeItem(at: root) }
@@ -137,7 +137,11 @@ struct InvoiceSenderTests {
 
     /// The folder every case that is not about keeping the PDF sends into. One render's
     /// bytes always land at one path, so cases sharing it cannot disturb each other.
-    static let sharedDocuments = ScratchDocuments()
+    /// AT ONE FIXED PATH, because a static is never deinitialized and a fresh folder
+    /// per run would be left behind every time. The PDFs are content addressed, so
+    /// runs and cases writing the same bytes agree on the file.
+    static let sharedDocuments = ScratchDocuments(at: URL.temporaryDirectory
+        .appending(path: "ovation-sender-tests-documents", directoryHint: .isDirectory))
 
     /// Counts the moment Gmail is made ready, which is when a browser can open.
     final class Readiness: @unchecked Sendable {
@@ -501,6 +505,9 @@ struct InvoiceSenderTests {
         #expect(issuing.document == expected)
         #expect(issuing.figures == Self.pageFigures)
         #expect(documents.store.verify(expected) == .verified)
+        let attached = try #require(gmail.sent.first?.attachments.first)
+        #expect(DocumentStore.hash(of: attached.data) == issuing.document?.sha256,
+                "the PDF Gmail carried is not the one kept")
     }
 
     /// R8. The backup checks every document the store points at, read off the raw

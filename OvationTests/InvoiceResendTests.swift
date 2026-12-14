@@ -287,6 +287,9 @@ struct InvoiceResendTests {
         let recorded = try #require(try Self.messages(id, in: container).first)
         #expect(recorded.document == expected)
         #expect(recorded.figures == InvoiceSenderTests.pageFigures)
+        let attached = try #require(gmail.sent.first?.attachments.first)
+        #expect(DocumentStore.hash(of: attached.data) == recorded.document?.sha256,
+                "the PDF Gmail carried is not the one kept")
     }
 
     @Test("a reminder or a copy whose PDF cannot be kept refuses before Gmail, and records nothing",
