@@ -125,6 +125,54 @@ struct WholeRowTests {
         #expect(pressed == 0)
     }
 
+    /// A word that draws its own disabled color, as the design records' grayed
+    /// words do, is not faded on top of it, and is still not pressable.
+    @Test("a disabled WholeTarget that draws its own disabled color keeps it, and still does nothing")
+    func anUnfadedDisabledWholeTarget() throws {
+        var pressed = 0
+        let word = Button { pressed += 1 } label: { Self.row("Delete it") }
+            .buttonStyle(WholeTarget(fadesWhenDisabled: false))
+            .foregroundStyle(Color.black)
+            .disabled(true)
+        let window = Self.hostRow(word)
+        defer { window.close() }
+
+        RealClick.click(at: Self.atTheClearEnd, in: window)
+        RealClick.click(at: Self.onTheWords, in: window)
+
+        #expect(pressed == 0)
+        #expect(try Self.darkest(word) < 0.2, "the disabled word was faded")
+    }
+
+    /// The control: the same word left to fade is drawn lighter, so the darkness
+    /// above is the style's doing and not the picture's.
+    @Test("a disabled WholeTarget left to fade is drawn lighter")
+    func aFadedDisabledWholeTarget() throws {
+        let word = Button {} label: { Self.row("Delete it") }
+            .buttonStyle(WholeTarget())
+            .foregroundStyle(Color.black)
+            .disabled(true)
+        #expect(try Self.darkest(word) > 0.3, "the disabled word was not faded")
+    }
+
+    /// The darkest any pixel of the row is drawn, 0 black and 1 white.
+    private static func darkest(_ view: some View) throws -> CGFloat {
+        let size = CGSize(width: 240, height: 40)
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "whole-target-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try OffscreenShot.capture(view.background(Color.white), size: size, scheme: .light, to: url)
+        let bitmap = try #require(NSBitmapImageRep(data: try Data(contentsOf: url)))
+        var darkest: CGFloat = 1
+        for y in 0..<bitmap.pixelsHigh {
+            for x in 0..<bitmap.pixelsWide {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) else { continue }
+                darkest = min(darkest, max(color.redComponent, color.greenComponent, color.blueComponent))
+            }
+        }
+        return darkest
+    }
+
     // MARK: the rows in the app
 
     /// Where the rail's words start and where its rows end, from the rail's own

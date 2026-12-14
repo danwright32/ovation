@@ -78,28 +78,9 @@ struct DiscountLine: View {
     /// THE MARK IS SAID AS WELL AS DRAWN. A state carried only by a colour is a
     /// state some readers never get (PRD 47, L20).
     private func unit(_ word: String, wanted: Bool) -> some View {
-        let inForce = isPercent == wanted
-        return Button { setUnit(wanted) } label: {
-            Text(word)
-                .font(.system(size: 12))
-                .foregroundStyle(inForce ? OvationPalette.background : OvationPalette.quiet)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 1)
-                .background(
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(inForce ? OvationPalette.accent : OvationPalette.chrome)
-                        .overlay(RoundedRectangle(cornerRadius: 5)
-                            .stroke(inForce ? OvationPalette.accent : OvationPalette.rule,
-                                    lineWidth: 1))
-                )
-        }
-        .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5)))
-        // SAID TWICE AND DERIVED ONCE. The trait is what VoiceOver reads as a
-        // selection and the value is what it announces, and both come from the
-        // one `inForce` above, so they cannot disagree (L544). The value is also
-        // the only one of the two a view tree test can read, which is why the
-        // case asserts on it.
-        .accessibilityAddTraits(inForce ? [.isButton, .isSelected] : [.isButton])
-        .accessibilityValue(inForce ? "in force" : "not in force")
+        // The spoken value is the only part of the mark a view tree test can read,
+        // which is why the case asserts on it.
+        ChoicePill(word: word, chosen: isPercent == wanted,
+                   spoken: ("in force", "not in force")) { setUnit(wanted) }
     }
 }

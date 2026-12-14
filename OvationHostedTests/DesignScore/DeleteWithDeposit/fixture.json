@@ -1,0 +1,7 @@
+{"client": "Cedar Hill Youth Orchestra",
+ "clientShort": "Cedar Hill",
+ "shoot": "Side by Side concert, 29 Aug 2026",
+ "deposit": {"amount": 500.00, "method": "Zelle", "on": "20 Aug 2026"},
+ "heldBefore": 0,
+ "today": "2 Oct 2026",
+ "methods": ["Check", "Zelle", "Venmo", "PayPal"]}

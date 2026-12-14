@@ -48,6 +48,9 @@ final class InvoiceEditCommand {
         let clientHasCreditBanked: Bool
         let isChargingSomething: Bool
 
+        /// Why this is not a draft that can be deleted, in the writer's own answer,
+        /// or nil where it is one.
+        let whyNotADraftToDelete: DraftDeletionRefusal?
         /// Whether it has been cancelled or deleted, which is not a state of being
         /// sent: a cancelled invoice was sent and stays so.
         let isClosed: Bool
@@ -60,6 +63,7 @@ final class InvoiceEditCommand {
             hasReferralCredit = invoice.referralCredit != nil
             clientHasCreditBanked = invoice.clientHasReferralCreditBanked
             isChargingSomething = Money.sum(of: invoice.lineItems.map(\.amount)) > .zero
+            whyNotADraftToDelete = invoice.whyItIsNotADraftToDelete
         }
     }
 
@@ -79,6 +83,9 @@ final class InvoiceEditCommand {
     var applyReferralCredit: ((PersistentIdentifier) -> Void)?
     var removeReferralCredit: ((PersistentIdentifier) -> Void)?
 
+    /// What asking to delete the draft on screen does, given by the shell: it opens
+    /// the panel that asks first. Nil where this launch has no store to write to.
+    var askToDeleteTheDraft: ((PersistentIdentifier) -> Void)?
     /// What Cancel this invoice does, given by the shell: it opens the screen's
     /// asking panel and writes nothing itself. Nil where this launch has no store
     /// to write to.
@@ -185,6 +192,33 @@ final class InvoiceEditCommand {
         return nil
     }
 
+    // MARK: deleting a draft, PRD 1b and 14o
+
+    /// The entry's words, the design record's own.
+    static let deleteDraftTitle = "Delete this draft"
+
+    /// Whether the entry is drawn at all.
+    ///
+    /// FOR A DRAFT ONLY, which is the design record's own test: its menu draws the
+    /// entry in the draft state and, for a sent invoice, the words for cancelling
+    /// instead. With no invoice open nothing has been sent, so it is drawn, as the
+    /// discount's entry is.
+    static func offersToDeleteTheDraft(_ open: Open?) -> Bool {
+        open?.sentStatus.wasSent != true
+    }
+
+    /// Why the draft on screen cannot be deleted, or nil when the panel may be
+    /// opened on it.
+    ///
+    /// SAID IN THE WRITER'S OWN WORDS AND DECIDED BY ITS OWN ANSWER, read off the
+    /// invoice when it was opened, so the entry never offers a delete the write
+    /// would refuse. Money on the draft is not a reason here: the panel asks about
+    /// it.
+    static func whyTheDraftCannotBeDeleted(_ open: Open?) -> String? {
+        guard let open else { return "No invoice is open." }
+        return open.whyNotADraftToDelete?.sentence
+    }
+
     // MARK: cancelling, PRD 13 and 13a
 
     /// The entry's words, the design record's own.
@@ -253,6 +287,14 @@ final class InvoiceEditCommand {
         let writer = open?.hasReferralCredit == true
             ? removeReferralCredit : applyReferralCredit
         return Self.whyNothingWouldRun(writerIsThere: writer != nil, container: container)
+    }
+
+    /// Why pressing Delete this draft would do nothing right now, or nil when a
+    /// press opens the panel. The same order and the same two causes as the rest.
+    func whyTheDeleteEntryIsDisabled(container: ModelContainer?) -> String? {
+        if let why = Self.whyTheDraftCannotBeDeleted(open) { return why }
+        return Self.whyNothingWouldRun(writerIsThere: askToDeleteTheDraft != nil,
+                                       container: container)
     }
 
     /// Nil while the writer is there, because then a press runs; otherwise the

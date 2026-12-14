@@ -177,6 +177,26 @@ enum DraftDeletionRefusal: Error, Equatable {
     }
 }
 
+extension Invoice {
+    /// Why this is not a draft that can be deleted, whatever money stands against
+    /// it, or nil where it is one.
+    ///
+    /// ONE ANSWER, read by the writer and by the Edit menu's entry, so the entry is
+    /// never offered on an invoice the write would refuse.
+    var whyItIsNotADraftToDelete: DraftDeletionRefusal? {
+        if let closure { return .alreadyClosed(on: closure.closedOn.dayKey) }
+        switch sentStatus {
+        case .notSent: break
+        case .sent: return .sent
+        case .attempting, .couldNotDetermine: return .sendIsUnsettled
+        }
+        // A NUMBER HELD BY A REVIEW COUNTS, because the number may already be on a
+        // copy somebody saw, and a gap in the sequence is cancel's to explain.
+        if let number { return .numbered(number) }
+        return nil
+    }
+}
+
 @ModelActor
 actor InvoiceCloser {
 
@@ -362,17 +382,7 @@ actor InvoiceCloser {
             .first(where: { $0.persistentModelID == invoiceID }) else {
             throw DraftDeletionRefusal.noSuchInvoice
         }
-        if let closure = invoice.closure {
-            throw DraftDeletionRefusal.alreadyClosed(on: closure.closedOn.dayKey)
-        }
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: throw DraftDeletionRefusal.sent
-        case .attempting, .couldNotDetermine: throw DraftDeletionRefusal.sendIsUnsettled
-        }
-        // A NUMBER HELD BY A REVIEW COUNTS, because the number may already be on a
-        // copy somebody saw, and a gap in the sequence is cancel's to explain.
-        if let number = invoice.number { throw DraftDeletionRefusal.numbered(number) }
+        if let refusal = invoice.whyItIsNotADraftToDelete { throw refusal }
 
         let paid = invoice.amountPaid
         if paid > .zero {

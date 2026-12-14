@@ -43,6 +43,11 @@ enum OvationWindow {
     /// The rail's width, which every screen's content is laid out beside.
     static let railWidth: CGFloat = 208
 
+    /// The name of the space whose origin is the window's top left corner, title
+    /// bar included, so a panel floated over one screen can find the whole window.
+    /// `ShellView` names it; `View.ovationWindowSpace()` is how.
+    static let coordinateSpace = "the Ovation window"
+
     /// Whether a list whose own width is `listWidth` should put the shoot under the
     /// client. The list sits beside the rail, so the window it is in is the list
     /// plus the rail, and the rule is stated for the window because that is what
