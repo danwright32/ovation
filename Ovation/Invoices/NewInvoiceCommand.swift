@@ -35,7 +35,8 @@ final class NewInvoiceCommand {
     private(set) var asked: PersistentIdentifier?
 
     /// Why the screen cannot take a new invoice at this moment, or nil. Published
-    /// by the shell, which is the only thing that knows a sheet is open over it.
+    /// by the shell, which is the only thing that knows a sheet or a panel is open
+    /// over it.
     var whyTheScreenIsBusy: String?
 
     /// Why a press would do nothing, or nil when it would run.

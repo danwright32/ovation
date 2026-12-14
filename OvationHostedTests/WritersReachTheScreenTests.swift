@@ -701,7 +701,6 @@ struct WritersReachTheScreenTests {
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
                                        clock: { noon })
         let command = NewInvoiceCommand()
-        let edits = InvoiceEditCommand()
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.email = "c0@example.example"
@@ -728,7 +727,7 @@ struct WritersReachTheScreenTests {
             writeCleared: { _ in "refused by writeCleared" },
             writeHeldMoney: { _, _ in "refused by writeHeldMoney" },
             writeDeletion: { _, _ in "refused by writeDeletion" },
-            edits: edits, reviewer: reviewer,
+            edits: InvoiceEditCommand(), reviewer: reviewer,
             writeFromScratch: { _, change in change == .left ? nil : "refused by writeFromScratch" },
             newInvoice: command)
         let shell = try Self.shell(of: root)
@@ -738,10 +737,10 @@ struct WritersReachTheScreenTests {
         let invoice = draft.invoice.persistentModelID
         #expect(Self.names(held: Self.held(on: screen)) == [], "the shell held something before any press")
 
-        // One press for each thing the shell can hold. The payment sheet is left
-        // closed and nothing is recorded, because New invoice is refused over an
-        // open sheet, and a mark needs a payment that was written. The cancel
-        // panel is never open here: a draft has nothing to cancel.
+        // One press for each thing the shell can hold. The payment sheet and the
+        // delete and cancel panels are left closed and nothing is recorded, because
+        // New invoice is refused over each of them, and a mark needs a payment that
+        // was written.
         let setTime = try #require(screen.setTime)
         setTime(draft.shoot.persistentModelID, .start, ClockTime("20:00"))
         let setDueDate = try #require(screen.setDueDate)
@@ -764,12 +763,7 @@ struct WritersReachTheScreenTests {
         heldMoney.apply(invoice)
         let history = try #require(screen.history)
         history.toggle()
-        let askToDelete = try #require(edits.askToDeleteTheDraft)
-        askToDelete(invoice)
-        let deletion = try #require(screen.deletion)
-        deletion.delete(nil)
-        let pressed = ["deletion.isOpen", "deletion.refused", "discountSettled", "heldMoney.refused",
-                       "history.isOpen", "payment.refused",
+        let pressed = ["discountSettled", "heldMoney.refused", "history.isOpen", "payment.refused",
                        "payment.refusedClearing", "refused", "refusedDate", "refusedLine",
                        "refusedResend", "refusedReview", "refusedTax"]
         var before: [String] = []

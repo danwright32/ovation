@@ -61,9 +61,12 @@ struct NewInvoiceScreenTests {
     ///     its list once, as it is built.
     ///   - refusing: where given, every change from the head is refused with this
     ///     sentence in place of being written.
+    ///   - edits: where given, the window has the Edit menu and a writer for
+    ///     Delete this draft, which is what the menu's entry opens the panel with.
     private static func world(clients names: [String] = ["Gallery Nine", "Larkspur Strings"],
                               over stored: (ModelContainer, [PersistentIdentifier])? = nil,
                               refusing: String? = nil,
+                              edits: InvoiceEditCommand? = nil,
                               showing destination: Destination = .invoices) throws -> World {
         let (container, clients) = try stored ?? store(clients: names)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
@@ -81,6 +84,8 @@ struct NewInvoiceScreenTests {
             openInvoice: { id in source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture) },
             writePayment: { _, _ in nil },
             writeCleared: { _ in nil },
+            writeDeletion: edits == nil ? nil : { _, _ in nil },
+            edits: edits,
             writeFromScratch: { invoice, change in
                 writes.begin()
                 defer { writes.end() }
@@ -648,6 +653,38 @@ struct NewInvoiceScreenTests {
         #expect(try Self.invoices(in: world.container).count == 1, "a draft was made under an open sheet")
 
         payment.close()
+        for _ in 0..<300 where world.command.whyTheScreenIsBusy != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(world.command.whyItCannotRun(container: world.container) == nil)
+    }
+
+    @Test("while the Delete this draft panel is open New invoice is refused with the reason, a press makes no draft and leaves the panel over its draft, and the refusal stops when the panel closes")
+    func newInvoiceIsRefusedOverTheDeletePanel() async throws {
+        let edits = InvoiceEditCommand()
+        let world = try Self.world(edits: edits)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        _ = try await Self.pressNewInvoice(in: world)
+        let draft = try #require(world.command.asked)
+        let ask = try #require(edits.askToDeleteTheDraft, "the shell gave the menu nothing to open")
+        ask(draft)
+        _ = try await Self.screen(in: world.shell, "the Delete this draft panel never opened") {
+            $0.deletion?.isOpen == true
+        }
+        for _ in 0..<300 where world.command.whyTheScreenIsBusy == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(world.command.whyItCannotRun(container: world.container)
+                == "The Delete this draft panel is open. Close it before starting a new invoice.")
+        #expect(world.command.press(now: Self.noon, container: world.container,
+                                    problems: world.problems) == nil)
+        #expect(try Self.invoices(in: world.container).count == 1, "a draft was made under an open panel")
+        let under = try #require(try await Self.current(in: world.shell), "the draft left the screen")
+        #expect(under.presenter.editMenuFacts.id == draft, "another invoice took the draft's place")
+        #expect(under.deletion?.isOpen == true, "the press closed the panel")
+
+        try #require(under.deletion).close()
         for _ in 0..<300 where world.command.whyTheScreenIsBusy != nil {
             try await Task.sleep(nanoseconds: 10_000_000)
         }

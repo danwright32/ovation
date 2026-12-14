@@ -287,15 +287,24 @@ struct ShellView: View {
 
     // MARK: an invoice from scratch (ovation#914)
 
-    /// Why New invoice cannot open a draft at this moment, or nil. A sheet over the
-    /// window belongs to the invoice under it, and a draft opened beneath one would
-    /// leave the sheet describing an invoice that is no longer on screen.
+    /// Why New invoice cannot open a draft at this moment, or nil. A sheet or a
+    /// panel over the window belongs to the invoice under it, and a draft opened
+    /// beneath one would take away the invoice it is asking about, with a write it
+    /// had already started left nowhere to answer.
     private var whyNoNewInvoiceNow: String? {
         if openReview != nil {
             return "A review is open. Close it before starting a new invoice."
         }
         if onScreen?.payingIsOpen == true {
             return "A payment is being recorded. Close it before starting a new invoice."
+        }
+        if onScreen?.deletingIsOpen == true {
+            return "The \(InvoiceEditCommand.deleteDraftTitle) panel is open. "
+                 + "Close it before starting a new invoice."
+        }
+        if onScreen?.cancelAsking != nil {
+            return "The \(InvoiceEditCommand.cancelInvoiceTitle) panel is open. "
+                 + "Close it before starting a new invoice."
         }
         return nil
     }
