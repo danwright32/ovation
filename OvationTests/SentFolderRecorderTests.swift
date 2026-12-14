@@ -17,7 +17,8 @@ struct SentFolderRecorderTests {
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
     private static let sentAt = Date(timeIntervalSince1970: 1_794_506_400)
     private static let attempt = SentStatus.attempting(SendAttempt(
-        destination: ["booker@client.example"], wasRedirected: false, renderSHA256: "abc", startedAt: noon))
+        destination: ["booker@client.example"], wasRedirected: false, renderSHA256: "abc", startedAt: noon,
+        document: nil))
 
     @discardableResult
     private static func add(_ status: SentStatus, number: Int64? = 1_123, to container: ModelContainer,
