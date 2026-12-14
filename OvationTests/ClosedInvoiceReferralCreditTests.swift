@@ -30,6 +30,19 @@ struct ClosedInvoiceReferralCreditTests {
         #expect(try world.balance() == World.earned)
     }
 
+    @Test("canceling a numbered invoice that was never sent gives the credit hours back")
+    func cancelingANumberedUnsentInvoiceGivesTheHoursBack() async throws {
+        let world = try await World()
+        try world.number()
+        #expect(try world.balance() == .zero)
+
+        try await world.closer().cancel(world.invoiceID, reason: World.reason,
+                                        on: World.today, now: World.now)
+
+        #expect(try world.invoice(world.invoiceID).closure != nil)
+        #expect(try world.balance() == World.earned)
+    }
+
     @Test("deleting a draft that carries a credit gives the hours back, with no write to the ledger")
     func deletingADraftGivesTheHoursBack() async throws {
         let world = try await World()
@@ -219,6 +232,16 @@ struct ClosedInvoiceReferralCreditTests {
                 .first { $0.persistentModelID == invoiceID })
             invoice.number = 1_200
             invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.now))
+            try writer.save()
+        }
+
+        /// Gives the draft a number without sending it, which is how a send that never
+        /// went out leaves an invoice.
+        func number() throws {
+            let writer = ModelContext(container)
+            let invoice = try #require(try writer.fetch(FetchDescriptor<Invoice>())
+                .first { $0.persistentModelID == invoiceID })
+            invoice.number = 1_200
             try writer.save()
         }
 
