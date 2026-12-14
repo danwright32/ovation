@@ -98,10 +98,7 @@ extension OvationSchemaV10 {
         }
 
         /// What this shoot charges for, where it charges at all.
-        var billedHours: Hours? {
-            guard case .some(.priced(let priced)) = duration else { return nil }
-            return priced.billed
-        }
+        var billedHours: Hours? { ShootDuration.billedHours(from: shotFrom, until: shotUntil) }
 
         /// What this shoot still needs before it can be priced, or nil when both
         /// times are in.

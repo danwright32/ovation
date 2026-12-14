@@ -112,10 +112,9 @@ extension OvationSchemaV10 {
         /// writer settles it.
         var billedHours: Hours? { shoot?.billedHours ?? hours }
 
-        /// What this line comes to.
+        /// What this line comes to, by the rule an invoice's charges price it by.
         var amount: Money {
-            guard let billedHours else { return unitAmount }
-            return Money.charge(for: billedHours, at: unitAmount)
+            InvoiceCharges.Line.amount(billedHours: billedHours, unitAmount: unitAmount)
         }
 
         /// This line charged the same way on another invoice, where `shoot` is that
