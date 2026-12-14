@@ -328,4 +328,24 @@ extension Invoice {
             context.delete(row)
         }
     }
+
+    /// New rows on this invoice for every shoot and line in `charges`, each line
+    /// linked to the new copy of its shoot, never to the shoot it was read from:
+    /// a line still pointing at another invoice's shoot would be priced by times
+    /// edited there. `serviceTypes` resolves each line's service type by its id.
+    func addCopies(of charges: InvoiceCharges, serviceTypes: [UUID: ServiceType]) {
+        var copies: [UUID: Shoot] = [:]
+        for shoot in charges.shoots {
+            let copy = Shoot(name: shoot.name, when: shoot.when, venue: shoot.venue)
+            copy.bookingKey = shoot.bookingKey
+            copy.shotFrom = shoot.shotFrom
+            copy.shotUntil = shoot.shotUntil
+            add(copy)
+            copies[shoot.id] = copy
+        }
+        for line in charges.lines {
+            add(LineItem.charging(line, for: line.shootID.flatMap { copies[$0] },
+                                  serviceType: line.serviceTypeID.flatMap { serviceTypes[$0] }))
+        }
+    }
 }

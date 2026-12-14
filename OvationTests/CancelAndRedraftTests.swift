@@ -85,6 +85,53 @@ struct CancelAndRedraftTests {
         #expect(old.orderedShoots.count == 1 && old.orderedLineItems.count == 2)
     }
 
+    /// THE WHOLE VALUE, NOT A LIST OF FIELDS, so a field `InvoiceCharges` carries is
+    /// carried by a redraft without this test or the redraft naming it (ovation#950).
+    @Test("the draft charges what the canceled invoice charged, on its own rows and dates")
+    func theDraftChargesWhatTheOriginalCharged() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice(number: 1_200)
+        let type = ServiceType(name: "Rush turnaround", role: .ordinary, defaultUnitAmount: Money(dollars: 150))
+        world.context.insert(type)
+        invoice.orderedLineItems[1].serviceType = type
+        invoice.orderedShoots[0].shotFrom = ClockTime(hour: 19, minute: 0)
+        invoice.orderedShoots[0].shotUntil = ClockTime(hour: 21, minute: 30)
+        try world.save()
+
+        let draftID = try await world.redraft(invoice)
+
+        let old = try world.reread(invoice).charges
+        let draft = try world.read(draftID).charges
+        #expect(Set(draft.shoots.map(\.id)).isDisjoint(with: old.shoots.map(\.id)))
+        #expect(Set(draft.lines.map(\.id)).isDisjoint(with: old.lines.map(\.id)))
+        var expected = old
+        expected.invoiceDate = draft.invoiceDate
+        expected.dueDate = draft.dueDate
+        #expect(draft.invoiceDate?.dayKey == World.today.dayKey)
+        #expect(Self.byPosition(draft) == Self.byPosition(expected))
+    }
+
+    /// The value with every shoot and line identified by its position, so two
+    /// invoices charging the same things on different rows compare equal.
+    private static func byPosition(_ charges: InvoiceCharges) -> InvoiceCharges {
+        func id(_ kind: Int, _ position: Int) -> UUID {
+            UUID(uuidString: String(format: "00000000-0000-0000-%04d-%012d", kind, position)) ?? UUID()
+        }
+        let shootIDs = Dictionary(charges.shoots.enumerated().map { ($1.id, id(1, $0)) },
+                                  uniquingKeysWith: { first, _ in first })
+        var renamed = charges
+        renamed.shoots = charges.shoots.enumerated().map { position, shoot in
+            InvoiceCharges.Shoot(id: id(1, position), name: shoot.name, when: shoot.when, venue: shoot.venue,
+                                 bookingKey: shoot.bookingKey, shotFrom: shoot.shotFrom, shotUntil: shoot.shotUntil)
+        }
+        renamed.lines = charges.lines.enumerated().map { position, line in
+            InvoiceCharges.Line(id: id(2, position), summary: line.summary, hours: line.hours,
+                                unitAmount: line.unitAmount, serviceTypeID: line.serviceTypeID,
+                                shootID: line.shootID.flatMap { shootIDs[$0] })
+        }
+        return renamed
+    }
+
     // MARK: when the draft falls due
 
     @Test("the draft of an invoice dated weeks ago is dated the day it is made and falls due the original's own terms after that day, keeping neither of the original's dates",

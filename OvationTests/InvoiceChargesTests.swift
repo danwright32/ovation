@@ -85,6 +85,48 @@ struct InvoiceChargesTests {
         #expect(charges.lines.map { $0.summary } == ["Photography", "Rush turnaround"])
         #expect(charges.lines.first?.shootID == charges.shoots.first?.id)
     }
+
+    // MARK: putting charges back
+
+    @Test("a value written back lands on the same rows, and an unchanged value changes nothing")
+    func aValueWrittenBackLandsInPlace() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try InvoiceChargesEdge.timedShoot.build(in: context)
+        let before = invoice.charges
+
+        try invoice.write(before, in: context)
+        #expect(invoice.charges == before)
+
+        var changed = before
+        changed.lines[1].summary = "Rush turnaround, 24 hours"
+        changed.shoots[0].venue = "Fictive Annex"
+        try invoice.write(changed, in: context)
+        #expect(invoice.charges == changed)
+    }
+
+    @Test("a change writing back cannot carry is refused, and the invoice is left as it was", arguments: [
+        "a referral credit", "a tax status", "a new line", "a shoot taken away", "a line relinked",
+    ])
+    func aChangeItCannotCarryIsRefused(change: String) throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try InvoiceChargesEdge.timedShoot.build(in: context)
+        let before = invoice.charges
+        var changed = before
+        changed.lines[1].summary = "This must not be written"
+        switch change {
+        case "a referral credit":
+            changed.referralCredit = ReferralCredit(hours: Hours(whole: 1), at: Money(dollars: 250), earnedFrom: nil)
+        case "a tax status": changed.taxStatus = .exempt
+        case "a new line":
+            changed.lines.append(InvoiceCharges.Line(id: UUID(), summary: "Preview images", hours: nil,
+                                                     unitAmount: .zero, serviceTypeID: nil, shootID: nil))
+        case "a shoot taken away": changed.shoots.removeAll()
+        default: changed.lines[0].shootID = nil
+        }
+
+        #expect(throws: InvoiceChargesRefusal.notWrittenHere) { try invoice.write(changed, in: context) }
+        #expect(invoice.charges == before)
+    }
 }
 
 /// One invoice the design never drew, with the figures `Invoice` gave it before it

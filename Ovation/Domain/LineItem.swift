@@ -117,15 +117,16 @@ extension OvationSchemaV10 {
             InvoiceCharges.Line.amount(billedHours: billedHours, unitAmount: unitAmount)
         }
 
-        /// This line charged the same way on another invoice, where `shoot` is that
-        /// invoice's copy of this line's shoot (ovation#47, Cancel and redraft).
+        /// A new line charging what `charge` does, where `shoot` is the new copy of
+        /// the shoot it names (ovation#47, Cancel and redraft).
         ///
-        /// THE COPY NAMES A SHOOT ONLY WHERE THIS LINE DOES, so a flat charge stays
+        /// THE COPY NAMES A SHOOT ONLY WHERE THE CHARGE DOES, so a flat charge stays
         /// unable to reach one, which is the rule `hourly` and `flat` exist to keep.
-        func copy(for shoot: Shoot?) -> LineItem {
-            let line = LineItem(summary: summary, hours: hours, unitAmount: unitAmount)
+        static func charging(_ charge: InvoiceCharges.Line, for shoot: Shoot?,
+                             serviceType: ServiceType?) -> LineItem {
+            let line = LineItem(summary: charge.summary, hours: charge.hours, unitAmount: charge.unitAmount)
             line.serviceType = serviceType
-            line.shoot = self.shoot == nil ? nil : shoot
+            line.shoot = charge.shootID == nil ? nil : shoot
             return line
         }
     }
