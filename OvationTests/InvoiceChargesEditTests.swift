@@ -51,13 +51,29 @@ struct InvoiceChargesEditTests {
         #expect(after.pricing.charged == Money(dollars: 950))
     }
 
-    @Test("a line with no shoot can be given hours, and is then priced by them")
-    func aLineWithNoShootTakesHours() throws {
-        let after = try Self.booked().editingLine(Self.rush, summary: "Second shooter", hours: Hours(tenths: 25),
-                                                   unitAmount: Money(dollars: 100))
+    /// THE ovation#431 SHAPE: $150 of rush turnaround given three hours would come
+    /// to $450 on an invoice that adds up against its own parts.
+    @Test("a flat charge is refused hours rather than multiplied by them")
+    func aFlatChargeRefusesHours() throws {
+        #expect(throws: InvoiceChargesRefusal.flatChargeTakesNoHours) {
+            try Self.booked().editingLine(Self.rush, summary: "Rush turnaround", hours: Hours(whole: 3),
+                                          unitAmount: Money(dollars: 150))
+        }
+    }
 
-        #expect(after.lines[1].hours == Hours(tenths: 25))
+    @Test("a line charged by its own hours takes new hours, and refuses having them cleared")
+    func aLineByItsOwnHoursTakesHours() throws {
+        var before = try Self.booked()
+        before.lines[1].hours = Hours(whole: 2)
+        before.lines[1].unitAmount = Money(dollars: 100)
+
+        let after = try before.editingLine(Self.rush, summary: "Second shooter", hours: Hours(tenths: 25),
+                                           unitAmount: Money(dollars: 100))
         #expect(after.amount(of: after.lines[1]) == Money(dollars: 250))
+
+        #expect(throws: InvoiceChargesRefusal.hoursCannotBeCleared) {
+            try before.editingLine(Self.rush, summary: "Second shooter", hours: nil, unitAmount: Money(dollars: 100))
+        }
     }
 
     @Test("a shoot's line takes its hours from the shoot's times, so new hours on it are refused")
@@ -68,11 +84,16 @@ struct InvoiceChargesEditTests {
             try before.editingLine(Self.photography, summary: "Photography", hours: Hours(whole: 4),
                                    unitAmount: Money(dollars: 250))
         }
-        // Its words and its rate still change, with its hours left as they are.
-        let after = try before.editingLine(Self.photography, summary: "Photography, gala", hours: nil,
-                                           unitAmount: Money(dollars: 275))
-        #expect(after.lines[0].summary == "Photography, gala")
-        #expect(after.amount(of: after.lines[0]) == Money(dollars: 825))
+        // Its words and its rate still change, with its hours left as they are, whether
+        // the form hands back no hours or the hours it shows, which are the times'.
+        for shown in [nil, Hours(whole: 3)] {
+            let after = try before.editingLine(Self.photography, summary: "Photography, gala", hours: shown,
+                                               unitAmount: Money(dollars: 275))
+            #expect(after.lines[0].summary == "Photography, gala")
+            #expect(after.lines[0].hours == before.lines[0].hours)
+            #expect(after.amount(of: after.lines[0]) == Money(dollars: 825))
+        }
+        #expect(InvoiceChargesRefusal.hoursComeFromTheShoot.sentence.contains("start and end times"))
     }
 
     @Test("a blank summary is refused, because the line would print with no words")
@@ -129,32 +150,56 @@ struct InvoiceChargesEditTests {
 
     // MARK: moving a shoot's date
 
-    @Test("moving the shoot moves the invoice date with it, and a due date still after it stays")
-    func theInvoiceDateFollowsTheShoot() throws {
-        let after = try Self.booked().movingShoot(Self.gala, to: try Self.day("2026-11-19"),
-                                                   terms: PaymentTerms.standing(days: 14))
+    /// THE PRINTED TERMS ARE THE DAYS BETWEEN THE TWO DATES (PRD 9), so the due date
+    /// moves by exactly the days the invoice date moves and "within N days" reads the
+    /// same after the move, later or earlier.
+    @Test("moving the shoot moves the invoice date with it, and the due date by the same days",
+          arguments: [("2026-11-19", "2026-12-03"), ("2026-12-03", "2026-12-17"), ("2026-11-05", "2026-11-19")])
+    func theDatesMoveTogether(to: String, due: String) throws {
+        let after = try Self.booked().movingShoot(Self.gala, to: try Self.day(to))
 
-        #expect(after.shoots[0].when == .dayOnly(try Self.day("2026-11-19")))
-        #expect(after.invoiceDate?.dayKey == "2026-11-19")
-        #expect(after.dueDate?.dayKey == "2026-11-26", "a due date still after the invoice date is Dan's to keep")
+        #expect(after.shoots[0].when == .dayOnly(try Self.day(to)))
+        #expect(after.invoiceDate?.dayKey == to)
+        #expect(after.dueDate?.dayKey == due)
     }
 
-    @Test("a due date the move would leave before the invoice date is moved by the client's terms")
-    func aDueDateLeftBehindIsMovedByTerms() throws {
-        let after = try Self.booked().movingShoot(Self.gala, to: try Self.day("2026-12-03"),
-                                                   terms: PaymentTerms.standing(days: 30))
+    @Test("on receipt stays on receipt")
+    func onReceiptStaysOnReceipt() throws {
+        var before = try Self.booked()
+        before.dueDate = before.invoiceDate
 
-        #expect(after.invoiceDate?.dayKey == "2026-12-03")
-        #expect(after.dueDate?.dayKey == "2027-01-02")
-        #expect(!InvoiceCharges.isDue(after.dueDate, before: after.invoiceDate))
+        let after = try before.movingShoot(Self.gala, to: try Self.day("2026-12-01"))
+
+        #expect(after.dueDate?.dayKey == "2026-12-01")
     }
 
-    @Test("a due date equal to the new invoice date stays, because on receipt is a real term")
-    func aDueDateOnTheDayStays() throws {
-        let after = try Self.booked().movingShoot(Self.gala, to: try Self.day("2026-11-26"),
-                                                   terms: PaymentTerms.standing(days: 14))
+    /// A REDRAFT IS DATED THE DAY IT WAS MADE, not its shoot's day; moving its shoot
+    /// dates it by the shoot like any booked draft, which is Dan's to revisit, and
+    /// its terms still read the same.
+    @Test("a redraft dated after its shoot is dated by the shoot once the shoot moves, its terms kept")
+    func aRedraftIsDatedByItsShootOnceMoved() throws {
+        var before = try Self.booked()
+        before.shoots[0].when = .dayOnly(try Self.day("2026-11-03"))
+        before.invoiceDate = try Self.day("2026-12-14")
+        before.dueDate = try Self.day("2026-12-28")
 
-        #expect(after.dueDate?.dayKey == "2026-11-26")
+        let after = try before.movingShoot(Self.gala, to: try Self.day("2026-11-04"))
+
+        #expect(after.invoiceDate?.dayKey == "2026-11-04")
+        #expect(after.dueDate?.dayKey == "2026-11-18")
+    }
+
+    @Test("no due date stays no due date, and a due date with no invoice date to count from is refused, never cleared")
+    func aDueDateIsNeverCleared() throws {
+        var undated = try Self.booked()
+        undated.dueDate = nil
+        #expect(try undated.movingShoot(Self.gala, to: try Self.day("2026-11-19")).dueDate == nil)
+
+        var noInvoiceDate = try Self.booked()
+        noInvoiceDate.invoiceDate = nil
+        #expect(throws: InvoiceChargesRefusal.dueDateCannotBeWorkedOut) {
+            try noInvoiceDate.movingShoot(Self.gala, to: try Self.day("2026-11-19"))
+        }
     }
 
     @Test("on an invoice with two shoots the invoice is dated by the earlier one after the move")
@@ -164,14 +209,15 @@ struct InvoiceChargesEditTests {
                                                   when: .dayOnly(try Self.day("2026-11-10")), venue: nil,
                                                   bookingKey: "booking-2", shotFrom: nil, shotUntil: nil))
         before.invoiceDate = try Self.day("2026-11-10")
+        before.dueDate = try Self.day("2026-11-24")
 
-        let later = try before.movingShoot(Self.gala, to: try Self.day("2026-11-20"),
-                                           terms: PaymentTerms.standing(days: 14))
+        let later = try before.movingShoot(Self.gala, to: try Self.day("2026-11-20"))
         #expect(later.invoiceDate?.dayKey == "2026-11-10", "the rehearsal is still the earlier shoot")
+        #expect(later.dueDate?.dayKey == "2026-11-24", "the invoice date did not move, so neither does the due date")
 
-        let earlier = try before.movingShoot(Self.gala, to: try Self.day("2026-11-05"),
-                                             terms: PaymentTerms.standing(days: 14))
+        let earlier = try before.movingShoot(Self.gala, to: try Self.day("2026-11-05"))
         #expect(earlier.invoiceDate?.dayKey == "2026-11-05")
+        #expect(earlier.dueDate?.dayKey == "2026-11-19")
     }
 
     @Test("a timed shoot keeps its clock times and its length when it moves across the clock change")
@@ -184,7 +230,7 @@ struct InvoiceChargesEditTests {
         let startDay = starts.day
 
         let moved = try #require(BusinessCalendar.day(7, after: startDay))
-        let after = try before.movingShoot(Self.gala, to: moved, terms: PaymentTerms.standing(days: 14))
+        let after = try before.movingShoot(Self.gala, to: moved)
 
         guard case .timed(let newStart, let newEnd) = try #require(after.shoots[0].when),
               case .timed(let oldStart, let oldEnd) = starts else {
@@ -202,7 +248,7 @@ struct InvoiceChargesEditTests {
     @Test("a shoot the invoice does not have is refused")
     func anUnknownShootIsRefused() throws {
         #expect(throws: InvoiceChargesRefusal.noSuchShoot) {
-            try Self.booked().movingShoot(UUID(), to: try Self.day("2026-11-19"), terms: PaymentTerms.standard)
+            try Self.booked().movingShoot(UUID(), to: try Self.day("2026-11-19"))
         }
     }
 

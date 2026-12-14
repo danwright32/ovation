@@ -223,7 +223,8 @@ struct InvoiceDocument: Equatable, Sendable {
         strip = [["Bill to", client.name], ["Invoice", String(number)], ["Issued", issued]]
         title = "Invoice"
         columns = ["Description", "Hours", "Rate", "Amount"]
-        items = try invoice.orderedLineItems.map(Self.row)
+        let charges = invoice.charges
+        items = try invoice.orderedLineItems.map { try Self.row($0, pricedBy: charges) }
         money = Self.moneyRows(invoice, taxed: invoice.taxStatusCharged?.isTaxed ?? true)
         // A BLOCK WITH NOTHING TO SAY IS LEFT OFF, rather than drawn as a heading
         // over a gap (ovation#319). The page is still BUILT when a required line is
@@ -246,7 +247,12 @@ struct InvoiceDocument: Equatable, Sendable {
     /// A shoot's line is named for the shoot, with its venue and day beneath. An
     /// extra is a type and an amount (PRD 51f), and the app holds no field for a
     /// line of detail beneath it, so none is written.
-    private static func row(_ item: LineItem) throws -> [String] {
+    ///
+    /// PRICED BY THE INVOICE'S CHARGES, the value its total is summed from, so a row
+    /// and the total it adds into find the line's shoot the same way.
+    private static func row(_ item: LineItem, pricedBy charges: InvoiceCharges) throws -> [String] {
+        let charge = InvoiceCharges.Line.reading(item)
+        let billedHours = charges.billedHours(of: charge)
         var beneath: [String] = []
         if let shoot = item.shoot {
             if let venue = shoot.venue, !venue.isEmpty { beneath.append(venue) }
@@ -261,9 +267,9 @@ struct InvoiceDocument: Equatable, Sendable {
             // THE HOURS THE LINE ACTUALLY CHARGES (ovation#43). A shoot that has
             // been timed decides them, so the figure the client reads and the times
             // Dan typed are one fact rather than two that can be made to disagree.
-            item.billedHours.map(PDFText.hours) ?? "",
-            item.billedHours == nil ? "" : PDFText.money(item.unitAmount),
-            PDFText.money(item.amount),
+            billedHours.map(PDFText.hours) ?? "",
+            billedHours == nil ? "" : PDFText.money(item.unitAmount),
+            PDFText.money(charges.amount(of: charge)),
         ]
     }
 

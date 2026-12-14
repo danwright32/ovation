@@ -25,11 +25,8 @@ actor InvoiceDueDateWriter {
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw InvoiceDueDateRefusal.noSuchInvoice }
 
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: throw InvoiceDueDateRefusal.invoiceWasSent
-        case .attempting, .couldNotDetermine: throw InvoiceDueDateRefusal.sendIsUnsettled
-        }
+        try invoice.refuseUnlessUnsent(sent: InvoiceDueDateRefusal.invoiceWasSent,
+                                       unsettled: InvoiceDueDateRefusal.sendIsUnsettled)
 
         // A DUE DATE BEFORE THE INVOICE DATE IS REFUSED rather than saved and
         // rendered, by the one rule moving a shoot's date also keeps.

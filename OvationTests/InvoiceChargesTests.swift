@@ -127,6 +127,84 @@ struct InvoiceChargesTests {
         #expect(throws: InvoiceChargesRefusal.notWrittenHere) { try invoice.write(changed, in: context) }
         #expect(invoice.charges == before)
     }
+
+    /// WRITE REFUSES ON ITS OWN, whoever calls it, so a caller that forgets to ask
+    /// cannot overwrite a document a client holds.
+    @Test("writing back refuses a sent or unsettled invoice with the line writer's own refusals", arguments: [
+        SentStatus.sent(route: .ovationSentIt, at: Date(timeIntervalSince1970: 1_794_531_600)),
+        SentStatus.couldNotDetermine(checkedAt: Date(timeIntervalSince1970: 1_794_531_600)),
+    ])
+    func writingRefusesASentInvoice(status: SentStatus) throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try InvoiceChargesEdge.timedShoot.build(in: context)
+        invoice.number = 1_123
+        invoice.recordSendState(status)
+        let before = invoice.charges
+        var changed = before
+        changed.taxRate = TaxRate(thousandthsOfAPercent: 4_000)
+
+        let expected: InvoiceLineRefusal
+        if case .sent = status { expected = .invoiceWasSent } else { expected = .sendIsUnsettled }
+        #expect(throws: expected) { try invoice.write(changed, in: context) }
+        #expect(invoice.charges == before)
+    }
+
+    @Test("writing back refuses a due date before the invoice date, by the due date writer's refusal")
+    func writingRefusesADueDateBeforeTheInvoiceDate() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try InvoiceChargesEdge.timedShoot.build(in: context)
+        let before = invoice.charges
+        var changed = before
+        changed.dueDate = BusinessCalendar.day(forKey: "2026-11-11")
+
+        #expect(throws: InvoiceDueDateRefusal.beforeTheInvoiceDate) { try invoice.write(changed, in: context) }
+        #expect(invoice.charges == before)
+    }
+
+    @Test("writing back refuses a value naming one line or one shoot twice", arguments: ["line", "shoot"])
+    func writingRefusesARowNamedTwice(row: String) throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try InvoiceChargesEdge.timedShoot.build(in: context)
+        let before = invoice.charges
+        var changed = before
+        if row == "line" {
+            changed.lines.append(changed.lines[0])
+        } else {
+            changed.shoots.append(changed.shoots[0])
+        }
+
+        #expect(throws: InvoiceChargesRefusal.namesARowTwice) { try invoice.write(changed, in: context) }
+        #expect(invoice.charges == before)
+    }
+
+    // MARK: one pricing path for a row and the total
+
+    /// A LINE'S SHOOT IS FOUND AMONG ITS OWN INVOICE'S SHOOTS, the way the total
+    /// finds it, so a line left pointing at another invoice's shoot prices the same
+    /// on its row as in the total, and the rows on the page add up to it.
+    @Test("a line pointing at another invoice's shoot prices the same on its row as in the total")
+    func aRowAndTheTotalPriceALineOneWay() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try InvoiceChargesEdge.importedHours.build(in: context)
+        let elsewhere = try InvoiceChargesEdge.timedShoot.build(in: context)
+        let strayShoot = try #require(elsewhere.orderedShoots.first)
+        let stray = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 100), describedAs: "Second shooter",
+                                    for: strayShoot)
+        invoice.add(stray)
+        if invoice.dueDate == nil { invoice.dueDate = invoice.invoiceDate }
+        let charges = invoice.charges
+        let expected = charges.lines.map { PDFText.amount(charges.amount(of: $0)) }
+        #expect(Money.sum(of: charges.lines.map(charges.amount(of:))) == invoice.pricing.charged)
+
+        let page = try InvoiceDocument(invoice: invoice, footer: .fixed, numberIfUnissued: 1)
+        #expect(page.items.map { $0.last ?? "" } == charges.lines.map { PDFText.money(charges.amount(of: $0)) },
+                "the page prints a line at another figure than the total counts it at")
+
+        let today = try #require(BusinessCalendar.day(forKey: "2026-11-12"))
+        let screen = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
+        #expect(screen.lines.map(\.amount).sorted() == expected.sorted(),
+                "the screen draws a line at another figure than the total counts it at, or leaves it out")
+    }
 }
 
 /// One invoice the design never drew, with the figures `Invoice` gave it before it

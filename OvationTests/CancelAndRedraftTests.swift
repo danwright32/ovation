@@ -108,28 +108,7 @@ struct CancelAndRedraftTests {
         expected.invoiceDate = draft.invoiceDate
         expected.dueDate = draft.dueDate
         #expect(draft.invoiceDate?.dayKey == World.today.dayKey)
-        #expect(Self.byPosition(draft) == Self.byPosition(expected))
-    }
-
-    /// The value with every shoot and line identified by its position, so two
-    /// invoices charging the same things on different rows compare equal.
-    private static func byPosition(_ charges: InvoiceCharges) -> InvoiceCharges {
-        func id(_ kind: Int, _ position: Int) -> UUID {
-            UUID(uuidString: String(format: "00000000-0000-0000-%04d-%012d", kind, position)) ?? UUID()
-        }
-        let shootIDs = Dictionary(charges.shoots.enumerated().map { ($1.id, id(1, $0)) },
-                                  uniquingKeysWith: { first, _ in first })
-        var renamed = charges
-        renamed.shoots = charges.shoots.enumerated().map { position, shoot in
-            InvoiceCharges.Shoot(id: id(1, position), name: shoot.name, when: shoot.when, venue: shoot.venue,
-                                 bookingKey: shoot.bookingKey, shotFrom: shoot.shotFrom, shotUntil: shoot.shotUntil)
-        }
-        renamed.lines = charges.lines.enumerated().map { position, line in
-            InvoiceCharges.Line(id: id(2, position), summary: line.summary, hours: line.hours,
-                                unitAmount: line.unitAmount, serviceTypeID: line.serviceTypeID,
-                                shootID: line.shootID.flatMap { shootIDs[$0] })
-        }
-        return renamed
+        #expect(draft.byPosition == expected.byPosition)
     }
 
     // MARK: when the draft falls due

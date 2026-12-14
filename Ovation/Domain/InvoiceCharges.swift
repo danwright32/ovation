@@ -60,6 +60,17 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
             guard let billedHours else { return unitAmount }
             return Money.charge(for: billedHours, at: unitAmount)
         }
+
+        /// A flat charge: no shoot and no hours, the only shape `LineItem.flat`
+        /// makes and the one ovation#431 keeps from being multiplied by time. A line
+        /// charged by time has hours, or a shoot whose times give them.
+        var isFlat: Bool { shootID == nil && hours == nil }
+
+        /// What one stored line charges, before its invoice's shoots price it.
+        static func reading(_ row: LineItem) -> Line {
+            Line(id: row.id, summary: row.summary, hours: row.hours, unitAmount: row.unitAmount,
+                 serviceTypeID: row.serviceType?.id, shootID: row.shoot?.id)
+        }
     }
 
     var kind: InvoiceKind
@@ -136,10 +147,7 @@ extension InvoiceCharges {
             Shoot(id: $0.id, name: $0.name, when: $0.when, venue: $0.venue,
                   bookingKey: $0.bookingKey, shotFrom: $0.shotFrom, shotUntil: $0.shotUntil)
         }
-        lines = invoice.orderedLineItems.map {
-            Line(id: $0.id, summary: $0.summary, hours: $0.hours, unitAmount: $0.unitAmount,
-                 serviceTypeID: $0.serviceType?.id, shootID: $0.shoot?.id)
-        }
+        lines = invoice.orderedLineItems.map(Line.reading)
     }
 }
 
@@ -156,7 +164,7 @@ extension InvoiceCharges {
     /// was written is due before it exists, so every reminder counted from it is
     /// already late. `On receipt` is the earliest real term and it is the invoice
     /// date itself, so equal is allowed and earlier is not. `InvoiceDueDateWriter`
-    /// refuses by it and moving a shoot moves the due date by it.
+    /// and `Invoice.write` refuse by it.
     static func isDue(_ due: BusinessDate?, before issued: BusinessDate?) -> Bool {
         guard let due, let issued else { return false }
         return due.dayKey < issued.dayKey
@@ -167,21 +175,35 @@ extension InvoiceCharges {
     /// HOURS ARE THE LINE'S OWN ONLY WHERE NO SHOOT PRICES IT. A shoot's line is
     /// charged by the shoot's times, and hours stored beside them would be a figure
     /// no screen shows that the invoice falls back to once a time is cleared, so new
-    /// hours on such a line are refused and its times are where they change.
+    /// hours on such a line are refused and its times are where they change. The
+    /// hours a form shows for it are the times', so handing those back, or none,
+    /// leaves the stored hours as they were.
+    ///
+    /// A FLAT CHARGE TAKES NO HOURS, and a line charged by its own hours keeps
+    /// some: either change would turn one kind of line into the other, and a flat
+    /// amount given hours is multiplied by them (ovation#431).
     ///
     /// NO AMOUNT IS REFUSED, zero and below included, for the reasons adding a line
     /// gives: a comped line is real, and a negative one is a recorded allowance.
     func editingLine(_ id: UUID, summary: String, hours: Hours?, unitAmount: Money) throws -> InvoiceCharges {
         guard let index = lines.firstIndex(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchLine }
+        let line = lines[index]
         let words = summary.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { throw InvoiceChargesRefusal.summaryIsBlank }
         if let hours, hours <= .zero { throw InvoiceChargesRefusal.hoursNotAboveZero }
-        if lines[index].shootID != nil, hours != lines[index].hours {
-            throw InvoiceChargesRefusal.hoursComeFromTheShoot
+        var kept = hours
+        if line.shootID != nil {
+            guard hours == nil || hours == line.hours || hours == billedHours(of: line)
+            else { throw InvoiceChargesRefusal.hoursComeFromTheShoot }
+            kept = line.hours
+        } else if line.isFlat {
+            guard hours == nil else { throw InvoiceChargesRefusal.flatChargeTakesNoHours }
+        } else {
+            guard hours != nil else { throw InvoiceChargesRefusal.hoursCannotBeCleared }
         }
         var changed = self
         changed.lines[index].summary = words
-        changed.lines[index].hours = hours
+        changed.lines[index].hours = kept
         changed.lines[index].unitAmount = unitAmount
         return changed
     }
@@ -201,23 +223,42 @@ extension InvoiceCharges {
     /// One shoot moved to another day, the invoice date with it.
     ///
     /// THE INVOICE IS DATED FROM ITS SHOOTS, as a draft from a booking is, so the
-    /// invoice date becomes the earliest shoot's day after the move. A due date the
-    /// move leaves before that day is moved by the client's terms; one still on or
-    /// after it is Dan's and stays.
+    /// invoice date becomes the earliest shoot's day after the move. A redraft,
+    /// dated the day it was made, is dated by its shoot once the shoot moves too.
+    ///
+    /// THE PRINTED TERMS ARE THE DAYS BETWEEN THE TWO DATES, so the due date moves
+    /// by the days the invoice date moves and "within N days" reads the same after.
+    /// Where those days cannot be counted the move is refused rather than leaving
+    /// the due date behind or clearing it, either of which changes the terms
+    /// printed. No due date stays no due date.
     ///
     /// A TIMED SHOOT KEEPS ITS CLOCK TIMES AND ITS LENGTH, shifted by whole days
     /// through the one calendar, so a move across the clock change still starts at
     /// the hour it did.
-    func movingShoot(_ id: UUID, to day: BusinessDate, terms: PaymentTerm) throws -> InvoiceCharges {
+    func movingShoot(_ id: UUID, to day: BusinessDate) throws -> InvoiceCharges {
         guard let index = shoots.firstIndex(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchShoot }
         var changed = self
         changed.shoots[index].when = try Self.when(shoots[index].when, movedTo: day)
         let days = changed.shoots.compactMap { $0.when?.day }
-        changed.invoiceDate = days.min { $0.dayKey < $1.dayKey } ?? day
-        if Self.isDue(changed.dueDate, before: changed.invoiceDate), let issued = changed.invoiceDate {
-            changed.dueDate = terms.from(issued)
+        let issued = days.min { $0.dayKey < $1.dayKey } ?? day
+        changed.invoiceDate = issued
+        if let due = dueDate {
+            guard let wasIssued = invoiceDate,
+                  let terms = Self.days(from: wasIssued, to: due),
+                  let moved = BusinessCalendar.day(terms, after: issued)
+            else { throw InvoiceChargesRefusal.dueDateCannotBeWorkedOut }
+            changed.dueDate = moved
         }
         return changed
+    }
+
+    /// Calendar days from one stored day to another, or nil where either key is
+    /// not a calendar day.
+    private static func days(from: BusinessDate, to: BusinessDate) -> Int? {
+        guard let start = BusinessCalendar.startOfDay(forDayKey: from.dayKey),
+              let end = BusinessCalendar.startOfDay(forDayKey: to.dayKey)
+        else { return nil }
+        return BusinessCalendar.dayNumber(for: end) - BusinessCalendar.dayNumber(for: start)
     }
 
     private static func when(_ when: ShootWhen?, movedTo day: BusinessDate) throws -> ShootWhen {
@@ -243,10 +284,19 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
     case hoursNotAboveZero
     /// A shoot's times decide its line's hours.
     case hoursComeFromTheShoot
+    /// A flat charge given hours would be multiplied by them.
+    case flatChargeTakesNoHours
+    /// A line charged by its own hours would become a flat charge at its rate.
+    case hoursCannotBeCleared
     /// The shoot would stay on the invoice charging nothing.
     case lineChargesAShoot
     /// A stored day did not resolve to a calendar day, so nothing was moved.
     case dateCannotBeRead
+    /// The days between the invoice date and the due date could not be counted,
+    /// so moving the shoot would change the printed terms.
+    case dueDateCannotBeWorkedOut
+    /// The value names one line or one shoot twice.
+    case namesARowTwice
     /// The change adds or takes away a shoot, relinks a line, changes a line's
     /// service type, or moves the referral credit or the tax status, none of which
     /// is written by putting charges back on an invoice.
@@ -265,11 +315,19 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
         case .hoursNotAboveZero:
             return "Hours have to be more than zero. Clear them for a flat charge."
         case .hoursComeFromTheShoot:
-            return "This line's hours come from the shoot's times, so change the times instead."
+            return "This line's hours are worked out from the shoot's start and end times, so they change when those times do."
+        case .flatChargeTakesNoHours:
+            return "This is a flat charge, so it takes no hours. Hours would multiply the amount."
+        case .hoursCannotBeCleared:
+            return "This line is charged by its hours, so it needs some. Clearing them would charge the hourly rate once."
         case .lineChargesAShoot:
             return "This line charges for a shoot, so it stays while the shoot is on the invoice."
         case .dateCannotBeRead:
             return "Ovation could not read the shoot's date, so it was not moved."
+        case .dueDateCannotBeWorkedOut:
+            return "Ovation could not count the days between the invoice date and the due date, so the shoot was not moved."
+        case .namesARowTwice:
+            return "That change lists the same line or shoot twice, so nothing was saved."
         case .notWrittenHere:
             return "That change is not one Ovation makes this way, so nothing was saved."
         }
@@ -278,6 +336,19 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
 
 extension Invoice {
 
+    /// THE ONE READING OF WHETHER AN INVOICE'S CHARGES MAY STILL CHANGE: only
+    /// before any send. Once sent they are what the client was told, and while a
+    /// send is in flight or unsettled the render a change would alter may already
+    /// be in a client's inbox. Each writer throws its own refusal, so its sentence
+    /// names what it was asked to change.
+    func refuseUnlessUnsent(sent: any Error, unsettled: any Error) throws {
+        switch sentStatus {
+        case .notSent: return
+        case .sent: throw sent
+        case .attempting, .couldNotDetermine: throw unsettled
+        }
+    }
+
     /// Puts `charges` back on this invoice and its children, in place, for the
     /// caller to save.
     ///
@@ -285,7 +356,19 @@ extension Invoice {
     /// its identity, and a line missing from `charges` is removed. A change this
     /// cannot carry is refused before anything is written, so a refusal leaves the
     /// invoice as it was.
+    ///
+    /// IT REFUSES ON ITS OWN, WHOEVER CALLS IT: a sent or unsettled invoice, a due
+    /// date before the invoice date and a value naming a row twice are refused here
+    /// as well as by any writer that checks first, so a new caller cannot skip them.
     func write(_ charges: InvoiceCharges, in context: ModelContext) throws {
+        try refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                               unsettled: InvoiceLineRefusal.sendIsUnsettled)
+        if InvoiceCharges.isDue(charges.dueDate, before: charges.invoiceDate) {
+            throw InvoiceDueDateRefusal.beforeTheInvoiceDate
+        }
+        guard Set(charges.lines.map(\.id)).count == charges.lines.count,
+              Set(charges.shoots.map(\.id)).count == charges.shoots.count
+        else { throw InvoiceChargesRefusal.namesARowTwice }
         let current = self.charges
         let shootRows = Dictionary(shoots.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let lineRows = Dictionary(lineItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })

@@ -84,8 +84,8 @@ actor ShootTimesWriter {
     /// Moves the shoot to `day`, and the invoice's dates with it (ovation#950).
     ///
     /// THE RULE IS THE CHARGES VALUE'S: `InvoiceCharges.movingShoot` moves the
-    /// shoot, dates the invoice from its shoots and moves a due date the move leaves
-    /// behind by the client's terms. This refuses what may not change, asks it, and
+    /// shoot, dates the invoice from its shoots and moves the due date by the same
+    /// days, so the printed terms stay. This refuses what may not change, asks it, and
     /// writes the answer back in one save.
     ///
     /// IT TAKES THE MONEY GATE, which the times do not. A day changes no figure an
@@ -102,15 +102,9 @@ actor ShootTimesWriter {
             let invoice = shoot.invoice
         else { throw ShootDateRefusal.noSuchShoot }
 
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: throw ShootDateRefusal.invoiceWasSent
-        case .attempting, .couldNotDetermine: throw ShootDateRefusal.sendIsUnsettled
-        }
-
-        let client = invoice.client
-        let terms = PaymentTerms.standing(days: client?.paymentTermDays)
-        try invoice.write(invoice.charges.movingShoot(shoot.id, to: day, terms: terms), in: modelContext)
+        try invoice.refuseUnlessUnsent(sent: ShootDateRefusal.invoiceWasSent,
+                                       unsettled: ShootDateRefusal.sendIsUnsettled)
+        try invoice.write(invoice.charges.movingShoot(shoot.id, to: day), in: modelContext)
         try modelContext.save()
     }
 
@@ -131,11 +125,8 @@ actor ShootTimesWriter {
         // AN UNSETTLED SEND IS REFUSED TOO, for ovation#460's reason: the message
         // may already be with the client, so the render it would change is not
         // Ovation's to rewrite until the send is resolved.
-        switch shoot.invoice?.sentStatus ?? .notSent {
-        case .notSent: break
-        case .sent: throw ShootTimesRefusal.invoiceWasSent
-        case .attempting, .couldNotDetermine: throw ShootTimesRefusal.sendIsUnsettled
-        }
+        try shoot.invoice?.refuseUnlessUnsent(sent: ShootTimesRefusal.invoiceWasSent,
+                                              unsettled: ShootTimesRefusal.sendIsUnsettled)
 
         edit(shoot)
 

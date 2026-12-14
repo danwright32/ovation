@@ -185,4 +185,86 @@ struct InvoiceChargesSchemaTests {
             #expect(invoice.charges != before, "\(attribute) changed and the charges did not")
         }
     }
+
+    /// The carried attributes a draft's charges never change through `write`, each
+    /// with the reason, so writing a value that changes one is refused rather than
+    /// carried. Every other carried attribute must make the round trip.
+    static let writeRefuses: [String: String] = [
+        "Invoice.referralCredit": "a referral credit is applied and taken back by the referral ledger",
+        "Invoice.taxStatusWhenSent": "the status the tax is charged under is fixed when the invoice is sent",
+        "Invoice.shoots": "a shoot is added or removed with its booking, never by editing charges",
+        "Invoice.lineItems": "a line is added through the line writer, which picks its service type",
+        "LineItem.id": "a line keeps its identity, so a value naming an unknown line names nothing here",
+        "LineItem.serviceType": "a line's service type is chosen as the line is made",
+        "LineItem.shoot": "a line's shoot is linked as the line is made",
+        "Shoot.id": "a shoot keeps its identity, so a value naming an unknown shoot names nothing here",
+    ]
+
+    @Test("writing the charges back carries every field the charges hold, and a copy of the charges holds every shoot and line field")
+    func everyCarriedAttributeRoundTrips() throws {
+        let carried = Self.places.flatMap { entity, attributes in
+            attributes.compactMap { attribute, place -> String? in
+                if case .charges = place { return "\(entity).\(attribute)" }
+                return nil
+            }
+        }
+        #expect(carried.count > 20, "only \(carried.count) carried attributes were found, so the list is not being read")
+        #expect(Set(Self.writeRefuses.keys).isSubset(of: Set(carried)),
+                "a refusal names an attribute the charges do not carry")
+        for attribute in carried.sorted() {
+            let change = try #require(Self.changes[attribute])
+            let context = ModelContext(try OvationSchema.container(inMemory: true))
+            let invoice = try Self.invoice(in: context)
+            try context.save()
+            let before = invoice.charges
+            try change(invoice, context)
+            let changed = invoice.charges
+
+            var refused = false
+            do {
+                try invoice.write(before, in: context)
+                #expect(invoice.charges == before, "\(attribute): writing the earlier charges did not restore them")
+                try invoice.write(changed, in: context)
+                #expect(invoice.charges == changed, "\(attribute): writing the changed charges did not carry the change")
+            } catch {
+                refused = true
+            }
+            #expect(refused == (Self.writeRefuses[attribute] != nil),
+                    "\(attribute): write \(refused ? "refused" : "carried") a change it should \(refused ? "carry" : "refuse")")
+
+            let types = Dictionary(invoice.lineItems.compactMap(\.serviceType).map { ($0.id, $0) },
+                                   uniquingKeysWith: { first, _ in first })
+            let blank = Invoice(client: invoice.client, kind: changed.kind, invoiceDate: nil,
+                                hourlyRate: changed.hourlyRate, taxRate: changed.taxRate, createdOn: nil)
+            context.insert(blank)
+            blank.addCopies(of: changed, serviceTypes: types)
+            #expect(blank.charges.byPosition.shoots == changed.byPosition.shoots,
+                    "\(attribute): a copy of the charges lost a shoot field")
+            #expect(blank.charges.byPosition.lines == changed.byPosition.lines,
+                    "\(attribute): a copy of the charges lost a line field")
+        }
+    }
+}
+
+extension InvoiceCharges {
+    /// The value with every shoot and line identified by its position, so two
+    /// invoices charging the same things on different rows compare equal.
+    var byPosition: InvoiceCharges {
+        func id(_ kind: Int, _ position: Int) -> UUID {
+            UUID(uuidString: String(format: "00000000-0000-0000-%04d-%012d", kind, position)) ?? UUID()
+        }
+        let shootIDs = Dictionary(shoots.enumerated().map { ($1.id, id(1, $0)) },
+                                  uniquingKeysWith: { first, _ in first })
+        var renamed = self
+        renamed.shoots = shoots.enumerated().map { position, shoot in
+            InvoiceCharges.Shoot(id: id(1, position), name: shoot.name, when: shoot.when, venue: shoot.venue,
+                                 bookingKey: shoot.bookingKey, shotFrom: shoot.shotFrom, shotUntil: shoot.shotUntil)
+        }
+        renamed.lines = lines.enumerated().map { position, line in
+            InvoiceCharges.Line(id: id(2, position), summary: line.summary, hours: line.hours,
+                                unitAmount: line.unitAmount, serviceTypeID: line.serviceTypeID,
+                                shootID: line.shootID.flatMap { shootIDs[$0] })
+        }
+        return renamed
+    }
 }

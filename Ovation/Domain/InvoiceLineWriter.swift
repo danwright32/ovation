@@ -46,11 +46,8 @@ actor InvoiceLineWriter {
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw InvoiceLineRefusal.noSuchInvoice }
 
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: throw InvoiceLineRefusal.invoiceWasSent
-        case .attempting, .couldNotDetermine: throw InvoiceLineRefusal.sendIsUnsettled
-        }
+        try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                                       unsettled: InvoiceLineRefusal.sendIsUnsettled)
 
         guard let type = try modelContext.fetch(FetchDescriptor<ServiceType>())
             .first(where: { $0.persistentModelID == typeID })
@@ -99,11 +96,8 @@ actor InvoiceLineWriter {
             let invoice = line.invoice
         else { throw InvoiceLineRefusal.noSuchLine }
 
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: throw InvoiceLineRefusal.invoiceWasSent
-        case .attempting, .couldNotDetermine: throw InvoiceLineRefusal.sendIsUnsettled
-        }
+        try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                                       unsettled: InvoiceLineRefusal.sendIsUnsettled)
 
         try invoice.write(edit(invoice.charges, line.id), in: modelContext)
         try modelContext.save()

@@ -43,7 +43,7 @@ struct ShootDateMoveTests {
             .first { $0.persistentModelID == id })
     }
 
-    @Test("the shoot moves, the invoice date follows it, and a due date still after it stays")
+    @Test("the shoot moves, the invoice date follows it, and the due date moves by the same days")
     func theInvoiceDateFollows() async throws {
         let (container, invoiceID, shootID) = try Self.booked()
 
@@ -52,19 +52,19 @@ struct ShootDateMoveTests {
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.orderedShoots.first?.day?.dayKey == "2026-11-19")
         #expect(invoice.invoiceDate?.dayKey == "2026-11-19")
-        #expect(invoice.dueDate?.dayKey == "2026-11-26")
+        #expect(invoice.dueDate?.dayKey == "2026-12-03")
         #expect(invoice.orderedShoots.first?.bookingKey == "booking-1", "the shoot lost its booking")
     }
 
-    @Test("a due date the move would leave before the invoice date is moved by the client's own terms")
-    func theDueDateMovesByTheClientsTerms() async throws {
+    @Test("the printed terms stay what they were, whatever terms the client now has")
+    func theTermsStayAsPrinted() async throws {
         let (container, invoiceID, shootID) = try Self.booked()
 
         try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.invoiceDate?.dayKey == "2026-12-03")
-        #expect(invoice.dueDate?.dayKey == "2027-01-02", "thirty days after the new invoice date")
+        #expect(invoice.dueDate?.dayKey == "2026-12-17", "fourteen days, as printed, not the client's thirty")
     }
 
     @Test("a sent invoice refuses the move and keeps its dates")
