@@ -71,6 +71,10 @@ struct InvoiceHistory: Equatable {
         case refused(String)
     }
 
+    /// Where a kept PDF is copied to be opened: outside the documents folder, so
+    /// nothing that opens it is ever pointed at the file the client got.
+    static let openedCopies = URL.temporaryDirectory.appending(path: "Ovation opened PDFs", directoryHint: .isDirectory)
+    static let couldNotCopy = "Ovation could not make a copy of this PDF to open, so it was not opened."
     static let noPDFKept = "No PDF kept, sent before this version"
     static let noDocumentsFolder = "This copy of Ovation has no documents folder, so the PDF cannot be opened."
 
@@ -297,25 +301,38 @@ struct InvoiceHistory: Equatable {
 }
 
 extension InvoiceHistory.Entry {
-    /// Where this entry's PDF is once it verifies, or why it cannot be opened; nil
-    /// for an entry that is not a message Ovation sent.
+    /// A read only copy of this entry's PDF once it verifies, or why it cannot be
+    /// opened; nil for an entry that is not a message Ovation sent.
     ///
     /// VERIFIED FIRST, every time, so what opens is the exact page the client got:
     /// a file that went missing or changed since is named as that, never shown as
     /// the one that was sent. The screen's control for it waits on ovation#948.
-    func openPDF(in documentsRoot: URL?) -> InvoiceHistory.PDFOpening? {
+    ///
+    /// THE KEPT FILE ITSELF IS NEVER HANDED OUT. Whatever opens a PDF can save into
+    /// it, and the kept one would then fail to verify for good, so the copy is
+    /// written from the very bytes that were just verified, into a folder of its
+    /// own.
+    func openPDF(in documentsRoot: URL?,
+                 copyingInto opened: URL = InvoiceHistory.openedCopies) -> InvoiceHistory.PDFOpening? {
         switch pdf {
         case nil: return nil
         case .notKept?: return .refused(InvoiceHistory.noPDFKept)
         case .kept(let reference)?:
             guard let documentsRoot else { return .refused(InvoiceHistory.noDocumentsFolder) }
-            let store = DocumentStore(root: documentsRoot)
-            let verdict = store.verify(reference)
-            if let refusal = InvoiceHistory.refusal(for: verdict) { return .refused(refusal) }
-            guard let url = store.url(for: reference) else {
-                return .refused(InvoiceHistory.refusal(for: .pathRefused) ?? InvoiceHistory.noDocumentsFolder)
+            let found = DocumentStore(root: documentsRoot).verifiedBytes(reference)
+            if let refusal = InvoiceHistory.refusal(for: found.verdict) { return .refused(refusal) }
+            guard let bytes = found.bytes else { return .refused(InvoiceHistory.couldNotCopy) }
+            let copy = opened.appending(path: DocumentStore.hash(of: bytes) + ".pdf", directoryHint: .notDirectory)
+            do {
+                try FileManager.default.createDirectory(at: opened, withIntermediateDirectories: true)
+                // Atomic, so an earlier read only copy is replaced rather than
+                // written into.
+                try bytes.write(to: copy, options: .atomic)
+                try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: copy.path)
+            } catch {
+                return .refused(InvoiceHistory.couldNotCopy)
             }
-            return .open(url)
+            return .open(copy)
         }
     }
 }

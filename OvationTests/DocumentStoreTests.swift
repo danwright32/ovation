@@ -60,13 +60,50 @@ struct DocumentStoreTests {
         let store = DocumentStore(root: scratch.root)
         let reference = try store.store(original, extension: "pdf")
         let url = try #require(store.url(for: reference))
-        try tampered.write(to: url)
+        try tampered.write(to: url, options: .atomic)
 
         let again = try store.store(original, extension: "pdf")
 
         #expect(again == reference)
         #expect(try Data(contentsOf: url) == original)
         #expect(store.verify(reference) == .verified)
+    }
+
+    /// A KEPT DOCUMENT IS WHAT WAS SENT OR RECEIVED, so nothing may save over it in
+    /// place: an app opening it and saving would leave a file that no longer matches
+    /// its record, with no way back but an older backup. The repaired file is read
+    /// only too, because it is the same document.
+    @Test("a stored document is read only, whether written fresh or repaired, so nothing saves over it in place")
+    func astoredDocumentIsReadOnly() throws {
+        let scratch = try Scratch()
+        let store = DocumentStore(root: scratch.root)
+        let reference = try store.store(Data("a receipt".utf8), extension: "pdf")
+        let url = try #require(store.url(for: reference))
+
+        #expect(try Self.permissions(of: url) == 0o444)
+        #expect(throws: (any Error).self) { try Data("b receipt".utf8).write(to: url) }
+        #expect(store.verify(reference) == .verified)
+
+        try Data("b receipt".utf8).write(to: url, options: .atomic)
+        _ = try store.store(Data("a receipt".utf8), extension: "pdf")
+        #expect(try Self.permissions(of: url) == 0o444, "the repaired file")
+    }
+
+    @Test("a document that verifies hands back the bytes it hashed, and one that does not hands back none")
+    func verifiedBytesAreTheOnesHashed() throws {
+        let scratch = try Scratch()
+        let store = DocumentStore(root: scratch.root)
+        let bytes = Data("a receipt".utf8)
+        let reference = try store.store(bytes, extension: "pdf")
+
+        let sound = store.verifiedBytes(reference)
+        #expect(sound.verdict == .verified)
+        #expect(sound.bytes == bytes)
+
+        try Data("b receipt".utf8).write(to: #require(store.url(for: reference)), options: .atomic)
+        let changed = store.verifiedBytes(reference)
+        #expect(changed.verdict == .mismatch)
+        #expect(changed.bytes == nil)
     }
 
     @Test("a sound file is reused untouched, not rewritten on every store")
@@ -176,7 +213,7 @@ struct DocumentStoreTests {
         let scratch = try Scratch()
         let store = DocumentStore(root: scratch.root)
         let reference = try store.store(original, extension: "pdf")
-        try tampered.write(to: #require(store.url(for: reference)))
+        try tampered.write(to: #require(store.url(for: reference)), options: .atomic)
 
         #expect(store.verify(reference) == .mismatch)
     }
@@ -287,6 +324,10 @@ struct DocumentStoreTests {
     }
 
     // MARK: fixtures
+
+    private static func permissions(of url: URL) throws -> Int {
+        try #require(FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int)
+    }
 
     private func sha256(of data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()

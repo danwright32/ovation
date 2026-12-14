@@ -180,7 +180,8 @@ struct BackupCostTests {
         var damaged = try Data(contentsOf: target)
         #expect(damaged.count == BackupCostTests.documentBytes)
         damaged[damaged.count - 1] = damaged[damaged.count - 1] &+ 1
-        try damaged.write(to: target)
+        // Atomic, because kept documents are read only and an archive copies them so.
+        try damaged.write(to: target, options: .atomic)
         #expect(try Data(contentsOf: target).count == damaged.count, "the same length")
 
         let report = try world.service.verify(archive: archive)

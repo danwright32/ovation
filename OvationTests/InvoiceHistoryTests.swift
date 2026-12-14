@@ -394,8 +394,14 @@ struct InvoiceHistoryTests {
     private final class Documents {
         let root = URL.temporaryDirectory
             .appending(path: "ovation-history-\(UUID().uuidString)", directoryHint: .isDirectory)
+        /// Where opened copies go, beside the kept PDFs and never inside them.
+        let opened = URL.temporaryDirectory
+            .appending(path: "ovation-opened-\(UUID().uuidString)", directoryHint: .isDirectory)
         var store: DocumentStore { DocumentStore(root: root) }
-        deinit { try? FileManager.default.removeItem(at: root) }
+        deinit {
+            try? FileManager.default.removeItem(at: root)
+            try? FileManager.default.removeItem(at: opened)
+        }
     }
 
     private static func entry(_ what: String, in invoice: Invoice) throws -> InvoiceHistory.Entry {
@@ -431,17 +437,63 @@ struct InvoiceHistoryTests {
         #expect(try Self.entry("Sent", in: unrecorded).pdf == .notKept)
     }
 
-    @Test("opening a kept PDF verifies it first and hands back where it is")
-    func opensAVerifiedPDF() throws {
+    /// THE KEPT FILE ITSELF IS NEVER HANDED OUT. Whatever opens it can save into it,
+    /// and the PDF the client got would then fail to verify for good, so what opens
+    /// is a read only copy of the bytes just verified.
+    @Test("opening a kept PDF verifies it and hands back a read only copy, so saving the copy leaves the kept file as sent")
+    func opensAVerifiedCopy() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let bytes = Data("%PDF-1.7 as it went".utf8)
+        let reference = try documents.store.store(bytes, extension: "pdf")
+        Self.record(.copy, on: invoice, dayOffset: -1, document: reference, in: context)
+
+        let opened = try Self.entry("Copy sent", in: invoice).openPDF(in: documents.root, copyingInto: documents.opened)
+
+        guard case .open(let url) = opened else {
+            Issue.record("expected a copy to open, got \(String(describing: opened))")
+            return
+        }
+        #expect(url != documents.store.url(for: reference), "the kept file itself was handed out")
+        #expect(url.standardizedFileURL.path.hasPrefix(documents.opened.standardizedFileURL.path + "/"))
+        #expect(try Data(contentsOf: url) == bytes)
+        let permissions = try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int
+        #expect(permissions == 0o444)
+
+        try Data("%PDF-1.7 highlighted".utf8).write(to: url, options: .atomic)
+        #expect(documents.store.verify(reference) == .verified)
+    }
+
+    @Test("opening the same kept PDF twice opens it again, over the earlier read only copy")
+    func opensTheSamePDFTwice() throws {
         let context = try Self.context()
         let invoice = Self.invoice(context)
         let documents = Documents()
         let reference = try documents.store.store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
         Self.record(.copy, on: invoice, dayOffset: -1, document: reference, in: context)
+        let entry = try Self.entry("Copy sent", in: invoice)
 
-        let opened = try Self.entry("Copy sent", in: invoice).openPDF(in: documents.root)
+        let first = entry.openPDF(in: documents.root, copyingInto: documents.opened)
+        let second = entry.openPDF(in: documents.root, copyingInto: documents.opened)
 
-        #expect(opened == .open(try #require(documents.store.url(for: reference))))
+        #expect(first == second)
+        guard case .open = second else { Issue.record("the second open was refused: \(String(describing: second))"); return }
+    }
+
+    @Test("a verified PDF that cannot be copied to open says so, and hands out nothing")
+    func acopyThatCannotBeMadeSaysSo() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let reference = try documents.store.store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
+        Self.record(.copy, on: invoice, dayOffset: -1, document: reference, in: context)
+        // A file where the folder for copies belongs, so no copy can be written.
+        try Data("in the way".utf8).write(to: documents.opened)
+
+        let opened = try Self.entry("Copy sent", in: invoice).openPDF(in: documents.root, copyingInto: documents.opened)
+
+        #expect(opened == .refused("Ovation could not make a copy of this PDF to open, so it was not opened."))
     }
 
     /// EACH VERDICT IS ITS OWN SENTENCE, because each needs a different remedy and none
@@ -460,7 +512,7 @@ struct InvoiceHistoryTests {
         case "unreadable":
             try FileManager.default.removeItem(at: url)
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        case "mismatch": try Data("%PDF-1.7 changed since".utf8).write(to: url)
+        case "mismatch": try Data("%PDF-1.7 changed since".utf8).write(to: url, options: .atomic)
         case "noHashRecorded":
             reference = DocumentReference(relativePath: stored.relativePath, sha256: "", byteCount: stored.byteCount)
         default:
@@ -469,7 +521,8 @@ struct InvoiceHistoryTests {
         }
         Self.record(.reminder, on: invoice, dayOffset: -1, document: reference, in: context)
 
-        let opened = try Self.entry("Reminder sent", in: invoice).openPDF(in: documents.root)
+        let opened = try Self.entry("Reminder sent", in: invoice).openPDF(in: documents.root,
+                                                                          copyingInto: documents.opened)
 
         let expected: [String: String] = [
             "absent": "The PDF kept for this message is missing from Ovation's documents folder.",
