@@ -115,8 +115,22 @@ extension OvationSchemaV11 {
         /// held money actually arrived and is owed back if it is never used. They
         /// will look alike on the Clients screen, which is why they are two accessors
         /// of two different types rather than one number.
+        ///
+        /// AN ENTRY KEYED TO A CLOSED INVOICE DOES NOT COUNT, the spend and anything
+        /// returning it alike (ovation#923, PRD 5.8). A cancelled or deleted invoice
+        /// bills nothing, so the hours it spent are the client's again however it
+        /// closed. Deciding that here, where the balance is read, rather than in each
+        /// closing writer, means no way of closing can forget to give them back, and
+        /// a later change to the rule reaches every invoice already closed. Cancel and
+        /// redraft carries a credit by spending it again on the draft.
+        ///
+        /// An entry naming an invoice this client does not hold still counts: nothing
+        /// shows that invoice closed, and dropping it would invent hours.
         var referralBalance: Hours {
-            referralEntries.reduce(Hours.zero) { $0 + $1.hours }
+            let closed = Set(invoices.filter { $0.closure != nil }.map(\.id))
+            return referralEntries
+                .filter { entry in entry.spentOnInvoiceID.map { !closed.contains($0) } ?? true }
+                .reduce(Hours.zero) { $0 + $1.hours }
         }
 
         // MARK: where an invoice actually goes

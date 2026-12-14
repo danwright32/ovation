@@ -36,7 +36,10 @@
 // check and write `cancel` runs, through the same step, then makes a fresh draft
 // for the same client and shoots with the same lines, linked to the cancelled
 // invoice by `Invoice.replacedBy`. The link is what each history names the other
-// by, and what a second press finds instead of making a second draft.
+// by, and what a second press finds instead of making a second draft. The
+// referral credit goes across too, spent again on the draft in the same save
+// (ovation#923); a plain cancel or a deletion gives the hours back by itself,
+// because the balance stops counting a closed invoice's spend.
 //
 // IT IS A SERIALIZED WRITER for the same reason `PaymentAllocator` is: the checks
 // above are read, decide, write, and a screen's own context would make them
@@ -263,9 +266,8 @@ actor InvoiceCloser {
     /// another. Once that draft has itself been deleted there is nothing to find,
     /// and the press is refused as already closed.
     ///
-    /// THE REFERRAL CREDIT IS NOT CARRIED. Its hours are a ledger spend recorded
-    /// against the cancelled invoice's id, so a copy on the draft would show a
-    /// credit nothing paid for.
+    /// THE REFERRAL CREDIT IS CARRIED to the draft (Dan, 2026-12-13, ovation#923),
+    /// because the draft is the same job corrected. See `carryReferralCredit`.
     func cancelAndRedraft(_ invoiceID: PersistentIdentifier, reason: String,
                           on day: BusinessDate, now: Date) async throws -> PersistentIdentifier {
         let gate = MoneyWriteGates.gate(for: modelContainer)
@@ -278,8 +280,38 @@ actor InvoiceCloser {
         }
         try closeAsCancelled(invoice, reason: reason, on: day, now: now)
         let draft = redraft(of: invoice, on: day)
+        // THE CARRY CAN REFUSE after the closure and the draft are in the context,
+        // and this context outlives the press: left there, the next press would find
+        // the invoice cancelled and answer with a draft that was never stored.
+        do {
+            try carryReferralCredit(from: invoice, to: draft, on: day)
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
         try modelContext.saveUndoingOnFailure()
         return draft.persistentModelID
+    }
+
+    /// Puts the cancelled invoice's referral credit on its draft and spends the
+    /// same hours on the draft, unsaved, so the caller's one save stores it with the
+    /// cancellation and the draft.
+    ///
+    /// THE BALANCE DOES NOT MOVE. Once the invoice is cancelled its own spend stops
+    /// counting (`Client.referralBalance`), and the spend keyed on the draft takes
+    /// its place, so the hours are neither counted twice nor lost. A crash before
+    /// the save stores none of the three; after it, all of them, and a retry finds
+    /// the draft above without reaching here.
+    ///
+    /// THE HOURS ARE THE CREDIT'S OWN, so the draft's credit and the ledger agree
+    /// about what was spent on it. The cancelled invoice keeps its credit, because
+    /// it records what the client was sent.
+    private func carryReferralCredit(from invoice: Invoice, to draft: Invoice,
+                                     on day: BusinessDate) throws {
+        guard let credit = invoice.referralCredit, let client = invoice.client else { return }
+        draft.referralCredit = credit
+        try ReferralLedger.recordSpend(credit.hours, by: client, onInvoice: draft.id,
+                                       on: day, in: modelContext)
     }
 
     /// FETCHED RATHER THAN SUBSCRIPTED, and this is measured rather than
