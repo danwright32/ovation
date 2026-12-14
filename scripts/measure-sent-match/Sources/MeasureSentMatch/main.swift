@@ -328,7 +328,7 @@ func run() async -> Never {
     let candidates = readings.flatMap(\.reading.candidates)
     let outsideMissed = numbers(.outside) { !found($0) }
     let controlMissed = numbers(.ovation) { !found($0) }
-    let falsePositives = numbers(.notSent, where: found)
+    let falsePositives = numbers(.notSent) { found($0) }
     let draftsAccepted = candidates.filter { $0.carriesDraft && $0.acceptedAsSent }.map(\.messageID)
     let draftsSeen = candidates.filter(\.carriesDraft).count
     let unlabelled = candidates.filter { !$0.hasLabelIds }.map(\.messageID)
@@ -337,7 +337,7 @@ func run() async -> Never {
     out.append("Totals")
     for list in ProbeList.allCases {
         let given = lists[list] ?? []
-        let foundSent = numbers(list, where: found).count
+        let foundSent = numbers(list) { found($0) }.count
         out.append("  \(list.title): \(given.count) given, \(foundSent) with a candidate accepted as sent")
     }
     out.append("  candidates: \(candidates.count), carrying DRAFT: \(draftsSeen), "
