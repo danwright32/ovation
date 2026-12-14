@@ -256,11 +256,10 @@ final class FakeConnection: GmailSignIn {
 /// saves, granted every approved scope, hands out its access token with no new sign
 /// in and no network.
 ///
-/// THE TOKEN THE INSTALLED APP HOLDS TODAY IS GRANTED ONLY gmail.send, and since
-/// gmail.readonly was approved (ovation#45) that grant is short of what Ovation
-/// asks for. Its cases prove what follows: it reads as not connected, the mailbox
-/// match gets no Gmail to read, and the next Send asks Dan to sign in again rather
-/// than sending with it.
+/// A TOKEN GRANTED ONLY gmail.send is short of what Ovation asks for, which
+/// includes gmail.readonly. Its cases prove what follows: it reads as not
+/// connected, the mailbox match gets no Gmail to read, and the next Send asks Dan
+/// to sign in again rather than sending with it.
 @MainActor
 struct BackstageGrantTests {
 
