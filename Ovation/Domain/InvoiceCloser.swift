@@ -354,7 +354,8 @@ actor InvoiceCloser {
     ///
     /// COPIED THROUGH THE INVOICE'S CHARGES, so every shoot and line field the value
     /// carries reaches the draft without a second list of them here. The referral
-    /// credit is not carried: it was spent from the ledger on the canceled invoice.
+    /// credit is left off: putting it on the draft also spends it in the ledger, and
+    /// that is `carryReferralCredit`'s, in the same save.
     private func redraft(of invoice: Invoice, on day: BusinessDate) -> Invoice {
         let charges = invoice.charges
         let draft = Invoice(client: invoice.client, kind: charges.kind,
