@@ -809,6 +809,7 @@ struct OvationApp: App {
                                          launch: { [launchCutoff] in launchCutoff.cutoff },
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
                                          makeSender: { settings in Self.gmailSender(for: settings) },
+                                         documentsRoot: DocumentStore.liveRoot(),
                                          clock: { Date() })
                      },
                      // ovation#914. The client, the kind and the date of the work on

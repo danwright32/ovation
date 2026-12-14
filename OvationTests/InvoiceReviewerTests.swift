@@ -59,6 +59,7 @@ struct InvoiceReviewerTests {
                                        return nil
                                    }))
                                },
+                               documentsRoot: InvoiceSenderTests.sharedDocuments.root,
                                clock: { noon })
     }
 

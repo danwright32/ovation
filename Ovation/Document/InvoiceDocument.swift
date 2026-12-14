@@ -113,6 +113,10 @@ struct InvoiceDocument: Equatable, Sendable {
     /// The sales tax status this page is charged under, so the send can refuse a
     /// render taken under a status that has since moved (review of ovation#600).
     let chargedUnder: TaxStatus?
+    /// The figures this page says, taken from the invoice at the moment the page is
+    /// built, so the send records what the client was shown rather than what the
+    /// invoice says by the time Gmail answers (ovation#949).
+    let figures: SentFigures
 
     /// Why this invoice could never be drawn as a page, or nil where it can.
     ///
@@ -174,6 +178,7 @@ struct InvoiceDocument: Equatable, Sendable {
         guard let client = invoice.client else { throw Refusal.noClient }
         guard let dueDate = invoice.dueDate else { throw Refusal.noDueDate }
         chargedUnder = invoice.taxStatusCharged
+        figures = SentFigures(of: invoice)
         // The invoice's own predicate, so the page and the send cannot disagree
         // about what an oversized discount is (L16).
         if invoice.refusals.contains(.discountExceedsSubtotal) { throw Refusal.discountExceedsSubtotal }

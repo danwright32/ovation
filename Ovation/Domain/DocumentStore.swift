@@ -133,6 +133,11 @@ struct DocumentStore {
             // one, because its hash would simply not match and the record would
             // read as corrupt rather than as interrupted (L5).
             try data.write(to: url, options: .atomic)
+            // READ ONLY, because a kept document is what was sent or received: an
+            // app that opened it and saved would leave a file its record no longer
+            // matches. A repair above still works, since an atomic write replaces
+            // the file rather than writing into it.
+            try fileManager.setAttributes([.posixPermissions: 0o444], ofItemAtPath: url.path)
         } catch {
             throw DocumentStoreError.couldNotWrite(reference.relativePath,
                                                    error.localizedDescription)
@@ -161,12 +166,22 @@ struct DocumentStore {
     /// Check a document against what was recorded, at READ time rather than only
     /// when it was written.
     func verify(_ reference: DocumentReference) -> DocumentVerdict {
-        guard let url = url(for: reference) else { return .pathRefused }
-        guard !reference.sha256.isEmpty else { return .noHashRecorded }
-        guard fileManager.fileExists(atPath: url.path) else { return .absent }
+        verifiedBytes(reference).verdict
+    }
 
-        guard let data = try? Data(contentsOf: url) else { return .unreadable }
-        return Self.hash(of: data) == reference.sha256 ? .verified : .mismatch
+    /// The verdict, and the bytes it was reached from where they verified; nil bytes
+    /// for every other outcome.
+    ///
+    /// ONE READ SERVES BOTH, so a caller handing the document on hands on exactly
+    /// the bytes that were hashed, never a second read the file may have changed
+    /// under.
+    func verifiedBytes(_ reference: DocumentReference) -> (verdict: DocumentVerdict, bytes: Data?) {
+        guard let url = url(for: reference) else { return (.pathRefused, nil) }
+        guard !reference.sha256.isEmpty else { return (.noHashRecorded, nil) }
+        guard fileManager.fileExists(atPath: url.path) else { return (.absent, nil) }
+
+        guard let data = try? Data(contentsOf: url) else { return (.unreadable, nil) }
+        return Self.hash(of: data) == reference.sha256 ? (.verified, data) : (.mismatch, nil)
     }
 
     // MARK: what the backup has to be able to walk

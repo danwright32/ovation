@@ -17,7 +17,7 @@ import Testing
 /// nothing to decode, which is why Route A is possible at all.
 ///
 /// THE TABLES ARE FOUND BY THE COLUMN, NOT BY A LIST. Plan 5.11 keeps the PDF of
-/// every invoice version sent, which will be a second model referencing
+/// every invoice version sent on `SentMessage`, a second model referencing
 /// documents. A reader naming `ZEXPENSE` would silently omit every one of them,
 /// verification would report clean, and every invoice PDF in the folder would
 /// read as an orphan: ovation#104's own defect, one model later (L96).
@@ -83,8 +83,8 @@ struct StoreDocumentReferencesTests {
     }
 
     /// THE DERIVATION, which is the whole reason this is not a query against one
-    /// named table. A second model carrying the same shape is read with no change
-    /// here, so plan 5.11's sent invoice PDFs cannot be silently omitted (L96).
+    /// named table. Any further model carrying the same shape is read with no change
+    /// here, as `SentMessage`'s kept PDFs are, so none can be silently omitted.
     @Test("a second table carrying the same columns is read too")
     func aSecondReferencingTableIsRead() throws {
         let world = try World()
@@ -104,6 +104,24 @@ struct StoreDocumentReferencesTests {
             ReferencedDocument(relativePath: "aa/aa.pdf", sha256: "aa"),
             ReferencedDocument(relativePath: "bb/bb.pdf", sha256: "bb"),
         ]))
+    }
+
+    /// ovation#949. THE PDF A MESSAGE WENT OUT WITH IS FOUND BY THE SAME READER, written
+    /// through the real model in the real schema, so the backup checks every kept
+    /// invoice PDF and none of them reads as an orphan. The pin above covers only
+    /// Expense; this is the one for SentMessage. A message from before version 11
+    /// keeps no PDF and points at nothing.
+    @Test("a message's kept PDF is read back from the raw store, and a message with none is not")
+    func readsTheKeptPDFOfASentMessage() throws {
+        let world = try World()
+        try world.write(messages: [
+            DocumentReference(relativePath: "cd/cd12.pdf", sha256: "cd12", byteCount: 2_048),
+            nil,
+        ])
+
+        let references = try StoreDocumentReferences.read(storeURL: world.storeURL)
+
+        #expect(references == [ReferencedDocument(relativePath: "cd/cd12.pdf", sha256: "cd12")])
     }
 
     /// A STORE IT CANNOT READ IS A REFUSAL, never an empty list. An empty answer
@@ -279,9 +297,28 @@ struct StoreDocumentReferencesTests {
             }
         }
 
+        /// Writes one sent message per entry through the real model in the full
+        /// schema, a nil entry being a message that kept no PDF, then checkpoints for
+        /// the reason `write(receipts:)` gives.
+        func write(messages: [DocumentReference?]) throws {
+            let container = try OvationSchema.container(at: storeURL)
+            let context = ModelContext(container)
+            for (index, document) in messages.enumerated() {
+                context.insert(SentMessage(kind: .invoice, recipients: [],
+                                           sentAt: Date(timeIntervalSinceReferenceDate: TimeInterval(index)),
+                                           subject: nil, gmailThreadID: nil, messageID: nil,
+                                           document: document, figures: nil))
+            }
+            try context.save()
+            var attempts = 0
+            while attempts < 200, StoreCheckpoint.run(storeURL: storeURL) != .checkpointed {
+                attempts += 1
+            }
+        }
+
         /// Raw SQL against the same file, so a case can plant the states SwiftData
-        /// will not produce on request: a half written row, and a second table
-        /// shaped like a model nobody has built yet.
+        /// will not produce on request: a half written row, and a table of no
+        /// model at all that carries the reference columns.
         func execute(_ sql: String) throws {
             var handle: OpaquePointer?
             guard sqlite3_open_v2(storeURL.path, &handle, SQLITE_OPEN_READWRITE, nil)

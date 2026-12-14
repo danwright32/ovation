@@ -303,7 +303,8 @@ struct BackupTests {
         let original = try Data(contentsOf: receipt)
         let tampered = Data(String(repeating: "x", count: original.count).utf8)
         #expect(original.count == tampered.count)
-        try tampered.write(to: receipt)
+        // Atomic, because kept documents are read only and an archive copies them so.
+        try tampered.write(to: receipt, options: .atomic)
 
         let report = try world.service.verify(archive: archive)
         #expect(!report.isVerified)
@@ -1726,7 +1727,7 @@ struct BackupTests {
         let service = world.service(referencing: [world.receiptReference])
         let archive = try service.takeBackup(now: world.instant).archive
         let copied = archive.appendingPathComponent("documents/\(world.receiptPath)")
-        try Data(String(repeating: "x", count: 9).utf8).write(to: copied)
+        try Data(String(repeating: "x", count: 9).utf8).write(to: copied, options: .atomic)
 
         let report = try service.verify(archive: archive)
 

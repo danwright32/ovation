@@ -17,8 +17,8 @@
 // this route exists rather than the fallback of opening a copy of the store.
 //
 // THE TABLES ARE FOUND BY THE COLUMNS THEY CARRY, never by a list of model
-// names. Plan 5.11 keeps the PDF of every invoice version sent, which will be a
-// second model referencing documents. A reader naming `ZEXPENSE` would omit
+// names. Plan 5.11 keeps the PDF of every invoice version sent, on `SentMessage`,
+// a second model referencing documents. A reader naming `ZEXPENSE` would omit
 // every one of them silently: verification would report clean while no invoice
 // PDF was checked, and each of them would be reported as an orphan instead.
 // That is ovation#104's own defect arriving one model later (L96, L247).
@@ -35,7 +35,8 @@ import SQLite3
 ///
 /// NOT `DocumentReference`, and the difference is the point. That type also
 /// carries a `byteCount`, which `DocumentStore` knows when it writes a file and
-/// the STORE never records. A reader that filled it in would be presenting an
+/// the store does not record for every reference: an expense's receipt carries
+/// none, though a sent message's PDF does. A reader that filled it in would be presenting an
 /// invented number as a recorded fact (L192), and a reader that passed zero
 /// would be worse, because zero is a number somebody could act on.
 struct ReferencedDocument: Equatable, Hashable, Sendable {

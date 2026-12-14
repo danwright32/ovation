@@ -33,7 +33,7 @@ enum OvationSchema {
         SentMessage.self,
     ]
 
-    static var schema: Schema { Schema(models, version: OvationSchemaV10.versionIdentifier) }
+    static var schema: Schema { Schema(models, version: OvationSchemaV11.versionIdentifier) }
 
     /// Today's shape, with a NAME (ovation#105).
     ///
@@ -47,7 +47,7 @@ enum OvationSchema {
     ///
     /// It delegates to `models` rather than repeating the list, so the two
     /// cannot drift into disagreement about what the store holds (L41).
-    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV10.self }
+    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV11.self }
 
     /// A container over a store file, or an in memory one for tests.
     ///
@@ -484,23 +484,61 @@ enum OvationSchemaV9: VersionedSchema {
 /// cancelled and redrafted before this version, so a link appearing on one would
 /// be a history nobody made.
 ///
-/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
-/// THIS version with a `typealias` in each file pointing the bare name here. That
-/// is what makes "the shape in force" and "version 10" one thing rather than two
-/// that can drift.
-///
-/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 11
-/// means taking a frozen copy of these classes the way each older version's shape
-/// file holds that version's, because a version cannot reuse another's types for
-/// anything it is related to. That is measured rather than assumed; the
-/// measurement and its error message are on `OvationSchemaV1.models`.
+/// ITS CLASSES ARE IN `OvationSchemaV10Shape.swift`, frozen, moved there the day
+/// version 11 existed (ovation#949), for the reason every older version's were,
+/// and held to the fingerprint `SchemaFingerprintTests` pinned.
 enum OvationSchemaV10: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(10, 0, 0) }
 
     /// What version 10 holds, said by version 10.
     ///
+    /// NOT `OvationSchema.models`, for the reason version 1's list records.
+    static var models: [any PersistentModel.Type] { [
+        Client.self,
+        Invoice.self,
+        Shoot.self,
+        LineItem.self,
+        ServiceType.self,
+        Payment.self,
+        PaymentAllocation.self,
+        Refund.self,
+        Expense.self,
+        ReferralLedgerEntry.self,
+        SentMessage.self,
+    ] }
+}
+
+/// Version 11: version 10 plus the PDF each message went out with and the figures
+/// it said (ovation#949).
+///
+/// THE ONLY DIFFERENCES ARE ADDED OPTIONAL VALUES: `document` and `figures` on
+/// `SentMessage`, and the kept PDF's path, hash and size inside a send attempt,
+/// which is why the stage below is lightweight, measured for the
+/// earlier additive changes in `SchemaMigrationTests` and for this one in
+/// `SchemaMigrationV11Tests`.
+///
+/// NOTHING IS FILLED FOR ROWS ALREADY THERE, and nil is the truth: no PDF was kept
+/// before this version, so a reference appearing on an older message would point
+/// at a file nobody stored, and figures on one would be a reconstruction from the
+/// invoice as it stands now rather than what the client was told.
+///
+/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
+/// THIS version with a `typealias` in each file pointing the bare name here. That
+/// is what makes "the shape in force" and "version 11" one thing rather than two
+/// that can drift.
+///
+/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 12
+/// means taking a frozen copy of these classes the way each older version's shape
+/// file holds that version's, because a version cannot reuse another's types for
+/// anything it is related to. That is measured rather than assumed; the
+/// measurement and its error message are on `OvationSchemaV1.models`.
+enum OvationSchemaV11: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(11, 0, 0) }
+
+    /// What version 11 holds, said by version 11.
+    ///
     /// NOT `OvationSchema.models`, for the reason version 1's list records. This
-    /// one and the app's list DO agree today, because version 10 is the shape in
+    /// one and the app's list DO agree today, because version 11 is the shape in
     /// force, and `check-schema-registered.sh` holds the NEWEST version to the app
     /// for exactly that reason.
     static var models: [any PersistentModel.Type] { [
@@ -544,7 +582,7 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
         [OvationSchemaV1.self, OvationSchemaV2.self, OvationSchemaV3.self, OvationSchemaV4.self,
          OvationSchemaV5.self, OvationSchemaV6.self, OvationSchemaV7.self, OvationSchemaV8.self,
-         OvationSchemaV9.self, OvationSchemaV10.self]
+         OvationSchemaV9.self, OvationSchemaV10.self, OvationSchemaV11.self]
     }
 
     /// THE FIRST FOUR ARE LIGHTWEIGHT, AND THAT IS A MEASUREMENT RATHER THAN A HOPE.
@@ -589,6 +627,10 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             // `OvationSchemaV10`. `SchemaMigrationTests` carries a real version 9
             // store across.
             .lightweight(fromVersion: OvationSchemaV9.self, toVersion: OvationSchemaV10.self),
+            // ADDED OPTIONAL VALUES ONLY (ovation#949), so lightweight, and nothing is
+            // filled: no PDF was kept before version 11. See `OvationSchemaV11`.
+            // `SchemaMigrationV11Tests` carries a real version 10 store across.
+            .lightweight(fromVersion: OvationSchemaV10.self, toVersion: OvationSchemaV11.self),
         ]
     }
 }
@@ -627,7 +669,10 @@ enum SentTaxStatusBackfill {
 /// The one rule for which invoices are stamped with the status they went out
 /// under, asked of any version's invoice that carries the field (ovation#482).
 protocol SentTaxStamping: PersistentModel {
-    var sentStatus: SentStatus { get }
+    /// Generic over the send state's shape, because version 6 holds the frozen one
+    /// and the app the live one, and both answer the same rule below.
+    associatedtype SendState: HasNotSent
+    var sentStatus: SendState { get }
     var taxStatusWhenSent: TaxStatus? { get set }
     /// The client's recorded status, or nil where there is no client.
     var clientTaxStatus: TaxStatus? { get }
@@ -653,6 +698,15 @@ extension SentTaxStamping {
         return true
     }
 }
+
+/// A send state with a case for nothing observed, which is all the stamping rule
+/// asks of either version's shape.
+protocol HasNotSent: Equatable {
+    static var notSent: Self { get }
+}
+
+extension SentStatus: HasNotSent {}
+extension SentStatusBeforeKeptPDF: HasNotSent {}
 
 extension OvationSchemaV6.Invoice: SentTaxStamping {
     var clientTaxStatus: TaxStatus? {

@@ -22,7 +22,7 @@
 // is the absence of `Invoice.numberHeldByAReview`, which ovation#362 added.
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation every older
-// copy carries: `Money`, `BusinessDate`, `ClockTime`, `SentStatus`, `TaxStatus`,
+// copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`,
 // `AllocationSource`, `SentMessageKind` and the vocabularies are shared by every
 // version, so a change to one of THEM changes what this file describes, and the
 // fingerprint pin is what would say so.
@@ -65,7 +65,7 @@ extension OvationSchemaV7 {
         var taxRate: TaxRate = TaxRate.newYorkCity
         var discount: Discount?
         var referralCredit: ReferralCredit?
-        var sentStatus: SentStatus = SentStatus.notSent
+        var sentStatus: SentStatusBeforeKeptPDF = SentStatusBeforeKeptPDF.notSent
         var taxStatusWhenSent: TaxStatus?
         var closure: InvoiceClosure?
         var bookingKey: String?

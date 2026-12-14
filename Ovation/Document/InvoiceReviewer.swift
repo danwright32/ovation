@@ -30,6 +30,7 @@ final class InvoiceReviewer {
     private let makeSender: @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>
     private let clock: @Sendable () -> Date
     private let saveRecord: InvoiceSender.RecordSave
+    private let documentsRoot: URL?
 
     /// - Parameters:
     ///   - settingsFile: where the sending settings live, or nil in a build that must never
@@ -40,9 +41,14 @@ final class InvoiceReviewer {
     ///     day confirmed or changed while the sheet is open is the one the send is judged by.
     ///   - saveRecord: how a reminder's or a copy's record is saved, which only a test
     ///     replaces, to make that save fail (ovation#608).
+    ///   - documentsRoot: the folder every PDF sent is kept in before Gmail is asked, or nil in a
+    ///     launch that may not touch anything real, which refuses at Send
+    ///     (ovation#949). The app passes its live folder; a caller that leaves this out gets a
+    ///     reviewer whose every send refuses.
     init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
          launch: @escaping () -> LaunchCutoff, settingsFile: URL?,
          makeSender: @escaping @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>,
+         documentsRoot: URL? = nil,
          clock: @escaping @Sendable () -> Date,
          saveRecord: @escaping InvoiceSender.RecordSave = InvoiceSender.savingRecord) {
         self.container = container
@@ -50,6 +56,7 @@ final class InvoiceReviewer {
         self.launch = launch
         self.settingsFile = settingsFile
         self.makeSender = makeSender
+        self.documentsRoot = documentsRoot
         self.clock = clock
         self.saveRecord = saveRecord
     }
@@ -224,12 +231,12 @@ final class InvoiceReviewer {
             outcome = await sender.resend(
                 review.invoiceID, as: kind, render: render, message: review.message, settings: settings,
                 footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
-                clock: clock, saveRecord: saveRecord)
+                keepingIn: documentsRoot, clock: clock, saveRecord: saveRecord)
         } else {
             outcome = await sender.send(
                 review.invoiceID, render: render, message: review.message, settings: settings,
                 footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
-                clock: clock)
+                keepingIn: documentsRoot, clock: clock)
         }
         switch outcome {
         case .sent(let at, let to, let notRecorded):

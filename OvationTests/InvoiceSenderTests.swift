@@ -51,10 +51,41 @@ struct InvoiceSenderTests {
         }
     }
 
+    /// The figures the stand in page says, unlike any invoice's own, so a send that
+    /// recorded the invoice's figures in place of the page's would not match.
+    static let pageFigures = SentFigures(total: Money(cents: 40_828), tax: Money(cents: 3_328),
+                                         discount: .zero, paid: Money(dollars: 100), owed: Money(cents: 30_828),
+                                         chargedUnder: .notExempt, taxRate: TaxRate(thousandthsOfAPercent: 8_875))
+
     private static func render(chargedUnder: TaxStatus? = .notExempt) -> RenderedInvoice {
         let bytes = Data("%PDF-1.7 the one render".utf8)
         return RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
-                               chargedUnder: chargedUnder)
+                               chargedUnder: chargedUnder, figures: pageFigures)
+    }
+
+    /// Where a case keeps the PDFs it sends: a folder of its own, removed with it.
+    final class ScratchDocuments: @unchecked Sendable {
+        let store: DocumentStore
+        let root: URL
+        init(at root: URL = URL.temporaryDirectory
+                .appending(path: "ovation-sent-\(UUID().uuidString)", directoryHint: .isDirectory)) {
+            self.root = root
+            store = DocumentStore(root: root)
+        }
+        deinit { try? FileManager.default.removeItem(at: root) }
+    }
+
+    /// A documents folder that cannot be written: its root is a file, so the folder a
+    /// PDF would go in cannot be made, as on a full or read only disk.
+    final class UnwritableDocuments: @unchecked Sendable {
+        let store: DocumentStore
+        let file: URL
+        init() throws {
+            file = URL.temporaryDirectory.appending(path: "ovation-not-a-folder-\(UUID().uuidString)")
+            try Data("in the way".utf8).write(to: file)
+            store = DocumentStore(root: file)
+        }
+        deinit { try? FileManager.default.removeItem(at: file) }
     }
 
     /// The render as the review sheet would have taken it: under the tax status the
@@ -66,8 +97,9 @@ struct InvoiceSenderTests {
     }
 
     /// A numbered draft that nothing refuses, built the way ReviewGate's suite builds one.
-    private static func draft(number: Int64? = 1_123) throws -> (ModelContainer, PersistentIdentifier) {
-        let container = try OvationSchema.container(inMemory: true)
+    private static func draft(number: Int64? = 1_123,
+                              in given: ModelContainer? = nil) throws -> (ModelContainer, PersistentIdentifier) {
+        let container = try given ?? OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
         invoice.client?.email = "booker@client.example"
@@ -91,15 +123,25 @@ struct InvoiceSenderTests {
                              message: String = "Hello,\n\nThe invoice is attached.\n\nThank you,\nDan",
                              approved: [String]? = nil, readiness: Readiness = .init(),
                              rendered: RenderedInvoice? = nil,
-                             launch: LaunchCutoff = .beforeAnyFixture)
+                             launch: LaunchCutoff = .beforeAnyFixture,
+                             documents: URL? = sharedDocuments.root)
     async -> InvoiceSendOutcome {
         let answeredAt = later
         // WHAT THE SHEET SHOWED, by default exactly who this settings file sends to.
         let shown = approved ?? settings.destination.recipients(forClient: ["booker@client.example"])
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered ?? renderAsStored(id, in: container), message: message, settings: settings, footer: footer,
-            launch: launch, approvedRecipients: shown, through: readiness.route(gmail), clock: { answeredAt })
+            launch: launch, approvedRecipients: shown, through: readiness.route(gmail),
+            keepingIn: documents, clock: { answeredAt })
     }
+
+    /// The folder every case that is not about keeping the PDF sends into. One render's
+    /// bytes always land at one path, so cases sharing it cannot disturb each other.
+    /// AT ONE FIXED PATH, because a static is never deinitialized and a fresh folder
+    /// per run would be left behind every time. The PDFs are content addressed, so
+    /// runs and cases writing the same bytes agree on the file.
+    static let sharedDocuments = ScratchDocuments(at: URL.temporaryDirectory
+        .appending(path: "ovation-sender-tests-documents", directoryHint: .isDirectory))
 
     /// Counts the moment Gmail is made ready, which is when a browser can open.
     final class Readiness: @unchecked Sendable {
@@ -434,6 +476,131 @@ struct InvoiceSenderTests {
         guard case .refused(let sentence) = outcome else { Issue.record("got \(outcome)"); return }
         #expect(sentence == "Waiting on this client's tax status.")
         #expect(gmail.sent.isEmpty)
+    }
+
+    // MARK: the PDF the client got is kept, before Gmail is asked (ovation#949)
+
+    /// R8. The PDF is in the documents folder by the time Gmail has the message, so a
+    /// send that crashes the moment Gmail accepts still left the client's PDF behind,
+    /// and R1: the recorded send names it, with the figures that page said.
+    @Test("the PDF is kept before Gmail is called, and the recorded send names it with the page's figures")
+    func thePDFIsKeptBeforeGmail() async throws {
+        let (container, id) = try Self.draft()
+        let documents = ScratchDocuments()
+        let expected = DocumentReference(
+            relativePath: DocumentStore.path(for: Self.render().sha256, extension: "pdf"),
+            sha256: Self.render().sha256, byteCount: Self.render().bytes.count)
+        let gmail = FakeGmail()
+        let keptWhileSending = VerdictBox()
+        gmail.whileSending = { [root = documents.root] in
+            keptWhileSending.verdict = DocumentStore(root: root).verify(expected)
+        }
+
+        let outcome = await Self.send(id, in: container, gmail: gmail, documents: documents.root)
+
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]))
+        #expect(keptWhileSending.verdict == .verified, "Gmail had the message before the PDF was kept")
+        let issuing = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id }?.issuingMessage)
+        #expect(issuing.document == expected)
+        #expect(issuing.figures == Self.pageFigures)
+        #expect(documents.store.verify(expected) == .verified)
+        let attached = try #require(gmail.sent.first?.attachments.first)
+        #expect(DocumentStore.hash(of: attached.data) == issuing.document?.sha256,
+                "the PDF Gmail carried is not the one kept")
+    }
+
+    /// R8. The backup checks every document the store points at, read off the raw
+    /// store before it opens, so a kept PDF has to be one of them.
+    @Test("a sent invoice's kept PDF is among the documents the backup checks")
+    func thekeptPDFIsFoundByTheBackup() async throws {
+        // A folder of its own for the store, since this suite's isolation cannot hand
+        // an awaiting body to the scratch store helper.
+        let storeFolder = ScratchDocuments()
+        try FileManager.default.createDirectory(at: storeFolder.root, withIntermediateDirectories: true)
+        let url = storeFolder.root.appending(path: "Ovation.store")
+        let (container, id) = try Self.draft(in: try OvationSchema.container(at: url))
+        let documents = ScratchDocuments()
+
+        _ = await Self.send(id, in: container, gmail: FakeGmail(), documents: documents.root)
+
+        var attempts = 0
+        while attempts < 200, StoreCheckpoint.run(storeURL: url) != .checkpointed { attempts += 1 }
+        let referenced = try StoreDocumentReferences.read(storeURL: url)
+        #expect(referenced == [ReferencedDocument(
+            relativePath: DocumentStore.path(for: Self.render().sha256, extension: "pdf"),
+            sha256: Self.render().sha256)])
+        #expect(try documents.store.unreferencedFiles(given: [DocumentReference(
+            relativePath: referenced.first?.relativePath ?? "", sha256: referenced.first?.sha256 ?? "",
+            byteCount: 0)]).isEmpty, "the kept PDF would read as an orphan")
+    }
+
+    /// R8. A SEND GMAIL NEVER ANSWERED MAY HAVE REACHED THE CLIENT, and no message is
+    /// recorded for it, so the attempt is what names the PDF: without that the file
+    /// reads as spare in every backup, and clearing spares would delete the page the
+    /// client may hold.
+    @Test("a send Gmail never answered names its kept PDF on the attempt, and the backup finds it")
+    func anunansweredSendNamesItsPDF() async throws {
+        let storeFolder = ScratchDocuments()
+        try FileManager.default.createDirectory(at: storeFolder.root, withIntermediateDirectories: true)
+        let url = storeFolder.root.appending(path: "Ovation.store")
+        let (container, id) = try Self.draft(in: try OvationSchema.container(at: url))
+        let documents = ScratchDocuments()
+        let expected = DocumentReference(
+            relativePath: DocumentStore.path(for: Self.render().sha256, extension: "pdf"),
+            sha256: Self.render().sha256, byteCount: Self.render().bytes.count)
+        let gmail = FakeGmail()
+        gmail.answer = .neverAnswers(URLError(.timedOut))
+
+        let outcome = await Self.send(id, in: container, gmail: gmail, documents: documents.root)
+
+        guard case .couldNotTell = outcome else { Issue.record("got \(outcome)"); return }
+        guard case .attempting(let attempt) = try Self.status(id, in: container) else {
+            Issue.record("the send did not stay unsettled"); return
+        }
+        #expect(attempt.document == expected)
+        var attempts = 0
+        while attempts < 200, StoreCheckpoint.run(storeURL: url) != .checkpointed { attempts += 1 }
+        let referenced = try StoreDocumentReferences.read(storeURL: url)
+        #expect(referenced == [ReferencedDocument(relativePath: expected.relativePath, sha256: expected.sha256)])
+        #expect(try documents.store.unreferencedFiles(given: [expected]).isEmpty)
+    }
+
+    @Test("a PDF that cannot be kept refuses before Gmail, by its own sentence, and nothing is written")
+    func aPDFThatCannotBeKeptRefuses() async throws {
+        let (container, id) = try Self.draft()
+        let unwritable = try UnwritableDocuments()
+        let gmail = FakeGmail()
+
+        let outcome = await Self.send(id, in: container, gmail: gmail, documents: unwritable.file)
+
+        guard case .refused(let sentence) = outcome else { Issue.record("got \(outcome)"); return }
+        #expect(sentence.hasPrefix("Ovation could not keep a copy of this PDF ("), "said: \(sentence)")
+        #expect(sentence.hasSuffix("), so nothing was sent."), "said: \(sentence)")
+        #expect(gmail.sent.isEmpty, "Gmail was asked with no PDF kept")
+        #expect(try Self.status(id, in: container) == .notSent, "an attempt was left behind")
+        #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).isEmpty)
+    }
+
+    @Test("a run with no documents folder refuses before Gmail is made ready, and nothing is written")
+    func noDocumentsFolderRefuses() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = FakeGmail()
+        let readiness = Readiness()
+
+        let outcome = await Self.send(id, in: container, gmail: gmail, readiness: readiness, documents: nil)
+
+        #expect(outcome == .refused(InvoiceMail.noDocumentsFolder))
+        #expect(InvoiceMail.noDocumentsFolder
+                    == "This copy of Ovation has nowhere to keep the PDF it sends, so nothing was sent.")
+        #expect(readiness.calls == 0, "Gmail was made ready for a send that could only be refused")
+        #expect(gmail.sent.isEmpty)
+        #expect(try Self.status(id, in: container) == .notSent)
+    }
+
+    /// What the stand in Gmail saw of the documents folder while it held the message.
+    final class VerdictBox: @unchecked Sendable {
+        var verdict: DocumentVerdict?
     }
 
     // MARK: what the launch day stops (ovation#914)
