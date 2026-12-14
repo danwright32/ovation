@@ -11,6 +11,10 @@
 // Then Gmail is made ready, which is where a browser can ask Dan to sign in, so no
 // refusal above ever opens one (L667).
 //
+// Then the PDF is kept in the documents folder (ovation#949), so the page the client
+// gets is one Ovation holds; a PDF that cannot be kept refuses here, before anything
+// is written and before Gmail.
+//
 // Then the attempt is written, BEFORE the call. An invoice left `notSent` across the
 // call let a timeout hand its number back, and the next review issued that number to an
 // invoice a client may already hold (ovation#460).
@@ -51,7 +55,8 @@ actor InvoiceSender {
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
               approvedRecipients: [String],
-              through route: SendingRoute, clock: @Sendable () -> Date) async -> InvoiceSendOutcome {
+              through route: SendingRoute, keepingIn documentsRoot: URL?,
+              clock: @Sendable () -> Date) async -> InvoiceSendOutcome {
         let sender = route.sender
         guard let invoice = try? modelContext.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID }) else {
@@ -110,6 +115,7 @@ actor InvoiceSender {
         } catch {
             return .refused("The message could not be measured for sending, so nothing was sent: \(error.localizedDescription)")
         }
+        guard let documentsRoot else { return .refused(InvoiceMail.noDocumentsFolder) }
 
         // GMAIL IS MADE READY LAST, after every refusal and before anything is written,
         // because making it ready is where a browser can ask Dan to sign in, and an
@@ -118,7 +124,16 @@ actor InvoiceSender {
             return .refused(unavailable.sentence)
         }
 
-        // 2. THE ATTEMPT, written before the call.
+        // 2. THE PDF IS KEPT, then the attempt is written, both before the call. Kept
+        // first, so an attempt never stands for a send whose PDF could not be kept,
+        // and kept at all, so the PDF the client gets is the one Ovation holds
+        // whatever happens to the record after Gmail answers (ovation#949).
+        let kept: DocumentReference
+        do {
+            kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
+        } catch {
+            return .refused(InvoiceMail.notKept(error))
+        }
         // RECORDED THROUGH THE INVOICE, so the attempt also records the tax status
         // the render was taken under (ovation#482, PRD 51j1): what went out is what
         // it says, whatever the client's page later corrects.
@@ -153,21 +168,23 @@ actor InvoiceSender {
         // way round; a save that fails loses both, and says so.
         return settle(invoice, as: .sent(route: .ovationSentIt, at: sentAt),
                       recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
-                                              receipt: receipt),
+                                              receipt: receipt, kept: kept, figures: render.figures),
                       then: .sent(at: sentAt, to: recipients))
     }
 
     /// The record of one message Gmail accepted, with the identifiers AS GMAIL
     /// REPORTED THEM (L127): a degraded one is nil, never the empty stand in the
-    /// receipt carries, because a thread id of "" would be replied onto.
+    /// receipt carries, because a thread id of "" would be replied onto. It names the
+    /// PDF kept before the call and the figures that page said.
     private static func message(_ kind: SentMessageKind, to recipients: [String], at sentAt: Date,
-                                subject: String, receipt: SentReceipt) -> SentMessage {
+                                subject: String, receipt: SentReceipt,
+                                kept: DocumentReference, figures: SentFigures) -> SentMessage {
         let thread = receipt.threadId.trimmingCharacters(in: .whitespacesAndNewlines)
         let messageID = receipt.messageID?.trimmingCharacters(in: .whitespacesAndNewlines)
         return SentMessage(kind: kind, recipients: recipients, sentAt: sentAt, subject: subject,
                            gmailThreadID: receipt.threadIdDegraded || thread.isEmpty ? nil : thread,
                            messageID: receipt.messageIDDegraded || (messageID ?? "").isEmpty ? nil : messageID,
-                           document: nil, figures: nil)
+                           document: kept, figures: figures)
     }
 
     /// What a reminder is threaded with: the send that issued the invoice, where
@@ -194,14 +211,20 @@ actor InvoiceSender {
     /// ISSUED it, which is what the accrual basis and the number sequence rest on
     /// (PRD 24, 10c); a reminder is a second message about a document the client
     /// already holds, so it must never move that state, take or hand back a number,
-    /// or leave an attempt behind. So nothing is written before the call, and an
-    /// unanswered reminder is said and left: Ovation cannot tell whether it went, and
-    /// Gmail's Sent folder can. Once Gmail accepts, ONE row is written, the
-    /// `SentMessage` the history lists (ovation#596), and nothing else.
+    /// or leave an attempt behind. So nothing is written to the store before the
+    /// call, and an unanswered reminder is said and left: Ovation cannot tell whether
+    /// it went, and Gmail's Sent folder can. Once Gmail accepts, ONE row is written,
+    /// the `SentMessage` the history lists (ovation#596), and nothing else.
+    ///
+    /// THE PDF IS KEPT BEFORE THE CALL (ovation#949), in the documents folder rather
+    /// than the store, and the row names it. A row whose save fails after Gmail
+    /// accepted leaves that PDF kept and unreferenced, where the backup's orphan check
+    /// lists it, rather than lost.
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
                 launch: LaunchCutoff,
                 approvedRecipients: [String], through route: SendingRoute,
+                keepingIn documentsRoot: URL?,
                 clock: @Sendable () -> Date,
                 saveRecord: RecordSave = InvoiceSender.savingRecord,
                 findTarget: RecordFind = InvoiceSender.findingRecordTarget) async -> InvoiceSendOutcome {
@@ -256,8 +279,15 @@ actor InvoiceSender {
         } catch {
             return .refused("The message could not be measured for sending, so nothing was sent: \(error.localizedDescription)")
         }
+        guard let documentsRoot else { return .refused(InvoiceMail.noDocumentsFolder) }
         if let unavailable = await route.ready() {
             return .refused(unavailable.sentence)
+        }
+        let kept: DocumentReference
+        do {
+            kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
+        } catch {
+            return .refused(InvoiceMail.notKept(error))
         }
         let receipt: SentReceipt
         do {
@@ -295,7 +325,7 @@ actor InvoiceSender {
                          notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
         }
         let record = Self.message(SentMessageKind(kind), to: recipients, at: sentAt, subject: mail.subject,
-                                  receipt: receipt)
+                                  receipt: receipt, kept: kept, figures: render.figures)
         modelContext.insert(record)
         record.invoice = invoice
         do {
@@ -503,4 +533,21 @@ enum InvoiceMail {
 
     /// The design record's one sentence for an empty message (Dan, 2026-09-09).
     static let emptyMessage = "The message is empty. Nothing is sent without one."
+
+    /// Said where this run has no documents folder, a disposable launch, so the PDF
+    /// the client would get could not be kept (ovation#949).
+    static let noDocumentsFolder = "This copy of Ovation has nowhere to keep the PDF it sends, so nothing was sent."
+
+    /// Said where the PDF could not be written into the documents folder, before
+    /// Gmail was asked, so nothing went (ovation#949). The reason is the store's own.
+    static func notKept(_ error: Error) -> String {
+        let reason: String
+        switch error {
+        case DocumentStoreError.couldNotWrite(_, let why): reason = why
+        case DocumentStoreError.pathRefused(let path): reason = "the place it would go, \(path), is outside the documents folder"
+        case DocumentStoreError.rootUnavailable(let path): reason = "the documents folder at \(path) is not there"
+        default: reason = error.localizedDescription
+        }
+        return "Ovation could not keep a copy of this PDF (\(reason)), so nothing was sent."
+    }
 }

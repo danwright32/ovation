@@ -37,27 +37,6 @@
 import Foundation
 import SwiftData
 
-/// The figures a message's page said, kept beside the PDF so a later correction
-/// cannot change what the client was told. Read from the document the page was drawn
-/// from, never recomputed from the invoice afterwards.
-struct SentFigures: Equatable, Hashable, Codable, Sendable {
-    let total: Money
-    let tax: Money
-    let discount: Money
-    /// Money applied to the invoice when the page was drawn: payments and held money.
-    let paid: Money
-    let owed: Money
-}
-
-extension SentFigures {
-    /// What this invoice's page says, through the invoice's own computed figures, so
-    /// the two cannot disagree about a total.
-    init(of invoice: Invoice) {
-        self.init(total: invoice.total, tax: invoice.tax, discount: invoice.discountAmount,
-                  paid: invoice.amountPaid, owed: invoice.amountOutstanding)
-    }
-}
-
 /// Which message this was. Its raw value is stored, so a rename is a migration
 /// (L1006), not a tidy-up.
 enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {

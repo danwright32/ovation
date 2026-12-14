@@ -65,7 +65,7 @@ struct InvoiceResendTests {
     private static func render(chargedUnder: TaxStatus? = .notExempt) -> RenderedInvoice {
         let bytes = Data("%PDF-1.7 the one render".utf8)
         return RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
-                               chargedUnder: chargedUnder)
+                               chargedUnder: chargedUnder, figures: InvoiceSenderTests.pageFigures)
     }
 
     private static func resend(_ kind: InvoiceMailKind, _ id: PersistentIdentifier,
@@ -78,7 +78,8 @@ struct InvoiceResendTests {
                                readiness: InvoiceSenderTests.Readiness = .init(),
                                sender: InvoiceSender? = nil,
                                saveRecord: @escaping InvoiceSender.RecordSave = InvoiceSender.savingRecord,
-                               findTarget: @escaping InvoiceSender.RecordFind = InvoiceSender.findingRecordTarget)
+                               findTarget: @escaping InvoiceSender.RecordFind = InvoiceSender.findingRecordTarget,
+                               documents: URL? = InvoiceSenderTests.sharedDocuments.root)
         async -> InvoiceSendOutcome {
         let answeredAt = later
         // BY DEFAULT THE PAGE WAS DRAWN UNDER WHAT THE INVOICE WAS CHARGED UNDER, as a
@@ -87,7 +88,7 @@ struct InvoiceResendTests {
         return await (sender ?? InvoiceSender(modelContainer: container)).resend(
             id, as: kind, render: render(chargedUnder: chargedUnder ?? charged), message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
             settings: settings, footer: footer, launch: launch, approvedRecipients: approved,
-            through: readiness.route(gmail), clock: { answeredAt }, saveRecord: saveRecord,
+            through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt }, saveRecord: saveRecord,
             findTarget: findTarget)
     }
 
@@ -264,6 +265,62 @@ struct InvoiceResendTests {
         #expect(try Self.invoice(id, in: container).sentStatus == .sent(route: .ovationSentIt, at: Self.firstSent))
     }
 
+    // MARK: the PDF a reminder or a copy carried is kept (ovation#949)
+
+    @Test("a reminder or a copy keeps its PDF before Gmail, and its record names it with the page's figures",
+          arguments: [InvoiceMailKind.reminder, .copy])
+    func aresendKeepsItsPDF(kind: InvoiceMailKind) async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        let page = Self.render()
+        let expected = DocumentReference(relativePath: DocumentStore.path(for: page.sha256, extension: "pdf"),
+                                         sha256: page.sha256, byteCount: page.bytes.count)
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let keptWhileSending = InvoiceSenderTests.VerdictBox()
+        gmail.whileSending = { [root = documents.root] in
+            keptWhileSending.verdict = DocumentStore(root: root).verify(expected)
+        }
+
+        _ = await Self.resend(kind, id, in: container, gmail: gmail, documents: documents.root)
+
+        #expect(keptWhileSending.verdict == .verified, "Gmail had the \(kind.noun) before its PDF was kept")
+        let recorded = try #require(try Self.messages(id, in: container).first)
+        #expect(recorded.document == expected)
+        #expect(recorded.figures == InvoiceSenderTests.pageFigures)
+    }
+
+    @Test("a reminder or a copy whose PDF cannot be kept refuses before Gmail, and records nothing",
+          arguments: [InvoiceMailKind.reminder, .copy])
+    func aresendWhosePDFCannotBeKeptRefuses(kind: InvoiceMailKind) async throws {
+        let (container, id) = try Self.sent()
+        let unwritable = try InvoiceSenderTests.UnwritableDocuments()
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        let outcome = await Self.resend(kind, id, in: container, gmail: gmail, documents: unwritable.file)
+
+        guard case .refused(let sentence) = outcome else { Issue.record("got \(outcome)"); return }
+        #expect(sentence.hasPrefix("Ovation could not keep a copy of this PDF ("), "said: \(sentence)")
+        #expect(gmail.sent.isEmpty, "Gmail was asked with no PDF kept")
+        #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).isEmpty)
+    }
+
+    /// R8'S STILL POSSIBLE, measured rather than assumed: the reminder went, its record
+    /// could not be saved, and its PDF is still kept, where the backup's orphan check
+    /// lists it rather than it being lost.
+    @Test("a reminder that went but could not be recorded leaves its PDF kept and listed as unreferenced")
+    func anunrecordedResendLeavesItsPDFListed() async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        let page = Self.render()
+
+        _ = await Self.resend(.reminder, id, in: container, gmail: InvoiceSenderTests.FakeGmail(),
+                              saveRecord: Self.failingSave, documents: documents.root)
+
+        #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).isEmpty)
+        #expect(try documents.store.unreferencedFiles(given: [])
+                    == [DocumentStore.path(for: page.sha256, extension: "pdf")])
+    }
+
     // MARK: the reviewer and the sheet
 
     private static func reviewer(_ container: ModelContainer, gmail: InvoiceSenderTests.FakeGmail = .init(),
@@ -273,6 +330,7 @@ struct InvoiceResendTests {
         let noon = Self.noon
         return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
                                makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               documentsRoot: InvoiceSenderTests.sharedDocuments.root,
                                clock: { noon }, saveRecord: saveRecord)
     }
 

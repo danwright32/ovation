@@ -585,6 +585,7 @@ struct WritersReachTheScreenTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       documentsRoot: nil,
                                        clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
                                                    spying: false, reviewer: reviewer))
@@ -605,6 +606,7 @@ struct WritersReachTheScreenTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       documentsRoot: nil,
                                        clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
                                                    spying: false, reviewer: reviewer))
@@ -699,6 +701,7 @@ struct WritersReachTheScreenTests {
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
                                        settingsFile: nil,
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       documentsRoot: nil,
                                        clock: { noon })
         let command = NewInvoiceCommand()
         let store = ProblemsStore(journal: InMemoryProblemsJournal())

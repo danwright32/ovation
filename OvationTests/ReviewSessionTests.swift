@@ -48,6 +48,34 @@ struct ReviewSessionTests {
                 "if two renders were identical, the one render guard below could not fail")
     }
 
+    // MARK: the figures the page said (ovation#949)
+
+    /// R1. The figures recorded with a send are the ones the page said when it was
+    /// drawn, so money recorded against the invoice while the sheet is open does not
+    /// change what the record says the client was told.
+    @Test("the render carries the figures its page said, and a payment recorded afterwards does not move them")
+    func therenderCarriesThePagesFigures() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try InvoiceFixtures.invoice("Every element", in: context)
+        let drawn = SentFigures(of: invoice)
+        let session = ReviewSession(document: try InvoiceDocument(invoice: invoice, footer: .fixed),
+                                    resources: try InvoicePDFResources.bundled())
+
+        let payment = Payment(client: invoice.client, amount: Money(dollars: 100), method: .zelle,
+                              receivedOn: try #require(invoice.invoiceDate))
+        context.insert(payment)
+        context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: Money(dollars: 100),
+                                         allocatedOn: try #require(invoice.invoiceDate),
+                                         source: .recordedWithThePayment))
+
+        let figures = try session.rendered().figures
+        #expect(figures == drawn)
+        #expect(figures.total == invoice.total)
+        #expect(figures.owed == invoice.total - drawn.paid)
+        #expect(SentFigures(of: invoice).paid == drawn.paid + Money(dollars: 100),
+                "the payment did not land, so this case cannot tell the page from the invoice")
+    }
+
     // MARK: one render, shown and sent
 
     @Test("the bytes the page was handed are the bytes the send attaches, by hash")
