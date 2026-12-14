@@ -576,20 +576,24 @@ extension OvationSchemaV11 {
         /// What the referral credit takes off. Zero where there is none.
         var referralCreditAmount: Money { referralCredit?.amount ?? .zero }
 
+        /// Every figure this invoice comes to, priced from its charges by the one
+        /// arithmetic a correction is priced by too (ovation#46).
+        var pricing: InvoicePricing { charges.pricing }
+
         /// The lines, LESS the referral credit, because the credit sits inside the
         /// subtotal and the discount applies to what is left (PRD 5.4b).
         ///
         /// THE CREDIT IS NOT AMONG THE LINES (ovation#126). It used to be, as a
         /// negative one, and round 6 of ovation#111 took it out. The conclusion 5.4b
         /// draws is unchanged and its reason is not, so the subtotal composes two
-        /// things here rather than summing one.
-        var subtotal: Money { Money.sum(of: lineItems.map(\.amount)) - referralCreditAmount }
+        /// things rather than summing one.
+        var subtotal: Money { pricing.subtotal }
 
         /// What the discount takes off. Zero where there is none.
-        var discountAmount: Money { discount?.amount(on: subtotal) ?? .zero }
+        var discountAmount: Money { pricing.discount }
 
         /// What the tax is charged on. PRD 5.4a: the subtotal AFTER the discount.
-        var taxableAmount: Money { subtotal - discountAmount }
+        var taxableAmount: Money { pricing.taxable }
 
         /// The tax, or nothing at all for an exempt client.
         ///
@@ -608,10 +612,7 @@ extension OvationSchemaV11 {
         /// every invoice already issued, and PRD 51j1 is the correction it
         /// anticipated: a status can now be corrected, and what went out is what it
         /// says. See `taxStatusCharged`.
-        var tax: Money {
-            guard taxStatusCharged?.isTaxed ?? true else { return .zero }
-            return taxRate.tax(on: taxableAmount)
-        }
+        var tax: Money { pricing.tax }
 
         /// The sales tax status this invoice is charged under: the one it was sent
         /// under once it has gone out, and its client's until then. Nil only where
@@ -656,7 +657,7 @@ extension OvationSchemaV11 {
             return client?.taxStatus
         }
 
-        var total: Money { taxableAmount + tax }
+        var total: Money { pricing.total }
 
         // MARK: what has been paid against it
 

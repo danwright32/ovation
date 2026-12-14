@@ -351,27 +351,24 @@ actor InvoiceCloser {
     /// was, and falls due the same terms after it. The document words its terms as
     /// the days from the invoice date to the due date, so a draft that kept the old
     /// invoice date would print terms nobody agreed. The shoots keep their own days.
+    ///
+    /// COPIED THROUGH THE INVOICE'S CHARGES, so every shoot and line field the value
+    /// carries reaches the draft without a second list of them here. The referral
+    /// credit is left off: putting it on the draft also spends it in the ledger, and
+    /// that is `carryReferralCredit`'s, in the same save.
     private func redraft(of invoice: Invoice, on day: BusinessDate) -> Invoice {
-        let draft = Invoice(client: invoice.client, kind: invoice.kind,
-                            invoiceDate: day, hourlyRate: invoice.hourlyRate,
-                            taxRate: invoice.taxRate, createdOn: day)
+        let charges = invoice.charges
+        let draft = Invoice(client: invoice.client, kind: charges.kind,
+                            invoiceDate: day, hourlyRate: charges.hourlyRate,
+                            taxRate: charges.taxRate, createdOn: day)
         draft.dueDate = Self.dueDate(redrafting: invoice, on: day)
-        draft.discount = invoice.discount
+        draft.discount = charges.discount
         draft.bookingKey = invoice.bookingKey
         modelContext.insert(draft)
 
-        var copies: [UUID: Shoot] = [:]
-        for shoot in invoice.orderedShoots {
-            let copy = Shoot(name: shoot.name, when: shoot.when, venue: shoot.venue)
-            copy.bookingKey = shoot.bookingKey
-            copy.shotFrom = shoot.shotFrom
-            copy.shotUntil = shoot.shotUntil
-            draft.add(copy)
-            copies[shoot.id] = copy
-        }
-        for line in invoice.orderedLineItems {
-            draft.add(line.copy(for: line.shoot.flatMap { copies[$0.id] }))
-        }
+        let types = Dictionary(invoice.lineItems.compactMap(\.serviceType).map { ($0.id, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        draft.addCopies(of: charges, serviceTypes: types)
 
         invoice.replacedBy = draft
         return draft
@@ -397,13 +394,11 @@ actor InvoiceCloser {
     private static func termDays(of invoice: Invoice) -> Int {
         let client = invoice.client
         let standing = PaymentTerms.standing(days: client?.paymentTermDays).days
+        // A due date before the invoice date has no terms to keep, so the client's
+        // standing terms apply.
         guard let issued = invoice.invoiceDate, let due = invoice.dueDate,
-              let issuedStart = BusinessCalendar.startOfDay(forDayKey: issued.dayKey),
-              let dueStart = BusinessCalendar.startOfDay(forDayKey: due.dayKey)
+              let days = InvoiceCharges.termDays(from: issued, to: due)
         else { return standing }
-        // Signed, through the one day helper: the clamped `wholeDays` would read a
-        // due date before the invoice date as terms of nothing.
-        let days = BusinessCalendar.dayNumber(for: dueStart) - BusinessCalendar.dayNumber(for: issuedStart)
         return days >= 0 ? days : standing
     }
 

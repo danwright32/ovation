@@ -125,6 +125,14 @@ enum ShootDuration: Equatable, Sendable {
         return span > 0 ? span : span + 24 * 60
     }
 
+    /// The hours two typed times charge for, or nil where either is missing or the
+    /// span is longer than a shoot. The one reading a stored shoot and a charged one
+    /// both price by.
+    static func billedHours(from start: ClockTime?, until end: ClockTime?) -> Hours? {
+        guard let start, let end, case .priced(let priced) = between(start, and: end) else { return nil }
+        return priced.billed
+    }
+
     static func between(_ start: ClockTime, and end: ClockTime) -> ShootDuration {
         let elapsed = minutes(from: start, to: end)
 

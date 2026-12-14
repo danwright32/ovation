@@ -25,17 +25,12 @@ actor InvoiceDueDateWriter {
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw InvoiceDueDateRefusal.noSuchInvoice }
 
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: throw InvoiceDueDateRefusal.invoiceWasSent
-        case .attempting, .couldNotDetermine: throw InvoiceDueDateRefusal.sendIsUnsettled
-        }
+        try invoice.refuseUnlessUnsent(sent: InvoiceDueDateRefusal.invoiceWasSent,
+                                       unsettled: InvoiceDueDateRefusal.sendIsUnsettled)
 
         // A DUE DATE BEFORE THE INVOICE DATE IS REFUSED rather than saved and
-        // rendered, because it is due before it exists and every reminder counted
-        // from it is already late. `On receipt` is the earliest real term and it
-        // is the invoice date itself, so equal is allowed and earlier is not.
-        if let issued = invoice.invoiceDate, due.dayKey < issued.dayKey {
+        // rendered, by the one rule moving a shoot's date also keeps.
+        if InvoiceCharges.isDue(due, before: invoice.invoiceDate) {
             throw InvoiceDueDateRefusal.beforeTheInvoiceDate
         }
 

@@ -38,11 +38,8 @@ actor InvoiceDiscountWriter {
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw InvoiceDiscountRefusal.noSuchInvoice }
 
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: throw InvoiceDiscountRefusal.invoiceWasSent
-        case .attempting, .couldNotDetermine: throw InvoiceDiscountRefusal.sendIsUnsettled
-        }
+        try invoice.refuseUnlessUnsent(sent: InvoiceDiscountRefusal.invoiceWasSent,
+                                       unsettled: InvoiceDiscountRefusal.sendIsUnsettled)
 
         invoice.discount = discount
         try modelContext.save()

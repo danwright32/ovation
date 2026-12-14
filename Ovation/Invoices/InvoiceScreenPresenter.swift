@@ -647,7 +647,14 @@ final class InvoiceScreenPresenter {
     /// FOUND BY LOOKING AT THE RENDERING. Built from line items, the commonest
     /// screen in the product was a column header over an empty space (L606).
     private static func rows(of invoice: Invoice) -> [Line] {
-        let byShoot = Dictionary(grouping: invoice.orderedLineItems) { $0.shoot?.persistentModelID }
+        // GROUPED AND PRICED BY THE INVOICE'S CHARGES, the value its total is summed
+        // from, so each line is placed under the shoot the total prices it by, and
+        // a line whose shoot is not this invoice's is drawn with the extras rather
+        // than lost. A shoot's lines without hours are still left off where
+        // another line on that shoot has some.
+        let charges = invoice.charges
+        let byShoot = Dictionary(grouping: invoice.orderedLineItems) { charges.shoot(of: .reading($0))?.id }
+        let line = { (item: LineItem) in Self.line(item, pricedBy: charges) }
         var rows: [Line] = []
         for shoot in invoice.orderedShoots {
             // PRICED MEANS A LINE CARRIES HOURS, which is the domain's own predicate
@@ -657,16 +664,18 @@ final class InvoiceScreenPresenter {
             // dead end on `nothingIsBeingCharged`. Asked as "a line exists", that
             // draft drew the line, and a line with no hours reports its RATE as its
             // amount, so an unpriced draft read `250.00` (L16, L342).
-            let priced = (byShoot[shoot.persistentModelID] ?? []).filter { $0.billedHours != nil }
+            let priced = (byShoot[shoot.id] ?? []).filter {
+                charges.billedHours(of: .reading($0)) != nil
+            }
             if priced.isEmpty {
                 rows.append(Self.waitingRow(for: shoot, on: invoice))
             } else {
-                rows += priced.map(Self.line)
+                rows += priced.map(line)
             }
         }
         // PRD 4: rush turnaround and preview images belong to the INVOICE rather
         // than to a shoot, so they follow the shoots rather than being lost.
-        rows += (byShoot[nil] ?? []).map(Self.line)
+        rows += (byShoot[nil] ?? []).map(line)
         return rows
     }
 
@@ -716,7 +725,9 @@ final class InvoiceScreenPresenter {
     /// DERIVED THE SAME WAY THE PAGE DERIVES THEM (`InvoiceDocument.row`), because
     /// the figure a client reads and the figure Dan approves are one fact. What
     /// differs is only the formatting helper each surface uses.
-    private static func line(_ item: LineItem) -> Line {
+    private static func line(_ item: LineItem, pricedBy charges: InvoiceCharges) -> Line {
+        let charge = InvoiceCharges.Line.reading(item)
+        let billedHours = charges.billedHours(of: charge)
         return Line(
             id: item.persistentModelID,
             describes: item.shoot?.name ?? item.summary,
@@ -724,9 +735,9 @@ final class InvoiceScreenPresenter {
             // A FLAT CHARGE DRAWS NEITHER, blank rather than zero. The design
             // record says it in as many words: a value the invoice has no number
             // for yet is blank, never zero, because a zero is legitimate.
-            hours: item.billedHours.map(PDFText.hours) ?? "",
-            rate: item.billedHours == nil ? "" : PDFText.amount(item.unitAmount),
-            amount: PDFText.amount(item.amount),
+            hours: billedHours.map(PDFText.hours) ?? "",
+            rate: billedHours == nil ? "" : PDFText.amount(item.unitAmount),
+            amount: PDFText.amount(charges.amount(of: charge)),
             amountIsAWord: false)
     }
 

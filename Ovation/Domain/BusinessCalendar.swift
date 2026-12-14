@@ -106,6 +106,13 @@ enum BusinessCalendar {
         return BusinessDate(storedInstant: moved, storedDayKey: dayKey(for: moved))
     }
 
+    /// An instant moved by whole calendar days, keeping its clock time in New York.
+    /// Seconds would put it an hour off whenever the move lands on, leaves or
+    /// crosses part of a clock change day, which is 23 or 25 hours long.
+    static func instant(_ instant: Date, movedBy days: Int) -> Date? {
+        calendar.date(byAdding: .day, value: days, to: instant)
+    }
+
     /// Which business day an instant fell on, as an ORDERED NUMBER.
     ///
     /// The same fact as `dayKey`, spelled so it can be compared and rotated on.
