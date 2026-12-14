@@ -45,6 +45,13 @@
 // records: PRD 42a measured that a unique attribute on this Mac destroys the
 // original rather than refusing the duplicate. So `@ModelActor`, and the
 // guarantee is proved by holding two callers at the decision point at once.
+// `recordSpend` is the same spend for a writer that must store it in its own
+// save. A caller of either must hold the money write gate, which neither takes.
+//
+// NOTHING IS GIVEN BACK WHEN AN INVOICE CLOSES (ovation#923). Entries keyed to a
+// cancelled or deleted invoice stop counting where the balance is read, in
+// `Client.referralBalance`, so the log keeps saying the credit was spent there.
+// Cancel and redraft does write one entry: the spend keyed on its new draft.
 import Foundation
 import SwiftData
 
@@ -95,6 +102,26 @@ actor ReferralLedger {
     ) throws {
         guard hours > .zero else { throw ReferralRefusal.hoursAreNotPositive(asked: hours) }
         guard let client = try find(clientID) else { throw ReferralRefusal.noSuchClient }
+        try Self.recordSpend(hours, by: client, onInvoice: invoiceID, on: day, in: modelContext)
+        try modelContext.save()
+    }
+
+    /// Writes a spend into the caller's context and leaves the save to the caller,
+    /// for a writer whose spend must land in the same save as its own changes.
+    ///
+    /// ovation#923. Cancel and redraft carries a credit to the draft it makes, and
+    /// the cancellation, the draft and the spend keyed on that draft have to be
+    /// stored together: saved apart, a crash between them leaves a draft showing a
+    /// credit nothing spent, or hours spent on a draft that was never stored.
+    ///
+    /// THE CALLER MUST HOLD THE MONEY WRITE GATE; this does not take it.
+    /// The guard below is read, decide, write, and the gate is what makes it
+    /// enforcement rather than advice across two contexts.
+    static func recordSpend(
+        _ hours: Hours, by client: Client, onInvoice invoiceID: UUID,
+        on day: BusinessDate, in context: ModelContext
+    ) throws {
+        guard hours > .zero else { throw ReferralRefusal.hoursAreNotPositive(asked: hours) }
 
         // THE KEY IS WHAT STANDS SPENT ON THAT INVOICE, NET, and not whether an
         // entry mentioning it exists (ovation#457). Both readings refuse the
@@ -103,14 +130,13 @@ actor ReferralLedger {
         // the existence reading strands the balance for ever: the invoice screen
         // offers Remove beside Apply, and an invoice whose credit was taken off
         // could never be given one again.
-        guard try netSpent(onInvoice: invoiceID) == .zero else {
+        guard try netSpent(onInvoice: invoiceID, in: context) == .zero else {
             throw ReferralRefusal.alreadySpentOnInvoice(id: invoiceID)
         }
 
-        modelContext.insert(ReferralLedgerEntry(
+        context.insert(ReferralLedgerEntry(
             client: client, hours: Hours(hundredths: -hours.hundredths), occurredOn: day,
             earnedFromBookingKey: nil, spentOnInvoiceID: invoiceID, note: nil))
-        try modelContext.save()
     }
 
     /// Gives back what was spent on one invoice, and says how much that was.
@@ -191,7 +217,13 @@ actor ReferralLedger {
     /// the balance itself is summed: the log is the record and a single entry is
     /// only part of it.
     private func netSpent(onInvoice invoiceID: UUID) throws -> Hours {
-        try entries(onInvoice: invoiceID).reduce(Hours.zero) { $0 + $1.hours }
+        try Self.netSpent(onInvoice: invoiceID, in: modelContext)
+    }
+
+    private static func netSpent(onInvoice invoiceID: UUID, in context: ModelContext) throws -> Hours {
+        try context.fetch(FetchDescriptor<ReferralLedgerEntry>())
+            .filter { $0.spentOnInvoiceID == invoiceID }
+            .reduce(Hours.zero) { $0 + $1.hours }
     }
 
     private func allEntries() throws -> [ReferralLedgerEntry] {
