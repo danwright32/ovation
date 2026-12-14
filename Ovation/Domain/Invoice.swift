@@ -200,7 +200,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV9 {
+extension OvationSchemaV10 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -433,7 +433,8 @@ extension OvationSchemaV9 {
 
         /// NULLIFY, NOT CASCADE, and the difference is PRD 5.14d. An allocation is a
         /// statement about money that actually arrived, so it outlives the invoice it
-        /// was pointed at; cancelling RELEASES it rather than destroying it.
+        /// was pointed at; deleting a draft RELEASES it rather than destroying it,
+        /// and cancelling an invoice that carries money is refused.
         @Relationship(deleteRule: .nullify, inverse: \PaymentAllocation.invoice)
         var allocations: [PaymentAllocation] = []
 
@@ -445,6 +446,19 @@ extension OvationSchemaV9 {
         /// VERSION 7, and empty is the truth: those sends were not recorded.
         @Relationship(deleteRule: .cascade, inverse: \SentMessage.invoice)
         var sentMessages: [SentMessage] = []
+
+        /// The draft Cancel and redraft made to replace this invoice, and on that
+        /// draft, the invoice it replaces (ovation#47, schema version 10). Nil on
+        /// every invoice not cancelled that way.
+        ///
+        /// ONE STORED RELATIONSHIP SEEN FROM BOTH ENDS rather than two ids, so the
+        /// two invoices cannot disagree about each other. It is what lets each
+        /// history name the other, and what lets a second press of the same Cancel
+        /// and redraft find the draft the first one made instead of making another.
+        /// `InvoiceCloser.cancelAndRedraft` is its writer.
+        @Relationship(deleteRule: .nullify, inverse: \Invoice.replaces)
+        var replacedBy: Invoice?
+        var replaces: Invoice?
 
         /// The messages in the order they went, never the store's order (L343).
         var orderedSentMessages: [SentMessage] {
@@ -835,6 +849,6 @@ extension OvationSchemaV9 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV9.Invoice
+typealias Invoice = OvationSchemaV10.Invoice
 
-extension OvationSchemaV9.Invoice: SentTaxStamping {}
+extension OvationSchemaV10.Invoice: SentTaxStamping {}

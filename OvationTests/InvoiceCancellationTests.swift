@@ -12,16 +12,14 @@ import Testing
 /// own sentence, because a control that is dead with no reason is one somebody
 /// presses repeatedly and then works around (L109, L148).
 ///
-/// THE MONEY MUST BE ACCOUNTED FOR. A cancelled invoice that has been paid is a
-/// different situation from one that has not, and the plan decides it: cancelling
-/// an invoice carrying payments asks what happened to the money and records a
-/// refund with its own date. So the ANSWER is a required argument here rather
-/// than a question a screen may forget to ask: a behaviour each call site must
-/// opt into is enforced by nothing (L621).
+/// A SENT INVOICE CARRYING MONEY IS REFUSED. Refunds happen only with deposits,
+/// which belong to drafts, so a sent invoice with money on it is corrected by
+/// editing and resending, and nothing is written. The refund writer `cancel`
+/// used to share is now reached only by deleting a draft that holds a deposit, so
+/// its cases here go through `delete`; `DepositTests` holds the rest of them.
 ///
-/// AND IT IS A VERSION RATHER THAN AN ERASURE. The number is not reused, the
-/// allocations are released rather than deleted, and the refund is a row of its
-/// own. A gap in a sequence is explainable; a number that means two things is not.
+/// AND IT IS A VERSION RATHER THAN AN ERASURE. The number is not reused. A gap in
+/// a sequence is explainable; a number that means two things is not.
 @MainActor
 struct InvoiceCancellationTests {
 
@@ -35,7 +33,7 @@ struct InvoiceCancellationTests {
 
         try await world.closer().cancel(invoice.persistentModelID,
                                         reason: "the show was called off",
-                                        money: nil, on: .stamping(World.now), now: World.now)
+                                        on: .stamping(World.now), now: World.now)
 
         let read = try world.reread(invoice)
         guard case .cancelled(let on, let reason) = read.closure else {
@@ -53,7 +51,7 @@ struct InvoiceCancellationTests {
         try world.save()
 
         try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
-                                        money: nil, on: .stamping(World.now), now: World.now)
+                                        on: .stamping(World.now), now: World.now)
 
         #expect(try world.reread(invoice).number == 12)
     }
@@ -67,7 +65,7 @@ struct InvoiceCancellationTests {
         try world.save()
 
         try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
-                                        money: nil, on: .stamping(World.now), now: World.now)
+                                        on: .stamping(World.now), now: World.now)
 
         let read = try world.reread(invoice)
         #expect(read.lineItems.count == 1)
@@ -84,7 +82,7 @@ struct InvoiceCancellationTests {
 
         do {
             try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
-                                            money: nil, on: .stamping(World.now), now: World.now)
+                                            on: .stamping(World.now), now: World.now)
             Issue.record("a prior year invoice was cancelled")
         } catch let refusal as CancellationRefusal {
             #expect(refusal == .fromAPriorTaxYear(year: 2025))
@@ -105,7 +103,7 @@ struct InvoiceCancellationTests {
         try world.save()
 
         try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
-                                        money: nil, on: .stamping(World.now), now: World.now)
+                                        on: .stamping(World.now), now: World.now)
 
         #expect(try world.reread(invoice).closure != nil)
     }
@@ -123,7 +121,7 @@ struct InvoiceCancellationTests {
         try world.save()
 
         try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
-                                        money: nil, on: .stamping(World.now), now: World.now)
+                                        on: .stamping(World.now), now: World.now)
 
         #expect(try world.reread(invoice).closure != nil,
                 "2026 is the current year here, so this is not a prior year invoice")
@@ -131,246 +129,78 @@ struct InvoiceCancellationTests {
 
     // MARK: the money
 
-    @Test("an invoice carrying money REFUSES unless the caller says what happened to it")
-    func moneyMustBeAccountedFor() async throws {
-        // The question the plan says cancelling asks. Making it a required answer
-        // rather than a screen's responsibility is what stops a call site
-        // forgetting it (L621).
+    @Test("a sent invoice carrying money is REFUSED with the amount, and nothing is written")
+    func apaidInvoiceIsRefused() async throws {
+        // Refunds happen only with deposits, which are a draft's, so a sent
+        // invoice with money on it is corrected by editing and resending.
         let world = try World()
         let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 6)
-        world.pay(invoice, Money(dollars: 100))
+        let payment = world.pay(invoice, Money(dollars: 100))
         try world.save()
 
-        do {
+        await #expect(throws: CancellationRefusal.paidAgainst(amount: Money(dollars: 100))) {
             try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
-                                            money: nil, on: .stamping(World.now), now: World.now)
-            Issue.record("an invoice carrying money was cancelled with no answer")
-        } catch let refusal as CancellationRefusal {
-            guard case .moneyIsNotAccountedFor(let paid) = refusal else {
-                Issue.record("it refused for the wrong reason: \(refusal)")
-                return
-            }
-            #expect(paid == Money(dollars: 100))
+                                            on: .stamping(World.now), now: World.now)
         }
 
-        #expect(try world.reread(invoice).closure == nil)
-    }
-
-    @Test("refunding it records a refund of its own, with its own date")
-    func refundingRecordsARefund() async throws {
-        let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 7)
-        world.pay(invoice, Money(dollars: 100))
-        try world.save()
-
-        let refundDay = BusinessDate.stamping(
-            BusinessCalendar.startOfDay(forDayKey: "2026-07-04")!)
-        try await world.closer().cancel(
-            invoice.persistentModelID, reason: "called off",
-            money: .refunded(amount: Money(dollars: 100), on: refundDay, method: .zelle),
-            on: .stamping(World.now), now: World.now)
-
         let read = try world.reread(invoice)
-        #expect(read.refunds.count == 1)
-        #expect(read.refunds.first?.amount == Money(dollars: 100))
-        #expect(read.refunds.first?.refundedOn.dayKey == "2026-07-04",
-                "the refund's own date, not the cancellation's")
-        #expect(read.closure != nil)
+        #expect(read.closure == nil)
+        #expect(read.amountPaid == Money(dollars: 100))
+        #expect(read.allocations.allSatisfy { $0.releasedOn == nil })
+        #expect(read.refunds.isEmpty)
+        #expect(try world.reread(payment).unallocated == .zero)
     }
 
-    @Test("and the allocations are RELEASED rather than destroyed")
-    func cancellingReleasesRatherThanDeletes() async throws {
+    // MARK: the refund writer, reached through deleting a draft that holds a deposit
+
+    @Test("deleting releases the allocations rather than destroying them")
+    func deletingReleasesRatherThanDestroys() async throws {
         // PRD 5.14d. An allocation is a statement about money that actually
-        // arrived, so it outlives the invoice it was pointed at; deleting the row
-        // would destroy the record of what was decided and when (L529).
+        // arrived, so it outlives the invoice it was pointed at.
         let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 8)
-        let payment = world.pay(invoice, Money(dollars: 100))
+        let draft = world.invoice(dayKey: "2026-06-01", sent: false, number: nil)
+        let payment = world.pay(draft, Money(dollars: 100))
         try world.save()
 
-        try await world.closer().cancel(
-            invoice.persistentModelID, reason: "called off",
-            money: .refunded(amount: Money(dollars: 100),
-                             on: .stamping(World.now), method: .zelle),
-            on: .stamping(World.now), now: World.now)
+        try await world.closer().delete(
+            draft.persistentModelID, reason: "called off",
+            money: .refunded(amount: Money(dollars: 100), on: .stamping(World.now), method: .zelle),
+            on: .stamping(World.now))
 
-        let read = try world.reread(invoice)
+        let read = try world.reread(draft)
         #expect(read.allocations.count == 1, "the record of the decision is kept")
         #expect(read.allocations.first?.releasedOn != nil)
-        #expect(read.amountPaid == .zero, "and it no longer counts against the invoice")
-        // CORRECTED 2026-09-09 (ovation#174). This asserted that the payment read
-        // as fully unallocated after a FULL REFUND, on the reasoning that the
-        // allocation had been released. The release is right and the conclusion
-        // was not: the money went back out, so none of it is still held, and
-        // reading it as held was the defect. The release is what this test is
-        // about, and it is still asserted above; where the money went is
-        // `arefundIsNotMoneyHeld`.
-        let readPayment = try world.reread(payment)
-        #expect(readPayment.unallocated == .zero,
-                "the allocation is released AND the money left, so nothing is held")
-    }
-
-    @Test("keeping the money on the client releases it without inventing a refund")
-    func keepingTheMoneyRecordsNoRefund() async throws {
-        // The other honest answer: nothing went back, and the money stays on the
-        // client for the next invoice. A cancellation that always wrote a refund
-        // would put money on the return that never moved.
-        let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 9)
-        world.pay(invoice, Money(dollars: 100))
-        try world.save()
-
-        try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
-                                        money: .heldForTheClient,
-                                        on: .stamping(World.now), now: World.now)
-
-        let read = try world.reread(invoice)
-        #expect(read.refunds.isEmpty)
-        #expect(read.amountPaid == .zero)
-        #expect(read.closure != nil)
-    }
-
-    // MARK: a refund is money that LEFT
-
-    @Test("a refunded deposit stops being money held on the client")
-    func arefundIsNotMoneyHeld() async throws {
-        // ovation#174. PRD section 6 makes this the ORDINARY ending for a
-        // deposit: a refund happens only when a client paid one and then
-        // cancelled before the shoot. Releasing the allocation without
-        // recording where the money went left `Payment.unallocated` and
-        // `Client.moneyHeld` reporting the full refunded amount as still held,
-        // permanently, on every refund. It cannot be netted afterwards from a
-        // refund that records no payment to net against.
-        let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 20)
-        let payment = world.pay(invoice, Money(dollars: 100))
-        let client = try #require(invoice.client)
-        try world.save()
-
-        try await world.closer().cancel(
-            invoice.persistentModelID, reason: "called off",
-            money: .refunded(amount: Money(dollars: 100),
-                             on: .stamping(World.now), method: .zelle),
-            on: .stamping(World.now), now: World.now)
-
+        #expect(read.amountPaid == .zero, "and it no longer counts against the draft")
         #expect(try world.reread(payment).unallocated == .zero,
-                "the money went back out, so none of it is still held")
-        #expect(try world.reread(client).moneyHeld == .zero,
-                "and the Clients screen agrees with the payment")
-    }
-
-    @Test("the refund names the payment it came out of, so the two can be netted")
-    func arefundNamesItsPayment() async throws {
-        // A refund recording no payment cannot be reconciled against anything
-        // later: the amount is truthful and belongs to nobody (L66, L529).
-        let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 21)
-        let payment = world.pay(invoice, Money(dollars: 100))
-        try world.save()
-
-        try await world.closer().cancel(
-            invoice.persistentModelID, reason: "called off",
-            money: .refunded(amount: Money(dollars: 100),
-                             on: .stamping(World.now), method: .zelle),
-            on: .stamping(World.now), now: World.now)
-
-        let read = try world.reread(invoice)
-        #expect(read.refunds.count == 1)
-        #expect(read.refunds.first?.payment?.persistentModelID == payment.persistentModelID)
-    }
-
-    @Test("a PARTIAL refund leaves exactly the rest held, which is where the two figures differ")
-    func apartialRefundLeavesTheRest() async throws {
-        // The case that decides whether the two numbers are genuinely netted
-        // rather than both driven to zero together (ovation#174).
-        let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 22)
-        let payment = world.pay(invoice, Money(dollars: 100))
-        let client = try #require(invoice.client)
-        try world.save()
-
-        try await world.closer().cancel(
-            invoice.persistentModelID, reason: "called off",
-            money: .refunded(amount: Money(dollars: 40),
-                             on: .stamping(World.now), method: .zelle),
-            on: .stamping(World.now), now: World.now)
-
-        #expect(try world.reread(payment).unallocated == Money(dollars: 60),
-                "$40 went back, $60 stayed on the client")
-        #expect(try world.reread(client).moneyHeld == Money(dollars: 60))
-        #expect(try world.reread(invoice).refunds.first?.amount == Money(dollars: 40))
+                "the allocation is released AND the money left, so nothing is held")
+        #expect(try world.reread(try #require(draft.client)).moneyHeld == .zero)
     }
 
     @Test("a refund spanning two payments takes from each, and names each")
     func arefundSpanningTwoPayments() async throws {
-        // An invoice settled by two payments is ordinary, and a refund that
-        // recorded one row for the total would name a payment it did not all
-        // come out of.
+        // A draft holding two payments is ordinary, and a refund that recorded one
+        // row for the total would name a payment it did not all come out of.
         let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 23)
-        let first = world.pay(invoice, Money(dollars: 60))
-        let second = world.pay(invoice, Money(dollars: 40))
+        let draft = world.invoice(dayKey: "2026-06-01", sent: false, number: nil)
+        let first = world.pay(draft, Money(dollars: 60))
+        let second = world.pay(draft, Money(dollars: 40))
         try world.save()
 
-        try await world.closer().cancel(
-            invoice.persistentModelID, reason: "called off",
-            money: .refunded(amount: Money(dollars: 80),
-                             on: .stamping(World.now), method: .zelle),
-            on: .stamping(World.now), now: World.now)
+        try await world.closer().delete(
+            draft.persistentModelID, reason: "called off",
+            money: .refunded(amount: Money(dollars: 80), on: .stamping(World.now), method: .zelle),
+            on: .stamping(World.now))
 
-        let read = try world.reread(invoice)
+        let read = try world.reread(draft)
         #expect(read.refunds.count == 2, "one row per payment it actually left")
         #expect(Money.sum(of: read.refunds.map(\.amount)) == Money(dollars: 80))
         #expect(read.refunds.allSatisfy { $0.payment != nil },
                 "and every row names the payment it came out of")
-        // ASSERTED ON THE PAIR, not on which one was taken from first. The two
-        // allocations are made on the same day, so the order is settled by the
-        // id tiebreak in `InvoiceCloser`, and a test asserting which one goes
-        // first would be asserting about a UUID (L419).
+        // ASSERTED ON THE PAIR, not on which one was taken from first: the two
+        // allocations share a day, so the order is the id tiebreak.
         let leftHeld = try Money.sum(of: [world.reread(first), world.reread(second)]
             .map(\.unallocated))
         #expect(leftHeld == Money(dollars: 20), "$80 of the $100 went back")
-    }
-
-    @Test("keeping the money on the client still leaves every penny of it held")
-    func keepingTheMoneyLeavesItHeld() async throws {
-        // The other half of ovation#174, and the reason a refund cannot simply
-        // be inferred from a released allocation: this cancellation releases
-        // exactly as much and the money really is still there.
-        let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 24)
-        let payment = world.pay(invoice, Money(dollars: 100))
-        try world.save()
-
-        try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
-                                        money: .heldForTheClient,
-                                        on: .stamping(World.now), now: World.now)
-
-        #expect(try world.reread(payment).unallocated == Money(dollars: 100))
-        #expect(try world.reread(invoice).refunds.isEmpty)
-    }
-
-    @Test("a refund for more than was paid is refused, carrying both numbers")
-    func arefundCannotExceedWhatArrived() async throws {
-        // Money that never arrived cannot go back, and a refusal that says what
-        // is actually possible lets the caller offer that instead (L11).
-        let world = try World()
-        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 10)
-        world.pay(invoice, Money(dollars: 100))
-        try world.save()
-
-        do {
-            try await world.closer().cancel(
-                invoice.persistentModelID, reason: "called off",
-                money: .refunded(amount: Money(dollars: 250),
-                                 on: .stamping(World.now), method: .zelle),
-                on: .stamping(World.now), now: World.now)
-            Issue.record("a refund larger than the payment was accepted")
-        } catch let refusal as CancellationRefusal {
-            #expect(refusal == .refundExceedsWhatWasPaid(paid: Money(dollars: 100),
-                                                         asked: Money(dollars: 250)))
-        }
-        #expect(try world.reread(invoice).closure == nil, "and nothing was written")
     }
 
     // MARK: what cannot be cancelled
@@ -387,7 +217,7 @@ struct InvoiceCancellationTests {
 
         do {
             try await world.closer().cancel(draft.persistentModelID, reason: "changed my mind",
-                                            money: nil, on: .stamping(World.now), now: World.now)
+                                            on: .stamping(World.now), now: World.now)
             Issue.record("a draft was cancelled")
         } catch let refusal as CancellationRefusal {
             #expect(refusal == .neverIssued)
@@ -403,11 +233,11 @@ struct InvoiceCancellationTests {
         let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 11)
         try world.save()
         try await world.closer().cancel(invoice.persistentModelID, reason: "the first reason",
-                                        money: nil, on: .stamping(World.now), now: World.now)
+                                        on: .stamping(World.now), now: World.now)
 
         do {
             try await world.closer().cancel(invoice.persistentModelID, reason: "the second reason",
-                                            money: nil, on: .stamping(World.now), now: World.now)
+                                            on: .stamping(World.now), now: World.now)
             Issue.record("it was cancelled twice")
         } catch let refusal as CancellationRefusal {
             guard case .alreadyClosed = refusal else {
@@ -423,6 +253,44 @@ struct InvoiceCancellationTests {
         #expect(reason == "the first reason")
     }
 
+    @Test("a closing save that fails is undone in the context, so a retry is not refused as already closed")
+    func aFailedSaveIsUndoneInTheContext() throws {
+        struct DiskFull: Error {}
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 11)
+        try world.save()
+        invoice.closure = .cancelled(on: .stamping(World.now), reason: "never stored")
+
+        #expect(throws: DiskFull.self) {
+            try world.context.saveUndoingOnFailure(using: { _ in throw DiskFull() })
+        }
+
+        #expect(!world.context.hasChanges, "the unsaved closure stayed in the context")
+        let held = try #require(try world.context.fetch(FetchDescriptor<Invoice>()).first)
+        #expect(held.closure == nil, "the context still answers with a closure that was never stored")
+    }
+
+    @Test("every save the closing writers make undoes itself on failure")
+    func everyClosingSaveUndoesItself() throws {
+        let source = try String(contentsOf: URL(fileURLWithPath: "\(#filePath)")
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Ovation/Domain/InvoiceCloser.swift"), encoding: .utf8)
+        // The one plain save allowed is the undoing save's own, inside it.
+        #expect(source.components(separatedBy: ".save()").count - 1 == 1,
+                "a closing writer saves without undoing a failed save")
+        #expect(source.contains("saveUndoingOnFailure(using save: (ModelContext) throws -> Void = { try $0.save() })"),
+                "the one plain save is not the undoing save's own")
+    }
+
+    @Test("a closing save that works is kept")
+    func aSaveThatWorksIsKept() throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 11)
+        invoice.closure = .cancelled(on: .stamping(World.now), reason: "stored")
+        try world.context.saveUndoingOnFailure()
+        #expect(try world.reread(invoice).closure != nil)
+    }
+
     @Test("an invoice that is not there is refused by name rather than crashing")
     func amissingInvoiceIsRefused() async throws {
         let world = try World()
@@ -433,7 +301,7 @@ struct InvoiceCancellationTests {
         try world.save()
 
         do {
-            try await world.closer().cancel(id, reason: "called off", money: nil,
+            try await world.closer().cancel(id, reason: "called off",
                                             on: .stamping(World.now), now: World.now)
             Issue.record("a deleted invoice was cancelled")
         } catch let refusal as CancellationRefusal {
@@ -445,8 +313,7 @@ struct InvoiceCancellationTests {
     func everyRefusalHasASentence() {
         let refusals: [CancellationRefusal] = [
             .fromAPriorTaxYear(year: 2025),
-            .moneyIsNotAccountedFor(paid: Money(dollars: 100)),
-            .refundExceedsWhatWasPaid(paid: Money(dollars: 100), asked: Money(dollars: 250)),
+            .paidAgainst(amount: Money(dollars: 100)),
             .neverIssued,
             .alreadyClosed(on: "2026-06-01"),
             .noSuchInvoice

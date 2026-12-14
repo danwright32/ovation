@@ -111,6 +111,13 @@ struct SchemaFingerprintTests {
     /// shape in force, as version 8's was until today.
     static let whatVersionNineProducesToday = "S/xFSJmjUIdAHmkx7rrFoiU4E4LbvT2cAPiiB35p6ag="
 
+    /// What version 10 produces, recorded when ovation#47 added it. VERSION 9'S
+    /// VALUE ABOVE DID NOT MOVE when its classes were frozen into
+    /// `OvationSchemaV9Shape.swift`, and that is the proof the frozen copy describes
+    /// the stores the installed app already wrote. This one is a ratchet on the
+    /// shape in force, as version 9's was until today.
+    static let whatVersionTenProducesToday = "C8QW95igCpOwnnpaQSkggpBxsXg9IIfIkTmmoExbh40="
+
     /// SPELLED OUT BECAUSE COCOA DOES NOT EXPORT IT TO SWIFT. `NSPersistentStore`
     /// declares this key in Objective-C only, so a Swift caller has to name the
     /// string. It is asserted against a real store's metadata below rather than
@@ -202,11 +209,17 @@ struct SchemaFingerprintTests {
         #expect(measured == Self.whatVersionNineProducesToday)
     }
 
+    @Test("version ten still has the shape it was pinned with")
+    func versiontenIsUnmoved() throws {
+        let measured = try Self.fingerprint(of: OvationSchemaV10.self)
+        #expect(measured == Self.whatVersionTenProducesToday)
+    }
+
     /// THEY ARE ACTUALLY DIFFERENT, which is what makes a stage between them mean
     /// anything. Identical values would satisfy every case above while describing
     /// one shape under several names.
-    @Test("the nine versions describe nine different shapes")
-    func thenineDiffer() throws {
+    @Test("the ten versions describe ten different shapes")
+    func thetenDiffer() throws {
         let all = [Self.whatVersionOneReallyWrote,
                    Self.whatVersionTwoProducesToday,
                    Self.whatVersionThreeProducesToday,
@@ -215,7 +228,8 @@ struct SchemaFingerprintTests {
                    Self.whatVersionSixProducesToday,
                    Self.whatVersionSevenProducesToday,
                    Self.whatVersionEightProducesToday,
-                   Self.whatVersionNineProducesToday]
+                   Self.whatVersionNineProducesToday,
+                   Self.whatVersionTenProducesToday]
 
         #expect(Set(all).count == all.count)
     }
@@ -240,7 +254,7 @@ struct SchemaFingerprintTests {
     /// teach everybody to ignore it (L713, L339).
     @Test("the same version written twice fingerprints the same")
     func thesameVersionIsStable() throws {
-        #expect(try Self.fingerprint(of: OvationSchemaV9.self)
-                == (try Self.fingerprint(of: OvationSchemaV9.self)))
+        #expect(try Self.fingerprint(of: OvationSchemaV10.self)
+                == (try Self.fingerprint(of: OvationSchemaV10.self)))
     }
 }

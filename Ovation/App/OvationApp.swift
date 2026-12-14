@@ -735,6 +735,29 @@ struct OvationApp: App {
                              }
                          }
                      },
+                     // ovation#96 and ovation#692, PRD 1b and 14o. Deleting the
+                     // draft on screen, with the panel's answer about any money on
+                     // it. The day is read here and nowhere deeper. The panel asks
+                     // for no reason, so none is recorded.
+                     writeDeletion: opened.map { container in
+                         { invoice, money in
+                             await DraftDeletion.sentence {
+                                 try await InvoiceCloser(modelContainer: container)
+                                     .delete(invoice, reason: "", money: money,
+                                             on: .stamping(Date()))
+                             }
+                         }
+                     },
+                     // ovation#47, PRD 13 and 13a. Cancelling a sent invoice, or
+                     // cancelling and redrafting it. THE CLOCK IS READ HERE AND
+                     // NOWHERE DEEPER: the day recorded and the tax year judged
+                     // both come from this one reading.
+                     writeCancellation: opened.map { container in
+                         { invoice, choice in
+                             await CancelInvoice.run(choice, on: invoice,
+                                                     container: container, now: Date())
+                         }
+                     },
                      // ovation#568. The Clients screen, from the same read as the
                      // list, and the two facts its pages record besides the tax
                      // status, each through the actor that owns the write (PRD 51l).
@@ -920,6 +943,28 @@ struct OvationApp: App {
                 if let why = edits.whyTheReferralCreditEntryIsDisabled(container: opened) {
                     Text(why).font(.footnote)
                 }
+                // ovation#96 and ovation#692, PRD 1b and 14o. DRAWN FOR A DRAFT
+                // ONLY, as the design record draws it: a sent invoice is cancelled,
+                // never deleted. Where it is drawn and cannot run it is disabled
+                // with its reason said, the menu's rule for every entry.
+                if InvoiceEditCommand.offersToDeleteTheDraft(edits.open) {
+                    Button(InvoiceEditCommand.deleteDraftTitle) { askToDeleteTheDraft() }
+                        .disabled(edits.whyTheDeleteEntryIsDisabled(container: opened) != nil)
+                    if let why = edits.whyTheDeleteEntryIsDisabled(container: opened) {
+                        Text(why).font(.footnote)
+                    }
+                }
+                // ovation#47, PRD 13 and 13a. DRAWN ON A SENT INVOICE ONLY, as
+                // the design record's menu draws it, and it writes nothing: the
+                // press opens the screen's asking panel. An invoice that will be
+                // refused looks like any other here and is told why in that panel.
+                if InvoiceEditCommand.offersToCancel(edits.open) {
+                    Button(InvoiceEditCommand.cancelInvoiceTitle) { cancelTheInvoice() }
+                        .disabled(edits.whyTheCancelEntryIsDisabled(container: opened) != nil)
+                    if let why = edits.whyTheCancelEntryIsDisabled(container: opened) {
+                        Text(why).font(.footnote)
+                    }
+                }
             }
             #if DEBUG
             CommandMenu(ReviewSamplesCommand.title) {
@@ -961,6 +1006,29 @@ struct OvationApp: App {
         } else {
             edits.applyReferralCredit?(open.id)
         }
+    }
+
+    /// Opens the panel that asks before the draft on screen is deleted. Nothing is
+    /// deleted here: the panel's own button does that, once any money on the draft
+    /// is answered for. Gated on the answer that disables the entry, as the two
+    /// above are.
+    private func askToDeleteTheDraft() {
+        guard let open = edits.open,
+              InvoiceEditCommand.offersToDeleteTheDraft(open),
+              edits.whyTheDeleteEntryIsDisabled(container: opened) == nil,
+              let ask = edits.askToDeleteTheDraft else { return }
+        ask(open.id)
+    }
+
+    /// Asks about cancelling the invoice the menu is describing. Gated on the
+    /// answers that draw and disable the entry, so a press can never return
+    /// silently where the entry looked pressable.
+    private func cancelTheInvoice() {
+        guard let open = edits.open,
+              InvoiceEditCommand.offersToCancel(open),
+              edits.whyTheCancelEntryIsDisabled(container: opened) == nil,
+              let ask = edits.cancelInvoice else { return }
+        ask(open.id)
     }
 
     /// Why the menu item would do nothing, in Dan's words rather than the code's

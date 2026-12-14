@@ -323,6 +323,13 @@ final class InvoiceScreenPresenter {
     /// and is done in the one place that already does it (PRD 51l).
     let editMenuFacts: InvoiceEditCommand.Open
 
+    /// What the Delete this draft panel says and asks about this invoice, or nil
+    /// where it is not a draft that can be deleted (PRD 1b, 14o).
+    ///
+    /// NIL BY THE WRITER'S OWN ANSWER, the one the Edit menu's entry reads through
+    /// `editMenuFacts`, so the entry and the panel it opens cannot disagree.
+    let deletion: DraftDeletion?
+
     /// Whether the times may be typed at all.
     ///
     /// AN ORDINARY DRAFT ONLY. A sent invoice's times priced a document a client
@@ -384,6 +391,28 @@ final class InvoiceScreenPresenter {
 
     var mayReview: Bool { refusal == nil }
 
+    /// What pressing Cancel this invoice finds (ovation#47, PRD 13 and 13a).
+    struct Cancelling: Equatable {
+        /// The number the question names.
+        let number: Int64?
+        /// Why it may not be cancelled, in the writer's own sentence, or nil where
+        /// the panel asks. Read from `CancellationRefusal.refusing`, the rule the
+        /// writer itself applies, so the two cannot disagree.
+        let refusal: String?
+    }
+
+    /// Nil where there is nothing to cancel: a draft, a send not yet settled, or an
+    /// invoice already closed. The Edit menu offers the entry on the same test.
+    let cancelling: Cancelling?
+
+    /// What a cancelled invoice says above its lines, "Cancelled 3 Oct 2026": the
+    /// fact and the day, nothing else (Dan, ovation#47). Nil on any other invoice.
+    let cancelledBand: String?
+
+    /// A cancelled invoice has no foot, because neither its dates nor its actions
+    /// apply any longer (Dan, ovation#47).
+    var drawsTheFoot: Bool { cancelledBand == nil }
+
     /// - Parameter clients: what a draft made from scratch chooses its client from,
     ///   or nil where they could not be read out of the store.
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
@@ -440,6 +469,8 @@ final class InvoiceScreenPresenter {
         discountBeingEdited = invoice.sentStatus == .notSent
             ? Self.discountEdit(invoice.discount) : nil
         editMenuFacts = InvoiceEditCommand.Open(invoice)
+        deletion = invoice.whyItIsNotADraftToDelete == nil
+            ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil
         let asking = Self.taxQuestion(for: invoice)
         taxQuestion = asking
         let shown = BodyRemedy.allCases.filter { remedy in
@@ -469,6 +500,18 @@ final class InvoiceScreenPresenter {
                 workDay: invoice.invoiceDate.flatMap(BusinessCalendar.shortDate),
                 today: today)
             : nil
+        // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
+        // so an entry that is drawn always has something to open.
+        cancelling = InvoiceEditCommand.offersToCancel(editMenuFacts)
+            ? Cancelling(number: invoice.number,
+                         refusal: CancellationRefusal.refusing(invoice, now: today.instant)?.sentence)
+            : nil
+        if case .cancelled(let on, _) = invoice.closure {
+            cancelledBand = ["Cancelled", BusinessCalendar.shortDate(on)]
+                .compactMap { $0 }.joined(separator: " ")
+        } else {
+            cancelledBand = nil
+        }
     }
 
     /// One term the due control offers.

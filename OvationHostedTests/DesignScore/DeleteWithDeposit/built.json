@@ -1,0 +1,14 @@
+{
+  "title": "Ovation, deleting a draft that holds a deposit: what the built side is drawn on",
+  "chrome": {
+    "captured": "chrome.png",
+    "from": "frame f1 of docs/design/settled/delete-with-deposit.html, drawn at its own 1112 by 900 in the shared Playwright's Chromium with the round's #askslot emptied, so it is the settled window with no veil and no panel. settled.json names the same chrome as chrome.html, which a SwiftUI snapshot cannot draw",
+    "slot": [232, 62, 856, 522],
+    "slotIs": "the mock window's .main, the invoice screen below the title bar and right of the rail, which is what InvoiceScreenView covers and so where its panels float",
+    "window": [24, 24, 1064, 560],
+    "windowRadius": 10,
+    "windowIs": "the mock window's .win, measured off chrome.png, title bar and rail included, with the 10 point corners its stylesheet gives it. The panel's veil covers all of it and the panel is placed on it, as ShellView's window space lets the panel do in the app",
+    "width": 1112
+  },
+  "fixture": "fixture.json"
+}
