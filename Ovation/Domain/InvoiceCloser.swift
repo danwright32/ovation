@@ -18,10 +18,13 @@
 // IT IS A VERSION, NOT AN ERASURE. The number is never reused, because a gap in a
 // sequence is explainable and a number that means two different things is not.
 //
-// A DRAFT IS NOT CANCELLED, IT IS DELETED. It was never issued, so there is no
-// income to remove and nothing a client has seen. Two words for two states, and
+// AN UNNUMBERED DRAFT IS NOT CANCELLED, IT IS DELETED. It was never issued, so there
+// is no income to remove and nothing a client has seen. Two words for two states, and
 // folding them would make a cancelled invoice and an abandoned draft the same row
-// (L11). PRD 1b records why the word changed from dismissing on 2026-09-20.
+// (L11). PRD 1b records why the word changed from dismissing on 2026-09-20. A
+// NUMBERED draft never sent is cancelled (Dan, ovation#45): its number may be on a
+// copy somebody saw, so the gap is explained, and it counts as income nowhere
+// because it was never sent.
 // `delete` is that writer (ovation#692): only an unsent, unnumbered draft. A
 // draft holding a deposit REFUSES until the caller says what happened to the
 // money (ovation#96): kept releases the allocations to the client's held money,
@@ -33,7 +36,10 @@
 // check and write `cancel` runs, through the same step, then makes a fresh draft
 // for the same client and shoots with the same lines, linked to the cancelled
 // invoice by `Invoice.replacedBy`. The link is what each history names the other
-// by, and what a second press finds instead of making a second draft.
+// by, and what a second press finds instead of making a second draft. The
+// referral credit goes across too, spent again on the draft in the same save
+// (ovation#923); a plain cancel or a deletion gives the hours back by itself,
+// because the balance stops counting a closed invoice's spend.
 //
 // IT IS A SERIALIZED WRITER for the same reason `PaymentAllocator` is: the checks
 // above are read, decide, write, and a screen's own context would make them
@@ -60,8 +66,11 @@ enum CancellationRefusal: Error, Equatable {
     /// Money stands against it, a payment or held money applied. Refunds happen
     /// only with deposits, so it is corrected by editing and resending instead.
     case paidAgainst(amount: Money)
-    /// It is a draft. Deleting is the word for that (ovation#150, PRD 1b).
+    /// An unnumbered draft never sent. Deleting is the word for that (ovation#150,
+    /// PRD 1b).
     case neverIssued
+    /// Ovation has not settled whether it went out (ovation#45), as delete refuses it.
+    case sendIsUnsettled
     /// It has been cancelled or dismissed already, carrying the day it happened.
     case alreadyClosed(on: String)
     case noSuchInvoice
@@ -78,18 +87,23 @@ enum CancellationRefusal: Error, Equatable {
             return .alreadyClosed(on: closure.closedOn.dayKey)
         }
 
-        // SENT IS THE TEST, not the presence of a number, because Sent is what
-        // makes it income at all (PRD 24b, ovation#45). An invoice with a number
-        // that was never sent is still a draft.
-        guard invoice.sentStatus.wasSent else {
-            return .neverIssued
+        // A SENT INVOICE OR A NUMBERED ONE NEVER SENT (Dan, ovation#45). The number
+        // may be on a copy somebody saw, so a gap in the sequence is explained by a
+        // cancellation; an unnumbered draft is deleted instead. A send Ovation has not
+        // settled is refused, as delete refuses it, until Dan says it did not go.
+        let wasSent = invoice.sentStatus.wasSent
+        switch invoice.sentStatus {
+        case .sent: break
+        case .attempting, .couldNotDetermine: return .sendIsUnsettled
+        case .notSent: if invoice.number == nil { return .neverIssued }
         }
 
         // THE STAMPED DAY DECIDES THE YEAR, never the instant. An invoice dated 31
         // December in Dan's shooting zone is already the next year in UTC, and a
         // rule reading the instant would refuse a December invoice cancelled in
-        // the same week (ovation#55).
-        if let dayKey = invoice.invoiceDate?.dayKey,
+        // the same week (ovation#55). Only a sent invoice was ever reported as
+        // income, so only a sent one is refused for it (PRD 24b).
+        if wasSent, let dayKey = invoice.invoiceDate?.dayKey,
            let invoiceYear = BusinessCalendar.year(forDayKey: dayKey),
            invoiceYear < BusinessCalendar.year(for: now) {
             return .fromAPriorTaxYear(year: invoiceYear)
@@ -119,6 +133,10 @@ enum CancellationRefusal: Error, Equatable {
             return "This invoice has never been sent, so there is nothing to cancel: no client "
                 + "has seen it and no income was reported. Delete the draft instead, which "
                 + "takes it out of the list without pretending it was ever issued."
+        case .sendIsUnsettled:
+            return "Ovation has not settled whether this invoice went out, so it is not canceled "
+                + "until that is answered. If it never went, Mark unsent first, then cancel it. "
+                + "Nothing has been changed."
         case .alreadyClosed(let day):
             return "This invoice was already closed on \(day), and closing it again would "
                 + "overwrite the reason and the date recorded then. Nothing has been changed."
@@ -248,9 +266,8 @@ actor InvoiceCloser {
     /// another. Once that draft has itself been deleted there is nothing to find,
     /// and the press is refused as already closed.
     ///
-    /// THE REFERRAL CREDIT IS NOT CARRIED. Its hours are a ledger spend recorded
-    /// against the cancelled invoice's id, so a copy on the draft would show a
-    /// credit nothing paid for.
+    /// THE REFERRAL CREDIT IS CARRIED to the draft (Dan, 2026-12-13, ovation#923),
+    /// because the draft is the same job corrected. See `carryReferralCredit`.
     func cancelAndRedraft(_ invoiceID: PersistentIdentifier, reason: String,
                           on day: BusinessDate, now: Date) async throws -> PersistentIdentifier {
         let gate = MoneyWriteGates.gate(for: modelContainer)
@@ -263,8 +280,38 @@ actor InvoiceCloser {
         }
         try closeAsCancelled(invoice, reason: reason, on: day, now: now)
         let draft = redraft(of: invoice, on: day)
+        // THE CARRY CAN REFUSE after the closure and the draft are in the context,
+        // and this context outlives the press: left there, the next press would find
+        // the invoice cancelled and answer with a draft that was never stored.
+        do {
+            try carryReferralCredit(from: invoice, to: draft, on: day)
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
         try modelContext.saveUndoingOnFailure()
         return draft.persistentModelID
+    }
+
+    /// Puts the cancelled invoice's referral credit on its draft and spends the
+    /// same hours on the draft, unsaved, so the caller's one save stores it with the
+    /// cancellation and the draft.
+    ///
+    /// THE BALANCE DOES NOT MOVE. Once the invoice is cancelled its own spend stops
+    /// counting (`Client.referralBalance`), and the spend keyed on the draft takes
+    /// its place, so the hours are neither counted twice nor lost. A crash before
+    /// the save stores none of the three; after it, all of them, and a retry finds
+    /// the draft above without reaching here.
+    ///
+    /// THE HOURS ARE THE CREDIT'S OWN, so the draft's credit and the ledger agree
+    /// about what was spent on it. The cancelled invoice keeps its credit, because
+    /// it records what the client was sent.
+    private func carryReferralCredit(from invoice: Invoice, to draft: Invoice,
+                                     on day: BusinessDate) throws {
+        guard let credit = invoice.referralCredit, let client = invoice.client else { return }
+        draft.referralCredit = credit
+        try ReferralLedger.recordSpend(credit.hours, by: client, onInvoice: draft.id,
+                                       on: day, in: modelContext)
     }
 
     /// FETCHED RATHER THAN SUBSCRIPTED, and this is measured rather than

@@ -230,6 +230,11 @@ extension ProblemKind {
         .exportFailed: "Export failed",
         .exportWrittenButNotRecorded: "Export not recorded",
         .exportCouldNotBeRun: "Export did not run",
+        .sendCouldNotBeDetermined: "Unsure if sent",
+        .gmailCouldNotBeSetUp: "Gmail not set up",
+        .sendCheckCouldNotReadInvoices: "Sent check failed",
+        // Not a fault: the hourly check waits for the sent match probe (ovation#45).
+        .sendWaitingOnGmailCheck: "Waiting on Gmail",
     ]
 
     /// The year end export's outcomes, named for the year they are about, which is
@@ -272,6 +277,8 @@ extension ProblemKind {
     /// for the same reason (ovation#655).
     static let sharingOneLine: Set<ProblemKind> = [
         .archiveNoLongerVerifies, .bookingRecordUnreadable, .bookingDraftAlsoBilledInQuickBooks,
+        // ovation#45. Raised by invoice number, so several stuck invoices share a line.
+        .sendCouldNotBeDetermined, .sendWaitingOnGmailCheck,
     ]
 
     /// "21:00", the time in a broken backup's archive name, which is what tells two
