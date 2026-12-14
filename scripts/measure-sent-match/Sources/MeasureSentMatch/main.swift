@@ -321,20 +321,21 @@ func run() async -> Never {
         }
     }
 
-    func found(_ reading: SentFolderReading) -> Bool { reading.candidates.contains(where: \.acceptedAsSent) }
-    // A loop rather than filter: Xcode 26.6 refuses capturing `test` in filter's
-    // closure here ("sending 'test' risks causing data races").
-    func numbers(_ list: ProbeList, where test: (SentFolderReading) -> Bool) -> [Int64] {
+    // NO CLOSURE IS PASSED IN: Xcode 26.6 refuses any closure parameter called from
+    // this nested function ("sending 'test' risks causing data races"), whether
+    // through filter or in a loop, while Xcode 27 accepts both.
+    func numbers(_ list: ProbeList, found wanted: Bool) -> [Int64] {
         var matched: [Int64] = []
-        for item in readings where item.list == list && test(item.reading) {
+        for item in readings where item.list == list
+            && item.reading.candidates.contains(where: \.acceptedAsSent) == wanted {
             matched.append(item.reading.number)
         }
         return matched
     }
     let candidates = readings.flatMap(\.reading.candidates)
-    let outsideMissed = numbers(.outside) { !found($0) }
-    let controlMissed = numbers(.ovation) { !found($0) }
-    let falsePositives = numbers(.notSent) { found($0) }
+    let outsideMissed = numbers(.outside, found: false)
+    let controlMissed = numbers(.ovation, found: false)
+    let falsePositives = numbers(.notSent, found: true)
     let draftsAccepted = candidates.filter { $0.carriesDraft && $0.acceptedAsSent }.map(\.messageID)
     let draftsSeen = candidates.filter(\.carriesDraft).count
     let unlabelled = candidates.filter { !$0.hasLabelIds }.map(\.messageID)
@@ -343,7 +344,7 @@ func run() async -> Never {
     out.append("Totals")
     for list in ProbeList.allCases {
         let given = lists[list] ?? []
-        let foundSent = numbers(list) { found($0) }.count
+        let foundSent = numbers(list, found: true).count
         out.append("  \(list.title): \(given.count) given, \(foundSent) with a candidate accepted as sent")
     }
     out.append("  candidates: \(candidates.count), carrying DRAFT: \(draftsSeen), "
