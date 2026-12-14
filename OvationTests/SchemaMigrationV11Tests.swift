@@ -68,7 +68,7 @@ struct SchemaMigrationV11Tests {
         let reference = DocumentReference(relativePath: "ab/abc123.pdf", sha256: "abc123", byteCount: 4_096)
         let figures = SentFigures(total: Money(cents: 108_875), tax: Money(cents: 8_875),
                                   discount: Money(dollars: 50), paid: Money(dollars: 250),
-                                  owed: Money(cents: 83_875))
+                                  owed: Money(cents: 83_875), chargedUnder: .notExempt, taxRate: .newYorkCity)
         let message = SentMessage(kind: .invoice, recipients: ["office@calder.example"],
                                   sentAt: Date(timeIntervalSince1970: 1_794_531_600),
                                   subject: "Invoice 1133", gmailThreadID: nil, messageID: nil,

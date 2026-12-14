@@ -54,7 +54,8 @@ struct InvoiceSenderTests {
     /// The figures the stand in page says, unlike any invoice's own, so a send that
     /// recorded the invoice's figures in place of the page's would not match.
     static let pageFigures = SentFigures(total: Money(cents: 40_828), tax: Money(cents: 3_328),
-                                         discount: .zero, paid: Money(dollars: 100), owed: Money(cents: 30_828))
+                                         discount: .zero, paid: Money(dollars: 100), owed: Money(cents: 30_828),
+                                         chargedUnder: .notExempt, taxRate: TaxRate(thousandthsOfAPercent: 8_875))
 
     private static func render(chargedUnder: TaxStatus? = .notExempt) -> RenderedInvoice {
         let bytes = Data("%PDF-1.7 the one render".utf8)

@@ -98,6 +98,79 @@ struct InvoiceDocumentTests {
         #expect(row[4] == "$250.00")
     }
 
+    // MARK: the figures a send records are the ones the page prints (ovation#949)
+
+    /// READ FROM THE PAGE'S OWN ROWS, never from the invoice beside it, so a figure
+    /// recorded in the wrong field, or computed differently from the page, fails here.
+    /// Every design fixture is checked, because between them they carry a discount,
+    /// a referral credit, a payment, a receipt paid in full, an exempt client and a
+    /// zero total.
+    @Test("each figure a send records is the one its page prints, row by row, on every design fixture")
+    func thefiguresAreThePagesOwn() throws {
+        for fixture in try InvoiceFixtures.expected() {
+            let context = try Self.store()
+            let document = try InvoiceDocument(invoice: try InvoiceFixtures.invoice(from: fixture.input, in: context),
+                                               footer: .fixed)
+            let figures = document.figures
+            let name = fixture.label
+            func row(_ label: String) -> String? {
+                document.money.first { $0.first.map { $0 == label || $0.hasPrefix(label + " (") } ?? false }?.last
+            }
+
+            let taxLabel = try #require(document.money.first { $0.first?.hasPrefix("Sales tax (") ?? false }?.first)
+            #expect(row("Sales tax") == PDFText.money(figures.tax), "\(name): the tax")
+            let taxed = figures.chargedUnder?.isTaxed ?? true
+            #expect(taxLabel == "Sales tax (\(taxed ? figures.taxRate.description : "exempt"))",
+                    "\(name): the status and rate the tax was charged under")
+            #expect(row("Discount") == (figures.discount == .zero ? nil : PDFText.money(-figures.discount)),
+                    "\(name): the discount")
+            #expect(row("Payments received") == (figures.paid == .zero ? nil : PDFText.money(-figures.paid)),
+                    "\(name): what was paid")
+            if figures.paid == .zero {
+                #expect(row("Total due") == PDFText.money(figures.total), "\(name): the total")
+                #expect(figures.owed == figures.total, "\(name): with nothing paid, all of it is owed")
+            } else {
+                #expect(row("Total") == PDFText.money(figures.total), "\(name): the total")
+                #expect(row("Balance due") == PDFText.money(figures.owed), "\(name): what is owed")
+            }
+            if document.amountDueLabel == "Amount due" {
+                #expect(document.amountDue == PDFText.money(figures.owed), "\(name): the head's amount due")
+            }
+        }
+    }
+
+    /// AN EXEMPT CLIENT AND A ZERO TAXABLE AMOUNT BOTH CHARGE NO TAX, and the page
+    /// tells them apart by the word beside it, so the record has to as well: the
+    /// correction this version prepares for is mostly a tax status correction.
+    @Test("an exempt page and a zero tax page both record no tax, and are told apart by the status they were charged under")
+    func exemptAndZeroTaxAreToldApart() throws {
+        let context = try Self.store()
+        let exempt = try InvoiceDocument(invoice: try InvoiceFixtures.invoice("Tax exempt", in: context), footer: .fixed)
+        let comped = try InvoiceDocument(invoice: try InvoiceFixtures.invoice("Comped, zero", in: context), footer: .fixed)
+
+        #expect(exempt.figures.tax == .zero)
+        #expect(comped.figures.tax == .zero)
+        #expect(exempt.figures.chargedUnder == .exempt)
+        #expect(comped.figures.chargedUnder?.isTaxed == true)
+        #expect(comped.figures.taxRate == .newYorkCity)
+    }
+
+    /// The page clamps what is owed at nothing, so the record does too: a page
+    /// saying $0.00 must never be recorded as owing a negative amount.
+    @Test("what is owed is recorded as the page prints it, never below nothing")
+    func owedIsClampedLikeThePage() throws {
+        let context = try Self.store()
+        let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
+        // A discount just short of the subtotal leaves less owed than was applied.
+        invoice.discount = Discount(dollars: invoice.subtotal - Money(dollars: 1))
+        try #require(invoice.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+
+        let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
+
+        #expect(document.money.last == ["Balance due", "$0.00"])
+        #expect(document.figures.owed == .zero)
+    }
+
     // MARK: refusals, each by name (L11, L100)
 
     private static func ordinary(_ context: ModelContext) throws -> Invoice {

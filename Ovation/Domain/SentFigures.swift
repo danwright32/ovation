@@ -12,14 +12,25 @@ struct SentFigures: Equatable, Hashable, Codable, Sendable {
     let discount: Money
     /// Money applied to the invoice when the page was drawn: payments and held money.
     let paid: Money
+    /// What the page said was still owed, which it never prints below nothing.
     let owed: Money
+    /// The tax status the page was charged under, nil where it had no client.
+    ///
+    /// KEPT BESIDE THE TAX because an exempt client and a zero taxable amount both
+    /// charge none, and the page tells them apart only by the word beside it.
+    let chargedUnder: TaxStatus?
+    /// The rate the page printed, so a later rate change cannot rewrite what was
+    /// sent.
+    let taxRate: TaxRate
 }
 
 extension SentFigures {
-    /// What this invoice's page says, through the invoice's own computed figures, so
-    /// the two cannot disagree about a total.
+    /// What this invoice's page says, through the invoice's own computed figures and
+    /// the same status reading the page labels its tax with, so the two cannot
+    /// disagree about a total or a status.
     init(of invoice: Invoice) {
         self.init(total: invoice.total, tax: invoice.tax, discount: invoice.discountAmount,
-                  paid: invoice.amountPaid, owed: invoice.amountOutstanding)
+                  paid: invoice.amountPaid, owed: max(invoice.amountOutstanding, .zero),
+                  chargedUnder: invoice.taxStatusCharged, taxRate: invoice.taxRate)
     }
 }
