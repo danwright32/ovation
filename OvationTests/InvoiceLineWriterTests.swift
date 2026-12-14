@@ -211,4 +211,168 @@ struct InvoiceLineWriterTests {
 
         #expect(try Self.read(invoiceID, in: container).lineItems.count == 1)
     }
+
+    // MARK: editing and removing a line (ovation#950)
+
+    /// A draft with a shoot and its photography line, and a flat rush line.
+    private static func booked() throws
+        -> (container: ModelContainer, invoice: PersistentIdentifier, photography: PersistentIdentifier,
+            rush: PersistentIdentifier) {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        context.insert(client)
+        let invoice = Invoice(client: client, kind: .photography,
+                              invoiceDate: BusinessCalendar.day(forKey: "2026-11-12"),
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        context.insert(invoice)
+        let shoot = Shoot(name: "Imaginary gala", when: nil, venue: nil)
+        shoot.shotFrom = ClockTime(hour: 19, minute: 0)
+        shoot.shotUntil = ClockTime(hour: 22, minute: 0)
+        invoice.add(shoot)
+        let photography = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                          describedAs: "Photography", for: shoot)
+        photography.hours = nil
+        invoice.add(photography)
+        let rush = LineItem.flat(Money(dollars: 150), describedAs: "Rush turnaround")
+        invoice.add(rush)
+        try context.save()
+        return (container, invoice.persistentModelID, photography.persistentModelID, rush.persistentModelID)
+    }
+
+    private static func send(_ invoiceID: PersistentIdentifier, as status: SentStatus,
+                             in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == invoiceID })
+        invoice.number = 1_123
+        invoice.recordSendState(status)
+        try context.save()
+    }
+
+    @Test("an edited line keeps its row and carries its new words and amount, and the total follows")
+    func anEditedLineLands() async throws {
+        let booked = try Self.booked()
+        let rushBefore = try #require(try Self.read(booked.invoice, in: booked.container).lineItems
+            .first { $0.persistentModelID == booked.rush }).id
+
+        try await InvoiceLineWriter(modelContainer: booked.container)
+            .editLine(booked.rush, summary: "Rush turnaround, 24 hours", hours: nil, unitAmount: Money(dollars: 200))
+
+        let invoice = try Self.read(booked.invoice, in: booked.container)
+        let rush = try #require(invoice.lineItems.first { $0.persistentModelID == booked.rush })
+        #expect(rush.id == rushBefore, "the line was put back as a new row")
+        #expect(rush.summary == "Rush turnaround, 24 hours")
+        #expect(rush.amount == Money(dollars: 200))
+        #expect(invoice.subtotal == Money(dollars: 950))
+    }
+
+    @Test("a removed line leaves the invoice and the store, and the other line stays")
+    func aRemovedLineLeaves() async throws {
+        let booked = try Self.booked()
+
+        try await InvoiceLineWriter(modelContainer: booked.container).removeLine(booked.rush)
+
+        let invoice = try Self.read(booked.invoice, in: booked.container)
+        #expect(invoice.orderedLineItems.map(\.summary) == ["Photography"])
+        let stored = try ModelContext(booked.container).fetch(FetchDescriptor<LineItem>())
+        #expect(stored.count == 1, "the removed line is still in the store")
+        #expect(invoice.subtotal == Money(dollars: 750))
+    }
+
+    @Test("a value refusal reaches the caller and writes nothing")
+    func aValueRefusalWritesNothing() async throws {
+        let booked = try Self.booked()
+        let writer = InvoiceLineWriter(modelContainer: booked.container)
+
+        await #expect(throws: InvoiceChargesRefusal.hoursComeFromTheShoot) {
+            try await writer.editLine(booked.photography, summary: "Photography", hours: Hours(whole: 5),
+                                      unitAmount: Money(dollars: 250))
+        }
+        await #expect(throws: InvoiceChargesRefusal.lineChargesAShoot) {
+            try await writer.removeLine(booked.photography)
+        }
+
+        let invoice = try Self.read(booked.invoice, in: booked.container)
+        #expect(invoice.lineItems.count == 2)
+        #expect(invoice.lineItems.allSatisfy { $0.hours == nil })
+    }
+
+    @Test("a sent invoice refuses an edited or removed line, and keeps its lines as they were",
+          arguments: [true, false])
+    func aSentInvoiceRefusesEdits(edit: Bool) async throws {
+        let booked = try Self.booked()
+        try Self.send(booked.invoice, as: .sent(route: .ovationSentIt, at: Self.noon), in: booked.container)
+        let writer = InvoiceLineWriter(modelContainer: booked.container)
+
+        await #expect(throws: InvoiceLineRefusal.invoiceWasSent) {
+            if edit {
+                try await writer.editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: .zero)
+            } else {
+                try await writer.removeLine(booked.rush)
+            }
+        }
+
+        let rush = try #require(try Self.read(booked.invoice, in: booked.container).lineItems
+            .first { $0.persistentModelID == booked.rush })
+        #expect(rush.summary == "Rush turnaround")
+        #expect(rush.amount == Money(dollars: 150))
+    }
+
+    @Test("an unsettled send refuses an edited or removed line", arguments: [true, false])
+    func anUnsettledSendRefusesEdits(edit: Bool) async throws {
+        let booked = try Self.booked()
+        try Self.send(booked.invoice, as: .couldNotDetermine(checkedAt: Self.noon), in: booked.container)
+        let writer = InvoiceLineWriter(modelContainer: booked.container)
+
+        await #expect(throws: InvoiceLineRefusal.sendIsUnsettled) {
+            if edit {
+                try await writer.editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: .zero)
+            } else {
+                try await writer.removeLine(booked.rush)
+            }
+        }
+        #expect(try Self.read(booked.invoice, in: booked.container).lineItems.count == 2)
+    }
+
+    @Test("a line that is no longer there is refused by name")
+    func aGoneLineIsRefused() async throws {
+        let booked = try Self.booked()
+        let context = ModelContext(booked.container)
+        for line in try context.fetch(FetchDescriptor<LineItem>()) where line.persistentModelID == booked.rush {
+            context.delete(line)
+        }
+        try context.save()
+
+        await #expect(throws: InvoiceLineRefusal.noSuchLine) {
+            try await InvoiceLineWriter(modelContainer: booked.container).removeLine(booked.rush)
+        }
+    }
+
+    @Test("an edited line waits while something else is writing money against the store")
+    func anEditWaitsForTheGate() async throws {
+        let booked = try Self.booked()
+        let gate = MoneyWriteGates.gate(for: booked.container)
+        await gate.lock()
+
+        let writing = Task {
+            try await InvoiceLineWriter(modelContainer: booked.container)
+                .editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: Money(dollars: 300))
+        }
+        var queued = false
+        for _ in 0 ..< 10_000 {
+            if gate.waiting > 0 { queued = true; break }
+            if try Self.read(booked.invoice, in: booked.container).subtotal != Money(dollars: 900) { break }
+            await Task.yield()
+        }
+
+        #expect(queued, "the edit never queued on the money gate")
+        #expect(try Self.read(booked.invoice, in: booked.container).subtotal == Money(dollars: 900),
+                "the line was edited while the gate was held")
+
+        gate.unlock()
+        try await writing.value
+
+        #expect(try Self.read(booked.invoice, in: booked.container).subtotal == Money(dollars: 1_050))
+    }
 }

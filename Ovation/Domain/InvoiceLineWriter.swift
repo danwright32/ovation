@@ -1,4 +1,4 @@
-// ovation#457, PRD 5.4. Adding a line to an invoice.
+// ovation#457, PRD 5.4. Adding a line to an invoice, and changing or removing one.
 //
 // A SCREEN NEVER WRITES, AN ACTOR DOES (PRD 51l, ovation#440), the shape the
 // other three writers on this screen use and for the same reason: a screen
@@ -69,12 +69,53 @@ actor InvoiceLineWriter {
         modelContext.insert(line)
         try modelContext.save()
     }
+
+    /// One line's words, hours and amount, as a person saving it gives them
+    /// (ovation#950). The rule is `InvoiceCharges.editingLine`'s, and its refusals
+    /// reach the caller as `InvoiceChargesRefusal`.
+    func editLine(_ lineID: PersistentIdentifier, summary: String, hours: Hours?,
+                  unitAmount: Money) async throws {
+        try await change(lineID) { charges, id in
+            try charges.editingLine(id, summary: summary, hours: hours, unitAmount: unitAmount)
+        }
+    }
+
+    /// Takes one line off its invoice and out of the store (ovation#950), by
+    /// `InvoiceCharges.removingLine`'s rule.
+    func removeLine(_ lineID: PersistentIdentifier) async throws {
+        try await change(lineID) { charges, id in try charges.removingLine(id) }
+    }
+
+    /// Under the gate: finds the line and its invoice, refuses what may not change,
+    /// asks the value for the change and writes it back in one save.
+    private func change(_ lineID: PersistentIdentifier,
+                        _ edit: (InvoiceCharges, UUID) throws -> InvoiceCharges) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        guard let line = try modelContext.fetch(FetchDescriptor<LineItem>())
+            .first(where: { $0.persistentModelID == lineID }),
+            let invoice = line.invoice
+        else { throw InvoiceLineRefusal.noSuchLine }
+
+        switch invoice.sentStatus {
+        case .notSent: break
+        case .sent: throw InvoiceLineRefusal.invoiceWasSent
+        case .attempting, .couldNotDetermine: throw InvoiceLineRefusal.sendIsUnsettled
+        }
+
+        try invoice.write(edit(invoice.charges, line.id), in: modelContext)
+        try modelContext.save()
+    }
 }
 
-/// Why a line was not added.
+/// Why a line was not added, changed or removed.
 enum InvoiceLineRefusal: Error, Equatable, CaseIterable {
     /// The invoice is gone, removed since the screen read it.
     case noSuchInvoice
+    /// The line is gone, removed since the screen read it.
+    case noSuchLine
     /// It has been sent, so its charges are what the client was told.
     case invoiceWasSent
     /// A send is in flight or could not be settled, so the render this would
@@ -92,6 +133,8 @@ enum InvoiceLineRefusal: Error, Equatable, CaseIterable {
         switch self {
         case .noSuchInvoice:
             return "That invoice is no longer there, so the line was not added."
+        case .noSuchLine:
+            return "That line is no longer there, so it was not changed."
         case .invoiceWasSent:
             return "This invoice has been sent, so its charges are what the client was told."
         case .sendIsUnsettled:
