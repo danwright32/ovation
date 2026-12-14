@@ -45,8 +45,9 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
     /// QuickBooks carries the invoice's date rather than a moment anybody saw it go.
     case sent(route: SentRoute, at: Date)
 
-    /// The match ran and could not answer. Carries when it looked, so a stale
-    /// verdict is distinguishable from a fresh one.
+    /// The match ran and could not answer. Carries when it FIRST could not: a later
+    /// reading that still cannot answer leaves it, so it says how long the invoice
+    /// has been waiting (ovation#45 raises one waiting over a day).
     case couldNotDetermine(checkedAt: Date)
 
     /// ovation#460. Ovation is part way through its own send: the attempt was
@@ -67,7 +68,8 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
     ///
     /// WHAT RESOLVES IT is ovation#42's send: an answer from Gmail moves it to
     /// `sent`, a refusal Gmail gave moves it back to `notSent`, and no answer at
-    /// all leaves it here. Dan settled on 2026-09-21 that he may clear one by hand
+    /// all leaves it here. The mailbox match (ovation#45) never overwrites it, as
+    /// Dan decided there, a sent message it finds included. Dan settled on 2026-09-21 that he may clear one by hand
     /// but may never assert a send, and that clearing it does NOT release the
     /// number, because he can be wrong and keeping the number turns a wrong answer
     /// into a duplicate of the same document rather than two invoices sharing one.
@@ -109,15 +111,14 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
         }
     }
 
-    /// The one answer no amount of re-running can settle. A draft resolves itself
-    /// when it is sent; an unanswerable match stays unanswerable, so it is work
-    /// for Dan rather than something to poll.
+    /// Whether Dan is asked to settle it. A draft resolves itself when it is sent.
     var needsAPerson: Bool {
         switch self {
-        // BOTH ARE WORK FOR DAN, for the same reason and by different routes. An
-        // unanswerable match stays unanswerable; an attempt Gmail never answered
-        // cannot be re-run, because re-running it is how a client gets the invoice
-        // twice. Neither resolves itself, so neither is something to poll.
+        // BOTH ARE WORK FOR DAN, by different routes. Ovation re-reads the mailbox
+        // every hour for an invoice it could not determine (`SentFolderCheck`,
+        // ovation#45), but a match that could not answer may never answer. An
+        // attempt is never re-read: only Ovation's own send or Dan settles it, and it
+        // cannot be re-sent, because re-sending is how a client gets the invoice twice.
         case .couldNotDetermine, .attempting: return true
         case .notSent, .sent: return false
         }

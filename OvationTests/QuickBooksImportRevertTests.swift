@@ -226,6 +226,10 @@ struct QuickBooksImportRevertTests {
         "Ovation/Domain/ShootTimesWriter.swift#write":
             "refuses a sent invoice's shoots, and an imported invoice is sent and has none",
         "Ovation/Mail/SendSettler.swift#markNotSent": "refuses an invoice already sent",
+        "Ovation/Mail/SentFolderRecorder.swift#record":
+            "writes only an invoice not yet sent, and an imported invoice is sent from the moment it is written",
+        "Ovation/Mail/SentFolderRecorder.swift#recordSharedNumber":
+            "writes only a draft not yet sent, and an imported invoice is sent from the moment it is written",
         "Ovation/Mail/InvoiceSender.swift#send": "refuses an invoice already sent before it writes anything",
         "Ovation/Mail/InvoiceSender.swift#settle": "called only by send, which refuses an invoice already sent",
         "Ovation/Mail/InvoiceSender.swift#savingRecord":

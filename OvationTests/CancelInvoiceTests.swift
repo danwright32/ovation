@@ -255,8 +255,8 @@ struct CancelInvoiceTests {
 
     // MARK: the Edit menu
 
-    @Test("the Edit menu offers Cancel this invoice on a sent invoice that is still open, and nowhere else")
-    func theMenuOffersItOnASentInvoiceOnly() throws {
+    @Test("the Edit menu offers Cancel this invoice on an open invoice that was sent or carries a number, and nowhere else")
+    func theMenuOffersItOnASentOrNumberedOpenInvoice() throws {
         let world = try World()
         #expect(InvoiceEditCommand.cancelInvoiceTitle == "Cancel this invoice")
         // Each answer is bound before it is expected. Handed straight to the
@@ -270,6 +270,10 @@ struct CancelInvoiceTests {
         let onCancelled = Self.offers(cancelled)
         let onUnsettled = Self.offers(unsettled)
         let onNothing = InvoiceEditCommand.offersToCancel(nil)
+        // Dan, ovation#45: a numbered draft that was never sent is cancelled, so the
+        // entry is drawn where the rule permits it.
+        let onNumberedDraft = Self.offers(world.sentInvoice(number: 1_045, sent: false))
+        #expect(onNumberedDraft == true)
         #expect(onSent == true)
         #expect(onDraft == false)
         #expect(onCancelled == false)

@@ -49,6 +49,10 @@ struct OvationApp: App {
     /// open invoice, run when the store opens and after every write to it. Held
     /// for the life of the window, because the listening lives as long as it does.
     @State private var heldMoneyPass: HeldMoneyPass?
+    /// ovation#45, PRD 5.10a. Reads Gmail again for every invoice whose send is not
+    /// settled, once the store opens and then hourly. Held for the life of the window,
+    /// because its loop lives as long as it does.
+    @State private var sentFolderCheck: SentFolderCheck?
     #if DEBUG
     /// ovation#318 B5. Which review sheet sample is on screen, in the Debug build
     /// only. Real invoices reach the sheet with ovation#42.
@@ -460,6 +464,7 @@ struct OvationApp: App {
         var rosterPair: (roster: RosterPresenter, shell: ShellPresenter)?
         var list: InvoiceListSource?
         var placing: HeldMoneyPass?
+        var checking: SentFolderCheck?
         if let container = openedStore.container {
             // ovation#362. Before any screen has the store, so no review is open yet.
             await AbandonedReviewNumbers.giveBack(over: container, problems: store, now: Date())
@@ -480,13 +485,17 @@ struct OvationApp: App {
             // whatever is committed.
             list = InvoiceListSource(over: container, problems: store, now: Date.init)
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
+            checking = SentFolderCheck(over: container, problems: store, now: Date.init,
+                                           probePass: SentMatchProbePass(defaults: .standard))
         }
         opened = openedStore.container
         roster = rosterPair?.roster
         shell = rosterPair?.shell
         invoiceList = list
         heldMoneyPass = placing
+        sentFolderCheck = checking
         presenter.refresh()
+        checking?.start()
     }
 
     /// Gmail for one send, or why it cannot be had (ovation#42).
@@ -955,8 +964,8 @@ struct OvationApp: App {
                         Text(why).font(.footnote)
                     }
                 }
-                // ovation#47, PRD 13 and 13a. DRAWN ON A SENT INVOICE ONLY, as
-                // the design record's menu draws it, and it writes nothing: the
+                // ovation#47, PRD 13 and 13a. DRAWN WHERE `offersToCancel` SAYS: a
+                // sent invoice, or a numbered one never sent, and it writes nothing: the
                 // press opens the screen's asking panel. An invoice that will be
                 // refused looks like any other here and is told why in that panel.
                 if InvoiceEditCommand.offersToCancel(edits.open) {

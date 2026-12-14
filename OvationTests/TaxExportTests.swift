@@ -109,6 +109,25 @@ struct TaxExportTests {
         #expect(export.total == .zero)
     }
 
+    /// Dan, ovation#45: a numbered draft that never went can be canceled, and it was
+    /// never income, so canceling it takes nothing off the export beside a sent one.
+    @Test("a canceled numbered draft that was never sent is no row and takes nothing off the income")
+    func acanceledUnsentDraftTakesNothingOff() throws {
+        let world = try World()
+        let sent = world.invoice(dayKey: "2026-12-09", sent: true, total: Money(dollars: 300))
+        let draft = world.invoice(dayKey: "2026-12-10", sent: false, total: Money(dollars: 700))
+        draft.number = 1_123
+        draft.closure = .cancelled(on: try #require(BusinessCalendar.day(forKey: "2026-12-11")),
+                                   reason: "the duplicate")
+
+        let export = TaxExport.income(from: [sent, draft], in: .calendarYear(2026))
+
+        #expect(export.rowsIncluded == 1)
+        #expect(export.total == TaxExport.income(from: [sent], in: .calendarYear(2026)).total)
+        #expect(export.total > .zero)
+        #expect(export.notIncluded[.neverIssued] == 1)
+    }
+
     @Test("an invoice whose Sent could NOT be determined has its own count, not the draft one")
     func couldNotDetermineIsItsOwnCount() throws {
         // The dangerous case and it must not be folded in with the drafts. A
