@@ -205,12 +205,12 @@ struct InvoiceCancellationTests {
 
     // MARK: what cannot be cancelled
 
-    @Test("a DRAFT is not cancelled, it is deleted, and the refusal says so")
-    func adraftIsNotCancellable() async throws {
-        // Two words for two states. A draft was never issued, so there is no
-        // income to remove and nothing a client has seen; ovation#150 owns
-        // deleting one. Folding them would make a cancelled invoice and an
-        // abandoned draft the same row (L11).
+    @Test("an UNNUMBERED draft is not cancelled, it is deleted, and the refusal says so")
+    func anunnumberedDraftIsNotCancellable() async throws {
+        // Two words for two states. A draft with no number was never issued, so
+        // there is no income to remove, nothing a client has seen and no number to
+        // account for; ovation#150 owns deleting one. Folding them would make a
+        // cancelled invoice and an abandoned draft the same row.
         let world = try World()
         let draft = world.invoice(dayKey: "2026-06-01", sent: false, number: nil)
         try world.save()
@@ -222,6 +222,91 @@ struct InvoiceCancellationTests {
         } catch let refusal as CancellationRefusal {
             #expect(refusal == .neverIssued)
             #expect(refusal.sentence.lowercased().contains("delete"))
+        }
+    }
+
+    /// Dan, ovation#45: a numbered draft that never went is canceled, keeping its
+    /// number, so the gap in the sequence is explained.
+    @Test("a numbered draft that was never sent is canceled, and keeps its number")
+    func anumberedUnsentDraftIsCanceled() async throws {
+        let world = try World()
+        let draft = world.invoice(dayKey: "2026-06-01", sent: false, number: 14)
+        try world.save()
+
+        try await world.closer().cancel(draft.persistentModelID, reason: "the duplicate",
+                                        on: .stamping(World.now), now: World.now)
+
+        let read = try world.reread(draft)
+        guard case .cancelled(_, let reason) = read.closure else {
+            Issue.record("it was not canceled: \(String(describing: read.closure))")
+            return
+        }
+        #expect(reason == "the duplicate")
+        #expect(read.number == 14)
+        #expect(read.sentStatus == .notSent)
+    }
+
+    /// No income was ever reported for a draft that never went, so the refusal that
+    /// protects a filed return has nothing to protect and would say something false.
+    @Test("a numbered draft from a prior year that was never sent is canceled, not refused")
+    func apriorYearUnsentDraftIsCanceled() async throws {
+        let world = try World()
+        let draft = world.invoice(dayKey: "2025-11-01", sent: false, number: 15)
+        try world.save()
+
+        try await world.closer().cancel(draft.persistentModelID, reason: "the duplicate",
+                                        on: .stamping(World.now), now: World.now)
+
+        guard case .cancelled = try world.reread(draft).closure else {
+            Issue.record("a never sent draft was refused as income already reported")
+            return
+        }
+    }
+
+    @Test("a send Ovation has not settled is refused, as delete refuses it",
+          arguments: [SentStatus.attempting(SendAttempt(destination: ["booker@example.com"], wasRedirected: false,
+                                                         renderSHA256: "abc", startedAt: Date(timeIntervalSince1970: 1_780_000_000))),
+                      .couldNotDetermine(checkedAt: Date(timeIntervalSince1970: 1_780_000_000))])
+    func anunsettledSendIsRefused(status: SentStatus) async throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-06-01", sent: false, number: 16)
+        invoice.recordSendState(status)
+        try world.save()
+
+        do {
+            try await world.closer().cancel(invoice.persistentModelID, reason: "the duplicate",
+                                            on: .stamping(World.now), now: World.now)
+            Issue.record("an unsettled send was canceled")
+        } catch let refusal as CancellationRefusal {
+            #expect(refusal == .sendIsUnsettled)
+            #expect(refusal.sentence.contains("Mark unsent"))
+        }
+        #expect(try world.reread(invoice).closure == nil)
+    }
+
+    /// The two refusals once sent Dan in a circle: delete said cancel it, cancel said
+    /// delete it. A numbered unsent draft must end closed by following them.
+    @Test("a numbered unsent draft refused by delete is canceled when the refusal is followed")
+    func theRefusalsLeadSomewhere() async throws {
+        let world = try World()
+        let draft = world.invoice(dayKey: "2026-06-01", sent: false, number: 17)
+        try world.save()
+
+        do {
+            try await world.closer().delete(draft.persistentModelID, reason: "the duplicate",
+                                            money: nil, on: .stamping(World.now))
+            Issue.record("a numbered draft was deleted")
+        } catch let refusal as DraftDeletionRefusal {
+            #expect(refusal == .numbered(17))
+            #expect(refusal.sentence.contains("cancel it"))
+        }
+
+        try await world.closer().cancel(draft.persistentModelID, reason: "the duplicate",
+                                        on: .stamping(World.now), now: World.now)
+
+        guard case .cancelled = try world.reread(draft).closure else {
+            Issue.record("following delete's refusal did not close the draft")
+            return
         }
     }
 
@@ -315,6 +400,7 @@ struct InvoiceCancellationTests {
             .fromAPriorTaxYear(year: 2025),
             .paidAgainst(amount: Money(dollars: 100)),
             .neverIssued,
+            .sendIsUnsettled,
             .alreadyClosed(on: "2026-06-01"),
             .noSuchInvoice
         ]

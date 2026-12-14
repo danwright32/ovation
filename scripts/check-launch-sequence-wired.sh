@@ -37,6 +37,10 @@ Exit codes, one per outcome (L11):
     4  it never checks for a second running copy, or checks and runs anyway
     5  it never takes the store the sequence opened, so the export control has
        nothing to run against and is a dead menu item
+    6  it runs the launch outside a task, can run it twice, or keeps a heavy
+       step on the main actor
+    7  it offers no Settings scene, or one without the backups pane
+    8  it never builds the sent folder check, or builds it and never starts it
 """
 import os
 import re
@@ -133,6 +137,12 @@ def closure_bodies(code, label):
 # had seven more and no view at all. That is built is not wired (L3), and it
 # survived because a surface nothing presents is invisible to every test that is
 # not about presenting it (L546). This is the only thing that can see it.
+# ovation#45. The hourly re-reading of Gmail is the only way an invoice sent from
+# Spark is ever recorded as sent, and SentFolderCheck's own tests run it through
+# `run()`, so they pass whether or not anything starts it. The start lives here,
+# in the one file no test compiles. The object built must be the one started:
+# another object's `.start()` does not answer for it.
+BUILDS_THE_SENT_FOLDER_CHECK = re.compile(r"\b(\w+)\s*=\s*SentFolderCheck\s*\(")
 OFFERS_SETTINGS = re.compile(r"\bSettings\s*\{")
 OFFERS_THE_BACKUP_PANE = re.compile(r"\bBackupSettingsPresenter\s*\(")
 
@@ -227,9 +237,20 @@ def main():
                 "folder still cannot be chosen. The presenter passing its own tests "
                 "says nothing about whether anything presents it (L3, L546)." % ENTRY)
 
+    built = BUILDS_THE_SENT_FOLDER_CHECK.findall(code)
+    if not built:
+        fail(8, "%s never builds a SentFolderCheck, so Gmail is never read again for an "
+                "invoice whose send is not settled, and one sent from Spark stays a draft "
+                "(ovation#45)." % ENTRY)
+    if not any(re.search(r"\b%s\??\.start\s*\(\s*\)" % re.escape(name), code) for name in built):
+        fail(8, "%s builds a SentFolderCheck and never starts it. Its tests run it "
+                "directly, so they pass while the app never reads Gmail again at all "
+                "(ovation#45)." % ENTRY)
+
     print("OK: the entry point builds the launch sequence, runs it once from a task, "
           "keeps the heavy work off the main actor, stands aside for a second "
-          "running copy, takes the store it opened, and offers the backups pane.")
+          "running copy, takes the store it opened, offers the backups pane, and "
+          "starts the sent folder check.")
 
 
 main()
