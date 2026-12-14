@@ -246,16 +246,25 @@ struct InvoiceChargesEditTests {
         #expect(earlier.dueDate?.dayKey == "2026-11-19")
     }
 
-    @Test("a timed shoot keeps its clock times and its length when it moves across the clock change")
-    func aTimedShootKeepsItsTimes() throws {
+    /// 7pm to 10pm in New York: on 28 October 2026, before the clocks go back, and on
+    /// 1 November 2026, the day they do.
+    static let clockChangeMoves: [(startsAt: TimeInterval, endsAt: TimeInterval, days: Int)] = [
+        (1_793_228_400, 1_793_239_200, 7),
+        (1_793_228_400, 1_793_239_200, 4),
+        (1_793_577_600, 1_793_588_400, 3),
+        (1_793_577_600, 1_793_588_400, -4),
+    ]
+
+    @Test("a timed shoot keeps its clock times and its length when it moves across, onto or off the clock change",
+          arguments: clockChangeMoves)
+    func aTimedShootKeepsItsTimes(move: (startsAt: TimeInterval, endsAt: TimeInterval, days: Int)) throws {
         var before = try Self.booked()
-        // 7pm to 10pm in New York on 28 October 2026, the week before the clocks go back.
-        let starts = try #require(ShootWhen(startsAt: Date(timeIntervalSince1970: 1_793_228_400),
-                                             endsAt: Date(timeIntervalSince1970: 1_793_239_200)))
+        let starts = try #require(ShootWhen(startsAt: Date(timeIntervalSince1970: move.startsAt),
+                                             endsAt: Date(timeIntervalSince1970: move.endsAt)))
         before.shoots[0].when = starts
         let startDay = starts.day
 
-        let moved = try #require(BusinessCalendar.day(7, after: startDay))
+        let moved = try #require(BusinessCalendar.day(move.days, after: startDay))
         let after = try before.movingShoot(Self.gala, to: moved)
 
         guard case .timed(let newStart, let newEnd) = try #require(after.shoots[0].when),

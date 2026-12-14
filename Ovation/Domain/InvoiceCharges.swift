@@ -269,9 +269,11 @@ extension InvoiceCharges {
         guard let from = BusinessCalendar.startOfDay(forDayKey: startsAt.dayKey),
               let to = BusinessCalendar.startOfDay(forDayKey: day.dayKey)
         else { throw InvoiceChargesRefusal.dateCannotBeRead }
-        let shift = to.timeIntervalSince(from)
-        return .timed(startsAt: .stamping(startsAt.instant.addingTimeInterval(shift)),
-                      endsAt: endsAt.addingTimeInterval(shift))
+        let days = BusinessCalendar.dayNumber(for: to) - BusinessCalendar.dayNumber(for: from)
+        guard let newStart = BusinessCalendar.instant(startsAt.instant, movedBy: days)
+        else { throw InvoiceChargesRefusal.dateCannotBeRead }
+        return .timed(startsAt: .stamping(newStart),
+                      endsAt: newStart.addingTimeInterval(endsAt.timeIntervalSince(startsAt.instant)))
     }
 }
 
