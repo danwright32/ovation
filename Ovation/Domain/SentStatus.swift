@@ -147,4 +147,36 @@ struct SendAttempt: Equatable, Hashable, Codable, Sendable {
     let renderSHA256: String
     /// When the attempt was written, which is BEFORE Gmail was called.
     let startedAt: Date
+
+    // THE PDF KEPT FOR THIS SEND, as the three fields of its `DocumentReference`
+    // rather than one: SwiftData traps reading a nil composite nested in this one,
+    // which every attempt from before version 11 is. The names are the reference's
+    // own, so the columns they flatten into are the ones the backup's reference
+    // reader finds a document by.
+    private let relativePath: String?
+    private let sha256: String?
+    private let byteCount: Int?
+
+    init(destination: [String], wasRedirected: Bool, renderSHA256: String, startedAt: Date,
+         document: DocumentReference?) {
+        self.destination = destination
+        self.wasRedirected = wasRedirected
+        self.renderSHA256 = renderSHA256
+        self.startedAt = startedAt
+        relativePath = document?.relativePath
+        sha256 = document?.sha256
+        byteCount = document?.byteCount
+    }
+
+    /// The PDF kept for this send, nil on an attempt written before schema version
+    /// 11 (ovation#949).
+    ///
+    /// ON THE ATTEMPT, not only on the message written once Gmail accepts, because
+    /// a send Gmail never answered may still have reached the client and records no
+    /// message. Without this the page the client may hold is a file nothing points
+    /// at, which every backup reports as spare.
+    var document: DocumentReference? {
+        guard let relativePath, let sha256, let byteCount else { return nil }
+        return DocumentReference(relativePath: relativePath, sha256: sha256, byteCount: byteCount)
+    }
 }

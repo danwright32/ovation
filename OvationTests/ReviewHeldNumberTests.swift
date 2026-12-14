@@ -177,7 +177,7 @@ struct ReviewHeldNumberTests {
         let writer = ModelContext(container)
         let row = try #require(try writer.fetch(FetchDescriptor<Invoice>()).first { $0.id == attempted.id })
         row.recordSendState(.attempting(SendAttempt(destination: ["booker@client.example"], wasRedirected: false,
-                                                    renderSHA256: "abc", startedAt: Self.noon)))
+                                                    renderSHA256: "abc", startedAt: Self.noon, document: nil)))
         try writer.save()
         if how == "cleared by Dan" {
             try await SendSettler(modelContainer: container).markNotSent(attempted.persistentModelID)
@@ -307,7 +307,7 @@ struct ReviewHeldNumberTests {
         let writer = ModelContext(container)
         let aboveRow = try #require(try writer.fetch(FetchDescriptor<Invoice>()).first { $0.id == aboveID })
         aboveRow.recordSendState(.attempting(SendAttempt(destination: ["booker@client.example"], wasRedirected: false,
-                                                         renderSHA256: "abc", startedAt: Self.noon)))
+                                                         renderSHA256: "abc", startedAt: Self.noon, document: nil)))
         try writer.save()
 
         let sweep = try await allocator.releaseNumbersAbandonedReviewsHeld()

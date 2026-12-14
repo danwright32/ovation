@@ -668,7 +668,10 @@ enum SentTaxStatusBackfill {
 /// The one rule for which invoices are stamped with the status they went out
 /// under, asked of any version's invoice that carries the field (ovation#482).
 protocol SentTaxStamping: PersistentModel {
-    var sentStatus: SentStatus { get }
+    /// Generic over the send state's shape, because version 6 holds the frozen one
+    /// and the app the live one, and both answer the same rule below.
+    associatedtype SendState: HasNotSent
+    var sentStatus: SendState { get }
     var taxStatusWhenSent: TaxStatus? { get set }
     /// The client's recorded status, or nil where there is no client.
     var clientTaxStatus: TaxStatus? { get }
@@ -694,6 +697,15 @@ extension SentTaxStamping {
         return true
     }
 }
+
+/// A send state with a case for nothing observed, which is all the stamping rule
+/// asks of either version's shape.
+protocol HasNotSent: Equatable {
+    static var notSent: Self { get }
+}
+
+extension SentStatus: HasNotSent {}
+extension SentStatusBeforeKeptPDF: HasNotSent {}
 
 extension OvationSchemaV6.Invoice: SentTaxStamping {
     var clientTaxStatus: TaxStatus? {

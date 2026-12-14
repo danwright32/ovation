@@ -105,7 +105,7 @@ struct InvoiceHistoryTests {
         let invoice = Self.invoice(context)
         invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"],
                                                      wasRedirected: false, renderSHA256: "x",
-                                                     startedAt: Self.noon)))
+                                                     startedAt: Self.noon, document: nil)))
         #expect(Self.said(InvoiceHistory(invoice).entries).last
                     == "12 Nov | Send started | Gmail has not said whether it went")
     }
@@ -424,6 +424,20 @@ struct InvoiceHistoryTests {
         #expect(try Self.entry("Reminder sent", in: invoice).openPDF(in: Documents().root)
                     == .refused("No PDF kept, sent before this version"))
         #expect(try Self.entry("Payment recorded", in: invoice).openPDF(in: Documents().root) == nil)
+    }
+
+    /// The client may hold the page of a send Gmail never answered, so its entry
+    /// carries the PDF the attempt names.
+    @Test("a send started carries the PDF its attempt kept")
+    func asendStartedCarriesItsPDF() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let reference = DocumentReference(relativePath: "ab/abc.pdf", sha256: "abc", byteCount: 9)
+        invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"],
+                                                     wasRedirected: false, renderSHA256: "abc",
+                                                     startedAt: Self.noon, document: reference)))
+
+        #expect(try Self.entry("Send started", in: invoice).pdf == .kept(reference))
     }
 
     @Test("a send Ovation did not make carries no PDF, and one it made before recording sends kept none")

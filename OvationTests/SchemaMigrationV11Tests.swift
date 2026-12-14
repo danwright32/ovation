@@ -32,7 +32,13 @@ struct SchemaMigrationV11Tests {
                 let reminder = OvationSchemaV10.SentMessage()
                 reminder.kind = .reminder
                 reminder.invoice = cancelled
-                for model in [client, cancelled, draft, sent, reminder] as [any PersistentModel] {
+                let unanswered = OvationSchemaV10.Invoice()
+                unanswered.number = 1_134
+                unanswered.client = client
+                unanswered.sentStatus = .attempting(SendAttemptBeforeKeptPDF(
+                    destination: ["office@calder.example"], wasRedirected: false,
+                    renderSHA256: "abc123", startedAt: Date(timeIntervalSince1970: 1_794_531_600)))
+                for model in [client, cancelled, draft, sent, reminder, unanswered] as [any PersistentModel] {
                     context.insert(model)
                 }
             }
@@ -51,14 +57,12 @@ struct SchemaMigrationV11Tests {
             let invoices = try context.fetch(FetchDescriptor<Invoice>())
             let cancelled = try #require(invoices.first { $0.number == 1_133 })
             #expect(cancelled.replacedBy != nil, "version 10's link was lost on the way")
+            let unanswered = try #require(invoices.first { $0.number == 1_134 })
+            #expect(unanswered.sentStatus == .attempting(SendAttempt(
+                destination: ["office@calder.example"], wasRedirected: false, renderSHA256: "abc123",
+                startedAt: Date(timeIntervalSince1970: 1_794_531_600), document: nil)),
+                    "an unfinished send lost its attempt, or arrived naming a PDF nothing kept")
         }
-    }
-
-    @Test("version 10 is frozen without the kept PDF version 11 added")
-    func theolderVersionHasNoKeptPDF() {
-        #expect(ObjectIdentifier(OvationSchemaV10.SentMessage.self) != ObjectIdentifier(SentMessage.self),
-                "version 11 is using version 10's class, so the two describe one shape")
-        #expect(ObjectIdentifier(OvationSchemaV10.Invoice.self) != ObjectIdentifier(Invoice.self))
     }
 
     @Test("a message keeps its PDF reference and its figures through a save")

@@ -528,6 +528,37 @@ struct InvoiceSenderTests {
             byteCount: 0)]).isEmpty, "the kept PDF would read as an orphan")
     }
 
+    /// R8. A SEND GMAIL NEVER ANSWERED MAY HAVE REACHED THE CLIENT, and no message is
+    /// recorded for it, so the attempt is what names the PDF: without that the file
+    /// reads as spare in every backup, and clearing spares would delete the page the
+    /// client may hold.
+    @Test("a send Gmail never answered names its kept PDF on the attempt, and the backup finds it")
+    func anunansweredSendNamesItsPDF() async throws {
+        let storeFolder = ScratchDocuments()
+        try FileManager.default.createDirectory(at: storeFolder.root, withIntermediateDirectories: true)
+        let url = storeFolder.root.appending(path: "Ovation.store")
+        let (container, id) = try Self.draft(in: try OvationSchema.container(at: url))
+        let documents = ScratchDocuments()
+        let expected = DocumentReference(
+            relativePath: DocumentStore.path(for: Self.render().sha256, extension: "pdf"),
+            sha256: Self.render().sha256, byteCount: Self.render().bytes.count)
+        let gmail = FakeGmail()
+        gmail.answer = .neverAnswers(URLError(.timedOut))
+
+        let outcome = await Self.send(id, in: container, gmail: gmail, documents: documents.root)
+
+        guard case .couldNotTell = outcome else { Issue.record("got \(outcome)"); return }
+        guard case .attempting(let attempt) = try Self.status(id, in: container) else {
+            Issue.record("the send did not stay unsettled"); return
+        }
+        #expect(attempt.document == expected)
+        var attempts = 0
+        while attempts < 200, StoreCheckpoint.run(storeURL: url) != .checkpointed { attempts += 1 }
+        let referenced = try StoreDocumentReferences.read(storeURL: url)
+        #expect(referenced == [ReferencedDocument(relativePath: expected.relativePath, sha256: expected.sha256)])
+        #expect(try documents.store.unreferencedFiles(given: [expected]).isEmpty)
+    }
+
     @Test("a PDF that cannot be kept refuses before Gmail, by its own sentence, and nothing is written")
     func aPDFThatCannotBeKeptRefuses() async throws {
         let (container, id) = try Self.draft()

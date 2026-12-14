@@ -127,7 +127,9 @@ actor InvoiceSender {
         // 2. THE PDF IS KEPT, then the attempt is written, both before the call. Kept
         // first, so an attempt never stands for a send whose PDF could not be kept,
         // and kept at all, so the PDF the client gets is the one Ovation holds
-        // whatever happens to the record after Gmail answers (ovation#949).
+        // whatever happens to the record after Gmail answers (ovation#949). The
+        // attempt names it, so a send Gmail never answers still points at the page
+        // the client may hold.
         let kept: DocumentReference
         do {
             kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
@@ -140,7 +142,7 @@ actor InvoiceSender {
         invoice.recordSendState(.attempting(SendAttempt(destination: recipients,
                                                         wasRedirected: settings.destination.isRedirected,
                                                         renderSHA256: render.sha256,
-                                                        startedAt: clock())))
+                                                        startedAt: clock(), document: kept)))
         do {
             try modelContext.save()
         } catch {

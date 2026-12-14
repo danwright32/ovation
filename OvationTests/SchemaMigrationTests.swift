@@ -627,7 +627,7 @@ struct SchemaMigrationTests {
                 exempt.name = "Larkspur Community Chorus"
                 exempt.taxStatus = .exempt
                 func invoice(_ number: Int64?, _ client: OvationSchemaV5.Client,
-                             _ status: SentStatus) -> OvationSchemaV5.Invoice {
+                             _ status: SentStatusBeforeKeptPDF) -> OvationSchemaV5.Invoice {
                     let invoice = OvationSchemaV5.Invoice()
                     invoice.number = number
                     invoice.client = client

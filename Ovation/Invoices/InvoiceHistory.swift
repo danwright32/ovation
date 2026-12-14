@@ -56,7 +56,11 @@ struct InvoiceHistory: Equatable {
         case kept(DocumentReference)
 
         init(_ message: SentMessage?) {
-            if let document = message?.document {
+            self.init(document: message?.document)
+        }
+
+        init(document: DocumentReference?) {
+            if let document {
                 self = .kept(document)
             } else {
                 self = .notKept
@@ -141,7 +145,8 @@ struct InvoiceHistory: Equatable {
             found.append(Sortable(day: .stamping(at), rank: 1, id: "sent", what: "Sent", more: more, pdf: pdf))
         case .attempting(let attempt):
             found.append(Sortable(day: .stamping(attempt.startedAt), rank: 1, id: "sent",
-                                  what: "Send started", more: "Gmail has not said whether it went"))
+                                  what: "Send started", more: "Gmail has not said whether it went",
+                                  pdf: KeptPDF(document: attempt.document)))
         // THE MAILBOX MATCH LOOKING IS NOT A SEND, and a draft has nothing to say.
         case .notSent, .couldNotDetermine:
             break

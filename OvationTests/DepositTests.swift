@@ -83,7 +83,7 @@ struct DepositTests {
 
     private static func attempt() -> SendAttempt {
         SendAttempt(destination: ["booker@example.com"], wasRedirected: false,
-                    renderSHA256: "x", startedAt: noon)
+                    renderSHA256: "x", startedAt: noon, document: nil)
     }
 
     private static func problems() -> ProblemsStore {

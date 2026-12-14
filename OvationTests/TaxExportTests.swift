@@ -145,7 +145,7 @@ struct TaxExportTests {
         interrupted.recordSendState(.attempting(
             SendAttempt(destination: ["client@example.com"], wasRedirected: false,
                         renderSHA256: "abc",
-                        startedAt: Date(timeIntervalSince1970: 1_800_000_000))))
+                        startedAt: Date(timeIntervalSince1970: 1_800_000_000), document: nil)))
 
         let export = TaxExport.income(from: [interrupted], in: .calendarYear(2026))
 

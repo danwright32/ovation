@@ -19,10 +19,11 @@
 // THE DIFFERENCE FROM VERSION 9 is the link between a cancelled invoice and the
 // draft that replaced it, `Invoice.replacedBy` and `replaces` (ovation#47). The
 // difference from version 11 is the absence of the PDF and the figures each
-// message went out with, `SentMessage.document` and `figures` (ovation#949).
+// message went out with, `SentMessage.document` and `figures`, and of the PDF an
+// unfinished send kept, `SendAttempt.document` (ovation#949).
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation every older
-// copy carries: `Money`, `BusinessDate`, `ClockTime`, `SentStatus`, `TaxStatus`,
+// copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`,
 // `AllocationSource`, `SentMessageKind` and the vocabularies are shared by every
 // version, so a change to one of THEM changes what this file describes, and the
 // fingerprint pin is what would say so.
@@ -30,6 +31,29 @@
 // NOTHING HERE HAS BEHAVIOR, for the reason version 1's copy gives.
 import Foundation
 import SwiftData
+
+/// ovation#949. `SentStatus` AS VERSIONS 3 TO 10 STORED IT, before version 11 gave
+/// its attempt the PDF the send kept.
+///
+/// FROZEN BECAUSE THE FINGERPRINT PINS SAID IT MOVED: the attempt's fields are
+/// flattened into `ZINVOICE`, so the new field changed what versions 3 to 10
+/// claimed to hold. One copy serves all eight, for the reason
+/// `SentStatusBeforeAttempting` gives, and the case and field names are the stored
+/// form and may not be tidied.
+enum SentStatusBeforeKeptPDF: Equatable, Hashable, Codable, Sendable {
+    case notSent
+    case sent(route: SentRoute, at: Date)
+    case couldNotDetermine(checkedAt: Date)
+    case attempting(SendAttemptBeforeKeptPDF)
+}
+
+/// `SendAttempt` as versions 3 to 10 stored it.
+struct SendAttemptBeforeKeptPDF: Equatable, Hashable, Codable, Sendable {
+    let destination: [String]
+    let wasRedirected: Bool
+    let renderSHA256: String
+    let startedAt: Date
+}
 
 extension OvationSchemaV10 {
 
@@ -66,7 +90,7 @@ extension OvationSchemaV10 {
         var taxRate: TaxRate = TaxRate.newYorkCity
         var discount: Discount?
         var referralCredit: ReferralCredit?
-        var sentStatus: SentStatus = SentStatus.notSent
+        var sentStatus: SentStatusBeforeKeptPDF = SentStatusBeforeKeptPDF.notSent
         var taxStatusWhenSent: TaxStatus?
         var closure: InvoiceClosure?
         var bookingKey: String?
