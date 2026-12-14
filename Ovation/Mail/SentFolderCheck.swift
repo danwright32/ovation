@@ -25,6 +25,10 @@
 // Dan's to renew at the next Send, the other leaves every pass reading nothing until
 // somebody looks, so it is raised once and clears itself when a pass can build one.
 //
+// A STORE THAT CANNOT BE READ IS RAISED THE SAME WAY, whether or not the probe has
+// passed, since it is no claim about Gmail: such a pass settles nothing, keeps every
+// notice it raised before, and the next pass that reads the invoices clears it.
+//
 // THE PROBLEM IT RAISES CLEARS ITSELF. An invoice could not determine for over a day
 // is raised once, by number, and every pass resolves the problem for any invoice no
 // longer stuck, because the pass re-checks the whole condition anyway (the problems
@@ -41,6 +45,9 @@ extension ProblemKind {
     /// An invoice stuck for over a day while the sent match probe has not yet passed on
     /// this Mac, so nothing is recorded from Gmail for it.
     static let sendWaitingOnGmailCheck = ProblemKind("invoice-sent.waiting-on-gmail-check")
+    /// A pass could not read the invoices from the store, so it settled nothing and left
+    /// what it raised before as it was.
+    static let sendCheckCouldNotReadInvoices = ProblemKind("invoice-sent.could-not-read-invoices")
 }
 
 /// What a pass has to read Gmail with.
@@ -63,7 +70,7 @@ final class SentFolderCheck {
     static let stuckAfter: TimeInterval = 86_400
     static let invoicesPerPass = 50
 
-    private let recorder: SentFolderRecorder
+    private let recorder: any SentFolderRecording
     private let mailbox: Mailbox
     private let problems: ProblemsStore
     private let now: () -> Date
@@ -76,7 +83,7 @@ final class SentFolderCheck {
     private var nextStart = 0
     private var running: Task<Void, Never>?
 
-    init(recorder: SentFolderRecorder, mailbox: @escaping Mailbox, problems: ProblemsStore,
+    init(recorder: any SentFolderRecording, mailbox: @escaping Mailbox, problems: ProblemsStore,
          now: @escaping () -> Date, mayRecord: @escaping @MainActor () -> Bool,
          invoicesPerPass: Int = SentFolderCheck.invoicesPerPass,
          sleep: @escaping Sleep = { try await Task.sleep(for: $0) }) {
@@ -120,7 +127,12 @@ final class SentFolderCheck {
     /// One reading of every unsettled invoice this pass reaches, then the problems.
     func pass() async {
         let recording = mayRecord()
-        let numbers = (try? await recorder.numbersToCheck()) ?? []
+        // A READ THAT FAILED IS NOT AN EMPTY LIST: it is raised, and the pass writes
+        // nothing from it, so a store that cannot be read never looks like a healthy
+        // pass with nothing to check.
+        var unreadable: (any Error)?
+        var numbers: [InvoiceToCheck] = []
+        do { numbers = try await recorder.numbersToCheck() } catch { unreadable = error }
         // A SHARED NUMBER IS DECIDED FROM THE STORE, before and without Gmail, so it
         // costs no call and does not wait on a sign in. Every one is written each
         // pass; a write that failed is tried again on the next.
@@ -142,7 +154,22 @@ final class SentFolderCheck {
                 _ = try? await recorder.record(verdict, number: invoice.number, now: now())
             }
         }
-        await sayWhatIsStuck(waitingOnTheProbe: !recording)
+        if let error = await sayWhatIsStuck(waitingOnTheProbe: !recording) { unreadable = unreadable ?? error }
+        sayWhetherTheInvoicesCouldBeRead(unreadable)
+    }
+
+    private func sayWhetherTheInvoicesCouldBeRead(_ failure: (any Error)?) {
+        let moment = now()
+        let id = Problem.identity(kind: .sendCheckCouldNotReadInvoices, subject: nil)
+        let open = problems.open.contains { $0.id == id }
+        if let failure {
+            guard !open else { return }
+            _ = problems.raise(kind: .sendCheckCouldNotReadInvoices, subject: nil,
+                               sentence: Self.couldNotReadSentence(reason: failure.localizedDescription),
+                               now: moment)
+        } else if open {
+            _ = problems.resolve(id, because: "the hourly check could read the invoices again", now: moment)
+        }
     }
 
     /// This pass's share of the numbers, starting where the last pass stopped.
@@ -176,6 +203,11 @@ final class SentFolderCheck {
             + "Until then the invoice cannot be changed or sent again."
     }
 
+    static func couldNotReadSentence(reason: String) -> String {
+        "Ovation could not read its invoices for the hourly Gmail check (\(reason)), so the check "
+            + "settled nothing and the notices about unsent invoices may be out of date. It tries again every hour."
+    }
+
     static func couldNotSetUpSentence(reason: String) -> String {
         "Ovation could not set up its Gmail sign in (\(reason)), so it cannot check Gmail for "
             + "invoices sent from outside Ovation. It tries again every hour."
@@ -183,9 +215,10 @@ final class SentFolderCheck {
 
     /// Names every invoice stuck for over a day under the kind that fits whether the
     /// probe has passed, and resolves the other kind, so the notice changes the pass the
-    /// probe's pass is first read.
-    private func sayWhatIsStuck(waitingOnTheProbe: Bool) async {
-        guard let stuck = try? await recorder.stuck() else { return }
+    /// probe's pass is first read. A read that fails changes nothing and is handed back.
+    private func sayWhatIsStuck(waitingOnTheProbe: Bool) async -> (any Error)? {
+        let stuck: [StuckInvoice]
+        do { stuck = try await recorder.stuck() } catch { return error }
         let moment = now()
         let kind: ProblemKind = waitingOnTheProbe ? .sendWaitingOnGmailCheck : .sendCouldNotBeDetermined
         let overADay = stuck.filter { moment.timeIntervalSince($0.since) > Self.stuckAfter }
@@ -210,6 +243,7 @@ final class SentFolderCheck {
                 : Self.sentence(number: invoice.number, sharesItsNumber: invoice.sharesItsNumber)
             _ = problems.raise(kind: kind, subject: String(invoice.number), sentence: sentence, now: moment)
         }
+        return nil
     }
 
     /// What Dan reads. It claims only what was measured: Gmail did not show either way.

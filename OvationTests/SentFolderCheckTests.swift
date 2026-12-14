@@ -52,13 +52,13 @@ struct SentFolderCheckTests {
     /// readable and nil is no sign in. `probePassed` is whether the sent match probe has
     /// passed on this Mac; the cases about anything else take it as passed.
     private static func check(_ container: ModelContainer, mailbox: (any GmailMailboxReading)?,
-                              access: SentFolderMailbox? = nil,
+                              access: SentFolderMailbox? = nil, recorder: (any SentFolderRecording)? = nil,
                               problems: ProblemsStore = ProblemsStore(journal: InMemoryProblemsJournal()),
                               now: @escaping () -> Date = { noon }, perPass: Int = 50,
                               probePassed: @escaping @MainActor () -> Bool = { true },
                               sleep: @escaping SentFolderCheck.Sleep = { _ in throw CancellationError() })
         -> SentFolderCheck {
-        SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container),
+        SentFolderCheck(recorder: recorder ?? SentFolderRecorder(modelContainer: container),
                         mailbox: { access ?? mailbox.map(SentFolderMailbox.readable) ?? .notSignedIn },
                         problems: problems, now: now, mayRecord: probePassed,
                         invoicesPerPass: perPass, sleep: sleep)
@@ -448,6 +448,79 @@ struct SentFolderCheckTests {
 
         #expect(problems.open.map(\.kind) == [.sendCouldNotBeDetermined])
         #expect(problems.open.first?.subject == "1123")
+    }
+
+    @Test("a pass whose invoice read fails raises one problem saying so, and keeps what it raised before",
+          arguments: ReadsThatFail.Read.allCases)
+    func afailedReadIsRaisedNotTakenForNothing(failing read: ReadsThatFail.Read) async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let later = Self.noon.addingTimeInterval(SentFolderCheck.stuckAfter + 60)
+        await Self.check(container, mailbox: nil, problems: problems, now: { later }).pass()
+        #expect(Self.openProblems(problems).map(\.subject) == ["1123"])
+
+        let reads = ReadsThatFail(container, failing: [read])
+        let check = Self.check(container, mailbox: nil, recorder: reads, problems: problems, now: { later })
+        await check.pass()
+        await check.pass()
+
+        let raised = problems.open.filter { $0.kind == .sendCheckCouldNotReadInvoices }
+        #expect(raised.count == 1)
+        #expect(raised.first?.occurrences == 1)
+        #expect(raised.first?.sentence.contains("the store is locked") == true)
+        #expect(Self.openProblems(problems).map(\.subject) == ["1123"])
+    }
+
+    @Test("that problem clears itself once a pass reads the invoices again")
+    func areadThatWorksAgainClearsIt() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.notSent, number: 1_123, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let reads = ReadsThatFail(container, failing: [.numbers])
+        let check = Self.check(container, mailbox: nil, recorder: reads, problems: problems)
+        await check.pass()
+        #expect(problems.open.contains { $0.kind == .sendCheckCouldNotReadInvoices })
+
+        await reads.fail([])
+        await check.pass()
+
+        #expect(!problems.open.contains { $0.kind == .sendCheckCouldNotReadInvoices })
+    }
+}
+
+/// The real recorder, but its reads throw while they are set to fail: a store that
+/// cannot be read, which the in memory store cannot be made to be.
+actor ReadsThatFail: SentFolderRecording {
+    enum Read: CaseIterable, Sendable { case numbers, stuck }
+    struct Unreadable: LocalizedError { var errorDescription: String? { "the store is locked" } }
+
+    private let real: SentFolderRecorder
+    private var failing: Set<Read>
+
+    init(_ container: ModelContainer, failing: Set<Read>) {
+        real = SentFolderRecorder(modelContainer: container)
+        self.failing = failing
+    }
+
+    func fail(_ reads: Set<Read>) { failing = reads }
+
+    func numbersToCheck() async throws -> [InvoiceToCheck] {
+        if failing.contains(.numbers) { throw Unreadable() }
+        return try await real.numbersToCheck()
+    }
+
+    func stuck() async throws -> [StuckInvoice] {
+        if failing.contains(.stuck) { throw Unreadable() }
+        return try await real.stuck()
+    }
+
+    func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) async throws -> Int {
+        try await real.record(verdict, number: number, now: now)
+    }
+
+    func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int {
+        try await real.recordSharedNumber(number, now: now)
     }
 }
 

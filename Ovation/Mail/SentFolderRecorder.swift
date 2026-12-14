@@ -45,8 +45,17 @@ struct StuckInvoice: Equatable, Sendable {
     let sharesItsNumber: Bool
 }
 
+/// What `SentFolderCheck` reads and writes the store through, so a test can stand in a
+/// store whose reads fail.
+protocol SentFolderRecording: Sendable {
+    func numbersToCheck() async throws -> [InvoiceToCheck]
+    func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) async throws -> Int
+    func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int
+    func stuck() async throws -> [StuckInvoice]
+}
+
 @ModelActor
-actor SentFolderRecorder {
+actor SentFolderRecorder: SentFolderRecording {
 
     /// Every number carried by an invoice whose send is unsettled, once each, lowest first.
     func numbersToCheck() throws -> [InvoiceToCheck] {

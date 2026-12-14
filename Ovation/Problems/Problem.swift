@@ -230,6 +230,7 @@ extension ProblemKind {
         .exportCouldNotBeRun: "Export did not run",
         .sendCouldNotBeDetermined: "Unsure if sent",
         .gmailCouldNotBeSetUp: "Gmail not set up",
+        .sendCheckCouldNotReadInvoices: "Sent check failed",
         // Not a fault: the hourly check waits for the sent match probe (ovation#45).
         .sendWaitingOnGmailCheck: "Waiting on Gmail",
     ]
