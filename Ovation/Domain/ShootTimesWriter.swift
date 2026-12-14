@@ -86,9 +86,17 @@ actor ShootTimesWriter {
     /// THE RULE IS THE CHARGES VALUE'S: `InvoiceCharges.movingShoot` moves the
     /// shoot, dates the invoice from its shoots and moves a due date the move leaves
     /// behind by the client's terms. This refuses what may not change, asks it, and
-    /// writes the answer back in one save. No money gate, as for the times: a day
-    /// changes no figure an allocation is measured against.
-    func moveShoot(_ shootID: PersistentIdentifier, to day: BusinessDate) throws {
+    /// writes the answer back in one save.
+    ///
+    /// IT TAKES THE MONEY GATE, which the times do not. A day changes no figure an
+    /// allocation is measured against, but every save that is not gated has to be
+    /// argued unable to reach a row the import revert is deleting, and holding the
+    /// gate here is cheaper than keeping that argument true.
+    func moveShoot(_ shootID: PersistentIdentifier, to day: BusinessDate) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
         guard let shoot = try modelContext.fetch(FetchDescriptor<Shoot>())
             .first(where: { $0.persistentModelID == shootID }),
             let invoice = shoot.invoice
