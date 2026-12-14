@@ -511,8 +511,9 @@ enum OvationSchemaV10: VersionedSchema {
 /// Version 11: version 10 plus the PDF each message went out with and the figures
 /// it said (ovation#949).
 ///
-/// THE ONLY DIFFERENCE IS TWO ADDED OPTIONAL VALUES ON `SentMessage`, `document`
-/// and `figures`, which is why the stage below is lightweight, measured for the
+/// THE ONLY DIFFERENCES ARE ADDED OPTIONAL VALUES: `document` and `figures` on
+/// `SentMessage`, and the kept PDF's path, hash and size inside a send attempt,
+/// which is why the stage below is lightweight, measured for the
 /// earlier additive changes in `SchemaMigrationTests` and for this one in
 /// `SchemaMigrationV11Tests`.
 ///
@@ -626,7 +627,7 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             // `OvationSchemaV10`. `SchemaMigrationTests` carries a real version 9
             // store across.
             .lightweight(fromVersion: OvationSchemaV9.self, toVersion: OvationSchemaV10.self),
-            // TWO ADDED OPTIONAL VALUES (ovation#949), so lightweight, and nothing is
+            // ADDED OPTIONAL VALUES ONLY (ovation#949), so lightweight, and nothing is
             // filled: no PDF was kept before version 11. See `OvationSchemaV11`.
             // `SchemaMigrationV11Tests` carries a real version 10 store across.
             .lightweight(fromVersion: OvationSchemaV10.self, toVersion: OvationSchemaV11.self),

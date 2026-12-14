@@ -117,9 +117,10 @@ actor InvoiceSender {
         }
         guard let documentsRoot else { return .refused(InvoiceMail.noDocumentsFolder) }
 
-        // GMAIL IS MADE READY LAST, after every refusal and before anything is written,
-        // because making it ready is where a browser can ask Dan to sign in, and an
-        // ordinary refusal must never open one (L667). A failure here sends nothing.
+        // GMAIL IS MADE READY after every refusal that needs no write and before anything
+        // is written, because making it ready is where a browser can ask Dan to sign in,
+        // and an ordinary refusal must never open one. Keeping the PDF is a write,
+        // so a disk that refuses it is found only after this. A failure here sends nothing.
         if let unavailable = await route.ready() {
             return .refused(unavailable.sentence)
         }

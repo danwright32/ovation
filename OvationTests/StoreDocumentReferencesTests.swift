@@ -17,7 +17,7 @@ import Testing
 /// nothing to decode, which is why Route A is possible at all.
 ///
 /// THE TABLES ARE FOUND BY THE COLUMN, NOT BY A LIST. Plan 5.11 keeps the PDF of
-/// every invoice version sent, which will be a second model referencing
+/// every invoice version sent on `SentMessage`, a second model referencing
 /// documents. A reader naming `ZEXPENSE` would silently omit every one of them,
 /// verification would report clean, and every invoice PDF in the folder would
 /// read as an orphan: ovation#104's own defect, one model later (L96).
@@ -83,8 +83,8 @@ struct StoreDocumentReferencesTests {
     }
 
     /// THE DERIVATION, which is the whole reason this is not a query against one
-    /// named table. A second model carrying the same shape is read with no change
-    /// here, so plan 5.11's sent invoice PDFs cannot be silently omitted (L96).
+    /// named table. Any further model carrying the same shape is read with no change
+    /// here, as `SentMessage`'s kept PDFs are, so none can be silently omitted.
     @Test("a second table carrying the same columns is read too")
     func aSecondReferencingTableIsRead() throws {
         let world = try World()
@@ -317,8 +317,8 @@ struct StoreDocumentReferencesTests {
         }
 
         /// Raw SQL against the same file, so a case can plant the states SwiftData
-        /// will not produce on request: a half written row, and a second table
-        /// shaped like a model nobody has built yet.
+        /// will not produce on request: a half written row, and a table of no
+        /// model at all that carries the reference columns.
         func execute(_ sql: String) throws {
             var handle: OpaquePointer?
             guard sqlite3_open_v2(storeURL.path, &handle, SQLITE_OPEN_READWRITE, nil)

@@ -114,8 +114,8 @@ struct SchemaFingerprintTests {
     /// What version 10 produces, recorded when ovation#47 added it. VERSION 9'S
     /// VALUE ABOVE DID NOT MOVE when its classes were frozen into
     /// `OvationSchemaV9Shape.swift`, and that is the proof the frozen copy describes
-    /// the stores the installed app already wrote. This one is a ratchet on the
-    /// shape in force, as version 9's was until today.
+    /// the stores the installed app already wrote. Its classes are frozen into
+    /// `OvationSchemaV10Shape.swift` now, so this value must never move.
     static let whatVersionTenProducesToday = "C8QW95igCpOwnnpaQSkggpBxsXg9IIfIkTmmoExbh40="
 
     /// What version 11 produces, recorded when ovation#949 added it. VERSION 10'S

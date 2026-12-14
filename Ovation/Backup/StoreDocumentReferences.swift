@@ -17,8 +17,8 @@
 // this route exists rather than the fallback of opening a copy of the store.
 //
 // THE TABLES ARE FOUND BY THE COLUMNS THEY CARRY, never by a list of model
-// names. Plan 5.11 keeps the PDF of every invoice version sent, which will be a
-// second model referencing documents. A reader naming `ZEXPENSE` would omit
+// names. Plan 5.11 keeps the PDF of every invoice version sent, on `SentMessage`,
+// a second model referencing documents. A reader naming `ZEXPENSE` would omit
 // every one of them silently: verification would report clean while no invoice
 // PDF was checked, and each of them would be reported as an orphan instead.
 // That is ovation#104's own defect arriving one model later (L96, L247).
