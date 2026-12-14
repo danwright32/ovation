@@ -178,7 +178,7 @@ struct BookingDrafterTests {
         #expect(invoice.lineItems.count == 1)
         #expect(line.hours == nil)
         #expect(line.shoot?.persistentModelID == invoice.orderedShoots.first?.persistentModelID)
-        let says = ReviewGate.refusal(for: invoice, footer: .fixed)
+        let says = ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture)
         #expect(says == "Waiting on the shoot's start and end times.", "it says \(says ?? "nothing")")
     }
 

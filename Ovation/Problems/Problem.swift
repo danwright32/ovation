@@ -216,6 +216,8 @@ extension ProblemKind {
         .rosterUnreadable: "Clients unreadable",
         .heldMoneyNotPlaced: "Held money stuck",
         .reviewNumbersNotReleased: "Numbers still held",
+        .blankDraftsNotDiscarded: "Blank draft kept",
+        .newInvoiceNotMade: "No invoice made",
         .bookingsDrafted: "Bookings drafted",
         .bookingDraftRefused: "No drafts made",
         .bookingRecordUnreadable: "Booking unreadable",

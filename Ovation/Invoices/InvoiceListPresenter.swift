@@ -60,6 +60,10 @@ final class InvoiceListPresenter {
         /// search matches against: a combined invoice names only its last shoot,
         /// and a search for its first must still find it.
         var shootNames: [String] = []
+        /// ovation#914. Whether this is a draft made from scratch, whose date and
+        /// client are set on the invoice screen, so `Add date` and `Choose` on it
+        /// open that screen.
+        var isADraftFromScratch = false
 
         /// Whether the card counts this row, which is decided by the ACTION and
         /// therefore cannot disagree with what the row offers.
@@ -337,11 +341,21 @@ final class InvoiceListPresenter {
         static let addDate = "Add date"
         static let addHours = "Add hours"
         static let addTaxStatus = "Add tax status"
+        /// ovation#914. What a draft with nothing on it waits for, in Send's place.
+        /// THE INVOICE SCREEN'S OWN CONTROL READS THIS SAME WORD, so the row and the
+        /// control it leads to cannot come to name the one act two ways.
+        static let addALine = "Add a line"
+        /// ovation#914. What a draft with nobody to send it to waits for, in Send's
+        /// place. ONE WORD, because the client cell beside it already says there is
+        /// no client. THE HEAD'S OWN CONTROL READS THIS SAME WORD, where a draft made
+        /// from scratch chooses its client, so the row and the control it leads to
+        /// cannot come to name the one act two ways.
+        static let chooseAClient = "Choose"
 
         /// Every word, in one list, so what follows cannot be asked about a word
         /// nobody added to it (L41, L113).
         static let all = [send, remind, markCleared, markUnsent, useItHere,
-                          addDate, addHours, addTaxStatus]
+                          addDate, addHours, addTaxStatus, addALine, chooseAClient]
 
         /// Where pressing this word takes you, or nil where nothing does what the
         /// word says yet (ovation#450).
@@ -354,17 +368,21 @@ final class InvoiceListPresenter {
         ///
         /// TOTAL, AND EACH ANSWER IS A DECISION. A word added later has to be
         /// answered here rather than taking a default that reads as considered
-        /// (L113, L129). Today four have somewhere to go, and this is the
-        /// measurement rather than an impression:
+        /// (L113, L129). Each word's answer, as measured, with LIVE on the ones
+        /// that have somewhere to go:
         ///
         ///   `Add hours`        the invoice screen, which the list already opens
         ///                      and which is where the shoot's times are typed
         ///                      (ovation#467). LIVE.
         ///   `Send`             the review sheet over that invoice, opened over
         ///                      the list (ovation#517). LIVE.
-        ///   `Add date`         setting the invoice's own date, which no screen
-        ///                      offers: the invoice screen types the SHOOT's
-        ///                      times and nothing else.
+        ///   `Add date`         setting the invoice's own date. ON A DRAFT MADE
+        ///                      FROM SCRATCH, the invoice screen, whose head
+        ///                      offers the date of the work (ovation#914). LIVE.
+        ///                      On any other invoice no screen offers it: there
+        ///                      the invoice screen types the SHOOT's times and
+        ///                      nothing else. Its answer depends on the row it
+        ///                      is on.
         ///   `Use it here`      applying a client's held money to this invoice,
         ///                      PRD 14, which no screen offers.
         ///   `Mark cleared`     ovation#48.
@@ -377,9 +395,18 @@ final class InvoiceListPresenter {
         ///                      pane. Named here rather than left out, because
         ///                      this is the one whose destination exists and is
         ///                      still out of reach.
-        static func destination(of action: String) -> Destination? {
+        ///   `Add a line`       the invoice screen, where a line is added to any
+        ///                      draft, booked or made from scratch (ovation#914).
+        ///                      LIVE.
+        ///   `Choose`           ON A DRAFT MADE FROM SCRATCH, the invoice screen,
+        ///                      whose head chooses the client (ovation#914). LIVE.
+        ///                      On any other invoice no screen offers it: a booked
+        ///                      invoice's client is its booking's. Like `Add date`,
+        ///                      its answer depends on the row it is on.
+        static func destination(of action: String, onADraftFromScratch: Bool) -> Destination? {
             switch action {
-            case addHours: return .theInvoiceScreen
+            case addHours, addALine: return .theInvoiceScreen
+            case addDate, chooseAClient: return onADraftFromScratch ? .theInvoiceScreen : nil
             case markUnsent: return .settleTheSend
             case send: return .theReviewSheet
             case remind: return .theReminderSheet
@@ -418,7 +445,9 @@ final class InvoiceListPresenter {
         let client = invoice.client
         return Row(
             invoiceID: invoice.persistentModelID,
-            client: client?.name ?? "",
+            // A draft kept with no client says so, in the screen's own words. An
+            // empty cell would read as a row still loading.
+            client: client?.name ?? InvoiceScreenPresenter.noClient,
             shoot: shoots.last?.name ?? "",
             otherShoots: max(shoots.count - 1, 0),
             shootDate: span(of: shoots)
@@ -430,7 +459,8 @@ final class InvoiceListPresenter {
             amount: amount(invoice),
             action: action(for: invoice, band: band),
             age: age(of: standing, in: band),
-            shootNames: shoots.map(\.name))
+            shootNames: shoots.map(\.name),
+            isADraftFromScratch: invoice.isADraftFromScratch)
     }
 
     /// The dates a combined invoice covers, as one span, and nil where there is
@@ -467,6 +497,12 @@ final class InvoiceListPresenter {
     /// from the other would draw two states that need opposite actions the same way.
     private static func amount(_ invoice: Invoice) -> String {
         if invoice.isUnpriced { return "no price" }
+        // A DRAFT WITH NO LINE HAS NO PRICE EITHER, and is not a comp. A comped
+        // invoice carries a line priced at zero; this one comes to zero because
+        // nothing was put on it yet, which File > New invoice leaves in the list
+        // as soon as the draft has a client. Asked of a draft only, so what an
+        // invoice already sent says here does not move.
+        if case .notSent = invoice.sentStatus, invoice.lineItems.isEmpty { return "no price" }
         // A COMPED SHOOT SAYS SO RATHER THAN SHOWING 0.00 (PRD 1b). A zero invoice
         // is an ordinary invoice that happens to total nothing, occasionally
         // drafted because a corporate client's accounts payable needs the
@@ -532,18 +568,32 @@ final class InvoiceListPresenter {
             case .durationLongerThanAShoot, .discountExceedsSubtotal, .totalBelowZero,
                  .paymentInstructionsNotSet, .contactDetailsNotSet:
                 continue
-            // ovation#458. A MISSING FACT, unlike the five above, and still no word
-            // here. The words in this column are PRD 46a's vocabulary and the
-            // sidebar card counts by them, so an eighth is a change to a settled
-            // screen rather than a line in this switch, and ovation#450 owns that
-            // question for all of them at once. Until it is answered the row offers
-            // Send and the gate refuses by name, which is what the five above
-            // already do. Nothing in the app can reach this state today: the only
-            // code that creates an invoice outside tests is the Debug sample world.
+            // ovation#914. A MISSING FACT, unlike those above, and the row names
+            // it: a draft with nothing on it waits for a line, and Send on it could
+            // only be refused. It holds for any unsent draft, booked or made from
+            // scratch, and File > New invoice is what reaches it: its draft has no
+            // line until one is added, and is kept in the list once it has a
+            // client. Being a thing the draft waits for, it is not counted on the
+            // card, like every other word this function answers.
             case .nothingIsBeingCharged:
+                return Action.addALine
+            // ovation#914. A MISSING KIND has no word in this column, so the row
+            // goes on to whatever else the draft waits for, and the missing date of
+            // the work is already `Add date` above. The launch day's three are
+            // settings, like the footer's two, and are not this row's to say.
+            case .kindNotChosen, .workDateNotGiven, .workBeforeLaunchDay,
+                 .launchDayNotConfirmed, .launchDayUnreadable:
                 continue
             }
         }
+        // ovation#914. NOBODY TO SEND IT TO is a missing fact too, and the last one
+        // asked, as the gate asks it: the gate reads this vocabulary first and the
+        // document's own refusals, the missing client among them, after. A draft
+        // made from scratch is kept with no client once something is typed on it,
+        // and Send on it could only be refused. Bound first rather than read as
+        // `invoice.client == nil` inline, for the compiler fault in ovation#497.
+        let client = invoice.client
+        if client == nil { return Action.chooseAClient }
         return nil
     }
 

@@ -168,6 +168,36 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
     /// than standing beside it.
     case durationLongerThanAShoot
 
+    /// PRD 2a, ovation#914 R2. An invoice made from scratch has not been told what
+    /// it is for, so the export could not place it. Only ever on a draft: a blank
+    /// one starts at `InvoiceKind.fromScratchBeforeItIsChosen`, and an imported
+    /// invoice, whose kind QuickBooks never recorded, is already sent.
+    case kindNotChosen
+
+    /// ovation#914 R3. An invoice with no shoot has no date of the work (the sale
+    /// day, the license start), which is the date that decides its tax year and its
+    /// group in the list, as a shoot's date does.
+    ///
+    /// ONLY WHERE THERE IS NO SHOOT. An invoice carrying a shoot is dated by it,
+    /// and `ReviewGate`'s sentence for that names the shoot's date (L399).
+    case workDateNotGiven
+
+    /// PRD 1d, ovation#914 R4. The work is dated before Ovation's launch day, so
+    /// QuickBooks bills it and sending it from here would bill the client twice.
+    /// Decided by `LaunchDay.whoBills`, the rule booked shoots are drafted by.
+    ///
+    /// THIS AND THE TWO BELOW COME FROM A SETTING, like the footer's:
+    /// `LaunchCutoff.refusals(for:)` produces them, never `Invoice.refusals`.
+    case workBeforeLaunchDay
+
+    /// No launch day has been confirmed in Settings, so who bills the work cannot
+    /// be told, and an invoice whose biller is unknown does not go out.
+    case launchDayNotConfirmed
+
+    /// What Settings holds for the launch day is not a day. Its own member because
+    /// the remedy is the same and the cause is not (L11).
+    case launchDayUnreadable
+
 }
 
 extension OvationSchemaV10 {
@@ -363,6 +393,31 @@ extension OvationSchemaV10 {
             return invoice
         }
 
+        /// A draft Ovation makes itself, from a booking or from scratch (ovation#914).
+        ///
+        /// ONE CONSTRUCTOR FOR BOTH, so the rate, the tax rate and the due date taken
+        /// from the client's standing terms cannot be right for one and drift for the
+        /// other (L370). `workDay` is the shoot's day for a booking and the date of the
+        /// work for an invoice made from scratch; it is the invoice date either way.
+        static func draft(for client: Client?, kind: InvoiceKind, workDay: BusinessDate?,
+                          at rate: Money, createdOn day: BusinessDate) -> Invoice {
+            let invoice = Invoice(client: client, kind: kind, invoiceDate: workDay,
+                                  hourlyRate: rate, taxRate: .newYorkCity, createdOn: day)
+            invoice.dueDate = standingDueDate(for: client, workDay: workDay)
+            return invoice
+        }
+
+        /// THE CLIENT'S STANDING TERMS, set on the Clients screen (PRD 51j), and PRD
+        /// 5.7's fourteen days where none is recorded, counted from the invoice date.
+        /// Read through the one mapping the screen shows them by, so the draft is
+        /// dated by the term the client's page says. Nil until there is both a client
+        /// and a date, because neither half can be guessed.
+        static func standingDueDate(for client: Client?, workDay: BusinessDate?) -> BusinessDate? {
+            guard let client, let workDay else { return nil }
+            let term = PaymentTerms.standing(days: client.paymentTermDays)
+            return BusinessCalendar.day(term.days, after: workDay)
+        }
+
         /// Records what this imported invoice says now, as the state a revert
         /// compares against (ovation#70). Does nothing to an invoice no import wrote.
         func recordImportedState() {
@@ -451,6 +506,18 @@ extension OvationSchemaV10 {
         var orderedLineItems: [LineItem] { lineItems.sorted { $0.sortIndex < $1.sortIndex } }
 
         var orderedShoots: [Shoot] { shoots.sorted { $0.sortIndex < $1.sortIndex } }
+
+        /// Whether nothing stands behind this invoice: no booking, no import and no
+        /// shoot. Its client, kind and date of the work are then Dan's to set, where
+        /// a booked invoice takes them from its booking (ovation#914).
+        var wasMadeFromScratch: Bool {
+            bookingKey == nil && importKey == nil && importBatchID == nil && shoots.isEmpty
+        }
+
+        /// Whether the invoice screen offers this invoice's client, kind and date of
+        /// the work to choose: nothing stands behind it and it has not gone out. The
+        /// one answer the screen's head and the list's `Add date` both read.
+        var isADraftFromScratch: Bool { wasMadeFromScratch && sentStatus == .notSent }
 
         func add(_ item: LineItem) {
             item.sortIndex = (lineItems.map(\.sortIndex).max() ?? -1) + 1
@@ -719,8 +786,8 @@ extension OvationSchemaV10 {
         /// IT IS THE NARROW QUESTION, AND THERE IS NO LONGER A BOOLEAN OVER IT
         /// (ovation#384). Since ovation#319 two of the reasons an invoice may not
         /// go out live on the footer, in Settings, and an invoice cannot read a
-        /// setting. `ReviewGate.refusal(for:footer:)` is the send gate because it
-        /// takes both. A `maySend` property used to sit here answering the narrow
+        /// setting. `ReviewGate.refusal(for:footer:launch:)` is the send gate because it
+        /// takes the footer and the launch day as well. A `maySend` property used to sit here answering the narrow
         /// question under the whole question's name, with a comment saying so, and
         /// a comment is enforced by nothing while reading as binding (L407): the
         /// token is now refused by `scripts/check-forbidden-constructs.sh`, so the
@@ -740,6 +807,10 @@ extension OvationSchemaV10 {
                 found.insert(.discountExceedsSubtotal)
             }
             if clientTaxStatus == .neverRecorded { found.insert(.taxStatusNeverRecorded) }
+            // ovation#914. ASKED OF A DRAFT ONLY, so an imported invoice, whose kind
+            // was never recorded and which is already sent, can still be reminded.
+            if case .notSent = sentStatus, !kind.wasRecorded { found.insert(.kindNotChosen) }
+            if invoiceDate == nil, shoots.isEmpty { found.insert(.workDateNotGiven) }
             // ovation#458. ASKED OF THE LINES AND NEVER OF THE TOTAL, because PRD
             // 5.1b protects a zero total and a comped invoice is exactly that: a
             // line priced at zero. What cannot be sent is a document with nothing

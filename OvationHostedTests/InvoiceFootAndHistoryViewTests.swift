@@ -41,7 +41,7 @@ struct InvoiceFootAndHistoryViewTests {
     }
 
     private static func present(_ invoice: Invoice) -> InvoiceScreenPresenter {
-        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: today)
+        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
     }
 
     private static func text(in view: some View) throws -> [String] {

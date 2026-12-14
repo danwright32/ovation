@@ -27,10 +27,16 @@ enum ReviewGate {
     ///
     /// NOT BOUND TO THE MAIN ACTOR (ovation#42). The send asks it again AT THE PRESS,
     /// from the actor that owns the send's context, rather than trusting what the sheet
-    /// was told when it opened (L567). It reads the invoice and the footer and nothing
-    /// that belongs to a screen.
-    nonisolated static func refusal(for invoice: Invoice, footer: InvoiceFooter) -> String? {
-        let refusals = invoice.refusals.union(footer.refusals)
+    /// was told when it opened (L567). It reads the invoice, the footer and the launch
+    /// day, and nothing that belongs to a screen.
+    ///
+    /// IT TAKES THE LAUNCH DAY TOO, with no default, for the footer's reason: work
+    /// dated before it is billed in QuickBooks, so a caller able to leave it out could
+    /// bill a client twice (ovation#914). It covers every unsent invoice, however it
+    /// was made, and nothing already sent.
+    nonisolated static func refusal(for invoice: Invoice, footer: InvoiceFooter,
+                                    launch: LaunchCutoff) -> String? {
+        let refusals = invoice.refusals.union(footer.refusals).union(launch.refusals(for: invoice))
         // ASKED IN A WRITTEN ORDER, not over a Set, whose order is not a fact about
         // anything (L343). The two footer reasons come FIRST because they are not
         // about this invoice at all: they stop every invoice in the app, they are
@@ -80,20 +86,34 @@ enum ReviewGate {
     /// figure is drawn and a different thing under the main action" (L113, L118).
     /// `sentence(for:)` above is that file's `tip`; this is its `says`.
     ///
-    /// NIL WHERE THE DESIGN HAS NO SHORT FORM, which is every refusal that is not
-    /// a state of waiting: the two Settings ones and the two about money are not
-    /// things the amount column can say, and `waiting.js` gives them no `says`
-    /// either. A caller with nil draws the figure it has.
+    /// A SHORT FORM ONLY WHERE A SHOOT'S FIGURE IS WHAT IS MISSING, because the
+    /// short form stands in that figure's place: the shoot's times not given, in
+    /// part or whole, and times that come to longer than a shoot. `waiting.js`
+    /// gives a `says` to exactly those. Every other refusal is nil here, WAITING
+    /// OR NOT, and the foot's sentence is where it is said:
+    ///
+    ///   - the tax status never recorded, which waits on a fact about the client,
+    ///     and to which `waiting.js` gives a `tip` and a null `says`;
+    ///   - the kind not chosen and the date of the work not given, which wait on
+    ///     a draft made from scratch, where no shoot stands behind the invoice
+    ///     and so no figure's place exists to say them in. The screen's head
+    ///     says them itself, as the words that set them;
+    ///   - the discount, the total and the empty invoice, which are about money
+    ///     already typed or not yet charged;
+    ///   - the footer's lines and the launch day's, which are settings and stop
+    ///     more than this invoice.
+    ///
+    /// A caller with nil draws the figure it has.
     static func says(for refusal: InvoiceRefusal) -> String? {
         switch refusal {
         case .shootTimesNotGiven: return "Needs the times"
         case .shootEndTimeNotGiven: return "Needs the end time"
         case .shootStartTimeNotGiven: return "Needs the start time"
         case .durationLongerThanAShoot: return "Longer than a shoot"
-        // NOT STATES OF WAITING, so the amount column has nothing to say for them
-        // and the foot's sentence is where they are reported.
         case .taxStatusNeverRecorded, .discountExceedsSubtotal, .totalBelowZero,
-             .paymentInstructionsNotSet, .contactDetailsNotSet, .nothingIsBeingCharged:
+             .paymentInstructionsNotSet, .contactDetailsNotSet, .nothingIsBeingCharged,
+             .kindNotChosen, .workDateNotGiven, .workBeforeLaunchDay,
+             .launchDayNotConfirmed, .launchDayUnreadable:
             return nil
         }
     }
@@ -142,8 +162,15 @@ enum ReviewGate {
     /// they produce, then the tax status. Dan's argument for a fixed order, given
     /// while it was settled: "what happens if I set the tax status before the hours?
     /// That line just disappears and nothing takes its place."
+    ///
+    /// THE LAUNCH DAY'S TWO SETTINGS SIT WITH THE FOOTER'S, for the footer's reason:
+    /// they stop every draft at once and are fixed in Settings. Then the date of the
+    /// work and whether it falls before launch day, because those decide whether the
+    /// invoice is Ovation's to send at all, and only then what it is for (ovation#914).
     static let order: [InvoiceRefusal] = [
         .paymentInstructionsNotSet, .contactDetailsNotSet,
+        .launchDayNotConfirmed, .launchDayUnreadable,
+        .workDateNotGiven, .workBeforeLaunchDay, .kindNotChosen,
         .shootTimesNotGiven, .shootEndTimeNotGiven, .shootStartTimeNotGiven,
         .durationLongerThanAShoot,
         .taxStatusNeverRecorded, .nothingIsBeingCharged,
@@ -196,6 +223,33 @@ enum ReviewGate {
         case .durationLongerThanAShoot:
             return "That is more than \(ShootDuration.cap.hundredths / 100) hours, "
                 + "so it prices nothing. Check the times."
+        // ovation#914. THE KINDS ARE READ FROM THE VOCABULARY, never typed here, so a
+        // kind added later is offered in this sentence without anyone remembering to.
+        case .kindNotChosen:
+            return "Waiting on what this invoice is for: \(choosableKinds)."
+        case .workDateNotGiven:
+            return "Waiting on the date of the work, which is this invoice's date."
+        case .workBeforeLaunchDay:
+            return "Work dated before Ovation's launch day is billed in QuickBooks, "
+                + "so this invoice cannot be sent from here."
+        // NAMES THE SCREEN TO GO TO, in the words `LaunchCutoff.whyDraftingWaits`
+        // uses for the same setting (L111, L399).
+        case .launchDayNotConfirmed:
+            return "Confirm Ovation's launch day in Settings, under Bookings, first. "
+                + "Work before that day is billed in QuickBooks, and sending it from "
+                + "here would bill the client twice."
+        case .launchDayUnreadable:
+            return "The launch day saved in Settings could not be read, so Ovation "
+                + "cannot tell whether QuickBooks bills this work. Confirm it again in "
+                + "Settings, under Bookings."
         }
+    }
+
+    /// "photography, print sale, licensing or other": every kind Dan can pick.
+    private static var choosableKinds: String {
+        let names = InvoiceKind.offered.map { $0.exportLabel.lowercased() }
+        guard let last = names.last else { return "" }
+        let rest = names.dropLast()
+        return rest.isEmpty ? last : rest.joined(separator: ", ") + " or " + last
     }
 }

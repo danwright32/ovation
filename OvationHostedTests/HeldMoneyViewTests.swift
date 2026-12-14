@@ -25,7 +25,7 @@ struct HeldMoneyViewTests {
         func present() throws -> InvoiceScreenPresenter {
             let read = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
                 .first { $0.id == invoice.id })
-            return InvoiceScreenPresenter(invoice: read, footer: .fixed, today: today)
+            return InvoiceScreenPresenter(invoice: read, footer: .fixed, launch: .beforeAnyFixture, today: today)
         }
     }
 

@@ -48,9 +48,10 @@ struct InvoiceReviewerTests {
     private static func reviewer(_ container: ModelContainer, settings: URL?,
                                  gmail: InvoiceSenderTests.FakeGmail = .init(),
                                  senderCalls: SenderCalls = .init(),
-                                 footer: @escaping () -> InvoiceFooter = { .fixed }) -> InvoiceReviewer {
+                                 footer: @escaping () -> InvoiceFooter = { .fixed },
+                                 launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture }) -> InvoiceReviewer {
         let noon = Self.noon
-        return InvoiceReviewer(container: container, footer: footer, settingsFile: settings,
+        return InvoiceReviewer(container: container, footer: footer, launch: launch, settingsFile: settings,
                                makeSender: { _ in
                                    senderCalls.count += 1
                                    return .success(SendingRoute(sender: gmail, ready: {
@@ -199,6 +200,28 @@ struct InvoiceReviewerTests {
     }
 
     final class FooterBox { var footer = InvoiceFooter.fixed }
+
+    /// THE LAUNCH DAY IS READ AT THE PRESS (ovation#914), like the footer: a day
+    /// confirmed after the sheet opened, and after this draft's work, stops the send.
+    @Test("a launch day confirmed after the sheet opened, later than the work, stops the send")
+    func alaunchDayReadAtThePressStopsTheSend() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let current = LaunchBox()
+        let review = try await Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                             gmail: gmail, launch: { current.launch }).open(id).get()
+        // The fixture's work is dated 2026-10-25.
+        current.launch = .confirmed(try #require(LaunchDay(dayKey: "2026-10-26")))
+
+        await review.send()
+
+        guard case .refused(let sentence) = review.state else { Issue.record("got \(review.state)"); return }
+        #expect(sentence == ReviewGate.sentence(for: .workBeforeLaunchDay))
+        #expect(gmail.sent.isEmpty)
+        #expect(try Self.invoice(id, in: container).sentStatus == .notSent)
+    }
+
+    final class LaunchBox { var launch = LaunchCutoff.beforeAnyFixture }
 
     /// THE SHEET SAID CLIENT, THE FILE NOW SAYS TEST (or the reverse): the send
     /// refuses rather than going somewhere the sheet never showed.

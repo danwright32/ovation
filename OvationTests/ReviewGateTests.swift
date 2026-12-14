@@ -24,7 +24,7 @@ struct ReviewGateTests {
     func anordinaryInvoiceMayBeReviewed() throws {
         let invoice = try Self.invoice()
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == nil)
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil)
     }
 
     @Test("a client whose tax status was never recorded is waiting on that")
@@ -33,14 +33,14 @@ struct ReviewGateTests {
         // charged AND the send is refused until it is answered.
         let invoice = try Self.invoice(taxStatus: .neverRecorded)
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == "Waiting on this client's tax status.")
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == "Waiting on this client's tax status.")
     }
 
     @Test("a discount larger than the invoice is named as what it is")
     func anoversizedDiscountRefuses() throws {
         let invoice = try Self.invoice(discountDollars: 10_000)
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "The discount is larger than everything on this invoice.")
     }
 
@@ -51,7 +51,7 @@ struct ReviewGateTests {
         // invoice, while the discount is a number on this one.
         let invoice = try Self.invoice(taxStatus: .neverRecorded, discountDollars: 10_000)
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == "Waiting on this client's tax status.")
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == "Waiting on this client's tax status.")
     }
 
     // MARK: what Settings stops (ovation#319)
@@ -62,7 +62,7 @@ struct ReviewGateTests {
         var footer = InvoiceFooter.fixed
         footer.payment = ""
 
-        #expect(ReviewGate.refusal(for: invoice, footer: footer) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: footer, launch: .beforeAnyFixture) ==
                 "Settings has no payment instructions, so no invoice can be sent.")
     }
 
@@ -72,7 +72,7 @@ struct ReviewGateTests {
         var footer = InvoiceFooter.fixed
         footer.contact = ""
 
-        #expect(ReviewGate.refusal(for: invoice, footer: footer) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: footer, launch: .beforeAnyFixture) ==
                 "Settings has no contact details, so no invoice can be sent.")
     }
 
@@ -82,7 +82,7 @@ struct ReviewGateTests {
         var footer = InvoiceFooter.fixed
         footer.note = ""
 
-        #expect(ReviewGate.refusal(for: invoice, footer: footer) == nil)
+        #expect(ReviewGate.refusal(for: invoice, footer: footer, launch: .beforeAnyFixture) == nil)
     }
 
     // THE ORDER IS THE DECISION, and this is the case that pins it. A settings
@@ -95,7 +95,7 @@ struct ReviewGateTests {
         var footer = InvoiceFooter.fixed
         footer.payment = ""
 
-        #expect(ReviewGate.refusal(for: invoice, footer: footer) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: footer, launch: .beforeAnyFixture) ==
                 "Settings has no payment instructions, so no invoice can be sent.")
     }
 
@@ -106,7 +106,7 @@ struct ReviewGateTests {
     func theinvoiceIsHeardOnceSettingsIsComplete() throws {
         let invoice = try Self.invoice(taxStatus: .neverRecorded)
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "Waiting on this client's tax status.")
     }
 
@@ -123,7 +123,7 @@ struct ReviewGateTests {
         invoice.add(LineItem.flat(Money(dollars: -500), describedAs: "Adjustment"))
 
         #expect(invoice.total < .zero, "the fixture reaches the state, rather than merely nearing it")
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == ReviewGate.sentence(for: .totalBelowZero))
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == ReviewGate.sentence(for: .totalBelowZero))
     }
 
     /// THE SENTENCE NAMES WHERE TO LOOK, and is true of both routes that can get
@@ -142,7 +142,7 @@ struct ReviewGateTests {
     func anegativeTotalRefuses() throws {
         let invoice = try Self.invoice(creditHours: 1, lineDollars: 100)
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == ReviewGate.sentence(for: .totalBelowZero))
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == ReviewGate.sentence(for: .totalBelowZero))
     }
 
     @Test("and an invoice coming to exactly zero is reviewed like any other")
@@ -151,7 +151,7 @@ struct ReviewGateTests {
         // numbered and sent at zero, and no guard may refuse one (L159).
         let invoice = try Self.invoice(creditHours: 1, lineDollars: 250)
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == nil)
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil)
     }
 
     @Test("an oversized discount is still said as the discount, not as a negative total")
@@ -162,7 +162,7 @@ struct ReviewGateTests {
         // sentence name the credit at all (L111).
         let invoice = try Self.invoice(discountDollars: 10_000)
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "The discount is larger than everything on this invoice.")
     }
 
@@ -195,7 +195,7 @@ struct ReviewGateTests {
         let invoice = try Self.invoice()
         invoice.dueDate = nil
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "Waiting on the date this invoice is due.")
     }
 
@@ -225,7 +225,7 @@ struct ReviewGateTests {
         // rather than of the fixture's intention (L48).
         #expect(InvoiceDocument.refusalToRender(invoice) == refusal,
                 "the fixture does not put the invoice in that state")
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) != nil,
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) != nil,
                 "the renderer would refuse this and the gate would open the sheet over it")
     }
 
@@ -250,7 +250,7 @@ struct ReviewGateTests {
         let invoice = try Self.invoice(taxStatus: .neverRecorded)
         invoice.dueDate = nil
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "Waiting on this client's tax status.")
     }
 
@@ -262,7 +262,7 @@ struct ReviewGateTests {
         let invoice = try Self.invoice(taxStatus: .notExempt)
         invoice.dueDate = nil
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "Waiting on the date this invoice is due.")
     }
 
@@ -273,7 +273,60 @@ struct ReviewGateTests {
         let invoice = try Self.invoice()
 
         #expect(InvoiceDocument.refusalToRender(invoice) == nil)
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == nil)
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil)
+    }
+
+    // MARK: what the launch day stops (ovation#914)
+
+    /// The day after the fixture's work, which is dated 2026-10-25.
+    private static let dayAfterTheWork = LaunchCutoff.confirmed(LaunchDay(dayKey: "2026-10-26")!)
+
+    @Test("an unsent draft dated before launch day is refused in the launch rule's words")
+    func anunsentDraftBeforeLaunchDayIsRefused() throws {
+        let invoice = try Self.invoice()
+
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: Self.dayAfterTheWork) ==
+                ReviewGate.sentence(for: .workBeforeLaunchDay))
+    }
+
+    @Test("an unsent draft dated on launch day or after it may be reviewed", arguments: [
+        "2026-10-25", "2026-10-01",
+    ])
+    func anunsentDraftOnOrAfterLaunchDayMayBeReviewed(launchDay: String) throws {
+        let invoice = try Self.invoice()
+        let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: launchDay)))
+
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: launch) == nil)
+    }
+
+    @Test("with launch day not confirmed, or unreadable, an unsent draft is refused as the launch rule says")
+    func anunsettledLaunchDayRefusesAnUnsentDraft() throws {
+        let invoice = try Self.invoice()
+
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .notConfirmed) ==
+                ReviewGate.sentence(for: .launchDayNotConfirmed))
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .unreadable(stored: "soon")) ==
+                ReviewGate.sentence(for: .launchDayUnreadable))
+    }
+
+    /// THE LAUNCH DAY'S REFUSALS JOIN THE OTHERS IN THE WRITTEN ORDER rather than
+    /// being said beside it: here the tax status is missing too, and the order puts
+    /// launch day first.
+    @Test("work before launch day is said ahead of a missing tax status, as the order puts it")
+    func thelaunchRefusalTakesItsPlaceInTheOrder() throws {
+        let invoice = try Self.invoice(taxStatus: .neverRecorded)
+
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: Self.dayAfterTheWork) ==
+                ReviewGate.sentence(for: .workBeforeLaunchDay))
+    }
+
+    @Test("an invoice already sent is not refused by launch day, so a reminder about it can be reviewed")
+    func asentInvoiceIsNotRefusedByLaunchDay() throws {
+        let invoice = try Self.invoice()
+        invoice.recordSendState(.sent(route: .billedInQuickBooks, at: Date(timeIntervalSince1970: 1_790_000_000)))
+
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: Self.dayAfterTheWork) == nil)
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .notConfirmed) == nil)
     }
 
     /// An invoice in exactly the state the renderer names, built through the same

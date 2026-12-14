@@ -165,8 +165,14 @@ struct InvoiceDocument: Equatable, Sendable {
     init(invoice: Invoice, footer: InvoiceFooter, numberIfUnissued: Int64? = nil) throws {
         guard let number = invoice.number ?? numberIfUnissued else { throw Refusal.noNumber }
         guard let invoiceDate = invoice.invoiceDate else { throw Refusal.noInvoiceDate }
-        guard let dueDate = invoice.dueDate else { throw Refusal.noDueDate }
+        // THE CLIENT IS ASKED FOR BEFORE THE DUE DATE, because the due date is
+        // counted from the client's standing terms, on a booked draft as on one
+        // made from scratch (`Invoice.standingDueDate`). An invoice with neither is
+        // missing the client first: naming the due date would send Dan to set a
+        // date that the client's terms set, on an invoice that still has nobody to
+        // go to (ovation#914). One with a client and no due date is still told so.
         guard let client = invoice.client else { throw Refusal.noClient }
+        guard let dueDate = invoice.dueDate else { throw Refusal.noDueDate }
         chargedUnder = invoice.taxStatusCharged
         // The invoice's own predicate, so the page and the send cannot disagree
         // about what an oversized discount is (L16).

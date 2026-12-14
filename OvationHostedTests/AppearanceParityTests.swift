@@ -171,7 +171,7 @@ struct AppearanceParityTests {
         invoice.add(shoot)
         invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
                                     describedAs: "Photography", for: shoot))
-        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: today,
+        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
                                       serviceTypes: offering ? [rush] : [])
     }
 

@@ -235,6 +235,7 @@ struct QuickBooksImportRevertTests {
         "Ovation/Mail/InvoiceSender.swift#savingRecord":
             "the save resend makes after it has taken the gate and found the invoice still there",
         "Ovation/Booking/BookingDrafter.swift#draft": "writes new drafts only",
+        "Ovation/Domain/FromScratchDrafter.swift#draft": "writes new drafts only, for a client it only reads",
         "Ovation/Domain/InvoiceNumberAllocator.swift#write":
             "numbers a draft for allocate, which refuses an invoice already numbered, and an imported one always is",
         "Ovation/Domain/InvoiceNumberAllocator.swift#release":

@@ -105,7 +105,7 @@ struct WritersReachTheScreenTests {
             invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today),
             openInvoice: { _ in
                 openings?.record("openInvoice")
-                return InvoiceScreenPresenter(invoice: draft.invoice, footer: .fixed, today: today,
+                return InvoiceScreenPresenter(invoice: draft.invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
                                               serviceTypes: [draft.type])
             },
             writeTime: spying ? { _, _, _ in heard.record("writeTime"); return nil } : nil,
@@ -126,7 +126,8 @@ struct WritersReachTheScreenTests {
             clients: ClientsPresenter(clients: [draft.client]),
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
-            edits: edits, reviewer: reviewer)
+            edits: edits, reviewer: reviewer,
+            writeFromScratch: spying ? { _, _ in heard.record("writeFromScratch"); return nil } : nil)
     }
 
     /// What an inspection found, carried out of its closure.
@@ -205,6 +206,9 @@ struct WritersReachTheScreenTests {
                         screen.heldMoney.map { held in { held.apply(invoice) } }))
         presses.append(("held money: Remove", "writeHeldMoney",
                         screen.heldMoney.map { held in { held.remove(invoice) } }))
+        // ovation#914. A choice made in the head of a draft made from scratch.
+        presses.append(("changeFromScratch", "writeFromScratch",
+                        screen.changeFromScratch.map { change in { change(.kind(.printSale)) } }))
         presses.append(("Edit menu: add a discount", "writeDiscount",
                         edits.addDiscount.map { add in { add(invoice, InvoiceEditCommand.whatItAdds) } }))
         presses.append(("Edit menu: apply the referral credit", "writeReferralCredit",
@@ -579,7 +583,7 @@ struct WritersReachTheScreenTests {
         let draft = try Self.draft()
         let container = draft.context.container
         let noon = Self.noon
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, settingsFile: nil,
+        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
                                        clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
@@ -599,7 +603,7 @@ struct WritersReachTheScreenTests {
         let draft = try Self.draft()
         let container = draft.context.container
         let noon = Self.noon
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, settingsFile: nil,
+        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
                                        clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
@@ -648,6 +652,166 @@ struct WritersReachTheScreenTests {
 
     final class Floating {
         var found = false
+    }
+
+    // MARK: what the shell holds about the invoice on screen (ovation#914)
+
+    /// Each thing the shell holds about the invoice on screen, by the name the
+    /// screen is handed it under, and whether the screen is being handed one now.
+    private static func held(on screen: InvoiceScreenView) -> [String: Bool] {
+        ["refusedDate": screen.refusedDate != nil,
+         "refused": screen.refused != nil,
+         "refusedTax": screen.refusedTax != nil,
+         "refusedLine": screen.refusedLine != nil,
+         "discountSettled": screen.discountSettled != 0,
+         "refusedReview": screen.refusedReview != nil,
+         "refusedResend": screen.refusedResend != nil,
+         "payment.isOpen": screen.payment?.isOpen == true,
+         "payment.isRecording": screen.payment?.isRecording == true,
+         "payment.refused": screen.payment?.refused != nil,
+         "payment.refusedClearing": screen.payment?.refusedClearing != nil,
+         "heldMoney.refused": screen.heldMoney?.refused != nil,
+         "history.isOpen": screen.history?.isOpen == true,
+         "history.marked": screen.history?.marked.isEmpty == false,
+         "deletion.isOpen": screen.deletion?.isOpen == true,
+         "deletion.isDeleting": screen.deletion?.isDeleting == true,
+         "deletion.refused": screen.deletion?.refused != nil,
+         "asking": screen.asking != nil]
+    }
+
+    private static func names(held: [String: Bool]) -> [String] {
+        held.filter(\.value).keys.sorted()
+    }
+
+    /// New invoice is the one way an invoice takes another's place with no list
+    /// between them, so it is where anything the shell kept by the window rather
+    /// than by the invoice shows: a refusal of the last invoice's write, said over
+    /// a draft that was never written to.
+    @Test("a new draft opened over an invoice is handed none of the refusals, counts or open panes the shell held about that invoice")
+    func anewDraftIsHandedNothingHeldAboutTheLastInvoice() async throws {
+        let draft = try Self.draft()
+        // With no due date the review cannot be drawn, so Review is refused too.
+        draft.invoice.dueDate = nil
+        try draft.context.save()
+        let container = draft.context.container
+        let noon = Self.noon
+        let today = Self.today
+        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
+                                       settingsFile: nil,
+                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       clock: { noon })
+        let command = NewInvoiceCommand()
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
+        blocking.email = "c0@example.example"
+        let root = RootView(
+            presenter: LaunchPresenter(store: store), store: store,
+            roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
+            shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
+            invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today),
+            openInvoice: { id in
+                let invoices = (try? draft.context.fetch(FetchDescriptor<Invoice>())) ?? []
+                return invoices.first { $0.persistentModelID == id }.map {
+                    InvoiceScreenPresenter(invoice: $0, footer: .fixed, launch: .beforeAnyFixture,
+                                           today: today, serviceTypes: [draft.type])
+                }
+            },
+            writeTime: { _, _, _ in "refused by writeTime" },
+            writeDueDate: { _, _ in "refused by writeDueDate" },
+            writeTaxStatus: { _, _ in "refused by writeTaxStatus" },
+            writeLine: { _, _, _ in "refused by writeLine" },
+            writeServiceType: { _, _ in "refused by writeServiceType" },
+            writeDiscount: { _, _ in "refused by writeDiscount" },
+            writeReferralCredit: { _, _ in "refused by writeReferralCredit" },
+            writePayment: { _, _ in "refused by writePayment" },
+            writeCleared: { _ in "refused by writeCleared" },
+            writeHeldMoney: { _, _ in "refused by writeHeldMoney" },
+            writeDeletion: { _, _ in "refused by writeDeletion" },
+            edits: InvoiceEditCommand(), reviewer: reviewer,
+            writeFromScratch: { _, change in change == .left ? nil : "refused by writeFromScratch" },
+            newInvoice: command)
+        let shell = try Self.shell(of: root)
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        let screen = try await Self.open(draft, in: shell)
+        let invoice = draft.invoice.persistentModelID
+        #expect(Self.names(held: Self.held(on: screen)) == [], "the shell held something before any press")
+
+        // One press for each thing the shell can hold. The payment sheet and the
+        // delete and cancel panels are left closed and nothing is recorded, because
+        // New invoice is refused over each of them, and a mark needs a payment that
+        // was written.
+        let setTime = try #require(screen.setTime)
+        setTime(draft.shoot.persistentModelID, .start, ClockTime("20:00"))
+        let setDueDate = try #require(screen.setDueDate)
+        setDueDate(today)
+        let answerTax = try #require(screen.answerTax)
+        answerTax(draft.client.persistentModelID, .exempt)
+        let addLine = try #require(screen.addLine)
+        addLine(draft.type.persistentModelID, Money(dollars: 150))
+        let setDiscount = try #require(screen.setDiscount)
+        setDiscount(InvoiceEditCommand.whatItAdds)
+        let review = try #require(screen.review)
+        review()
+        let resend = try #require(screen.resend)
+        resend(.reminder)
+        let payment = try #require(screen.payment)
+        payment.record(PaymentEntry(amount: Money(dollars: 100), method: .zelle,
+                                    received: today, press: UUID()))
+        payment.markCleared(invoice)
+        let heldMoney = try #require(screen.heldMoney)
+        heldMoney.apply(invoice)
+        let history = try #require(screen.history)
+        history.toggle()
+        let pressed = ["discountSettled", "heldMoney.refused", "history.isOpen", "payment.refused",
+                       "payment.refusedClearing", "refused", "refusedDate", "refusedLine",
+                       "refusedResend", "refusedReview", "refusedTax"]
+        var before: [String] = []
+        for _ in 0..<300 {
+            before = Self.names(held: Self.held(on: try #require(try await Self.current(in: shell))))
+            if before == pressed { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        try #require(before == pressed, "the last invoice was not holding each one, so nothing below is judged")
+
+        await command.press(now: noon, container: container, problems: store)?.value
+        let made = try #require(command.asked)
+        var arrived: InvoiceScreenView?
+        for _ in 0..<300 {
+            arrived = try await Self.current(in: shell)
+            if arrived?.presenter.editMenuFacts.id == made { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        let new = try #require(arrived)
+        try #require(new.presenter.editMenuFacts.id == made, "New invoice did not open its draft")
+        #expect(Self.names(held: Self.held(on: new)) == [],
+                "the new draft was handed what the shell held about the last invoice")
+    }
+
+    /// The guard on the structure. What the shell keeps about the invoice on
+    /// screen is ONE value, replaced whole when another invoice is shown, so a
+    /// fact added to it cannot be left behind. A `@State` added beside it is the
+    /// way one could be, so each one the shell keeps is named here, and a new one
+    /// fails this until it is put in that value or named as the window's own.
+    @Test("the shell keeps one value about the invoice on screen, and its only other state is the window's own")
+    func theShellKeepsOneValueAboutTheInvoiceOnScreen() throws {
+        let shell = try Self.shell(of: Self.window(try Self.draft(), heard: Heard(),
+                                                   edits: InvoiceEditCommand(), spying: false))
+        // The storage of a `@State` is a wrapper whose type says so, under the
+        // property's own name behind underscores.
+        let kept = Mirror(reflecting: shell).children
+            .filter { String(describing: type(of: $0.value)).contains("State<") }
+            .compactMap(\.label)
+            .map { String($0.drop { $0 == "_" }) }
+        #expect(kept.contains("selectedInvoice"),
+                "state the shell is known to keep was not read off it, so nothing was judged")
+        #expect(Set(kept) == ["onScreen",
+                              // The window's own: which row and which client are
+                              // selected, the review floating over either screen,
+                              // and what the list asked and was refused.
+                              "selectedClient", "selectedInvoice", "openReview",
+                              "reviewOnScreen", "settling", "refusedOnTheList"],
+                "the shell keeps \(kept.sorted())")
     }
 
     /// ovation#556, PRD 51o. ONCE RECORD IS PRESSED THE HISTORY OPENS WITH THE NEW

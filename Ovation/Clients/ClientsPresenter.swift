@@ -207,15 +207,22 @@ struct ClientsPresenter: Equatable {
         row.clientID == page(for: selected)?.clientID ? nil : row.held
     }
 
-    init(clients: [Client]) {
-        // ORDERED BY NAME, declared rather than inherited from the fetch (L343),
-        // with the identity breaking a tie so two clients sharing a name keep one
-        // order from read to read (L419).
-        let ordered = clients.sorted {
+    /// The clients in the order every list of them is drawn in.
+    ///
+    /// ORDERED BY NAME, declared rather than inherited from the fetch, with the
+    /// identity breaking a tie so two clients sharing a name keep one order from
+    /// read to read. Shared with the client list on a draft made from scratch, so
+    /// the two cannot list the same clients in two orders.
+    static func inNameOrder(_ clients: [Client]) -> [Client] {
+        clients.sorted {
             let order = $0.name.compare($1.name, options: [.caseInsensitive, .diacriticInsensitive])
             return order == .orderedSame ? $0.id.uuidString < $1.id.uuidString
                                          : order == .orderedAscending
         }
+    }
+
+    init(clients: [Client]) {
+        let ordered = Self.inNameOrder(clients)
         rows = ordered.map {
             NameRow(clientID: $0.id, name: $0.name,
                     held: $0.moneyHeld > .zero ? PDFText.money($0.moneyHeld) : nil)
