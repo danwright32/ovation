@@ -5,7 +5,8 @@
 // the title bar with its top corners flat, which is the one thing Dan's rule for
 // every sheet refuses (48a, rounds 1 and 1b).
 //
-// THE AMOUNT AND THE DATE ARE ONE WIDTH, ONE HEIGHT AND RIGHT ALIGNED (48b).
+// THE AMOUNT, THE DATE AND THE METHOD ARE `PaymentFields`, the one drawing a
+// refund's are too.
 //
 // A CLICK OUTSIDE OR ESCAPE CLOSES IT ONLY WHEN NOTHING WAS CHANGED, and
 // otherwise asks (Dan, 2026-09-25). Cancel is a decision and closes at once.
@@ -40,9 +41,6 @@ struct PaymentSheet: View {
     /// so a test can type into a field and see what the sheet did with it (L442).
     let inspection = Inspection<Self>()
 
-    /// One width for both boxes, the design's 108px (48b).
-    private static let boxWidth: CGFloat = 108
-
     init(number: String, starts: InvoiceScreenPresenter.PaymentStart, refused: String?,
          isRecording: Bool, record: @escaping (PaymentEntry) -> Void,
          close: @escaping () -> Void, edited: @escaping () -> Void = {}) {
@@ -70,22 +68,10 @@ struct PaymentSheet: View {
             Text("Record a payment on invoice \(number)")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(OvationPalette.ink)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
-                GridRow {
-                    label("Amount")
-                    box($form.amount, named: "Amount")
-                }
-                GridRow {
-                    label("Received")
-                    box($form.received, named: "Received")
-                }
-                GridRow {
-                    label("By")
-                    HStack(spacing: 4) {
-                        ForEach(PaymentMethod.recordable, id: \.self) { method($0) }
-                    }
-                }
-            }
+            PaymentFields(form: $form, dateLabel: "Received",
+                          spoken: .init(amount: "Amount", date: "Received",
+                                        methods: "Paid by"),
+                          submit: pressRecord)
             if asking { askBeforeClosing } else { foot }
         }
         .padding(.horizontal, 20)
@@ -93,49 +79,6 @@ struct PaymentSheet: View {
         .frame(width: 360, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Record a payment on invoice \(number)")
-    }
-
-    private func label(_ words: String) -> some View {
-        Text(words)
-            .font(.system(size: 12))
-            .foregroundStyle(OvationPalette.quiet)
-    }
-
-    private func box(_ text: Binding<String>, named name: String) -> some View {
-        TextField("", text: text)
-            .textFieldStyle(.plain)
-            .font(.system(size: 13, design: .monospaced))
-            .monospacedDigit()
-            .multilineTextAlignment(.trailing)
-            .padding(.horizontal, 6)
-            .frame(width: Self.boxWidth, height: 26)
-            .background(RoundedRectangle(cornerRadius: 4).fill(OvationPalette.sunk))
-            .overlay(RoundedRectangle(cornerRadius: 4).stroke(OvationPalette.rule, lineWidth: 1))
-            .accessibilityLabel(name)
-            .onSubmit(pressRecord)
-    }
-
-    /// One of the four, drawn the way the discount's unit is (DiscountLine), so the
-    /// screen has one look for a choice between words.
-    private func method(_ method: PaymentMethod) -> some View {
-        let chosen = form.method == method
-        return Button { form.method = method } label: {
-            Text(method.exportLabel)
-                .font(.system(size: 12))
-                .foregroundStyle(chosen ? OvationPalette.background : OvationPalette.quiet)
-                .padding(.horizontal, 7)
-                .padding(.vertical, 1)
-                .background(
-                    RoundedRectangle(cornerRadius: 5)
-                        .fill(chosen ? OvationPalette.accent : OvationPalette.chrome)
-                        .overlay(RoundedRectangle(cornerRadius: 5)
-                            .stroke(chosen ? OvationPalette.accent : OvationPalette.rule,
-                                    lineWidth: 1))
-                )
-        }
-        .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5)))
-        .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : [.isButton])
-        .accessibilityValue(chosen ? "chosen" : "not chosen")
     }
 
     private var foot: some View {

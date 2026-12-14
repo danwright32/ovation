@@ -38,6 +38,13 @@ struct DesignScoreSpec {
     let chromeURL: URL
     let chromeSize: CGSize
     let slot: CGRect
+    /// The app's window in the chrome picture, where the spec names one, else the
+    /// slot. The view drawn in the slot may reach out over the rest of the window,
+    /// as a panel floated over the whole window does, and the window's space is
+    /// named here as `ShellView` names it in the app.
+    let window: CGRect
+    /// The window's corner radius in the chrome picture, 0 where none is named.
+    let windowRadius: CGFloat
     let fixtureURL: URL
     private let chrome: CGImage
 
@@ -79,6 +86,19 @@ struct DesignScoreSpec {
               slot.maxX <= chromeSize.width, slot.maxY <= chromeSize.height else {
             throw refuse("the slot \(numbers) reaches outside its \(size.width) by \(size.height) chrome")
         }
+        if let named = chromeSpec["window"] {
+            guard let edges = named as? [Int], edges.count == 4 else {
+                throw refuse("its chrome's window is not [x, y, width, height]")
+            }
+            window = CGRect(x: edges[0], y: edges[1], width: edges[2], height: edges[3])
+            guard window.contains(slot), window.minX >= 0, window.minY >= 0,
+                  window.maxX <= chromeSize.width, window.maxY <= chromeSize.height else {
+                throw refuse("the window \(edges) does not hold the slot inside the chrome")
+            }
+        } else {
+            window = slot
+        }
+        windowRadius = CGFloat(chromeSpec["windowRadius"] as? Int ?? 0)
         guard let source = CGImageSourceCreateWithURL(chromeURL as CFURL, nil),
               let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw refuse("the chrome picture \(chromeURL.path) could not be read")
@@ -92,14 +112,19 @@ struct DesignScoreSpec {
     }
 
     /// The chrome picture, with `view` drawn in its slot, at the picture's size.
+    /// What it draws outside the slot is kept within the window and its corners.
     func framed(_ view: some View) -> AnyView {
         AnyView(
             ZStack(alignment: .topLeading) {
                 Image(decorative: chrome, scale: 1)
                 view
                     .frame(width: slot.width, height: slot.height, alignment: .topLeading)
-                    .clipped()
-                    .offset(x: slot.minX, y: slot.minY)
+                    .padding(.leading, slot.minX - window.minX)
+                    .padding(.top, slot.minY - window.minY)
+                    .frame(width: window.width, height: window.height, alignment: .topLeading)
+                    .ovationWindowSpace()
+                    .clipShape(RoundedRectangle(cornerRadius: windowRadius))
+                    .offset(x: window.minX, y: window.minY)
             }
             .frame(width: chromeSize.width, height: chromeSize.height, alignment: .topLeading)
         )

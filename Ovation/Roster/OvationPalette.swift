@@ -40,6 +40,15 @@ enum OvationPalette {
     /// a role the name denies, and the day the two diverge nothing would find it
     /// (L176, L213).
     static let accent = Color(hex: 0x3B2B21)
+    /// Words drawn on the accent, `--on-ink` in the same file.
+    static let onInk = Color(hex: 0xF8F7F5)
+    /// A word that destroys something, `button.harm` in `docs/design/invoice.html`,
+    /// which is the one value here that file states and `palette.css` does not.
+    ///
+    /// NEVER THE ACCENT. The accent is what a panel's ordinary confirm is drawn in,
+    /// so a destructive word drawn in it reads as the thing to press. About 6:1 on
+    /// the page, clear of the level text needs.
+    static let harm = Color(hex: 0x8C4A3C)
 
     // Ink, in the four weights the design uses.
     static let ink = Color(hex: 0x1F1812)

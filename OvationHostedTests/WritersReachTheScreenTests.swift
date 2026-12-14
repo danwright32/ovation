@@ -90,6 +90,7 @@ struct WritersReachTheScreenTests {
         writePayment: ((PersistentIdentifier, PaymentEntry) async -> String?)?? = nil,
         writeCleared: ((PersistentIdentifier) async -> String?)?? = nil,
         writeDiscount: ((PersistentIdentifier, Discount?) async -> String?)?? = nil,
+        writeDeletion: ((PersistentIdentifier, CancelledInvoiceMoney?) async -> String?)?? = nil,
         openings: Heard? = nil, on destination: Destination = .invoices,
         reviewer: InvoiceReviewer? = nil
     ) -> RootView {
@@ -120,6 +121,8 @@ struct WritersReachTheScreenTests {
             writeCleared: writeCleared
                 ?? (spying ? { _ in heard.record("writeCleared"); return nil } : nil),
             writeHeldMoney: spying ? { _, _ in heard.record("writeHeldMoney"); return nil } : nil,
+            writeDeletion: writeDeletion
+                ?? (spying ? { _, _ in heard.record("writeDeletion"); return nil } : nil),
             clients: ClientsPresenter(clients: [draft.client]),
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
@@ -208,6 +211,10 @@ struct WritersReachTheScreenTests {
                         edits.applyReferralCredit.map { apply in { apply(invoice) } }))
         presses.append(("Edit menu: remove the referral credit", "writeReferralCredit",
                         edits.removeReferralCredit.map { remove in { remove(invoice) } }))
+        // ovation#96 and ovation#692. The Delete this draft panel's own button.
+        // LAST, because a delete that lands leaves the invoice for the list.
+        presses.append(("Delete this draft panel: Delete it", "writeDeletion",
+                        screen.deletion.map { deletion in { deletion.delete(nil) } }))
 
         // THE LIST ABOVE COVERS EVERY WRITER ROOTVIEW DECLARES, read off RootView
         // rather than typed, so a new one fails here until it is routed.
@@ -282,6 +289,127 @@ struct WritersReachTheScreenTests {
             found.screen = try? view.find(InvoiceScreenView.self).actualView()
         }
         return found.screen
+    }
+
+    /// Waits, bounded, for the shell to be drawing what `holds` asks of its screen.
+    private static func eventually(in shell: ShellView,
+                                   _ holds: (InvoiceScreenView?) -> Bool) async throws -> Bool {
+        for _ in 0..<200 {
+            if holds(try await current(in: shell)) { return true }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return holds(try await current(in: shell))
+    }
+
+    /// ovation#96 and ovation#692. The menu entry deletes nothing: it opens the
+    /// panel that asks first, over the invoice the menu was describing.
+    @Test("the Edit menu's Delete this draft opens the panel over the draft on screen, and writes nothing")
+    func theMenuOpensTheDeletePanel() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(draft, heard: heard, edits: edits, spying: true))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        let screen = try await Self.open(draft, in: shell)
+        #expect(screen.deletion?.isOpen == false)
+        #expect(screen.presenter.deletion != nil, "an unsent, unnumbered draft can be asked about")
+
+        let ask = try #require(edits.askToDeleteTheDraft, "the shell gave the menu nothing to open")
+        ask(draft.invoice.persistentModelID)
+
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.isOpen == true })
+        #expect(heard.names.isEmpty, "asking deleted nothing")
+    }
+
+    @Test("with no deletion writer the menu is given nothing to open and the screen no panel")
+    func noWriterOffersNoDelete() async throws {
+        let draft = try Self.draft()
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: edits, spying: false))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        let screen = try await Self.open(draft, in: shell)
+        #expect(screen.deletion == nil)
+        #expect(edits.askToDeleteTheDraft == nil)
+    }
+
+    @Test("a draft deleted from the panel leaves the invoice for the list, and the delete was handed the panel's answer")
+    func adeletedDraftLeavesTheInvoice() async throws {
+        let draft = try Self.draft()
+        let edits = InvoiceEditCommand()
+        @MainActor final class Handed { var money: [CancelledInvoiceMoney?] = [] }
+        let handed = Handed()
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: Heard(), edits: edits, spying: false,
+            writeDeletion: .some({ _, money in handed.money.append(money); return nil })))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(draft, in: shell)
+        let ask = try #require(edits.askToDeleteTheDraft, "the shell gave the menu nothing to open")
+        ask(draft.invoice.persistentModelID)
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.isOpen == true })
+
+        try #require(try await Self.current(in: shell)?.deletion).delete(.heldForTheClient)
+
+        #expect(try await Self.eventually(in: shell) { $0 == nil }, "the invoice stayed open after its delete")
+        #expect(handed.money == [.heldForTheClient])
+        #expect(edits.open == nil, "the menu still describes a deleted draft")
+    }
+
+    @Test("a refused delete stays on the panel in the writer's words, and Keep it closes the panel and clears it")
+    func arefusedDeleteStaysOnThePanel() async throws {
+        let draft = try Self.draft()
+        let edits = InvoiceEditCommand()
+        let refusal = DraftDeletionRefusal.moneyIsNotAccountedFor(paid: Money(dollars: 500)).sentence
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: Heard(), edits: edits, spying: false,
+            writeDeletion: .some({ _, _ in refusal })))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(draft, in: shell)
+        let ask = try #require(edits.askToDeleteTheDraft, "the shell gave the menu nothing to open")
+        ask(draft.invoice.persistentModelID)
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.isOpen == true })
+
+        try #require(try await Self.current(in: shell)?.deletion).delete(nil)
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.refused == refusal })
+        #expect(try await Self.current(in: shell)?.deletion?.isOpen == true, "a refusal closed the panel it answers")
+
+        try #require(try await Self.current(in: shell)?.deletion).close()
+        #expect(try await Self.eventually(in: shell) {
+            $0?.deletion?.isOpen == false && $0?.deletion?.refused == nil
+        })
+    }
+
+    /// A change to the panel's choice clears the refusal sentence, but the draft was
+    /// still not what the screen thought, so closing must still read it again.
+    @Test("after a refused delete, Keep it reads the invoice again even when the panel was changed since")
+    func arefusedDeleteIsReadAgainAfterAnEdit() async throws {
+        let draft = try Self.draft()
+        let edits = InvoiceEditCommand()
+        let openings = Heard()
+        let refusal = DraftDeletionRefusal.moneyIsNotAccountedFor(paid: Money(dollars: 500)).sentence
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: Heard(), edits: edits, spying: false,
+            writeDeletion: .some({ _, _ in refusal }), openings: openings))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(draft, in: shell)
+        let ask = try #require(edits.askToDeleteTheDraft, "the shell gave the menu nothing to open")
+        ask(draft.invoice.persistentModelID)
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.isOpen == true })
+        try #require(try await Self.current(in: shell)?.deletion).delete(nil)
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.refused == refusal })
+
+        try #require(try await Self.current(in: shell)?.deletion).edited()
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.refused == nil })
+        let before = openings.names.count
+        try #require(try await Self.current(in: shell)?.deletion).close()
+
+        #expect(try await Self.eventually(in: shell) { $0?.deletion?.isOpen == false })
+        #expect(openings.names.count == before + 1,
+                "Keep it after a refusal left the screen showing what was refused")
     }
 
     /// ovation#510. The payment controls offer Record AND Mark cleared, so they

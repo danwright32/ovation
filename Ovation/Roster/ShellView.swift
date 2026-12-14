@@ -88,6 +88,10 @@ struct ShellView: View {
     /// invoice on screen, or taking it back off. Nil where this launch has no
     /// store to write to.
     var writeHeldMoney: ((PersistentIdentifier, HeldMoneyChange) async -> String?)?
+    /// ovation#96, ovation#692, PRD 1b and 14o. Deleting the draft on screen, handed
+    /// what happened to any money on it, answering with a sentence where it
+    /// deleted nothing. Nil where this launch has no store to write to.
+    var writeDeletion: ((PersistentIdentifier, CancelledInvoiceMoney?) async -> String?)?
     /// ovation#47, PRD 13 and 13a. Cancelling the sent invoice on screen, or
     /// cancelling and redrafting it, answering with what happened. Nil where this
     /// launch has no store to write to, and then the Edit menu has no action.
@@ -122,6 +126,15 @@ struct ShellView: View {
     /// Why the last Use it here, Use it or Remove did nothing, held here for the
     /// reason the payment's refusals are: the screen is rebuilt after every write.
     @State private var refusedHeldMoney: String?
+    /// Whether the Delete this draft panel is open, whether a delete is being
+    /// written, and why the last one deleted nothing. Held here for the reason the
+    /// payment sheet's are: the screen is rebuilt after every write.
+    @State private var deletingIsOpen = false
+    @State private var deletionIsRunning = false
+    @State private var refusedDeletion: String?
+    /// Outlives the refusal's sentence, which an edit to the panel clears, so
+    /// closing the panel still reads the refused draft again.
+    @State private var deletionWasRefused = false
     /// ovation#47. The asking panel for cancelling the invoice on screen, or nil
     /// while it is closed. Held here for the reason the payment sheet's state is:
     /// the screen is rebuilt after the write, and a panel kept inside it would
@@ -204,6 +217,9 @@ struct ShellView: View {
         // top padding was always the design's room for the traffic lights; it sat
         // under a system title bar only because this never reached the top.
         .ignoresSafeArea(.container, edges: .top)
+        // The window's space, from its top left corner, where a panel floated over
+        // a screen finds the whole window to dim and to be placed on.
+        .ovationWindowSpace()
         // THE MINIMUM IS HALF DAN'S SCREEN (ovation#110), from `OvationWindow`,
         // which the design record's check reads too. It was a literal 900 here,
         // chosen rather than measured and wider than the half screen he uses.
@@ -603,6 +619,56 @@ struct ShellView: View {
         publishWhatIsOpen()
     }
 
+    /// The Delete this draft panel's controls, or nil where nothing can delete.
+    private var deletionControls: InvoiceScreenView.DeletionControls? {
+        guard writeDeletion != nil else { return nil }
+        return InvoiceScreenView.DeletionControls(
+            isOpen: deletingIsOpen, isDeleting: deletionIsRunning, refused: refusedDeletion,
+            delete: { money in Task { await deleted(money) } },
+            close: { closeTheDeletePanel() },
+            edited: { refusedDeletion = nil })
+    }
+
+    /// Deletes the draft on screen, then leaves it for the list, where a deleted
+    /// draft is not drawn. A refusal stays on the panel, beside the button it
+    /// answers, and the invoice stays open under it.
+    private func deleted(_ money: CancelledInvoiceMoney?) async {
+        guard let openedInvoiceID, !deletionIsRunning else { return }
+        deletionIsRunning = true
+        refusedDeletion = await writeDeletion?(openedInvoiceID, money)
+        deletionIsRunning = false
+        if refusedDeletion == nil { leaveTheInvoice() } else { deletionWasRefused = true }
+    }
+
+    /// Keep it, Escape and a click outside the panel.
+    ///
+    /// AFTER A REFUSAL THE INVOICE IS READ AGAIN, because a refusal means the draft
+    /// was not what the screen thought it was, and the screen behind the panel
+    /// would otherwise go on showing what was refused. Where the read finds
+    /// nothing the invoice is gone, and the list is what is left to show.
+    private func closeTheDeletePanel() {
+        deletingIsOpen = false
+        guard deletionWasRefused else { return }
+        refusedDeletion = nil
+        deletionWasRefused = false
+        guard let openedInvoiceID else { return }
+        if let fresh = openInvoice?(openedInvoiceID) {
+            openedInvoice = fresh
+            publishWhatIsOpen()
+        } else {
+            leaveTheInvoice()
+        }
+    }
+
+    /// Back to the list, with nothing of the invoice left open behind it.
+    private func leaveTheInvoice() {
+        openedInvoice = nil
+        openedInvoiceID = nil
+        cancelAsking = nil
+        forgetWhatWasSaidOnTheInvoice()
+        publishWhatIsOpen()
+    }
+
     /// Clears one check, then re-reads the invoice the same way.
     private func cleared(_ check: PersistentIdentifier) async {
         refusedClearing = await writeCleared?(check)
@@ -689,6 +755,15 @@ struct ShellView: View {
         edits?.removeReferralCredit = writeReferralCredit == nil ? nil : { invoice in
             Task { await creditChanged(invoice, .remove) }
         }
+        // ASKED ABOUT THE INVOICE THE MENU WAS DESCRIBING, and opened only while
+        // that is still the one on screen, so the panel never asks about a
+        // different draft from the one the entry named.
+        edits?.askToDeleteTheDraft = writeDeletion == nil ? nil : { invoice in
+            guard openedInvoiceID == invoice else { return }
+            refusedDeletion = nil
+            deletionWasRefused = false
+            deletingIsOpen = true
+        }
         edits?.cancelInvoice = writeCancellation == nil ? nil : { invoice in
             askToCancel(invoice)
         }
@@ -769,6 +844,9 @@ struct ShellView: View {
         refusedClearing = nil
         refusedHeldMoney = nil
         refusedResend = nil
+        deletingIsOpen = false
+        refusedDeletion = nil
+        deletionWasRefused = false
         historyIsOpen = false
         historyMarks = []
     }
@@ -794,13 +872,7 @@ struct ShellView: View {
             if let open = openedInvoice {
                 InvoiceScreenView(
                     presenter: open,
-                    close: {
-                        openedInvoice = nil
-                        openedInvoiceID = nil
-                        cancelAsking = nil
-                        forgetWhatWasSaidOnTheInvoice()
-                        publishWhatIsOpen()
-                    },
+                    close: { leaveTheInvoice() },
                     setTime: writeTime == nil ? nil : { shoot, edge, time in
                         Task { await typed(shoot, edge, time) }
                     },
@@ -827,6 +899,7 @@ struct ShellView: View {
                     discountSettled: discountSettled,
                     payment: paymentControls,
                     heldMoney: heldMoneyControls,
+                    deletion: deletionControls,
                     review: reviewer == nil ? nil : { startReview() },
                     refusedReview: refusedReview,
                     resend: reviewer == nil ? nil : { kind in startResend(kind) },
