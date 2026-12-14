@@ -147,18 +147,15 @@ actor InvoiceReferralCreditWriter {
     /// THE SENT STATES ARE REFUSED HERE SO BOTH SIDES ASK ONE QUESTION. A credit
     /// moves the total exactly as a discount does, so a sent invoice's credit is
     /// what the client was told, and an unsettled send may already be in an inbox
-    /// (`InvoiceDiscountWriter` keeps the same rule, in the same words).
+    /// (`Invoice.refuseUnlessUnsent` holds the rule).
     private func open(_ invoiceID: PersistentIdentifier) throws -> Invoice {
         guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw InvoiceReferralCreditRefusal.noSuchInvoice }
 
-        switch invoice.sentStatus {
-        case .notSent: return invoice
-        case .sent: throw InvoiceReferralCreditRefusal.invoiceWasSent
-        case .attempting, .couldNotDetermine:
-            throw InvoiceReferralCreditRefusal.sendIsUnsettled
-        }
+        try invoice.refuseUnlessUnsent(sent: InvoiceReferralCreditRefusal.invoiceWasSent,
+                                       unsettled: InvoiceReferralCreditRefusal.sendIsUnsettled)
+        return invoice
     }
 }
 

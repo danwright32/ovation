@@ -177,14 +177,11 @@ struct InvoiceDocument: Equatable, Sendable {
         // The invoice's own predicate, so the page and the send cannot disagree
         // about what an oversized discount is (L16).
         if invoice.refusals.contains(.discountExceedsSubtotal) { throw Refusal.discountExceedsSubtotal }
+        // The terms are the signed day count, so a due date before the invoice date
+        // is refused below rather than read as due on receipt.
         guard let issued = PDFText.date(invoiceDate), let due = PDFText.date(dueDate),
-              let issuedStart = BusinessCalendar.startOfDay(forDayKey: invoiceDate.dayKey),
-              let dueStart = BusinessCalendar.startOfDay(forDayKey: dueDate.dayKey)
+              let days = InvoiceCharges.termDays(from: invoiceDate, to: dueDate)
         else { throw Refusal.unreadableDate }
-        // Counted by business day from the recorded day keys, through the one
-        // calendar that decides what a day is (L39). Signed, because the clamped
-        // `wholeDays` would read a due date before the invoice date as due that day.
-        let days = BusinessCalendar.dayNumber(for: dueStart) - BusinessCalendar.dayNumber(for: issuedStart)
         guard let terms = PDFText.terms(days: days) else { throw Refusal.dueBeforeInvoiceDate }
 
         // PAID IN FULL IS A RECEIPT, NOT A BILL (Dan, 2026-09-20, ovation#326).

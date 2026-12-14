@@ -189,16 +189,22 @@ struct InvoiceChargesSchemaTests {
     /// The carried attributes a draft's charges never change through `write`, each
     /// with the reason, so writing a value that changes one is refused rather than
     /// carried. Every other carried attribute must make the round trip.
-    static let writeRefuses: [String: String] = [
-        "Invoice.referralCredit": "a referral credit is applied and taken back by the referral ledger",
-        "Invoice.taxStatusWhenSent": "the status the tax is charged under is fixed when the invoice is sent",
-        "Invoice.shoots": "a shoot is added or removed with its booking, never by editing charges",
-        "Invoice.lineItems": "a line is added through the line writer, which picks its service type",
-        "LineItem.id": "a line keeps its identity, so a value naming an unknown line names nothing here",
-        "LineItem.serviceType": "a line's service type is chosen as the line is made",
-        "LineItem.shoot": "a line's shoot is linked as the line is made",
-        "Shoot.id": "a shoot keeps its identity, so a value naming an unknown shoot names nothing here",
+    static let writeRefuses: [String: (leg: Leg, reason: String)] = [
+        "Invoice.referralCredit": (.restoring, "a referral credit is applied and taken back by the referral ledger"),
+        "Invoice.taxStatusWhenSent": (.restoring, "the status the tax is charged under is fixed when the invoice is sent"),
+        "Invoice.shoots": (.restoring, "a shoot is added or removed with its booking, never by editing charges"),
+        // Writing the earlier charges removes the added line, which write may do;
+        // writing the changed charges would add it, which it may not.
+        "Invoice.lineItems": (.changing, "a line is added through the line writer, which picks its service type"),
+        "LineItem.id": (.restoring, "a line keeps its identity, so a value naming an unknown line names nothing here"),
+        "LineItem.serviceType": (.restoring, "a line's service type is chosen as the line is made"),
+        "LineItem.shoot": (.restoring, "a line's shoot is linked as the line is made"),
+        "Shoot.id": (.restoring, "a shoot keeps its identity, so a value naming an unknown shoot names nothing here"),
     ]
+
+    /// Which of the round trip's two writes is the one refused: putting the
+    /// earlier charges back, or then writing the changed ones.
+    enum Leg { case restoring, changing }
 
     @Test("writing the charges back carries every field the charges hold, and a copy of the charges holds every shoot and line field")
     func everyCarriedAttributeRoundTrips() throws {
@@ -220,17 +226,25 @@ struct InvoiceChargesSchemaTests {
             try change(invoice, context)
             let changed = invoice.charges
 
-            var refused = false
-            do {
+            switch Self.writeRefuses[attribute]?.leg {
+            case nil:
                 try invoice.write(before, in: context)
                 #expect(invoice.charges == before, "\(attribute): writing the earlier charges did not restore them")
                 try invoice.write(changed, in: context)
                 #expect(invoice.charges == changed, "\(attribute): writing the changed charges did not carry the change")
-            } catch {
-                refused = true
+            case .restoring:
+                #expect(throws: InvoiceChargesRefusal.notWrittenHere, "\(attribute): putting the earlier charges back was not refused") {
+                    try invoice.write(before, in: context)
+                }
+                #expect(invoice.charges == changed, "\(attribute): a refused write still changed the invoice")
+            case .changing:
+                try invoice.write(before, in: context)
+                #expect(invoice.charges == before, "\(attribute): writing the earlier charges did not restore them")
+                #expect(throws: InvoiceChargesRefusal.notWrittenHere, "\(attribute): writing the change was not refused") {
+                    try invoice.write(changed, in: context)
+                }
+                #expect(invoice.charges == before, "\(attribute): a refused write still changed the invoice")
             }
-            #expect(refused == (Self.writeRefuses[attribute] != nil),
-                    "\(attribute): write \(refused ? "refused" : "carried") a change it should \(refused ? "carry" : "refuse")")
 
             let types = Dictionary(invoice.lineItems.compactMap(\.serviceType).map { ($0.id, $0) },
                                    uniquingKeysWith: { first, _ in first })

@@ -61,9 +61,9 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
             return Money.charge(for: billedHours, at: unitAmount)
         }
 
-        /// A flat charge: no shoot and no hours, the only shape `LineItem.flat`
-        /// makes and the one ovation#431 keeps from being multiplied by time. A line
-        /// charged by time has hours, or a shoot whose times give them.
+        /// A flat charge: no shoot and no hours, one amount that hours must never
+        /// multiply (ovation#431). A line charged by time has hours, or a shoot
+        /// whose times give them.
         var isFlat: Bool { shootID == nil && hours == nil }
 
         /// What one stored line charges, before its invoice's shoots price it.
@@ -163,8 +163,7 @@ extension InvoiceCharges {
     /// THE ONE RULE FOR A DUE DATE AGAINST AN INVOICE DATE: due before the invoice
     /// was written is due before it exists, so every reminder counted from it is
     /// already late. `On receipt` is the earliest real term and it is the invoice
-    /// date itself, so equal is allowed and earlier is not. `InvoiceDueDateWriter`
-    /// and `Invoice.write` refuse by it.
+    /// date itself, so equal is allowed and earlier is not.
     static func isDue(_ due: BusinessDate?, before issued: BusinessDate?) -> Bool {
         guard let due, let issued else { return false }
         return due.dayKey < issued.dayKey
@@ -228,9 +227,10 @@ extension InvoiceCharges {
     ///
     /// THE PRINTED TERMS ARE THE DAYS BETWEEN THE TWO DATES, so the due date moves
     /// by the days the invoice date moves and "within N days" reads the same after.
-    /// Where those days cannot be counted the move is refused rather than leaving
-    /// the due date behind or clearing it, either of which changes the terms
-    /// printed. No due date stays no due date.
+    /// Where those days cannot be counted, or the due date is already before the
+    /// invoice date so there are no terms to keep, the move is refused rather than
+    /// leaving the due date behind or clearing it, either of which changes the
+    /// terms printed. No due date stays no due date.
     ///
     /// A TIMED SHOOT KEEPS ITS CLOCK TIMES AND ITS LENGTH, shifted by whole days
     /// through the one calendar, so a move across the clock change still starts at
@@ -244,7 +244,7 @@ extension InvoiceCharges {
         changed.invoiceDate = issued
         if let due = dueDate {
             guard let wasIssued = invoiceDate,
-                  let terms = Self.days(from: wasIssued, to: due),
+                  let terms = Self.termDays(from: wasIssued, to: due), terms >= 0,
                   let moved = BusinessCalendar.day(terms, after: issued)
             else { throw InvoiceChargesRefusal.dueDateCannotBeWorkedOut }
             changed.dueDate = moved
@@ -252,11 +252,14 @@ extension InvoiceCharges {
         return changed
     }
 
-    /// Calendar days from one stored day to another, or nil where either key is
-    /// not a calendar day.
-    private static func days(from: BusinessDate, to: BusinessDate) -> Int? {
-        guard let start = BusinessCalendar.startOfDay(forDayKey: from.dayKey),
-              let end = BusinessCalendar.startOfDay(forDayKey: to.dayKey)
+    /// THE PAYMENT TERMS AS PRINTED: calendar days from the invoice date to the due
+    /// date, counted through the one calendar so a clock change cannot shorten
+    /// them, or nil where either stored key is not a calendar day. Signed, because a
+    /// due date before the invoice date is a fault to refuse, and a count clamped
+    /// at zero would read it as on receipt.
+    static func termDays(from issued: BusinessDate, to due: BusinessDate) -> Int? {
+        guard let start = BusinessCalendar.startOfDay(forDayKey: issued.dayKey),
+              let end = BusinessCalendar.startOfDay(forDayKey: due.dayKey)
         else { return nil }
         return BusinessCalendar.dayNumber(for: end) - BusinessCalendar.dayNumber(for: start)
     }
@@ -292,8 +295,9 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
     case lineChargesAShoot
     /// A stored day did not resolve to a calendar day, so nothing was moved.
     case dateCannotBeRead
-    /// The days between the invoice date and the due date could not be counted,
-    /// so moving the shoot would change the printed terms.
+    /// The days between the invoice date and the due date could not be counted, or
+    /// the due date is before the invoice date, so there are no printed terms for
+    /// a moved shoot to keep.
     case dueDateCannotBeWorkedOut
     /// The value names one line or one shoot twice.
     case namesARowTwice
@@ -325,7 +329,7 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
         case .dateCannotBeRead:
             return "Ovation could not read the shoot's date, so it was not moved."
         case .dueDateCannotBeWorkedOut:
-            return "Ovation could not count the days between the invoice date and the due date, so the shoot was not moved."
+            return "Ovation could not work out the payment terms from this invoice's dates, so the shoot was not moved. Check the due date first."
         case .namesARowTwice:
             return "That change lists the same line or shoot twice, so nothing was saved."
         case .notWrittenHere:

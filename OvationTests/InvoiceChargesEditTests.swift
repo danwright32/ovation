@@ -202,6 +202,32 @@ struct InvoiceChargesEditTests {
         }
     }
 
+    /// Stored data from before the due date rule can already be due before it was
+    /// written. There are no printed terms to keep, so the move refuses in its own
+    /// words rather than leaving the write to refuse in the due date writer's.
+    @Test("a due date already before the invoice date is refused by the move itself")
+    func aDueDateAlreadyEarlierIsRefusedByTheMove() throws {
+        var before = try Self.booked()
+        before.dueDate = try Self.day("2026-11-05")
+
+        #expect(throws: InvoiceChargesRefusal.dueDateCannotBeWorkedOut) {
+            try before.movingShoot(Self.gala, to: try Self.day("2026-11-19"))
+        }
+    }
+
+    // MARK: the printed terms
+
+    @Test("the terms are the signed calendar days from the invoice date to the due date, across the clock change")
+    func theTermsAreSignedCalendarDays() throws {
+        // 1 November 2026 takes an hour back in New York, so seconds would come up short.
+        #expect(InvoiceCharges.termDays(from: try Self.day("2026-10-25"), to: try Self.day("2026-11-08")) == 14)
+        #expect(InvoiceCharges.termDays(from: try Self.day("2026-11-12"), to: try Self.day("2026-11-12")) == 0)
+        #expect(InvoiceCharges.termDays(from: try Self.day("2026-11-12"), to: try Self.day("2026-11-05")) == -7)
+        let unreadable = BusinessDate(storedInstant: Date(timeIntervalSince1970: 1_793_228_400), storedDayKey: "whenever")
+        #expect(InvoiceCharges.termDays(from: unreadable, to: try Self.day("2026-11-26")) == nil)
+        #expect(InvoiceCharges.termDays(from: try Self.day("2026-11-12"), to: unreadable) == nil)
+    }
+
     @Test("on an invoice with two shoots the invoice is dated by the earlier one after the move")
     func twoShootsDateByTheEarlier() throws {
         var before = try Self.booked()

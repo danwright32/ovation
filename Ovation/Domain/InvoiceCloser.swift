@@ -346,13 +346,11 @@ actor InvoiceCloser {
     private static func termDays(of invoice: Invoice) -> Int {
         let client = invoice.client
         let standing = PaymentTerms.standing(days: client?.paymentTermDays).days
+        // A due date before the invoice date has no terms to keep, so the client's
+        // standing terms apply.
         guard let issued = invoice.invoiceDate, let due = invoice.dueDate,
-              let issuedStart = BusinessCalendar.startOfDay(forDayKey: issued.dayKey),
-              let dueStart = BusinessCalendar.startOfDay(forDayKey: due.dayKey)
+              let days = InvoiceCharges.termDays(from: issued, to: due)
         else { return standing }
-        // Signed, through the one day helper: the clamped `wholeDays` would read a
-        // due date before the invoice date as terms of nothing.
-        let days = BusinessCalendar.dayNumber(for: dueStart) - BusinessCalendar.dayNumber(for: issuedStart)
         return days >= 0 ? days : standing
     }
 

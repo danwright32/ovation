@@ -648,8 +648,10 @@ final class InvoiceScreenPresenter {
     /// screen in the product was a column header over an empty space (L606).
     private static func rows(of invoice: Invoice) -> [Line] {
         // GROUPED AND PRICED BY THE INVOICE'S CHARGES, the value its total is summed
-        // from, so every line the total counts has a row and each row finds its
-        // shoot the way the total does.
+        // from, so each line is placed under the shoot the total prices it by, and
+        // a line whose shoot is not this invoice's is drawn with the extras rather
+        // than lost. A shoot's lines without hours are still left off where
+        // another line on that shoot has some.
         let charges = invoice.charges
         let byShoot = Dictionary(grouping: invoice.orderedLineItems) { charges.shoot(of: .reading($0))?.id }
         let line = { (item: LineItem) in Self.line(item, pricedBy: charges) }
