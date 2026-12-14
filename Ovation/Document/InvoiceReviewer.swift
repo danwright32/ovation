@@ -43,8 +43,8 @@ final class InvoiceReviewer {
     ///     replaces, to make that save fail (ovation#608).
     ///   - documentsRoot: the folder every PDF sent is kept in before Gmail is asked, or nil in a
     ///     launch that may not touch anything real, which refuses at Send
-    ///     (ovation#949). The nil default stands only until the app passes its live
-    ///     folder, which ovation#949 still owes; until then the app's sends refuse.
+    ///     (ovation#949). The app passes its live folder; a caller that leaves this out gets a
+    ///     reviewer whose every send refuses.
     init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
          launch: @escaping () -> LaunchCutoff, settingsFile: URL?,
          makeSender: @escaping @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>,
