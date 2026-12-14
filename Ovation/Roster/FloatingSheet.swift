@@ -33,15 +33,16 @@ struct FloatingSheet<Content: View>: View {
     /// sheet covers the whole window, whose title bar stays live, or 0 where it
     /// covers only the content below it.
     let below: CGFloat
-    /// How dark the window behind goes. The design records draw the payment sheet's
-    /// dim at .18 and the review sheet's at .26, the larger sheet over more of the
-    /// window, both in the ink's warm brown. Two named depths rather than a number,
-    /// so a sheet picks one the records drew.
+    /// How dark the window behind goes. The design records draw an asking panel's
+    /// veil at .14, the payment sheet's dim at .18 and the review sheet's at .26,
+    /// the larger sheet over more of the window, all in the ink's warm brown. Named
+    /// depths rather than a number, so a sheet picks one the records drew.
     enum Dim {
-        case light, deep
+        case faint, light, deep
 
         var colour: Color {
             switch self {
+            case .faint: OvationPalette.ink.opacity(0.14)
             case .light: OvationPalette.ink.opacity(0.18)
             case .deep: OvationPalette.ink.opacity(0.26)
             }

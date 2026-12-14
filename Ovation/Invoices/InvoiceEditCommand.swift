@@ -48,8 +48,17 @@ final class InvoiceEditCommand {
         let clientHasCreditBanked: Bool
         let isChargingSomething: Bool
 
+        /// Whether it has been cancelled or deleted, which is not a state of being
+        /// sent: a cancelled invoice was sent and stays so.
+        let isClosed: Bool
+        /// Whether it carries a number, which is what lets a draft never sent be
+        /// cancelled rather than deleted (Dan, ovation#45).
+        let hasNumber: Bool
+
         init(_ invoice: Invoice) {
             id = invoice.persistentModelID
+            isClosed = invoice.closure != nil
+            hasNumber = invoice.number != nil
             hasDiscount = invoice.discount != nil
             sentStatus = invoice.sentStatus
             hasReferralCredit = invoice.referralCredit != nil
@@ -73,6 +82,11 @@ final class InvoiceEditCommand {
     /// opposite things to a client's balance.
     var applyReferralCredit: ((PersistentIdentifier) -> Void)?
     var removeReferralCredit: ((PersistentIdentifier) -> Void)?
+
+    /// What Cancel this invoice does, given by the shell: it opens the screen's
+    /// asking panel and writes nothing itself. Nil where this launch has no store
+    /// to write to.
+    var cancelInvoice: ((PersistentIdentifier) -> Void)?
 
     /// The entry's words, the design record's own.
     static let addDiscountTitle = "Add a discount"
@@ -173,6 +187,36 @@ final class InvoiceEditCommand {
             return InvoiceReferralCreditRefusal.nothingIsBeingCharged.sentence
         }
         return nil
+    }
+
+    // MARK: cancelling, PRD 13 and 13a
+
+    /// The entry's words, the design record's own.
+    static let cancelInvoiceTitle = "Cancel this invoice"
+
+    /// Whether the entry is drawn at all: on an open invoice that was sent, or that
+    /// carries a number and was never sent (Dan, ovation#45), and nowhere else.
+    /// ovation#47.
+    ///
+    /// AN UNNUMBERED DRAFT IS DELETED, NOT CANCELLED, and the design record's menu
+    /// draws one entry or the other by that state. A send Ovation has not settled is
+    /// neither, until Mark unsent makes it a draft. An invoice already cancelled has nothing
+    /// left to cancel, so offering the word there would name something the rules
+    /// never permit.
+    ///
+    /// AN INVOICE THAT WILL BE REFUSED STILL DRAWS IT, LOOKING LIKE ANY OTHER
+    /// ENTRY (Dan, ovation#47): one carrying money, or from a filed year, is told
+    /// why in the asking panel after the press, never by greying this.
+    static func offersToCancel(_ open: Open?) -> Bool {
+        guard let open, !open.isClosed else { return false }
+        return open.sentStatus.wasSent || (open.sentStatus == .notSent && open.hasNumber)
+    }
+
+    /// Why pressing the cancel entry would do nothing right now, or nil when a
+    /// press opens the panel. Only the two causes every entry shares: no store, or
+    /// a store with nothing registered. The invoice's own reasons are the panel's.
+    func whyTheCancelEntryIsDisabled(container: ModelContainer?) -> String? {
+        Self.whyNothingWouldRun(writerIsThere: cancelInvoice != nil, container: container)
     }
 
     // MARK: what the menu draws (ovation#657)

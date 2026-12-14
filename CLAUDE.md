@@ -62,7 +62,14 @@ It exits with the score's own code: 0 matched, 1 not matched yet, 2 no score. Wi
 posts the score on that pull request, which every pull request in a design milestone does. Its
 header says what it runs in what order and why each stop is a 2.
 
-- Each screen needs its settled file (`docs/design/<screen>.html` by default), its round's
+- Settled designs live in `docs/design/settled/`, each committed exactly as make-settled.py
+  wrote it. The checks for hand-drawn design pages do not read that folder;
+  `scripts/check-settled-designs.sh`, in the push gate, refuses a broken seal, a failing decision
+  map, or a file that is not a settled design (ovation#928). It reads them with the skill's tools
+  copied verbatim into `vendor/design-rounds/`, so CI measures them too, and refuses while a copy
+  differs from the skill's file, naming the `cp` that refreshes it. To change a settled design,
+  run make-settled.py again and copy the result in.
+- Each screen needs its settled file (`docs/design/settled/<screen>.html` by default), its round's
   materials in `OvationHostedTests/DesignScore/<Screen>/` (the spec, builder, fixture and chrome
   picture, kept out of the test bundle by `project.yml`), and a hosted suite named
   `<Screen>DesignScoreTests` that draws each frame through `DesignScoreSpec`. The proof screen,

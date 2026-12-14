@@ -216,7 +216,8 @@ struct WritersReachTheScreenTests {
         let declared = Set(Mirror(reflecting: root).children.compactMap(\.label)
             .filter { $0.hasPrefix("write") || $0.hasPrefix("acknowledge") })
         #expect(!declared.isEmpty, "no writer was read off RootView, so nothing was judged")
-        #expect(declared == Set(presses.map(\.writer)).union(Self.clientsScreenWriters),
+        #expect(declared == Set(presses.map(\.writer)).union(Self.clientsScreenWriters)
+                    .union(Self.askingPanelWriters),
                 "RootView's writers and the ones this test presses differ")
 
         for (control, writer, press) in presses {
@@ -236,6 +237,12 @@ struct WritersReachTheScreenTests {
     /// ovation#568. The writes that reach the Clients screen rather than the invoice
     /// screen, pressed by the case below and counted by the one above.
     private static let clientsScreenWriters: Set<String> = ["writePaymentTerm", "acknowledgeSharedAddress"]
+
+    /// ovation#47. The write reached through the asking panel on a SENT invoice, which
+    /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
+    /// the panel from the menu's action and presses it, from RootView down, and the
+    /// case above counts it.
+    private static let askingPanelWriters: Set<String> = ["writeCancellation"]
 
     @Test("the Clients screen is given the tax status, payment terms and shared address writes")
     func theclientsScreenIsGivenItsWrites() async throws {

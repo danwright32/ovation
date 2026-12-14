@@ -8,19 +8,15 @@
 // do instead, because a control that is dead with no reason is one somebody
 // presses repeatedly and then works around (L109, L148).
 //
-// THE MONEY IS A REQUIRED ANSWER RATHER THAN A QUESTION A SCREEN MAY FORGET. The
-// plan says cancelling an invoice carrying payments asks what happened to the
-// money and records a refund with its own date. Written as an optional argument
-// that defaults to "nothing happened", the case that matters would be the quiet
-// one; here an invoice with money against it REFUSES until the caller says, so
-// the omission is impossible rather than discouraged (L621, L168).
+// A SENT INVOICE WITH MONEY ON IT IS NOT CANCELLED AT ALL. The only money ever
+// refunded is a deposit on a shoot called off before it happened, which is a
+// draft's, so a sent invoice carrying money (a payment or held money applied) is
+// refused by name, carrying the amount, and corrected by editing and resending.
+// Nothing is written. So cancelling never asks what happened to money, and never
+// releases or refunds any.
 //
 // IT IS A VERSION, NOT AN ERASURE. The number is never reused, because a gap in a
 // sequence is explainable and a number that means two different things is not.
-// The allocations are RELEASED rather than deleted (PRD 5.14d): an allocation is
-// a statement about money that actually arrived, so it outlives the invoice it
-// was pointed at, and deleting it would destroy the record of what was decided
-// and when (L529).
 //
 // AN UNNUMBERED DRAFT IS NOT CANCELLED, IT IS DELETED. It was never issued, so there
 // is no income to remove and nothing a client has seen. Two words for two states, and
@@ -29,23 +25,32 @@
 // NUMBERED draft never sent is cancelled (Dan, ovation#45): its number may be on a
 // copy somebody saw, so the gap is explained, and it counts as income nowhere
 // because it was never sent.
-// `delete` is that writer (ovation#692): only an unsent, unnumbered draft, and a
-// draft holding a deposit asks what happened to the money exactly as a
-// cancellation does (ovation#96), through the same refund writer below.
+// `delete` is that writer (ovation#692): only an unsent, unnumbered draft. A
+// draft holding a deposit REFUSES until the caller says what happened to the
+// money (ovation#96): kept releases the allocations to the client's held money,
+// and refunded records how much went back, when and how. The allocations are
+// RELEASED rather than deleted (PRD 5.14d): an allocation is a statement about
+// money that actually arrived, so it outlives the invoice it was pointed at.
+//
+// CANCEL AND REDRAFT IS A CANCELLATION AND A DRAFT IN ONE SAVE. It runs every
+// check and write `cancel` runs, through the same step, then makes a fresh draft
+// for the same client and shoots with the same lines, linked to the cancelled
+// invoice by `Invoice.replacedBy`. The link is what each history names the other
+// by, and what a second press finds instead of making a second draft.
 //
 // IT IS A SERIALIZED WRITER for the same reason `PaymentAllocator` is: the checks
 // above are read, decide, write, and a screen's own context would make them
-// advice rather than enforcement. Everything one cancellation does happens in ONE
-// context and ONE save, so a crash cannot leave the allocations released and the
-// invoice still open (L33).
+// advice rather than enforcement: a payment landing between the money check and
+// the save is exactly the case. Everything one call does happens in ONE context
+// and ONE save, so a crash leaves all of it or none.
 import Foundation
 import SwiftData
 
-/// What happened to money that had already arrived. There is no default: the
-/// caller says which, or the cancellation refuses. Deleting a draft holding a
-/// deposit asks the same question with the same answers (ovation#96).
+/// What happened to a deposit on a draft being deleted (ovation#96). There is no
+/// default: the caller says which, or the deletion refuses. A sent invoice is never
+/// asked, because one carrying money is not cancelled.
 enum CancelledInvoiceMoney: Equatable, Sendable {
-    /// It went back, on its own date, which is not the cancellation's date.
+    /// It went back, on its own date, which is not the day the draft is deleted.
     case refunded(amount: Money, on: BusinessDate, method: PaymentMethod?)
     /// Nothing went back. The allocations are released and the money stays on the
     /// client for the next invoice, where PRD 5.14a already gives it a home.
@@ -55,11 +60,9 @@ enum CancelledInvoiceMoney: Equatable, Sendable {
 enum CancellationRefusal: Error, Equatable {
     /// The income was reported on a return that has been filed.
     case fromAPriorTaxYear(year: Int)
-    /// Money has arrived against it and the caller did not say what happened.
-    case moneyIsNotAccountedFor(paid: Money)
-    /// Money that never arrived cannot go back. Carries both numbers so the
-    /// caller can offer what is actually possible.
-    case refundExceedsWhatWasPaid(paid: Money, asked: Money)
+    /// Money stands against it, a payment or held money applied. Refunds happen
+    /// only with deposits, so it is corrected by editing and resending instead.
+    case paidAgainst(amount: Money)
     /// An unnumbered draft never sent. Deleting is the word for that (ovation#150,
     /// PRD 1b).
     case neverIssued
@@ -69,6 +72,49 @@ enum CancellationRefusal: Error, Equatable {
     case alreadyClosed(on: String)
     case noSuchInvoice
 
+    /// Why this invoice may not be cancelled, or nil when it may: every refusal a
+    /// cancellation makes, in the order it makes them, read without writing.
+    ///
+    /// ONE RULE FOR THE WRITER AND THE SCREEN. `InvoiceCloser` throws what this
+    /// answers, and the invoice screen asks it before it asks Dan, so the panel
+    /// cannot refuse an invoice the writer would cancel, nor ask about one it
+    /// would refuse.
+    static func refusing(_ invoice: Invoice, now: Date) -> CancellationRefusal? {
+        if let closure = invoice.closure {
+            return .alreadyClosed(on: closure.closedOn.dayKey)
+        }
+
+        // A SENT INVOICE OR A NUMBERED ONE NEVER SENT (Dan, ovation#45). The number
+        // may be on a copy somebody saw, so a gap in the sequence is explained by a
+        // cancellation; an unnumbered draft is deleted instead. A send Ovation has not
+        // settled is refused, as delete refuses it, until Dan says it did not go.
+        let wasSent = invoice.sentStatus.wasSent
+        switch invoice.sentStatus {
+        case .sent: break
+        case .attempting, .couldNotDetermine: return .sendIsUnsettled
+        case .notSent: if invoice.number == nil { return .neverIssued }
+        }
+
+        // THE STAMPED DAY DECIDES THE YEAR, never the instant. An invoice dated 31
+        // December in Dan's shooting zone is already the next year in UTC, and a
+        // rule reading the instant would refuse a December invoice cancelled in
+        // the same week (ovation#55). Only a sent invoice was ever reported as
+        // income, so only a sent one is refused for it (PRD 24b).
+        if wasSent, let dayKey = invoice.invoiceDate?.dayKey,
+           let invoiceYear = BusinessCalendar.year(forDayKey: dayKey),
+           invoiceYear < BusinessCalendar.year(for: now) {
+            return .fromAPriorTaxYear(year: invoiceYear)
+        }
+
+        // EVERY STANDING ALLOCATION COUNTS, a payment and held money applied alike,
+        // because either is money the client has put against this invoice.
+        let paid = invoice.amountPaid
+        if paid > .zero {
+            return .paidAgainst(amount: paid)
+        }
+        return nil
+    }
+
     /// What Dan is told. Each names what to do rather than only refusing.
     var sentence: String {
         switch self {
@@ -77,14 +123,9 @@ enum CancellationRefusal: Error, Equatable {
                 + "already been reported. Cancelling it here would take income off a return "
                 + "that has been filed, so Ovation has left it standing. Raise it with your "
                 + "accountant and record what they decide."
-        case .moneyIsNotAccountedFor(let paid):
-            return "\(paid.exportAmount) has been paid against this invoice, so cancelling it "
-                + "needs an answer about the money: it was refunded, on its own date, or it "
-                + "stays on the client for the next invoice. Nothing has been changed."
-        case .refundExceedsWhatWasPaid(let paid, let asked):
-            return "The refund of \(asked.exportAmount) is more than the \(paid.exportAmount) "
-                + "that arrived against this invoice. Money that never arrived cannot go back. "
-                + "Nothing has been changed."
+        case .paidAgainst(let amount):
+            return "\(amount.exportAmount) has been paid against this invoice, so it can't be "
+                + "cancelled. To correct it, use Edit and resend. Nothing has been changed."
         case .neverIssued:
             return "This invoice has never been sent, so there is nothing to cancel: no client "
                 + "has seen it and no income was reported. Delete the draft instead, which "
@@ -154,24 +195,20 @@ enum DraftDeletionRefusal: Error, Equatable {
 @ModelActor
 actor InvoiceCloser {
 
-    /// Cancels one issued invoice.
+    /// Cancels one issued invoice that carries no money.
     ///
     /// - Parameters:
-    ///   - money: what happened to anything already paid. Required whenever
-    ///     something has been; refused when it is missing and needed, and
-    ///     ignored when nothing has arrived.
     ///   - on: the day the cancellation is recorded against.
     ///   - now: what decides which tax year is the current one. Injected rather
     ///     than read from the clock, so the prior year rule can be tested at a
     ///     chosen moment instead of only in whatever year the suite runs (L130).
     func cancel(_ invoiceID: PersistentIdentifier, reason: String,
-                money: CancelledInvoiceMoney?, on day: BusinessDate, now: Date) async throws {
+                on day: BusinessDate, now: Date) async throws {
         // THE SAME GATE `PaymentAllocator` TAKES (ovation#175). Being a
-        // serialized writer excludes a second cancellation and nothing else:
-        // this releases the very rows the allocator writes, from a different
-        // actor with its own context, so an allocation written while a
-        // cancellation was in flight survived it and the cancelled invoice kept
-        // a live allocation with the money neither released nor refunded.
+        // serialized writer excludes a second cancellation and nothing else: the
+        // money refusal reads the very rows the allocator writes, from a
+        // different actor with its own context, so a payment recorded while a
+        // cancellation was in flight would land on an invoice cancelled as unpaid.
         //
         // TAKEN BEFORE THE FETCH, not just around the writes, because the
         // refusals below are read, decide, write like every other rule here: an
@@ -180,58 +217,142 @@ actor InvoiceCloser {
         await gate.lock()
         defer { gate.unlock() }
 
-        // FETCHED RATHER THAN SUBSCRIPTED, and this is measured rather than
-        // stylistic: `self[id, as:]` on a model deleted since the caller read it
-        // TRAPS with "this model instance was invalidated", which takes the whole
-        // process down instead of refusing. `PaymentAllocator` already learned it
-        // (ovation#108), and the test that catches it here crashed the test
-        // runner, which then reported the remaining test as a passing run.
+        let invoice = try fetchInvoice(invoiceID)
+        try closeAsCancelled(invoice, reason: reason, on: day, now: now)
+        try modelContext.saveUndoingOnFailure()
+    }
+
+    /// Cancels one issued invoice and makes the draft that replaces it, for the
+    /// same client and shoots with the same kind, lines, rates and booking key,
+    /// unnumbered until it is sent (ovation#47). Answers with the draft.
+    ///
+    /// EVERY RULE `cancel` APPLIES, APPLIED HERE THROUGH THE SAME STEP: the filed
+    /// year refusal, the refusal of an invoice carrying money, the number kept on
+    /// the cancelled invoice.
+    ///
+    /// THE DRAFT IS DATED THE DAY IT IS MADE, and falls due the cancelled invoice's
+    /// terms after that day; the shoots keep their own days (see `redraft`).
+    ///
+    /// ONE CONTEXT AND ONE SAVE for the cancellation and the draft together, so a
+    /// crash leaves either both or neither, and a booking is never left with two
+    /// live invoices or with none.
+    ///
+    /// A SECOND PRESS ANSWERS WITH THE FIRST DRAFT. An invoice already cancelled
+    /// this way carries the draft it was replaced by, so a retry, or a second press
+    /// waiting behind the first at the gate, finds that draft rather than making
+    /// another. Once that draft has itself been deleted there is nothing to find,
+    /// and the press is refused as already closed.
+    ///
+    /// THE REFERRAL CREDIT IS NOT CARRIED. Its hours are a ledger spend recorded
+    /// against the cancelled invoice's id, so a copy on the draft would show a
+    /// credit nothing paid for.
+    func cancelAndRedraft(_ invoiceID: PersistentIdentifier, reason: String,
+                          on day: BusinessDate, now: Date) async throws -> PersistentIdentifier {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        let invoice = try fetchInvoice(invoiceID)
+        if case .cancelled = invoice.closure, let draft = invoice.replacedBy, draft.closure == nil {
+            return draft.persistentModelID
+        }
+        try closeAsCancelled(invoice, reason: reason, on: day, now: now)
+        let draft = redraft(of: invoice, on: day)
+        try modelContext.saveUndoingOnFailure()
+        return draft.persistentModelID
+    }
+
+    /// FETCHED RATHER THAN SUBSCRIPTED, and this is measured rather than
+    /// stylistic: `self[id, as:]` on a model deleted since the caller read it
+    /// TRAPS with "this model instance was invalidated", which takes the whole
+    /// process down instead of refusing. `PaymentAllocator` already learned it
+    /// (ovation#108), and the test that catches it here crashed the test runner,
+    /// which then reported the remaining test as a passing run.
+    private func fetchInvoice(_ invoiceID: PersistentIdentifier) throws -> Invoice {
         guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID }) else {
             throw CancellationRefusal.noSuchInvoice
         }
+        return invoice
+    }
 
-        if let closure = invoice.closure {
-            throw CancellationRefusal.alreadyClosed(on: closure.closedOn.dayKey)
+    /// Every refusal and every write one cancellation makes, short of the save,
+    /// which the caller makes once for all of its work.
+    private func closeAsCancelled(_ invoice: Invoice, reason: String,
+                                  on day: BusinessDate, now: Date) throws {
+        if let refusal = CancellationRefusal.refusing(invoice, now: now) {
+            throw refusal
         }
-
-        // A SENT INVOICE OR A NUMBERED ONE NEVER SENT (Dan, ovation#45). The number
-        // may be on a copy somebody saw, so a gap in the sequence is explained by a
-        // cancellation; an unnumbered draft is deleted instead. A send Ovation has not
-        // settled is refused, as delete refuses it, until Dan says it did not go.
-        let wasSent = invoice.sentStatus.wasSent
-        switch invoice.sentStatus {
-        case .sent: break
-        case .attempting, .couldNotDetermine: throw CancellationRefusal.sendIsUnsettled
-        case .notSent: if invoice.number == nil { throw CancellationRefusal.neverIssued }
-        }
-
-        // THE STAMPED DAY DECIDES THE YEAR, never the instant. An invoice dated 31
-        // December in Dan's shooting zone is already the next year in UTC, and a
-        // rule reading the instant would refuse a December invoice cancelled in
-        // the same week (ovation#55). Only a sent invoice was ever reported as
-        // income, so only a sent one is refused for it (PRD 24b).
-        if wasSent, let dayKey = invoice.invoiceDate?.dayKey,
-           let invoiceYear = BusinessCalendar.year(forDayKey: dayKey),
-           invoiceYear < BusinessCalendar.year(for: now) {
-            throw CancellationRefusal.fromAPriorTaxYear(year: invoiceYear)
-        }
-
-        let paid = invoice.amountPaid
-        if paid > .zero {
-            guard let money else {
-                throw CancellationRefusal.moneyIsNotAccountedFor(paid: paid)
-            }
-            if case .refunded(let amount, _, _) = money, amount > paid {
-                throw CancellationRefusal.refundExceedsWhatWasPaid(paid: paid, asked: amount)
-            }
-        }
-
-        // From here everything is one context and one save.
-        recordRefund(of: money, paid: paid, against: invoice)
-        invoice.releaseActiveAllocations(on: day)
         invoice.closure = .cancelled(on: day, reason: reason)
-        try modelContext.save()
+    }
+
+    /// The draft that replaces a cancelled invoice, inserted and linked to it, not
+    /// yet saved. No number, no send, no money: those belong to the cancelled one
+    /// or arrive later, and a number comes only from review.
+    ///
+    /// THE SHOOTS ARE COPIED, not moved, because a shoot belongs to one invoice and
+    /// the cancelled invoice keeps everything it went out with. Each copy carries
+    /// its booking key, which is what keeps the booking queue from drafting the
+    /// booking again.
+    ///
+    /// THE DRAFT IS DATED THE DAY IT IS MADE, not the day the cancelled invoice
+    /// was, and falls due the same terms after it. The document words its terms as
+    /// the days from the invoice date to the due date, so a draft that kept the old
+    /// invoice date would print terms nobody agreed. The shoots keep their own days.
+    private func redraft(of invoice: Invoice, on day: BusinessDate) -> Invoice {
+        let draft = Invoice(client: invoice.client, kind: invoice.kind,
+                            invoiceDate: day, hourlyRate: invoice.hourlyRate,
+                            taxRate: invoice.taxRate, createdOn: day)
+        draft.dueDate = Self.dueDate(redrafting: invoice, on: day)
+        draft.discount = invoice.discount
+        draft.bookingKey = invoice.bookingKey
+        modelContext.insert(draft)
+
+        var copies: [UUID: Shoot] = [:]
+        for shoot in invoice.orderedShoots {
+            let copy = Shoot(name: shoot.name, when: shoot.when, venue: shoot.venue)
+            copy.bookingKey = shoot.bookingKey
+            copy.shotFrom = shoot.shotFrom
+            copy.shotUntil = shoot.shotUntil
+            draft.add(copy)
+            copies[shoot.id] = copy
+        }
+        for line in invoice.orderedLineItems {
+            draft.add(line.copy(for: line.shoot.flatMap { copies[$0.id] }))
+        }
+
+        invoice.replacedBy = draft
+        return draft
+    }
+
+    /// When a redraft falls due: the original's own terms, counted again from the
+    /// day the draft is made, so a draft made weeks after the original is not past
+    /// due before it is sent.
+    ///
+    /// THE TERMS ARE READ FROM THE TWO DATES, the days the original ran from its
+    /// invoice date to its due date, because an invoice stores the dates and not
+    /// the term. Where they cannot be read (no due date, no invoice date, or a due
+    /// date before the invoice date), the client's standing terms count, which is
+    /// what a new draft for that client is dated by.
+    ///
+    /// COUNTED FROM THE DAY THE DRAFT IS MADE WHATEVER DAY THE ORIGINAL WAS DATED,
+    /// one dated ahead included, because that day is the draft's own invoice date
+    /// and the two dates have to stay the terms apart.
+    static func dueDate(redrafting invoice: Invoice, on day: BusinessDate) -> BusinessDate? {
+        BusinessCalendar.day(termDays(of: invoice), after: day)
+    }
+
+    private static func termDays(of invoice: Invoice) -> Int {
+        let client = invoice.client
+        let standing = PaymentTerms.standing(days: client?.paymentTermDays).days
+        guard let issued = invoice.invoiceDate, let due = invoice.dueDate,
+              let issuedStart = BusinessCalendar.startOfDay(forDayKey: issued.dayKey),
+              let dueStart = BusinessCalendar.startOfDay(forDayKey: due.dayKey)
+        else { return standing }
+        // Signed, through the one day helper: the clamped `wholeDays` would read a
+        // due date before the invoice date as terms of nothing.
+        let days = BusinessCalendar.dayNumber(for: dueStart) - BusinessCalendar.dayNumber(for: issuedStart)
+        return days >= 0 ? days : standing
     }
 
     /// Deletes one unsent, unnumbered draft (ovation#692, PRD 1b).
@@ -241,8 +362,8 @@ actor InvoiceCloser {
     /// stops the booking queue drafting that booking again by itself:
     /// `BookingDrafter` asks every shoot, deleted or not.
     ///
-    /// A DRAFT HOLDING MONEY REFUSES UNTIL THE CALLER SAYS WHAT HAPPENED TO IT, as
-    /// `cancel` does and for its reason: kept releases the allocations to the client's
+    /// A DRAFT HOLDING MONEY REFUSES UNTIL THE CALLER SAYS WHAT HAPPENED TO IT, so a
+    /// screen cannot forget to ask: kept releases the allocations to the client's
     /// held money, refunded records how much went back, when and how.
     ///
     /// ONE CONTEXT AND ONE SAVE, under the gate every writer of money takes.
@@ -279,7 +400,7 @@ actor InvoiceCloser {
         recordRefund(of: money, paid: paid, against: invoice)
         invoice.releaseActiveAllocations(on: day)
         invoice.closure = .deleted(on: day, reason: reason)
-        try modelContext.save()
+        try modelContext.saveUndoingOnFailure()
     }
 
     /// Writes the refund rows for money that went back, where it did. Nothing where
@@ -341,6 +462,21 @@ actor InvoiceCloser {
                 modelContext.insert(refund)
                 invoice.refunds.append(refund)
             }
+        }
+    }
+}
+
+extension ModelContext {
+    /// Saves, and on failure discards every unsaved change before rethrowing.
+    /// A closing writer keeps one context across presses, so a closure left in
+    /// it after a failed save would answer the next press as already closed, or
+    /// with a draft that was never stored.
+    func saveUndoingOnFailure(using save: (ModelContext) throws -> Void = { try $0.save() }) throws {
+        do {
+            try save(self)
+        } catch {
+            rollback()
+            throw error
         }
     }
 }

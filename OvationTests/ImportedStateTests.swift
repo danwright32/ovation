@@ -71,6 +71,8 @@ struct ImportedStateTests {
             "allocations": "a record of its own, which the revert names as a dependent",
             "refunds": "a record of its own, which the revert names as a dependent",
             "sentMessages": "a record of its own, which the revert names as a dependent",
+            "replacedBy": "set only by a cancellation, which the stamped closure already shows",
+            "replaces": "set only on a draft Ovation made, which no import stamps",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
         "Shoot": ["invoice": "the invoice that owns it, which is the row being stamped"],

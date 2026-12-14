@@ -457,6 +457,14 @@ gate_check check-design-dead-rules.sh "a design file carries CSS for a screen it
 # name, because the name is the thing a copy changes.
 gate_check check-design-shared-components.sh "a design file declares a second copy of a shared component."
 
+# ovation#928. A settled design in docs/design/settled/ is what the design score
+# judges the build against, so a hand edit moves the target with nothing to say
+# so. The seal and the decision map are read by the design rounds skill's own
+# tools, vendored in vendor/design-rounds/, and on this Mac, which has the skill,
+# a copy that has fallen behind it is refused with the cp that refreshes it. It
+# has no unmeasured outcome, so it declares no code.
+gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, or a vendored design rounds tool is behind the skill."
+
 # ovation#102. The AppIcon catalog is DERIVED from icon/ovation-app-icon.png and
 # both are committed. Nothing asserted they were still in step, and both ways it
 # goes wrong are silent: the artwork replaced without the script being re-run, so

@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 156
+harness_begin "output privacy tests" 158
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -418,6 +418,26 @@ HTML
 check "and none when the record is self contained" \
     "$(leaks_in "$(OVATION_DESIGN_ROOT="$DESIGN_ROOT" \
         ./scripts/check-design-self-contained.sh 2>&1)")" "clean"
+
+# The settled design guard (ovation#928) names a refused decision by its id and
+# never its text, because a decision quotes the screen. The fixture puts a client
+# and a venue in an unowned decision's text. It judges with its vendored copies,
+# so this reaches the refusal on every runner, and a skill folder whose copy
+# differs makes it refuse on the copies instead, which must be as clean.
+SETTLED_ROOT="$WORK/settled"
+mkdir -p "$SETTLED_ROOT"
+cat > "$SETTLED_ROOT/invoice-list.html" <<HTML
+<h1>$CLIENT at $VENUE</h1>
+<script type="application/json" id="decision-map">{"decisions": [{"id": "D1", "decision": "$CLIENT at $VENUE"}]}</script>
+HTML
+check "the settled design guard prints no identity when it refuses" \
+    "$(leaks_in "$(OVATION_SETTLED_ROOT="$SETTLED_ROOT" \
+        ./scripts/check-settled-designs.sh 2>&1)")" "clean"
+mkdir -p "$WORK/moved-skill"
+echo "# $CLIENT at $VENUE" > "$WORK/moved-skill/design_file.py"
+check "and none when a vendored copy is behind the skill" \
+    "$(leaks_in "$(OVATION_SETTLED_ROOT="$SETTLED_ROOT" OVATION_DESIGN_ROUNDS="$WORK/moved-skill" \
+        ./scripts/check-settled-designs.sh 2>&1)")" "clean"
 
 # The rule inlining guard reads a record of the same shape, and an earlier
 # version of it QUOTED A LINE OF THE RULE back to say where the copy stopped

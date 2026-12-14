@@ -330,6 +330,28 @@ final class InvoiceScreenPresenter {
 
     var mayReview: Bool { refusal == nil }
 
+    /// What pressing Cancel this invoice finds (ovation#47, PRD 13 and 13a).
+    struct Cancelling: Equatable {
+        /// The number the question names.
+        let number: Int64?
+        /// Why it may not be cancelled, in the writer's own sentence, or nil where
+        /// the panel asks. Read from `CancellationRefusal.refusing`, the rule the
+        /// writer itself applies, so the two cannot disagree.
+        let refusal: String?
+    }
+
+    /// Nil where there is nothing to cancel: a draft, a send not yet settled, or an
+    /// invoice already closed. The Edit menu offers the entry on the same test.
+    let cancelling: Cancelling?
+
+    /// What a cancelled invoice says above its lines, "Cancelled 3 Oct 2026": the
+    /// fact and the day, nothing else (Dan, ovation#47). Nil on any other invoice.
+    let cancelledBand: String?
+
+    /// A cancelled invoice has no foot, because neither its dates nor its actions
+    /// apply any longer (Dan, ovation#47).
+    var drawsTheFoot: Bool { cancelledBand == nil }
+
     init(invoice: Invoice, footer: InvoiceFooter, today: BusinessDate,
          serviceTypes: [ServiceType] = []) {
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
@@ -396,6 +418,18 @@ final class InvoiceScreenPresenter {
         refusalAtTheFoot = refusal.map(answered.contains) == true ? nil : refusal
         shoots = invoice.orderedShoots.map { Self.timed($0, on: invoice) }
         mayEdit = invoice.sentStatus == .notSent
+        // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
+        // so an entry that is drawn always has something to open.
+        cancelling = InvoiceEditCommand.offersToCancel(editMenuFacts)
+            ? Cancelling(number: invoice.number,
+                         refusal: CancellationRefusal.refusing(invoice, now: today.instant)?.sentence)
+            : nil
+        if case .cancelled(let on, _) = invoice.closure {
+            cancelledBand = ["Cancelled", BusinessCalendar.shortDate(on)]
+                .compactMap { $0 }.joined(separator: " ")
+        } else {
+            cancelledBand = nil
+        }
     }
 
     /// One term the due control offers.

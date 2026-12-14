@@ -57,8 +57,17 @@ struct InvoiceHistory: Equatable {
             // shoot's own key rather than the invoice's, since `Shoot.bookingKey` is
             // that key's home (ovation#461).
             let fromBooking = invoice.shoots.contains { $0.bookingKey != nil }
+            // A REDRAFT SAYS WHAT IT REPLACES before where its booking came from: its
+            // shoots carry the cancelled invoice's booking keys, but the draft was made
+            // by Cancel and redraft, not from the booking (ovation#47).
+            let more: String?
+            if let replaced = invoice.replaces {
+                more = replaced.number.map { "to replace invoice \($0)" } ?? "to replace a cancelled invoice"
+            } else {
+                more = fromBooking ? "from a Downbeat booking" : nil
+            }
             found.append(Sortable(day: created, rank: 0, id: "created", what: "Draft created",
-                                  more: fromBooking ? "from a Downbeat booking" : nil))
+                                  more: more))
         }
 
         let issuing = invoice.issuingMessage
@@ -147,7 +156,12 @@ struct InvoiceHistory: Equatable {
 
         switch invoice.closure {
         case .cancelled(let on, _):
-            found.append(Sortable(day: on, rank: 6, id: "closed", what: "Cancelled", more: nil))
+            // THE DRAFT IS NAMED BY ITS NUMBER ONCE IT HAS ONE. Until review gives it
+            // one there is no number to name, and a placeholder would read as one.
+            let replacement = invoice.replacedBy.map { draft in
+                draft.number.map { "replaced by invoice \($0)" } ?? "replaced by a new draft"
+            }
+            found.append(Sortable(day: on, rank: 6, id: "closed", what: "Cancelled", more: replacement))
         case .deleted(let on, _):
             found.append(Sortable(day: on, rank: 6, id: "closed", what: "Deleted", more: nil))
         case nil:
