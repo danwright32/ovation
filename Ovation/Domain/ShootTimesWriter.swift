@@ -20,6 +20,29 @@
 import Foundation
 import SwiftData
 
+/// Why a shoot was not moved to another day.
+enum ShootDateRefusal: Error, Equatable, CaseIterable {
+    /// The shoot is gone, removed since the screen read it.
+    case noSuchShoot
+    /// It has been sent, so its dates are what the client was told.
+    case invoiceWasSent
+    /// A send is in flight or could not be settled, so the render this would change
+    /// may already be in a client's inbox.
+    case sendIsUnsettled
+
+    /// What the screen says, naming what happened.
+    var sentence: String {
+        switch self {
+        case .noSuchShoot:
+            return "That shoot is no longer there, so its date was not changed."
+        case .invoiceWasSent:
+            return "This invoice has been sent, so its shoot dates are what the client was told."
+        case .sendIsUnsettled:
+            return "A send for this invoice has not settled, so its dates cannot change yet."
+        }
+    }
+}
+
 /// Why a time was not written.
 enum ShootTimesRefusal: Error, Equatable {
     /// The shoot is gone, removed since the screen read it.
@@ -56,6 +79,31 @@ actor ShootTimesWriter {
     /// Records when the shoot ended, or clears it.
     func setEnd(_ time: ClockTime?, on shootID: PersistentIdentifier) throws {
         try write(shootID) { $0.shotUntil = time }
+    }
+
+    /// Moves the shoot to `day`, and the invoice's dates with it (ovation#950).
+    ///
+    /// THE RULE IS THE CHARGES VALUE'S: `InvoiceCharges.movingShoot` moves the
+    /// shoot, dates the invoice from its shoots and moves a due date the move leaves
+    /// behind by the client's terms. This refuses what may not change, asks it, and
+    /// writes the answer back in one save. No money gate, as for the times: a day
+    /// changes no figure an allocation is measured against.
+    func moveShoot(_ shootID: PersistentIdentifier, to day: BusinessDate) throws {
+        guard let shoot = try modelContext.fetch(FetchDescriptor<Shoot>())
+            .first(where: { $0.persistentModelID == shootID }),
+            let invoice = shoot.invoice
+        else { throw ShootDateRefusal.noSuchShoot }
+
+        switch invoice.sentStatus {
+        case .notSent: break
+        case .sent: throw ShootDateRefusal.invoiceWasSent
+        case .attempting, .couldNotDetermine: throw ShootDateRefusal.sendIsUnsettled
+        }
+
+        let client = invoice.client
+        let terms = PaymentTerms.standing(days: client?.paymentTermDays)
+        try invoice.write(invoice.charges.movingShoot(shoot.id, to: day, terms: terms), in: modelContext)
+        try modelContext.save()
     }
 
     /// Finds the shoot, refuses what may not change, applies the edit, and settles

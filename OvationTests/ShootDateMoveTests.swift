@@ -9,7 +9,7 @@ import Testing
 /// RESULT BACK, as the other writers' suites do, because the defect a writer actor
 /// exists to prevent is two contexts that do not merge.
 @MainActor
-struct ShootDateWriterTests {
+struct ShootDateMoveTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
 
@@ -47,7 +47,7 @@ struct ShootDateWriterTests {
     func theInvoiceDateFollows() async throws {
         let (container, invoiceID, shootID) = try Self.booked()
 
-        try await ShootDateWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-11-19"))
+        try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-11-19"))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.orderedShoots.first?.day?.dayKey == "2026-11-19")
@@ -60,7 +60,7 @@ struct ShootDateWriterTests {
     func theDueDateMovesByTheClientsTerms() async throws {
         let (container, invoiceID, shootID) = try Self.booked()
 
-        try await ShootDateWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
+        try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.invoiceDate?.dayKey == "2026-12-03")
@@ -78,7 +78,7 @@ struct ShootDateWriterTests {
         try context.save()
 
         await #expect(throws: ShootDateRefusal.invoiceWasSent) {
-            try await ShootDateWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
+            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
         }
         let after = try Self.read(invoiceID, in: container)
         #expect(after.invoiceDate?.dayKey == "2026-11-12")
@@ -96,7 +96,7 @@ struct ShootDateWriterTests {
         try context.save()
 
         await #expect(throws: ShootDateRefusal.sendIsUnsettled) {
-            try await ShootDateWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
+            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
         }
         #expect(try Self.read(invoiceID, in: container).invoiceDate?.dayKey == "2026-11-12")
     }
@@ -109,7 +109,7 @@ struct ShootDateWriterTests {
         try context.save()
 
         await #expect(throws: ShootDateRefusal.noSuchShoot) {
-            try await ShootDateWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
+            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
         }
     }
 
