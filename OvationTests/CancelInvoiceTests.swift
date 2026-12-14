@@ -256,7 +256,7 @@ struct CancelInvoiceTests {
     // MARK: the Edit menu
 
     @Test("the Edit menu offers Cancel this invoice on an open invoice that was sent or carries a number, and nowhere else")
-    func theMenuOffersItOnASentInvoiceOnly() throws {
+    func theMenuOffersItOnASentOrNumberedOpenInvoice() throws {
         let world = try World()
         #expect(InvoiceEditCommand.cancelInvoiceTitle == "Cancel this invoice")
         // Each answer is bound before it is expected. Handed straight to the
