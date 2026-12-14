@@ -51,9 +51,13 @@ final class InvoiceEditCommand {
         /// Why this is not a draft that can be deleted, in the writer's own answer,
         /// or nil where it is one.
         let whyNotADraftToDelete: DraftDeletionRefusal?
+        /// Whether it has been cancelled or deleted, which is not a state of being
+        /// sent: a cancelled invoice was sent and stays so.
+        let isClosed: Bool
 
         init(_ invoice: Invoice) {
             id = invoice.persistentModelID
+            isClosed = invoice.closure != nil
             hasDiscount = invoice.discount != nil
             sentStatus = invoice.sentStatus
             hasReferralCredit = invoice.referralCredit != nil
@@ -82,6 +86,10 @@ final class InvoiceEditCommand {
     /// What asking to delete the draft on screen does, given by the shell: it opens
     /// the panel that asks first. Nil where this launch has no store to write to.
     var askToDeleteTheDraft: ((PersistentIdentifier) -> Void)?
+    /// What Cancel this invoice does, given by the shell: it opens the screen's
+    /// asking panel and writes nothing itself. Nil where this launch has no store
+    /// to write to.
+    var cancelInvoice: ((PersistentIdentifier) -> Void)?
 
     /// The entry's words, the design record's own.
     static let addDiscountTitle = "Add a discount"
@@ -209,6 +217,34 @@ final class InvoiceEditCommand {
     static func whyTheDraftCannotBeDeleted(_ open: Open?) -> String? {
         guard let open else { return "No invoice is open." }
         return open.whyNotADraftToDelete?.sentence
+    }
+
+    // MARK: cancelling, PRD 13 and 13a
+
+    /// The entry's words, the design record's own.
+    static let cancelInvoiceTitle = "Cancel this invoice"
+
+    /// Whether the entry is drawn at all: on a sent invoice that is still open, and
+    /// nowhere else. ovation#47.
+    ///
+    /// A DRAFT IS DELETED, NOT CANCELLED, and the design record's menu draws one
+    /// entry or the other by that state. An invoice already cancelled has nothing
+    /// left to cancel, so offering the word there would name something the rules
+    /// never permit.
+    ///
+    /// AN INVOICE THAT WILL BE REFUSED STILL DRAWS IT, LOOKING LIKE ANY OTHER
+    /// ENTRY (Dan, ovation#47): one carrying money, or from a filed year, is told
+    /// why in the asking panel after the press, never by greying this.
+    static func offersToCancel(_ open: Open?) -> Bool {
+        guard let open, !open.isClosed else { return false }
+        return open.sentStatus.wasSent
+    }
+
+    /// Why pressing the cancel entry would do nothing right now, or nil when a
+    /// press opens the panel. Only the two causes every entry shares: no store, or
+    /// a store with nothing registered. The invoice's own reasons are the panel's.
+    func whyTheCancelEntryIsDisabled(container: ModelContainer?) -> String? {
+        Self.whyNothingWouldRun(writerIsThere: cancelInvoice != nil, container: container)
     }
 
     // MARK: what the menu draws (ovation#657)

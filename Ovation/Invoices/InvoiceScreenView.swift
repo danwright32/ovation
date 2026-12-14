@@ -218,6 +218,18 @@ struct InvoiceScreenView: View {
         var toggle: () -> Void
     }
 
+    /// PRD 51i. The asking panel floating over this screen, or nil while there is
+    /// none. One slot, whatever is being asked, because the screen asks one thing
+    /// at a time.
+    var asking: AskingControls?
+
+    struct AskingControls {
+        var panel: AskingPanelContent
+        var press: (AskingPanelContent.Action) -> Void
+        /// What Escape does, or nil where the panel is held open.
+        var escape: (() -> Void)?
+    }
+
     /// How a test finds the pane.
     static let historyPaneID = "invoice-history-pane"
     /// What a screen reader hears after the payment just recorded.
@@ -276,12 +288,15 @@ struct InvoiceScreenView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay {
             // FLOATING, never a system sheet, which would hang from the title bar
-            // (PRD 48a). Delete this draft floats over the whole window, as its
-            // settled design draws it; the others float over this screen.
+            // (PRD 48a). Delete this draft reaches the whole window, as its settled
+            // design draws it. The asking panel, the payment sheet, the new service
+            // type panel and the another date panel reach this screen alone.
             if let deletion, deletion.isOpen, let facts = presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
                                  close: deletion.close, edited: deletion.edited)
+            } else if let asking {
+                Self.askingSheet(asking)
             } else if let payment, payment.isOpen, let starts = presenter.paymentStarts {
                 PaymentSheet(number: starts.number, starts: starts, refused: payment.refused,
                              isRecording: payment.isRecording, record: payment.record,
@@ -309,6 +324,7 @@ struct InvoiceScreenView: View {
     /// covers the right of at half screen.
     private var invoiceBody: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let band = presenter.cancelledBand { cancelledBand(band) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     columnHeader
@@ -325,7 +341,7 @@ struct InvoiceScreenView: View {
                 }
             }
             Spacer(minLength: 0)
-            foot
+            if presenter.drawsTheFoot { foot }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // THE WIDTH IT WAS LAID OUT AT, published so the promise that the invoice
@@ -336,6 +352,33 @@ struct InvoiceScreenView: View {
                 Color.clear.preference(key: InvoiceBodyWidth.self, value: laid.size.width)
             }
         }
+    }
+
+    /// The asking panel as this screen floats it: over the screen, behind the veil
+    /// its design record draws, closing on Escape only where the panel allows.
+    /// Named so the design score draws the same composition the screen does.
+    static func askingSheet(_ asking: AskingControls) -> some View {
+        FloatingSheet(below: 0, dim: .faint, escape: asking.escape) {
+            AskingPanel(content: asking.panel, press: asking.press)
+        }
+    }
+
+    /// How a test finds the band.
+    static let cancelledBandID = "invoice-cancelled-band"
+
+    /// A CANCELLED INVOICE SAYS SO ABOVE ITS LINES, UNDER THE HEAD, where it is
+    /// read before anything else (Dan, ovation#47). The lines beneath stay at full
+    /// strength, so the invoice as it was sent is still legible.
+    private func cancelledBand(_ says: String) -> some View {
+        Text(says)
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(OvationPalette.ink)
+            .padding(.horizontal, Column.sideMargin)
+            .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(OvationPalette.chrome)
+            .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
+            .accessibilityIdentifier(Self.cancelledBandID)
     }
 
     /// The width the invoice's lines, money and foot were laid out at, or -1 before

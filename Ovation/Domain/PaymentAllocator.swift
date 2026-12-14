@@ -376,8 +376,8 @@ actor PaymentAllocator {
         try modelContext.save()
     }
 
-    /// Releases everything standing against one invoice, which is what cancelling
-    /// it does to the money on it (PRD 5.14d). The rows are marked, never
+    /// Releases everything standing against one invoice, which is what deleting a
+    /// draft holding a deposit does to the money on it (PRD 5.14d). The rows are marked, never
     /// deleted, so what was decided and when is still readable afterwards.
     ///
     /// It takes the store's `MoneyWriteGate`, which is what actually excludes an
@@ -386,7 +386,7 @@ actor PaymentAllocator {
     /// THIS DOCSTRING USED TO SAY SOMETHING THAT WAS NOT TRUE (ovation#175). It
     /// said "it runs on the same actor as `allocate`, so a release and an
     /// allocation cannot interleave", and that was true of THIS release and
-    /// false of the other one: `InvoiceCloser.cancel` releases the same rows
+    /// false of the other one: `InvoiceCloser.delete` releases the same rows
     /// from a different actor with its own context. A recorded guarantee is the
     /// whole record of an exclusion, so every later reader took it as
     /// established (L407).

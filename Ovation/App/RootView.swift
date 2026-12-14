@@ -75,6 +75,10 @@ struct RootView: View {
     /// ovation#96, ovation#692, PRD 1b and 14o. Deleting the draft on screen, handed
     /// what happened to any money on it. Nil where this launch has no store.
     var writeDeletion: ((PersistentIdentifier, CancelledInvoiceMoney?) async -> String?)?
+    /// ovation#47, PRD 13 and 13a. Cancelling the sent invoice on screen, or
+    /// cancelling and redrafting it, answering with what happened. Nil where this
+    /// launch has no store to write to.
+    var writeCancellation: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?
 
     /// ovation#568. The Clients screen and its two writes of its own, passed through
     /// for the same reason as the rest: this view reaches no store of its own.
@@ -130,6 +134,7 @@ struct RootView: View {
                       writePayment: writePayment, writeCleared: writeCleared,
                       writeHeldMoney: writeHeldMoney,
                       writeDeletion: writeDeletion,
+                      writeCancellation: writeCancellation,
                       clients: clients, writePaymentTerm: writePaymentTerm,
                       acknowledgeSharedAddress: acknowledgeSharedAddress,
                       edits: edits, reviewer: reviewer)

@@ -23,7 +23,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV9 {
+extension OvationSchemaV10 {
     @Model
     final class Payment {
         var id: UUID = UUID()
@@ -119,8 +119,8 @@ extension OvationSchemaV9 {
 
         /// What is still being held on the client's behalf.
         ///
-        /// REFUNDS COUNT AGAINST IT, and this is ovation#174. Cancelling an invoice
-        /// releases its allocations, which is right: the allocation is a statement
+        /// REFUNDS COUNT AGAINST IT, and this is ovation#174. Deleting a draft that
+        /// holds a deposit releases its allocations, which is right: the allocation is a statement
         /// about money that arrived and it stops standing. But where the money was
         /// REFUNDED it did not go back to being held, it left, and until this read
         /// through the refunds both this figure and `Client.moneyHeld` rose by the
@@ -157,12 +157,13 @@ extension OvationSchemaV9 {
 
 /// One decision that a share of one payment settles one invoice.
 ///
-/// IT IS RELEASED, NEVER DELETED (PRD 5.14d). Cancelling an invoice that carries
-/// allocations returns the money to unallocated on the client, and the money
-/// still exists and still arrived. Deleting the row would destroy the record of
+/// IT IS RELEASED, NEVER DELETED (PRD 5.14d). Deleting a draft that holds a
+/// deposit returns the money to unallocated on the client, and the money still
+/// exists and still arrived; a sent invoice carrying money is refused, never
+/// cancelled. Deleting the row would destroy the record of
 /// what was decided and when, which is the question an audit exists to answer
 /// (L529).
-extension OvationSchemaV9 {
+extension OvationSchemaV10 {
     @Model
     final class PaymentAllocation {
         var id: UUID = UUID()
@@ -239,7 +240,7 @@ enum AllocationSource: String, Codable, Hashable, Sendable, CaseIterable {
 /// income in the year it was issued and a refund can move in a different calendar
 /// year. How that is reported is one of the questions for the accountant recorded
 /// in PRD 9.3, so nothing here asserts a year for it.
-extension OvationSchemaV9 {
+extension OvationSchemaV10 {
     @Model
     final class Refund {
         var id: UUID = UUID()
@@ -272,6 +273,6 @@ extension OvationSchemaV9 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Payment = OvationSchemaV9.Payment
-typealias PaymentAllocation = OvationSchemaV9.PaymentAllocation
-typealias Refund = OvationSchemaV9.Refund
+typealias Payment = OvationSchemaV10.Payment
+typealias PaymentAllocation = OvationSchemaV10.PaymentAllocation
+typealias Refund = OvationSchemaV10.Refund
