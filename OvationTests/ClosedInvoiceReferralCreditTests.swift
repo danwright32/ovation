@@ -135,6 +135,26 @@ struct ClosedInvoiceReferralCreditTests {
         #expect(try world.balance() == .zero)
     }
 
+    @Test("a carry refused partway leaves nothing behind, so the next press is refused again rather than handed an unstored draft")
+    func aRefusedCarryLeavesNothingBehind() async throws {
+        let world = try await World()
+        try world.send()
+        try world.storeAZeroHourCredit()
+        let closer = world.closer()
+
+        await #expect(throws: ReferralRefusal.self) {
+            _ = try await closer.cancelAndRedraft(world.invoiceID, reason: World.reason,
+                                                  on: World.today, now: World.now)
+        }
+        await #expect(throws: ReferralRefusal.self) {
+            _ = try await closer.cancelAndRedraft(world.invoiceID, reason: World.reason,
+                                                  on: World.today, now: World.now)
+        }
+
+        #expect(try world.invoice(world.invoiceID).closure == nil)
+        #expect(try ModelContext(world.container).fetch(FetchDescriptor<Invoice>()).count == 1)
+    }
+
     @Test("an invoice redrafted with no credit on it carries none")
     func noCreditCarriesNone() async throws {
         let world = try await World(applyingCredit: false)
@@ -242,6 +262,22 @@ struct ClosedInvoiceReferralCreditTests {
             let invoice = try #require(try writer.fetch(FetchDescriptor<Invoice>())
                 .first { $0.persistentModelID == invoiceID })
             invoice.number = 1_200
+            try writer.save()
+        }
+
+        /// Replaces the invoice's credit with one of zero hours, as stored data can
+        /// hold, since decoding skips the initializer that refuses it.
+        func storeAZeroHourCredit() throws {
+            let writer = ModelContext(container)
+            let invoice = try #require(try writer.fetch(FetchDescriptor<Invoice>())
+                .first { $0.persistentModelID == invoiceID })
+            let valid = try #require(invoice.referralCredit)
+            var fields = try #require(try JSONSerialization.jsonObject(
+                with: JSONEncoder().encode(valid)) as? [String: Any])
+            fields["hours"] = try JSONSerialization.jsonObject(
+                with: JSONEncoder().encode(Hours.zero), options: .fragmentsAllowed)
+            invoice.referralCredit = try JSONDecoder().decode(
+                ReferralCredit.self, from: JSONSerialization.data(withJSONObject: fields))
             try writer.save()
         }
 

@@ -280,7 +280,15 @@ actor InvoiceCloser {
         }
         try closeAsCancelled(invoice, reason: reason, on: day, now: now)
         let draft = redraft(of: invoice, on: day)
-        try carryReferralCredit(from: invoice, to: draft, on: day)
+        // THE CARRY CAN REFUSE after the closure and the draft are in the context,
+        // and this context outlives the press: left there, the next press would find
+        // the invoice cancelled and answer with a draft that was never stored.
+        do {
+            try carryReferralCredit(from: invoice, to: draft, on: day)
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
         try modelContext.saveUndoingOnFailure()
         return draft.persistentModelID
     }

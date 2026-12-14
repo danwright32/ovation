@@ -46,7 +46,7 @@
 // original rather than refusing the duplicate. So `@ModelActor`, and the
 // guarantee is proved by holding two callers at the decision point at once.
 // `recordSpend` is the same spend for a writer that must store it in its own
-// save; every caller of either holds the money write gate.
+// save. A caller of either must hold the money write gate, which neither takes.
 //
 // NOTHING HERE IS WRITTEN WHEN AN INVOICE CLOSES (ovation#923). Entries keyed to
 // a cancelled or deleted invoice stop counting where the balance is read, in
@@ -113,7 +113,7 @@ actor ReferralLedger {
     /// stored together: saved apart, a crash between them leaves a draft showing a
     /// credit nothing spent, or hours spent on a draft that was never stored.
     ///
-    /// THE CALLER HOLDS THE MONEY WRITE GATE, as every writer reaching this does.
+    /// THE CALLER MUST HOLD THE MONEY WRITE GATE; this does not take it.
     /// The guard below is read, decide, write, and the gate is what makes it
     /// enforcement rather than advice across two contexts.
     static func recordSpend(
