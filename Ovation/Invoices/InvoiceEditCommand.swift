@@ -54,10 +54,14 @@ final class InvoiceEditCommand {
         /// Whether it has been cancelled or deleted, which is not a state of being
         /// sent: a cancelled invoice was sent and stays so.
         let isClosed: Bool
+        /// Whether it carries a number, which is what lets a draft never sent be
+        /// cancelled rather than deleted (Dan, ovation#45).
+        let hasNumber: Bool
 
         init(_ invoice: Invoice) {
             id = invoice.persistentModelID
             isClosed = invoice.closure != nil
+            hasNumber = invoice.number != nil
             hasDiscount = invoice.discount != nil
             sentStatus = invoice.sentStatus
             hasReferralCredit = invoice.referralCredit != nil
@@ -224,11 +228,13 @@ final class InvoiceEditCommand {
     /// The entry's words, the design record's own.
     static let cancelInvoiceTitle = "Cancel this invoice"
 
-    /// Whether the entry is drawn at all: on a sent invoice that is still open, and
-    /// nowhere else. ovation#47.
+    /// Whether the entry is drawn at all: on an open invoice that was sent, or that
+    /// carries a number and was never sent (Dan, ovation#45), and nowhere else.
+    /// ovation#47.
     ///
-    /// A DRAFT IS DELETED, NOT CANCELLED, and the design record's menu draws one
-    /// entry or the other by that state. An invoice already cancelled has nothing
+    /// AN UNNUMBERED DRAFT IS DELETED, NOT CANCELLED, and the design record's menu
+    /// draws one entry or the other by that state. A send Ovation has not settled is
+    /// neither, until Mark unsent makes it a draft. An invoice already cancelled has nothing
     /// left to cancel, so offering the word there would name something the rules
     /// never permit.
     ///
@@ -237,7 +243,7 @@ final class InvoiceEditCommand {
     /// why in the asking panel after the press, never by greying this.
     static func offersToCancel(_ open: Open?) -> Bool {
         guard let open, !open.isClosed else { return false }
-        return open.sentStatus.wasSent
+        return open.sentStatus.wasSent || (open.sentStatus == .notSent && open.hasNumber)
     }
 
     /// Why pressing the cancel entry would do nothing right now, or nil when a

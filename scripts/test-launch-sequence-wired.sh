@@ -189,6 +189,9 @@ struct OvationApp: App {
                             return .nothingToCheck
                         }
                         await sequence.run(now: Date())
+                        let check = SentFolderCheck(over: container, problems: store, now: Date.init)
+                        sentFolderCheck = check
+                        check.start()
                     }
                 }
         }
@@ -275,6 +278,9 @@ struct OvationApp: App {
                             return .nothingToCheck
                         }
                         await sequence.run(now: Date())
+                        let check = SentFolderCheck(over: container, problems: store, now: Date.init)
+                        sentFolderCheck = check
+                        check.start()
                     }
                 }
         }
@@ -455,6 +461,27 @@ struct OvationApp: App {
 SWIFT
 check "a Settings scene that never builds the backups pane is refused too" 7 \
     "$(run_on "${WORK}/settings-without-the-pane.swift")"
+
+# ---------------------------------------------------------------------------
+# THE SENT FOLDER CHECK IS STARTED (ovation#45). It is the only thing that ever
+# records an invoice sent from Spark, and its own tests drive it through run(),
+# so they pass whether or not the app starts it. The two passing fixtures above
+# build and start it, which is the shape the entry point has; each case here
+# takes part of that away.
+# ---------------------------------------------------------------------------
+sed '/SentFolderCheck(/,/check.start()/d' "${WORK}/task-guarded.swift" > "${WORK}/no-sent-folder-check.swift"
+check "an entry point that never builds the sent folder check is refused" 8 \
+    "$(run_on "${WORK}/no-sent-folder-check.swift")"
+sed '/^ *check.start()$/d' "${WORK}/task-guarded.swift" > "${WORK}/sent-folder-check-never-started.swift"
+check "one that builds it and never starts it is refused" 8 \
+    "$(run_on "${WORK}/sent-folder-check-never-started.swift")"
+sed 's/^\( *\)check.start()$/\1other.start()/' "${WORK}/task-guarded.swift" > "${WORK}/another-object-started.swift"
+check "another object's start does not answer for it" 8 \
+    "$(run_on "${WORK}/another-object-started.swift")"
+sed 's/^\( *\)check.start()$/\1\/\/ check.start() runs from somewhere else/' "${WORK}/task-guarded.swift" \
+    > "${WORK}/started-in-a-comment.swift"
+check "a start written only in a comment does not count" 8 \
+    "$(run_on "${WORK}/started-in-a-comment.swift")"
 
 echo "launch sequence wiring tests: ${PASSED} passed, ${FAILED} failed"
 [[ "${FAILED}" -eq 0 ]]
