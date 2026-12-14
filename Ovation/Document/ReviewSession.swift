@@ -56,6 +56,9 @@ struct RenderedInvoice: Equatable, Sendable {
     /// NO DEFAULT: a render that forgot it would be refused for the wrong reason
     /// rather than sent (L168).
     let chargedUnder: TaxStatus?
+    /// The figures the page says, which the send records beside the kept PDF
+    /// (ovation#949). NO DEFAULT, for the reason `chargedUnder` has none.
+    let figures: SentFigures
 }
 
 @MainActor
@@ -83,7 +86,7 @@ final class ReviewSession {
             let bytes = try InvoicePDF.render(document, resources: resources)
             return RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes),
                                    fingerprint: Self.fingerprint(of: document),
-                                   chargedUnder: document.chargedUnder)
+                                   chargedUnder: document.chargedUnder, figures: document.figures)
         }
         outcome = made
         return try made.get()

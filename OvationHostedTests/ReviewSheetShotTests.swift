@@ -216,6 +216,7 @@ struct ReviewSheetShotTests {
         try Data(#"{"fromName":"Dan Wright","fromEmail":"dan@example.com",\#(destination)}"#.utf8).write(to: settings)
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
                                        makeSender: { _ in .failure(SenderUnavailable(sentence: "not in a picture")) },
+                                       documentsRoot: nil,
                                        clock: { day })
         return try await reviewer.open(invoice.persistentModelID).get()
     }

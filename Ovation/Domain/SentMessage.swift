@@ -22,6 +22,18 @@
 // NO ROW EXISTS FOR A SEND MADE BEFORE VERSION 7, and none is invented: an invoice
 // sent earlier has no record of who its first send went to or which thread it
 // started, and the history says so rather than drawing one from the client (L192).
+//
+// WHAT THE CLIENT GOT IS KEPT WITH IT (ovation#949, schema version 11): the PDF it
+// carried, stored in `DocumentStore` before Gmail was called, and the figures that
+// page said. Both are nil on a message sent before version 11, and nothing fills
+// them, because a PDF rendered now from the invoice as it stands is not the one the
+// client holds.
+//
+// THE REFERENCE IS FLATTENED INTO `ZRELATIVEPATH` AND `ZSHA256`, the columns
+// `StoreDocumentReferences` finds a referencing table by, so the backup checks
+// every kept PDF without being told this model exists. The column names come from
+// `DocumentReference`'s own labels, so renaming one of them renames a column.
+// `StoreDocumentReferencesTests` reads one back off the raw store.
 import Foundation
 import SwiftData
 
@@ -32,9 +44,12 @@ enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case invoice
     case reminder
     case copy
+    /// A corrected invoice sent in place of the version the client held
+    /// (ovation#46). Nothing sends one yet; ovation#952 builds the send.
+    case correction
 }
 
-extension OvationSchemaV10 {
+extension OvationSchemaV11 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -54,9 +69,17 @@ extension OvationSchemaV10 {
         /// The Message-ID header Gmail stamped, or nil where it could not be read back.
         var messageID: String?
         var invoice: Invoice?
+        /// The PDF the message carried, or nil for a message sent before version 11,
+        /// which kept none.
+        var document: DocumentReference?
+        /// The figures that PDF said, or nil for a message sent before version 11.
+        var figures: SentFigures?
 
+        /// `document` and `figures` HAVE NO DEFAULT, so a sender cannot forget them
+        /// and record a message that silently kept nothing.
         init(kind: SentMessageKind, recipients: [String], sentAt: Date, subject: String?,
-             gmailThreadID: String?, messageID: String?) {
+             gmailThreadID: String?, messageID: String?,
+             document: DocumentReference?, figures: SentFigures?) {
             self.kind = kind
             self.recipients = recipients
             self.sentAt = sentAt
@@ -64,11 +87,24 @@ extension OvationSchemaV10 {
             self.subject = subject
             self.gmailThreadID = gmailThreadID
             self.messageID = messageID
+            self.document = document
+            self.figures = figures
         }
     }
 }
 
 extension SentMessageKind {
+    /// Whether this is the send that issued the invoice, the one a reminder replies
+    /// onto and whose subject Gmail threads by. A correction replaces the client's
+    /// copy but issues nothing: the invoice keeps its number and its first send.
+    /// Every kind named with no default, so a new kind has to answer.
+    var issuesTheInvoice: Bool {
+        switch self {
+        case .invoice: return true
+        case .reminder, .copy, .correction: return false
+        }
+    }
+
     init(_ kind: InvoiceMailKind) {
         switch kind {
         case .reminder: self = .reminder
@@ -79,4 +115,4 @@ extension SentMessageKind {
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV10.SentMessage
+typealias SentMessage = OvationSchemaV11.SentMessage

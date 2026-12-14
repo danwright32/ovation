@@ -34,7 +34,7 @@ struct SendSettlerTests {
 
     private static let attempt = SentStatus.attempting(SendAttempt(
         destination: ["booker@client.example"], wasRedirected: false,
-        renderSHA256: "abc", startedAt: noon))
+        renderSHA256: "abc", startedAt: noon, document: nil))
 
     private static func read(_ id: PersistentIdentifier, in container: ModelContainer) throws -> Invoice {
         try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())

@@ -18,12 +18,12 @@
 // ten models sits in one relationship graph.
 //
 // THE ONE DIFFERENCE FROM VERSION 2 is `Shoot.shotFrom` and `Shoot.shotUntil`,
-// which ovation#43 added, and `Invoice.sentStatus` holding `SentStatus` with the
+// which ovation#43 added, and `Invoice.sentStatus` holding `SentStatusBeforeKeptPDF` with the
 // case ovation#460 added. The one difference from version 4 is the absence of
 // `Invoice.createdOn`, which ovation#510 added.
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation both older
-// copies carry: `Money`, `BusinessDate`, `ClockTime`, `SentStatus` and the
+// copies carry: `Money`, `BusinessDate`, `ClockTime` and the
 // vocabularies are shared by every version, so a change to one of THEM changes
 // what this file describes, and the fingerprint pin is what would say so.
 //
@@ -65,7 +65,7 @@ extension OvationSchemaV3 {
         var taxRate: TaxRate = TaxRate.newYorkCity
         var discount: Discount?
         var referralCredit: ReferralCredit?
-        var sentStatus: SentStatus = SentStatus.notSent
+        var sentStatus: SentStatusBeforeKeptPDF = SentStatusBeforeKeptPDF.notSent
         var closure: InvoiceClosure?
         var bookingKey: String?
         var importKey: String?

@@ -135,7 +135,7 @@ struct InvoiceStandingTests {
     func everyStandingOfAnUnpricedDraft() throws {
         let noon = Date(timeIntervalSince1970: 1_794_531_600)
         let attempt = SendAttempt(destination: ["booker@client.example"],
-                                  wasRedirected: false, renderSHA256: "abc", startedAt: noon)
+                                  wasRedirected: false, renderSHA256: "abc", startedAt: noon, document: nil)
         let sends: [SentStatus] = [.notSent, .couldNotDetermine(checkedAt: noon),
                                    .attempting(attempt)]
         let endings: [InvoiceClosure?] = [
@@ -381,7 +381,7 @@ struct InvoiceStandingTests {
     func whichSendStatesHeldMoneyCounts() {
         let noon = Date(timeIntervalSince1970: 1_794_531_600)
         let attempt = SendAttempt(destination: ["booker@client.example"],
-                                  wasRedirected: false, renderSHA256: "abc", startedAt: noon)
+                                  wasRedirected: false, renderSHA256: "abc", startedAt: noon, document: nil)
         let counted: [(SentStatus, Bool)] = [
             (.notSent, true),
             (.sent(route: .ovationSentIt, at: noon), true),

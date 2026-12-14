@@ -108,6 +108,7 @@ struct FromScratchInvoiceTests {
         let reviewer = InvoiceReviewer(
             container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
             makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+            documentsRoot: InvoiceSenderTests.sharedDocuments.root,
             clock: { noon })
 
         let review = try await reviewer.open(id).get()

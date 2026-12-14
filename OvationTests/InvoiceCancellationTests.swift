@@ -265,7 +265,8 @@ struct InvoiceCancellationTests {
 
     @Test("a send Ovation has not settled is refused, as delete refuses it",
           arguments: [SentStatus.attempting(SendAttempt(destination: ["booker@example.com"], wasRedirected: false,
-                                                         renderSHA256: "abc", startedAt: Date(timeIntervalSince1970: 1_780_000_000))),
+                                                         renderSHA256: "abc", startedAt: Date(timeIntervalSince1970: 1_780_000_000),
+                                                         document: nil)),
                       .couldNotDetermine(checkedAt: Date(timeIntervalSince1970: 1_780_000_000))])
     func anunsettledSendIsRefused(status: SentStatus) async throws {
         let world = try World()
