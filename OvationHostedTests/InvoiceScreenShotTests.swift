@@ -284,7 +284,8 @@ struct InvoiceScreenShotTests {
                     let message = SentMessage(kind: kind, recipients: to, sentAt: day(offset),
                                               subject: "Invoice 1123, Autumn Evensong",
                                               gmailThreadID: "thread-1123",
-                                              messageID: "<\(offset)@messages.example>")
+                                              messageID: "<\(offset)@messages.example>",
+                                              document: nil, figures: nil)
                     context.insert(message)
                     message.invoice = invoice
                 }

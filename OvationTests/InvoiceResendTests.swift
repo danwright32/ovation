@@ -364,7 +364,8 @@ struct InvoiceResendTests {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
         let issuing = SentMessage(kind: .invoice, recipients: ["booker@client.example"], sentAt: firstSent,
-                                  subject: subject, gmailThreadID: thread, messageID: messageID)
+                                  subject: subject, gmailThreadID: thread, messageID: messageID,
+                                  document: nil, figures: nil)
         context.insert(issuing)
         issuing.invoice = invoice
         try context.save()

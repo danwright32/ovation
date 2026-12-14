@@ -22,8 +22,41 @@
 // NO ROW EXISTS FOR A SEND MADE BEFORE VERSION 7, and none is invented: an invoice
 // sent earlier has no record of who its first send went to or which thread it
 // started, and the history says so rather than drawing one from the client (L192).
+//
+// WHAT THE CLIENT GOT IS KEPT WITH IT (ovation#949, schema version 11): the PDF it
+// carried, stored in `DocumentStore` before Gmail was called, and the figures that
+// page said. Both are nil on a message sent before version 11, and nothing fills
+// them, because a PDF rendered now from the invoice as it stands is not the one the
+// client holds.
+//
+// THE REFERENCE IS FLATTENED INTO `ZRELATIVEPATH` AND `ZSHA256`, the columns
+// `StoreDocumentReferences` finds a referencing table by, so the backup checks
+// every kept PDF without being told this model exists. The column names come from
+// `DocumentReference`'s own labels, so renaming one of them renames a column.
+// `StoreDocumentReferencesTests` reads one back off the raw store.
 import Foundation
 import SwiftData
+
+/// The figures a message's page said, kept beside the PDF so a later correction
+/// cannot change what the client was told. Read from the document the page was drawn
+/// from, never recomputed from the invoice afterwards.
+struct SentFigures: Equatable, Hashable, Codable, Sendable {
+    let total: Money
+    let tax: Money
+    let discount: Money
+    /// Money applied to the invoice when the page was drawn: payments and held money.
+    let paid: Money
+    let owed: Money
+}
+
+extension SentFigures {
+    /// What this invoice's page says, through the invoice's own computed figures, so
+    /// the two cannot disagree about a total.
+    init(of invoice: Invoice) {
+        self.init(total: invoice.total, tax: invoice.tax, discount: invoice.discountAmount,
+                  paid: invoice.amountPaid, owed: invoice.amountOutstanding)
+    }
+}
 
 /// Which message this was. Its raw value is stored, so a rename is a migration
 /// (L1006), not a tidy-up.
@@ -34,7 +67,7 @@ enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case copy
 }
 
-extension OvationSchemaV10 {
+extension OvationSchemaV11 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -54,9 +87,17 @@ extension OvationSchemaV10 {
         /// The Message-ID header Gmail stamped, or nil where it could not be read back.
         var messageID: String?
         var invoice: Invoice?
+        /// The PDF the message carried, or nil for a message sent before version 11,
+        /// which kept none.
+        var document: DocumentReference?
+        /// The figures that PDF said, or nil for a message sent before version 11.
+        var figures: SentFigures?
 
+        /// `document` and `figures` HAVE NO DEFAULT, so a sender cannot forget them
+        /// and record a message that silently kept nothing.
         init(kind: SentMessageKind, recipients: [String], sentAt: Date, subject: String?,
-             gmailThreadID: String?, messageID: String?) {
+             gmailThreadID: String?, messageID: String?,
+             document: DocumentReference?, figures: SentFigures?) {
             self.kind = kind
             self.recipients = recipients
             self.sentAt = sentAt
@@ -64,6 +105,8 @@ extension OvationSchemaV10 {
             self.subject = subject
             self.gmailThreadID = gmailThreadID
             self.messageID = messageID
+            self.document = document
+            self.figures = figures
         }
     }
 }
@@ -79,4 +122,4 @@ extension SentMessageKind {
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV10.SentMessage
+typealias SentMessage = OvationSchemaV11.SentMessage

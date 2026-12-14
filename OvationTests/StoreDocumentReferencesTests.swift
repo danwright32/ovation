@@ -106,6 +106,24 @@ struct StoreDocumentReferencesTests {
         ]))
     }
 
+    /// ovation#949. THE PDF A MESSAGE WENT OUT WITH IS FOUND BY THE SAME READER, written
+    /// through the real model in the real schema, so the backup checks every kept
+    /// invoice PDF and none of them reads as an orphan. The pin above covers only
+    /// Expense; this is the one for SentMessage. A message from before version 11
+    /// keeps no PDF and points at nothing.
+    @Test("a message's kept PDF is read back from the raw store, and a message with none is not")
+    func readsTheKeptPDFOfASentMessage() throws {
+        let world = try World()
+        try world.write(messages: [
+            DocumentReference(relativePath: "cd/cd12.pdf", sha256: "cd12", byteCount: 2_048),
+            nil,
+        ])
+
+        let references = try StoreDocumentReferences.read(storeURL: world.storeURL)
+
+        #expect(references == [ReferencedDocument(relativePath: "cd/cd12.pdf", sha256: "cd12")])
+    }
+
     /// A STORE IT CANNOT READ IS A REFUSAL, never an empty list. An empty answer
     /// from a reader that failed is indistinguishable from a correct reading of a
     /// store with no receipts, and it empties the whole verification (L215).
@@ -273,6 +291,25 @@ struct StoreDocumentReferencesTests {
             // WAITING ON THE CONDITION, never on a duration: a fixed sleep here
             // asserts how busy the machine is (L290). The bound exists so a
             // genuinely stuck file fails rather than hangs (L110).
+            var attempts = 0
+            while attempts < 200, StoreCheckpoint.run(storeURL: storeURL) != .checkpointed {
+                attempts += 1
+            }
+        }
+
+        /// Writes one sent message per entry through the real model in the full
+        /// schema, a nil entry being a message that kept no PDF, then checkpoints for
+        /// the reason `write(receipts:)` gives.
+        func write(messages: [DocumentReference?]) throws {
+            let container = try OvationSchema.container(at: storeURL)
+            let context = ModelContext(container)
+            for (index, document) in messages.enumerated() {
+                context.insert(SentMessage(kind: .invoice, recipients: [],
+                                           sentAt: Date(timeIntervalSinceReferenceDate: TimeInterval(index)),
+                                           subject: nil, gmailThreadID: nil, messageID: nil,
+                                           document: document, figures: nil))
+            }
+            try context.save()
             var attempts = 0
             while attempts < 200, StoreCheckpoint.run(storeURL: storeURL) != .checkpointed {
                 attempts += 1

@@ -35,7 +35,8 @@ import SQLite3
 ///
 /// NOT `DocumentReference`, and the difference is the point. That type also
 /// carries a `byteCount`, which `DocumentStore` knows when it writes a file and
-/// the STORE never records. A reader that filled it in would be presenting an
+/// the store does not record for every reference: an expense's receipt carries
+/// none, though a sent message's PDF does. A reader that filled it in would be presenting an
 /// invented number as a recorded fact (L192), and a reader that passed zero
 /// would be worse, because zero is a number somebody could act on.
 struct ReferencedDocument: Equatable, Hashable, Sendable {

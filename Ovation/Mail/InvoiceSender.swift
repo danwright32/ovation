@@ -166,7 +166,8 @@ actor InvoiceSender {
         let messageID = receipt.messageID?.trimmingCharacters(in: .whitespacesAndNewlines)
         return SentMessage(kind: kind, recipients: recipients, sentAt: sentAt, subject: subject,
                            gmailThreadID: receipt.threadIdDegraded || thread.isEmpty ? nil : thread,
-                           messageID: receipt.messageIDDegraded || (messageID ?? "").isEmpty ? nil : messageID)
+                           messageID: receipt.messageIDDegraded || (messageID ?? "").isEmpty ? nil : messageID,
+                           document: nil, figures: nil)
     }
 
     /// What a reminder is threaded with: the send that issued the invoice, where
