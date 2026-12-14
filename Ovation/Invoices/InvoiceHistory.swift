@@ -22,6 +22,11 @@
 // reminder or copy sent before version 7, which wrote nothing. Such a `Sent` carries
 // no address rather than the client's.
 //
+// EACH MESSAGE OVATION SENT CARRIES THE PDF IT KEPT (ovation#949, schema version 11),
+// opened only once it verifies against the fingerprint taken as it was sent. A
+// message from before version 11 kept none and says so, never a page rebuilt from
+// today's figures.
+//
 // IT HOLDS NO CONTEXT AND WRITES NOTHING, for the reason the presenter it feeds
 // gives (PRD 51l).
 import Foundation
@@ -39,6 +44,51 @@ struct InvoiceHistory: Equatable {
         let more: String?
         /// Whether this is a payment, the one kind Record marks (PRD 51o).
         let isPayment: Bool
+        /// The PDF the message went out with, where this entry is a message Ovation
+        /// sent; nil for every other entry (ovation#949).
+        let pdf: KeptPDF?
+    }
+
+    /// The PDF a message went out with, as its entry knows it.
+    enum KeptPDF: Equatable {
+        /// Sent before version 11, when nothing was kept.
+        case notKept
+        case kept(DocumentReference)
+
+        init(_ message: SentMessage?) {
+            if let document = message?.document {
+                self = .kept(document)
+            } else {
+                self = .notKept
+            }
+        }
+    }
+
+    /// What asking for an entry's PDF found: where the verified file is, or why it
+    /// cannot be opened.
+    enum PDFOpening: Equatable {
+        case open(URL)
+        case refused(String)
+    }
+
+    static let noPDFKept = "No PDF kept, sent before this version"
+    static let noDocumentsFolder = "This copy of Ovation has no documents folder, so the PDF cannot be opened."
+
+    /// Why a kept PDF that did not verify is not opened, one sentence for each
+    /// verdict, or nil where it verified. Every verdict named with no default, so a
+    /// new one has to be given its own sentence.
+    static func refusal(for verdict: DocumentVerdict) -> String? {
+        switch verdict {
+        case .verified: return nil
+        case .absent: return "The PDF kept for this message is missing from Ovation's documents folder."
+        case .unreadable: return "The PDF kept for this message is there but could not be read."
+        case .mismatch:
+            return "The PDF kept for this message has changed since it was sent, so it is not the one the client got."
+        case .noHashRecorded:
+            return "This message's record names a PDF but no fingerprint for it, so Ovation cannot tell it is the one that was sent."
+        case .pathRefused:
+            return "This message's record points outside Ovation's documents folder, so the PDF was not opened."
+        }
     }
 
     let entries: [Entry]
@@ -74,12 +124,17 @@ struct InvoiceHistory: Equatable {
         switch invoice.sentStatus {
         case .sent(let route, let at):
             let more: String?
+            // ONLY A SEND OVATION MADE HAS A PDF TO KEEP: one found in the mailbox or
+            // billed in QuickBooks went out from somewhere else.
+            let pdf: KeptPDF?
             switch route {
-            case .foundInTheMailbox: more = "found in Gmail's Sent folder"
-            case .billedInQuickBooks: more = "billed in QuickBooks"
-            case .ovationSentIt: more = issuing.map { Self.goneTo($0.recipients) } ?? nil
+            case .foundInTheMailbox: more = "found in Gmail's Sent folder"; pdf = nil
+            case .billedInQuickBooks: more = "billed in QuickBooks"; pdf = nil
+            case .ovationSentIt:
+                more = issuing.map { Self.goneTo($0.recipients) } ?? nil
+                pdf = KeptPDF(issuing)
             }
-            found.append(Sortable(day: .stamping(at), rank: 1, id: "sent", what: "Sent", more: more))
+            found.append(Sortable(day: .stamping(at), rank: 1, id: "sent", what: "Sent", more: more, pdf: pdf))
         case .attempting(let attempt):
             found.append(Sortable(day: .stamping(attempt.startedAt), rank: 1, id: "sent",
                                   what: "Send started", more: "Gmail has not said whether it went"))
@@ -101,7 +156,7 @@ struct InvoiceHistory: Equatable {
             case .correction: what = "Corrected invoice sent"
             }
             found.append(Sortable(day: message.sentOn, rank: 1, id: "message-\(message.id.uuidString)",
-                                  what: what, more: Self.goneTo(message.recipients)))
+                                  what: what, more: Self.goneTo(message.recipients), pdf: KeptPDF(message)))
         }
 
         // A SHARE CUT BECAUSE THE TOTAL FELL (ovation#96) is a release and, where some
@@ -183,7 +238,7 @@ struct InvoiceHistory: Equatable {
             .sorted { ($0.day.dayKey, $0.rank, $0.day.instant, $0.id)
                     < ($1.day.dayKey, $1.rank, $1.day.instant, $1.id) }
             .map { Entry(id: $0.id, when: BusinessCalendar.dayAndMonth($0.day) ?? "",
-                         what: $0.what, more: $0.more, isPayment: $0.isPayment) }
+                         what: $0.what, more: $0.more, isPayment: $0.isPayment, pdf: $0.pdf) }
 
         var missing: [String] = []
         if invoice.createdOn == nil { missing.append(Self.creationNotRecorded) }
@@ -237,5 +292,30 @@ struct InvoiceHistory: Equatable {
         let what: String
         let more: String?
         var isPayment = false
+        var pdf: KeptPDF? = nil
+    }
+}
+
+extension InvoiceHistory.Entry {
+    /// Where this entry's PDF is once it verifies, or why it cannot be opened; nil
+    /// for an entry that is not a message Ovation sent.
+    ///
+    /// VERIFIED FIRST, every time, so what opens is the exact page the client got:
+    /// a file that went missing or changed since is named as that, never shown as
+    /// the one that was sent. The screen's control for it waits on ovation#948.
+    func openPDF(in documentsRoot: URL?) -> InvoiceHistory.PDFOpening? {
+        switch pdf {
+        case nil: return nil
+        case .notKept?: return .refused(InvoiceHistory.noPDFKept)
+        case .kept(let reference)?:
+            guard let documentsRoot else { return .refused(InvoiceHistory.noDocumentsFolder) }
+            let store = DocumentStore(root: documentsRoot)
+            let verdict = store.verify(reference)
+            if let refusal = InvoiceHistory.refusal(for: verdict) { return .refused(refusal) }
+            guard let url = store.url(for: reference) else {
+                return .refused(InvoiceHistory.refusal(for: .pathRefused) ?? InvoiceHistory.noDocumentsFolder)
+            }
+            return .open(url)
+        }
     }
 }

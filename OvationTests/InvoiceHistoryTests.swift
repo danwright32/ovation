@@ -241,11 +241,12 @@ struct InvoiceHistoryTests {
     @discardableResult
     private static func record(_ kind: SentMessageKind, on invoice: Invoice, dayOffset: Int,
                                to recipients: [String] = ["booker@example.com"],
+                               document: DocumentReference? = nil,
                                in context: ModelContext) -> SentMessage {
         let message = SentMessage(kind: kind, recipients: recipients,
                                   sentAt: noon.addingTimeInterval(TimeInterval(dayOffset) * 86_400),
                                   subject: "Invoice 1123", gmailThreadID: "thread-1", messageID: "<m1@messages.example>",
-                                  document: nil, figures: nil)
+                                  document: document, figures: nil)
         context.insert(message)
         message.invoice = invoice
         return message
@@ -385,6 +386,111 @@ struct InvoiceHistoryTests {
         _ = Self.pay(unpriced, Money(dollars: 50), by: .zelle, on: Self.day(0), in: context)
         #expect(unpriced.isUnpriced)
         #expect(!unpriced.isPaidInFull)
+    }
+
+    // MARK: the PDF each message went out with (ovation#949)
+
+    /// A folder of kept PDFs for one case, removed with it.
+    private final class Documents {
+        let root = URL.temporaryDirectory
+            .appending(path: "ovation-history-\(UUID().uuidString)", directoryHint: .isDirectory)
+        var store: DocumentStore { DocumentStore(root: root) }
+        deinit { try? FileManager.default.removeItem(at: root) }
+    }
+
+    private static func entry(_ what: String, in invoice: Invoice) throws -> InvoiceHistory.Entry {
+        try #require(InvoiceHistory(invoice).entries.first { $0.what == what })
+    }
+
+    @Test("a message's entry carries the PDF it went out with, one sent before version 11 says none was kept, and no other entry has one")
+    func amessageEntryCarriesItsPDF() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let reference = DocumentReference(relativePath: "ab/abc.pdf", sha256: "abc", byteCount: 9)
+        Self.record(.invoice, on: invoice, dayOffset: -5, document: reference, in: context)
+        Self.record(.reminder, on: invoice, dayOffset: -1, in: context)
+        _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
+
+        #expect(try Self.entry("Sent", in: invoice).pdf == .kept(reference))
+        #expect(try Self.entry("Reminder sent", in: invoice).pdf == .notKept)
+        #expect(try Self.entry("Draft created", in: invoice).pdf == nil)
+        #expect(try Self.entry("Payment recorded", in: invoice).pdf == nil)
+        #expect(try Self.entry("Reminder sent", in: invoice).openPDF(in: Documents().root)
+                    == .refused("No PDF kept, sent before this version"))
+        #expect(try Self.entry("Payment recorded", in: invoice).openPDF(in: Documents().root) == nil)
+    }
+
+    @Test("a send Ovation did not make carries no PDF, and one it made before recording sends kept none")
+    func asendOvationDidNotMakeHasNoPDF() throws {
+        let context = try Self.context()
+        let found = Self.invoice(context)
+        found.recordSendState(.sent(route: .foundInTheMailbox, at: Self.noon))
+        #expect(try Self.entry("Sent", in: found).pdf == nil)
+
+        let unrecorded = Self.invoice(context)
+        #expect(try Self.entry("Sent", in: unrecorded).pdf == .notKept)
+    }
+
+    @Test("opening a kept PDF verifies it first and hands back where it is")
+    func opensAVerifiedPDF() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let reference = try documents.store.store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
+        Self.record(.copy, on: invoice, dayOffset: -1, document: reference, in: context)
+
+        let opened = try Self.entry("Copy sent", in: invoice).openPDF(in: documents.root)
+
+        #expect(opened == .open(try #require(documents.store.url(for: reference))))
+    }
+
+    /// EACH VERDICT IS ITS OWN SENTENCE, because each needs a different remedy and none
+    /// may be reported as another, and none of them opens the file.
+    @Test("a kept PDF that does not verify says why in a sentence of its own, and is not opened",
+          arguments: ["absent", "unreadable", "mismatch", "noHashRecorded", "pathRefused"])
+    func eachVerdictHasItsOwnSentence(_ verdict: String) throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let stored = try documents.store.store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
+        let url = try #require(documents.store.url(for: stored))
+        var reference = stored
+        switch verdict {
+        case "absent": try FileManager.default.removeItem(at: url)
+        case "unreadable":
+            try FileManager.default.removeItem(at: url)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        case "mismatch": try Data("%PDF-1.7 changed since".utf8).write(to: url)
+        case "noHashRecorded":
+            reference = DocumentReference(relativePath: stored.relativePath, sha256: "", byteCount: stored.byteCount)
+        default:
+            reference = DocumentReference(relativePath: "../elsewhere.pdf", sha256: stored.sha256,
+                                          byteCount: stored.byteCount)
+        }
+        Self.record(.reminder, on: invoice, dayOffset: -1, document: reference, in: context)
+
+        let opened = try Self.entry("Reminder sent", in: invoice).openPDF(in: documents.root)
+
+        let expected: [String: String] = [
+            "absent": "The PDF kept for this message is missing from Ovation's documents folder.",
+            "unreadable": "The PDF kept for this message is there but could not be read.",
+            "mismatch": "The PDF kept for this message has changed since it was sent, so it is not the one the client got.",
+            "noHashRecorded": "This message's record names a PDF but no fingerprint for it, so Ovation cannot tell it is the one that was sent.",
+            "pathRefused": "This message's record points outside Ovation's documents folder, so the PDF was not opened.",
+        ]
+        #expect(opened == .refused(try #require(expected[verdict])))
+        #expect(Set(expected.values).count == expected.count, "two verdicts share a sentence")
+    }
+
+    @Test("with no documents folder in this run, a kept PDF cannot be opened, and says so")
+    func noDocumentsFolderSaysSo() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.copy, on: invoice, dayOffset: -1,
+                    document: DocumentReference(relativePath: "ab/abc.pdf", sha256: "abc", byteCount: 9), in: context)
+
+        #expect(try Self.entry("Copy sent", in: invoice).openPDF(in: nil)
+                    == .refused("This copy of Ovation has no documents folder, so the PDF cannot be opened."))
     }
 }
 
