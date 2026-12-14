@@ -48,9 +48,10 @@
 // `recordSpend` is the same spend for a writer that must store it in its own
 // save. A caller of either must hold the money write gate, which neither takes.
 //
-// NOTHING HERE IS WRITTEN WHEN AN INVOICE CLOSES (ovation#923). Entries keyed to
-// a cancelled or deleted invoice stop counting where the balance is read, in
+// NOTHING IS GIVEN BACK WHEN AN INVOICE CLOSES (ovation#923). Entries keyed to a
+// cancelled or deleted invoice stop counting where the balance is read, in
 // `Client.referralBalance`, so the log keeps saying the credit was spent there.
+// Cancel and redraft does write one entry: the spend keyed on its new draft.
 import Foundation
 import SwiftData
 
