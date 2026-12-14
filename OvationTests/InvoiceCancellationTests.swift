@@ -205,12 +205,12 @@ struct InvoiceCancellationTests {
 
     // MARK: what cannot be cancelled
 
-    @Test("a DRAFT is not cancelled, it is deleted, and the refusal says so")
-    func adraftIsNotCancellable() async throws {
-        // Two words for two states. A draft was never issued, so there is no
-        // income to remove and nothing a client has seen; ovation#150 owns
-        // deleting one. Folding them would make a cancelled invoice and an
-        // abandoned draft the same row (L11).
+    @Test("an UNNUMBERED draft is not cancelled, it is deleted, and the refusal says so")
+    func anunnumberedDraftIsNotCancellable() async throws {
+        // Two words for two states. A draft with no number was never issued, so
+        // there is no income to remove, nothing a client has seen and no number to
+        // account for; ovation#150 owns deleting one. Folding them would make a
+        // cancelled invoice and an abandoned draft the same row.
         let world = try World()
         let draft = world.invoice(dayKey: "2026-06-01", sent: false, number: nil)
         try world.save()
