@@ -322,8 +322,14 @@ func run() async -> Never {
     }
 
     func found(_ reading: SentFolderReading) -> Bool { reading.candidates.contains(where: \.acceptedAsSent) }
+    // A loop rather than filter: Xcode 26.6 refuses capturing `test` in filter's
+    // closure here ("sending 'test' risks causing data races").
     func numbers(_ list: ProbeList, where test: (SentFolderReading) -> Bool) -> [Int64] {
-        readings.filter { $0.list == list && test($0.reading) }.map(\.reading.number)
+        var matched: [Int64] = []
+        for item in readings where item.list == list && test(item.reading) {
+            matched.append(item.reading.number)
+        }
+        return matched
     }
     let candidates = readings.flatMap(\.reading.candidates)
     let outsideMissed = numbers(.outside) { !found($0) }
