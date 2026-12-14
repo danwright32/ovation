@@ -88,12 +88,20 @@ struct InvoiceHistory: Equatable {
             break
         }
 
-        // EVERY REMINDER AND COPY, each from its own record. The send that issued
-        // the invoice is the `Sent` above, whose day is the sent state's.
-        for message in invoice.orderedSentMessages where message.kind != .invoice {
+        // EVERY REMINDER, COPY AND CORRECTION, each from its own record. The send
+        // that issued the invoice is the `Sent` above, whose day is the sent state's.
+        // Every kind is named with no default, so a new kind cannot be drawn as
+        // another kind's entry.
+        for message in invoice.orderedSentMessages {
+            let what: String
+            switch message.kind {
+            case .invoice: continue
+            case .reminder: what = "Reminder sent"
+            case .copy: what = "Copy sent"
+            case .correction: what = "Corrected invoice sent"
+            }
             found.append(Sortable(day: message.sentOn, rank: 1, id: "message-\(message.id.uuidString)",
-                                  what: message.kind == .reminder ? "Reminder sent" : "Copy sent",
-                                  more: Self.goneTo(message.recipients)))
+                                  what: what, more: Self.goneTo(message.recipients)))
         }
 
         // A SHARE CUT BECAUSE THE TOTAL FELL (ovation#96) is a release and, where some

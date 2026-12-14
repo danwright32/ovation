@@ -469,7 +469,7 @@ extension OvationSchemaV11 {
         /// reminder replies onto. Nil for an invoice sent before version 7 or found
         /// in the mailbox, which Ovation did not record.
         var issuingMessage: SentMessage? {
-            orderedSentMessages.last { $0.kind == .invoice }
+            orderedSentMessages.last { $0.kind.issuesTheInvoice }
         }
 
         /// `createdOn` HAS NO DEFAULT, deliberately. Each constructor has to say

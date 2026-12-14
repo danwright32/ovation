@@ -284,6 +284,29 @@ struct InvoiceHistoryTests {
         ])
     }
 
+    /// ovation#949. A corrected copy is its own kind of message, never read as a copy,
+    /// and never as the send that issued the invoice, which stays the first send:
+    /// a reminder replies onto that, and its subject is the one Gmail threads by.
+    @Test("a corrected invoice is its own entry, not a copy, and the first send still issued the invoice")
+    func acorrectionIsItsOwnEntry() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let first = Self.record(.invoice, on: invoice, dayOffset: -5, in: context)
+        Self.record(.correction, on: invoice, dayOffset: -2, to: ["accounts@example.com"], in: context)
+
+        #expect(Self.said(InvoiceHistory(invoice).entries) == [
+            "2 Nov | Draft created",
+            "7 Nov | Sent | to booker@example.com",
+            "10 Nov | Corrected invoice sent | to accounts@example.com",
+        ])
+        #expect(invoice.issuingMessage?.id == first.id, "a correction was taken for the send that issued the invoice")
+    }
+
+    @Test("every kind of message keeps the raw value it is stored under")
+    func everyKindKeepsItsStoredValue() {
+        #expect(SentMessageKind.allCases.map(\.rawValue) == ["invoice", "reminder", "copy", "correction"])
+    }
+
     /// An invoice sent before schema version 7, or found in the mailbox, has no record
     /// of who its first send went to, and the pane says so rather than drawing it
     /// from the client (L192). A reminder recorded since is still listed.

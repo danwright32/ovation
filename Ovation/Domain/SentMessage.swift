@@ -65,6 +65,9 @@ enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case invoice
     case reminder
     case copy
+    /// A corrected invoice sent in place of the version the client held
+    /// (ovation#46). Nothing sends one yet; ovation#952 builds the send.
+    case correction
 }
 
 extension OvationSchemaV11 {
@@ -112,6 +115,17 @@ extension OvationSchemaV11 {
 }
 
 extension SentMessageKind {
+    /// Whether this is the send that issued the invoice, the one a reminder replies
+    /// onto and whose subject Gmail threads by. A correction replaces the client's
+    /// copy but issues nothing: the invoice keeps its number and its first send.
+    /// Every kind named with no default, so a new kind has to answer.
+    var issuesTheInvoice: Bool {
+        switch self {
+        case .invoice: return true
+        case .reminder, .copy, .correction: return false
+        }
+    }
+
     init(_ kind: InvoiceMailKind) {
         switch kind {
         case .reminder: self = .reminder

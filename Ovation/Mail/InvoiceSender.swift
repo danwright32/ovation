@@ -173,10 +173,15 @@ actor InvoiceSender {
     /// What a reminder is threaded with: the send that issued the invoice, where
     /// Ovation recorded both its thread and its Message-ID (ovation#596). An invoice
     /// sent before version 7 has neither, and its reminder starts a thread of its own
-    /// rather than replying onto a guess.
+    /// rather than replying onto a guess. A copy starts its own thread, since it may go
+    /// to someone who was not on the first message.
     static func threading(_ kind: InvoiceMailKind,
                           onto issuing: SentMessage?) -> (threadId: String, inReplyTo: String, references: String?)? {
-        guard kind == .reminder, let issuing,
+        switch kind {
+        case .reminder: break
+        case .copy: return nil
+        }
+        guard let issuing,
               let thread = issuing.gmailThreadID, let parent = issuing.messageID else { return nil }
         return (thread, parent, MailThreading.references(parentReferences: nil, parentMessageID: parent))
     }
