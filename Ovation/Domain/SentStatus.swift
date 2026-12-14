@@ -115,10 +115,10 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
     var needsAPerson: Bool {
         switch self {
         // BOTH ARE WORK FOR DAN, by different routes. Ovation re-reads the mailbox
-        // for both every hour (`SentFolderCheck`, ovation#45), but a match that could
-        // not answer may never answer, and an attempt Gmail never answered cannot be
-        // re-sent, because re-sending is how a client gets the invoice twice. So
-        // neither waits on the re-check alone.
+        // every hour for an invoice it could not determine (`SentFolderCheck`,
+        // ovation#45), but a match that could not answer may never answer. An
+        // attempt is never re-read: only Ovation's own send or Dan settles it, and it
+        // cannot be re-sent, because re-sending is how a client gets the invoice twice.
         case .couldNotDetermine, .attempting: return true
         case .notSent, .sent: return false
         }
