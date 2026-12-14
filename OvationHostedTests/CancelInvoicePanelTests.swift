@@ -92,7 +92,8 @@ struct CancelInvoicePanelTests {
     /// app's own source does, with the cancellation writer given or absent.
     private static func window(
         _ world: World, heard: Heard, edits: InvoiceEditCommand,
-        writer: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?
+        writer: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?,
+        newInvoice: NewInvoiceCommand? = nil
     ) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
@@ -109,10 +110,11 @@ struct CancelInvoicePanelTests {
                 let reader = ModelContext(container)
                 guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
                     .first(where: { $0.persistentModelID == id }) else { return nil }
-                return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: today)
+                return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
             },
             writeCancellation: writer,
-            edits: edits)
+            edits: edits,
+            newInvoice: newInvoice)
     }
 
     private static func shell(of root: RootView) throws -> ShellView {
@@ -182,9 +184,11 @@ struct CancelInvoicePanelTests {
 
     /// The window on screen with the invoice open and the menu's action pressed.
     private static func asked(_ world: World, heard: Heard, edits: InvoiceEditCommand,
-                              writer: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?
+                              writer: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?,
+                              newInvoice: NewInvoiceCommand? = nil
     ) async throws -> ShellView {
-        let shell = try shell(of: window(world, heard: heard, edits: edits, writer: writer))
+        let shell = try shell(of: window(world, heard: heard, edits: edits, writer: writer,
+                                         newInvoice: newInvoice))
         ViewHosting.host(view: shell)
         try await open(world, in: shell)
         #expect(InvoiceEditCommand.offersToCancel(edits.open),
@@ -348,6 +352,38 @@ struct CancelInvoicePanelTests {
 
         let seen = try await Self.wait(in: shell) { $0.words == ["Close"] }
         #expect(seen.texts == [sentence, "Close"])
+    }
+
+    // MARK: New invoice (ovation#914)
+
+    @Test("while the cancel panel is open New invoice is refused with the reason, a press makes no draft and leaves the panel over its invoice, and the refusal stops when the panel closes")
+    func newInvoiceIsRefusedOverTheCancelPanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let command = NewInvoiceCommand()
+        let shell = try await Self.asked(world, heard: heard, edits: InvoiceEditCommand(),
+                                         writer: Self.realWriter(world, heard), newInvoice: command)
+        defer { ViewHosting.expel() }
+        let asking = try await Self.wait(in: shell) { $0.panel != nil }
+        try #require(asking.panel != nil, "the cancel panel never opened, so nothing below is judged")
+        for _ in 0..<300 where command.whyTheScreenIsBusy == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(command.whyItCannotRun(container: world.container)
+                == "The Cancel this invoice panel is open. Close it before starting a new invoice.")
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        #expect(command.press(now: Self.noon, container: world.container, problems: problems) == nil)
+        #expect(try world.count() == 1, "a draft was made under an open panel")
+        let under = try await Self.look(at: shell)
+        #expect(under.state == "Invoice 1042", "another invoice took its place")
+        #expect(under.panel != nil, "the press closed the panel")
+        #expect(heard.choices.isEmpty, "the press reached the cancellation writer")
+
+        try await Self.press("Keep it", in: shell)
+        for _ in 0..<300 where command.whyTheScreenIsBusy != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(command.whyItCannotRun(container: world.container) == nil)
     }
 
     // MARK: a launch with no store

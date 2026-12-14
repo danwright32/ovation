@@ -91,6 +91,12 @@ struct RootView: View {
     /// has no store, and then the invoice screen offers no Review to press.
     var reviewer: InvoiceReviewer?
 
+    /// ovation#914. The one write a draft made from scratch has, and File > New
+    /// invoice, which the shell opens the drafts of. Passed through for the same
+    /// reason as the rest.
+    var writeFromScratch: ((PersistentIdentifier, FromScratchChange) async -> String?)?
+    var newInvoice: NewInvoiceCommand?
+
     /// ovation#246. What the launch is doing, while it is doing it. Nil in every
     /// hosted test written before there was one, and in that case the window is
     /// exactly what it has always been.
@@ -137,7 +143,8 @@ struct RootView: View {
                       writeCancellation: writeCancellation,
                       clients: clients, writePaymentTerm: writePaymentTerm,
                       acknowledgeSharedAddress: acknowledgeSharedAddress,
-                      edits: edits, reviewer: reviewer)
+                      edits: edits, reviewer: reviewer,
+                      writeFromScratch: writeFromScratch, newInvoice: newInvoice)
         } else {
             problemsWindow
         }

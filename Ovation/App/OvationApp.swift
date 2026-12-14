@@ -62,6 +62,9 @@ struct OvationApp: App {
     /// fails the Release build. `scripts/build-products.sh` builds both for
     /// exactly this reason.
     @State private var edits = InvoiceEditCommand()
+    /// ovation#914. File > New invoice. The menu below presses it and the shell
+    /// opens the draft it makes.
+    @State private var newInvoice = NewInvoiceCommand()
     /// ovation#246. What the window shows while the launch runs behind it.
     @State private var progress = LaunchProgress()
     /// Whether the second copy check said this one may run, carried from init so
@@ -460,6 +463,10 @@ struct OvationApp: App {
         if let container = openedStore.container {
             // ovation#362. Before any screen has the store, so no review is open yet.
             await AbandonedReviewNumbers.giveBack(over: container, problems: store, now: Date())
+            // ovation#914. Before any screen has the store, for the same reason: a
+            // draft from scratch a quit left with no client and nothing on it is open
+            // on no screen.
+            await BlankDraftsLeftAtQuit.discard(over: container, problems: store, now: Date())
             let context = ModelContext(container)
             rosterPair = RosterLaunch.presenters(
                 fetchClients: { try context.fetch(FetchDescriptor<Client>()) },
@@ -543,10 +550,15 @@ struct OvationApp: App {
                      // `check-invoice-footer-source.sh` refused the first version,
                      // which passed `.fixed` here. Read per opening rather than once,
                      // because Dan can change Settings between two invoices.
-                     openInvoice: { [invoiceList] id in
+                     //
+                     // THE LAUNCH DAY IS SETTINGS' TOO, for the same reason: work
+                     // before it is billed in QuickBooks, so a screen judged without
+                     // it would offer Review on an invoice that would bill twice.
+                     openInvoice: { [invoiceList, launchCutoff] id in
                          invoiceList?.screen(
                              for: id,
-                             footer: InvoiceFooterSetting(defaults: .standard).footer)
+                             footer: InvoiceFooterSetting(defaults: .standard).footer,
+                             launch: launchCutoff.cutoff)
                      },
                      // ovation#457. THE WRITE IS AN ACTOR'S, never the view's
                      // (PRD 51l). It answers with a sentence when it refuses, which
@@ -785,10 +797,28 @@ struct OvationApp: App {
                      reviewer: opened.map { container in
                          InvoiceReviewer(container: container,
                                          footer: { InvoiceFooterSetting(defaults: .standard).footer },
+                                         launch: { [launchCutoff] in launchCutoff.cutoff },
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
                                          makeSender: { settings in Self.gmailSender(for: settings) },
                                          clock: { Date() })
                      },
+                     // ovation#914. The client, the kind and the date of the work on
+                     // a draft made from scratch, and its leaving, through the one
+                     // actor that makes such a draft.
+                     writeFromScratch: opened.map { container in
+                         { invoice, change in
+                             do {
+                                 try await FromScratchDrafter(modelContainer: container)
+                                     .apply(change, to: invoice)
+                                 return nil
+                             } catch let refusal as FromScratchChangeRefusal {
+                                 return refusal.sentence
+                             } catch {
+                                 return "That could not be saved: \(error)"
+                             }
+                         }
+                     },
+                     newInvoice: newInvoice,
                      progress: progress)
                 // THE WINDOW IS UP BEFORE ANY OF THIS RUNS (ovation#246). The
                 // order inside the launch is unchanged; what changed is that
@@ -847,6 +877,17 @@ struct OvationApp: App {
         // a control that is not there cannot be asked why (L49).
         .commands {
             CommandGroup(after: .newItem) {
+                // ovation#914, PRD 2. An invoice with no booking behind it. First in
+                // the group and on Command N, where a Mac app's New is looked for.
+                // Never hidden, disabled with its reason, as the entries below are.
+                Button(NewInvoiceCommand.title) {
+                    newInvoice.press(now: Date(), container: opened, problems: store)
+                }
+                .keyboardShortcut("n", modifiers: .command)
+                .disabled(newInvoice.whyItCannotRun(container: opened) != nil)
+                if let why = newInvoice.whyItCannotRun(container: opened) {
+                    Text(why).font(.footnote)
+                }
                 Button(YearEndExportCommand.title) { runExport() }
                     .disabled(whyTheExportCannotRun != nil)
                 if let why = whyTheExportCannotRun {

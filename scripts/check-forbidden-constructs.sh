@@ -153,8 +153,8 @@ RULES = (
         "name": "the invoice is not the send gate",
         "tokens": ("maySend",),
         "because": (
-            "The one send gate is ReviewGate.refusal(for:footer:), which takes the "
-            "invoice AND the footer. Since ovation#319 two of the reasons an invoice "
+            "The one send gate is ReviewGate.refusal(for:footer:launch:), which takes "
+            "the invoice, the footer AND the launch day. Several of the reasons an invoice "
             "may not go out live in Settings rather than on the invoice, so anything "
             "reading the invoice alone answers half the question while its NAME "
             "answers all of it, and the name is what a caller acts on (L263, L176, "

@@ -73,6 +73,7 @@ struct InvoiceResendTests {
                                gmail: InvoiceSenderTests.FakeGmail,
                                approved: [String] = ["booker@client.example"],
                                footer: InvoiceFooter = .fixed,
+                               launch: LaunchCutoff = .beforeAnyFixture,
                                chargedUnder: TaxStatus?? = nil,
                                readiness: InvoiceSenderTests.Readiness = .init(),
                                sender: InvoiceSender? = nil,
@@ -85,7 +86,7 @@ struct InvoiceResendTests {
         let charged = (try? Self.invoice(id, in: container))?.taxStatusCharged
         return await (sender ?? InvoiceSender(modelContainer: container)).resend(
             id, as: kind, render: render(chargedUnder: chargedUnder ?? charged), message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
-            settings: settings, footer: footer, approvedRecipients: approved,
+            settings: settings, footer: footer, launch: launch, approvedRecipients: approved,
             through: readiness.route(gmail), clock: { answeredAt }, saveRecord: saveRecord,
             findTarget: findTarget)
     }
@@ -115,6 +116,22 @@ struct InvoiceResendTests {
 
         #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]))
         #expect(gmail.sent.first?.subject.hasPrefix("Copy: Invoice 1123") == true)
+    }
+
+    /// THE LAUNCH DAY BILLS NOTHING TWICE ON A REMINDER: the invoice is already out,
+    /// so a reminder or a copy about work before launch day still goes (ovation#914).
+    @Test("a reminder or a copy of a sent invoice dated before launch day still goes", arguments: [
+        InvoiceMailKind.reminder, .copy,
+    ])
+    func aresendIsNotRefusedByLaunchDay(kind: InvoiceMailKind) async throws {
+        for launch in [LaunchCutoff.confirmed(LaunchDay(dayKey: "2026-10-26")!), .notConfirmed] {
+            let (container, id) = try Self.sent(paid: kind == .copy)
+            let gmail = InvoiceSenderTests.FakeGmail()
+
+            let outcome = await Self.resend(kind, id, in: container, gmail: gmail, launch: launch)
+
+            #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]), "\(kind) under \(launch)")
+        }
     }
 
     @Test("an invoice that was never sent is refused before Gmail is made ready", arguments: [
@@ -254,7 +271,7 @@ struct InvoiceResendTests {
                                  saveRecord: @escaping InvoiceSender.RecordSave = InvoiceSender.savingRecord)
         -> InvoiceReviewer {
         let noon = Self.noon
-        return InvoiceReviewer(container: container, footer: { .fixed }, settingsFile: settings,
+        return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
                                makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
                                clock: { noon }, saveRecord: saveRecord)
     }
@@ -595,19 +612,19 @@ struct InvoiceResendTests {
         let today = BusinessDate.stamping(Self.noon)
         let (owedContainer, owedID) = try Self.sent()
         let owed = InvoiceScreenPresenter(invoice: try Self.invoice(owedID, in: owedContainer),
-                                          footer: .fixed, today: today)
+                                          footer: .fixed, launch: .beforeAnyFixture, today: today)
         #expect(owed.footAction == .recordPayment)
         #expect(owed.footSecond == .reminder)
 
         let (paidContainer, paidID) = try Self.sent(paid: true)
         let paid = InvoiceScreenPresenter(invoice: try Self.invoice(paidID, in: paidContainer),
-                                          footer: .fixed, today: today)
+                                          footer: .fixed, launch: .beforeAnyFixture, today: today)
         #expect(paid.footAction == .paidInFull)
         #expect(paid.footSecond == .copy)
 
         let (draftContainer, draftID) = try Self.sent(sent: false)
         let draft = InvoiceScreenPresenter(invoice: try Self.invoice(draftID, in: draftContainer),
-                                           footer: .fixed, today: today)
+                                           footer: .fixed, launch: .beforeAnyFixture, today: today)
         #expect(draft.footSecond == nil)
     }
 
@@ -629,7 +646,7 @@ struct InvoiceResendTests {
         try context.save()
 
         #expect(invoice.isPaidInFull)
-        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: day)
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: day)
         #expect(presenter.footAction == .paidInFull)
         #expect(presenter.footSecond == .copy)
     }

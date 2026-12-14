@@ -34,7 +34,7 @@ struct InvoicePaymentViewTests {
     }
 
     private static func present(_ invoice: Invoice) -> InvoiceScreenPresenter {
-        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: today)
+        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
     }
 
     /// Controls that record what they were asked to do.

@@ -49,7 +49,8 @@ actor InvoiceSender {
     }
 
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
-              settings: SendingSettings, footer: InvoiceFooter, approvedRecipients: [String],
+              settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
+              approvedRecipients: [String],
               through route: SendingRoute, clock: @Sendable () -> Date) async -> InvoiceSendOutcome {
         let sender = route.sender
         guard let invoice = try? modelContext.fetch(FetchDescriptor<Invoice>())
@@ -67,7 +68,7 @@ actor InvoiceSender {
         guard let number = invoice.number else {
             return .refused("This invoice has no number yet, so nothing was sent.")
         }
-        if let waiting = ReviewGate.refusal(for: invoice, footer: footer) {
+        if let waiting = ReviewGate.refusal(for: invoice, footer: footer, launch: launch) {
             return .refused(waiting)
         }
         // Bound first rather than read as `invoice.client?.member`: that form trips a
@@ -193,6 +194,7 @@ actor InvoiceSender {
     /// `SentMessage` the history lists (ovation#596), and nothing else.
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
+                launch: LaunchCutoff,
                 approvedRecipients: [String], through route: SendingRoute,
                 clock: @Sendable () -> Date,
                 saveRecord: RecordSave = InvoiceSender.savingRecord,
@@ -206,7 +208,7 @@ actor InvoiceSender {
         guard let number = invoice.number else {
             return .refused("This invoice has no number, so nothing was sent.")
         }
-        if let waiting = ReviewGate.refusal(for: invoice, footer: footer) {
+        if let waiting = ReviewGate.refusal(for: invoice, footer: footer, launch: launch) {
             return .refused(waiting)
         }
         let client = invoice.client

@@ -408,7 +408,12 @@ struct InvoiceListView: View {
                 ActionWord(word: action, size: 12.5,
                            press: Self.press(action, on: row, open: open, settle: settle, review: review,
                                              remind: remind),
-                           notYet: Self.notYet(action))
+                           notYet: Self.notYet(action, on: row))
+                    // ON ONE LINE, WHATEVER THE WORD. A word wider than its column
+                    // runs left into the gap before the amount, as the design
+                    // record draws `Add tax status`, where wrapping it would make
+                    // its row taller than the rows around it.
+                    .fixedSize()
             }
         }
     }
@@ -425,7 +430,7 @@ struct InvoiceListView: View {
                               review: ((PersistentIdentifier) -> Void)?,
                               remind: ((PersistentIdentifier) -> Void)?)
         -> (() -> Void)? {
-        switch InvoiceListPresenter.Action.destination(of: action) {
+        switch InvoiceListPresenter.Action.destination(of: action, onADraftFromScratch: row.isADraftFromScratch) {
         case .theInvoiceScreen:
             guard let open else { return nil }
             return { open(row.invoiceID) }
@@ -446,8 +451,9 @@ struct InvoiceListView: View {
     /// What a screen reader hears after a word that cannot be pressed. It names
     /// what is missing rather than saying "not available", because a refusal has
     /// to say what would change it (L111).
-    private static func notYet(_ action: String) -> String? {
-        guard InvoiceListPresenter.Action.destination(of: action) == nil else { return nil }
+    private static func notYet(_ action: String, on row: InvoiceListPresenter.Row) -> String? {
+        guard InvoiceListPresenter.Action.destination(of: action, onADraftFromScratch: row.isADraftFromScratch) == nil
+        else { return nil }
         return "there is no screen for this yet"
     }
 

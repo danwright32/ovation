@@ -334,7 +334,7 @@ struct CancelInvoiceTests {
         }
 
         func screen(_ invoice: Invoice) -> InvoiceScreenPresenter {
-            InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: Self.today)
+            InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: Self.today)
         }
 
         /// Read back through a FRESH context, because the writer has its own.

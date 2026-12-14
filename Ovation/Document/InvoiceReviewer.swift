@@ -25,6 +25,7 @@ final class InvoiceReviewer {
 
     private let container: ModelContainer
     private let footer: () -> InvoiceFooter
+    private let launch: () -> LaunchCutoff
     private let settingsFile: URL?
     private let makeSender: @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>
     private let clock: @Sendable () -> Date
@@ -35,14 +36,18 @@ final class InvoiceReviewer {
     ///     send (a Debug build, a disposable launch), which is its own answer at Send.
     ///   - makeSender: Gmail for these settings, or why it cannot be had. Asked only at the
     ///     press, after everything else has been answered.
+    ///   - launch: the launch day as Settings holds it, read again at the press, so a
+    ///     day confirmed or changed while the sheet is open is the one the send is judged by.
     ///   - saveRecord: how a reminder's or a copy's record is saved, which only a test
     ///     replaces, to make that save fail (ovation#608).
-    init(container: ModelContainer, footer: @escaping () -> InvoiceFooter, settingsFile: URL?,
+    init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
+         launch: @escaping () -> LaunchCutoff, settingsFile: URL?,
          makeSender: @escaping @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>,
          clock: @escaping @Sendable () -> Date,
          saveRecord: @escaping InvoiceSender.RecordSave = InvoiceSender.savingRecord) {
         self.container = container
         self.footer = footer
+        self.launch = launch
         self.settingsFile = settingsFile
         self.makeSender = makeSender
         self.clock = clock
@@ -212,16 +217,19 @@ final class InvoiceReviewer {
         // ONE PRESS, ONE ROUTE: the first send and a reminder or a copy differ only in
         // which of the sender's two entries is asked, never in how Gmail is reached.
         let sender = InvoiceSender(modelContainer: container)
+        // THE LAUNCH DAY IS READ AT THE PRESS, like the settings above.
+        let launch = self.launch()
         let outcome: InvoiceSendOutcome
         if let kind = review.kind {
             outcome = await sender.resend(
                 review.invoiceID, as: kind, render: render, message: review.message, settings: settings,
-                footer: footer, approvedRecipients: review.goingTo, through: route, clock: clock,
-                saveRecord: saveRecord)
+                footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
+                clock: clock, saveRecord: saveRecord)
         } else {
             outcome = await sender.send(
                 review.invoiceID, render: render, message: review.message, settings: settings,
-                footer: footer, approvedRecipients: review.goingTo, through: route, clock: clock)
+                footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
+                clock: clock)
         }
         switch outcome {
         case .sent(let at, let to, let notRecorded):

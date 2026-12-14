@@ -90,14 +90,15 @@ struct InvoiceSenderTests {
                              settings: SendingSettings = settings,
                              message: String = "Hello,\n\nThe invoice is attached.\n\nThank you,\nDan",
                              approved: [String]? = nil, readiness: Readiness = .init(),
-                             rendered: RenderedInvoice? = nil)
+                             rendered: RenderedInvoice? = nil,
+                             launch: LaunchCutoff = .beforeAnyFixture)
     async -> InvoiceSendOutcome {
         let answeredAt = later
         // WHAT THE SHEET SHOWED, by default exactly who this settings file sends to.
         let shown = approved ?? settings.destination.recipients(forClient: ["booker@client.example"])
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered ?? renderAsStored(id, in: container), message: message, settings: settings, footer: footer,
-            approvedRecipients: shown, through: readiness.route(gmail), clock: { answeredAt })
+            launch: launch, approvedRecipients: shown, through: readiness.route(gmail), clock: { answeredAt })
     }
 
     /// Counts the moment Gmail is made ready, which is when a browser can open.
@@ -433,5 +434,40 @@ struct InvoiceSenderTests {
         guard case .refused(let sentence) = outcome else { Issue.record("got \(outcome)"); return }
         #expect(sentence == "Waiting on this client's tax status.")
         #expect(gmail.sent.isEmpty)
+    }
+
+    // MARK: what the launch day stops (ovation#914)
+
+    @Test("an unsent draft dated before launch day is not sent, and stays a draft", arguments: [
+        "confirmed the day after the work", "not confirmed",
+    ])
+    func adraftBeforeLaunchDayIsNotSent(launch: String) async throws {
+        let (container, id) = try Self.draft()
+        let gmail = FakeGmail()
+        let readiness = Readiness()
+        // The fixture's work is dated 2026-10-25.
+        let cutoff: LaunchCutoff = launch == "not confirmed"
+            ? .notConfirmed : .confirmed(try #require(LaunchDay(dayKey: "2026-10-26")))
+        let expected = ReviewGate.sentence(for: launch == "not confirmed" ? .launchDayNotConfirmed : .workBeforeLaunchDay)
+
+        let outcome = await Self.send(id, in: container, gmail: gmail, readiness: readiness, launch: cutoff)
+
+        guard case .refused(let sentence) = outcome else { Issue.record("\(launch): got \(outcome)"); return }
+        #expect(sentence == expected)
+        #expect(gmail.sent.isEmpty)
+        #expect(readiness.calls == 0, "\(launch): Gmail was made ready")
+        #expect(try Self.status(id, in: container) == .notSent)
+    }
+
+    @Test("an unsent draft dated on launch day is sent")
+    func adraftOnLaunchDayIsSent() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = FakeGmail()
+        let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2026-10-25")))
+
+        let outcome = await Self.send(id, in: container, gmail: gmail, launch: launch)
+
+        guard case .sent = outcome else { Issue.record("got \(outcome)"); return }
+        #expect(gmail.sent.count == 1)
     }
 }

@@ -172,7 +172,7 @@ struct InvoiceListViewTests {
                                    selected: .constant(nil), open: { opened.append($0) })
         let allRows = presenter.bands.flatMap { $0.rows }
         let wanted = try #require(allRows.first {
-            InvoiceListPresenter.Action.destination(of: $0.action ?? "") == .theInvoiceScreen
+            InvoiceListPresenter.Action.destination(of: $0.action ?? "", onADraftFromScratch: $0.isADraftFromScratch) == .theInvoiceScreen
         })
 
         try view.inspect().find(button: wanted.action ?? "").tap()

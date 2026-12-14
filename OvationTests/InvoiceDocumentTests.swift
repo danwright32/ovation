@@ -143,6 +143,16 @@ struct InvoiceDocumentTests {
         #expect(Self.refusal(invoice) == .noClient)
     }
 
+    @Test("an invoice with neither a client nor a due date is refused for the client, because the due date is counted from the client's terms")
+    func noClientIsSaidBeforeNoDueDate() throws {
+        let invoice = try Self.ordinary(try Self.store())
+        invoice.client = nil
+        invoice.dueDate = nil
+        #expect(Self.refusal(invoice) == .noClient)
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture)
+                == "This invoice has no client, so there is nobody to send it to.")
+    }
+
     @Test("a discount larger than the subtotal is refused rather than printing a negative amount due")
     func anOversizedDiscountIsRefused() throws {
         let invoice = try Self.ordinary(try Self.store())

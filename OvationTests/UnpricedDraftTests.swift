@@ -95,7 +95,7 @@ struct UnpricedDraftTests {
         try Self.shoot(on: invoice, from: "19:30", until: nil)
 
         #expect(invoice.refusals.contains(.shootEndTimeNotGiven))
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "Waiting on the time the shoot ended.")
     }
 
@@ -105,7 +105,7 @@ struct UnpricedDraftTests {
         let invoice = Self.invoice(context)
         try Self.shoot(on: invoice, from: nil, until: nil)
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "Waiting on the shoot's start and end times.")
     }
 
@@ -115,7 +115,7 @@ struct UnpricedDraftTests {
         let invoice = Self.invoice(context)
         try Self.shoot(on: invoice, from: nil, until: "21:00")
 
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "Waiting on the time the shoot started.")
     }
 
@@ -131,7 +131,7 @@ struct UnpricedDraftTests {
 
         #expect(invoice.refusals.contains(.shootEndTimeNotGiven))
         #expect(invoice.refusals.contains(.taxStatusNeverRecorded), "both are really present")
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "Waiting on the time the shoot ended.")
     }
 
@@ -145,7 +145,7 @@ struct UnpricedDraftTests {
         var footer = InvoiceFooter.fixed
         footer.payment = ""
 
-        #expect(ReviewGate.refusal(for: invoice, footer: footer) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: footer, launch: .beforeAnyFixture) ==
                 "Settings has no payment instructions, so no invoice can be sent.")
     }
 
@@ -175,7 +175,7 @@ struct UnpricedDraftTests {
 
         #expect(invoice.total == .zero, "a comped shoot really does come to nothing")
         #expect(invoice.isUnpriced == false)
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == nil,
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil,
                 "PRD 1b: no guard may refuse a zero invoice")
     }
 
@@ -195,7 +195,7 @@ struct UnpricedDraftTests {
 
         #expect(invoice.total == .zero)
         #expect(invoice.refusals.contains(.nothingIsBeingCharged))
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) ==
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "There is nothing on this invoice to charge for.")
     }
 
@@ -214,7 +214,7 @@ struct UnpricedDraftTests {
 
         #expect(invoice.total == .zero, "both come to nothing, which is the point")
         #expect(!invoice.refusals.contains(.nothingIsBeingCharged))
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == nil)
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil)
     }
 
     /// AND IT IS NOT FOLDED INTO `isUnpriced`, which is a different question. That

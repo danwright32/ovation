@@ -204,14 +204,10 @@ actor BookingDrafter {
         // THE INVOICE IS DATED FROM THE SHOOT, never from `committedAt`, which is
         // the distinction an unconsumed record turning up months later depends
         // on. A booking whose day cannot be read was refused above.
-        let invoice = Invoice(client: client, kind: .photography, invoiceDate: shootDay,
-                              hourlyRate: rate, taxRate: .newYorkCity, createdOn: day)
-        // THE CLIENT'S STANDING TERMS, set on the Clients screen (PRD 51j), and PRD
-        // 5.7's fourteen days where none is recorded. Read through the one mapping
-        // the screen shows them by, so the draft is dated by the term the client's
-        // page says.
-        let term = PaymentTerms.standing(days: client.paymentTermDays)
-        invoice.dueDate = BusinessCalendar.day(term.days, after: shootDay)
+        // The due date comes from the client's standing terms, through the one
+        // constructor an invoice made from scratch uses too.
+        let invoice = Invoice.draft(for: client, kind: .fromABooking, workDay: shootDay,
+                                    at: rate, createdOn: day)
         modelContext.insert(invoice)
 
         let shoot = Shoot(name: record.booking.shootName,

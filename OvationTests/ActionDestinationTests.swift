@@ -18,7 +18,7 @@ struct ActionDestinationTests {
     /// the shoot's times is what that screen offers (ovation#467).
     @Test("Add hours goes to the invoice screen, which is the screen that types them")
     func addhoursGoesToTheInvoiceScreen() {
-        #expect(InvoiceListPresenter.Action.destination(of: InvoiceListPresenter.Action.addHours)
+        #expect(InvoiceListPresenter.Action.destination(of: InvoiceListPresenter.Action.addHours, onADraftFromScratch: false)
                     == .theInvoiceScreen)
     }
 
@@ -29,7 +29,7 @@ struct ActionDestinationTests {
     func markunsentSettlesTheSend() {
         let word = InvoiceListPresenter.Action.markUnsent
         #expect(word == "Mark unsent")
-        #expect(InvoiceListPresenter.Action.destination(of: word) == .settleTheSend)
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == .settleTheSend)
         #expect(InvoiceListPresenter.cardLine(for: word) == "To confirm")
     }
 
@@ -39,7 +39,7 @@ struct ActionDestinationTests {
     @Test("Send opens the review sheet, and still counts under To send")
     func sendOpensTheReviewSheet() {
         let word = InvoiceListPresenter.Action.send
-        #expect(InvoiceListPresenter.Action.destination(of: word) == .theReviewSheet)
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == .theReviewSheet)
         #expect(InvoiceListPresenter.cardLine(for: word) == "To send")
     }
 
@@ -49,7 +49,7 @@ struct ActionDestinationTests {
     @Test("Remind opens the review sheet on a reminder, and still counts under To chase")
     func remindOpensTheReminder() {
         let word = InvoiceListPresenter.Action.remind
-        #expect(InvoiceListPresenter.Action.destination(of: word) == .theReminderSheet)
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == .theReminderSheet)
         #expect(InvoiceListPresenter.cardLine(for: word) == "To chase")
     }
 
@@ -59,35 +59,69 @@ struct ActionDestinationTests {
     /// (L41, L113).
     @Test("every other word has nowhere to go, and is enumerated rather than assumed")
     func everyotherWordHasNowhereToGo() {
-        let live = [InvoiceListPresenter.Action.addHours, InvoiceListPresenter.Action.markUnsent,
+        let live = [InvoiceListPresenter.Action.addHours, InvoiceListPresenter.Action.addALine,
+                    InvoiceListPresenter.Action.markUnsent,
                     InvoiceListPresenter.Action.send, InvoiceListPresenter.Action.remind]
         let expected = Set(InvoiceListPresenter.Action.all).subtracting(live)
 
         let nowhere = Set(InvoiceListPresenter.Action.all
-            .filter { InvoiceListPresenter.Action.destination(of: $0) == nil })
+            .filter { InvoiceListPresenter.Action.destination(of: $0, onADraftFromScratch: false) == nil })
 
         #expect(nowhere == expected, "\(nowhere.symmetricDifference(expected)) disagrees")
+    }
+
+    /// ovation#914. A DRAFT MADE FROM SCRATCH SETS ITS OWN DATE ON THE INVOICE
+    /// SCREEN, so `Add date` on its row has somewhere to go, and on any other row
+    /// it still has not. `Choose` is the same: only such a draft chooses
+    /// its client on its screen. No other word is moved by which row it is on.
+    @Test("on a draft made from scratch Add date and Choose open the invoice screen, and every other word goes where it went")
+    func onADraftFromScratchAddDateOpensTheInvoiceScreen() {
+        let addDate = InvoiceListPresenter.Action.addDate
+        #expect(InvoiceListPresenter.Action.destination(of: addDate, onADraftFromScratch: true)
+                == .theInvoiceScreen)
+        #expect(InvoiceListPresenter.Action.destination(of: addDate, onADraftFromScratch: false) == nil)
+        let chooseAClient = InvoiceListPresenter.Action.chooseAClient
+        #expect(InvoiceListPresenter.Action.destination(of: chooseAClient, onADraftFromScratch: true)
+                == .theInvoiceScreen)
+        #expect(InvoiceListPresenter.Action.destination(of: chooseAClient, onADraftFromScratch: false) == nil)
+        #expect(InvoiceListPresenter.cardLine(for: chooseAClient) == nil, "a draft waiting on a client was counted as work to do")
+        for word in InvoiceListPresenter.Action.all where word != addDate && word != chooseAClient {
+            #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: true)
+                    == InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false),
+                    "\(word) goes somewhere else on a draft made from scratch")
+        }
+    }
+
+    /// ovation#914. A LINE IS ADDED ON THE INVOICE SCREEN, on any draft, so the
+    /// word goes there whatever stands behind the row it is on.
+    @Test("Add a line opens the invoice screen, on a booked draft and on one made from scratch",
+          arguments: [false, true])
+    func addALineOpensTheInvoiceScreen(fromScratch: Bool) {
+        #expect(InvoiceListPresenter.Action.destination(of: InvoiceListPresenter.Action.addALine,
+                                                        onADraftFromScratch: fromScratch)
+                == .theInvoiceScreen)
     }
 
     /// AND THE WORDS THEMSELVES ARE UNCHANGED, which is the constraint ovation#450
     /// names in as many words. PRD 46a counts the list's rows BY their action, so
     /// the sidebar card's five counts come off exactly these strings: a word
     /// softened into "Add hours when you can" would silently move a count (L683).
-    @Test("the eight words are exactly the eight the sidebar card counts by")
+    @Test("the words are exactly these, the ones the sidebar card counts by among them")
     func thewordsAreUnchanged() {
         #expect(InvoiceListPresenter.Action.all == [
             "Send", "Remind", "Mark cleared", "Mark unsent",
-            "Use it here", "Add date", "Add hours", "Add tax status",
+            "Use it here", "Add date", "Add hours", "Add tax status", "Add a line",
+            "Choose",
         ])
     }
 
     /// A WORD NOBODY DEFINED IS NOT LIVE. The lookup is over strings, so a typo
     /// at a call site must read as nowhere to go rather than as the live case,
     /// which would put back the dead control this exists to remove (L42).
-    @Test("a word that is not one of the eight has nowhere to go", arguments: [
+    @Test("a word that is not one of the list's own has nowhere to go", arguments: [
         "", "add hours", "Add Hours", "Add hours ", "Open",
     ])
     func anunknownWordIsNotLive(word: String) {
-        #expect(InvoiceListPresenter.Action.destination(of: word) == nil)
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == nil)
     }
 }

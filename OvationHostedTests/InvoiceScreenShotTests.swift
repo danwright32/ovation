@@ -302,7 +302,7 @@ struct InvoiceScreenShotTests {
                                              amount: paidByCheck, allocatedOn: today,
                                              source: .recordedWithThePayment))
         }
-        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, today: today,
+        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
                                       serviceTypes: types)
     }
 

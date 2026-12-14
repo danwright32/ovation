@@ -134,7 +134,12 @@ final class InvoiceScreenPresenter {
     /// The four columns, in the design's order.
     static let columns = ["Description", "Hours", "Rate", "Amount"]
 
+    /// The client's name, or `noClient` where the invoice has none.
     let client: String
+    /// What stands where a client's name would, on this screen and on the
+    /// invoice list's row alike, so one invoice is never nameless in one place and
+    /// said to have no client in the other.
+    static let noClient = "No client"
     /// The shoot and its date, under the client. Never empty: an invoice with no
     /// shoot says so, because an empty line reads as a screen still loading (L10).
     let shoot: String
@@ -335,6 +340,55 @@ final class InvoiceScreenPresenter {
     /// guarded (L196).
     let mayEdit: Bool
 
+    /// What the head of a draft made from scratch offers, or nil on every other
+    /// invoice. ovation#914, PRD 2 and 2a.
+    ///
+    /// ONLY WHILE NOTHING STANDS BEHIND THE INVOICE AND IT IS UNSENT, which is the
+    /// rule `FromScratchDrafter.apply` refuses by, read off the same two facts: a
+    /// booked draft takes its client, kind and date from its booking, and a sent
+    /// invoice keeps what the client was told.
+    let fromScratch: FromScratchHead?
+
+    struct FromScratchHead: Equatable {
+        struct ClientChoice: Equatable {
+            let id: PersistentIdentifier
+            /// What the list tells two clients of one name apart by.
+            let key: String
+            let name: String
+            let isCurrent: Bool
+        }
+
+        struct KindChoice: Equatable {
+            let kind: InvoiceKind
+            let says: String
+            let isCurrent: Bool
+        }
+
+        /// Every client the store holds and no other, in the Clients screen's order,
+        /// or nil where they could not be read out of it. NEVER AN EMPTY LIST
+        /// STANDING FOR A FAILURE: a store holding no client is an empty list, and
+        /// a list that was never read offers nothing to choose and says why.
+        let clients: [ClientChoice]?
+        /// Whether the draft has a client. READ OFF THE DRAFT, never off the list,
+        /// so clients that could not be read do not make a draft that has one look
+        /// like a blank draft, which leaving the screen removes.
+        let clientIsChosen: Bool
+        /// What the head says where the clients could not be read. It names what
+        /// cannot be done here and points at the rail, where the failure itself is
+        /// written, as the list's and the Clients screen's own such states do.
+        static let clientsCouldNotBeRead = "The clients could not be read, so this invoice's client "
+            + "cannot be chosen or changed here. What went wrong is at the foot of the rail."
+        /// `InvoiceKind.offered`, in its order.
+        let kinds: [KindChoice]
+        /// The kind as chosen, or nil until one is.
+        var kind: String? { kinds.first(where: \.isCurrent)?.says }
+        /// The date of the work, written, or nil until it is given.
+        let workDay: String?
+        /// The day the screen was read on, which a refused typed date shows as its
+        /// example when the draft has no date of its own yet.
+        let today: BusinessDate
+    }
+
     var mayReview: Bool { refusal == nil }
 
     /// What pressing Cancel this invoice finds (ovation#47, PRD 13 and 13a).
@@ -359,8 +413,10 @@ final class InvoiceScreenPresenter {
     /// apply any longer (Dan, ovation#47).
     var drawsTheFoot: Bool { cancelledBand == nil }
 
-    init(invoice: Invoice, footer: InvoiceFooter, today: BusinessDate,
-         serviceTypes: [ServiceType] = []) {
+    /// - Parameter clients: what a draft made from scratch chooses its client from,
+    ///   or nil where they could not be read out of the store.
+    init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
+         serviceTypes: [ServiceType] = [], clients: [Client]? = []) {
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
         self.serviceTypes = serviceTypes
@@ -371,7 +427,7 @@ final class InvoiceScreenPresenter {
         // Bound first rather than read as `invoice.client?.member`: that form trips a
         // compiler fault that depends on how files are batched (ovation#497).
         let invoiceClient = invoice.client
-        client = invoiceClient?.name ?? "No client"
+        client = invoiceClient?.name ?? Self.noClient
         shoot = Self.shootLine(invoice)
         lines = Self.rows(of: invoice)
         let charged = Self.moneyRows(invoice)
@@ -403,7 +459,7 @@ final class InvoiceScreenPresenter {
         // about one invoice (L118, L370). It is the whole question including the
         // footer's two reasons, because a screen offering Review must refuse
         // exactly what Review refuses (L651).
-        refusal = ReviewGate.refusal(for: invoice, footer: footer)
+        refusal = ReviewGate.refusal(for: invoice, footer: footer, launch: launch)
         // ONE READING, used by the question itself and by the foot's decision
         // about whether to repeat it, so the two cannot disagree (L16).
         // THE FIGURE IS DRAWN ON A SENT INVOICE AND THE CONTROLS ARE NOT, which
@@ -427,6 +483,23 @@ final class InvoiceScreenPresenter {
         refusalAtTheFoot = refusal.map(answered.contains) == true ? nil : refusal
         shoots = invoice.orderedShoots.map { Self.timed($0, on: invoice) }
         mayEdit = invoice.sentStatus == .notSent
+        fromScratch = invoice.isADraftFromScratch
+            ? FromScratchHead(
+                clients: clients.map { read in
+                    ClientsPresenter.inNameOrder(read).map {
+                        FromScratchHead.ClientChoice(
+                            id: $0.persistentModelID, key: $0.id.uuidString, name: $0.name,
+                            isCurrent: $0.persistentModelID == invoiceClient?.persistentModelID)
+                    }
+                },
+                clientIsChosen: invoiceClient != nil,
+                kinds: InvoiceKind.offered.map {
+                    FromScratchHead.KindChoice(kind: $0, says: $0.exportLabel,
+                                               isCurrent: $0 == invoice.kind)
+                },
+                workDay: invoice.invoiceDate.flatMap(BusinessCalendar.shortDate),
+                today: today)
+            : nil
         // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
         // so an entry that is drawn always has something to open.
         cancelling = InvoiceEditCommand.offersToCancel(editMenuFacts)
@@ -537,6 +610,14 @@ final class InvoiceScreenPresenter {
     /// The shoot and its day, or what the invoice has instead.
     private static func shootLine(_ invoice: Invoice) -> String {
         let shoots = invoice.orderedShoots
+        if invoice.wasMadeFromScratch {
+            // ovation#914. An invoice with nothing behind it says what it is for and
+            // the date of the work where a booked one names its shoot, and says
+            // which of the two is still missing.
+            let kind = invoice.kind.wasRecorded ? invoice.kind.exportLabel : "No kind chosen"
+            let day = invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "no date given"
+            return "\(kind), \(day)"
+        }
         guard let first = shoots.first else {
             // PRD 4 puts rush turnaround and preview images on the invoice rather
             // than on a shoot, so an invoice can legitimately have none. It says so

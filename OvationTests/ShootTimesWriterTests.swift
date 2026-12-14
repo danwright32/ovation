@@ -66,7 +66,7 @@ struct ShootTimesWriterTests {
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.isUnpriced == false, "both times are in and it still reads as unpriced")
         #expect(invoice.total > .zero, "1.5 hours at $250 and the invoice comes to nothing")
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == nil,
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil,
                 "the times were supplied and the draft still cannot be reviewed")
     }
 
@@ -80,7 +80,7 @@ struct ShootTimesWriterTests {
         try await ShootTimesWriter(modelContainer: container).setStart(ClockTime("19:00"), on: shoot)
 
         let invoice = try Self.read(invoiceID, in: container)
-        #expect(ReviewGate.refusal(for: invoice, footer: .fixed) == "Waiting on the time the shoot ended.")
+        #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == "Waiting on the time the shoot ended.")
     }
 
     // MARK: clearing a time
@@ -162,14 +162,14 @@ struct ShootTimesWriterTests {
                                        problems: ProblemsStore(journal: InMemoryProblemsJournal()),
                                        now: { Self.noon })
         defer { source.stop() }
-        let before = try #require(source.screen(for: invoiceID, footer: .fixed))
+        let before = try #require(source.screen(for: invoiceID, footer: .fixed, launch: .beforeAnyFixture))
         #expect(before.lines.first?.amount == "Needs the times")
 
         let writer = ShootTimesWriter(modelContainer: container)
         try await writer.setStart(ClockTime("19:00"), on: shoot)
         try await writer.setEnd(ClockTime("20:30"), on: shoot)
 
-        let after = try #require(source.screen(for: invoiceID, footer: .fixed))
+        let after = try #require(source.screen(for: invoiceID, footer: .fixed, launch: .beforeAnyFixture))
         #expect(after.lines.first?.amount == "375.00", "the line still says \(after.lines.first?.amount ?? "")")
         #expect(after.shoots.first?.derived
                     == "1h 30m, billed as 1.5 hours, rounded to the nearest quarter")
