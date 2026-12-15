@@ -529,7 +529,7 @@ check_exit "an actor doing exactly this work is not refused, so the scope is rea
 # price it through a different shoot than the invoice does, so a total of the
 # stored lines can differ from the total the invoice prints.
 # ---------------------------------------------------------------------------
-check "the charged sum rule still names the shape the credit writer was written in" \
+check "the charged sum rule names the plainest total of the stored lines" \
     "$(printf '%s\n' "$CHARGED" | grep -c -F -x 'Money.sum(of: invoice.lineItems.map(\.amount))')" "1"
 
 n=0

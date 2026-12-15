@@ -101,8 +101,7 @@ It is a PATTERN rather than a token list, because the thing refused is a shape:
 a collection of stored lines (`lineItems`, `orderedLineItems`) with an amount
 read off each member on the same line, as `\\.amount` or `$0.amount`. One line's
 amount on its own (`lineItems.first?.amount`) is not a total and is not refused.
-`InvoiceCharges.pricing` sums its own `lines` through `amount(of:)`, which is not
-this shape. Every shape in `CHARGED_SUM_RULE["shapes"]`
+Every shape in `CHARGED_SUM_RULE["shapes"]`
 is planted by the suite and must be refused (L1).
 
 Its known gaps, stated rather than discovered: a sum written across several
