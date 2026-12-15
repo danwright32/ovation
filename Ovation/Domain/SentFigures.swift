@@ -30,7 +30,7 @@ extension SentFigures {
     /// disagree about a total or a status.
     init(of invoice: Invoice) {
         self.init(total: invoice.total, tax: invoice.tax, discount: invoice.discountAmount,
-                  paid: invoice.amountPaid, owed: max(invoice.amountOutstanding, .zero),
+                  paid: invoice.amountPaid, owed: invoice.amountDue,
                   chargedUnder: invoice.taxStatusCharged, taxRate: invoice.taxRate)
     }
 }
