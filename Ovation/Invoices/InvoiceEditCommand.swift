@@ -94,6 +94,10 @@ final class InvoiceEditCommand {
     /// asking panel and writes nothing itself. Nil where this launch has no store
     /// to write to.
     var cancelInvoice: ((PersistentIdentifier) -> Void)?
+    /// What Edit and resend does, given by the shell: it opens the correction to
+    /// the invoice on screen, or the one already waiting. Nil where this launch
+    /// has no store to write to.
+    var editAndResend: ((PersistentIdentifier) -> Void)?
 
     /// The entry's words, the design record's own.
     static let addDiscountTitle = "Add a discount"
@@ -251,6 +255,32 @@ final class InvoiceEditCommand {
     /// a store with nothing registered. The invoice's own reasons are the panel's.
     func whyTheCancelEntryIsDisabled(container: ModelContainer?) -> String? {
         Self.whyNothingWouldRun(writerIsThere: cancelInvoice != nil, container: container)
+    }
+
+    // MARK: correcting a sent invoice, PRD 11a (ovation#951)
+
+    /// The entry's words, the design record's own, and the words the refusal of a
+    /// paid invoice's cancellation sends Dan to.
+    static let editAndResendTitle = "Edit and resend"
+
+    /// Whether the entry is drawn at all: on an open invoice the client holds,
+    /// and nowhere else.
+    ///
+    /// DRAWN EXACTLY WHERE A CORRECTION OPENS (`CorrectionRefusal.refusingToOpen`):
+    /// a draft is changed as it is, a send Ovation has not settled may be in
+    /// nobody's hands, and a closed invoice is no longer owed.
+    ///
+    /// AN INVOICE ALREADY BEING CORRECTED STILL DRAWS IT, because a second press
+    /// opens the correction that is waiting.
+    static func offersToEditAndResend(_ open: Open?) -> Bool {
+        guard let open, !open.isClosed else { return false }
+        return open.sentStatus.wasSent
+    }
+
+    /// Why pressing Edit and resend would do nothing right now, or nil when a
+    /// press opens the correction. Only the two causes every entry shares.
+    func whyTheEditAndResendEntryIsDisabled(container: ModelContainer?) -> String? {
+        Self.whyNothingWouldRun(writerIsThere: editAndResend != nil, container: container)
     }
 
     // MARK: what the menu draws (ovation#657)
