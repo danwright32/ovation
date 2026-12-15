@@ -328,7 +328,7 @@ struct InvoiceEditCommandTests {
     /// store, not a prefix typed here, which could not fail if one drifted.
     @Test("every menu entry with no store open says the one shared sentence")
     func everyEntryWithNoStoreSaysTheSharedSentence() throws {
-        let export = YearEndExportCommand(directory: nil, runRecord: nil)
+        let export = YearEndExportCommand(directory: nil, runRecord: nil, documents: nil)
         // The store is judged before the launch day (ovation#655), so an
         // unconfirmed day in throwaway defaults reaches the same sentence.
         let throwaway = try ThrowawayDefaults()

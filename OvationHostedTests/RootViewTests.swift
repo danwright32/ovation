@@ -217,7 +217,7 @@ struct RootViewTests {
         let (store, presenter) = make()
         let roster = Self.rosterNeeding(0)
         let shell = ShellPresenter(selected: .invoices, rosterHasWork: { !roster.isSettled })
-        let command = YearEndExportCommand(directory: nil, runRecord: nil)
+        let command = YearEndExportCommand(directory: nil, runRecord: nil, documents: nil)
         command.began(at: at(10))
 
         let view = RootView(presenter: presenter, store: store, now: { at(11) },
@@ -235,7 +235,7 @@ struct RootViewTests {
         let (store, presenter) = make()
         let roster = Self.rosterNeeding(0)
         let shell = ShellPresenter(selected: .invoices, rosterHasWork: { !roster.isSettled })
-        let command = YearEndExportCommand(directory: nil, runRecord: nil)
+        let command = YearEndExportCommand(directory: nil, runRecord: nil, documents: nil)
 
         let view = RootView(presenter: presenter, store: store, now: { at(11) },
                             exportCommand: command, roster: roster, shell: shell)

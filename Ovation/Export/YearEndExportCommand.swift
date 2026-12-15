@@ -70,10 +70,13 @@ final class YearEndExportCommand {
     /// also one fewer pair that could disagree (L544).
     let directory: URL?
     let runRecord: URL?
+    /// The kept PDFs' folder, which the export copies from (ovation#953).
+    let documents: URL?
 
-    init(directory: URL?, runRecord: URL?) {
+    init(directory: URL?, runRecord: URL?, documents: URL?) {
         self.directory = directory
         self.runRecord = runRecord
+        self.documents = documents
     }
 
     /// The command for THIS launch, or one that can only explain why it cannot
@@ -91,14 +94,15 @@ final class YearEndExportCommand {
     /// the convention the floor rests on untrue.
     static func forThisLaunch() -> YearEndExportCommand {
         guard let directory = YearEndExport.liveExportDirectory(),
-              let record = ExportRunLog.liveExportRunRecord() else {
-            return YearEndExportCommand(directory: nil, runRecord: nil)
+              let record = ExportRunLog.liveExportRunRecord(),
+              let documents = DocumentStore.liveRoot() else {
+            return YearEndExportCommand(directory: nil, runRecord: nil, documents: nil)
         }
-        return YearEndExportCommand(directory: directory, runRecord: record)
+        return YearEndExportCommand(directory: directory, runRecord: record, documents: documents)
     }
 
     var mayRun: Bool {
-        guard directory != nil, runRecord != nil else { return false }
+        guard directory != nil, runRecord != nil, documents != nil else { return false }
         if case .running = progress { return false }
         return true
     }
@@ -122,7 +126,7 @@ final class YearEndExportCommand {
             return "An export started at \(BusinessCalendar.dayKey(for: since)) is still "
                 + "running. Two at once would write the same three files over each other."
         }
-        guard directory != nil, runRecord != nil else {
+        guard directory != nil, runRecord != nil, documents != nil else {
             return "This launch has nowhere to write an export. It is a throwaway run, "
                 + "kept away from the real records on purpose, so there is no export "
                 + "folder and no record of past runs to add to."
@@ -172,7 +176,7 @@ final class YearEndExportCommand {
     /// returns.
     func press(now: Date, container: ModelContainer?, problems: ProblemsStore,
                afterwards: @escaping @MainActor () -> Void = {}) {
-        guard let container, mayRun, let directory, let runRecord else {
+        guard let container, mayRun, let directory, let runRecord, let documents else {
             // ALWAYS SAYS SOMETHING, and the fallback is a sentence rather than
             // silence. This was written as "if there is a reason, say it", which
             // is a control that does nothing and cannot be asked why the moment
@@ -196,10 +200,11 @@ final class YearEndExportCommand {
         Task { @MainActor in
             let outcome = await Self.offTheMainActor(directory: directory,
                                                      runRecord: runRecord,
+                                                     documents: documents,
                                                      range: range, now: now,
                                                      container: container)
             self.finished(outcome: outcome, at: Date())
-            self.report(outcome: outcome, year: year, directory: directory,
+            Self.report(outcome: outcome, year: year, directory: directory,
                         problems: problems, now: Date())
             afterwards()
         }
@@ -207,13 +212,34 @@ final class YearEndExportCommand {
 
     /// Raises the outcome so it reaches Dan through the same presenter as every
     /// other condition, rather than as an alert of its own (L242).
-    private func report(outcome: YearEndExport.Outcome, year: Int, directory: URL,
-                        problems: ProblemsStore, now: Date) {
-        _ = problems.raise(kind: Self.kind(for: outcome),
-                           subject: "year-end-export-\(year)",
-                           sentence: Self.sentence(for: outcome, year: year,
-                                                   directory: directory),
+    ///
+    /// A KEPT PDF LEFT OUT IS ITS OWN PROBLEM, beside the outcome, because the
+    /// outcome's notice closes once read and this one needs Dan. It stays open
+    /// until an export of the same year writes every kept PDF; a run that wrote
+    /// nothing says nothing about the PDFs and leaves it standing.
+    static func report(outcome: YearEndExport.Outcome, year: Int, directory: URL,
+                       problems: ProblemsStore, now: Date) {
+        let subject = "year-end-export-\(year)"
+        _ = problems.raise(kind: kind(for: outcome), subject: subject,
+                           sentence: sentence(for: outcome, year: year, directory: directory),
                            now: now)
+
+        switch outcome {
+        case .wrote, .wroteButTheRunWasNotRecorded:
+            let leftOut = outcome.pdfsLeftOut
+            if leftOut.isEmpty {
+                let id = Problem.identity(kind: .exportPDFsLeftOut, subject: subject)
+                if problems.open.contains(where: { $0.id == id }) {
+                    _ = problems.resolve(id, because: "a later \(year) export put every kept PDF in",
+                                         now: now)
+                }
+            } else {
+                _ = problems.raise(kind: .exportPDFsLeftOut, subject: subject,
+                                   sentence: leftOutProblem(leftOut, year: year), now: now)
+            }
+        case .refused, .failed:
+            break
+        }
     }
 
     /// The work itself, with nothing isolated to an actor.
@@ -226,7 +252,7 @@ final class YearEndExportCommand {
     /// IT TAKES THE RECORD'S URL RATHER THAN THE LOG, so that only values cross
     /// into the detached work: `ExportRunLog` holds a `FileManager`, which is not
     /// one, and passing it would be the compiler correctly refusing a race.
-    nonisolated static func offTheMainActor(directory: URL, runRecord: URL,
+    nonisolated static func offTheMainActor(directory: URL, runRecord: URL, documents: URL,
                                             range: TaxExportRange, now: Date,
                                             container: ModelContainer)
         async -> YearEndExport.Outcome {
@@ -242,17 +268,18 @@ final class YearEndExportCommand {
             DispatchQueue.global(qos: .userInitiated).async {
                 continuation.resume(returning: perform(
                     directory: directory, log: ExportRunLog(url: runRecord),
+                    documents: DocumentStore(root: documents),
                     range: range, now: now, container: container))
             }
         }
     }
 
-    nonisolated static func perform(directory: URL, log: ExportRunLog,
+    nonisolated static func perform(directory: URL, log: ExportRunLog, documents: DocumentStore,
                                     range: TaxExportRange, now: Date,
                                     container: ModelContainer) -> YearEndExport.Outcome {
         do {
             let contents = try YearEndExport.StoreContents.read(container)
-            return YearEndExport(directory: directory, log: log)
+            return YearEndExport(directory: directory, log: log, documents: documents)
                 .run(range: range, now: now) { contents }
         } catch {
             return .failed("the store could not be read: \(error.localizedDescription)")
@@ -263,10 +290,11 @@ final class YearEndExportCommand {
     nonisolated static func sentence(for outcome: YearEndExport.Outcome, year: Int,
                                      directory: URL) -> String {
         switch outcome {
-        case .wrote(let files):
-            return "The \(year) export is written: \(files.joined(separator: ", ")) in "
+        case .wrote(let files, let leftOut):
+            return "The \(year) export is written: \(named(files)) in "
                 + "\(directory.path). Every row was read back off the disk and reconciled "
                 + "against a second reading of the store before this was said."
+                + leftOutSentences(leftOut)
         case .refused(let findings):
             return "Nothing was written for \(year). The reconciliation found "
                 + "\(findings.count) thing(s) it could not account for, and a short CSV "
@@ -276,12 +304,43 @@ final class YearEndExportCommand {
             return "The \(year) export did not finish: \(why). Nothing was written, and "
                 + "the attempt is in the record of past runs, so this is a failure rather "
                 + "than a year nobody ran."
-        case .wroteButTheRunWasNotRecorded(let files, let reason):
-            return "The \(year) export is written (\(files.joined(separator: ", ")) in "
+        case .wroteButTheRunWasNotRecorded(let files, let reason, let leftOut):
+            return "The \(year) export is written (\(named(files)) in "
                 + "\(directory.path)) and Ovation could not record that it ran: \(reason). "
                 + "The staleness notice reads that record, so it will go on saying nobody "
                 + "has run an export, and running it again will not clear it."
+                + leftOutSentences(leftOut)
         }
+    }
+
+    /// The files by name, with the PDF copies counted rather than listed: a year
+    /// can carry hundreds, and the manifest lists them.
+    nonisolated private static func named(_ files: [String]) -> String {
+        let prefix = KeptPDFExport.folder + "/"
+        let copies = files.filter { $0.hasPrefix(prefix) }.count
+        let others = files.filter { !$0.hasPrefix(prefix) }.joined(separator: ", ")
+        guard copies > 0 else { return others }
+        return others + ", and " + pdfCount(copies) + " in " + KeptPDFExport.folder
+    }
+
+    nonisolated private static func pdfCount(_ count: Int) -> String {
+        count == 1 ? "1 kept PDF" : "\(count) kept PDFs"
+    }
+
+    /// Each kept PDF the export left out, or nothing where there is none.
+    nonisolated private static func leftOutSentences(_ leftOut: [KeptPDFLeftOut]) -> String {
+        guard !leftOut.isEmpty else { return "" }
+        let they = leftOut.count == 1 ? "It did not verify, so it is" : "They did not verify, so they are"
+        return " " + pdfCount(leftOut.count) + " could not be included. \(they) left out, and "
+            + "manifest.json lists the fingerprint recorded when each was sent. "
+            + leftOut.map(\.sentence).joined(separator: " ")
+    }
+
+    /// The open problem a run that left kept PDFs out raises beside its outcome.
+    nonisolated static func leftOutProblem(_ leftOut: [KeptPDFLeftOut], year: Int) -> String {
+        "The \(year) export holds every row of income.csv and expenses.csv, and "
+            + pdfCount(leftOut.count) + " Ovation kept for its invoices could not be put in it. "
+            + leftOut.map(\.sentence).joined(separator: " ")
     }
 
     /// What the findings were, without naming anybody. `TaxExportFinding` carries
@@ -328,4 +387,9 @@ extension ProblemKind {
     /// A press that could not run at all: a throwaway launch, or one already
     /// running. Its own kind because nothing was attempted.
     static let exportCouldNotBeRun = ProblemKind("export.could-not-be-run")
+
+    /// An export was written and some kept PDFs did not verify, so it holds no
+    /// copy of them (ovation#953). Its own kind, and not one that closes once
+    /// read, because the export's own notice does and this needs Dan.
+    static let exportPDFsLeftOut = ProblemKind("export.pdfs-left-out")
 }
