@@ -74,7 +74,9 @@ actor InvoiceReferralCreditWriter {
             // spend (L111).
             let banked = client.referralBalance
             guard banked > .zero else { throw InvoiceReferralCreditRefusal.noCreditToSpend }
-            let charges = Money.sum(of: invoice.lineItems.map(\.amount))
+            // The charged amount the invoice prints, so the credit fits inside the
+            // figure Dan sees (ovation#956).
+            let charges = invoice.pricing.charged
             guard charges > .zero else {
                 throw InvoiceReferralCreditRefusal.nothingIsBeingCharged
             }

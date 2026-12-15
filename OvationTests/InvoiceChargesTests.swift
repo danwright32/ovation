@@ -52,9 +52,10 @@ struct InvoiceChargesTests {
         if let taxable = rows["Taxable"] {
             #expect(pricing.taxable.cents == (try Self.cents(taxable)))
         }
-        // And the invoice's own figures are the value's.
-        #expect(invoice.subtotal == pricing.subtotal)
-        #expect(invoice.total == pricing.total)
+        // And the invoice's own figures, held to the design's rows: the invoice reads
+        // them from this same pricing, so comparing the two could never fail.
+        #expect(invoice.subtotal.cents == (try Self.cents(try #require(rows["Subtotal"]))))
+        #expect(invoice.total.cents == (try Self.cents(totalRow)))
     }
 
     @Test("an edge case the design never drew prices as the invoice priced it before the value", arguments: InvoiceChargesEdge.allCases)
