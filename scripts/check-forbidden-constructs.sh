@@ -89,6 +89,29 @@ it. The property is gone and the token is forbidden, because a comment saying it
 is not the send gate is enforced by nothing while sitting there reading as
 binding (L407), and the NAME is what a caller acts on (L263, L176).
 
+RULE SIX, THE CHARGED AMOUNT ADDED UP ON ITS OWN (ovation#956). What an invoice
+charges is `InvoicePricing.charged`, worked out once in `InvoiceCharges.pricing`
+and read as `invoice.pricing` or `invoice.charges.pricing`. Two places added the
+stored lines' own amounts instead: the referral credit writer, deciding how much
+credit fits, and the Edit menu, deciding whether anything is charged. A line's own
+amount prices it through the shoot it links to, and the charges price it through
+the shoot of that id among the invoice's shoots, so where those differ the credit
+was checked against one total while the invoice printed another. Both now read
+the pricing, and this keeps a third from being written.
+
+It is a PATTERN rather than a token list, because the thing refused is a shape:
+a collection of stored lines (`lineItems`, `orderedLineItems`) with an amount
+read off each member on the same line, as `\\.amount` or `$0.amount`. One line's
+amount on its own (`lineItems.first?.amount`) is not a total and is not refused.
+`InvoiceCharges.swift` sums its own `lines` through `amount(of:)`, which is not
+this shape, so it needs no exemption. Every shape in `CHARGED_SUM_RULE["shapes"]`
+is planted by the suite and must be refused (L1).
+
+Its known gaps, stated rather than discovered: a sum written across several
+lines, a `for` loop adding each line's amount, a closure naming its parameter
+(`{ line in line.amount }`), and the lines first bound to another name are all
+missed. The alternative is a Swift parser.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -300,6 +323,30 @@ VIEW_STORE_RULE = {
         "number, or the same number handed out twice (ovation#133, ovation#37). "
         "A screen holds what is being typed and hands it to a @ModelActor when the "
         "field is left; it does not hold the context."
+    ),
+}
+
+# RULE SIX, A TOTAL OF THE STORED LINES (ovation#956). A pattern over each line of
+# code, in every file. `shapes` is one expression per line, written as it would
+# appear in code, and the suite plants each one; a shape added to the pattern
+# belongs here too, or it is forbidden by a check nothing exercises (L217).
+CHARGED_SUM_RULE = {
+    "name": "a charged amount added up on its own",
+    "shapes": (
+        "Money.sum(of: invoice.lineItems.map(\\.amount))",
+        "Money.sum(of: invoice.orderedLineItems.map { $0.amount })",
+        "invoice.lineItems.reduce(Money.zero) { $0 + $1.amount }",
+    ),
+    "pattern": re.compile(
+        r"\b(lineItems|orderedLineItems)\b[^\n]*?(?:\\\.amount\b|\$\d+\.amount\b)"
+    ),
+    "because": (
+        "What an invoice charges is InvoicePricing.charged, read as invoice.pricing "
+        "or invoice.charges.pricing. Adding up the stored lines' own amounts prices "
+        "each line through the shoot it links to, where the invoice prices it "
+        "through the shoot of that id among its own shoots, so the two can differ "
+        "and the figure checked is then not the figure printed (ovation#956). Read "
+        "the pricing."
     ),
 }
 
@@ -533,7 +580,7 @@ def view_store_findings(lines):
 def rule_names():
     """Every rule an exemption can name, the scoped one included, in order."""
     return ([rule["name"] for rule in RULES]
-            + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"]])
+            + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems):
@@ -598,6 +645,10 @@ def main(argv):
         for reader in VIEW_STORE_RULE["readers"]:
             print(reader)
         return 0
+    if "--list-charged-sum" in argv:
+        for shape in CHARGED_SUM_RULE["shapes"]:
+            print(shape)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -636,7 +687,9 @@ def main(argv):
             applying = [rule for rule in RULES if (relative, rule["name"]) not in allowed]
             drawing_applies = (relative, DRAWING_RULE["name"]) not in allowed
             view_store_applies = (relative, VIEW_STORE_RULE["name"]) not in allowed
-            if not applying and not drawing_applies and not view_store_applies:
+            charged_sum_applies = (relative, CHARGED_SUM_RULE["name"]) not in allowed
+            if (not applying and not drawing_applies and not view_store_applies
+                    and not charged_sum_applies):
                 continue
             scanned += 1
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -645,6 +698,10 @@ def main(argv):
                 for rule in applying:
                     for match in rule["pattern"].finditer(code):
                         findings.append((relative, number, match.group(1), rule["name"]))
+                if charged_sum_applies:
+                    for match in CHARGED_SUM_RULE["pattern"].finditer(code):
+                        findings.append((relative, number, match.group(1),
+                                         CHARGED_SUM_RULE["name"]))
             if drawing_applies:
                 for number, token in drawing_findings(lines):
                     findings.append((relative, number, token, DRAWING_RULE["name"]))
@@ -665,7 +722,7 @@ def main(argv):
         # A sentence per rule that actually fired, because two rules forbidding
         # different things for different reasons are two findings, not one
         # (L11). A rule nobody tripped says nothing.
-        fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE)
+        fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")
