@@ -1,6 +1,6 @@
 #!/bin/bash
 # Every writer the app declares is used by the app, or is listed with the issue that wires it,
-# and every write closure RootView takes is passed by the app and every Edit menu action read.
+# and every closure RootView takes is passed by the app and every Edit menu action read.
 #
 # ovation#441. InvoiceNumberAllocator, InvoiceCloser and PaymentAllocator were each
 # built with their own tests and called by nothing in the app, so each read as done
@@ -11,10 +11,14 @@
 # closure built around it is passed down, and a layer that drops one draws the same
 # screen as a launch with no store. Cases 6 onward are that judgement, against a
 # fixture shaped like the app's own RootView, App and InvoiceEditCommand.
+#
+# ovation#949. A closure that is not a write is passed down the same way and lost
+# the same way: the opener behind Open PDF, and the reading of an invoice's screen,
+# which must be given the folder the sent PDFs are kept in. Cases 13 onward.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "writers wired tests" 21
+harness_begin "writers wired tests" 30
 
 TARGET="scripts/check-writers-wired.sh"
 require_target "$TARGET"
@@ -23,12 +27,15 @@ harness_temp_dir WORK
 TREE="$WORK/tree"
 actor() { printf '@ModelActor\nactor %s {\n    func write() {}\n}\n' "$1" > "$TREE/App/$1.swift"; }
 # THE WIRED SHAPE OF THE APP, which every case starts from: RootView takes two write
-# closures and the menu's command, the app passes all three, and it reads the menu's
-# one action back through the object it passed.
-root_view() { printf 'struct RootView: View {\n    var writeTime: (() async -> String?)?\n    var writeDiscount: (() async -> String?)?\n    var edits: InvoiceEditCommand?\n}\n' > "$TREE/App/RootView.swift"; }
+# closures, the reading of an invoice's screen, the opener and the menu's command,
+# the app passes all five, reads the screen with the documents folder, and reads the
+# menu's one action back through the object it passed.
+root_view() { printf 'struct RootView: View {\n    var now: () -> Date = Date.init\n    var openInvoice: ((Int) -> Screen?)?\n    var writeTime: (() async -> String?)?\n    var writeDiscount: (() async -> String?)?\n    var edits: InvoiceEditCommand?\n    var openFile: ((URL) async -> String?)?\n}\n' > "$TREE/App/RootView.swift"; }
 menu_command() { printf 'final class InvoiceEditCommand {\n    var open: Open?\n    var addDiscount: ((Int) -> Void)?\n}\n' > "$TREE/App/InvoiceEditCommand.swift"; }
 the_app() { printf 'struct TheApp: App {\n    var body: some Scene {\n        RootView(%s)\n    }\n    func add() { %s }\n}\n' "$1" "$2" > "$TREE/App/TheApp.swift"; }
-WIRED_ARGS='writeTime: opened.map { c in { nil } }, writeDiscount: opened.map { c in { nil } }, edits: edits'
+WIRED_WRITES='writeTime: opened.map { c in { nil } }, writeDiscount: opened.map { c in { nil } }, edits: edits'
+WIRED_SCREEN='openInvoice: { id in list?.screen(for: id, documentsRoot: DocumentStore.liveRoot()) }'
+WIRED_ARGS="$WIRED_SCREEN, $WIRED_WRITES, openFile: { file in await open(file) }"
 WIRED_READ='guard let add = edits.addDiscount else { return }; add(1)'
 reset_tree() { [ -n "$WORK" ] || exit 1; rm -rf "$TREE"; mkdir -p "$TREE/App" "$TREE/scripts"; : > "$TREE/scripts/unwired-writers.tsv"; root_view; menu_command; the_app "$WIRED_ARGS" "$WIRED_READ"; }
 run_check() { OVATION_WRITERS_ROOT="$TREE" bash "$TARGET" 2>&1; }
@@ -117,5 +124,45 @@ check "an action only ever assigned is refused as unread" "$ST" "1"
 rm -f "$TREE/App/RootView.swift"; the_app "$WIRED_ARGS" "$WIRED_READ"
 OUT="$(run_check)"; ST=$?
 check "with no RootView to read the closures from, it cannot measure" "$ST" "2"
+
+# 13. NOT ONLY THE WRITES, ovation#949: the opener behind Open PDF is a closure passed
+#     down by name like any write, and dropped it leaves the words drawn and dead.
+reset_tree; actor UsedWriter
+printf 'let w = UsedWriter(modelContainer: c)\n' > "$TREE/App/Caller.swift"
+the_app "$WIRED_SCREEN, $WIRED_WRITES" "$WIRED_READ"
+OUT="$(run_check)"; ST=$?
+check "an app that does not pass a closure that is not a write is refused" "$ST" "1"
+check "and the dropped closure is named" "$(says "$OUT" "without passing openFile")" "yes"
+
+# 14. And passed as a literal nil.
+the_app "$WIRED_SCREEN, $WIRED_WRITES, openFile: nil" "$WIRED_READ"
+OUT="$(run_check)"; ST=$?
+check "the opener passed as nil is refused" "$ST" "1"
+
+# 14b. A PROPERTY WITH A DEFAULT IS NOT ONE THE APP MUST PASS: `now` is a closure too,
+#      and the wired shape, which never passes it, still passes.
+the_app "$WIRED_ARGS" "$WIRED_READ"
+OUT="$(run_check)"; ST=$?
+check "a closure RootView gives a default is not demanded of the app" "$ST" "0"
+
+# 15. THE DOCUMENTS FOLDER: a screen read with nil has every kept PDF say this copy of
+#     Ovation has no documents folder, which is the screen of a launch that may touch
+#     nothing real.
+the_app "openInvoice: { id in list?.screen(for: id, documentsRoot: nil) }, $WIRED_WRITES, openFile: { file in await open(file) }" "$WIRED_READ"
+OUT="$(run_check)"; ST=$?
+check "an invoice's screen read with no documents folder is refused" "$ST" "1"
+check "and it says what was not passed" "$(says "$OUT" "documentsRoot")" "yes"
+
+# 15b. Left out altogether is the same defect.
+the_app "openInvoice: { id in list?.screen(for: id) }, $WIRED_WRITES, openFile: { file in await open(file) }" "$WIRED_READ"
+OUT="$(run_check)"; ST=$?
+check "an invoice's screen read without naming the documents folder is refused" "$ST" "1"
+
+# 16. NOTHING TO JUDGE IS NOT A PASS (L98): where the app reads no invoice's screen
+#     while building RootView, the folder it would have been given was never judged.
+the_app "openInvoice: { id in somewhere(id) }, $WIRED_WRITES, openFile: { file in await open(file) }" "$WIRED_READ"
+OUT="$(run_check)"; ST=$?
+check "an app that reads no invoice's screen where it builds RootView is refused" "$ST" "1"
+check "and it says the folder was not judged" "$(says "$OUT" "was not judged")" "yes"
 
 harness_end

@@ -172,7 +172,7 @@ struct AppearanceParityTests {
         invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
                                     describedAs: "Photography", for: shoot))
         return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
-                                      serviceTypes: offering ? [rush] : [])
+                                      serviceTypes: offering ? [rush] : [], documentsRoot: nil)
     }
 
     /// A line being added with its type chosen and its usual amount in the field.

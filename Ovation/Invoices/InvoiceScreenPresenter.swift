@@ -155,6 +155,21 @@ final class InvoiceScreenPresenter {
     let footSecond: InvoiceMailKind?
     /// ovation#556. What the history pane lists, read from this invoice.
     let history: InvoiceHistory
+    /// ovation#949, PRD 11j. What stands under each send in the history, by the
+    /// entry's id: Open PDF where the PDF kept for it verified as this screen was
+    /// read, or the sentence in its place.
+    ///
+    /// NEVER READ PER DRAWING, and not per reading of the invoice either: the shell
+    /// reads an invoice when it is opened and again after each write, so a kept PDF
+    /// that looks untouched since it was last verified keeps the line `keptPDFs`
+    /// remembers for it.
+    let pdfLines: [String: InvoiceHistory.PDFLine]
+    /// What each kept PDF came to when last verified, which a press goes through
+    /// so that what it finds is not outlived by an older answer.
+    let keptPDFs: InvoiceHistory.KeptPDFVerdicts
+    /// Where this launch keeps the PDFs it sent, which a press on Open PDF verifies
+    /// against again, or nil in a launch that may touch nothing real.
+    let documentsRoot: URL?
     /// Nil wherever the foot does not offer Record a payment.
     let paymentStarts: PaymentStart?
     /// The due date as a date, or empty where there is none. BLANK RATHER THAN A
@@ -415,8 +430,15 @@ final class InvoiceScreenPresenter {
 
     /// - Parameter clients: what a draft made from scratch chooses its client from,
     ///   or nil where they could not be read out of the store.
+    /// - Parameter documentsRoot: the folder every PDF sent is kept in, or nil in a
+    ///   launch that may touch nothing real, where a kept PDF says it cannot be opened.
+    ///   It has no default, because a caller that left it out would build a screen
+    ///   whose every kept PDF says it cannot be opened, and nothing would say why.
+    /// - Parameter keptPDFs: what is remembered of each kept PDF from earlier readings,
+    ///   or nil to verify every one from its file.
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
-         serviceTypes: [ServiceType] = [], clients: [Client]? = []) {
+         serviceTypes: [ServiceType] = [], clients: [Client]? = [], documentsRoot: URL?,
+         keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil) {
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
         self.serviceTypes = serviceTypes
@@ -445,6 +467,10 @@ final class InvoiceScreenPresenter {
         case .review, .none: footSecond = nil
         }
         history = InvoiceHistory(invoice)
+        self.documentsRoot = documentsRoot
+        let keptPDFs = keptPDFs ?? InvoiceHistory.KeptPDFVerdicts()
+        self.keptPDFs = keptPDFs
+        pdfLines = keptPDFs.lines(for: history, in: documentsRoot)
         paymentStarts = footAction == .recordPayment
             ? PaymentStart(amount: PDFText.amount(invoice.amountDue),
                            received: today, method: .zelle,

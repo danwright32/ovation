@@ -46,6 +46,35 @@ struct ActionWord: View {
     /// What a screen reader says for it, where the word alone is ambiguous: every
     /// line of the rail's foot says Read, so each says what it reads.
     var spoken: String?
+    /// How the word is drawn where it can be pressed.
+    var treatment: Treatment = .action
+
+    enum Treatment {
+        /// What the row or the screen is for: semibold, in the ground's ink.
+        case action
+        /// A small control beside the thing it acts on, which must not outweigh it
+        /// (the settled designs' `.heldback`): the regular weight, in the accent,
+        /// and underlined at rest like every other.
+        case heldBack
+    }
+
+    /// The weight a pressable word is drawn in.
+    var weight: Font.Weight {
+        switch treatment {
+        case .action: return .semibold
+        case .heldBack: return .regular
+        }
+    }
+
+    /// The color a pressable word is drawn in. The accent is a page color, so a
+    /// held back word on the rail keeps the rail's own, where the accent would
+    /// vanish as the page's ink does.
+    var ink: Color {
+        switch (treatment, ground) {
+        case (.heldBack, .page): return OvationPalette.accent
+        case (.action, _), (.heldBack, .rail): return ground.ink
+        }
+    }
 
     enum Ground {
         case page
@@ -63,8 +92,8 @@ struct ActionWord: View {
         if let press {
             Button(word, action: press)
                 .buttonStyle(WholeTarget())
-                .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(ground.ink)
+                .font(.system(size: size, weight: weight))
+                .foregroundStyle(ink)
                 .underline()
                 .accessibilityLabel(spoken ?? word)
         } else {

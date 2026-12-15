@@ -97,6 +97,11 @@ struct RootView: View {
     var writeFromScratch: ((PersistentIdentifier, FromScratchChange) async -> String?)?
     var newInvoice: NewInvoiceCommand?
 
+    /// ovation#949, PRD 11j. Handing a file to whatever opens its kind on this Mac,
+    /// answering with a sentence where it could not. Passed through to the history's
+    /// Open PDF. Nil where nothing may be opened, and then the words cannot be pressed.
+    var openFile: ((URL) async -> String?)?
+
     /// ovation#246. What the launch is doing, while it is doing it. Nil in every
     /// hosted test written before there was one, and in that case the window is
     /// exactly what it has always been.
@@ -144,7 +149,8 @@ struct RootView: View {
                       clients: clients, writePaymentTerm: writePaymentTerm,
                       acknowledgeSharedAddress: acknowledgeSharedAddress,
                       edits: edits, reviewer: reviewer,
-                      writeFromScratch: writeFromScratch, newInvoice: newInvoice)
+                      writeFromScratch: writeFromScratch, newInvoice: newInvoice,
+                      openFile: openFile)
         } else {
             problemsWindow
         }

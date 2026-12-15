@@ -123,6 +123,11 @@ struct ShellView: View {
     /// the draft each press makes, and tells the menu when it cannot take one.
     var newInvoice: NewInvoiceCommand?
 
+    /// ovation#949, PRD 11j. Handing a verified copy of a kept PDF to whatever opens
+    /// PDFs on this Mac, answering with a sentence where it could not. Nil where
+    /// nothing may be opened, and then Open PDF is drawn and cannot be pressed.
+    var openFile: ((URL) async -> String?)?
+
     /// Everything the shell holds about the invoice on screen, as ONE value.
     ///
     /// REPLACED WHOLE WHEN ANOTHER INVOICE IS SHOWN, never emptied a field at a
@@ -138,7 +143,16 @@ struct ShellView: View {
         /// Which invoice, so the screen can be built again after a write changes it.
         let id: PersistentIdentifier
         /// The invoice as last read, or nil where that read failed (ovation#457).
-        var presenter: InvoiceScreenPresenter?
+        ///
+        /// WHAT A PRESS ON OPEN PDF WAS REFUSED FOR IS DROPPED WITH THE READING it
+        /// was pressed on. The new reading states each line itself, from the verdict
+        /// remembered for a file that still looks untouched or from a fresh one.
+        var presenter: InvoiceScreenPresenter? {
+            didSet { pdfPresses.readAgain() }
+        }
+        /// ovation#949, PRD 11j. What pressing Open PDF has come to on this invoice's
+        /// sends since it was read.
+        var pdfPresses = InvoiceHistory.PDFPresses()
         /// ovation#510. Whether the payment sheet is open, whether a press is being
         /// recorded, and why the last payment or clearing did nothing.
         var payingIsOpen = false
@@ -723,7 +737,34 @@ struct ShellView: View {
             toggle: {
                 onScreen?.historyIsOpen.toggle()
                 if onScreen?.historyIsOpen == false { onScreen?.historyMarks = [] }
-            })
+            },
+            pdfPresses: held.pdfPresses,
+            openPDF: openFile == nil ? nil : { entry in openPDF(entry) })
+    }
+
+    /// ovation#949, PRD 11j. Open PDF on one send of the history.
+    ///
+    /// THE PRESS IS SHOWN BEFORE ANYTHING IS READ, and whatever it comes to is said
+    /// where the control was: a PDF that no longer verifies, a copy that could not
+    /// be made and a Mac that could not open it each put their sentence there, so
+    /// a press that opened nothing is never silent, with Try again under it, which
+    /// comes back through here.
+    ///
+    /// ONLY WHILE THE INVOICE IT WAS PRESSED ON IS STILL THE ONE ON SCREEN, as a
+    /// write that lands is: what a press came to is never drawn over another invoice,
+    /// nor over the same invoice opened again since.
+    private func openPDF(_ entry: InvoiceHistory.Entry) {
+        guard let openFile, var held = onScreen, let presenter = held.presenter,
+              held.pdfPresses.press(entry.id) else { return }
+        onScreen = held
+        let id = held.id
+        let openedAs = held.pdfPresses.openedAs
+        Task {
+            let refusal = await presenter.keptPDFs.press(entry, in: presenter.documentsRoot,
+                                                         handingTo: openFile)
+            guard onScreen?.id == id else { return }
+            onScreen?.pdfPresses.finish(entry.id, pressedOn: openedAs, refusal: refusal)
+        }
     }
 
     /// ovation#185. The held money controls, or nil where nothing can write them.

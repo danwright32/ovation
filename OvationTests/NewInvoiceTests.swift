@@ -49,7 +49,7 @@ struct NewInvoiceTests {
         -> InvoiceScreenPresenter {
         let source = InvoiceListSource(over: container, problems: problems(), now: { noon })
         defer { source.stop() }
-        return try #require(source.screen(for: id, footer: .fixed, launch: launch))
+        return try #require(source.screen(for: id, footer: .fixed, launch: launch, documentsRoot: nil))
     }
 
     /// A press of the menu command, waited for, and the draft it asked the shell to open.
@@ -176,7 +176,7 @@ struct NewInvoiceTests {
         defer { source.stop() }
         #expect(problems.open.isEmpty, "something was wrong before the screen was read")
 
-        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture),
+        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil),
                                   "the draft did not open at all")
 
         let head = try #require(screen.fromScratch)
@@ -196,7 +196,7 @@ struct NewInvoiceTests {
         defer { source.stop() }
 
         let head = try #require(source.screen(for: id, footer: .fixed,
-                                              launch: .beforeAnyFixture)?.fromScratch)
+                                              launch: .beforeAnyFixture, documentsRoot: nil)?.fromScratch)
 
         #expect(head.clients == [])
         #expect(problems.open.isEmpty)
@@ -210,7 +210,7 @@ struct NewInvoiceTests {
         let source = Self.sourceThatCannotReadClients(over: container, problems: Self.problems())
         defer { source.stop() }
 
-        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
 
         #expect(screen.client == "Larkspur Strings")
         let head = try #require(screen.fromScratch)
@@ -232,7 +232,7 @@ struct NewInvoiceTests {
         let source = Self.sourceThatCannotReadClients(over: container, problems: problems)
         defer { source.stop() }
 
-        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
 
         #expect(screen.fromScratch == nil)
         #expect(problems.open.isEmpty)

@@ -202,7 +202,7 @@ struct InvoiceChargesTests {
                 "the page prints a line at another figure than the total counts it at")
 
         let today = try #require(BusinessCalendar.day(forKey: "2026-11-12"))
-        let screen = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
+        let screen = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         #expect(screen.lines.map(\.amount).sorted() == expected.sorted(),
                 "the screen draws a line at another figure than the total counts it at, or leaves it out")
     }

@@ -49,7 +49,7 @@ struct InvoicePaymentPresenterTests {
     }
 
     private static func present(_ invoice: Invoice) -> InvoiceScreenPresenter {
-        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
+        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
     }
 
     /// The rows from the Total down, as label, figure and weight.
