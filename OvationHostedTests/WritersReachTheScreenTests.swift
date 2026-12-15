@@ -92,7 +92,8 @@ struct WritersReachTheScreenTests {
         writeDiscount: ((PersistentIdentifier, Discount?) async -> String?)?? = nil,
         writeDeletion: ((PersistentIdentifier, CancelledInvoiceMoney?) async -> String?)?? = nil,
         openings: Heard? = nil, on destination: Destination = .invoices,
-        reviewer: InvoiceReviewer? = nil
+        reviewer: InvoiceReviewer? = nil,
+        documents: URL? = nil, openFile: ((URL) async -> String?)? = nil
     ) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
@@ -106,7 +107,7 @@ struct WritersReachTheScreenTests {
             openInvoice: { _ in
                 openings?.record("openInvoice")
                 return InvoiceScreenPresenter(invoice: draft.invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
-                                              serviceTypes: [draft.type])
+                                              serviceTypes: [draft.type], documentsRoot: documents)
             },
             writeTime: spying ? { _, _, _ in heard.record("writeTime"); return nil } : nil,
             writeDueDate: spying ? { _, _ in heard.record("writeDueDate"); return nil } : nil,
@@ -127,7 +128,8 @@ struct WritersReachTheScreenTests {
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
             edits: edits, reviewer: reviewer,
-            writeFromScratch: spying ? { _, _ in heard.record("writeFromScratch"); return nil } : nil)
+            writeFromScratch: spying ? { _, _ in heard.record("writeFromScratch"); return nil } : nil,
+            openFile: openFile)
     }
 
     /// What an inspection found, carried out of its closure.
@@ -675,6 +677,7 @@ struct WritersReachTheScreenTests {
          "heldMoney.refused": screen.heldMoney?.refused != nil,
          "history.isOpen": screen.history?.isOpen == true,
          "history.marked": screen.history?.marked.isEmpty == false,
+         "history.pdfPresses": screen.history.map { $0.pdfPresses != InvoiceHistory.PDFPresses() } == true,
          "deletion.isOpen": screen.deletion?.isOpen == true,
          "deletion.isDeleting": screen.deletion?.isDeleting == true,
          "deletion.refused": screen.deletion?.refused != nil,
@@ -716,7 +719,7 @@ struct WritersReachTheScreenTests {
                 let invoices = (try? draft.context.fetch(FetchDescriptor<Invoice>())) ?? []
                 return invoices.first { $0.persistentModelID == id }.map {
                     InvoiceScreenPresenter(invoice: $0, footer: .fixed, launch: .beforeAnyFixture,
-                                           today: today, serviceTypes: [draft.type])
+                                           today: today, serviceTypes: [draft.type], documentsRoot: nil)
                 }
             },
             writeTime: { _, _, _ in "refused by writeTime" },
@@ -870,5 +873,171 @@ struct WritersReachTheScreenTests {
         }
         #expect(after?.isOpen == false)
         #expect(after?.marked.isEmpty == true, "closing the history left the payment marked")
+    }
+
+    // MARK: Open PDF (ovation#949, PRD 11j)
+
+    /// A stand in for whatever opens a file: what it was handed and the bytes it
+    /// found there, in order, with each press HELD UNANSWERED until the case answers
+    /// it, so the case sees the press while it is still opening and never waits on a
+    /// clock for the hand over.
+    @MainActor
+    final class OpenedFiles {
+        var files: [URL] = []
+        var bytes: [Data?] = []
+        private let handed: AsyncStream<Void>
+        private let hand: AsyncStream<Void>.Continuation
+        private var held: CheckedContinuation<String?, Never>?
+
+        init() {
+            (handed, hand) = AsyncStream.makeStream(of: Void.self)
+        }
+
+        func open(_ file: URL) async -> String? {
+            files.append(file)
+            bytes.append(try? Data(contentsOf: file))
+            hand.yield()
+            return await withCheckedContinuation { held = $0 }
+        }
+
+        /// Returns once the opener has been handed a file, on the hand over itself.
+        /// A press that never reaches the opener is ended by the suite's time limit.
+        func handedAFile() async {
+            var arrivals = handed.makeAsyncIterator()
+            await arrivals.next()
+        }
+
+        /// Answers the press being held: nil where the file opened.
+        func answer(_ refusal: String? = nil) {
+            held?.resume(returning: refusal)
+            held = nil
+        }
+    }
+
+    /// The draft, sent, with the PDF the send kept in a folder of this case's own.
+    private static func sentKeeping(_ bytes: Data, in root: URL) throws -> (draft: Draft, kept: DocumentReference) {
+        let draft = try Self.draft()
+        draft.shoot.shotUntil = ClockTime("20:00")
+        draft.invoice.number = 1_123
+        draft.invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.noon))
+        let kept = try DocumentStore(root: root).store(bytes, extension: "pdf")
+        let message = SentMessage(kind: .invoice, recipients: ["booker@example.com"], sentAt: Self.noon,
+                                  subject: "Invoice 1123", gmailThreadID: "thread-1",
+                                  messageID: "<m1@messages.example>", document: kept, figures: nil)
+        draft.context.insert(message)
+        message.invoice = draft.invoice
+        try draft.context.save()
+        return (draft, kept)
+    }
+
+    /// FROM ROOTVIEW DOWN, as the writers are: the opener and the documents folder each
+    /// travel by name through every layer, and a layer that forgets either draws a
+    /// history whose Open PDF opens nothing.
+    @Test("Open PDF hands the opener a verified copy and reads Opening until it answers, a PDF changed since the screen was read is said and never opened, and Try again opens it once it is put right")
+    func openPDFReachesTheOpener() async throws {
+        let root = URL.temporaryDirectory
+            .appending(path: "ovation-shell-documents-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        // Bytes of this case's own, so the copy it opens is at a path nothing else writes.
+        let bytes = Data("%PDF-1.7 \(UUID().uuidString)".utf8)
+        defer {
+            try? FileManager.default.removeItem(at: InvoiceHistory.openedCopies
+                .appending(path: DocumentStore.hash(of: bytes) + ".pdf", directoryHint: .notDirectory))
+        }
+        let (draft, kept) = try Self.sentKeeping(bytes, in: root)
+        let opened = OpenedFiles()
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: Heard(), edits: InvoiceEditCommand(), spying: false, documents: root,
+            openFile: { file in await opened.open(file) }))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        let screen = try await Self.open(draft, in: shell)
+        let sent = try #require(screen.presenter.history.entries.first { $0.what == "Sent" })
+        try #require(screen.presenter.pdfLines[sent.id] == .openPDF,
+                     "the documents folder did not reach the screen, so there is no Open PDF to press")
+        let open = try #require(screen.history?.openPDF, "the screen was given no way to open a PDF")
+
+        /// What stands under the send on the screen the shell is drawing now.
+        func stands(_ line: InvoiceHistory.PDFLine) async throws -> Bool {
+            try await Self.eventually(in: shell) { screen in
+                guard let screen, let history = screen.history else { return false }
+                return history.pdfPresses.line(for: sent.id, atRest: screen.presenter.pdfLines[sent.id]) == line
+            }
+        }
+
+        open(sent)
+        await opened.handedAFile()
+        #expect(try await stands(.opening), "a press the opener has not answered does not read Opening")
+        open(sent)
+        opened.answer()
+        #expect(try await stands(.openPDF), "an opened PDF left its send reading Opening")
+        #expect(opened.bytes == [bytes], "the opener was not handed the PDF that was kept, once")
+        #expect(opened.files.first != DocumentStore(root: root).url(for: kept), "the kept file itself was handed out")
+
+        let file = try #require(DocumentStore(root: root).url(for: kept))
+        try Data("%PDF-1.7 changed since".utf8).write(to: file, options: .atomic)
+        open(sent)
+        let changed = "The PDF kept for this message has changed since it was sent, so it is not the one the client got."
+        #expect(try await stands(.couldNotOpen(changed)),
+                "the press on a changed PDF did not put its sentence where Open PDF was, with a way back under it")
+        #expect(opened.files.count == 1, "a PDF that is not the one the client got was opened")
+
+        // THE WAY BACK, through the shell: the file is put right, and the same press
+        // that Try again makes takes the sentence down and opens it.
+        try bytes.write(to: file, options: .atomic)
+        open(sent)
+        await opened.handedAFile()
+        #expect(try await stands(.opening), "Try again left the refusal standing while it opened")
+        opened.answer("This PDF is the one that was sent, but macOS could not open it: no application opens it.")
+        #expect(try await stands(.couldNotOpen(
+            "This PDF is the one that was sent, but macOS could not open it: no application opens it.")),
+                "what the Mac said did not reach the screen")
+        #expect(opened.bytes == [bytes, bytes])
+    }
+
+    /// THE ONE HOP NO SHELL TEST REACHES is the call to macOS itself, so what its
+    /// answer comes to is driven here through a stand in for that call. Nothing is
+    /// opened on the Mac that runs this.
+    @Test("what macOS says when it cannot open a file becomes the press's sentence, and a file it opens says nothing")
+    func whatTheMacSaysBecomesTheSentence() async {
+        struct NoApplication: LocalizedError {
+            var errorDescription: String? { "No application is set to open the file." }
+        }
+        let file = URL(filePath: "/nowhere/kept.pdf")
+        var asked: [URL] = []
+
+        let refused = await OvationApp.openWithTheMac(file, asking: { file, answered in
+            asked.append(file)
+            answered(NoApplication())
+        })
+        // Answered from another thread, as the workspace answers. A thread of its
+        // own, because a block on a global queue never runs once the app under test
+        // has used up its dispatch threads, and this case would wait on it forever.
+        let opened = await OvationApp.openWithTheMac(file, asking: { file, answered in
+            asked.append(file)
+            Thread.detachNewThread { answered(nil) }
+        })
+
+        #expect(refused == "This PDF is the one that was sent, but macOS could not open it: "
+            + "No application is set to open the file.")
+        #expect(opened == nil)
+        #expect(asked == [file, file])
+    }
+
+    @Test("with nothing to open a file with, the screen is given no Open PDF to press")
+    func noOpenerNoOpenPDF() async throws {
+        let root = URL.temporaryDirectory
+            .appending(path: "ovation-shell-documents-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (draft, _) = try Self.sentKeeping(Data("%PDF-1.7 as it went".utf8), in: root)
+        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
+                                                   spying: false, documents: root))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+
+        let screen = try await Self.open(draft, in: shell)
+
+        #expect(screen.history != nil)
+        #expect(screen.history?.openPDF == nil)
     }
 }

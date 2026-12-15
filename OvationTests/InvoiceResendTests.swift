@@ -179,6 +179,27 @@ struct InvoiceResendTests {
         #expect(gmail.sent.isEmpty)
     }
 
+    @Test("a reminder about an invoice whose total is below zero is refused, and does not call it paid in full")
+    func noreminderForABelowZeroInvoice() async throws {
+        let (container, id) = try Self.sent()
+        let invoice = try #require(try container.mainContext.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        invoice.referralCredit = ReferralCredit(hours: Hours(whole: 40), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try container.mainContext.save()
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail)
+
+        guard case .refused(let sentence) = outcome else {
+            Issue.record("a reminder about an invoice below zero was not refused: \(outcome)")
+            return
+        }
+        #expect(!sentence.lowercased().contains("paid in full"), "said: \(sentence)")
+        #expect(gmail.sent.isEmpty)
+    }
+
     @Test("a reminder about an invoice paid in full is refused")
     func noreminderForAPaidInvoice() async throws {
         let (container, id) = try Self.sent(paid: true)
@@ -674,19 +695,19 @@ struct InvoiceResendTests {
         let today = BusinessDate.stamping(Self.noon)
         let (owedContainer, owedID) = try Self.sent()
         let owed = InvoiceScreenPresenter(invoice: try Self.invoice(owedID, in: owedContainer),
-                                          footer: .fixed, launch: .beforeAnyFixture, today: today)
+                                          footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         #expect(owed.footAction == .recordPayment)
         #expect(owed.footSecond == .reminder)
 
         let (paidContainer, paidID) = try Self.sent(paid: true)
         let paid = InvoiceScreenPresenter(invoice: try Self.invoice(paidID, in: paidContainer),
-                                          footer: .fixed, launch: .beforeAnyFixture, today: today)
+                                          footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         #expect(paid.footAction == .paidInFull)
         #expect(paid.footSecond == .copy)
 
         let (draftContainer, draftID) = try Self.sent(sent: false)
         let draft = InvoiceScreenPresenter(invoice: try Self.invoice(draftID, in: draftContainer),
-                                           footer: .fixed, launch: .beforeAnyFixture, today: today)
+                                           footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         #expect(draft.footSecond == nil)
     }
 
@@ -708,7 +729,7 @@ struct InvoiceResendTests {
         try context.save()
 
         #expect(invoice.isPaidInFull)
-        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: day)
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: day, documentsRoot: nil)
         #expect(presenter.footAction == .paidInFull)
         #expect(presenter.footSecond == .copy)
     }

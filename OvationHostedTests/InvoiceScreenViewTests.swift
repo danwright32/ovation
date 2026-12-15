@@ -58,7 +58,7 @@ struct InvoiceScreenViewTests {
         }
         if let number { invoice.number = number }
         return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
-                                      serviceTypes: offering ? Self.types(context) : [])
+                                      serviceTypes: offering ? Self.types(context) : [], documentsRoot: nil)
     }
 
     private static func text(in view: some View) throws -> [String] {

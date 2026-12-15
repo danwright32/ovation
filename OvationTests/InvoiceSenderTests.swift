@@ -569,6 +569,70 @@ struct InvoiceSenderTests {
         #expect(try Self.status(id, in: container) == .notSent)
     }
 
+    /// R1 AND R8, THROUGH THE HISTORY'S OWN OPEN PDF. Two sends of one invoice with two
+    /// different pages: each one's entry reopens exactly the bytes Gmail carried for
+    /// it, each record still reads the figures its own page said, and neither a later
+    /// send nor writing into an opened copy changes what an earlier one reopens as.
+    @Test("R1 and R8: every PDF a client was sent reopens from the history exactly as Gmail carried it, with its own figures, whatever was sent or opened since")
+    func everySentPDFReopensExactly() async throws {
+        let (container, id) = try Self.draft()
+        let documents = ScratchDocuments()
+        let opened = ScratchDocuments()
+        let gmail = FakeGmail()
+        // Each page drawn under what the invoice is charged under, as a real review's is.
+        let firstBytes = Data("%PDF-1.7 as first sent".utf8)
+        let first = RenderedInvoice(bytes: firstBytes, sha256: DocumentStore.hash(of: firstBytes), fingerprint: "f",
+                                    chargedUnder: Self.renderAsStored(id, in: container).chargedUnder,
+                                    figures: Self.pageFigures)
+        let laterFigures = SentFigures(total: Money(cents: 40_828), tax: Money(cents: 3_328), discount: .zero,
+                                       paid: Money(dollars: 250), owed: Money(cents: 15_828),
+                                       chargedUnder: .notExempt, taxRate: TaxRate(thousandthsOfAPercent: 8_875))
+        let laterBytes = Data("%PDF-1.7 as reminded, after a payment".utf8)
+
+        let went = await Self.send(id, in: container, gmail: gmail, rendered: first, documents: documents.root)
+        try #require(went == .sent(at: Self.later, to: ["booker@client.example"]), "the invoice did not go: \(went)")
+        let reminded = RenderedInvoice(bytes: laterBytes, sha256: DocumentStore.hash(of: laterBytes), fingerprint: "f",
+                                       chargedUnder: try Self.stored(id, in: container).taxStatusCharged,
+                                       figures: laterFigures)
+        let answeredAt = Self.later.addingTimeInterval(3 * 86_400)
+        let outcome = await InvoiceSender(modelContainer: container).resend(
+            id, as: .reminder, render: reminded, message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
+            settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
+            approvedRecipients: ["booker@client.example"], through: Readiness().route(gmail),
+            keepingIn: documents.root, clock: { answeredAt })
+        try #require(outcome == .sent(at: answeredAt, to: ["booker@client.example"]), "the reminder did not go: \(outcome)")
+        try #require(gmail.sent.count == 2)
+
+        let carried = try gmail.sent.map { try #require($0.attachments.first).data }
+        #expect(carried == [firstBytes, laterBytes])
+        let sends: [(what: String, bytes: Data, figures: SentFigures)] = [
+            ("Sent", firstBytes, Self.pageFigures), ("Reminder sent", laterBytes, laterFigures),
+        ]
+        // Twice over: the second pass runs after every copy the first opened was
+        // written into, which is what saving from a PDF reader does.
+        for pass in 1...2 {
+            let invoice = try Self.stored(id, in: container)
+            let history = InvoiceHistory(invoice)
+            let messages = invoice.orderedSentMessages
+            #expect(history.entries.filter { $0.pdf != nil }.map(\.what) == sends.map(\.what))
+            for (index, send) in sends.enumerated() {
+                let entry = try #require(history.entries.first { $0.what == send.what })
+                #expect(entry.pdfLine(in: documents.root) == .openPDF, "pass \(pass): \(send.what) carries no Open PDF")
+                guard case .open(let copy) = entry.openPDF(in: documents.root, copyingInto: opened.root) else {
+                    Issue.record("pass \(pass): \(send.what) did not reopen")
+                    continue
+                }
+                let reopened = try Data(contentsOf: copy)
+                #expect(reopened == send.bytes, "pass \(pass): \(send.what) reopened as another page")
+                let message = try #require(messages.first { $0.document?.sha256 == DocumentStore.hash(of: send.bytes) })
+                #expect(DocumentStore.hash(of: reopened) == message.document?.sha256)
+                #expect(message.figures == send.figures, "pass \(pass): \(send.what) lost the figures it went out with")
+                #expect(reopened == carried[index])
+                try Data("%PDF-1.7 saved over by a reader".utf8).write(to: copy, options: .atomic)
+            }
+        }
+    }
+
     /// What the stand in Gmail saw of the documents folder while it held the message.
     final class VerdictBox: @unchecked Sendable {
         var verdict: DocumentVerdict?

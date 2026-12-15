@@ -208,6 +208,22 @@ struct InvoiceDocumentTests {
         #expect(document.money.last == ["Total due", "$0.00"])
     }
 
+    @Test("an invoice below zero with a deposit on it is never headed Paid in full, and says $0.00 due")
+    func belowZeroWithADepositIsNotPaidInFull() throws {
+        let context = try Self.store()
+        let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
+        invoice.referralCredit = ReferralCredit(hours: Hours(hundredths: 200), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try #require(invoice.amountPaid > .zero, "the fixture no longer has money applied")
+
+        let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
+
+        #expect(document.amountDueLabel == "Amount due")
+        #expect(document.amountDue == "$0.00")
+        #expect(document.money.last == ["Balance due", "$0.00"])
+    }
+
     @Test("an invoice with money still owed states what is owed as its amount due at the head and the foot")
     func stillOwedReadsTheSame() throws {
         let context = try Self.store()

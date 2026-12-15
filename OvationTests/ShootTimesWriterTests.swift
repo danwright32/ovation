@@ -162,14 +162,14 @@ struct ShootTimesWriterTests {
                                        problems: ProblemsStore(journal: InMemoryProblemsJournal()),
                                        now: { Self.noon })
         defer { source.stop() }
-        let before = try #require(source.screen(for: invoiceID, footer: .fixed, launch: .beforeAnyFixture))
+        let before = try #require(source.screen(for: invoiceID, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
         #expect(before.lines.first?.amount == "Needs the times")
 
         let writer = ShootTimesWriter(modelContainer: container)
         try await writer.setStart(ClockTime("19:00"), on: shoot)
         try await writer.setEnd(ClockTime("20:30"), on: shoot)
 
-        let after = try #require(source.screen(for: invoiceID, footer: .fixed, launch: .beforeAnyFixture))
+        let after = try #require(source.screen(for: invoiceID, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
         #expect(after.lines.first?.amount == "375.00", "the line still says \(after.lines.first?.amount ?? "")")
         #expect(after.shoots.first?.derived
                     == "1h 30m, billed as 1.5 hours, rounded to the nearest quarter")

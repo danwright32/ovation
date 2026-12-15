@@ -164,6 +164,8 @@ struct InvoiceScreenShotTests {
         /// with who it went to, a reminder, and a copy to another address, so the
         /// pane is seen at its real content rather than only saying what was not
         /// recorded. Open, pushing at the full window and covering at half screen.
+        /// Each send carries what can stand under one (ovation#949, PRD 11j): no PDF
+        /// kept, Open PDF, and a kept PDF that is missing.
         case historyWithRecordedSends
         /// ovation#489, PRD 51p. Add a line just pressed: the row asks for a type,
         /// and Cancel stands where Add a line was.
@@ -199,7 +201,16 @@ struct InvoiceScreenShotTests {
         -> InvoiceScreenView.HistoryControls {
         let open = state == .historyOpenAfterRecording || state == .historyWithRecordedSends
         let marked = state == .historyOpenAfterRecording ? Set(presenter.history.entries.filter(\.isPayment).map(\.id)) : []
-        return InvoiceScreenView.HistoryControls(isOpen: open, marked: marked, toggle: {})
+        // A PRESS THAT OPENED NOTHING, on the later reminder, so the picture holds the
+        // sentence a press leaves with Try again under it.
+        var presses = InvoiceHistory.PDFPresses()
+        if state == .historyWithRecordedSends,
+           let pressed = presenter.history.entries.last(where: { $0.what == "Reminder sent" }) {
+            _ = presses.press(pressed.id)
+            presses.finish(pressed.id, refusal: InvoiceHistory.couldNotCopy)
+        }
+        return InvoiceScreenView.HistoryControls(isOpen: open, marked: marked, toggle: {},
+                                                 pdfPresses: presses, openPDF: { _ in })
     }
 
     /// Payment controls that do nothing, open only for the state that shows the
@@ -275,17 +286,26 @@ struct InvoiceScreenShotTests {
                 // invoice went out, which its sent state carries too.
                 let day: (Int) -> Date = { noon.addingTimeInterval(TimeInterval($0) * 86_400) }
                 invoice.recordSendState(.sent(route: .ovationSentIt, at: day(-12)))
-                let sends: [(SentMessageKind, [String], Int)] = [
-                    (.invoice, ["booker@example.com"], -12),
-                    (.reminder, ["booker@example.com"], -3),
-                    (.copy, ["accounts@example.com"], -1),
+                // ovation#949, PRD 11j. WHAT CAN STAND UNDER A SEND, one each: a send from
+                // before PDFs were kept, a kept PDF that verifies and so carries Open
+                // PDF, a second such whose press `history(for:presenter:)` stages as
+                // refused, and a kept PDF gone from the folder.
+                let documents = DocumentStore(root: Self.keptPDFs)
+                let kept = try documents.store(Data("%PDF-1.7 the reminder".utf8), extension: "pdf")
+                let gone = DocumentReference(relativePath: DocumentStore.path(for: "0f0f", extension: "pdf"),
+                                             sha256: "0f0f", byteCount: 9)
+                let sends: [(SentMessageKind, [String], Int, DocumentReference?)] = [
+                    (.invoice, ["booker@example.com"], -12, nil),
+                    (.reminder, ["booker@example.com"], -3, kept),
+                    (.reminder, ["booker@example.com"], -2, kept),
+                    (.copy, ["accounts@example.com"], -1, gone),
                 ]
-                for (kind, to, offset) in sends {
+                for (kind, to, offset, document) in sends {
                     let message = SentMessage(kind: kind, recipients: to, sentAt: day(offset),
                                               subject: "Invoice 1123, Autumn Evensong",
                                               gmailThreadID: "thread-1123",
                                               messageID: "<\(offset)@messages.example>",
-                                              document: nil, figures: nil)
+                                              document: document, figures: nil)
                     context.insert(message)
                     message.invoice = invoice
                 }
@@ -304,8 +324,14 @@ struct InvoiceScreenShotTests {
                                              source: .recordedWithThePayment))
         }
         return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
-                                      serviceTypes: types)
+                                      serviceTypes: types, documentsRoot: Self.keptPDFs)
     }
+
+    /// Where the pictured sends keep their PDFs. AT ONE FIXED PATH, because the PDFs
+    /// are content addressed, so every run writing the same bytes agrees on the file
+    /// and none is left behind per run.
+    private static let keptPDFs = URL.temporaryDirectory
+        .appending(path: "ovation-screen-shot-documents", directoryHint: .isDirectory)
 
     /// THE WINDOW'S OWN SIZE, from the design record: the invoice screen holds the
     /// window at 560px high rather than growing it, because an ordinary invoice is

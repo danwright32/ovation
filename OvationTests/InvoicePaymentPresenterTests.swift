@@ -49,7 +49,7 @@ struct InvoicePaymentPresenterTests {
     }
 
     private static func present(_ invoice: Invoice) -> InvoiceScreenPresenter {
-        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
+        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
     }
 
     /// The rows from the Total down, as label, figure and weight.
@@ -215,5 +215,35 @@ struct InvoicePaymentPresenterTests {
         let presenter = Self.present(invoice)
         #expect(presenter.money.last.map { "\($0.label)|\($0.value)" } == "Outstanding|308.28")
         #expect(presenter.paymentStarts?.amount == "308.28")
+    }
+
+    // MARK: a total below zero is never paid in full
+
+    /// Two hours of referral credit at $250 against $375 of charges.
+    private static func belowZero(_ context: ModelContext, sent: Bool) throws -> Invoice {
+        let invoice = Self.invoice(context, sent: sent)
+        invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        Self.pay(invoice, Money(dollars: 50), by: .zelle, in: context)
+        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        return invoice
+    }
+
+    @Test("a draft below zero with a deposit on it keeps Review at its foot")
+    func belowZeroDraftKeepsReview() throws {
+        let context = try Self.store()
+        let presenter = Self.present(try Self.belowZero(context, sent: false))
+        #expect(presenter.footAction == .review)
+        #expect(presenter.footSecond == nil)
+    }
+
+    /// Only an import could bring one in, since a sent invoice takes no credit.
+    @Test("a sent invoice below zero with money on it is not called paid in full, and offers nothing")
+    func belowZeroSentIsNotPaidInFull() throws {
+        let context = try Self.store()
+        let presenter = Self.present(try Self.belowZero(context, sent: true))
+        #expect(presenter.footAction == .none)
+        #expect(presenter.footSecond == nil)
+        #expect(presenter.paymentStarts == nil)
     }
 }

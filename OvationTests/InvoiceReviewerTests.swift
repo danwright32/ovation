@@ -1,5 +1,6 @@
 import BackstageGoogle
 import Foundation
+import PDFKit
 import SwiftData
 import Testing
 
@@ -268,6 +269,32 @@ struct InvoiceReviewerTests {
         #expect(review.message.contains("$272.19"))
         #expect(review.message.contains("November 8, 2026"))
         #expect(review.message.hasSuffix("Dan"))
+    }
+
+    @Test("a draft below zero with a deposit on it is reviewed as $0.00 due, never Paid in full")
+    func abelowZeroDraftIsNotReviewedAsPaid() async throws {
+        let (container, id) = try Self.draft()
+        let context = container.mainContext
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        let deposit = Payment(client: invoice.client, amount: Money(dollars: 50), method: .zelle,
+                              receivedOn: .stamping(Self.noon))
+        context.insert(deposit)
+        context.insert(PaymentAllocation(payment: deposit, invoice: invoice, amount: Money(dollars: 50),
+                                         allocatedOn: .stamping(Self.noon), source: .recordedWithThePayment))
+        try context.save()
+        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+
+        let review = try await Self.reviewer(container, settings: try Self.settingsFile(Self.clients)).open(id).get()
+
+        let page = try #require(PDFDocument(data: try review.presenter.renderedBytes()))
+        let letters = (page.string ?? "").uppercased().filter { !$0.isWhitespace }
+        #expect(!letters.contains("PAIDINFULL"))
+        #expect(letters.contains("AMOUNTDUE"))
+        #expect(review.message.contains("It comes to $0.00"))
+        #expect(!review.message.contains("-$"))
     }
 
     @Test("an emptied message refuses the send with the settled sentence")

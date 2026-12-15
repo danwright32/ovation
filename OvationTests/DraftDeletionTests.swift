@@ -200,7 +200,7 @@ struct DraftDeletionTests {
             let context = ModelContext(container)
             let read = try #require(try context.fetch(FetchDescriptor<Invoice>())
                 .first { $0.persistentModelID == invoice })
-            return InvoiceScreenPresenter(invoice: read, footer: .fixed, launch: .beforeAnyFixture, today: today)
+            return InvoiceScreenPresenter(invoice: read, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         }
 
         func held() throws -> Money {

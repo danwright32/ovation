@@ -25,7 +25,8 @@
 // EACH MESSAGE OVATION SENT CARRIES THE PDF IT KEPT (ovation#949, schema version 11),
 // opened only once it verifies against the fingerprint taken as it was sent. A
 // message from before version 11 kept none and says so, never a page rebuilt from
-// today's figures.
+// today's figures. What stands under a send on screen, Open PDF or the sentence
+// in its place, is decided here too (PRD 11j), and so is what a press comes to.
 //
 // IT HOLDS NO CONTEXT AND WRITES NOTHING, for the reason the presenter it feeds
 // gives (PRD 51l).
@@ -96,6 +97,132 @@ struct InvoiceHistory: Equatable {
             return "This message's record names a PDF but no fingerprint for it, so Ovation cannot tell it is the one that was sent."
         case .pathRefused:
             return "This message's record points outside Ovation's documents folder, so the PDF was not opened."
+        }
+    }
+
+    /// What stands on a send's own line under who it went to (PRD 11j): Open PDF, or
+    /// the sentence that takes its place where there is nothing to open.
+    enum PDFLine: Equatable {
+        /// The control. The kept PDF verified when the screen was read.
+        case openPDF
+        /// Pressed, and not yet answered.
+        case opening
+        /// Sent before version 11, when nothing was kept.
+        case notKept
+        /// Why the kept PDF is not opened, in the sentence of its verdict, as the
+        /// screen was read. No control stands with it: there is nothing to press
+        /// until the file is put right and the invoice read again.
+        case refused(String)
+        /// What a press came to, where it opened nothing. The control stands under
+        /// the sentence as Try again, because the file verified when the screen was
+        /// read and what stopped the press can pass: a copy that could not be
+        /// written, a Mac that could not open it, a disk put back.
+        case couldNotOpen(String)
+
+        /// What is said under the entry, or nil where only the control stands.
+        var said: String? {
+            switch self {
+            case .openPDF: return nil
+            case .opening: return InvoiceHistory.opening
+            case .notKept: return InvoiceHistory.noPDFKept
+            case .refused(let sentence), .couldNotOpen(let sentence): return sentence
+            }
+        }
+
+        /// Whether what is said is a kept PDF that cannot be opened, which is a
+        /// fault, where a send from before PDFs were kept is only a fact.
+        var isARefusal: Bool {
+            switch self {
+            case .refused, .couldNotOpen: return true
+            case .openPDF, .opening, .notKept: return false
+            }
+        }
+
+        /// The word of the control under the entry, or nil where none stands.
+        var word: String? {
+            switch self {
+            case .openPDF: return InvoiceHistory.openPDFWord
+            case .couldNotOpen: return InvoiceHistory.tryAgainWord
+            case .opening, .notKept, .refused: return nil
+            }
+        }
+    }
+
+    static let openPDFWord = "Open PDF"
+    static let tryAgainWord = "Try again"
+    static let opening = "Opening"
+
+    /// What a screen reader says for one send's control, since every send's
+    /// carries the same words: which send it opens, and that it is a second try
+    /// where it is one.
+    static func spokenOpenPDF(_ entry: Entry, again: Bool = false) -> String {
+        [again ? "Try again to open the PDF" : openPDFWord, entry.what, entry.when]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    /// What pressing Open PDF has come to on the invoice on screen since it was
+    /// last read from the store.
+    struct PDFPresses: Equatable {
+        private(set) var opening: Set<String> = []
+        private(set) var refused: [String: String] = [:]
+
+        /// Takes a press on one entry's Open PDF, or on the Try again a refused
+        /// press left, whose sentence it takes down. False where that PDF is
+        /// already being opened, so a second press in that time opens nothing twice.
+        mutating func press(_ id: String) -> Bool {
+            guard !opening.contains(id) else { return false }
+            opening.insert(id)
+            refused[id] = nil
+            return true
+        }
+
+        /// Which opening of the invoice this tracker belongs to. A press
+        /// outlives the screen it was made on, so its answer names the
+        /// opening it was pressed on, and an answer for an earlier opening
+        /// changes nothing here. It is no part of what is held, so equality
+        /// leaves it out.
+        let openedAs = UUID()
+
+        static func == (lhs: PDFPresses, rhs: PDFPresses) -> Bool {
+            lhs.opening == rhs.opening && lhs.refused == rhs.refused
+                && lhs.pressedBeforeTheReading == rhs.pressedBeforeTheReading
+        }
+
+        /// What the press came to: nil where the PDF opened, or the sentence said
+        /// above Try again.
+        mutating func finish(_ id: String, pressedOn: UUID, refusal: String?) {
+            guard pressedOn == openedAs else { return }
+            finish(id, refusal: refusal)
+        }
+
+        mutating func finish(_ id: String, refusal: String?) {
+            opening.remove(id)
+            if pressedBeforeTheReading.remove(id) != nil { return }
+            refused[id] = refusal
+        }
+
+        /// The invoice was read again, and a kept PDF a press was refused over is
+        /// verified again with it, so what stands at rest is newer than anything a
+        /// press was told.
+        ///
+        /// A PRESS STILL OPENING goes on showing it is opening and keeps a second
+        /// press out, but what it comes to was decided against the earlier reading,
+        /// so its refusal is not said over this one.
+        mutating func readAgain() {
+            refused = [:]
+            pressedBeforeTheReading = opening
+        }
+
+        private var pressedBeforeTheReading: Set<String> = []
+
+        /// What stands under the entry now, given what stood there when the screen
+        /// was read. A sentence at rest stands whatever was pressed, because there
+        /// was no control to press.
+        func line(for id: String, atRest: PDFLine?) -> PDFLine? {
+            guard atRest == .openPDF else { return atRest }
+            if opening.contains(id) { return .opening }
+            if let sentence = refused[id] { return .couldNotOpen(sentence) }
+            return .openPDF
         }
     }
 
@@ -311,7 +438,7 @@ extension InvoiceHistory.Entry {
     ///
     /// VERIFIED FIRST, every time, so what opens is the exact page the client got:
     /// a file that went missing or changed since is named as that, never shown as
-    /// the one that was sent. The screen's control for it waits on ovation#948.
+    /// the one that was sent.
     ///
     /// THE KEPT FILE ITSELF IS NEVER HANDED OUT. Whatever opens a PDF can save into
     /// it, and the kept one would then fail to verify for good, so the copy is
@@ -319,14 +446,11 @@ extension InvoiceHistory.Entry {
     /// own.
     func openPDF(in documentsRoot: URL?,
                  copyingInto opened: URL = InvoiceHistory.openedCopies) -> InvoiceHistory.PDFOpening? {
-        switch pdf {
+        switch keptPDF(in: documentsRoot) {
         case nil: return nil
         case .notKept?: return .refused(InvoiceHistory.noPDFKept)
-        case .kept(let reference)?:
-            guard let documentsRoot else { return .refused(InvoiceHistory.noDocumentsFolder) }
-            let found = DocumentStore(root: documentsRoot).verifiedBytes(reference)
-            if let refusal = InvoiceHistory.refusal(for: found.verdict) { return .refused(refusal) }
-            guard let bytes = found.bytes else { return .refused(InvoiceHistory.couldNotCopy) }
+        case .refused(let sentence)?: return .refused(sentence)
+        case .verified(let bytes)?:
             let copy = opened.appending(path: DocumentStore.hash(of: bytes) + ".pdf", directoryHint: .notDirectory)
             do {
                 try FileManager.default.createDirectory(at: opened, withIntermediateDirectories: true)
@@ -338,6 +462,138 @@ extension InvoiceHistory.Entry {
                 return .refused(InvoiceHistory.couldNotCopy)
             }
             return .open(copy)
+        }
+    }
+
+    /// What stands under this entry when the screen is read, or nil for an entry
+    /// that is not a message Ovation sent: Open PDF only where the kept PDF
+    /// verifies now, so the control is never drawn over a file a press would
+    /// refuse. Nothing is copied here; only a press makes the copy.
+    func pdfLine(in documentsRoot: URL?) -> InvoiceHistory.PDFLine? {
+        switch keptPDF(in: documentsRoot) {
+        case nil: return nil
+        case .notKept?: return .notKept
+        case .refused(let sentence)?: return .refused(sentence)
+        case .verified?: return .openPDF
+        }
+    }
+
+    /// A press on Open PDF: the kept PDF is verified again, because it can have
+    /// changed since the screen was read, and a read only copy is handed to `open`.
+    /// Nil where it opened, or the sentence that takes the control's place.
+    @MainActor
+    func openPDF(in documentsRoot: URL?, copyingInto opened: URL = InvoiceHistory.openedCopies,
+                 handingTo open: (URL) async -> String?) async -> String? {
+        switch openPDF(in: documentsRoot, copyingInto: opened) {
+        case nil: return nil
+        case .refused(let sentence)?: return sentence
+        case .open(let copy)?: return await open(copy)
+        }
+    }
+
+    /// What reading this entry's kept PDF found.
+    private enum KeptRead {
+        case notKept
+        case refused(String)
+        case verified(Data)
+    }
+
+    /// ONE READING FOR THE LINE AT REST AND FOR A PRESS, so the two cannot give
+    /// different sentences for one file.
+    private func keptPDF(in documentsRoot: URL?) -> KeptRead? {
+        switch pdf {
+        case nil: return nil
+        case .notKept?: return .notKept
+        case .kept(let reference)?:
+            guard let documentsRoot else { return .refused(InvoiceHistory.noDocumentsFolder) }
+            let found = DocumentStore(root: documentsRoot).verifiedBytes(reference)
+            if let refusal = InvoiceHistory.refusal(for: found.verdict) { return .refused(refusal) }
+            guard let bytes = found.bytes else { return .refused(InvoiceHistory.couldNotCopy) }
+            return .verified(bytes)
+        }
+    }
+}
+
+extension InvoiceHistory {
+    /// What each kept PDF came to when it was last read and hashed (ovation#949).
+    ///
+    /// AN INVOICE IS READ AGAIN AFTER EVERY WRITE, and verifying a kept PDF reads
+    /// the whole file and hashes it. So the line a file came to is kept for as
+    /// long as the file looks untouched: the fingerprint its record names, and the
+    /// file's size, the instant it last changed and its number on the disk, which
+    /// one look at its folder gives without opening it.
+    ///
+    /// ONLY THE LINE AT REST IS REMEMBERED, because that look cannot see a file
+    /// rewritten to the same size with its date put back. A press reads and hashes
+    /// the file every time, and what a refused press found is forgotten here, so
+    /// the next reading of the invoice verifies that file again.
+    @MainActor
+    final class KeptPDFVerdicts {
+        /// What a kept PDF looked like, from outside, when its line was read.
+        private struct Look: Equatable {
+            let fingerprint: String
+            let size: Int
+            let changed: Date
+            let number: Int
+
+            init?(at file: URL, fingerprint: String) {
+                // Through a link, since that is the file a read would open.
+                guard let found = try? FileManager.default
+                    .attributesOfItem(atPath: file.resolvingSymlinksInPath().path),
+                      let size = found[.size] as? Int,
+                      let changed = found[.modificationDate] as? Date,
+                      let number = found[.systemFileNumber] as? Int
+                else { return nil }
+                self.fingerprint = fingerprint
+                self.size = size
+                self.changed = changed
+                self.number = number
+            }
+        }
+
+        private var remembered: [String: (look: Look, line: PDFLine)] = [:]
+        /// How many times a kept PDF was verified from the file itself for a line
+        /// at rest, which is the work a remembered line saves.
+        private(set) var verifications = 0
+
+        /// What stands under one entry at rest: remembered where its kept PDF looks
+        /// as it did when last verified, and verified now where it does not.
+        func line(for entry: Entry, in documentsRoot: URL?) -> PDFLine? {
+            guard case .kept(let reference)? = entry.pdf, let documentsRoot,
+                  let file = DocumentStore(root: documentsRoot).url(for: reference),
+                  let look = Look(at: file, fingerprint: reference.sha256)
+            else {
+                // Nothing there to look at, and so nothing to read and hash either.
+                return entry.pdfLine(in: documentsRoot)
+            }
+            if let known = remembered[file.path], known.look == look { return known.line }
+            verifications += 1
+            let line = entry.pdfLine(in: documentsRoot)
+            remembered[file.path] = line.map { (look, $0) }
+            return line
+        }
+
+        /// The line under each send, by its entry's id, for one reading of the invoice.
+        func lines(for history: InvoiceHistory, in documentsRoot: URL?) -> [String: PDFLine] {
+            history.entries.reduce(into: [:]) { lines, entry in
+                lines[entry.id] = line(for: entry, in: documentsRoot)
+            }
+        }
+
+        /// A press on one entry's control: the kept PDF is read and hashed whatever
+        /// is remembered of it. Nil where it opened, or the sentence to say.
+        func press(_ entry: Entry, in documentsRoot: URL?,
+                   copyingInto opened: URL = InvoiceHistory.openedCopies,
+                   handingTo open: (URL) async -> String?) async -> String? {
+            let refusal = await entry.openPDF(in: documentsRoot, copyingInto: opened, handingTo: open)
+            if refusal != nil { forget(entry, in: documentsRoot) }
+            return refusal
+        }
+
+        private func forget(_ entry: Entry, in documentsRoot: URL?) {
+            guard case .kept(let reference)? = entry.pdf, let documentsRoot,
+                  let file = DocumentStore(root: documentsRoot).url(for: reference) else { return }
+            remembered[file.path] = nil
         }
     }
 }

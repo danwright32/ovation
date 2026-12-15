@@ -508,6 +508,34 @@ struct OvationApp: App {
         OvationGmail.sender(for: settings, connection: { try OvationGmail.authManager() })
     }
 
+    /// Hands a file to whatever opens its kind on this Mac (ovation#949), and
+    /// answers with a sentence where macOS could not, so a press that opened
+    /// nothing has something to say.
+    ///
+    /// `ask` is the call to macOS itself, which answers once with the error or
+    /// with nil. It is a parameter so that what an error comes to can be seen
+    /// without opening anything on the Mac that runs the tests.
+    @MainActor
+    static func openWithTheMac(_ file: URL, asking ask: MacOpener = OvationApp.askTheWorkspace) async -> String? {
+        await withCheckedContinuation { continuation in
+            ask(file) { error in
+                continuation.resume(returning: error.map {
+                    "This PDF is the one that was sent, but macOS could not open it: \($0.localizedDescription)"
+                })
+            }
+        }
+    }
+
+    /// The one call that opens a file for real.
+    typealias MacOpener = @MainActor (URL, @escaping @Sendable (Error?) -> Void) -> Void
+
+    @MainActor
+    static func askTheWorkspace(_ file: URL, _ answered: @escaping @Sendable (Error?) -> Void) {
+        NSWorkspace.shared.open(file, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            answered(error)
+        }
+    }
+
     /// The service the launch re-checks older archives through, or nil when no
     /// folder is chosen and there is nothing to check. One recipe for both
     /// re-checks, so they cannot come to read different folders (L70).
@@ -564,10 +592,15 @@ struct OvationApp: App {
                      // before it is billed in QuickBooks, so a screen judged without
                      // it would offer Review on an invoice that would bill twice.
                      openInvoice: { [invoiceList, launchCutoff] id in
+                         // THE DOCUMENTS FOLDER IS THE ONE THE SENDER KEEPS PDFS IN
+                         // (ovation#949), so the history opens what a send kept. Nil
+                         // in a launch that may touch nothing real, where a kept PDF
+                         // says it cannot be opened.
                          invoiceList?.screen(
                              for: id,
                              footer: InvoiceFooterSetting(defaults: .standard).footer,
-                             launch: launchCutoff.cutoff)
+                             launch: launchCutoff.cutoff,
+                             documentsRoot: DocumentStore.liveRoot())
                      },
                      // ovation#457. THE WRITE IS AN ACTOR'S, never the view's
                      // (PRD 51l). It answers with a sentence when it refuses, which
@@ -829,6 +862,9 @@ struct OvationApp: App {
                          }
                      },
                      newInvoice: newInvoice,
+                     // ovation#949, PRD 11j. Open PDF in an invoice's history hands
+                     // its verified copy to whatever opens PDFs on this Mac.
+                     openFile: { copy in await Self.openWithTheMac(copy) },
                      progress: progress)
                 // THE WINDOW IS UP BEFORE ANY OF THIS RUNS (ovation#246). The
                 // order inside the launch is unchanged; what changed is that

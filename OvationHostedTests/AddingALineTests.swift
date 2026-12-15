@@ -60,7 +60,7 @@ struct AddingALineTests {
         let types = try store.fetch(FetchDescriptor<ServiceType>())
         context = store
         presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: Self.today,
-                                           serviceTypes: types)
+                                           serviceTypes: types, documentsRoot: nil)
     }
 
     private func screen(_ written: Written) -> InvoiceScreenView {
