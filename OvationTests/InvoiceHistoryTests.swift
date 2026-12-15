@@ -388,6 +388,21 @@ struct InvoiceHistoryTests {
         #expect(!unpriced.isPaidInFull)
     }
 
+    @Test("an invoice whose total is below zero is never paid in full, and still owes nothing")
+    func belowZeroIsNeverPaidInFull() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context, sent: false)
+        invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        _ = Self.pay(invoice, Money(dollars: 50), by: .zelle, on: Self.day(0), in: context)
+        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+
+        #expect(!invoice.isPaidInFull)
+        // Owing nothing keeps it out of the open invoices held money is offered to.
+        #expect(invoice.paymentState == .paid)
+        #expect(invoice.amountDue == .zero)
+    }
+
     // MARK: the PDF each message went out with (ovation#949)
 
     /// A folder of kept PDFs for one case, removed with it.

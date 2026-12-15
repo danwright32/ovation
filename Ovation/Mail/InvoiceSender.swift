@@ -479,6 +479,8 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     }
 
     static let reminderPaidInFull = "This invoice is paid in full, so there is nothing to remind anyone about. Nothing was sent."
+    /// Owing nothing is not being paid in full: a comp and a total below zero owe nothing too.
+    static let reminderOwesNothing = "Nothing is owed on this invoice, so there is nothing to remind anyone about. Nothing was sent."
 
     /// Why this invoice cannot be sent again as this kind, or nil when it can.
     ///
@@ -499,7 +501,7 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
             return "This invoice has not been sent, so there is no \(noun) to send. Nothing was sent."
         }
         if self == .reminder, invoice.amountDue <= .zero {
-            return Self.reminderPaidInFull
+            return invoice.isPaidInFull ? Self.reminderPaidInFull : Self.reminderOwesNothing
         }
         return nil
     }
