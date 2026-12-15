@@ -66,7 +66,7 @@ final class InvoiceEditCommand {
             sentStatus = invoice.sentStatus
             hasReferralCredit = invoice.referralCredit != nil
             clientHasCreditBanked = invoice.clientHasReferralCreditBanked
-            isChargingSomething = Money.sum(of: invoice.lineItems.map(\.amount)) > .zero
+            isChargingSomething = invoice.pricing.charged > .zero
             whyNotADraftToDelete = invoice.whyItIsNotADraftToDelete
         }
     }

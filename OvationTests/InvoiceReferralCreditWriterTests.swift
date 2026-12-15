@@ -130,6 +130,55 @@ struct InvoiceReferralCreditWriterTests {
         #expect(invoice.subtotal == Money(cents: 10))
     }
 
+    /// A draft whose one line names a shoot that is not among the invoice's own
+    /// shoots, so the line's own link and the invoice's charges price it
+    /// differently: the link reads the shoot's four timed hours, the charges find
+    /// no such shoot and take the line's own two. Two hours at $100 is the figure
+    /// the invoice prints, worked out here by hand rather than read back.
+    private static func draftWithALineWhoseShootIsElsewhere(
+        earning earned: Hours
+    ) async throws -> (ModelContainer, PersistentIdentifier, PersistentIdentifier) {
+        let container = try OvationSchema.container(inMemory: true)
+        let day = try day()
+        let context = ModelContext(container)
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        context.insert(client)
+        let elsewhere = Shoot(name: "Imaginary gala", when: nil, venue: nil)
+        elsewhere.shotFrom = try #require(ClockTime("18:00"))
+        elsewhere.shotUntil = try #require(ClockTime("22:00"))
+        context.insert(elsewhere)
+        let invoice = Invoice(client: client, kind: .photography, invoiceDate: day,
+                              hourlyRate: Money(dollars: 100), taxRate: .newYorkCity, createdOn: nil)
+        let line = LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 100),
+                                   describedAs: "Photography", for: elsewhere)
+        invoice.add(line)
+        context.insert(invoice)
+        try context.save()
+        #expect(line.amount == Money(dollars: 400), "the fixture no longer makes the two totals differ")
+
+        try await ReferralLedger(modelContainer: container)
+            .earn(earned, for: client.persistentModelID,
+                  fromBooking: "cedar-hill-2026-10-01", on: day)
+        return (container, invoice.persistentModelID, client.persistentModelID)
+    }
+
+    @Test("a credit fits inside the charged amount the invoice prints, not the lines added up on their own")
+    func acreditFitsInsideThePrintedCharges() async throws {
+        let (container, invoiceID, clientID) = try await Self.draftWithALineWhoseShootIsElsewhere(
+            earning: Hours(whole: 10))
+
+        try await InvoiceReferralCreditWriter(modelContainer: container)
+            .applyReferralCredit(on: invoiceID, on: Self.day())
+
+        let invoice = try Self.read(invoiceID, in: container)
+        #expect(invoice.pricing.charged == Money(dollars: 200))
+        #expect(invoice.referralCredit?.hours == Hours(whole: 2))
+        #expect(invoice.referralCreditAmount == Money(dollars: 200))
+        #expect(invoice.subtotal == .zero)
+        #expect(!invoice.refusals.contains(.totalBelowZero))
+        #expect(try Self.balance(clientID, in: container) == Hours(whole: 8))
+    }
+
     // MARK: what it refuses
 
     /// IT REFUSES RATHER THAN WRITING A CREDIT WORTH NOTHING. A zero credit

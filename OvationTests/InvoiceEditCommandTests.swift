@@ -193,6 +193,32 @@ struct InvoiceEditCommandTests {
                 == InvoiceReferralCreditRefusal.nothingIsBeingCharged.sentence)
     }
 
+    /// The lines' own amounts add up to $300 here while the invoice prints $0 of
+    /// charges: one line names a shoot that is not among the invoice's shoots, so
+    /// its own link reads the shoot's four timed hours ($400) where the charges
+    /// take the line's own one hour ($100), and a flat line takes $100 off. The
+    /// menu must answer from the $0 the invoice prints, as the writer does.
+    @Test("whether anything is being charged is read from the charged amount the invoice prints")
+    func chargingIsReadFromThePrintedCharges() throws {
+        let invoice = try Self.invoice(banked: Hours(whole: 2), charging: .zero)
+        let context = try #require(invoice.modelContext)
+        let elsewhere = Shoot(name: "Imaginary gala", when: nil, venue: nil)
+        elsewhere.shotFrom = try #require(ClockTime("18:00"))
+        elsewhere.shotUntil = try #require(ClockTime("22:00"))
+        context.insert(elsewhere)
+        let timed = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 100),
+                                    describedAs: "Photography", for: elsewhere)
+        invoice.add(timed)
+        invoice.add(LineItem.flat(Money(dollars: -100), describedAs: "Allowance"))
+        #expect(timed.amount == Money(dollars: 400), "the fixture no longer makes the two totals differ")
+
+        let open = InvoiceEditCommand.Open(invoice)
+
+        #expect(!open.isChargingSomething)
+        #expect(InvoiceEditCommand.whyTheReferralCreditCannotChange(open)
+                == InvoiceReferralCreditRefusal.nothingIsBeingCharged.sentence)
+    }
+
     /// THE ORDER IS WRITTEN, AND THE BALANCE COMES FIRST. With neither a balance
     /// nor a charge, naming the charge would send Dan to add a line and leave him
     /// exactly as stuck, because the client still has nothing to spend (L111).

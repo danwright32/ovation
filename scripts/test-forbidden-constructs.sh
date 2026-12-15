@@ -32,9 +32,13 @@ DRAWING_COUNT="$(printf '%s\n' "$DRAWING" | grep -c .)"
 # body, in a Button's action, and in a type that is not a view at all.
 VIEWSTORE="$([ -x "./$TARGET" ] && "./$TARGET" --list-view-store 2>/dev/null)"
 VIEWSTORE_COUNT="$(printf '%s\n' "$VIEWSTORE" | grep -c .)"
+# The charged sum rule's shapes are a FOURTH list (ovation#956), one expression
+# per line, each planted in a plain type and refused.
+CHARGED="$([ -x "./$TARGET" ] && "./$TARGET" --list-charged-sum 2>/dev/null)"
+CHARGED_COUNT="$(printf '%s\n' "$CHARGED" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
-    $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT))
+    $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -517,6 +521,74 @@ actor InvoiceNumberAllocator {
 SWIFT
 check_exit "an actor doing exactly this work is not refused, so the scope is real" \
     0 status_on "$NOTAVIEW"
+
+# ---------------------------------------------------------------------------
+# A CHARGED AMOUNT ADDED UP ON ITS OWN (ovation#956).
+#
+# What an invoice charges is read from its pricing. A line's own amount can
+# price it through a different shoot than the invoice does, so a total of the
+# stored lines can differ from the total the invoice prints.
+# ---------------------------------------------------------------------------
+check "the charged sum rule names the plainest total of the stored lines" \
+    "$(printf '%s\n' "$CHARGED" | grep -c -F -x 'Money.sum(of: invoice.lineItems.map(\.amount))')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    SUMMED="$WORK/charged-sum-$n"
+    mkdir -p "$SUMMED"
+    printf 'struct Writer {\n    func charges(of invoice: Invoice) -> Money {\n        let total = %s\n        return total\n    }\n}\n' \
+        "$SHAPE" > "$SUMMED/Writer.swift"
+    check_exit "$SHAPE is refused" 1 status_on "$SUMMED"
+done <<< "$CHARGED"
+
+PLANTED="$WORK/charged-sum-planted"
+mkdir -p "$PLANTED/Invoices"
+cat > "$PLANTED/Invoices/Menu.swift" <<'SWIFT'
+struct Menu {
+    let isChargingSomething: Bool
+    init(_ invoice: Invoice) {
+        isChargingSomething = Money.sum(of: invoice.lineItems.map(\.amount)) > .zero
+    }
+}
+SWIFT
+check "a planted copy is refused, naming the file and the line" \
+    "$(run_on "$PLANTED" | grep -c 'Invoices/Menu.swift:4: lineItems')" "1"
+check "and names the rule, which forbids something the others do not" \
+    "$(run_on "$PLANTED" | grep -c '^a charged amount added up on its own: ')" "1"
+
+READS="$WORK/charged-sum-reads"
+mkdir -p "$READS"
+cat > "$READS/Menu.swift" <<'SWIFT'
+struct Menu {
+    func charging(_ invoice: Invoice) -> Bool {
+        invoice.pricing.charged > .zero
+    }
+}
+SWIFT
+check_exit "reading the charged amount from the pricing passes" 0 status_on "$READS"
+
+ONELINE="$WORK/charged-sum-one-line"
+mkdir -p "$ONELINE"
+cat > "$ONELINE/Row.swift" <<'SWIFT'
+struct Row {
+    func first(_ invoice: Invoice) -> Money? {
+        invoice.lineItems.first?.amount
+    }
+}
+SWIFT
+check_exit "one line's own amount is not a total, so it passes" 0 status_on "$ONELINE"
+
+SAID="$WORK/charged-sum-comment"
+mkdir -p "$SAID"
+cat > "$SAID/Writer.swift" <<'SWIFT'
+struct Writer {
+    // Never Money.sum(of: invoice.lineItems.map(\.amount)); read the pricing.
+    func charges(of invoice: Invoice) -> Money { invoice.pricing.charged }
+}
+SWIFT
+check_exit "a comment naming the shape is not a finding" 0 status_on "$SAID"
 
 # ---------------------------------------------------------------------------
 # The real root, once, so the seam is not the only thing ever measured (L246).
