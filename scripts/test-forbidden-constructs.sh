@@ -59,7 +59,7 @@ ORDERED_COUNT="$(printf '%s\n' "$ORDERED" | grep -c .)"
 harness_begin "forbidden construct tests" \
     $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
-       + 25 + STOREOPENS_COUNT + STOREDELETES_COUNT))
+       + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -809,6 +809,8 @@ done <<< "$STOREDELETES"
 
 PLANTED="$WORK/store-planted/OvationTests"
 mkdir -p "$PLANTED"
+# A clean file beside it, so the folder holds one file the rule reads.
+printf 'struct Quiet {\n    let cents: Int64\n}\n' > "$PLANTED/Quiet.swift"
 cat > "$PLANTED/HeldNumberTests.swift" <<'SWIFT'
 struct HeldNumberTests {
     func aQuitGivesItBack() throws {
@@ -868,6 +870,8 @@ check_exit "a store run inside the helper, with a comment naming the deletion, p
 
 HELPER="$WORK/store-helper/OvationTests"
 mkdir -p "$HELPER/Nested"
+# A clean file beside it, so the folder holds one file the rule reads.
+printf 'struct Quiet {\n    let cents: Int64\n}\n' > "$HELPER/Quiet.swift"
 cat > "$HELPER/ScratchStore.swift" <<'SWIFT'
 enum ScratchStore {
     static func probe(_ url: URL) throws {
@@ -904,6 +908,18 @@ check_exit "an app file exempted from the scratch store rule is refused" 3 \
 check "and the refusal says that rule reads only the tests" \
     "$(tests_run_on "$PLANTED" "Clean.swift : a scratch store deleted by hand # reads only the tests" \
         | grep -c "^  the allowlist entry 'Clean.swift' exempts an app file from 'a scratch store deleted by hand', which reads only the tests")" "1"
+
+# A folder of tests whose every file is exempt has been read not at all, which
+# reports exactly what a clean folder does (L98), so it is refused as the app
+# side refuses an app whose every file is exempt.
+EXEMPTED="$WORK/store-all-exempt/OvationTests"
+mkdir -p "$EXEMPTED"
+printf 'struct QuietTests {\n    func aCase() {}\n}\n' > "$EXEMPTED/QuietTests.swift"
+check_exit "a folder of tests whose every file is exempt is not a pass" 2 \
+    tests_status_on "$EXEMPTED" "OvationTests/QuietTests.swift : a scratch store deleted by hand # the only file"
+check "and it says nothing there was read" \
+    "$(tests_run_on "$EXEMPTED" "OvationTests/QuietTests.swift : a scratch store deleted by hand # the only file" \
+        | grep -c "^CANNOT SCAN: no Swift file under $EXEMPTED was read")" "1"
 
 APPSIDE="$WORK/store-app-side"
 mkdir -p "$APPSIDE"

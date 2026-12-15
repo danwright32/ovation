@@ -1084,6 +1084,7 @@ def main(argv):
     tested = 0
     for test_root in test_roots:
         seen = 0
+        read_here = 0
         for directory, _, filenames in os.walk(test_root):
             for filename in sorted(filenames):
                 if not filename.endswith(".swift"):
@@ -1096,6 +1097,7 @@ def main(argv):
                 if (name, SCRATCH_STORE_RULE["name"]) in allowed:
                     continue
                 tested += 1
+                read_here += 1
                 with open(path, "r", encoding="utf-8", errors="replace") as handle:
                     lines = handle.read().splitlines()
                 for number, token in scratch_store_findings(lines):
@@ -1104,6 +1106,11 @@ def main(argv):
             print(f"CANNOT SCAN: no Swift files under {test_root}.")
             print("             That is not a pass: a scanner with nothing to read reports")
             print("             exactly what a clean tree does.")
+            return 2
+        if read_here == 0:
+            print(f"CANNOT SCAN: no Swift file under {test_root} was read: each one is")
+            print("             the helper or exempt from the scratch store rule. That is")
+            print("             not a pass, for the same reason.")
             return 2
 
     if findings:
