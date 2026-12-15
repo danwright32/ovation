@@ -256,11 +256,13 @@ gate_check check-identity-leaks.sh "a real identity appears in the tree."
 
 # The constructs Ovation has ruled out: floating point money (plan 1.4), the
 # ambient calendar (plan 1.5), blocking work on the cooperative pool (plan 1.9),
-# and disk work in the code that draws a screen (ovation#255). The scanner's own
-# output names which rule fired and why, so this line does not repeat one of them
-# as though it were the only one. Fast: it walks Swift files and prints paths,
-# line numbers and type names only.
-gate_check check-forbidden-constructs.sh "a construct the app rules out reached its sources."
+# and disk work in the code that draws a screen (ovation#255). One of its rules
+# reads the tests in place of the app: a test that opens a store on disk may not
+# delete by hand (ovation#973). The scanner's own output names which rule fired
+# and why, so this line does not repeat one of them as though it were the only
+# one. Fast: it walks Swift files and prints paths, line numbers and type names
+# only.
+gate_check check-forbidden-constructs.sh "a construct the app rules out reached its sources or its tests."
 
 # Every resolver that can reach live data is registered in LiveDataFloor, and
 # this is what makes the register true (ovation#58, plan 1.9). A guard driven by

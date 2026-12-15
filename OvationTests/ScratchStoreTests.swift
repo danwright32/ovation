@@ -42,18 +42,16 @@ struct ScratchStoreTests {
     /// scan of every store in the process would have failed here.
     @Test("a sibling's store held open across the call is not charged to it")
     func asiblingsStoreIsNotSeen() throws {
-        let sibling = URL.temporaryDirectory
-            .appending(path: "ovation-scratch-sibling-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: sibling, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: sibling) }
-        let held = try Self.write(sibling.appending(path: "Ovation.store"))
-        #expect(!ScratchStore.descriptors(inside: sibling).isEmpty,
-                "the sibling really is open, so its absence below means something")
+        try ScratchStore.with("scratch-sibling") { sibling in
+            let held = try Self.write(sibling)
+            #expect(!ScratchStore.descriptors(inside: sibling.deletingLastPathComponent()).isEmpty,
+                    "the sibling really is open, so its absence below means something")
 
-        try ScratchStore.with("scratch-beside-a-sibling") { url in
-            _ = try Self.write(url)
+            try ScratchStore.with("scratch-beside-a-sibling") { url in
+                _ = try Self.write(url)
+            }
+            withExtendedLifetime(held) {}
         }
-        withExtendedLifetime(held) {}
     }
 
     @Test("a store still open when the call returns is recorded against it")
@@ -73,7 +71,7 @@ struct ScratchStoreTests {
         #expect(FileManager.default.fileExists(atPath: directory.path),
                 "and the directory was left, not deleted from under the open store")
         kept = nil
-        try? FileManager.default.removeItem(at: directory)
+        ScratchStore.finish(directory, ReleaseWait(deadline: ReleaseWait.storeReleaseDeadline))
     }
 
     @Test("an awaiting case gets the same check")
@@ -90,11 +88,33 @@ struct ScratchStoreTests {
             String(describing: issue).contains("still open after the case released it")
         }
         kept = nil
-        if let seen { try? FileManager.default.removeItem(at: seen.deletingLastPathComponent()) }
+        if let seen {
+            await ScratchStore.finishSuspending(seen.deletingLastPathComponent(),
+                                                ReleaseWait(deadline: ReleaseWait.storeReleaseDeadline))
+        }
+    }
+
+    @MainActor private static func onlyOnTheMainActor() -> Bool { true }
+
+    /// The body calls a main actor function without awaiting it, which compiles
+    /// only while the helper runs the body on the caller's own actor.
+    @MainActor
+    @Test("a case on the main actor hands it an awaiting body, which stays on that actor")
+    func anIsolatedCaseKeepsItsActor() async throws {
+        var seen: URL?
+        let stayed = try await ScratchStore.with("scratch-isolated") { url in
+            await Task.yield()
+            seen = url
+            _ = try Self.write(url)
+            return Self.onlyOnTheMainActor()
+        }
+        #expect(stayed)
+        let directory = try #require(seen).deletingLastPathComponent()
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
     }
 
     /// AN ASYNC CASE NEVER BLOCKS A THREAD WHILE IT WAITS (L241). The async
-    /// overload is used by 16 cases, the migration ones among them, which saw
+    /// overload carries the async cases, the migration ones among them, which saw
     /// stores close 2s late under load; a blocking sleep there parks one of the
     /// cooperative pool's few threads (three on CI) and stalls every other async
     /// case beside it. Here a real file is left open by the body and closed by

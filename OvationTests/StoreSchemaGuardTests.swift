@@ -13,106 +13,107 @@ struct StoreSchemaGuardTests {
 
     @Test("nothing at the path is a first launch, not a refusal")
     func anAbsentFileIsAFirstLaunch() throws {
-        let scratch = try Scratch()
-        #expect(StoreSchemaGuard.inspect(storeURL: scratch.url("Ovation.store"),
-                                         ownEntityTables: ["ZINVOICE"],
-                                     runningVersion: Schema.Version(1, 0, 0)) == .noStoreFile)
+        try ScratchStore.with("schema-guard") { store in
+            #expect(StoreSchemaGuard.inspect(storeURL: store,
+                                             ownEntityTables: ["ZINVOICE"],
+                                         runningVersion: Schema.Version(1, 0, 0)) == .noStoreFile)
+        }
     }
 
     @Test("a database carrying only Core Data's own bookkeeping tables is empty")
     func aFreshStoreIsEmpty() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
-        // Core Data writes these into every store it manages regardless of app,
-        // so they say nothing about whose file this is.
-        try makeDatabase(at: store, tables: ["Z_METADATA", "Z_PRIMARYKEY", "ACHANGE"])
+        try ScratchStore.with("schema-guard") { store in
+            // Core Data writes these into every store it manages regardless of app,
+            // so they say nothing about whose file this is.
+            try makeDatabase(at: store, tables: ["Z_METADATA", "Z_PRIMARYKEY", "ACHANGE"])
 
-        #expect(StoreSchemaGuard.inspect(storeURL: store,
-                                         ownEntityTables: ["ZINVOICE"],
-                                     runningVersion: Schema.Version(1, 0, 0)) == .empty)
+            #expect(StoreSchemaGuard.inspect(storeURL: store,
+                                             ownEntityTables: ["ZINVOICE"],
+                                         runningVersion: Schema.Version(1, 0, 0)) == .empty)
+        }
     }
 
     @Test("a database carrying one of Ovation's own tables is Ovation's")
     func ourOwnStoreIsRecognised() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
-        try makeDatabase(at: store, tables: ["Z_METADATA", "ZINVOICE"])
+        try ScratchStore.with("schema-guard") { store in
+            try makeDatabase(at: store, tables: ["Z_METADATA", "ZINVOICE"])
 
-        #expect(StoreSchemaGuard.inspect(storeURL: store,
-                                         ownEntityTables: ["ZINVOICE", "ZEXPENSE"],
-                                     runningVersion: Schema.Version(1, 0, 0)) == .ovation(upgrade: .cannotTell))
+            #expect(StoreSchemaGuard.inspect(storeURL: store,
+                                             ownEntityTables: ["ZINVOICE", "ZEXPENSE"],
+                                         runningVersion: Schema.Version(1, 0, 0)) == .ovation(upgrade: .cannotTell))
+        }
     }
 
     @Test("a partial overlap counts as ours, because the permissive answer is the one that destroys nothing")
     func aPartialOverlapIsStillOurs() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
-        try makeDatabase(at: store, tables: ["ZINVOICE", "ZSOMETHINGELSE"])
+        try ScratchStore.with("schema-guard") { store in
+            try makeDatabase(at: store, tables: ["ZINVOICE", "ZSOMETHINGELSE"])
 
-        #expect(StoreSchemaGuard.inspect(storeURL: store,
-                                         ownEntityTables: ["ZINVOICE", "ZEXPENSE"],
-                                     runningVersion: Schema.Version(1, 0, 0)) == .ovation(upgrade: .cannotTell))
+            #expect(StoreSchemaGuard.inspect(storeURL: store,
+                                             ownEntityTables: ["ZINVOICE", "ZEXPENSE"],
+                                         runningVersion: Schema.Version(1, 0, 0)) == .ovation(upgrade: .cannotTell))
+        }
     }
 
     @Test("a database whose entity tables are none of ours is somebody else's data")
     func aSiblingsStoreIsForeign() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
-        // ZPROSPECT is Overture's, ZBOOKING is Downbeat's. Either sibling landing
-        // at Ovation's path is the case this whole guard exists for.
-        try makeDatabase(at: store, tables: ["Z_METADATA", "ZPROSPECT", "ZBOOKING"])
+        try ScratchStore.with("schema-guard") { store in
+            // ZPROSPECT is Overture's, ZBOOKING is Downbeat's. Either sibling landing
+            // at Ovation's path is the case this whole guard exists for.
+            try makeDatabase(at: store, tables: ["Z_METADATA", "ZPROSPECT", "ZBOOKING"])
 
-        #expect(StoreSchemaGuard.inspect(storeURL: store,
-                                         ownEntityTables: ["ZINVOICE"],
-                                     runningVersion: Schema.Version(1, 0, 0))
-                == .foreign(entityTables: ["ZBOOKING", "ZPROSPECT"]))
+            #expect(StoreSchemaGuard.inspect(storeURL: store,
+                                             ownEntityTables: ["ZINVOICE"],
+                                         runningVersion: Schema.Version(1, 0, 0))
+                    == .foreign(entityTables: ["ZBOOKING", "ZPROSPECT"]))
+        }
     }
 
     @Test("a file that is not a database at all is its own finding")
     func aNonDatabaseFileIsNamedAsOne() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
-        try Data("this is not a database".utf8).write(to: store)
+        try ScratchStore.with("schema-guard") { store in
+            try Data("this is not a database".utf8).write(to: store)
 
-        // The read HAPPENED and the answer is certain, which is what separates
-        // this from unreadable below. It is still a refusal: something is at
-        // Ovation's path and Ovation did not put it there.
-        #expect(StoreSchemaGuard.inspect(storeURL: store,
-                                         ownEntityTables: ["ZINVOICE"],
-                                     runningVersion: Schema.Version(1, 0, 0)) == .notADatabase)
+            // The read HAPPENED and the answer is certain, which is what separates
+            // this from unreadable below. It is still a refusal: something is at
+            // Ovation's path and Ovation did not put it there.
+            #expect(StoreSchemaGuard.inspect(storeURL: store,
+                                             ownEntityTables: ["ZINVOICE"],
+                                         runningVersion: Schema.Version(1, 0, 0)) == .notADatabase)
+        }
     }
 
     @Test("a file that cannot be read says so, and claims nothing about whose it is")
     func anUnreadableFileIsNotAccusedOfBeingForeign() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
-        // A directory at the store path: the file exists as far as the file
-        // manager is concerned, and sqlite cannot open it.
-        try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
+        try ScratchStore.with("schema-guard") { store in
+            // A directory at the store path: the file exists as far as the file
+            // manager is concerned, and sqlite cannot open it.
+            try FileManager.default.createDirectory(at: store, withIntermediateDirectories: true)
 
-        let verdict = StoreSchemaGuard.inspect(storeURL: store, ownEntityTables: ["ZINVOICE"],
-                                     runningVersion: Schema.Version(1, 0, 0))
-        guard case .unreadable(let detail) = verdict else {
-            Issue.record("expected unreadable, got \(verdict)")
-            return
+            let verdict = StoreSchemaGuard.inspect(storeURL: store, ownEntityTables: ["ZINVOICE"],
+                                         runningVersion: Schema.Version(1, 0, 0))
+            guard case .unreadable(let detail) = verdict else {
+                Issue.record("expected unreadable, got \(verdict)")
+                return
+            }
+            #expect(!detail.isEmpty)
         }
-        #expect(!detail.isEmpty)
     }
 
     @Test("with nothing to recognise Ovation by, the guard says so instead of calling every store foreign")
     func anEmptyNeedleSetRefusesRatherThanAccusing() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
-        try makeDatabase(at: store, tables: ["ZINVOICE"])
+        try ScratchStore.with("schema-guard") { store in
+            try makeDatabase(at: store, tables: ["ZINVOICE"])
 
-        // Ovation ships no models yet (ovation#60), so today the derived needle
-        // set is EMPTY. A guard handed no needles examines nothing, and one that
-        // answered `foreign` would accuse Ovation's own store the moment the
-        // schema was wired in wrong, while reading exactly like the guard working
-        // (L98, L217).
-        #expect(StoreSchemaGuard.inspect(storeURL: store, ownEntityTables: [],
-                                     runningVersion: Schema.Version(1, 0, 0))
-                == .unidentifiable(entityTables: ["ZINVOICE"]))
+            // Ovation ships no models yet (ovation#60), so today the derived needle
+            // set is EMPTY. A guard handed no needles examines nothing, and one that
+            // answered `foreign` would accuse Ovation's own store the moment the
+            // schema was wired in wrong, while reading exactly like the guard working
+            // (L98, L217).
+            #expect(StoreSchemaGuard.inspect(storeURL: store, ownEntityTables: [],
+                                         runningVersion: Schema.Version(1, 0, 0))
+                    == .unidentifiable(entityTables: ["ZINVOICE"]))
+        }
     }
 
     // MARK: what each verdict permits
@@ -240,49 +241,49 @@ struct StoreSchemaGuardTests {
     /// The main file of a WAL store, alone, in a folder it cannot write to:
     /// what ovation#57's restore hands the guard.
     private func inspectCopiedBackup(inFolderNamed name: String) throws -> StoreSchemaGuard.Verdict {
-        let scratch = try Scratch()
-        let source = scratch.url("source.store")
-        try makeDatabase(at: source, tables: ["ZINVOICE"], walMode: true)
+        try ScratchStore.with("schema-guard") { store in
+            let source = store.deletingLastPathComponent().appending(path: "source.store")
+            try makeDatabase(at: source, tables: ["ZINVOICE"], walMode: true)
 
-        let vault = scratch.url(name)
-        try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
-        let copy = vault.appendingPathComponent("Ovation.store")
-        try FileManager.default.copyItem(at: source, to: copy)
-        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: vault.path)
-        defer {
-            try? FileManager.default.setAttributes([.posixPermissions: 0o755],
-                                                   ofItemAtPath: vault.path)
+            let vault = store.deletingLastPathComponent().appending(path: name)
+            try FileManager.default.createDirectory(at: vault, withIntermediateDirectories: true)
+            let copy = vault.appendingPathComponent("Ovation.store")
+            try FileManager.default.copyItem(at: source, to: copy)
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: vault.path)
+            defer {
+                try? FileManager.default.setAttributes([.posixPermissions: 0o755],
+                                                       ofItemAtPath: vault.path)
+            }
+
+            return StoreSchemaGuard.inspect(storeURL: copy,
+                                            ownEntityTables: ["ZINVOICE"],
+                                            runningVersion: Schema.Version(1, 0, 0))
         }
-
-        return StoreSchemaGuard.inspect(storeURL: copy,
-                                        ownEntityTables: ["ZINVOICE"],
-                                        runningVersion: Schema.Version(1, 0, 0))
     }
 
     // MARK: no side effects
 
     @Test("asking the question never brings a store into existence")
     func inspectingCreatesNothing() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
+        try ScratchStore.with("schema-guard") { store in
+            _ = StoreSchemaGuard.inspect(storeURL: store, ownEntityTables: ["ZINVOICE"],
+                                         runningVersion: Schema.Version(1, 0, 0))
 
-        _ = StoreSchemaGuard.inspect(storeURL: store, ownEntityTables: ["ZINVOICE"],
-                                     runningVersion: Schema.Version(1, 0, 0))
-
-        #expect(!FileManager.default.fileExists(atPath: store.path))
+            #expect(!FileManager.default.fileExists(atPath: store.path))
+        }
     }
 
     @Test("inspecting a real store leaves its bytes untouched")
     func inspectingModifiesNothing() throws {
-        let scratch = try Scratch()
-        let store = scratch.url("Ovation.store")
-        try makeDatabase(at: store, tables: ["ZINVOICE"])
-        let before = try Data(contentsOf: store)
+        try ScratchStore.with("schema-guard") { store in
+            try makeDatabase(at: store, tables: ["ZINVOICE"])
+            let before = try Data(contentsOf: store)
 
-        _ = StoreSchemaGuard.inspect(storeURL: store, ownEntityTables: ["ZINVOICE"],
-                                     runningVersion: Schema.Version(1, 0, 0))
+            _ = StoreSchemaGuard.inspect(storeURL: store, ownEntityTables: ["ZINVOICE"],
+                                         runningVersion: Schema.Version(1, 0, 0))
 
-        #expect(try Data(contentsOf: store) == before)
+            #expect(try Data(contentsOf: store) == before)
+        }
     }
 }
 
@@ -295,21 +296,6 @@ final class StoreSchemaGuardFixtureInvoice {
 }
 
 // MARK: fixtures
-
-/// A directory this test owns, removed when it goes.
-private final class Scratch {
-    let root: URL
-
-    init() throws {
-        root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-            .appendingPathComponent("ovation-schema-guard-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-    }
-
-    func url(_ name: String) -> URL { root.appendingPathComponent(name) }
-
-    deinit { try? FileManager.default.removeItem(at: root) }
-}
 
 /// Builds a real SQLite file carrying exactly the named tables.
 private func makeDatabase(at url: URL, tables: [String], walMode: Bool = false) throws {

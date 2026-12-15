@@ -80,8 +80,11 @@ struct ReleaseWait {
     }
 
     /// The same wait for an async caller, pausing by SUSPENDING between looks,
-    /// so it holds no thread while a store finishes closing (L241).
-    func suspendingUntil<Seen>(looking look: () -> Seen,
+    /// so it holds no thread while a store finishes closing (L241). It runs on
+    /// the caller's own actor, so a wait made for an isolated case is not sent
+    /// off that actor.
+    func suspendingUntil<Seen>(isolation: isolated (any Actor)? = #isolation,
+                               looking look: () -> Seen,
                                released: (Seen) -> Bool) async -> (outcome: Outcome, seen: Seen) {
         let start = elapsed()
         while true {

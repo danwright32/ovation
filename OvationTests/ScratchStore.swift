@@ -30,18 +30,23 @@ enum ScratchStore {
     /// The same, for a case whose work awaits. It waits for the release by
     /// SUSPENDING, never by blocking a thread of the cooperative pool (L241), so
     /// the finish runs on both exits by hand, since a `defer` cannot await.
+    ///
+    /// It runs on the caller's own actor, so a suite isolated to the main actor
+    /// can hand it a body that touches that suite's state. Without `isolation`
+    /// the body would have to be sent off the actor, which the compiler refuses.
     static func with<Result>(_ label: String, file: String = "Ovation.store",
                              release: ReleaseWait = ReleaseWait(deadline: ReleaseWait.storeReleaseDeadline),
+                             isolation: isolated (any Actor)? = #isolation,
                              _ body: (URL) async throws -> Result) async throws -> Result {
         let directory = try make(label)
         let result: Result
         do {
             result = try await body(directory.appending(path: file))
         } catch {
-            await finishSuspending(directory, release)
+            await finishSuspending(directory, release, isolation)
             throw error
         }
-        await finishSuspending(directory, release)
+        await finishSuspending(directory, release, isolation)
         return result
     }
 
@@ -82,14 +87,19 @@ enum ScratchStore {
     /// the very fault being reported, and SQLite would say so all over again.
     /// The files named are the ones the wait's last look saw, never a second
     /// reading taken after it gave up, which could list others or none (L11).
-    private static func finish(_ directory: URL, _ release: ReleaseWait) {
+    ///
+    /// Open to the helper's own tests, which hand back through it a directory
+    /// the helper was made to leave, so that deletion waits for the store too.
+    static func finish(_ directory: URL, _ release: ReleaseWait) {
         let (gone, held) = release.until(looking: { descriptors(inside: directory) }, released: { $0.isEmpty })
         settle(directory, gone, held)
     }
 
     /// The async case's finish, the same wait made by suspending (L241).
-    private static func finishSuspending(_ directory: URL, _ release: ReleaseWait) async {
-        let (gone, held) = await release.suspendingUntil(looking: { descriptors(inside: directory) },
+    static func finishSuspending(_ directory: URL, _ release: ReleaseWait,
+                                 _ isolation: isolated (any Actor)? = #isolation) async {
+        let (gone, held) = await release.suspendingUntil(isolation: isolation,
+                                                          looking: { descriptors(inside: directory) },
                                                           released: { $0.isEmpty })
         settle(directory, gone, held)
     }
