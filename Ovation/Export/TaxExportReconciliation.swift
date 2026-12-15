@@ -75,6 +75,13 @@ struct TaxExportManifest: Codable, Equatable, Sendable {
     /// How many findings the reconciliation raised. A manifest carrying a count
     /// above zero describes a run that must not be handed to an accountant.
     let findings: Int
+
+    /// Every message sent about an invoice in the range, with its PDF's copy and
+    /// recorded hash or why there is none (ovation#953). Filled by the run once
+    /// the PDFs are read, so nil on a refused run, and nil in a run record
+    /// written before this line existed, where it is the truth: that run listed
+    /// none.
+    var pdfs: [ExportedPDF]? = nil
 }
 
 /// What the reconciliation found. Each case is a different piece of work, so

@@ -230,6 +230,7 @@ extension ProblemKind {
         .exportFailed: "Export failed",
         .exportWrittenButNotRecorded: "Export not recorded",
         .exportCouldNotBeRun: "Export did not run",
+        .exportPDFsLeftOut: "Export PDFs left out",
         .sendCouldNotBeDetermined: "Unsure if sent",
         .gmailCouldNotBeSetUp: "Gmail not set up",
         .sendCheckCouldNotReadInvoices: "Sent check failed",
@@ -245,6 +246,7 @@ extension ProblemKind {
         .exportRefused: { "\($0) not exported" },
         .exportFailed: { "\($0) export failed" },
         .exportWrittenButNotRecorded: { "\($0) not recorded" },
+        .exportPDFsLeftOut: { "\($0) PDFs left out" },
     ]
 
     /// This kind's name in the foot, or nil where it has none, which a test refuses.

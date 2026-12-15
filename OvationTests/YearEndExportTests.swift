@@ -197,7 +197,7 @@ struct YearEndExportTests {
         let world = try World()
         let blocked = world.directory.appending(path: "a-file/exports")
         try Data("x".utf8).write(to: world.directory.appending(path: "a-file"))
-        let export = YearEndExport(directory: blocked, log: world.log())
+        let export = YearEndExport(directory: blocked, log: world.log(), documents: world.documents)
 
         let outcome = export.run(range: .calendarYear(2026), now: Self.now) {
             YearEndExport.StoreContents(invoices: [], expenses: [], payments: [], refunds: [])
@@ -222,13 +222,14 @@ struct YearEndExportTests {
         try Data("x".utf8).write(to: world.directory.appending(path: "blocked"))
         let export = YearEndExport(
             directory: world.exportDirectory,
-            log: ExportRunLog(url: world.directory.appending(path: "blocked/runs.jsonl")))
+            log: ExportRunLog(url: world.directory.appending(path: "blocked/runs.jsonl")),
+            documents: world.documents)
 
         let outcome = export.run(range: .calendarYear(2026), now: Self.now) {
             YearEndExport.StoreContents(invoices: [], expenses: [], payments: [], refunds: [])
         }
 
-        guard case .wroteButTheRunWasNotRecorded(let files, let reason) = outcome else {
+        guard case .wroteButTheRunWasNotRecorded(let files, let reason, _) = outcome else {
             Issue.record("an unwritable run record returned \(outcome)")
             return
         }
@@ -259,6 +260,224 @@ struct YearEndExportTests {
         #expect(ExportRunLog.notices(from: runs, now: Self.now,
                                      storeHasEverHeldSomethingToExport: true)
                 == [.foundNothing(firstDayKey: "2026-01-01", lastDayKey: "2026-12-31")])
+    }
+
+    // MARK: every kept PDF (ovation#953)
+
+    @Test("two same day reminders get two names, a damaged kept PDF is left out and named, and the folder reads back")
+    func keptPDFsReadBack() throws {
+        // R8: a PDF a client got from Ovation reopens exactly, so the copy in the
+        // export is read back and must hash to what was recorded at the send.
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-03-01", sent: true, number: 7)
+        let first = try world.keep("first send")
+        let morning = try world.keep("morning reminder")
+        let afternoon = try world.keep("afternoon reminder")
+        let damaged = try world.keep("copy")
+        world.message(.invoice, on: invoice, at: "2026-03-01", hour: 9, minute: 15, document: first)
+        world.message(.reminder, on: invoice, at: "2026-03-04", hour: 10, minute: 0, document: morning)
+        world.message(.reminder, on: invoice, at: "2026-03-04", hour: 15, minute: 30, document: afternoon)
+        world.message(.copy, on: invoice, at: "2026-03-05", hour: 11, minute: 5, document: damaged)
+        try world.damage(damaged)
+
+        let outcome = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [invoice], expenses: [], payments: [], refunds: [])
+        }
+
+        let names = [
+            "Invoice 7 2026-03-01 09.15 invoice.pdf",
+            "Invoice 7 2026-03-04 10.00 reminder.pdf",
+            "Invoice 7 2026-03-04 15.30 reminder.pdf",
+        ]
+        let leftOut = KeptPDFLeftOut(invoiceNumber: 7, kind: .copy,
+                                     sentAt: world.instant("2026-03-05", hour: 11, minute: 5),
+                                     verdict: .mismatch)
+        #expect(outcome == .wrote(files: ["income.csv", "expenses.csv"]
+                                    + names.map { "pdfs/\($0)" } + ["manifest.json"],
+                                  pdfsLeftOut: [leftOut]))
+
+        let onDisk = try FileManager.default.contentsOfDirectory(atPath: world.file("pdfs").path).sorted()
+        #expect(onDisk == names)
+        for (name, kept) in zip(names, [first, morning, afternoon]) {
+            let bytes = try Data(contentsOf: world.file("pdfs/\(name)"))
+            #expect(DocumentStore.hash(of: bytes) == kept.sha256, Comment(rawValue: name))
+        }
+
+        let manifest = try world.manifest()
+        let listed = try #require(manifest.pdfs)
+        #expect(listed.count == 4)
+        #expect(listed.map(\.file) == names.map { "pdfs/\($0)" } + [nil])
+        #expect(listed.map(\.sha256) == [first, morning, afternoon, damaged].map(\.sha256))
+        #expect(listed.map(\.invoiceNumber) == [7, 7, 7, 7])
+        #expect(listed.map(\.kind) == ["invoice", "reminder", "reminder", "copy"])
+        #expect(listed.prefix(3).allSatisfy { $0.note == nil })
+        #expect(listed.last?.note == InvoiceHistory.refusal(for: .mismatch))
+    }
+
+    @Test("two messages in the same minute still get two names")
+    func sameMinuteNamesAreDistinct() throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-03-01", sent: true, number: 8)
+        let one = try world.keep("one")
+        let two = try world.keep("two")
+        world.message(.reminder, on: invoice, at: "2026-03-04", hour: 10, minute: 0, document: one)
+        world.message(.reminder, on: invoice, at: "2026-03-04", hour: 10, minute: 0, second: 40, document: two)
+
+        _ = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [invoice], expenses: [], payments: [], refunds: [])
+        }
+
+        let onDisk = try FileManager.default.contentsOfDirectory(atPath: world.file("pdfs").path).sorted()
+        #expect(onDisk == ["Invoice 8 2026-03-04 10.00 reminder 2.pdf",
+                           "Invoice 8 2026-03-04 10.00 reminder.pdf"])
+    }
+
+    @Test("a missing kept PDF holds up nothing: both CSVs are written exactly as before and the manifest names it")
+    func amissingPDFHoldsUpNothing() throws {
+        // Dan, 2026-12-13: a missing or damaged kept PDF never holds up income.csv.
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-03-01", sent: true, number: 9)
+        let expense = world.expense(dayKey: "2026-04-01", amount: Money(dollars: 20))
+        let gone = try world.keep("first send")
+        world.message(.invoice, on: invoice, at: "2026-03-01", hour: 9, minute: 0, document: gone)
+        try FileManager.default.removeItem(at: try #require(world.documents.url(for: gone)))
+
+        let outcome = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [invoice], expenses: [expense],
+                                        payments: [], refunds: [])
+        }
+
+        #expect(outcome == .wrote(
+            files: ["income.csv", "expenses.csv", "manifest.json"],
+            pdfsLeftOut: [KeptPDFLeftOut(invoiceNumber: 9, kind: .invoice,
+                                         sentAt: world.instant("2026-03-01", hour: 9, minute: 0),
+                                         verdict: .absent)]))
+        // THE TWO CSVS ARE THE PRIMARY SUCCESS MEASURE, so they are byte for byte
+        // the documents TaxExport builds, PDFs or no PDFs.
+        let range = TaxExportRange.calendarYear(2026)
+        #expect(try Data(contentsOf: world.file("income.csv"))
+                == TaxExport.income(from: [invoice], in: range).document.data)
+        #expect(try Data(contentsOf: world.file("expenses.csv"))
+                == TaxExport.expenses(from: [expense], in: range).document.data)
+        let listed = try #require(try world.manifest().pdfs)
+        #expect(listed.count == 1)
+        #expect(listed.first?.file == nil)
+        #expect(listed.first?.sha256 == gone.sha256)
+        #expect(listed.first?.note == InvoiceHistory.refusal(for: .absent))
+        let (runs, _) = try world.log().load()
+        #expect(runs.last?.outcome == .finished)
+    }
+
+    @Test("a message sent before version 11 is listed as keeping no PDF, and is not a fault")
+    func amessageFromBeforeVersion11() throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-03-01", sent: true, number: 10)
+        world.message(.invoice, on: invoice, at: "2026-03-01", hour: 9, minute: 0, document: nil)
+
+        let outcome = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [invoice], expenses: [], payments: [], refunds: [])
+        }
+
+        #expect(outcome == .wrote(files: ["income.csv", "expenses.csv", "manifest.json"]))
+        let listed = try #require(try world.manifest().pdfs)
+        #expect(listed.count == 1)
+        #expect(listed.first?.file == nil)
+        #expect(listed.first?.sha256 == nil)
+        #expect(listed.first?.note == "No PDF kept, sent before this version")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: world.file("pdfs").path).isEmpty)
+    }
+
+    @Test("an invoice outside the range brings none of its PDFs")
+    func onlyInvoicesInRange() throws {
+        let world = try World()
+        let inside = world.invoice(dayKey: "2026-03-01", sent: true, number: 11)
+        let outside = world.invoice(dayKey: "2025-12-01", sent: true, number: 12)
+        world.message(.invoice, on: inside, at: "2026-03-01", hour: 9, minute: 0, document: try world.keep("in"))
+        world.message(.invoice, on: outside, at: "2025-12-01", hour: 9, minute: 0, document: try world.keep("out"))
+
+        _ = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [inside, outside], expenses: [],
+                                        payments: [], refunds: [])
+        }
+
+        #expect(try FileManager.default.contentsOfDirectory(atPath: world.file("pdfs").path)
+                == ["Invoice 11 2026-03-01 09.00 invoice.pdf"])
+    }
+
+    @Test("the new folder replaces the old one only after it verified, and a failed check leaves the old one whole")
+    func theSwapWaitsForVerification() throws {
+        let world = try World()
+        try FileManager.default.createDirectory(at: world.file("pdfs"), withIntermediateDirectories: true)
+        try Data("last year's income".utf8).write(to: world.file("income.csv"))
+        try Data("stale".utf8).write(to: world.file("pdfs/Invoice 1 2025-01-01 09.00 invoice.pdf"))
+        let invoice = world.invoice(dayKey: "2026-03-01", sent: true, number: 13)
+        world.message(.invoice, on: invoice, at: "2026-03-01", hour: 9, minute: 0, document: try world.keep("p"))
+
+        // A read back that does not match what was written fails the run.
+        let corrupting = YearEndExport(directory: world.exportDirectory, log: world.log(),
+                                       documents: world.documents,
+                                       fileManager: CorruptingReadBack(corrupting: "income.csv"))
+        let failed = corrupting.run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [invoice], expenses: [], payments: [], refunds: [])
+        }
+
+        guard case .failed(let reason) = failed else {
+            Issue.record("a read back that did not match returned \(failed)")
+            return
+        }
+        #expect(reason.contains("income.csv"))
+        #expect(try String(contentsOf: world.file("income.csv"), encoding: .utf8) == "last year's income")
+        #expect(FileManager.default.fileExists(atPath: world.file("pdfs/Invoice 1 2025-01-01 09.00 invoice.pdf").path))
+        #expect(try world.siblingsOfTheExportFolder() == ["exports"], "the folder being written was left behind")
+        // The record of a write that failed claims no PDF copy, since none landed.
+        let (runs, _) = try world.log().load()
+        #expect(runs.last?.outcome == .failed)
+        #expect(runs.last?.manifest?.pdfs == nil)
+
+        // A run that verifies replaces the whole folder, so nothing stale survives
+        // beside a manifest that does not list it.
+        _ = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [invoice], expenses: [], payments: [], refunds: [])
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: world.file("pdfs").path)
+                == ["Invoice 13 2026-03-01 09.00 invoice.pdf"])
+        #expect(try String(contentsOf: world.file("income.csv"), encoding: .utf8).contains("13"))
+        #expect(try world.siblingsOfTheExportFolder() == ["exports"])
+    }
+
+    @Test("a finished run's record lists the PDFs it wrote")
+    func theRecordListsThePDFs() throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-03-01", sent: true, number: 14)
+        world.message(.invoice, on: invoice, at: "2026-03-01", hour: 9, minute: 0, document: try world.keep("r"))
+
+        _ = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [invoice], expenses: [], payments: [], refunds: [])
+        }
+
+        let (runs, _) = try world.log().load()
+        #expect(runs.last?.manifest?.pdfs?.map(\.file) == ["pdfs/Invoice 14 2026-03-01 09.00 invoice.pdf"])
+    }
+
+    @Test("a folder an interrupted run left behind is removed once it is an hour old, and a newer one is left alone")
+    func aLeftoverFolderIsRemoved() throws {
+        let world = try World()
+        let old = world.directory.appending(path: ".exports being written OLD", directoryHint: .isDirectory)
+        let recent = world.directory.appending(path: ".exports being written RECENT", directoryHint: .isDirectory)
+        for folder in [old, recent] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("partial".utf8).write(to: folder.appending(path: "income.csv"))
+        }
+        try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(-3_601)],
+                                              ofItemAtPath: old.path)
+        try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(-60)],
+                                              ofItemAtPath: recent.path)
+
+        _ = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [], expenses: [], payments: [], refunds: [])
+        }
+
+        #expect(try world.siblingsOfTheExportFolder() == [".exports being written RECENT", "exports"])
     }
 
     // MARK: privacy
@@ -327,7 +546,7 @@ struct YearEndExportTests {
         func file(_ name: String) -> URL { exportDirectory.appendingPathComponent(name) }
         func log() -> ExportRunLog { ExportRunLog(url: logURL) }
         func export() -> YearEndExport {
-            YearEndExport(directory: exportDirectory, log: log())
+            YearEndExport(directory: exportDirectory, log: log(), documents: documents)
         }
 
         @discardableResult
@@ -357,6 +576,67 @@ struct YearEndExportTests {
             expense.category = .gear
             context.insert(expense)
             return expense
+        }
+
+        // MARK: kept PDFs
+
+        var documents: DocumentStore {
+            DocumentStore(root: directory.appending(path: "documents", directoryHint: .isDirectory))
+        }
+
+        /// Keeps a PDF the way a send does, and hands back its reference.
+        func keep(_ text: String) throws -> DocumentReference {
+            try documents.store(Data("%PDF-1.4 \(text)".utf8), extension: "pdf")
+        }
+
+        /// Changes a kept PDF's bytes under its recorded hash.
+        func damage(_ reference: DocumentReference) throws {
+            let url = try #require(documents.url(for: reference))
+            try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+            try Data("%PDF-1.4 something else".utf8).write(to: url)
+        }
+
+        func instant(_ dayKey: String, hour: Int, minute: Int, second: Int = 0) -> Date {
+            BusinessCalendar.startOfDay(forDayKey: dayKey)!
+                .addingTimeInterval(TimeInterval(hour * 3600 + minute * 60 + second))
+        }
+
+        /// A message Gmail accepted, recorded against the invoice as the sender does.
+        func message(_ kind: SentMessageKind, on invoice: Invoice, at dayKey: String,
+                     hour: Int, minute: Int, second: Int = 0, document: DocumentReference?) {
+            let message = SentMessage(kind: kind, recipients: ["booker@example.com"],
+                                      sentAt: instant(dayKey, hour: hour, minute: minute, second: second),
+                                      subject: "Invoice", gmailThreadID: nil, messageID: nil,
+                                      document: document, figures: nil)
+            context.insert(message)
+            message.invoice = invoice
+        }
+
+        func manifest() throws -> TaxExportManifest {
+            try JSONDecoder().decode(TaxExportManifest.self,
+                                     from: Data(contentsOf: file(YearEndExport.manifestFilename)))
+        }
+
+        /// What sits beside the export folder, hidden entries included, so a
+        /// folder left half written is seen.
+        func siblingsOfTheExportFolder() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: directory.path)
+                .filter { $0 != "documents" && $0 != ExportRunLog.filename }
+                .sorted()
+        }
+    }
+
+    /// Hands back different bytes when one named file is read back, as a disk
+    /// that lost the write would.
+    private final class CorruptingReadBack: FileManager, @unchecked Sendable {
+        let name: String
+        init(corrupting name: String) {
+            self.name = name
+            super.init()
+        }
+        override func contents(atPath path: String) -> Data? {
+            guard (path as NSString).lastPathComponent == name else { return super.contents(atPath: path) }
+            return Data("not what was written".utf8)
         }
     }
 }

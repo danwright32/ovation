@@ -88,6 +88,88 @@ struct YearEndExportCommandTests {
                                                       directory: URL(fileURLWithPath: "/tmp/e")))
     }
 
+    // MARK: kept PDFs the export could not include (ovation#953)
+
+    private static let leftOut = KeptPDFLeftOut(
+        invoiceNumber: 1123, kind: .reminder,
+        sentAt: BusinessCalendar.startOfDay(forDayKey: "2026-03-04")!.addingTimeInterval(36_000),
+        verdict: .absent)
+
+    @Test("a run with PDFs counts them, names each one it left out, and does not list every file")
+    func saidWhichPDFsWereLeftOut() {
+        let said = YearEndExportCommand.sentence(
+            for: .wrote(files: ["income.csv", "expenses.csv",
+                                "pdfs/Invoice 1 2026-03-01 09.00 invoice.pdf",
+                                "pdfs/Invoice 2 2026-03-02 09.00 invoice.pdf", "manifest.json"],
+                        pdfsLeftOut: [Self.leftOut]),
+            year: 2026, directory: URL(fileURLWithPath: "/tmp/exports"))
+        #expect(said.contains("income.csv"))
+        #expect(said.contains("2 kept PDFs"))
+        #expect(!said.contains("Invoice 1 2026-03-01"))
+        #expect(said.contains("invoice 1123"))
+        #expect(said.contains("reminder sent 2026-03-04"))
+        #expect(said.contains(InvoiceHistory.refusal(for: .absent)!))
+        #expect(said.contains("manifest.json"))
+    }
+
+    @Test("a run with every PDF in it says nothing about any left out")
+    func saidNothingLeftOut() {
+        let said = YearEndExportCommand.sentence(
+            for: .wrote(files: ["income.csv", "expenses.csv", "manifest.json"]),
+            year: 2026, directory: URL(fileURLWithPath: "/tmp/exports"))
+        #expect(!said.contains("left out"))
+    }
+
+    @MainActor
+    @Test("a PDF left out raises its own problem, which stays open until an export of that year includes every PDF")
+    func aPDFLeftOutIsAProblem() {
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let directory = URL(fileURLWithPath: "/tmp/exports")
+
+        YearEndExportCommand.report(
+            outcome: .wrote(files: ["income.csv", "expenses.csv", "manifest.json"],
+                            pdfsLeftOut: [Self.leftOut]),
+            year: 2026, directory: directory, problems: problems, now: Self.now)
+
+        let raised = problems.open.first { $0.kind == .exportPDFsLeftOut }
+        #expect(raised?.subject == "year-end-export-2026")
+        #expect(raised?.sentence.contains("invoice 1123") == true)
+        #expect(problems.open.contains { $0.kind == .exportWritten })
+
+        // Another year's clean run does not answer for this one.
+        YearEndExportCommand.report(outcome: .wrote(files: ["income.csv"]), year: 2027,
+                                    directory: directory, problems: problems, now: Self.now)
+        #expect(problems.open.contains { $0.kind == .exportPDFsLeftOut })
+
+        YearEndExportCommand.report(outcome: .wrote(files: ["income.csv"]), year: 2026,
+                                    directory: directory, problems: problems, now: Self.now)
+        #expect(!problems.open.contains { $0.kind == .exportPDFsLeftOut })
+    }
+
+    @MainActor
+    @Test("a run that failed does not clear a PDF left out by an earlier run")
+    func afailureClearsNothing() {
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let directory = URL(fileURLWithPath: "/tmp/exports")
+        YearEndExportCommand.report(
+            outcome: .wrote(files: ["income.csv"], pdfsLeftOut: [Self.leftOut]),
+            year: 2026, directory: directory, problems: problems, now: Self.now)
+
+        YearEndExportCommand.report(outcome: .failed("the disk is full"), year: 2026,
+                                    directory: directory, problems: problems, now: Self.now)
+
+        #expect(problems.open.contains { $0.kind == .exportPDFsLeftOut })
+    }
+
+    @Test("an export written and not recorded still names the PDFs it left out")
+    func unrecordedStillNamesThem() {
+        let said = YearEndExportCommand.sentence(
+            for: .wroteButTheRunWasNotRecorded(files: ["income.csv"], reason: "read only",
+                                               pdfsLeftOut: [Self.leftOut]),
+            year: 2026, directory: URL(fileURLWithPath: "/tmp/e"))
+        #expect(said.contains("invoice 1123"))
+    }
+
     // MARK: which kind each outcome is raised under
 
     @Test("each outcome is raised under its own kind, so none answers for another")
@@ -130,10 +212,9 @@ struct YearEndExportCommandTests {
     @MainActor
     @Test("a press while one is already running is refused rather than run twice")
     func nottwiceAtOnce() throws {
-        // Two exports over one directory are two writers of the same three files,
-        // and the second would be read back and verified against the first's
-        // partial write. It must be impossible from the control rather than
-        // unlikely (L33).
+        // Two exports at once would each swap their own folder in as the export
+        // folder, and whichever finished second would replace the first. It must
+        // be impossible from the control rather than unlikely (L33).
         let command = try Harness().command()
         command.began(at: Self.now)
         #expect(command.mayRun == false)
@@ -149,7 +230,7 @@ struct YearEndExportCommandTests {
         // The isolation floor: a throwaway run must not write into Dan's real
         // export folder, and a control that silently did nothing would be
         // indistinguishable from one that worked (plan 1.9, L2, L98).
-        let command = YearEndExportCommand(directory: nil, runRecord: nil)
+        let command = YearEndExportCommand(directory: nil, runRecord: nil, documents: nil)
         #expect(command.mayRun == false)
         #expect(command.whyItCannotRun(container: nil) != nil)
     }
@@ -162,7 +243,7 @@ struct YearEndExportCommandTests {
         // THE CONTROL MUST NEVER JUST NOT WORK. This branch used to be written as
         // "if there is a reason, say it", which is a control that does nothing
         // and cannot be asked why the moment that reason is ever nil (L109).
-        let command = YearEndExportCommand(directory: nil, runRecord: nil)
+        let command = YearEndExportCommand(directory: nil, runRecord: nil, documents: nil)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         var cameBack = false
 
@@ -205,7 +286,8 @@ struct YearEndExportCommandTests {
         @MainActor
         func command() -> YearEndExportCommand {
             YearEndExportCommand(directory: directory,
-                                 runRecord: directory.appendingPathComponent("runs.jsonl"))
+                                 runRecord: directory.appendingPathComponent("runs.jsonl"),
+                                 documents: directory.appendingPathComponent("documents"))
         }
     }
 }

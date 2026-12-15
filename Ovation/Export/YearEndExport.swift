@@ -13,6 +13,12 @@
 // is wrong by however many rows are missing (L517). No file is a question
 // somebody asks; a short file is one nobody thinks to ask.
 //
+// IT CARRIES EVERY KEPT PDF, and a missing one holds up nothing (ovation#953).
+// A pdfs/ folder holds a verified copy of each PDF sent about an invoice that
+// is a row, and the manifest lists every such message. A kept PDF that does not
+// verify is left out, listed and handed back in the outcome; the CSVs are the
+// same bytes they would be without it (Dan, 2026-12-13).
+//
 // EVERY EXIT PATH WRITES A RUN RECORD, in a `defer`, including the refusal above
 // and any throw while writing (L514, L515). Without that, a crash and a month in
 // which nobody ran anything are the same absence, and the staleness notice
@@ -33,8 +39,10 @@ struct YearEndExport {
 
     /// What a run came to. Every case is durable in the run record as well.
     enum Outcome: Equatable, Sendable {
-        /// Both files and the manifest are on disk, read back and verified.
-        case wrote(files: [String])
+        /// The export folder is in place: both CSVs, the manifest and a copy of
+        /// every kept PDF that verified, each read back and checked. `pdfsLeftOut` names each kept PDF that
+        /// did not, which held up nothing else (ovation#953).
+        case wrote(files: [String], pdfsLeftOut: [KeptPDFLeftOut] = [])
         /// The reconciliation found something, so nothing was written.
         case refused(findings: [TaxExportFinding])
         /// Something failed. Never a client name.
@@ -46,11 +54,20 @@ struct YearEndExport {
         /// leaves that notice standing for ever with nothing saying why, and
         /// running the export again does not clear it (L11, L98). Reporting it as
         /// a plain success would make the one thing Dan could act on invisible.
-        case wroteButTheRunWasNotRecorded(files: [String], reason: String)
+        case wroteButTheRunWasNotRecorded(files: [String], reason: String,
+                                          pdfsLeftOut: [KeptPDFLeftOut] = [])
 
         var filesWritten: [String] {
             switch self {
-            case .wrote(let files), .wroteButTheRunWasNotRecorded(let files, _): return files
+            case .wrote(let files, _), .wroteButTheRunWasNotRecorded(let files, _, _): return files
+            case .refused, .failed: return []
+            }
+        }
+
+        /// The kept PDFs a written export could not include.
+        var pdfsLeftOut: [KeptPDFLeftOut] {
+            switch self {
+            case .wrote(_, let leftOut), .wroteButTheRunWasNotRecorded(_, _, let leftOut): return leftOut
             case .refused, .failed: return []
             }
         }
@@ -79,11 +96,16 @@ struct YearEndExport {
 
     let directory: URL
     let log: ExportRunLog
+    /// Where the kept PDFs are. No default, so a caller cannot forget it and
+    /// export a year with every PDF missing.
+    let documents: DocumentStore
     private let fileManager: FileManager
 
-    init(directory: URL, log: ExportRunLog, fileManager: FileManager = .default) {
+    init(directory: URL, log: ExportRunLog, documents: DocumentStore,
+         fileManager: FileManager = .default) {
         self.directory = directory
         self.log = log
+        self.documents = documents
         self.fileManager = fileManager
     }
 
@@ -116,11 +138,12 @@ struct YearEndExport {
             try log.append(closing(after: started, outcome: outcome,
                                    manifest: manifest, now: now))
         } catch {
-            if case .wrote(let files) = outcome {
+            if case .wrote(let files, let leftOut) = outcome {
                 return .wroteButTheRunWasNotRecorded(
                     files: files,
                     reason: "the run record could not be written: "
-                        + "\(error.localizedDescription)")
+                        + "\(error.localizedDescription)",
+                    pdfsLeftOut: leftOut)
             }
         }
         return outcome
@@ -154,9 +177,21 @@ struct YearEndExport {
             return .refused(findings: reconciliation.findings)
         }
 
+        // THE SAME SELECTION income.csv is built from, so the PDFs are those of
+        // exactly the invoices that are rows.
+        let pdfs = KeptPDFExport.gather(from: TaxExport.included(from: contents.invoices, in: range),
+                                        documents: documents)
+        var written = reconciliation.manifest
+        written.pdfs = pdfs.listed
+
         do {
-            return .wrote(files: try write(income: income, expenses: expenses,
-                                           manifest: reconciliation.manifest))
+            let files = try write(income: income, expenses: expenses, manifest: written,
+                                  copies: pdfs.copies, now: now)
+            // The record names the PDF copies only once they are in place.
+            manifest = written
+            return .wrote(files: files, pdfsLeftOut: pdfs.leftOut)
+        } catch ExportRunLogError.couldNotWrite(let why) {
+            return .failed("the files could not be written: \(why)")
         } catch {
             return .failed("the files could not be written: \(error.localizedDescription)")
         }
@@ -218,32 +253,96 @@ struct YearEndExport {
         }
     }
 
-    /// Writes the three files and READS BACK what landed, so what is reported is
-    /// what is on the disk rather than what was handed to the write (L12).
+    /// Writes the export into a NEW folder beside the old one, READS BACK what
+    /// landed, and only then swaps the new folder in, so what is reported is what
+    /// is on the disk rather than what was handed to the write (L12).
+    ///
+    /// THE WHOLE FOLDER IS REPLACED, never written into (ovation#953). A run
+    /// writing into the old folder would leave last run's PDFs beside a manifest
+    /// that no longer lists them, among them a good copy of a PDF this run found
+    /// damaged. And a run that fails part way leaves the previous export whole
+    /// rather than half overwritten (L5). The new folder is removed on every path
+    /// that does not swap it in.
     private func write(income: IncomeExport, expenses: ExpenseExport,
-                       manifest: TaxExportManifest) throws -> [String] {
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                       manifest: TaxExportManifest,
+                       copies: [KeptPDFExport.Copy], now: Date) throws -> [String] {
+        let parent = directory.deletingLastPathComponent()
+        try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
+        removeAbandonedFolders(in: parent, now: now)
+        let staging = parent.appending(path: stagingPrefix + UUID().uuidString,
+                                       directoryHint: .isDirectory)
+        var swapped = false
+        defer {
+            if !swapped { try? fileManager.removeItem(at: staging) }
+        }
+        try fileManager.createDirectory(
+            at: staging.appending(path: KeptPDFExport.folder, directoryHint: .isDirectory),
+            withIntermediateDirectories: true)
 
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
-        let files: [(String, Data)] = [
-            (Self.incomeFilename, income.document.data),
-            (Self.expensesFilename, expenses.document.data),
-            (Self.manifestFilename, try encoder.encode(manifest))
-        ]
-
         var written: [String] = []
-        for (name, data) in files {
-            let url = directory.appendingPathComponent(name)
-            try data.write(to: url, options: .atomic)
-            let readBack = try Data(contentsOf: url)
-            guard DocumentStore.hash(of: readBack) == DocumentStore.hash(of: data) else {
-                throw ExportRunLogError.couldNotWrite(
-                    "\(name) does not hold what was written to it")
-            }
+        for (name, data) in [(Self.incomeFilename, income.document.data),
+                             (Self.expensesFilename, expenses.document.data)] {
+            try writeAndReadBack(data, named: name, in: staging)
             written.append(name)
         }
+
+        // Each copy is checked against the hash recorded when it was sent, by
+        // the same verification the invoice history opens a PDF with.
+        let copied = DocumentStore(root: staging, fileManager: fileManager)
+        for copy in copies {
+            try copy.bytes.write(to: staging.appending(path: copy.path), options: .atomic)
+            let landed = DocumentReference(relativePath: copy.path, sha256: copy.reference.sha256,
+                                           byteCount: copy.reference.byteCount)
+            guard copied.verify(landed) == .verified else {
+                throw ExportRunLogError.couldNotWrite(
+                    "\(copy.path) does not hold the PDF that was sent")
+            }
+            written.append(copy.path)
+        }
+
+        try writeAndReadBack(try encoder.encode(manifest), named: Self.manifestFilename, in: staging)
+        written.append(Self.manifestFilename)
+
+        if fileManager.fileExists(atPath: directory.path) {
+            _ = try fileManager.replaceItemAt(directory, withItemAt: staging)
+        } else {
+            try fileManager.moveItem(at: staging, to: directory)
+        }
+        swapped = true
         return written
+    }
+
+    /// What every folder a run writes into before the swap is called, beside the
+    /// export folder.
+    private var stagingPrefix: String { ".\(directory.lastPathComponent) being written " }
+
+    /// How long a folder being written may go untouched before it is taken to be
+    /// left by a run that ended without finishing. A run writes for seconds, so an
+    /// hour is far past any live one, including one in a second running copy.
+    static let abandonedAfter: TimeInterval = 3_600
+
+    /// Removes folders interrupted runs left behind. Never the export folder
+    /// itself, and never one changed within the last hour. A folder that cannot
+    /// be removed is left; it holds up nothing.
+    private func removeAbandonedFolders(in parent: URL, now: Date) {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: parent.path) else { return }
+        for name in names where name.hasPrefix(stagingPrefix) {
+            let url = parent.appending(path: name, directoryHint: .isDirectory)
+            guard let changed = (try? fileManager.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+                  now.timeIntervalSince(changed) > Self.abandonedAfter else { continue }
+            try? fileManager.removeItem(at: url)
+        }
+    }
+
+    private func writeAndReadBack(_ data: Data, named name: String, in folder: URL) throws {
+        let url = folder.appendingPathComponent(name)
+        try data.write(to: url, options: .atomic)
+        guard let readBack = fileManager.contents(atPath: url.path),
+              DocumentStore.hash(of: readBack) == DocumentStore.hash(of: data) else {
+            throw ExportRunLogError.couldNotWrite("\(name) does not hold what was written to it")
+        }
     }
 }

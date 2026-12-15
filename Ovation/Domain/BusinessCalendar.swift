@@ -80,6 +80,14 @@ enum BusinessCalendar {
         formatter.string(from: instant)
     }
 
+    /// The business clock time of an instant, as `HH.mm` on a 24 hour clock. A
+    /// dot rather than a colon, because Finder shows a colon in a file name as a
+    /// slash.
+    static func clockTime(for instant: Date) -> String {
+        let parts = calendar.dateComponents([.hour, .minute], from: instant)
+        return String(format: "%02d.%02d", parts.hour ?? 0, parts.minute ?? 0)
+    }
+
     /// One business day, from the key that names it, or nil where the key is not
     /// a calendar day.
     ///
