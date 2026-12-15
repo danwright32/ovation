@@ -176,14 +176,20 @@ struct InvoiceHistory: Equatable {
             return true
         }
 
-        /// What the press came to: nil where the PDF opened, or the sentence said
-        /// above Try again.
         /// Which opening of the invoice this tracker belongs to. A press
         /// outlives the screen it was made on, so its answer names the
         /// opening it was pressed on, and an answer for an earlier opening
-        /// changes nothing here.
+        /// changes nothing here. It is no part of what is held, so equality
+        /// leaves it out.
         let openedAs = UUID()
 
+        static func == (lhs: PDFPresses, rhs: PDFPresses) -> Bool {
+            lhs.opening == rhs.opening && lhs.refused == rhs.refused
+                && lhs.pressedBeforeTheReading == rhs.pressedBeforeTheReading
+        }
+
+        /// What the press came to: nil where the PDF opened, or the sentence said
+        /// above Try again.
         mutating func finish(_ id: String, pressedOn: UUID, refusal: String?) {
             guard pressedOn == openedAs else { return }
             finish(id, refusal: refusal)

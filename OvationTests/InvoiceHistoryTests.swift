@@ -804,6 +804,15 @@ struct InvoiceHistoryTests {
         #expect(opened.line(for: "sent", atRest: .openPDF) == .openPDF)
     }
 
+    @Test("two openings nobody has pressed on hold the same, and a press is a difference")
+    func openingsNobodyPressedOnHoldTheSame() {
+        #expect(InvoiceHistory.PDFPresses() == InvoiceHistory.PDFPresses(),
+                "two untouched openings read as holding something")
+        var pressed = InvoiceHistory.PDFPresses()
+        _ = pressed.press("sent")
+        #expect(pressed != InvoiceHistory.PDFPresses(), "a press held nothing")
+    }
+
     /// THE WAY BACK. What stopped a press can pass (a copy that could not be written,
     /// a Mac that could not open it), so the sentence may not be the end of it.
     @Test("Try again is a press like the first: it takes the sentence down, shows it started, and comes to its own answer")
