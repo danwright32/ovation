@@ -787,6 +787,23 @@ struct InvoiceHistoryTests {
         #expect(takenAfter, "the control could not be pressed once the old press ended")
     }
 
+    @Test("a press made before the invoice was opened again says nothing on the newer opening, even over a press made there")
+    func apressFromAnEarlierOpeningSaysNothing() {
+        var earlier = InvoiceHistory.PDFPresses()
+        _ = earlier.press("sent")
+
+        var opened = InvoiceHistory.PDFPresses()
+        let taken = opened.press("sent")
+        #expect(taken, "the newer opening could not be pressed")
+
+        opened.finish("sent", pressedOn: earlier.openedAs, refusal: Self.changedSinceSent)
+        #expect(opened.line(for: "sent", atRest: .openPDF) == .opening,
+                "an earlier opening's press ended this opening's press")
+
+        opened.finish("sent", pressedOn: opened.openedAs, refusal: nil)
+        #expect(opened.line(for: "sent", atRest: .openPDF) == .openPDF)
+    }
+
     /// THE WAY BACK. What stopped a press can pass (a copy that could not be written,
     /// a Mac that could not open it), so the sentence may not be the end of it.
     @Test("Try again is a press like the first: it takes the sentence down, shows it started, and comes to its own answer")

@@ -751,17 +751,19 @@ struct ShellView: View {
     /// comes back through here.
     ///
     /// ONLY WHILE THE INVOICE IT WAS PRESSED ON IS STILL THE ONE ON SCREEN, as a
-    /// write that lands is: what a press came to is never drawn over another invoice.
+    /// write that lands is: what a press came to is never drawn over another invoice,
+    /// nor over the same invoice opened again since.
     private func openPDF(_ entry: InvoiceHistory.Entry) {
         guard let openFile, var held = onScreen, let presenter = held.presenter,
               held.pdfPresses.press(entry.id) else { return }
         onScreen = held
         let id = held.id
+        let openedAs = held.pdfPresses.openedAs
         Task {
             let refusal = await presenter.keptPDFs.press(entry, in: presenter.documentsRoot,
                                                          handingTo: openFile)
             guard onScreen?.id == id else { return }
-            onScreen?.pdfPresses.finish(entry.id, refusal: refusal)
+            onScreen?.pdfPresses.finish(entry.id, pressedOn: openedAs, refusal: refusal)
         }
     }
 

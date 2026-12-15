@@ -178,6 +178,17 @@ struct InvoiceHistory: Equatable {
 
         /// What the press came to: nil where the PDF opened, or the sentence said
         /// above Try again.
+        /// Which opening of the invoice this tracker belongs to. A press
+        /// outlives the screen it was made on, so its answer names the
+        /// opening it was pressed on, and an answer for an earlier opening
+        /// changes nothing here.
+        let openedAs = UUID()
+
+        mutating func finish(_ id: String, pressedOn: UUID, refusal: String?) {
+            guard pressedOn == openedAs else { return }
+            finish(id, refusal: refusal)
+        }
+
         mutating func finish(_ id: String, refusal: String?) {
             opening.remove(id)
             if pressedBeforeTheReading.remove(id) != nil { return }
