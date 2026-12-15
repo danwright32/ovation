@@ -91,20 +91,18 @@ binding (L407), and the NAME is what a caller acts on (L263, L176).
 
 RULE SIX, THE CHARGED AMOUNT ADDED UP ON ITS OWN (ovation#956). What an invoice
 charges is `InvoicePricing.charged`, worked out once in `InvoiceCharges.pricing`
-and read as `invoice.pricing` or `invoice.charges.pricing`. Two places added the
-stored lines' own amounts instead: the referral credit writer, deciding how much
-credit fits, and the Edit menu, deciding whether anything is charged. A line's own
-amount prices it through the shoot it links to, and the charges price it through
-the shoot of that id among the invoice's shoots, so where those differ the credit
-was checked against one total while the invoice printed another. Both now read
-the pricing, and this keeps a third from being written.
+and read as `invoice.pricing` or `invoice.charges.pricing`. Adding up the stored
+lines' own amounts gives a different figure: a line's own amount prices it through
+the shoot it links to, and the charges price it through the shoot of that id among
+the invoice's shoots, so where those differ a decision made on the sum disagrees
+with the total the invoice prints.
 
 It is a PATTERN rather than a token list, because the thing refused is a shape:
 a collection of stored lines (`lineItems`, `orderedLineItems`) with an amount
 read off each member on the same line, as `\\.amount` or `$0.amount`. One line's
 amount on its own (`lineItems.first?.amount`) is not a total and is not refused.
-`InvoiceCharges.swift` sums its own `lines` through `amount(of:)`, which is not
-this shape, so it needs no exemption. Every shape in `CHARGED_SUM_RULE["shapes"]`
+`InvoiceCharges.pricing` sums its own `lines` through `amount(of:)`, which is not
+this shape. Every shape in `CHARGED_SUM_RULE["shapes"]`
 is planted by the suite and must be refused (L1).
 
 Its known gaps, stated rather than discovered: a sum written across several
