@@ -670,13 +670,13 @@ extension OvationSchemaV11 {
 
         /// The total less what is applied, which goes below nothing once more money
         /// is applied than the invoice comes to. That overpayment is real money, so
-        /// arithmetic and the export read this; nothing shown to a person does.
+        /// arithmetic and the record read this; nothing shown to a person does.
         var amountOutstanding: Money { total - amountPaid }
 
-        /// What is still owed, never below $0.00: the one figure every surface
-        /// states, so the PDF's head and foot, the invoice screen and the list
-        /// cannot give two answers for one invoice. `check-forbidden-constructs.sh`
-        /// refuses `amountOutstanding` outside Domain and Export.
+        /// What is still owed, never below $0.00: the one figure anything shown to a
+        /// person states, so no two surfaces give two answers for one invoice.
+        /// `check-forbidden-constructs.sh` refuses `amountOutstanding` outside
+        /// Domain and Export.
         var amountDue: Money { max(amountOutstanding, .zero) }
 
         /// The day the money that settled this invoice arrived, where it is

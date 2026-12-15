@@ -112,9 +112,8 @@ missed. The alternative is a Swift parser.
 RULE SEVEN, THE AMOUNT STILL OWED READ RAW (ovation#959). `amountOutstanding`
 is the invoice's total less what is applied to it, and it goes below nothing
 once more money is applied than the invoice comes to. What a person is shown is
-`amountDue`, the same figure floored at $0.00 once on the invoice, so the PDF's
-head and foot, the invoice screen and the list cannot state two answers for one
-invoice. The raw figure is real money and stays where arithmetic and the record
+`amountDue`, the same figure floored at $0.00 once on the invoice, so no two
+surfaces can state two answers for one invoice. The raw figure is real money and stays where arithmetic and the record
 need it: the token is refused in every file outside `Domain/` and `Export/`,
 so a folder added for a new screen is covered without being named here. Every
 shape in `RAW_OWED_RULE["shapes"]` is planted by the suite in folders that
