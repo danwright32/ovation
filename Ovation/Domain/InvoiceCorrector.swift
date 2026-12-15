@@ -1,0 +1,187 @@
+// Opening, changing and discarding the correction to a sent invoice (ovation#46).
+import Foundation
+import SwiftData
+
+/// Why a correction was not opened, changed, discarded or sent.
+enum CorrectionRefusal: Error, Equatable {
+    case noSuchInvoice
+    /// The invoice was never sent, so it is a draft and is changed as it is.
+    case neverSent
+    /// Ovation has not settled whether the invoice itself went out.
+    case sendIsUnsettled
+    /// The invoice was cancelled or deleted, carrying the day it happened.
+    case invoiceIsClosed(on: String)
+    case noCorrectionWaiting
+    /// The correction's own send was begun, so the client may hold it.
+    case sendMayHaveGone
+    /// The invoice is dated in a tax year before this one, and the correction
+    /// changes its row in that year's income.
+    case changesAnEarlierTaxYear(year: Int)
+    /// The correction dates the invoice in a tax year before this one, which would
+    /// add its income to that year.
+    case movesIntoAnEarlierTaxYear(year: Int)
+
+    /// Why this invoice takes no correction, or nil when it takes one.
+    ///
+    /// ONLY WHAT THE CLIENT HOLDS IS CORRECTED. A draft is changed as it is, an
+    /// invoice whose own send is unsettled may not be in anybody's hands, and a
+    /// closed one is no longer owed.
+    static func refusingToOpen(_ invoice: Invoice) -> CorrectionRefusal? {
+        if let closure = invoice.closure {
+            return .invoiceIsClosed(on: closure.closedOn.dayKey)
+        }
+        switch invoice.sentStatus {
+        case .sent: return nil
+        case .attempting, .couldNotDetermine: return .sendIsUnsettled
+        case .notSent: return .neverSent
+        }
+    }
+
+    /// Why a correction charging this is not sent, or nil when it may be.
+    ///
+    /// THE TAX EXPORT'S OWN ROW IS WHAT IS COMPARED, every column of it, so a
+    /// correction is refused exactly when a reported year's export would read
+    /// differently, and a change the export never shows (wording, the due date)
+    /// is not.
+    ///
+    /// THE STAMPED DAY DECIDES THE YEAR, never the instant, as cancelling decides
+    /// it. Both days are asked: the one the client was told puts the invoice in
+    /// the year it was reported in, and the corrected one says which year the
+    /// income would move to.
+    static func refusingToSend(_ invoice: Invoice, charging charges: InvoiceCharges,
+                               now: Date) -> CorrectionRefusal? {
+        let told = invoice.charges
+        guard TaxExport.incomeRow(invoice, charging: told)
+                != TaxExport.incomeRow(invoice, charging: charges) else { return nil }
+        let thisYear = BusinessCalendar.year(for: now)
+        func year(_ day: BusinessDate?) -> Int? {
+            day.flatMap { BusinessCalendar.year(forDayKey: $0.dayKey) }
+        }
+        if let reported = year(told.invoiceDate), reported < thisYear {
+            return .changesAnEarlierTaxYear(year: reported)
+        }
+        if let moved = year(charges.invoiceDate), moved < thisYear {
+            return .movesIntoAnEarlierTaxYear(year: moved)
+        }
+        return nil
+    }
+
+    var sentence: String {
+        switch self {
+        case .noSuchInvoice:
+            return "That invoice is no longer in the store, so there was nothing to correct. "
+                + "It may have been removed by another window since this one read it."
+        case .neverSent:
+            return "This invoice has not been sent, so there is nothing to correct: change it as "
+                + "it is. Nothing has been changed."
+        case .sendIsUnsettled:
+            return "Ovation has not settled whether this invoice went out, so it is not corrected "
+                + "until that is answered. Nothing has been changed."
+        case .invoiceIsClosed(let day):
+            return "This invoice was closed on \(day), so it is not corrected. Nothing has been changed."
+        case .noCorrectionWaiting:
+            return "No correction to this invoice is waiting, so nothing was changed."
+        case .sendMayHaveGone:
+            return "This correction may have gone out, so it is not changed or discarded until "
+                + "Ovation knows whether it did. Nothing has been changed."
+        case .changesAnEarlierTaxYear(let year):
+            return "This invoice belongs to the \(year) tax year, and that year's income has "
+                + "already been reported. This correction changes its income, so it cannot be "
+                + "sent. A change to the wording or the due date can be."
+        case .movesIntoAnEarlierTaxYear(let year):
+            return "This correction dates the invoice in the \(year) tax year, and that year's "
+                + "income has already been reported. It would add to that income, so it cannot "
+                + "be sent. A change to the wording or the due date can be."
+        }
+    }
+}
+
+/// The one writer of a correction: it opens one, changes what it charges and
+/// discards it. It never writes the invoice's own charges, so every figure that
+/// counts goes on reading what the client was sent.
+@ModelActor
+actor InvoiceCorrector {
+
+    /// Opens the correction to a sent invoice, holding what the invoice charges
+    /// under the tax status it first went out with, and answers with it. An
+    /// invoice already being corrected answers with the correction it has.
+    ///
+    /// THE CHECK AND THE INSERT ARE ONE GATED SECTION. Two presses, or two
+    /// windows, each read "no correction yet" from their own context, so the gate
+    /// is taken before the fetch and the second caller reads the first one's row.
+    @discardableResult
+    func open(_ invoiceID: PersistentIdentifier, on day: BusinessDate) async throws -> PersistentIdentifier {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        let invoice = try fetchInvoice(invoiceID)
+        if let waiting = invoice.correction { return waiting.persistentModelID }
+        if let refusal = CorrectionRefusal.refusingToOpen(invoice) { throw refusal }
+
+        let charges = invoice.charges
+        let correction = InvoiceCorrection(openedOn: day, chargedUnder: charges.taxStatus)
+        modelContext.insert(correction)
+        do {
+            try correction.hold(charges, in: modelContext)
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+        invoice.correction = correction
+        try modelContext.saveUndoingOnFailure()
+        return correction.persistentModelID
+    }
+
+    /// Changes what the waiting correction charges, by one of the changes
+    /// `InvoiceCharges` offers. A change that is refused writes nothing.
+    ///
+    /// THE CHANGE IS APPLIED TO WHAT THE STORE HOLDS NOW, inside the gate, never
+    /// to what a screen last read, so two changes made at once both land.
+    func change(_ invoiceID: PersistentIdentifier,
+                _ change: @Sendable (InvoiceCharges) throws -> InvoiceCharges) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        let invoice = try fetchInvoice(invoiceID)
+        guard let correction = invoice.correction else { throw CorrectionRefusal.noCorrectionWaiting }
+        guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
+        do {
+            try correction.hold(try change(correction.charges), in: modelContext)
+        } catch {
+            modelContext.rollback()
+            throw error
+        }
+        try modelContext.saveUndoingOnFailure()
+    }
+
+    /// Discards the waiting correction and every row it holds. The invoice is
+    /// left exactly as the client has it. Discarding one already gone is a
+    /// success, since a second press arrives after the first one's delete.
+    ///
+    /// A CORRECTION WHOSE SEND WAS BEGUN IS KEPT. The client may hold it, and
+    /// discarding it would leave them with numbers Ovation no longer has.
+    func discard(_ invoiceID: PersistentIdentifier) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        let invoice = try fetchInvoice(invoiceID)
+        guard let correction = invoice.correction else { return }
+        guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
+        invoice.correction = nil
+        modelContext.delete(correction)
+        try modelContext.saveUndoingOnFailure()
+    }
+
+    // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the invoice may have been removed
+    // since the screen read it, and a subscript on a missing row traps.
+    private func fetchInvoice(_ invoiceID: PersistentIdentifier) throws -> Invoice {
+        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
+            .first(where: { $0.persistentModelID == invoiceID }) else {
+            throw CorrectionRefusal.noSuchInvoice
+        }
+        return invoice
+    }
+}

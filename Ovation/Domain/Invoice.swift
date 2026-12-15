@@ -200,7 +200,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV11 {
+extension OvationSchemaV12 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -459,6 +459,16 @@ extension OvationSchemaV11 {
         @Relationship(deleteRule: .nullify, inverse: \Invoice.replaces)
         var replacedBy: Invoice?
         var replaces: Invoice?
+
+        /// The correction waiting to be sent, where Edit and resend opened one
+        /// (schema version 12).
+        ///
+        /// TO ONE, so an invoice cannot carry two, and CASCADE, because a correction
+        /// with no invoice corrects nothing. Nothing on this class reads it to work
+        /// out a figure: until its send is accepted the invoice is what the client
+        /// has. `InvoiceCorrector` is its writer.
+        @Relationship(deleteRule: .cascade, inverse: \InvoiceCorrection.invoice)
+        var correction: InvoiceCorrection?
 
         /// The messages in the order they went, never the store's order (L343).
         var orderedSentMessages: [SentMessage] {
@@ -745,8 +755,7 @@ extension OvationSchemaV11 {
         /// (L370, L16). A shoot that IS timed and simply has no line yet is not
         /// waiting on anything a person can give it, so it is not this state.
         var isUnpriced: Bool {
-            !refusals.isDisjoint(with: [.shootTimesNotGiven, .shootEndTimeNotGiven,
-                                        .shootStartTimeNotGiven])
+            charges.isUnpriced
         }
 
         /// Where this invoice stands on money alone.
@@ -769,9 +778,7 @@ extension OvationSchemaV11 {
         /// Money on an invoice whose price is not yet known is part of it, never all.
         /// Asked here, where standing is derived, so every reader agrees (L16).
         var paymentState: InvoicePaymentState {
-            if amountPaid <= .zero && (total > .zero || isUnpriced) { return .unpaid }
-            if amountPaid >= total && !isUnpriced { return .paid }
-            return .partlyPaid
+            InvoicePaymentState.standing(paid: amountPaid, total: total, isUnpriced: isUnpriced)
         }
 
         /// Whether money recorded against this invoice covers what it came to, which is
@@ -859,6 +866,6 @@ extension OvationSchemaV11 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV11.Invoice
+typealias Invoice = OvationSchemaV12.Invoice
 
-extension OvationSchemaV11.Invoice: SentTaxStamping {}
+extension OvationSchemaV12.Invoice: SentTaxStamping {}

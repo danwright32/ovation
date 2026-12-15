@@ -369,6 +369,44 @@ struct InvoiceResendTests {
         #expect(after.sentStatus == .sent(route: .ovationSentIt, at: Self.firstSent))
     }
 
+    /// ovation#46, R6. While a correction waits, a reminder or a copy is drawn from
+    /// the invoice the client has, so its page, its message and the figures recorded
+    /// for it are the ones the client was told, never the correction's.
+    @Test("a reminder or a copy sent while a correction waits says the figures the client has", arguments: [
+        InvoiceMailKind.reminder, .copy,
+    ])
+    func awaitingCorrectionIsNeverWhatIsSent(kind: InvoiceMailKind) async throws {
+        let (container, id) = try Self.sent(paid: kind == .copy)
+        let settings = try Self.settingsFile()
+        let told = try await Self.reviewer(container, settings: settings).open(id, as: kind).get()
+        let toldTotal = try Self.invoice(id, in: container).total
+        let corrector = InvoiceCorrector(modelContainer: container)
+        try await corrector.open(id, on: .stamping(Self.noon))
+        try await corrector.change(id) { charges in
+            var changed = charges
+            changed.lines = changed.lines.map { line in
+                var raised = line
+                raised.unitAmount = line.unitAmount + Money(dollars: 100)
+                return raised
+            }
+            return changed
+        }
+        let waiting = try #require(try Self.invoice(id, in: container).correction)
+        #expect(waiting.charges.pricing.total != toldTotal, "the correction charges the same, so this tests nothing")
+
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let reviewer = Self.reviewer(container, gmail: gmail, settings: settings)
+        let review = try await reviewer.open(id, as: kind).get()
+        await review.send()
+
+        #expect(review.message == told.message)
+        #expect(review.subject == told.subject)
+        let recorded = try #require(try Self.messages(id, in: container).last)
+        #expect(recorded.kind == SentMessageKind(kind))
+        #expect(recorded.figures?.total == toldTotal, "the message went out saying the correction's total")
+        #expect(try Self.invoice(id, in: container).total == toldTotal)
+    }
+
     @Test("Remind on an invoice that was never sent does not open, and says why", arguments: [
         InvoiceMailKind.reminder, .copy,
     ])

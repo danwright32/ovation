@@ -1,0 +1,319 @@
+import Foundation
+import SwiftData
+import Testing
+
+/// ovation#951. Edit and resend opens one correction to a sent invoice, holding what
+/// the invoice charged with the tax status of its first send; a second press finds
+/// the same one; and it is changed and discarded without the invoice moving.
+@MainActor
+struct InvoiceCorrectorTests {
+
+    // MARK: opening
+
+    @Test("a correction opens holding what the invoice charges, under the tax status it first went out with")
+    func itOpensWithTheInvoicesCharges() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        // The client's status is corrected after the send, which a draft would follow.
+        invoice.client?.taxStatus = .exempt
+        try world.save()
+
+        let id = try await world.corrector().open(invoice.persistentModelID, on: World.today)
+
+        let read = try world.reread(invoice)
+        let correction = try #require(read.correction, "nothing was opened")
+        #expect(correction.persistentModelID == id)
+        #expect(correction.charges == read.charges)
+        #expect(correction.taxStatus == .notExempt, "it follows the client's status now, not the first send's")
+        #expect(correction.charges.pricing.total == read.total)
+        #expect(correction.charges.pricing.tax > .zero)
+        #expect(correction.openedOn == World.today)
+        #expect(correction.sentStatus == .notSent)
+    }
+
+    @Test("a second press opens the same correction, with the changes made to it")
+    func asecondPressFindsTheFirst() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        let first = try await world.corrector().open(invoice.persistentModelID, on: World.today)
+        let line = try #require(try world.reread(invoice).charges.lines.last)
+        try await world.corrector().change(invoice.persistentModelID) {
+            try $0.editingLine(line.id, summary: "Gallery prints, framed", hours: nil, unitAmount: Money(dollars: 80))
+        }
+
+        let second = try await world.corrector().open(invoice.persistentModelID, on: World.today)
+
+        #expect(second == first)
+        #expect(try world.count(InvoiceCorrection.self) == 1)
+        let held = try #require(try world.reread(invoice).correction)
+        #expect(held.charges.lines.last?.summary == "Gallery prints, framed", "the second press replaced the first's edits")
+    }
+
+    @Test("two presses at once open one correction")
+    func twoPressesAtOnceOpenOne() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        let id = invoice.persistentModelID
+        let left = world.corrector()
+        let right = world.corrector()
+
+        async let first = left.open(id, on: World.today)
+        async let second = right.open(id, on: World.today)
+        let opened = try await [first, second]
+
+        #expect(opened[0] == opened[1])
+        #expect(try world.count(InvoiceCorrection.self) == 1)
+        #expect(try world.count(CorrectionLine.self) == 3, "a second copy of the lines was written")
+    }
+
+    @Test("only a sent invoice that is still open is corrected", arguments: [
+        "a draft", "an unsettled send", "a cancelled invoice",
+    ])
+    func whatIsNotCorrected(which: String) async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        let expected: CorrectionRefusal
+        switch which {
+        case "a draft":
+            invoice.recordSendState(.notSent)
+            expected = .neverSent
+        case "an unsettled send":
+            invoice.recordSendState(.couldNotDetermine(checkedAt: World.now))
+            expected = .sendIsUnsettled
+        default:
+            invoice.closure = .cancelled(on: World.today, reason: "called off")
+            expected = .invoiceIsClosed(on: World.today.dayKey)
+        }
+        try world.save()
+
+        await #expect(throws: expected) {
+            try await world.corrector().open(invoice.persistentModelID, on: World.today)
+        }
+        #expect(try world.count(InvoiceCorrection.self) == 0)
+        #expect(expected.sentence.hasSuffix("Nothing has been changed."))
+    }
+
+    @Test("an invoice gone from the store is refused by name")
+    func amissingInvoiceIsRefused() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        let id = invoice.persistentModelID
+        world.context.delete(invoice)
+        try world.save()
+
+        await #expect(throws: CorrectionRefusal.noSuchInvoice) {
+            try await world.corrector().open(id, on: World.today)
+        }
+    }
+
+    // MARK: changing
+
+    @Test("a change lands on the correction and leaves the invoice as the client has it")
+    func achangeLeavesTheInvoiceAlone() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        let before = try world.reread(invoice).charges
+        try await world.corrector().open(invoice.persistentModelID, on: World.today)
+        let line = try #require(before.lines.last)
+
+        try await world.corrector().change(invoice.persistentModelID) {
+            try $0.editingLine(line.id, summary: line.summary, hours: nil, unitAmount: Money(dollars: 160))
+        }
+
+        let read = try world.reread(invoice)
+        #expect(read.charges == before, "the sent invoice moved")
+        let held = try #require(read.correction).charges
+        #expect(held.pricing.subtotal == before.pricing.subtotal + Money(dollars: 100))
+        #expect(try world.count(CorrectionLine.self) == 3)
+    }
+
+    @Test("a change the correction cannot hold is refused and leaves it as it was")
+    func arefusedChangeWritesNothing() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        try await world.corrector().open(invoice.persistentModelID, on: World.today)
+        let before = try #require(try world.reread(invoice).correction).charges
+
+        // A correction charges tax the way the invoice first went out.
+        await #expect(throws: InvoiceChargesRefusal.notWrittenHere) {
+            try await world.corrector().change(invoice.persistentModelID) { charges in
+                var changed = charges
+                changed.taxStatus = .exempt
+                changed.hourlyRate = Money(dollars: 1)
+                return changed
+            }
+        }
+        await #expect(throws: InvoiceChargesRefusal.summaryIsBlank) {
+            try await world.corrector().change(invoice.persistentModelID) {
+                try $0.editingLine(try #require($0.lines.last).id, summary: " ", hours: nil, unitAmount: .zero)
+            }
+        }
+
+        #expect(try #require(try world.reread(invoice).correction).charges == before)
+    }
+
+    @Test("a change with no correction waiting is refused")
+    func achangeNeedsACorrection() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+
+        await #expect(throws: CorrectionRefusal.noCorrectionWaiting) {
+            try await world.corrector().change(invoice.persistentModelID) { $0 }
+        }
+    }
+
+    // MARK: a shoot that did not happen
+
+    @Test("removing a shoot takes its line with it, so the price follows the shoots left")
+    func removingAShootTakesItsLine() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        try await world.corrector().open(invoice.persistentModelID, on: World.today)
+        let before = try world.reread(invoice).charges
+        let rehearsal = try #require(before.shoots.last)
+
+        try await world.corrector().change(invoice.persistentModelID) { try $0.removingShoot(rehearsal.id) }
+
+        let held = try #require(try world.reread(invoice).correction).charges
+        #expect(held.shoots.map(\.name) == ["Side by Side concert"])
+        #expect(held.lines.map(\.summary) == ["Concert photography", "Gallery prints"])
+        #expect(held.pricing.subtotal == before.pricing.subtotal - Money(dollars: 250))
+        #expect(held.invoiceDate == before.invoiceDate)
+        #expect(held.dueDate == before.dueDate)
+        #expect(try world.count(CorrectionShoot.self) == 1)
+        #expect(try world.count(CorrectionLine.self) == 2)
+        #expect(try world.reread(invoice).shoots.count == 2, "the sent invoice lost a shoot")
+    }
+
+    @Test("the only shoot is not removed, and a shoot not there is refused by name")
+    func theLastShootStays() throws {
+        let world = try World()
+        let charges = world.sentInvoice().charges
+        let concert = try #require(charges.shoots.first)
+        let one = try charges.removingShoot(try #require(charges.shoots.last).id)
+
+        #expect(throws: InvoiceChargesRefusal.onlyShoot) { try one.removingShoot(concert.id) }
+        #expect(throws: InvoiceChargesRefusal.noSuchShootToRemove) { try charges.removingShoot(UUID()) }
+        #expect(InvoiceChargesRefusal.onlyShoot.sentence.contains("cancel the invoice"))
+    }
+
+    // MARK: discarding
+
+    @Test("discarding removes the correction and its rows, and the invoice stays as the client has it")
+    func discardingRemovesIt() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        let before = try world.reread(invoice).charges
+        try await world.corrector().open(invoice.persistentModelID, on: World.today)
+        #expect(try world.count(CorrectionLine.self) == 3)
+
+        try await world.corrector().discard(invoice.persistentModelID)
+
+        let read = try world.reread(invoice)
+        #expect(read.correction == nil)
+        #expect(read.charges == before)
+        #expect(try world.count(InvoiceCorrection.self) == 0)
+        #expect(try world.count(CorrectionLine.self) == 0)
+        #expect(try world.count(CorrectionShoot.self) == 0)
+
+        // A second press, or one waiting behind the first, finds it already done.
+        try await world.corrector().discard(invoice.persistentModelID)
+        #expect(try world.count(InvoiceCorrection.self) == 0)
+    }
+
+    @Test("a correction whose send may have gone out is neither discarded nor changed", arguments: [
+        "attempting", "could not determine",
+    ])
+    func asendThatMayHaveGoneHoldsIt(state: String) async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        try await world.corrector().open(invoice.persistentModelID, on: World.today)
+        let correction = try #require(try world.context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+        correction.recordSendState(state == "attempting"
+            ? .attempting(SendAttempt(destination: ["office@cedarhillyo.example"], wasRedirected: false,
+                                      renderSHA256: "abc", startedAt: World.now, document: nil))
+            : .couldNotDetermine(checkedAt: World.now))
+        try world.save()
+        let before = try #require(try world.reread(invoice).correction).charges
+
+        await #expect(throws: CorrectionRefusal.sendMayHaveGone) {
+            try await world.corrector().discard(invoice.persistentModelID)
+        }
+        await #expect(throws: CorrectionRefusal.sendMayHaveGone) {
+            try await world.corrector().change(invoice.persistentModelID) { charges in
+                var changed = charges
+                changed.hourlyRate = Money(dollars: 1)
+                return changed
+            }
+        }
+
+        #expect(try #require(try world.reread(invoice).correction).charges == before)
+        #expect(try world.count(InvoiceCorrection.self) == 1)
+    }
+
+    // MARK: fixtures
+
+    private final class World {
+        static let now = Date(timeIntervalSince1970: 1_780_000_000)  // 2026-05-28
+        static let today = BusinessDate.stamping(now)
+        let container: ModelContainer
+        let context: ModelContext
+
+        init() throws {
+            container = try OvationSchema.container(inMemory: true)
+            context = ModelContext(container)
+        }
+
+        func corrector() -> InvoiceCorrector { InvoiceCorrector(modelContainer: container) }
+        func save() throws { try context.save() }
+
+        func count<T: PersistentModel>(_ type: T.Type) throws -> Int {
+            try ModelContext(container).fetchCount(FetchDescriptor<T>())
+        }
+
+        /// Read through a fresh context, because the writer has its own.
+        func reread(_ invoice: Invoice) throws -> Invoice {
+            let id = invoice.persistentModelID
+            return try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
+                .first { $0.persistentModelID == id })
+        }
+
+        /// Invoice 1042, sent to a taxed client: a concert and a rehearsal, each
+        /// charged by its times, and a flat line.
+        func sentInvoice() -> Invoice {
+            let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+            context.insert(client)
+            let day = BusinessCalendar.day(forKey: "2026-05-20")
+            let invoice = Invoice(client: client, kind: .photography, invoiceDate: day,
+                                  hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+            context.insert(invoice)
+            invoice.number = 1_042
+            invoice.dueDate = BusinessCalendar.day(forKey: "2026-06-03")
+            let shoots: [(name: String, summary: String, until: Int)] = [
+                ("Side by Side concert", "Concert photography", 21),
+                ("Dress rehearsal", "Rehearsal photography", 20),
+            ]
+            for (name, summary, until) in shoots {
+                let shoot = Shoot(name: name, when: day.map { .dayOnly($0) }, venue: "Cedar Hill Arts Center")
+                shoot.shotFrom = ClockTime(hour: 19, minute: 0)
+                shoot.shotUntil = ClockTime(hour: until, minute: 0)
+                invoice.add(shoot)
+                invoice.add(LineItem.hourly(hours: Hours(whole: Int64(until - 19)), at: Money(dollars: 250),
+                                            describedAs: summary, for: shoot))
+            }
+            invoice.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
+            invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.now))
+            return invoice
+        }
+    }
+}

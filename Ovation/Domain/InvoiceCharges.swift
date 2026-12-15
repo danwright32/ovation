@@ -101,6 +101,16 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
         Line.amount(billedHours: billedHours(of: line), unitAmount: line.unitAmount)
     }
 
+    /// Whether a shoot here is charged by its times and has no hours yet: one of
+    /// its two times is missing and no line of its own gives hours. Its total is
+    /// then not a price, so nothing paid against it settles it.
+    var isUnpriced: Bool {
+        shoots.contains { shoot in
+            (shoot.shotFrom == nil || shoot.shotUntil == nil)
+                && !lines.contains { $0.shootID == shoot.id && billedHours(of: $0) != nil }
+        }
+    }
+
     var pricing: InvoicePricing {
         let charged = Money.sum(of: lines.map(amount(of:)))
         let credit = referralCredit?.amount ?? .zero
@@ -219,6 +229,23 @@ extension InvoiceCharges {
         return changed
     }
 
+    /// The invoice without one shoot, and without the lines that charge for it, so
+    /// the price follows the shoots left.
+    ///
+    /// THE LAST SHOOT STAYS. An invoice whose only shoot did not happen is
+    /// cancelled, and taking the shoot off would leave an invoice for nothing.
+    ///
+    /// THE DATES STAY AS THEY ARE, the invoice date and the due date both: a shoot
+    /// that did not happen does not change when the invoice was issued.
+    func removingShoot(_ id: UUID) throws -> InvoiceCharges {
+        guard shoots.contains(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchShootToRemove }
+        guard shoots.count > 1 else { throw InvoiceChargesRefusal.onlyShoot }
+        var changed = self
+        changed.shoots.removeAll { $0.id == id }
+        changed.lines.removeAll { $0.shootID == id }
+        return changed
+    }
+
     /// One shoot moved to another day, the invoice date with it.
     ///
     /// THE INVOICE IS DATED FROM ITS SHOOTS, as a draft from a booking is, so the
@@ -283,6 +310,10 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
     case noSuchLine
     /// The shoot is not on this invoice.
     case noSuchShoot
+    /// The shoot to take off is not on this invoice.
+    case noSuchShootToRemove
+    /// The invoice's only shoot would be taken off.
+    case onlyShoot
     /// The line would print with no words.
     case summaryIsBlank
     /// Hours of zero or less charge for no time.
@@ -316,6 +347,10 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
             return "That line is no longer on this invoice, so nothing was changed."
         case .noSuchShoot:
             return "That shoot is no longer on this invoice, so its date was not changed."
+        case .noSuchShootToRemove:
+            return "That shoot is no longer on this invoice, so nothing was removed."
+        case .onlyShoot:
+            return "This is the invoice's only shoot, so it stays. If the shoot did not happen, discard the correction and cancel the invoice."
         case .summaryIsBlank:
             return "A line needs words, or it prints with nothing to say what it charges for."
         case .hoursNotAboveZero:

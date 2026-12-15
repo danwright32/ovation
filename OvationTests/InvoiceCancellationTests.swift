@@ -395,9 +395,43 @@ struct InvoiceCancellationTests {
         }
     }
 
+    /// ovation#46. A waiting correction is Dan's own unsent edit, so cancelling under
+    /// it is refused until he has discarded it, ahead of every other refusal: the
+    /// paid invoice here would otherwise be told to use Edit and resend, which is
+    /// what is already waiting.
+    @Test("an invoice with a correction waiting is not cancelled, and is told to discard the correction first",
+          arguments: ["2026-06-01", "2025-06-01"])
+    func awaitingCorrectionRefusesCancel(dayKey: String) async throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: dayKey, sent: true, number: 12)
+        world.pay(invoice, Money(dollars: 50))
+        let correction = InvoiceCorrection(openedOn: .stamping(World.now))
+        world.context.insert(correction)
+        invoice.correction = correction
+        try world.save()
+
+        #expect(CancellationRefusal.refusing(try world.reread(invoice), now: World.now) == .correctionIsWaiting)
+        await #expect(throws: CancellationRefusal.correctionIsWaiting) {
+            try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
+                                            on: .stamping(World.now), now: World.now)
+        }
+        await #expect(throws: CancellationRefusal.correctionIsWaiting) {
+            _ = try await world.closer().cancelAndRedraft(invoice.persistentModelID, reason: "called off",
+                                                          on: .stamping(World.now), now: World.now)
+        }
+
+        let read = try world.reread(invoice)
+        #expect(read.closure == nil)
+        #expect(read.correction != nil, "the refusal took the correction with it")
+        #expect(CancellationRefusal.correctionIsWaiting.sentence
+                    == "A correction to this invoice is waiting, so it is not canceled. Discard the "
+                    + "correction first, then cancel it. Nothing has been changed.")
+    }
+
     @Test("every refusal can say what happened, in a sentence that is not a case name")
     func everyRefusalHasASentence() {
         let refusals: [CancellationRefusal] = [
+            .correctionIsWaiting,
             .fromAPriorTaxYear(year: 2025),
             .paidAgainst(amount: Money(dollars: 100)),
             .neverIssued,
