@@ -525,10 +525,9 @@ check_exit "an actor doing exactly this work is not refused, so the scope is rea
 # ---------------------------------------------------------------------------
 # A CHARGED AMOUNT ADDED UP ON ITS OWN (ovation#956).
 #
-# What an invoice charges is read from its pricing. The referral credit writer
-# and the Edit menu each added up the stored lines' own amounts instead, and a
-# line's own amount can price it through a different shoot than the invoice
-# does, so the credit was checked against a total the invoice did not print.
+# What an invoice charges is read from its pricing. A line's own amount can
+# price it through a different shoot than the invoice does, so a total of the
+# stored lines can differ from the total the invoice prints.
 # ---------------------------------------------------------------------------
 check "the charged sum rule still names the shape the credit writer was written in" \
     "$(printf '%s\n' "$CHARGED" | grep -c -F -x 'Money.sum(of: invoice.lineItems.map(\.amount))')" "1"
