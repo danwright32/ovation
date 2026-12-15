@@ -110,7 +110,7 @@ struct DeleteWithDepositDesignScoreTests {
         context.insert(payment)
         context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: amount,
                                          allocatedOn: paid, source: .recordedWithThePayment))
-        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         guard let deletion = presenter.deletion else {
             throw Unseedable(description: "the invoice screen offers no delete for the seeded draft")
         }
