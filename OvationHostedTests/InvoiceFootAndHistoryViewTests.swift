@@ -57,6 +57,8 @@ struct InvoiceFootAndHistoryViewTests {
     private final class Asked {
         var resent: [InvoiceMailKind] = []
         var toggled = 0
+        /// The entries Open PDF was pressed on, by id, in order.
+        var opened: [String] = []
     }
 
     // MARK: the foot (ovation#548)
@@ -112,9 +114,12 @@ struct InvoiceFootAndHistoryViewTests {
 
     // MARK: the history (ovation#556)
 
-    private static func history(isOpen: Bool, marked: Set<String> = [], asked: Asked)
+    private static func history(isOpen: Bool, marked: Set<String> = [],
+                                presses: InvoiceHistory.PDFPresses = .init(), opens: Bool = true, asked: Asked)
         -> InvoiceScreenView.HistoryControls {
-        InvoiceScreenView.HistoryControls(isOpen: isOpen, marked: marked, toggle: { asked.toggled += 1 })
+        InvoiceScreenView.HistoryControls(isOpen: isOpen, marked: marked, toggle: { asked.toggled += 1 },
+                                          pdfPresses: presses,
+                                          openPDF: opens ? { asked.opened.append($0.id) } : nil)
     }
 
     /// Lays the screen out at `width`, in an offscreen window as the screen pictures
@@ -242,5 +247,188 @@ struct InvoiceFootAndHistoryViewTests {
             .compactMap { try? $0.accessibilityLabel().string() }
         #expect(spoken.filter { $0.hasPrefix("Cedar Hill Youth Orchestra, ") && $0.hasSuffix(", Invoice 1123") }
                     .count == 1)
+    }
+
+    // MARK: Open PDF under each send (ovation#949, PRD 11j)
+
+    /// A folder of kept PDFs for one case, removed with it.
+    private final class Documents {
+        let root = URL.temporaryDirectory
+            .appending(path: "ovation-history-pane-\(UUID().uuidString)", directoryHint: .isDirectory)
+        var store: DocumentStore { DocumentStore(root: root) }
+        func keep(_ words: String) throws -> DocumentReference {
+            try store.store(Data("%PDF-1.7 \(words)".utf8), extension: "pdf")
+        }
+        deinit { try? FileManager.default.removeItem(at: root) }
+    }
+
+    private static let missing = "The PDF kept for this message is missing from Ovation's documents folder."
+
+    /// A message Gmail accepted, recorded against the invoice as the sender records one.
+    private static func record(_ kind: SentMessageKind, on invoice: Invoice, daysAgo: Int,
+                               document: DocumentReference?, in context: ModelContext) {
+        let message = SentMessage(kind: kind, recipients: ["booker@example.com"],
+                                  sentAt: noon.addingTimeInterval(TimeInterval(-daysAgo) * 86_400),
+                                  subject: "Invoice 1123", gmailThreadID: "thread-1",
+                                  messageID: "<\(daysAgo)@messages.example>", document: document, figures: nil)
+        context.insert(message)
+        message.invoice = invoice
+    }
+
+    /// The design's own invoice in frames f10 and f11: sent, corrected and sent again,
+    /// then paid, so the pane holds sends and entries that are not sends.
+    private static func corrected(first: DocumentReference?, correction: DocumentReference?,
+                                  keptIn documents: Documents) throws -> InvoiceScreenPresenter {
+        let context = try context()
+        let invoice = sent(context, paid: true)
+        record(.invoice, on: invoice, daysAgo: 5, document: first, in: context)
+        record(.correction, on: invoice, daysAgo: 1, document: correction, in: context)
+        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
+                                      documentsRoot: documents.root)
+    }
+
+    /// Every text in the history pane, in the order it is drawn.
+    private static func pane(of view: some View) throws -> [String] {
+        try view.inspect().find(viewWithAccessibilityIdentifier: InvoiceScreenView.historyPaneID)
+            .findAll(ViewType.Text.self).compactMap { try? $0.string() }
+    }
+
+    private static func openPDFButtons(in view: some View) throws -> [InspectableView<ViewType.Button>] {
+        try view.inspect().find(viewWithAccessibilityIdentifier: InvoiceScreenView.historyPaneID)
+            .findAll(ViewType.Button.self)
+            .filter { (try? $0.labelView().text().string()) == "Open PDF" }
+    }
+
+    private static func entry(_ what: String, in presenter: InvoiceScreenPresenter) throws -> InvoiceHistory.Entry {
+        try #require(presenter.history.entries.first { $0.what == what })
+    }
+
+    /// D17, frame f10.
+    @Test("Sent and Corrected invoice sent each carry Open PDF on its own line below who it went to, no other entry does, and pressing one asks for that send's PDF")
+    func eachSendCarriesOpenPDF() throws {
+        let documents = Documents()
+        let presenter = try Self.corrected(first: try documents.keep("as first sent"),
+                                           correction: try documents.keep("as corrected"), keptIn: documents)
+        let asked = Asked()
+        let view = InvoiceScreenView(presenter: presenter, close: {},
+                                     history: Self.history(isOpen: true, asked: asked))
+
+        let said = try Self.pane(of: view)
+        try #require(said.contains("Draft created") && said.contains("Payment recorded"),
+                     "the pane holds no entry that is not a send, so nothing says only sends carry the control")
+        for what in ["Sent", "Corrected invoice sent"] {
+            let at = try #require(said.firstIndex(of: what))
+            #expect(Array(said[at...].prefix(3)) == [what, "to booker@example.com", "Open PDF"])
+        }
+        #expect(said.filter { $0 == "Open PDF" }.count == 2, "an entry that is not a send carries Open PDF")
+
+        let buttons = try Self.openPDFButtons(in: view)
+        try #require(buttons.count == 2)
+        try buttons[1].tap()
+        #expect(asked.opened == [try Self.entry("Corrected invoice sent", in: presenter).id])
+        try buttons[0].tap()
+        #expect(asked.opened.last == "sent")
+
+        // The design draws it small, in the regular weight and the accent, so it
+        // does not outweigh the entry it stands under.
+        let words = try view.inspect().find(viewWithAccessibilityIdentifier: InvoiceScreenView.historyPaneID)
+            .findAll(ActionWord.self).map { try $0.actualView() }
+            .filter { $0.word == InvoiceHistory.openPDFWord }
+        try #require(words.count == 2)
+        for word in words {
+            #expect(word.size == 11.5)
+            #expect(word.treatment == .heldBack)
+            #expect(word.weight == .regular)
+            #expect(word.ink == OvationPalette.accent)
+        }
+    }
+
+    /// D18, frame f11.
+    @Test("a send with no kept PDF says none was kept, a send whose kept PDF is missing says so, and neither carries Open PDF")
+    func asendThatCannotOpenSaysWhyInItsPlace() throws {
+        let documents = Documents()
+        let gone = try documents.keep("as corrected")
+        try FileManager.default.removeItem(at: try #require(documents.store.url(for: gone)))
+        let presenter = try Self.corrected(first: nil, correction: gone, keptIn: documents)
+        let view = InvoiceScreenView(presenter: presenter, close: {},
+                                     history: Self.history(isOpen: true, asked: Asked()))
+
+        let said = try Self.pane(of: view)
+        let sent = try #require(said.firstIndex(of: "Sent"))
+        #expect(Array(said[sent...].prefix(3))
+                    == ["Sent", "to booker@example.com", "No PDF kept, sent before this version"])
+        let corrected = try #require(said.firstIndex(of: "Corrected invoice sent"))
+        #expect(Array(said[corrected...].prefix(3))
+                    == ["Corrected invoice sent", "to booker@example.com", Self.missing])
+        #expect(!said.contains("Open PDF"))
+        #expect(try Self.openPDFButtons(in: view).isEmpty)
+    }
+
+    @Test("a pressed Open PDF reads Opening and cannot be pressed again, and a press that was refused reads its sentence, each on that send alone")
+    func apressIsShownWhereTheControlWas() throws {
+        let documents = Documents()
+        let presenter = try Self.corrected(first: try documents.keep("as first sent"),
+                                           correction: try documents.keep("as corrected"), keptIn: documents)
+        let corrected = try Self.entry("Corrected invoice sent", in: presenter)
+        var presses = InvoiceHistory.PDFPresses()
+        _ = presses.press(corrected.id)
+
+        let opening = InvoiceScreenView(presenter: presenter, close: {},
+                                        history: Self.history(isOpen: true, presses: presses, asked: Asked()))
+        var said = try Self.pane(of: opening)
+        var at = try #require(said.firstIndex(of: "Corrected invoice sent"))
+        #expect(Array(said[at...].prefix(3)) == ["Corrected invoice sent", "to booker@example.com", "Opening"])
+        #expect(try Self.openPDFButtons(in: opening).count == 1, "the send being opened can be pressed again")
+
+        let changed = "The PDF kept for this message has changed since it was sent, so it is not the one the client got."
+        presses.finish(corrected.id, refusal: changed)
+        let refused = InvoiceScreenView(presenter: presenter, close: {},
+                                        history: Self.history(isOpen: true, presses: presses, asked: Asked()))
+        said = try Self.pane(of: refused)
+        at = try #require(said.firstIndex(of: "Corrected invoice sent"))
+        #expect(Array(said[at...].prefix(3)) == ["Corrected invoice sent", "to booker@example.com", changed])
+        #expect(try Self.openPDFButtons(in: refused).count == 1, "the refused send still carries Open PDF")
+        let sent = try #require(said.firstIndex(of: "Sent"))
+        #expect(Array(said[sent...].prefix(3)) == ["Sent", "to booker@example.com", "Open PDF"])
+    }
+
+    @Test("with nothing to open a file with, Open PDF is drawn and cannot be pressed")
+    func nothingToOpenWith() throws {
+        let documents = Documents()
+        let presenter = try Self.corrected(first: try documents.keep("as first sent"),
+                                           correction: try documents.keep("as corrected"), keptIn: documents)
+        let view = InvoiceScreenView(presenter: presenter, close: {},
+                                     history: Self.history(isOpen: true, opens: false, asked: Asked()))
+
+        #expect(try Self.pane(of: view).filter { $0 == "Open PDF" }.count == 2)
+        #expect(try Self.openPDFButtons(in: view).isEmpty)
+    }
+
+    /// Each entry is one element to VoiceOver, said as one sentence, and a button
+    /// inside such an element can be neither reached nor pressed.
+    @Test("each Open PDF is its own button to VoiceOver, saying which send it opens, and a sentence in its place is said with its entry")
+    func openPDFIsReachable() throws {
+        let documents = Documents()
+        let gone = try documents.keep("as corrected")
+        try FileManager.default.removeItem(at: try #require(documents.store.url(for: gone)))
+        let presenter = try Self.corrected(first: try documents.keep("as first sent"), correction: gone,
+                                           keptIn: documents)
+        let view = InvoiceScreenView(presenter: presenter, close: {},
+                                     history: Self.history(isOpen: true, asked: Asked()))
+        let sent = try Self.entry("Sent", in: presenter)
+        let corrected = try Self.entry("Corrected invoice sent", in: presenter)
+
+        let button = try #require(try Self.openPDFButtons(in: view).first)
+        #expect(try button.accessibilityLabel().string() == "Open PDF, Sent, \(sent.when)")
+        let entries = try view.inspect().findAll(where: { node in
+            ((try? node.accessibilityLabel().string()) ?? "").hasPrefix("\(sent.when), Sent")
+        })
+        try #require(!entries.isEmpty, "the entry is not said as one element, so nothing was judged")
+        #expect(entries.allSatisfy { $0.findAll(ViewType.Button.self).isEmpty },
+                "the entry's one combined element swallows Open PDF")
+
+        let spoken = try view.inspect().findAll(where: { (try? $0.accessibilityLabel().string()) != nil })
+            .compactMap { try? $0.accessibilityLabel().string() }
+        #expect(spoken.contains("\(corrected.when), Corrected invoice sent, to booker@example.com, \(Self.missing)"))
     }
 }

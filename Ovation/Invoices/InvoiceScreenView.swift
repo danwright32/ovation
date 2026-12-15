@@ -224,6 +224,13 @@ struct InvoiceScreenView: View {
         var marked: Set<String>
         /// History and Hide history. Closing clears the mark.
         var toggle: () -> Void
+        /// ovation#949, PRD 11j. What pressing Open PDF has come to on this
+        /// invoice's sends since it was read.
+        var pdfPresses = InvoiceHistory.PDFPresses()
+        /// Open PDF on one send, or nil where this launch has nothing to open a
+        /// file with. NIL DRAWS THE WORDS UNPRESSABLE rather than hiding them, as
+        /// Remind's nil does.
+        var openPDF: ((InvoiceHistory.Entry) -> Void)?
     }
 
     /// PRD 51i. The asking panel floating over this screen, or nil while there is
@@ -435,7 +442,11 @@ struct InvoiceScreenView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     let entries = presenter.history.entries
                     ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                        historyRow(entry, marked: history.marked.contains(entry.id),
+                        historyRow(entry,
+                                   pdf: history.pdfPresses.line(for: entry.id,
+                                                                atRest: presenter.pdfLines[entry.id]),
+                                   open: history.openPDF,
+                                   marked: history.marked.contains(entry.id),
                                    last: index == entries.count - 1)
                     }
                     // WHAT WAS NEVER RECORDED IS SAID, quietly, beneath what was,
@@ -497,22 +508,48 @@ struct InvoiceScreenView: View {
 
     /// One entry: when, in the figures face, and what was done with the detail
     /// beneath it (the design record's `.hev`).
-    private func historyRow(_ entry: InvoiceHistory.Entry, marked: Bool, last: Bool) -> some View {
+    ///
+    /// A SEND CARRIES ONE MORE LINE (ovation#949, PRD 11j): Open PDF under who it
+    /// went to, or the sentence that stands in its place.
+    ///
+    /// THE ENTRY IS ONE ELEMENT TO A SCREEN READER AND OPEN PDF IS ANOTHER. An
+    /// element said as one sentence swallows any button inside it, so the control
+    /// sits outside the words it belongs to.
+    private func historyRow(_ entry: InvoiceHistory.Entry, pdf: InvoiceHistory.PDFLine?,
+                            open: ((InvoiceHistory.Entry) -> Void)?,
+                            marked: Bool, last: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(entry.when)
                 .font(.system(size: 11.5, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(OvationPalette.faint)
                 .frame(width: 74, alignment: .leading)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(entry.what)
-                    .font(.system(size: 13))
-                    .foregroundStyle(OvationPalette.ink)
-                if let more = entry.more {
-                    Text(more)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(OvationPalette.quiet)
-                        .fixedSize(horizontal: false, vertical: true)
+                // Said with the entry's own sentence, below.
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.what)
+                        .font(.system(size: 13))
+                        .foregroundStyle(OvationPalette.ink)
+                    if let more = entry.more {
+                        Text(more)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(OvationPalette.quiet)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let pdf, let said = pdf.said {
+                        pdfSaid(said, isAFault: pdf.isARefusal)
+                            .padding(.top, 2)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Self.spoken(entry, marked: marked, said: pdf?.said))
+                if pdf == .openPDF {
+                    ActionWord(word: InvoiceHistory.openPDFWord, size: 11.5,
+                               press: open.map { open in { open(entry) } },
+                               notYet: Self.nothingOpensAFile,
+                               spoken: InvoiceHistory.spokenOpenPDF(entry),
+                               treatment: .heldBack)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -523,15 +560,31 @@ struct InvoiceScreenView: View {
         .overlay(alignment: .bottom) {
             if !last { Divider().overlay(OvationPalette.ruleSoft) }
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Self.spoken(entry, marked: marked))
     }
 
+    /// What stands where Open PDF would be. That no PDF was kept, and that one is
+    /// being opened, are the entry's quiet detail (the design's `.hmore`); a kept
+    /// PDF that cannot be opened is said in the face a refusal is said in
+    /// everywhere on this screen (`.hpdfsaid`).
+    private func pdfSaid(_ sentence: String, isAFault: Bool) -> some View {
+        Text(sentence)
+            .font(.system(size: isAFault ? 12.5 : 11.5))
+            .lineSpacing(isAFault ? 2 : 0)
+            .foregroundStyle(isAFault ? OvationPalette.soft : OvationPalette.quiet)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// Why Open PDF cannot be pressed where the screen was given nothing to open a
+    /// file with, said to a screen reader after the words.
+    static let nothingOpensAFile = "this copy of Ovation has nothing to open a file with."
+
     /// What a screen reader says for one entry, with the mark said rather than only
-    /// coloured, since a colour is not read out.
-    static func spoken(_ entry: InvoiceHistory.Entry, marked: Bool) -> String {
+    /// colored, since a color is not read out, and with whatever stands in Open
+    /// PDF's place.
+    static func spoken(_ entry: InvoiceHistory.Entry, marked: Bool, said: String? = nil) -> String {
         var parts = [entry.when, entry.what].filter { !$0.isEmpty }
         if let more = entry.more { parts.append(more) }
+        if let said { parts.append(said) }
         if marked { parts.append(justRecorded) }
         return parts.joined(separator: ", ")
     }

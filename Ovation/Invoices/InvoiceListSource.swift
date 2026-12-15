@@ -226,8 +226,12 @@ final class InvoiceListSource {
     ///
     /// A FRESH CONTEXT, for the reason the read above gives: it only ever fetches,
     /// so it cannot be the second writer ovation#84 forbids.
+    ///
+    /// `documentsRoot` is the folder every sent PDF is kept in, which the screen's
+    /// history verifies each send's PDF against (ovation#949), or nil in a launch
+    /// that may touch nothing real.
     func screen(for id: PersistentIdentifier, footer: InvoiceFooter,
-                launch: LaunchCutoff) -> InvoiceScreenPresenter? {
+                launch: LaunchCutoff, documentsRoot: URL? = nil) -> InvoiceScreenPresenter? {
         guard let makeReader else { return nil }
         let reader = makeReader()
         guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
@@ -266,7 +270,7 @@ final class InvoiceListSource {
         }
         return InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: launch,
                                       today: .stamping(now()), serviceTypes: types,
-                                      clients: clients)
+                                      clients: clients, documentsRoot: documentsRoot)
     }
 
     /// Stops listening for writes. Idempotent.

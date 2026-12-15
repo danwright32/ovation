@@ -452,4 +452,34 @@ struct InvoiceListSourceTests {
 
         #expect(screen.refusal == ReviewGate.sentence(for: .workBeforeLaunchDay))
     }
+
+    /// ovation#949. THE SCREEN READS ITS KEPT PDFS FROM THE FOLDER IT WAS OPENED WITH, so
+    /// the folder the app keeps them in reaches the history rather than stopping here.
+    @Test("a screen opened with the documents folder carries Open PDF under a send whose kept PDF is in it")
+    func thescreenReadsTheDocumentsFolderItIsGiven() throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let setUp = ModelContext(container)
+        let invoice = Self.invoice(setUp, for: Self.client(setUp))
+        invoice.number = 1_123
+        invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.noon))
+        let root = URL.temporaryDirectory
+            .appending(path: "ovation-list-source-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let kept = try DocumentStore(root: root).store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
+        let message = SentMessage(kind: .invoice, recipients: ["booker@example.com"], sentAt: Self.noon,
+                                  subject: "Invoice 1123", gmailThreadID: "thread-1",
+                                  messageID: "<m1@messages.example>", document: kept, figures: nil)
+        setUp.insert(message)
+        message.invoice = invoice
+        try setUp.save()
+        let source = InvoiceListSource(over: container, problems: Self.problems(), now: { Self.noon })
+        defer { source.stop() }
+
+        let screen = try #require(source.screen(for: invoice.persistentModelID, footer: .fixed,
+                                                launch: .beforeAnyFixture, documentsRoot: root))
+
+        let sent = try #require(screen.history.entries.first { $0.what == "Sent" })
+        #expect(screen.pdfLines[sent.id] == .openPDF)
+        #expect(screen.documentsRoot == root)
+    }
 }

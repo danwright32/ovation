@@ -559,6 +559,259 @@ struct InvoiceHistoryTests {
         #expect(try Self.entry("Copy sent", in: invoice).openPDF(in: nil)
                     == .refused("This copy of Ovation has no documents folder, so the PDF cannot be opened."))
     }
+
+    // MARK: Open PDF under each send (ovation#949, PRD 11j)
+
+    private static let changedSinceSent
+        = "The PDF kept for this message has changed since it was sent, so it is not the one the client got."
+
+    /// D17. EVERY SEND CARRIES THE LINE AND NOTHING ELSE DOES: the first send, a
+    /// corrected invoice, a reminder and a copy each went to the client with a PDF,
+    /// and a payment or the draft's creation did not.
+    @Test("each send whose kept PDF verifies carries Open PDF, and no other entry carries a line")
+    func eachSendCarriesOpenPDF() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let kinds: [(SentMessageKind, Int)] = [(.invoice, -5), (.reminder, -3), (.copy, -2), (.correction, -1)]
+        for (kind, offset) in kinds {
+            let kept = try documents.store.store(Data("%PDF-1.7 \(kind.rawValue)".utf8), extension: "pdf")
+            Self.record(kind, on: invoice, dayOffset: offset, document: kept, in: context)
+        }
+        _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
+        let history = InvoiceHistory(invoice)
+
+        let lines = history.pdfLines(in: documents.root)
+
+        let carrying = history.entries.filter { lines[$0.id] != nil }.map(\.what)
+        #expect(carrying == ["Sent", "Reminder sent", "Copy sent", "Corrected invoice sent"])
+        #expect(lines.values.allSatisfy { $0 == .openPDF })
+        #expect(try Self.entry("Draft created", in: invoice).pdfLine(in: documents.root) == nil)
+        #expect(try Self.entry("Payment recorded", in: invoice).pdfLine(in: documents.root) == nil)
+    }
+
+    /// D18, frame f11. The sentence is the code's own for that verdict, the same one
+    /// a press would be told, so the line at rest and the press cannot name two
+    /// different faults for one file.
+    @Test("a send with no kept PDF says none was kept, and one that does not verify says why, in Open PDF's place",
+          arguments: ["absent", "unreadable", "mismatch", "noHashRecorded", "pathRefused"])
+    func asendThatCannotOpenSaysWhyAtRest(_ verdict: String) throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let stored = try documents.store.store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
+        let url = try #require(documents.store.url(for: stored))
+        var reference = stored
+        switch verdict {
+        case "absent": try FileManager.default.removeItem(at: url)
+        case "unreadable":
+            try FileManager.default.removeItem(at: url)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        case "mismatch": try Data("%PDF-1.7 changed since".utf8).write(to: url, options: .atomic)
+        case "noHashRecorded":
+            reference = DocumentReference(relativePath: stored.relativePath, sha256: "", byteCount: stored.byteCount)
+        default:
+            reference = DocumentReference(relativePath: "../elsewhere.pdf", sha256: stored.sha256,
+                                          byteCount: stored.byteCount)
+        }
+        Self.record(.correction, on: invoice, dayOffset: -1, document: reference, in: context)
+
+        let sent = try Self.entry("Sent", in: invoice)
+        let corrected = try Self.entry("Corrected invoice sent", in: invoice)
+
+        #expect(sent.pdfLine(in: documents.root) == .notKept)
+        #expect(InvoiceHistory.PDFLine.notKept.said == "No PDF kept, sent before this version")
+        let line = corrected.pdfLine(in: documents.root)
+        guard case .refused(let sentence) = line else {
+            Issue.record("expected the sentence of the verdict, got \(String(describing: line))")
+            return
+        }
+        #expect(line?.said == sentence)
+        if verdict == "absent" {
+            #expect(sentence == "The PDF kept for this message is missing from Ovation's documents folder.")
+        }
+        #expect(corrected.openPDF(in: documents.root, copyingInto: documents.opened) == .refused(sentence))
+    }
+
+    @Test("reading the line under a send copies nothing, which only a press does")
+    func readingTheLineCopiesNothing() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        // Bytes of this case's own, so no other run's copy can stand at the path looked at.
+        let reference = try documents.store.store(Data("%PDF-1.7 \(UUID().uuidString)".utf8), extension: "pdf")
+        Self.record(.copy, on: invoice, dayOffset: -1, document: reference, in: context)
+        let before = try documents.store.allFiles()
+
+        #expect(try Self.entry("Copy sent", in: invoice).pdfLine(in: documents.root) == .openPDF)
+
+        #expect(try documents.store.allFiles() == before)
+        #expect(!FileManager.default.fileExists(atPath: InvoiceHistory.openedCopies
+            .appending(path: reference.sha256 + ".pdf", directoryHint: .notDirectory).path))
+    }
+
+    @Test("with no documents folder in this run, a kept PDF's line says so and carries no control")
+    func noDocumentsFolderSaysSoAtRest() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.copy, on: invoice, dayOffset: -1,
+                    document: DocumentReference(relativePath: "ab/abc.pdf", sha256: "abc", byteCount: 9), in: context)
+
+        #expect(try Self.entry("Copy sent", in: invoice).pdfLine(in: nil)
+                    == .refused("This copy of Ovation has no documents folder, so the PDF cannot be opened."))
+    }
+
+    /// What the opener was handed, in order.
+    private final class Opener {
+        var handed: [URL] = []
+        var answer: String?
+        func open(_ file: URL) -> String? {
+            handed.append(file)
+            return answer
+        }
+    }
+
+    @Test("a press on Open PDF hands the opener a read only copy of exactly what was kept, and says nothing")
+    func apressOpensAVerifiedCopy() async throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let bytes = Data("%PDF-1.7 as it went".utf8)
+        let reference = try documents.store.store(bytes, extension: "pdf")
+        Self.record(.correction, on: invoice, dayOffset: -1, document: reference, in: context)
+        let opener = Opener()
+
+        let refusal = try await Self.entry("Corrected invoice sent", in: invoice)
+            .openPDF(in: documents.root, copyingInto: documents.opened, handingTo: opener.open)
+
+        #expect(refusal == nil)
+        let copy = try #require(opener.handed.only)
+        #expect(try Data(contentsOf: copy) == bytes)
+        #expect(copy != documents.store.url(for: reference), "the kept file itself was handed out")
+    }
+
+    /// The file verified when the screen was read, so the control is on screen, and
+    /// has changed by the time it is pressed.
+    @Test("a press on a PDF changed since it was sent opens nothing, and answers with the sentence for a changed file")
+    func apressOnAChangedFileRefuses() async throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let reference = try documents.store.store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
+        Self.record(.correction, on: invoice, dayOffset: -1, document: reference, in: context)
+        let entry = try Self.entry("Corrected invoice sent", in: invoice)
+        try #require(entry.pdfLine(in: documents.root) == .openPDF, "the control was never on screen to press")
+        try Data("%PDF-1.7 changed since".utf8)
+            .write(to: try #require(documents.store.url(for: reference)), options: .atomic)
+        let opener = Opener()
+
+        let refusal = await entry.openPDF(in: documents.root, copyingInto: documents.opened,
+                                          handingTo: opener.open)
+
+        #expect(refusal == Self.changedSinceSent)
+        #expect(opener.handed.isEmpty, "a file that is not the one the client got was opened")
+        #expect(entry.pdfLine(in: documents.root) == .refused(Self.changedSinceSent))
+    }
+
+    @Test("a verified PDF the Mac could not open answers with what the Mac said")
+    func whattheMacSaidIsHandedBack() async throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let reference = try documents.store.store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
+        Self.record(.copy, on: invoice, dayOffset: -1, document: reference, in: context)
+        let opener = Opener()
+        opener.answer = "macOS could not open this PDF: no application is set to open it."
+
+        let refusal = try await Self.entry("Copy sent", in: invoice)
+            .openPDF(in: documents.root, copyingInto: documents.opened, handingTo: opener.open)
+
+        #expect(refusal == opener.answer)
+        #expect(opener.handed.count == 1)
+    }
+
+    // MARK: what a press shows (ovation#949)
+
+    @Test("a press shows it started, a second press while it is opening is not taken, and an opened PDF puts Open PDF back")
+    func apressShowsItStarted() {
+        var presses = InvoiceHistory.PDFPresses()
+
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .openPDF)
+        let taken = presses.press("sent")
+        #expect(taken)
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .opening)
+        #expect(InvoiceHistory.PDFLine.opening.said == "Opening")
+        let takenTwice = presses.press("sent")
+        #expect(!takenTwice, "a press was taken while the first was still opening")
+        #expect(presses.line(for: "message-2", atRest: .openPDF) == .openPDF, "one press marked another send")
+
+        presses.finish("sent", refusal: nil)
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .openPDF)
+        let takenAgain = presses.press("sent")
+        #expect(takenAgain, "an opened PDF could not be opened again")
+    }
+
+    @Test("a press that was refused puts its sentence where Open PDF was, until the invoice is read again")
+    func arefusedPressTakesTheControlsPlace() {
+        var presses = InvoiceHistory.PDFPresses()
+        _ = presses.press("sent")
+        presses.finish("sent", refusal: Self.changedSinceSent)
+
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .refused(Self.changedSinceSent))
+        #expect(presses.line(for: "message-2", atRest: .openPDF) == .openPDF)
+
+        // Read again, the file is verified again: what stands at rest is the newer answer.
+        presses.readAgain()
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .openPDF)
+        #expect(presses.line(for: "sent", atRest: .refused(Self.changedSinceSent)) == .refused(Self.changedSinceSent))
+    }
+
+    @Test("a sentence standing at rest stands whatever was pressed, and an entry that is no send has no line")
+    func asentenceAtRestStands() {
+        var presses = InvoiceHistory.PDFPresses()
+        _ = presses.press("sent")
+
+        #expect(presses.line(for: "sent", atRest: .notKept) == .notKept)
+        #expect(presses.line(for: "sent", atRest: .refused("why")) == .refused("why"))
+        #expect(presses.line(for: "sent", atRest: nil) == nil)
+    }
+
+    @Test("a screen reader hears which send each Open PDF opens")
+    func openPDFSaysWhichSend() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.correction, on: invoice, dayOffset: -1, in: context)
+        let sent = try Self.entry("Sent", in: invoice)
+        let corrected = try Self.entry("Corrected invoice sent", in: invoice)
+
+        #expect(InvoiceHistory.spokenOpenPDF(sent) == "Open PDF, Sent, \(sent.when)")
+        #expect(InvoiceHistory.spokenOpenPDF(corrected) == "Open PDF, Corrected invoice sent, \(corrected.when)")
+        #expect(InvoiceHistory.spokenOpenPDF(sent) != InvoiceHistory.spokenOpenPDF(corrected))
+    }
+
+    // MARK: the screen is read with its documents folder (ovation#949)
+
+    @Test("the invoice screen is read with the line under each send, from the documents folder it is given")
+    func thescreenCarriesTheLines() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let kept = try documents.store.store(Data("%PDF-1.7 corrected".utf8), extension: "pdf")
+        Self.record(.correction, on: invoice, dayOffset: -1, document: kept, in: context)
+        let sent = try Self.entry("Sent", in: invoice)
+        let corrected = try Self.entry("Corrected invoice sent", in: invoice)
+
+        let screen = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                            today: Self.day(0), documentsRoot: documents.root)
+
+        #expect(screen.pdfLines == [sent.id: .notKept, corrected.id: .openPDF])
+        #expect(screen.documentsRoot == documents.root)
+
+        let nowhere = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                             today: Self.day(0))
+        #expect(nowhere.pdfLines[corrected.id]
+                    == .refused("This copy of Ovation has no documents folder, so the PDF cannot be opened."))
+    }
 }
 
 private extension Array {

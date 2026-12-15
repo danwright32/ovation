@@ -65,4 +65,65 @@ struct ActionWordTests {
 
         #expect(spoken == "Remind")
     }
+
+    // MARK: the held back treatment (ovation#949)
+
+    /// The settled design for correcting a sent invoice draws its small controls,
+    /// Open PDF among them, in the regular weight and the accent, so a control
+    /// beside an entry does not outweigh the entry.
+    @Test("a held back word is the regular weight in the accent, where an action word is semibold in its ground's ink")
+    func aheldBackWordIsLighter() {
+        let held = ActionWord(word: "Open PDF", size: 11.5, press: {}, treatment: .heldBack)
+        let action = ActionWord(word: "Open PDF", size: 11.5, press: {})
+        let onTheRail = ActionWord(word: "Read", size: 12, press: {}, ground: .rail)
+
+        #expect(held.weight == .regular)
+        #expect(held.ink == OvationPalette.accent)
+        #expect(action.weight == .semibold)
+        #expect(action.ink == OvationPalette.ink)
+        #expect(onTheRail.ink == OvationPalette.railRead)
+    }
+
+    @Test("a held back word is still a control, and with nowhere to go it is quiet like any other")
+    func aheldBackWordIsStillAControl() throws {
+        var pressed = 0
+        let live = ActionWord(word: "Open PDF", size: 11.5, press: { pressed += 1 }, treatment: .heldBack)
+        #expect(try Self.buttons(in: live) == ["Open PDF"])
+        try live.inspect().find(ViewType.Button.self).tap()
+        #expect(pressed == 1)
+
+        let quiet = ActionWord(word: "Open PDF", size: 11.5, treatment: .heldBack)
+        #expect(try Self.buttons(in: quiet).isEmpty)
+        #expect(try Self.text(in: quiet) == ["Open PDF"])
+    }
+
+    /// WHAT IS DRAWN, not only what was decided: the two treatments must come out as
+    /// different pictures, and the held back one the same picture in dark, because
+    /// the palette has no dark half and a color taken from the system would differ.
+    @Test("a held back word draws differently from an action word, and draws the same in dark")
+    func theheldBackWordIsDrawn() throws {
+        let folder = URL.temporaryDirectory
+            .appending(path: "ovation-action-word-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let size = CGSize(width: 120, height: 40)
+        func picture(_ treatment: ActionWord.Treatment, _ scheme: ColorScheme, _ name: String) throws -> Data {
+            let file = folder.appending(path: name)
+            try OffscreenShot.capture(
+                ZStack {
+                    OvationPalette.chrome
+                    ActionWord(word: "Open PDF", size: 11.5, press: {}, treatment: treatment)
+                }
+                .frame(width: size.width, height: size.height),
+                size: size, scheme: scheme, to: file)
+            return try Data(contentsOf: file)
+        }
+
+        let held = try picture(.heldBack, .light, "held.png")
+        let heldInDark = try picture(.heldBack, .dark, "held-dark.png")
+        let action = try picture(.action, .light, "action.png")
+
+        #expect(held != action, "the held back word is drawn exactly as an action word is")
+        #expect(held == heldInDark, "the held back word takes a color from the system")
+    }
 }
