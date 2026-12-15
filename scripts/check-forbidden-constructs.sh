@@ -919,10 +919,26 @@ def parse_allowlist(entries, root, problems, test_roots=()):
             path.startswith(os.path.basename(test_root) + "/")
             and os.path.isfile(os.path.join(os.path.dirname(test_root), path))
             for test_root in test_roots)
-        if not os.path.isfile(os.path.join(root, path)) and not in_the_tests:
+        in_the_app = os.path.isfile(os.path.join(root, path))
+        if not in_the_app and not in_the_tests:
             problems.append(
                 f"the allowlist entry '{path}' names a file that is not there, "
                 "so its reason has outlived it"
+            )
+            continue
+        # A rule never reads the other folder, so pairing a file with it there
+        # exempts nothing while reading as an exemption, as an unknown rule does.
+        test_only = rule == SCRATCH_STORE_RULE["name"]
+        if in_the_tests and not in_the_app and not test_only:
+            problems.append(
+                f"the allowlist entry '{path}' exempts a test file from '{rule}', "
+                "which never reads the tests"
+            )
+            continue
+        if in_the_app and not in_the_tests and test_only:
+            problems.append(
+                f"the allowlist entry '{path}' exempts an app file from '{rule}', "
+                "which reads only the tests"
             )
             continue
         allowed.add((path, rule))

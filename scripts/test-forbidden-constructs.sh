@@ -59,7 +59,7 @@ ORDERED_COUNT="$(printf '%s\n' "$ORDERED" | grep -c .)"
 harness_begin "forbidden construct tests" \
     $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
-       + 22 + STOREOPENS_COUNT + STOREDELETES_COUNT))
+       + 25 + STOREOPENS_COUNT + STOREDELETES_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -427,12 +427,15 @@ check "and the exempted rule is not" \
 
 # An allowlist that has grown to cover EVERYTHING has scanned nothing, and that
 # is the state in which a scanner reports exactly what a clean tree does (L98).
-# With exemptions per rule, everything means every rule for every file, so the
-# entries are derived from the rules the script declares rather than typed here.
+# With exemptions per rule, everything means every rule that reads the app for
+# every app file, so the entries are derived from the rules the script declares
+# rather than typed here. The one rule that reads only the tests is left out,
+# since an app file cannot be exempted from it.
 EVERYTHING="$WORK/everything-allowed"
 mkdir -p "$EVERYTHING"
 printf 'let progress: Double = 0\n' > "$EVERYTHING/Animation.swift"
 EVERY_RULE="$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null \
+    | grep -v -x 'a scratch store deleted by hand' \
     | sed 's/^\(.*\)$/Animation.swift : \1 # the only file, and it is exempt from this rule/')"
 check_exit "an allowlist covering every rule for every file refuses rather than passing" \
     2 status_on "$EVERYTHING" "$EVERY_RULE"
@@ -886,9 +889,21 @@ check_exit "an exemption naming the file, the rule and a reason lifts it" 0 \
 check_exit "an exemption for another file leaves this one refused" 3 \
     tests_status_on "$PLANTED" \
     "OvationTests/Missing.swift : a scratch store deleted by hand # a file that is not there"
-check_exit "an exemption from another rule leaves this one refused" 1 \
+# An entry pairing a file with a rule that never reads its folder exempts
+# nothing while reading as an exemption, so it is refused as a rule that does
+# not exist is, in both directions.
+check_exit "a test file exempted from a rule that reads only the app is refused" 3 \
     tests_status_on "$PLANTED" \
     "OvationTests/HeldNumberTests.swift : floating point money # not the rule that fired"
+check "and the refusal says that rule never reads the tests" \
+    "$(tests_run_on "$PLANTED" \
+        "OvationTests/HeldNumberTests.swift : floating point money # not the rule that fired" \
+        | grep -c "^  the allowlist entry 'OvationTests/HeldNumberTests.swift' exempts a test file from 'floating point money', which never reads the tests")" "1"
+check_exit "an app file exempted from the scratch store rule is refused" 3 \
+    tests_status_on "$PLANTED" "Clean.swift : a scratch store deleted by hand # reads only the tests"
+check "and the refusal says that rule reads only the tests" \
+    "$(tests_run_on "$PLANTED" "Clean.swift : a scratch store deleted by hand # reads only the tests" \
+        | grep -c "^  the allowlist entry 'Clean.swift' exempts an app file from 'a scratch store deleted by hand', which reads only the tests")" "1"
 
 APPSIDE="$WORK/store-app-side"
 mkdir -p "$APPSIDE"
