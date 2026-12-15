@@ -101,15 +101,27 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
         Line.amount(billedHours: billedHours(of: line), unitAmount: line.unitAmount)
     }
 
-    /// Whether a shoot here is charged by its times and has no hours yet: one of
-    /// its two times is missing and no line of its own gives hours. Its total is
-    /// then not a price, so nothing paid against it settles it.
-    var isUnpriced: Bool {
-        shoots.contains { shoot in
+    /// The shoots charged by their times that have no hours yet: one of a shoot's
+    /// two times is missing and no line of its own gives hours.
+    ///
+    /// THE ONE RULE FOR WHICH SHOOTS ARE WAITING ON A TIME. `isUnpriced` and the
+    /// invoice's send refusals both read it, so a surface drawing `no price` and a
+    /// control saying which time is missing cannot disagree about one invoice.
+    ///
+    /// IT ASKS WHAT IS CHARGED, NOT WHAT THE SHOOT RECORDS. A shoot with no typed
+    /// times whose line already carries hours has a price, and asking the shoot
+    /// alone would refuse every imported row, since those carry hours and were
+    /// never timed.
+    var shootsWithNoHours: [Shoot] {
+        shoots.filter { shoot in
             (shoot.shotFrom == nil || shoot.shotUntil == nil)
                 && !lines.contains { $0.shootID == shoot.id && billedHours(of: $0) != nil }
         }
     }
+
+    /// Whether a shoot here is charged by its times and has no hours yet. Its
+    /// total is then not a price, so nothing paid against it settles it.
+    var isUnpriced: Bool { !shootsWithNoHours.isEmpty }
 
     var pricing: InvoicePricing {
         let charged = Money.sum(of: lines.map(amount(of:)))

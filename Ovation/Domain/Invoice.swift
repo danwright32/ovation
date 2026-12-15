@@ -727,21 +727,6 @@ extension OvationSchemaV12 {
             }
         }
 
-        /// The shoots this invoice still has NO HOURS for.
-        ///
-        /// IT ASKS WHAT THE INVOICE CHARGES, NOT WHAT THE SHOOT RECORDS, and that
-        /// distinction is the whole of it. PRD 3c's unpriced draft is one that "has
-        /// no hours and no amount"; a shoot with no typed times whose line already
-        /// carries hours is not that. Asking the shoot alone would refuse every
-        /// QuickBooks row ovation#68 imports, since those carry hours and were never
-        /// timed, and every fixture in the design record's own PDF, which is how the
-        /// narrower reading was found rather than reasoned out.
-        private var shootsWithNoHours: [Shoot] {
-            orderedShoots.filter { shoot in
-                !lineItems.contains { $0.shoot?.id == shoot.id && $0.billedHours != nil }
-            }
-        }
-
         /// PRD 3c. It has no duration yet, so it has no hours and no amount.
         ///
         /// A NAME RATHER THAN A NIL AT EACH SURFACE (ovation#117). Every screen that
@@ -749,11 +734,12 @@ extension OvationSchemaV12 {
         /// come to nothing, and a surface inferring it from a zero would draw the two
         /// the same way while they need opposite actions. The list asks this and
         /// draws `no price`; its action word is `Add hours` (PRD 46f).
-        /// ASKED OF THE REFUSALS, not of the shoots again. A surface reading this
-        /// and a send control reading `refusals` must never disagree about one
-        /// invoice, and two predicates over the same facts is how they come to
-        /// (L370, L16). A shoot that IS timed and simply has no line yet is not
-        /// waiting on anything a person can give it, so it is not this state.
+        /// ASKED OF WHAT THE INVOICE CHARGES, by `InvoiceCharges.shootsWithNoHours`,
+        /// which `refusals` reads too. A surface reading this and a send control
+        /// reading `refusals` must never disagree about one invoice, and two
+        /// predicates over the same facts is how they come to. A shoot that IS
+        /// timed and simply has no line yet is not waiting on anything a person
+        /// can give it, so it is not this state.
         var isUnpriced: Bool {
             charges.isUnpriced
         }
@@ -847,7 +833,8 @@ extension OvationSchemaV12 {
             // waiting on, so an invoice covering two shoots can be waiting on two
             // different things at once. ReviewGate's order decides which one a
             // control says.
-            for shoot in shootsWithNoHours {
+            let waiting = Set(charges.shootsWithNoHours.map(\.id))
+            for shoot in shoots where waiting.contains(shoot.id) {
                 switch shoot.timesMissing {
                 case .both: found.insert(.shootTimesNotGiven)
                 case .end: found.insert(.shootEndTimeNotGiven)
