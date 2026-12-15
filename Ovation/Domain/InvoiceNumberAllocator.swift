@@ -238,7 +238,8 @@ actor InvoiceNumberAllocator {
             if keys.contains(candidate.key.value) { already.append(candidate.invoice.row); continue }
             guard number > 0 else { refuse(candidate, .numberIsNotPositive); continue }
             guard !taken.contains(number) else { refuse(candidate, .numberAlreadyHeld(number: number)); continue }
-            if let repeated = candidate.payments.first(where: { paymentKeys.contains($0.key.value) }) {
+            if let repeated = candidate.payments.filter({ paymentKeys.contains($0.key.value) })
+                .min(by: { $0.row.row < $1.row.row }) {
                 refuse(candidate, .paymentAlreadyImported(ledgerRow: repeated.row.row))
                 continue
             }

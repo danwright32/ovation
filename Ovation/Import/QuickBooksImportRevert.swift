@@ -209,7 +209,10 @@ private struct BatchRows {
             }
             if !payment.refunds.isEmpty { reasons.append(.refundRecorded) }
             if !reasons.isEmpty {
-                let paid = payment.allocations.first { $0.importBatchID == batch }?.invoice?.number
+                // The import writes one share per payment, so this is that share's
+                // invoice. `allocations` has no order, so a pick names its order.
+                let paid = payment.allocations.filter { $0.importBatchID == batch }
+                    .compactMap { $0.invoice?.number }.min()
                 found.append(.init(row: .payment(paidInvoice: paid), reasons: reasons))
             }
         }

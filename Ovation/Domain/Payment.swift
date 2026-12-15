@@ -133,6 +133,40 @@ extension OvationSchemaV11 {
         /// derived from the released allocation.
         var unallocated: Money { amount - allocated - refunded }
 
+        /// The invoice this payment's held money came off, which the Clients screen
+        /// names as `Overpaid on invoice N` (PRD 14l), or nil where the money only
+        /// ever sat as held money, which reads as a deposit.
+        ///
+        /// Only money recorded with the payment can name an invoice: held money put
+        /// on an invoice and given back arrived as a deposit and stays one. Of those
+        /// shares, the one released last names it, because a release is what frees
+        /// money from an invoice whose total dropped below what was paid, and the
+        /// smaller share that stays is written beside it. With none released, the
+        /// money was more than the invoice owed when it was recorded onto it.
+        ///
+        /// `allocations` has no order, so shares released in the same moment are
+        /// told apart by the lower invoice number and then by the allocation's id,
+        /// and the answer never depends on the order the list was read in.
+        var overpaidInvoice: Invoice? { Self.overpaidInvoice(among: allocations) }
+
+        /// `overpaidInvoice` over a given list of this payment's allocations.
+        static func overpaidInvoice(among allocations: [PaymentAllocation]) -> Invoice? {
+            let recorded = allocations.filter { !$0.isHeldMoney && $0.invoice != nil }
+            let released = recorded.filter { $0.releasedOn != nil }
+            let candidates = released.isEmpty ? recorded : released
+            return candidates.min(by: namesTheInvoiceBefore)?.invoice
+        }
+
+        private static func namesTheInvoiceBefore(_ a: PaymentAllocation, _ b: PaymentAllocation) -> Bool {
+            let releasedA = a.releasedOn?.instant ?? .distantPast
+            let releasedB = b.releasedOn?.instant ?? .distantPast
+            if releasedA != releasedB { return releasedA > releasedB }
+            let numberA = a.invoice?.number ?? .max
+            let numberB = b.invoice?.number ?? .max
+            if numberA != numberB { return numberA < numberB }
+            return a.id.uuidString < b.id.uuidString
+        }
+
         var canBeCleared: Bool { method.gainsAClearedStep }
 
         /// A check that has not cleared yet, which is the one payment Dan is ever

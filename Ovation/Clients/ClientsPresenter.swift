@@ -298,21 +298,15 @@ struct ClientsPresenter: Equatable {
     }
 
     /// Each payment still holding money, named by how it arrived (PRD 14l): money
-    /// recorded against an invoice and left over is an overpayment on it, anything
-    /// else a deposit. Oldest first.
+    /// that came off an invoice it was recorded against is an overpayment on that
+    /// invoice (`Payment.overpaidInvoice`), anything else a deposit. Oldest first.
     private static func arrivals(of client: Client) -> [Arrival] {
         client.payments
             .filter { $0.unallocated > .zero }
             .sorted { $0.receivedOn.dayKey < $1.receivedOn.dayKey }
             .map { payment in
-                let against = payment.allocations
-                    .filter { !$0.isHeldMoney }
-                    .compactMap { allocation -> Int64? in
-                        let invoice = allocation.invoice
-                        return invoice?.number
-                    }
-                    .first
-                let words = against.map { "Overpaid on invoice \(String($0))" }
+                let invoice = payment.overpaidInvoice
+                let words = invoice?.number.map { "Overpaid on invoice \(String($0))" }
                     ?? "Deposit received " + (BusinessCalendar.dayAndMonth(payment.receivedOn) ?? "")
                 return Arrival(words: words, amount: PDFText.money(payment.unallocated))
             }

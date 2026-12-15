@@ -78,8 +78,8 @@ enum ImportedState {
             Set(Mirror(reflecting: value).children.compactMap(\.label))
         }
         var found = ["Invoice": labels(InvoiceSnapshot(invoice)), "Payment": labels(PaymentSnapshot(payment))]
-        if let line = invoice.lineItems.first { found["LineItem"] = labels(LineSnapshot(line)) }
-        if let shoot = invoice.shoots.first { found["Shoot"] = labels(ShootSnapshot(shoot)) }
+        if let line = invoice.orderedLineItems.first { found["LineItem"] = labels(LineSnapshot(line)) }
+        if let shoot = invoice.orderedShoots.first { found["Shoot"] = labels(ShootSnapshot(shoot)) }
         return found
     }
 

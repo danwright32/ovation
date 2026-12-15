@@ -135,6 +135,57 @@ struct ClientsPresenterTests {
         ])
     }
 
+    @Test("a payment with shares on two invoices names the one its money came off, in every order, every read")
+    func anoverpaymentNamesOneInvoiceWhateverTheOrder() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harborlight Ballet")
+        let cameOff = Self.invoice(context, for: client, number: 1_126, dayKey: "2026-10-02")
+        let other = Self.invoice(context, for: client, number: 1_131, dayKey: "2026-10-09")
+        let received = try #require(BusinessCalendar.day(forKey: "2026-10-02"))
+        let corrected = try #require(BusinessCalendar.day(forKey: "2026-11-03"))
+        let payment = Payment(client: client, amount: Money(dollars: 1_000), method: .check,
+                              receivedOn: received)
+        context.insert(payment)
+        let released = PaymentAllocation(payment: payment, invoice: cameOff, amount: Money(dollars: 600),
+                                         allocatedOn: received, source: .recordedWithThePayment)
+        released.releasedOn = corrected
+        let stays = PaymentAllocation(payment: payment, invoice: cameOff, amount: Money(dollars: 400),
+                                      allocatedOn: corrected, source: .recordedWithThePayment)
+        let live = PaymentAllocation(payment: payment, invoice: other, amount: Money(dollars: 500),
+                                     allocatedOn: received, source: .recordedWithThePayment)
+        for allocation in [released, stays, live] { context.insert(allocation) }
+        let orders = [[released, stays, live], [live, released, stays], [stays, live, released],
+                      [live, stays, released], [released, live, stays], [stays, released, live]]
+
+        var said: [String?] = []
+        for read in 0..<60 {
+            payment.allocations = orders[read % orders.count]
+            let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+            said.append(presenter.pages[client.id]?.heldSaid)
+        }
+
+        #expect(Set(said) == ["Overpaid on invoice 1126"])
+    }
+
+    @Test("money placed from held money and given back still reads as the deposit it arrived as")
+    func agivenBackDepositIsStillADeposit() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harborlight Ballet")
+        let placed = Self.invoice(context, for: client, number: 1_126, dayKey: "2026-10-02")
+        let received = try #require(BusinessCalendar.day(forKey: "2026-09-03"))
+        let payment = Payment(client: client, amount: Money(dollars: 500), method: .zelle,
+                              receivedOn: received)
+        context.insert(payment)
+        let share = PaymentAllocation(payment: payment, invoice: placed, amount: Money(dollars: 500),
+                                      allocatedOn: received, source: .heldMoney)
+        share.releasedOn = try #require(BusinessCalendar.day(forKey: "2026-10-05"))
+        context.insert(share)
+        payment.allocations = [share]
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        #expect(presenter.pages[client.id]?.heldSaid == "Deposit received 3 Sep")
+    }
+
     @Test("referral credit is hours, spelled by the shared rule with its unit")
     func referralCreditIsHours() throws {
         let context = try Self.store()

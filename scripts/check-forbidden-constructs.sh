@@ -124,6 +124,30 @@ hand (`invoice.total - invoice.amountPaid`), a raw value carried out of Domain
 under another name and shown, and a file in Domain or Export that draws for a
 person are all missed. It reads the folder, not what the code does with it.
 
+RULE EIGHT, A PICK FROM A LIST WITH NO ORDER (ovation#954). A SwiftData to-many
+(`allocations`, `payments`, `invoices`, `lineItems`, `shoots`, `refunds`,
+`sentMessages`, `referralEntries`, and `activeAllocations`, which filters one)
+comes back in no fixed order, so `.first` or `.last` of it names whichever member
+the store happened to give, and can name another on the next read. The Clients
+screen's `Overpaid on invoice N` was one such pick.
+
+It follows the EXPRESSION rather than the line: from a list's name, through each
+`.member`, call, trailing closure and optional chain, across line breaks, to the
+end of the expression. A `.first` or `.last` reached before any `sorted`, `min` or
+`max` is refused, whether bare, `.first { }` or `.first(where:)`. One lookup is
+let through: `first(where:)` whose whole closure is `$0.id == x` or
+`$0.persistentModelID == x`, which names at most one member whatever the order.
+Every shape in `UNORDERED_PICK_RULE["shapes"]` is planted by the suite and must be
+refused, and every one in `["allowed"]` must pass (L1).
+
+Its known gaps, stated rather than discovered: it reads NAMES, not types, so a
+plain array that happens to carry one of these names is refused too, and is
+written with its order named; a list bound to another name first
+(`let shares = payment.allocations` then `shares.first`) is missed; a list read
+without a dot inside its own model (`allocations.first` in `Payment`) is missed;
+so are a subscript (`[0]`), `prefix`, `dropFirst` and `randomElement`, and a
+`for` loop that breaks on its first member. The alternative is a Swift parser.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -385,6 +409,124 @@ RAW_OWED_RULE = {
     ),
 }
 
+# RULE EIGHT, A PICK FROM A LIST WITH NO ORDER (ovation#954). Followed through the
+# expression in each file (see the header). `shapes` are refused and `allowed` pass,
+# one expression per line as it would appear in code, and the suite plants each;
+# a shape the follower learns belongs in one list or the other (L217).
+UNORDERED_PICK_RULE = {
+    "name": "a pick from a list with no order",
+    "lists": ("allocations", "activeAllocations", "payments", "invoices", "lineItems",
+              "shoots", "refunds", "sentMessages", "referralEntries"),
+    "picks": ("first", "last"),
+    "orders": ("sorted", "min", "max"),
+    "shapes": (
+        "payment.allocations.first",
+        "invoice.lineItems.last",
+        "client.payments.first { $0.amount > .zero }",
+        "payment.allocations.first { $0.importBatchID == batch }?.invoice?.number",
+        "invoice.allocations.first(where: { $0.isHeldMoney })",
+        "invoice.shoots.first?.name",
+        "payment.activeAllocations.filter { !$0.isHeldMoney }.compactMap { $0.invoice?.number }.first",
+        "client.payments.first!.amount",
+        "invoice.refunds.map(\\.amount).last ?? .zero",
+    ),
+    "allowed": (
+        "invoice.orderedLineItems.first",
+        "client.payments.sorted { $0.id.uuidString < $1.id.uuidString }.first",
+        "payment.allocations.filter { !$0.isHeldMoney }.min { $0.id.uuidString < $1.id.uuidString }",
+        "client.invoices.compactMap(\\.number).max()",
+        "invoice.shoots.first(where: { $0.id == shootID })",
+        "invoice.lineItems.first { $0.persistentModelID == lineID }",
+        "invoice.allocations.isEmpty ? nil : invoice.number",
+        "invoice.sentMessages.count",
+        "(shoot.invoice?.lineItems ?? []).count",
+    ),
+    "because": (
+        "A SwiftData to-many comes back in no fixed order, so its first or last member "
+        "is whichever the store gave this time, and a label, a choice or a refusal built "
+        "on it can change between two reads of the same data (ovation#954). Name the "
+        "order: sort it, or take min or max by a key that tells every member apart."
+    ),
+}
+_UNORDERED_LIST = re.compile(
+    r"\.\s*(" + "|".join(UNORDERED_PICK_RULE["lists"]) + r")\b(?!\s*[:=(])")
+_IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_IDENTITY_LOOKUP = re.compile(
+    r"^\(?\s*(?:where\s*:\s*)?\{\s*(?:\$0\.(?:id|persistentModelID)\s*==\s*[^{}&|?]+"
+    r"|[^{}&|?]+==\s*\$0\.(?:id|persistentModelID))\s*\}\s*\)?$"
+)
+
+
+def _closing(text, start, opening, closing):
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == opening:
+            depth += 1
+        elif text[index] == closing:
+            depth -= 1
+            if depth == 0:
+                return index
+    return len(text) - 1
+
+
+def _chain(code, index):
+    """The members read off an expression from `index`, each with the text of the
+    call or closure right after it, up to where the expression ends."""
+    members = []
+    while index < len(code):
+        char = code[index]
+        if char == "(":
+            end = _closing(code, index, "(", ")")
+            if members:
+                members[-1] = (members[-1][0], members[-1][1] + code[index:end + 1])
+            index = end + 1
+            continue
+        if char in "?!":
+            following = code[index + 1:index + 2]
+            if following == "." or (char == "!" and following not in ("=",)):
+                index += 1
+                continue
+            break
+        ahead = index
+        while ahead < len(code) and code[ahead] in " \t\n":
+            ahead += 1
+        if ahead >= len(code):
+            break
+        if code[ahead] == ".":
+            name = _IDENTIFIER.match(code, ahead + 1)
+            if not name:
+                break
+            members.append((name.group(0), ""))
+            index = name.end()
+            continue
+        # A trailing closure opens on the same line as what it follows.
+        if code[ahead] == "{" and "\n" not in code[index:ahead]:
+            end = _closing(code, ahead, "{", "}")
+            if members:
+                members[-1] = (members[-1][0], members[-1][1] + code[ahead:end + 1])
+            index = end + 1
+            continue
+        break
+    return members
+
+
+def unordered_pick_findings(lines):
+    """(line number, list.pick) for every first or last member taken from a list
+    with no order before anything ordered it."""
+    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    findings = []
+    for hit in _UNORDERED_LIST.finditer(code):
+        for member, argument in _chain(code, hit.end()):
+            if member in UNORDERED_PICK_RULE["orders"]:
+                break
+            if member in UNORDERED_PICK_RULE["picks"]:
+                if member == "first" and _IDENTITY_LOOKUP.match(argument.strip()):
+                    break
+                findings.append((code.count("\n", 0, hit.start()) + 1, f"{hit.group(1)}.{member}"))
+                break
+    return findings
+
+
 VIEW_TYPE = re.compile(r"\b(?:struct|class|extension)\s+\w+[^{]*?:\s*[^{]*?\bView\b[^{]*\{")
 DRAWING_REGIONS = (
     re.compile(r"\bvar\s+\w+\s*:\s*some\s+View\s*\{"),
@@ -619,7 +761,7 @@ def rule_names():
     """Every rule an exemption can name, the scoped one included, in order."""
     return ([rule["name"] for rule in RULES]
             + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"],
-               RAW_OWED_RULE["name"]])
+               RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems):
@@ -692,6 +834,14 @@ def main(argv):
         for shape in RAW_OWED_RULE["shapes"]:
             print(shape)
         return 0
+    if "--list-unordered-pick" in argv:
+        for shape in UNORDERED_PICK_RULE["shapes"]:
+            print(shape)
+        return 0
+    if "--list-unordered-pick-allowed" in argv:
+        for shape in UNORDERED_PICK_RULE["allowed"]:
+            print(shape)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -736,8 +886,10 @@ def main(argv):
             raw_owed_applies = ((relative, RAW_OWED_RULE["name"]) not in allowed
                                 and not relative.replace(os.sep, "/").startswith(
                                     RAW_OWED_RULE["allowed_under"]))
+            unordered_pick_applies = (relative, UNORDERED_PICK_RULE["name"]) not in allowed
             if (not applying and not drawing_applies and not view_store_applies
-                    and not charged_sum_applies and not raw_owed_applies):
+                    and not charged_sum_applies and not raw_owed_applies
+                    and not unordered_pick_applies):
                 continue
             scanned += 1
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -760,6 +912,9 @@ def main(argv):
             if view_store_applies:
                 for number, token in view_store_findings(lines):
                     findings.append((relative, number, token, VIEW_STORE_RULE["name"]))
+            if unordered_pick_applies:
+                for number, token in unordered_pick_findings(lines):
+                    findings.append((relative, number, token, UNORDERED_PICK_RULE["name"]))
 
     if scanned == 0:
         print(f"CANNOT SCAN: no Swift files under {root}.")
@@ -775,7 +930,7 @@ def main(argv):
         # different things for different reasons are two findings, not one
         # (L11). A rule nobody tripped says nothing.
         fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE,
-                                           RAW_OWED_RULE)
+                                           RAW_OWED_RULE, UNORDERED_PICK_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")
