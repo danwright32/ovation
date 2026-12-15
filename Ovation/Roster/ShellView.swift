@@ -746,8 +746,9 @@ struct ShellView: View {
     ///
     /// THE PRESS IS SHOWN BEFORE ANYTHING IS READ, and whatever it comes to is said
     /// where the control was: a PDF that no longer verifies, a copy that could not
-    /// be made and a Mac that could not open it each put their sentence in Open
-    /// PDF's place, so a press that opened nothing is never silent.
+    /// be made and a Mac that could not open it each put their sentence there, so
+    /// a press that opened nothing is never silent, with Try again under it, which
+    /// comes back through here.
     ///
     /// ONLY WHILE THE INVOICE IT WAS PRESSED ON IS STILL THE ONE ON SCREEN, as a
     /// write that lands is: what a press came to is never drawn over another invoice.
@@ -757,7 +758,8 @@ struct ShellView: View {
         onScreen = held
         let id = held.id
         Task {
-            let refusal = await entry.openPDF(in: presenter.documentsRoot, handingTo: openFile)
+            let refusal = await presenter.keptPDFs.press(entry, in: presenter.documentsRoot,
+                                                         handingTo: openFile)
             guard onScreen?.id == id else { return }
             onScreen?.pdfPresses.finish(entry.id, refusal: refusal)
         }

@@ -511,14 +511,28 @@ struct OvationApp: App {
     /// Hands a file to whatever opens its kind on this Mac (ovation#949), and
     /// answers with a sentence where macOS could not, so a press that opened
     /// nothing has something to say.
+    ///
+    /// `ask` is the call to macOS itself, which answers once with the error or
+    /// with nil. It is a parameter so that what an error comes to can be seen
+    /// without opening anything on the Mac that runs the tests.
     @MainActor
-    static func openWithTheMac(_ file: URL) async -> String? {
+    static func openWithTheMac(_ file: URL, asking ask: MacOpener = OvationApp.askTheWorkspace) async -> String? {
         await withCheckedContinuation { continuation in
-            NSWorkspace.shared.open(file, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            ask(file) { error in
                 continuation.resume(returning: error.map {
                     "This PDF is the one that was sent, but macOS could not open it: \($0.localizedDescription)"
                 })
             }
+        }
+    }
+
+    /// The one call that opens a file for real.
+    typealias MacOpener = @MainActor (URL, @escaping @Sendable (Error?) -> Void) -> Void
+
+    @MainActor
+    static func askTheWorkspace(_ file: URL, _ answered: @escaping @Sendable (Error?) -> Void) {
+        NSWorkspace.shared.open(file, configuration: NSWorkspace.OpenConfiguration()) { _, error in
+            answered(error)
         }
     }
 

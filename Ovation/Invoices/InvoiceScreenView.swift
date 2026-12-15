@@ -510,7 +510,9 @@ struct InvoiceScreenView: View {
     /// beneath it (the design record's `.hev`).
     ///
     /// A SEND CARRIES ONE MORE LINE (ovation#949, PRD 11j): Open PDF under who it
-    /// went to, or the sentence that stands in its place.
+    /// went to, or the sentence that stands in its place. A press that opened
+    /// nothing says why and keeps a control under the sentence, Try again, so the
+    /// way back is where the fault is said.
     ///
     /// THE ENTRY IS ONE ELEMENT TO A SCREEN READER AND OPEN PDF IS ANOTHER. An
     /// element said as one sentence swallows any button inside it, so the control
@@ -544,11 +546,11 @@ struct InvoiceScreenView: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Self.spoken(entry, marked: marked, said: pdf?.said))
-                if pdf == .openPDF {
-                    ActionWord(word: InvoiceHistory.openPDFWord, size: 11.5,
+                if let pdf, let word = pdf.word {
+                    ActionWord(word: word, size: 11.5,
                                press: open.map { open in { open(entry) } },
                                notYet: Self.nothingOpensAFile,
-                               spoken: InvoiceHistory.spokenOpenPDF(entry),
+                               spoken: InvoiceHistory.spokenOpenPDF(entry, again: pdf != .openPDF),
                                treatment: .heldBack)
                 }
             }

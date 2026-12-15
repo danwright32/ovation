@@ -32,8 +32,11 @@ hops from RootView down are driven for real by
 OvationHostedTests/WritersReachTheScreenTests.swift. The hop above it cannot be,
 because an App's scene cannot be built in a test, so it is judged here:
 
-  - every `write...` closure RootView declares is passed by every call that builds
-    RootView, and not as a literal nil;
+  - every optional closure RootView declares, each write and also the reading of an
+    invoice's screen and the opener behind Open PDF (ovation#949), is passed by
+    every call that builds RootView, and not as a literal nil;
+  - that call reads an invoice's screen, and passes it the documents folder the
+    sent PDFs are kept in, not a literal nil;
   - that call passes the Edit menu's command object as `edits:`;
   - every action the menu's command object declares, InvoiceEditCommand's closure
     properties, is READ back through that same object in the file that builds
@@ -116,9 +119,13 @@ def judge_passed_down(sources):
     if isinstance(command, int):
         return command
 
-    writers = sorted(set(re.findall(r'\bvar\s+(write[A-Z][A-Za-z0-9_]*)\s*:', sources[root])))
+    # EVERY OPTIONAL CLOSURE, not only the ones named write (ovation#949): the opener
+    # behind Open PDF and the reading of an invoice's screen travel the same way and
+    # are lost the same way. A closure with a default is not optional and is not
+    # matched, because the app need not pass it.
+    writers = sorted(set(re.findall(r'\bvar\s+([a-z][A-Za-z0-9_]*)\s*:\s*\(\(', sources[root])))
     if not writers:
-        print("CANNOT MEASURE: RootView declares no write closure, so none was judged.")
+        print("CANNOT MEASURE: RootView declares no closure the app must pass, so none was judged.")
         return 2
     actions = sorted(set(re.findall(r'\bvar\s+([a-z][A-Za-z0-9_]*)\s*:\s*\(\(', sources[command])))
     if not actions:
@@ -136,7 +143,23 @@ def judge_passed_down(sources):
             given = re.search(r'\b' + name + r'\s*:\s*(\S+)', call)
             if not given or re.match(r'nil\b', given.group(1)):
                 problems.append("%s builds RootView without passing %s, so the control it "
-                                "writes for is never drawn (ovation#485)." % (where, name))
+                                "is for is never drawn, or is drawn and does nothing "
+                                "(ovation#485)." % (where, name))
+        # ovation#949. WHERE THE SENT PDFS ARE KEPT is handed to the reading of an
+        # invoice's screen, inside the closure that opens one. Nil there is a
+        # legitimate value, a launch that may touch nothing real, so a literal nil
+        # draws a history in which every kept PDF says there is no documents folder.
+        screens = call_arguments(call, "screen")
+        if not screens:
+            problems.append("%s reads no invoice's screen where it builds RootView, so the "
+                            "documents folder that screen is given was not judged "
+                            "(ovation#949)." % where)
+        for screen in screens:
+            folder = re.search(r'\bdocumentsRoot\s*:\s*(\S+)', screen)
+            if not folder or re.match(r'nil\b', folder.group(1)):
+                problems.append("%s reads an invoice's screen without passing documentsRoot, "
+                                "so no kept PDF could be opened from its history "
+                                "(ovation#949)." % where)
         edits = re.search(r'\bedits\s*:\s*([A-Za-z_][A-Za-z0-9_]*)', call)
         if not edits or edits.group(1) == "nil":
             problems.append("%s builds RootView without passing the Edit menu's command as "
@@ -214,7 +237,8 @@ def main():
         print("REFUSED: %d problem(s) with the app's writers." % len(problems))
         return 1
     print("OK: %d writer(s) judged; every one is used by the app or listed with its issue." % len(writers))
-    print("OK: every closure RootView is given is passed by the app, and every Edit menu action is read.")
+    print("OK: every closure RootView is given is passed by the app, the invoice's screen is read "
+          "with its documents folder, and every Edit menu action is read.")
     return 0
 
 

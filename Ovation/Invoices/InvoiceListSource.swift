@@ -100,6 +100,10 @@ final class InvoiceListSource {
     /// How the clients a screen chooses from are read out of a reader.
     private let readClients: (ModelContext) throws -> [Client]
     private let problems: ProblemsStore
+    /// What each kept PDF came to when last verified, kept across every reading of
+    /// every invoice, because a screen is read again after each write and a kept
+    /// PDF that looks untouched need not be read and hashed again for it.
+    private let keptPDFs = InvoiceHistory.KeptPDFVerdicts()
     private let now: () -> Date
     private var notices: StoreWriteNotices?
 
@@ -229,9 +233,10 @@ final class InvoiceListSource {
     ///
     /// `documentsRoot` is the folder every sent PDF is kept in, which the screen's
     /// history verifies each send's PDF against (ovation#949), or nil in a launch
-    /// that may touch nothing real.
+    /// that may touch nothing real. It has no default: a caller that left it out
+    /// would have every kept PDF say this copy of Ovation has no documents folder.
     func screen(for id: PersistentIdentifier, footer: InvoiceFooter,
-                launch: LaunchCutoff, documentsRoot: URL? = nil) -> InvoiceScreenPresenter? {
+                launch: LaunchCutoff, documentsRoot: URL?) -> InvoiceScreenPresenter? {
         guard let makeReader else { return nil }
         let reader = makeReader()
         guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
@@ -270,7 +275,8 @@ final class InvoiceListSource {
         }
         return InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: launch,
                                       today: .stamping(now()), serviceTypes: types,
-                                      clients: clients, documentsRoot: documentsRoot)
+                                      clients: clients, documentsRoot: documentsRoot,
+                                      keptPDFs: keptPDFs)
     }
 
     /// Stops listening for writes. Idempotent.

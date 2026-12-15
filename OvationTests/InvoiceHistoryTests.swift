@@ -581,7 +581,7 @@ struct InvoiceHistoryTests {
         _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
         let history = InvoiceHistory(invoice)
 
-        let lines = history.pdfLines(in: documents.root)
+        let lines = InvoiceHistory.KeptPDFVerdicts().lines(for: history, in: documents.root)
 
         let carrying = history.entries.filter { lines[$0.id] != nil }.map(\.what)
         #expect(carrying == ["Sent", "Reminder sent", "Copy sent", "Corrected invoice sent"])
@@ -751,19 +751,49 @@ struct InvoiceHistoryTests {
         #expect(takenAgain, "an opened PDF could not be opened again")
     }
 
-    @Test("a press that was refused puts its sentence where Open PDF was, until the invoice is read again")
+    @Test("a press that was refused says why where Open PDF was and keeps a control under it, until the invoice is read again")
     func arefusedPressTakesTheControlsPlace() {
         var presses = InvoiceHistory.PDFPresses()
         _ = presses.press("sent")
         presses.finish("sent", refusal: Self.changedSinceSent)
 
-        #expect(presses.line(for: "sent", atRest: .openPDF) == .refused(Self.changedSinceSent))
+        let stands = presses.line(for: "sent", atRest: .openPDF)
+        #expect(stands == .couldNotOpen(Self.changedSinceSent))
+        #expect(stands?.said == Self.changedSinceSent)
+        #expect(stands?.word == "Try again", "a refused press left nothing to press")
+        #expect(stands?.isARefusal == true)
         #expect(presses.line(for: "message-2", atRest: .openPDF) == .openPDF)
 
         // Read again, the file is verified again: what stands at rest is the newer answer.
         presses.readAgain()
         #expect(presses.line(for: "sent", atRest: .openPDF) == .openPDF)
         #expect(presses.line(for: "sent", atRest: .refused(Self.changedSinceSent)) == .refused(Self.changedSinceSent))
+    }
+
+    /// THE WAY BACK. What stopped a press can pass (a copy that could not be written,
+    /// a Mac that could not open it), so the sentence may not be the end of it.
+    @Test("Try again is a press like the first: it takes the sentence down, shows it started, and comes to its own answer")
+    func tryAgainIsAPress() {
+        var presses = InvoiceHistory.PDFPresses()
+        _ = presses.press("sent")
+        presses.finish("sent", refusal: InvoiceHistory.couldNotCopy)
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .couldNotOpen(InvoiceHistory.couldNotCopy))
+
+        let taken = presses.press("sent")
+        #expect(taken, "the control under a refused press could not be pressed")
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .opening, "the sentence stood on through the second try")
+
+        presses.finish("sent", refusal: nil)
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .openPDF)
+    }
+
+    @Test("only Open PDF and Try again are controls, and a sentence read with the screen has none")
+    func whichLinesCarryAControl() {
+        #expect(InvoiceHistory.PDFLine.openPDF.word == "Open PDF")
+        #expect(InvoiceHistory.PDFLine.couldNotOpen("why").word == "Try again")
+        #expect(InvoiceHistory.PDFLine.opening.word == nil)
+        #expect(InvoiceHistory.PDFLine.notKept.word == nil)
+        #expect(InvoiceHistory.PDFLine.refused("why").word == nil)
     }
 
     @Test("a sentence standing at rest stands whatever was pressed, and an entry that is no send has no line")
@@ -787,6 +817,150 @@ struct InvoiceHistoryTests {
         #expect(InvoiceHistory.spokenOpenPDF(sent) == "Open PDF, Sent, \(sent.when)")
         #expect(InvoiceHistory.spokenOpenPDF(corrected) == "Open PDF, Corrected invoice sent, \(corrected.when)")
         #expect(InvoiceHistory.spokenOpenPDF(sent) != InvoiceHistory.spokenOpenPDF(corrected))
+        #expect(InvoiceHistory.spokenOpenPDF(sent, again: true) == "Try again to open the PDF, Sent, \(sent.when)")
+    }
+
+    // MARK: a kept PDF is not read again for every reading of the invoice (ovation#949)
+
+    /// One send whose kept PDF verifies, and where that PDF is.
+    private static func oneKeptSend(_ bytes: String = "%PDF-1.7 as it went")
+        throws -> (documents: Documents, entry: InvoiceHistory.Entry, file: URL) {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let reference = try documents.store.store(Data(bytes.utf8), extension: "pdf")
+        Self.record(.correction, on: invoice, dayOffset: -1, document: reference, in: context)
+        let file = try #require(documents.store.url(for: reference))
+        try Self.date(file, Self.asVerified)
+        return (documents, try Self.entry("Corrected invoice sent", in: invoice), file)
+    }
+
+    /// A whole second, so the date a case puts back is exactly the date that was there.
+    private static let asVerified = Date(timeIntervalSince1970: 1_700_000_000)
+
+    private static func date(_ file: URL, _ when: Date) throws {
+        try FileManager.default.setAttributes([.modificationDate: when], ofItemAtPath: file.path)
+    }
+
+    /// Writes over a kept file where it stands, leaving its number on the disk as it was.
+    private static func rewrite(_ file: URL, as bytes: String) throws {
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
+        let handle = try FileHandle(forWritingTo: file)
+        try handle.truncate(atOffset: 0)
+        try handle.write(contentsOf: Data(bytes.utf8))
+        try handle.close()
+    }
+
+    /// THE SCREEN IS READ AGAIN AFTER EVERY WRITE, so the reading that costs a whole
+    /// file read and a hash is done once for a file that looks as it did.
+    @Test("a kept PDF that looks untouched is read and hashed once however often the invoice is read")
+    func anUntouchedPDFIsVerifiedOnce() throws {
+        let (documents, entry, _) = try Self.oneKeptSend()
+        let verdicts = InvoiceHistory.KeptPDFVerdicts()
+
+        for _ in 0..<3 {
+            #expect(verdicts.line(for: entry, in: documents.root) == .openPDF)
+        }
+
+        #expect(verdicts.verifications == 1)
+    }
+
+    /// EACH WAY A FILE CAN LOOK DIFFERENT IS ITS OWN CASE, and the date is moved both
+    /// ways, because a copy put back from a backup is older than what it replaces.
+    @Test("a kept PDF that looks different since it was verified is verified again, and its new line is the one remembered",
+          arguments: ["a different size", "the same size, changed later", "the same size, changed earlier",
+                      "the same size and date, another file"])
+    func achangedPDFIsVerifiedAgain(_ change: String) throws {
+        let (documents, entry, file) = try Self.oneKeptSend("%PDF-1.7 as it went")
+        let verdicts = InvoiceHistory.KeptPDFVerdicts()
+        try #require(verdicts.line(for: entry, in: documents.root) == .openPDF)
+
+        switch change {
+        case "a different size":
+            try Self.rewrite(file, as: "%PDF-1.7 as it went, and then some")
+            try Self.date(file, Self.asVerified)
+        case "the same size, changed later":
+            try Self.rewrite(file, as: "%PDF-1.7 as it WENT")
+            try Self.date(file, Self.asVerified.addingTimeInterval(60))
+        case "the same size, changed earlier":
+            try Self.rewrite(file, as: "%PDF-1.7 as it WENT")
+            try Self.date(file, Self.asVerified.addingTimeInterval(-86_400))
+        default:
+            try Data("%PDF-1.7 as it WENT".utf8).write(to: file, options: .atomic)
+            try Self.date(file, Self.asVerified)
+        }
+
+        #expect(verdicts.line(for: entry, in: documents.root) == .refused(Self.changedSinceSent))
+        #expect(verdicts.verifications == 2)
+        #expect(verdicts.line(for: entry, in: documents.root) == .refused(Self.changedSinceSent))
+        #expect(verdicts.verifications == 2, "the changed file's own line was not remembered")
+    }
+
+    /// WHAT THE LOOK CANNOT SEE, AND WHY THAT IS SAFE. Only the line at rest is
+    /// remembered. A press always reads the file, so a PDF that is not the one the
+    /// client got is never opened, and what the press found replaces what was
+    /// remembered.
+    @Test("a kept PDF rewritten to look the same is still refused at the press, and reads as changed from then on")
+    func apressNeverTrustsWhatIsRemembered() async throws {
+        let (documents, entry, file) = try Self.oneKeptSend("%PDF-1.7 as it went")
+        let verdicts = InvoiceHistory.KeptPDFVerdicts()
+        try #require(verdicts.line(for: entry, in: documents.root) == .openPDF)
+        try Self.rewrite(file, as: "%PDF-1.7 as it WENT")
+        try Self.date(file, Self.asVerified)
+        #expect(verdicts.line(for: entry, in: documents.root) == .openPDF,
+                "the look saw this rewrite, so this case no longer stages what it is about")
+        #expect(verdicts.verifications == 1)
+        let opener = Opener()
+
+        let refusal = await verdicts.press(entry, in: documents.root, copyingInto: documents.opened,
+                                           handingTo: opener.open)
+
+        #expect(refusal == Self.changedSinceSent)
+        #expect(opener.handed.isEmpty, "a file that is not the one the client got was opened")
+        #expect(verdicts.line(for: entry, in: documents.root) == .refused(Self.changedSinceSent),
+                "what the press found was outlived by the older answer")
+    }
+
+    @Test("a press that opens leaves what is remembered alone, and a missing file is never remembered as anything")
+    func whatIsRememberedAndWhatIsNot() async throws {
+        let (documents, entry, file) = try Self.oneKeptSend()
+        let verdicts = InvoiceHistory.KeptPDFVerdicts()
+        try #require(verdicts.line(for: entry, in: documents.root) == .openPDF)
+
+        let refusal = await verdicts.press(entry, in: documents.root, copyingInto: documents.opened,
+                                           handingTo: Opener().open)
+        #expect(refusal == nil)
+        #expect(verdicts.line(for: entry, in: documents.root) == .openPDF)
+        #expect(verdicts.verifications == 1)
+
+        try FileManager.default.removeItem(at: file)
+        #expect(verdicts.line(for: entry, in: documents.root)
+                    == .refused("The PDF kept for this message is missing from Ovation's documents folder."))
+        #expect(verdicts.line(for: entry, in: nil)
+                    == .refused("This copy of Ovation has no documents folder, so the PDF cannot be opened."))
+    }
+
+    @Test("two readings of one invoice that share what is remembered verify its kept PDF once, and each reading alone verifies it")
+    func readingsShareWhatIsRemembered() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let documents = Documents()
+        let kept = try documents.store.store(Data("%PDF-1.7 corrected".utf8), extension: "pdf")
+        Self.record(.correction, on: invoice, dayOffset: -1, document: kept, in: context)
+        let verdicts = InvoiceHistory.KeptPDFVerdicts()
+
+        let first = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                           today: Self.day(0), documentsRoot: documents.root, keptPDFs: verdicts)
+        let second = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                            today: Self.day(0), documentsRoot: documents.root, keptPDFs: verdicts)
+
+        #expect(first.pdfLines == second.pdfLines)
+        #expect(second.keptPDFs === verdicts)
+        #expect(verdicts.verifications == 1)
+
+        let alone = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                           today: Self.day(0), documentsRoot: documents.root)
+        #expect(alone.keptPDFs.verifications == 1)
     }
 
     // MARK: the screen is read with its documents folder (ovation#949)

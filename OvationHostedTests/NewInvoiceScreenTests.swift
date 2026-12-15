@@ -81,7 +81,7 @@ struct NewInvoiceScreenTests {
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
             shell: rail,
             invoices: source.list,
-            openInvoice: { id in source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture) },
+            openInvoice: { id in source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil) },
             writePayment: { _, _ in nil },
             writeCleared: { _ in nil },
             writeDeletion: edits == nil ? nil : { _, _ in nil },
@@ -321,7 +321,7 @@ struct NewInvoiceScreenTests {
         let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
                                        now: { Self.noon })
         defer { source.stop() }
-        let presenter = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let presenter = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
         final class Heard { var changes: [FromScratchChange] = [] }
         let heard = Heard()
         let screen = InvoiceScreenView(presenter: presenter, close: {},
@@ -363,7 +363,7 @@ struct NewInvoiceScreenTests {
                                   problems: world.problems)?.value
         let id = try #require(world.command.asked)
         let head = try #require(world.source.screen(for: id, footer: .fixed,
-                                                    launch: .beforeAnyFixture)?.fromScratch)
+                                                    launch: .beforeAnyFixture, documentsRoot: nil)?.fromScratch)
 
         let clients = try #require(head.clients)
         let rows = FromScratchHeading.clientRows(for: clients)
@@ -383,7 +383,7 @@ struct NewInvoiceScreenTests {
                                        now: { Self.noon })
         defer { source.stop() }
         let head = try #require(source.screen(for: id, footer: .fixed,
-                                              launch: .beforeAnyFixture)?.fromScratch)
+                                              launch: .beforeAnyFixture, documentsRoot: nil)?.fromScratch)
 
         let rows = FromScratchHeading.kindRows(for: head.kinds)
 
@@ -712,7 +712,7 @@ struct NewInvoiceScreenTests {
         let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
                                        now: { Self.noon })
         defer { source.stop() }
-        let presenter = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let presenter = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
 
         let screen = InvoiceScreenView(presenter: presenter, close: {})
 
@@ -791,7 +791,7 @@ struct NewInvoiceScreenTests {
         await world.command.press(now: Self.noon, container: world.container,
                                   problems: world.problems)?.value
         let id = try #require(world.command.asked)
-        let blank = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let blank = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
         let asMade = try #require(try ModelContext(world.container).fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == id })
         let unread = InvoiceScreenPresenter(invoice: asMade, footer: .fixed, launch: .beforeAnyFixture,
@@ -800,7 +800,7 @@ struct NewInvoiceScreenTests {
         try await drafter.apply(.client(try #require(world.clients.last)), to: id)
         try await drafter.apply(.kind(.printSale), to: id)
         try await drafter.apply(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), to: id)
-        let filled = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let filled = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
 
         var written = 0
         for (name, presenter) in [("new", blank), ("filled", filled), ("clients-unread", unread)] {
@@ -849,7 +849,7 @@ struct NewInvoiceScreenTests {
         defer { fixture.source.stop() }
         let list = fixture.list
         let screen = try #require(fixture.source.screen(for: fixture.kept, footer: .fixed,
-                                                        launch: .beforeAnyFixture))
+                                                        launch: .beforeAnyFixture, documentsRoot: nil))
 
         var written = 0
         for (width, size) in [("", CGSize(width: 856, height: 560)),
@@ -974,7 +974,7 @@ struct NewInvoiceScreenTests {
             try await drafter.apply(.kind(.printSale), to: id)
             try await drafter.apply(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), to: id)
         }
-        let presenter = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture))
+        let presenter = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
         let directory = FileManager.default.temporaryDirectory
             .appending(path: "ovation-from-scratch-head-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

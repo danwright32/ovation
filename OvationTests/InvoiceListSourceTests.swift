@@ -406,7 +406,7 @@ struct InvoiceListSourceTests {
         defer { source.stop() }
 
         let screen = try #require(source.screen(for: invoice.persistentModelID,
-                                                footer: .fixed, launch: .beforeAnyFixture))
+                                                footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
 
         #expect(screen.serviceTypes.map(\.name) == ["Rush turnaround"],
                 "the retired type was offered, or the active one was not")
@@ -427,7 +427,7 @@ struct InvoiceListSourceTests {
         defer { source.stop() }
 
         let screen = try #require(source.screen(for: invoice.persistentModelID,
-                                                footer: .fixed, launch: .beforeAnyFixture))
+                                                footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
 
         #expect(screen.serviceTypes.isEmpty)
         #expect(screen.mayAddLine(canMakeAType: false) == false)
@@ -448,7 +448,7 @@ struct InvoiceListSourceTests {
         // The draft is dated 2026-11-12.
         let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2026-11-13")))
 
-        let screen = try #require(source.screen(for: invoice.persistentModelID, footer: .fixed, launch: launch))
+        let screen = try #require(source.screen(for: invoice.persistentModelID, footer: .fixed, launch: launch, documentsRoot: nil))
 
         #expect(screen.refusal == ReviewGate.sentence(for: .workBeforeLaunchDay))
     }
@@ -481,5 +481,13 @@ struct InvoiceListSourceTests {
         let sent = try #require(screen.history.entries.first { $0.what == "Sent" })
         #expect(screen.pdfLines[sent.id] == .openPDF)
         #expect(screen.documentsRoot == root)
+
+        // READ AGAIN, AS IT IS AFTER EVERY WRITE: the kept PDF looks as it did, so it
+        // is not read and hashed a second time.
+        let again = try #require(source.screen(for: invoice.persistentModelID, footer: .fixed,
+                                               launch: .beforeAnyFixture, documentsRoot: root))
+        #expect(again.pdfLines[sent.id] == .openPDF)
+        #expect(again.keptPDFs === screen.keptPDFs, "each reading of the invoice starts with nothing remembered")
+        #expect(again.keptPDFs.verifications == 1)
     }
 }

@@ -382,14 +382,32 @@ struct InvoiceFootAndHistoryViewTests {
 
         let changed = "The PDF kept for this message has changed since it was sent, so it is not the one the client got."
         presses.finish(corrected.id, refusal: changed)
+        let asked = Asked()
         let refused = InvoiceScreenView(presenter: presenter, close: {},
-                                        history: Self.history(isOpen: true, presses: presses, asked: Asked()))
+                                        history: Self.history(isOpen: true, presses: presses, asked: asked))
         said = try Self.pane(of: refused)
         at = try #require(said.firstIndex(of: "Corrected invoice sent"))
-        #expect(Array(said[at...].prefix(3)) == ["Corrected invoice sent", "to booker@example.com", changed])
+        #expect(Array(said[at...].prefix(4))
+                    == ["Corrected invoice sent", "to booker@example.com", changed, "Try again"],
+                "a refused press left its send with no way back")
         #expect(try Self.openPDFButtons(in: refused).count == 1, "the refused send still carries Open PDF")
         let sent = try #require(said.firstIndex(of: "Sent"))
         #expect(Array(said[sent...].prefix(3)) == ["Sent", "to booker@example.com", "Open PDF"])
+
+        // THE WAY BACK IS A CONTROL OF THE SAME KIND, and it asks for the same send.
+        let again = try refused.inspect().find(viewWithAccessibilityIdentifier: InvoiceScreenView.historyPaneID)
+            .findAll(ViewType.Button.self)
+            .filter { (try? $0.labelView().text().string()) == "Try again" }
+        try #require(again.count == 1)
+        #expect(try again[0].accessibilityLabel().string()
+                    == "Try again to open the PDF, Corrected invoice sent, \(corrected.when)")
+        try again[0].tap()
+        #expect(asked.opened == [corrected.id])
+        let word = try #require(try refused.inspect()
+            .find(viewWithAccessibilityIdentifier: InvoiceScreenView.historyPaneID)
+            .findAll(ActionWord.self).map { try $0.actualView() }.first { $0.word == "Try again" })
+        #expect(word.treatment == .heldBack)
+        #expect(word.size == 11.5)
     }
 
     @Test("with nothing to open a file with, Open PDF is drawn and cannot be pressed")

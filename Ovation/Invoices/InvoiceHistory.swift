@@ -109,34 +109,55 @@ struct InvoiceHistory: Equatable {
         case opening
         /// Sent before version 11, when nothing was kept.
         case notKept
-        /// Why the kept PDF is not opened, in the sentence of its verdict.
+        /// Why the kept PDF is not opened, in the sentence of its verdict, as the
+        /// screen was read. No control stands with it: there is nothing to press
+        /// until the file is put right and the invoice read again.
         case refused(String)
+        /// What a press came to, where it opened nothing. The control stands under
+        /// the sentence as Try again, because the file verified when the screen was
+        /// read and what stopped the press can pass: a copy that could not be
+        /// written, a Mac that could not open it, a disk put back.
+        case couldNotOpen(String)
 
-        /// What is said in Open PDF's place, or nil where the control stands.
+        /// What is said under the entry, or nil where only the control stands.
         var said: String? {
             switch self {
             case .openPDF: return nil
             case .opening: return InvoiceHistory.opening
             case .notKept: return InvoiceHistory.noPDFKept
-            case .refused(let sentence): return sentence
+            case .refused(let sentence), .couldNotOpen(let sentence): return sentence
             }
         }
 
         /// Whether what is said is a kept PDF that cannot be opened, which is a
         /// fault, where a send from before PDFs were kept is only a fact.
         var isARefusal: Bool {
-            if case .refused = self { return true }
-            return false
+            switch self {
+            case .refused, .couldNotOpen: return true
+            case .openPDF, .opening, .notKept: return false
+            }
+        }
+
+        /// The word of the control under the entry, or nil where none stands.
+        var word: String? {
+            switch self {
+            case .openPDF: return InvoiceHistory.openPDFWord
+            case .couldNotOpen: return InvoiceHistory.tryAgainWord
+            case .opening, .notKept, .refused: return nil
+            }
         }
     }
 
     static let openPDFWord = "Open PDF"
+    static let tryAgainWord = "Try again"
     static let opening = "Opening"
 
-    /// What a screen reader says for one send's Open PDF, since every send's
-    /// control carries the same two words.
-    static func spokenOpenPDF(_ entry: Entry) -> String {
-        [openPDFWord, entry.what, entry.when].filter { !$0.isEmpty }.joined(separator: ", ")
+    /// What a screen reader says for one send's control, since every send's
+    /// carries the same words: which send it opens, and that it is a second try
+    /// where it is one.
+    static func spokenOpenPDF(_ entry: Entry, again: Bool = false) -> String {
+        [again ? "Try again to open the PDF" : openPDFWord, entry.what, entry.when]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
     }
 
     /// What pressing Open PDF has come to on the invoice on screen since it was
@@ -145,8 +166,9 @@ struct InvoiceHistory: Equatable {
         private(set) var opening: Set<String> = []
         private(set) var refused: [String: String] = [:]
 
-        /// Takes a press on one entry's Open PDF. False where that PDF is already
-        /// being opened, so a second press in that time opens nothing twice.
+        /// Takes a press on one entry's Open PDF, or on the Try again a refused
+        /// press left, whose sentence it takes down. False where that PDF is
+        /// already being opened, so a second press in that time opens nothing twice.
         mutating func press(_ id: String) -> Bool {
             guard !opening.contains(id) else { return false }
             opening.insert(id)
@@ -154,15 +176,16 @@ struct InvoiceHistory: Equatable {
             return true
         }
 
-        /// What the press came to: nil where the PDF opened, or the sentence that
-        /// takes Open PDF's place.
+        /// What the press came to: nil where the PDF opened, or the sentence said
+        /// above Try again.
         mutating func finish(_ id: String, refusal: String?) {
             opening.remove(id)
             refused[id] = refusal
         }
 
-        /// The invoice was read again, and each kept PDF verified again with it, so
-        /// what stands at rest is newer than anything a press was told.
+        /// The invoice was read again, and a kept PDF a press was refused over is
+        /// verified again with it, so what stands at rest is newer than anything a
+        /// press was told.
         mutating func readAgain() {
             refused = [:]
         }
@@ -173,7 +196,7 @@ struct InvoiceHistory: Equatable {
         func line(for id: String, atRest: PDFLine?) -> PDFLine? {
             guard atRest == .openPDF else { return atRest }
             if opening.contains(id) { return .opening }
-            if let sentence = refused[id] { return .refused(sentence) }
+            if let sentence = refused[id] { return .couldNotOpen(sentence) }
             return .openPDF
         }
     }
@@ -467,10 +490,85 @@ extension InvoiceHistory.Entry {
 }
 
 extension InvoiceHistory {
-    /// The line under each send, by its entry's id, read once for the screen.
-    func pdfLines(in documentsRoot: URL?) -> [String: PDFLine] {
-        entries.reduce(into: [:]) { lines, entry in
-            lines[entry.id] = entry.pdfLine(in: documentsRoot)
+    /// What each kept PDF came to when it was last read and hashed (ovation#949).
+    ///
+    /// AN INVOICE IS READ AGAIN AFTER EVERY WRITE, and verifying a kept PDF reads
+    /// the whole file and hashes it. So the line a file came to is kept for as
+    /// long as the file looks untouched: the fingerprint its record names, and the
+    /// file's size, the instant it last changed and its number on the disk, which
+    /// one look at its folder gives without opening it.
+    ///
+    /// ONLY THE LINE AT REST IS REMEMBERED, because that look cannot see a file
+    /// rewritten to the same size with its date put back. A press reads and hashes
+    /// the file every time, and what a refused press found is forgotten here, so
+    /// the next reading of the invoice verifies that file again.
+    @MainActor
+    final class KeptPDFVerdicts {
+        /// What a kept PDF looked like, from outside, when its line was read.
+        private struct Look: Equatable {
+            let fingerprint: String
+            let size: Int
+            let changed: Date
+            let number: Int
+
+            init?(at file: URL, fingerprint: String) {
+                // Through a link, since that is the file a read would open.
+                guard let found = try? FileManager.default
+                    .attributesOfItem(atPath: file.resolvingSymlinksInPath().path),
+                      let size = found[.size] as? Int,
+                      let changed = found[.modificationDate] as? Date,
+                      let number = found[.systemFileNumber] as? Int
+                else { return nil }
+                self.fingerprint = fingerprint
+                self.size = size
+                self.changed = changed
+                self.number = number
+            }
+        }
+
+        private var remembered: [String: (look: Look, line: PDFLine)] = [:]
+        /// How many times a kept PDF was verified from the file itself for a line
+        /// at rest, which is the work a remembered line saves.
+        private(set) var verifications = 0
+
+        /// What stands under one entry at rest: remembered where its kept PDF looks
+        /// as it did when last verified, and verified now where it does not.
+        func line(for entry: Entry, in documentsRoot: URL?) -> PDFLine? {
+            guard case .kept(let reference)? = entry.pdf, let documentsRoot,
+                  let file = DocumentStore(root: documentsRoot).url(for: reference),
+                  let look = Look(at: file, fingerprint: reference.sha256)
+            else {
+                // Nothing there to look at, and so nothing to read and hash either.
+                return entry.pdfLine(in: documentsRoot)
+            }
+            if let known = remembered[file.path], known.look == look { return known.line }
+            verifications += 1
+            let line = entry.pdfLine(in: documentsRoot)
+            remembered[file.path] = line.map { (look, $0) }
+            return line
+        }
+
+        /// The line under each send, by its entry's id, for one reading of the invoice.
+        func lines(for history: InvoiceHistory, in documentsRoot: URL?) -> [String: PDFLine] {
+            history.entries.reduce(into: [:]) { lines, entry in
+                lines[entry.id] = line(for: entry, in: documentsRoot)
+            }
+        }
+
+        /// A press on one entry's control: the kept PDF is read and hashed whatever
+        /// is remembered of it. Nil where it opened, or the sentence to say.
+        func press(_ entry: Entry, in documentsRoot: URL?,
+                   copyingInto opened: URL = InvoiceHistory.openedCopies,
+                   handingTo open: (URL) async -> String?) async -> String? {
+            let refusal = await entry.openPDF(in: documentsRoot, copyingInto: opened, handingTo: open)
+            if refusal != nil { forget(entry, in: documentsRoot) }
+            return refusal
+        }
+
+        private func forget(_ entry: Entry, in documentsRoot: URL?) {
+            guard case .kept(let reference)? = entry.pdf, let documentsRoot,
+                  let file = DocumentStore(root: documentsRoot).url(for: reference) else { return }
+            remembered[file.path] = nil
         }
     }
 }

@@ -201,7 +201,16 @@ struct InvoiceScreenShotTests {
         -> InvoiceScreenView.HistoryControls {
         let open = state == .historyOpenAfterRecording || state == .historyWithRecordedSends
         let marked = state == .historyOpenAfterRecording ? Set(presenter.history.entries.filter(\.isPayment).map(\.id)) : []
-        return InvoiceScreenView.HistoryControls(isOpen: open, marked: marked, toggle: {}, openPDF: { _ in })
+        // A PRESS THAT OPENED NOTHING, on the later reminder, so the picture holds the
+        // sentence a press leaves with Try again under it.
+        var presses = InvoiceHistory.PDFPresses()
+        if state == .historyWithRecordedSends,
+           let pressed = presenter.history.entries.last(where: { $0.what == "Reminder sent" }) {
+            _ = presses.press(pressed.id)
+            presses.finish(pressed.id, refusal: InvoiceHistory.couldNotCopy)
+        }
+        return InvoiceScreenView.HistoryControls(isOpen: open, marked: marked, toggle: {},
+                                                 pdfPresses: presses, openPDF: { _ in })
     }
 
     /// Payment controls that do nothing, open only for the state that shows the
@@ -277,9 +286,10 @@ struct InvoiceScreenShotTests {
                 // invoice went out, which its sent state carries too.
                 let day: (Int) -> Date = { noon.addingTimeInterval(TimeInterval($0) * 86_400) }
                 invoice.recordSendState(.sent(route: .ovationSentIt, at: day(-12)))
-                // ovation#949, PRD 11j. THE THREE THINGS THAT CAN STAND UNDER A SEND, one
-                // each: a send from before PDFs were kept, a kept PDF that verifies
-                // and so carries Open PDF, and a kept PDF gone from the folder.
+                // ovation#949, PRD 11j. WHAT CAN STAND UNDER A SEND, one each: a send from
+                // before PDFs were kept, a kept PDF that verifies and so carries Open
+                // PDF, a second such whose press `history(for:presenter:)` stages as
+                // refused, and a kept PDF gone from the folder.
                 let documents = DocumentStore(root: Self.keptPDFs)
                 let kept = try documents.store(Data("%PDF-1.7 the reminder".utf8), extension: "pdf")
                 let gone = DocumentReference(relativePath: DocumentStore.path(for: "0f0f", extension: "pdf"),
@@ -287,6 +297,7 @@ struct InvoiceScreenShotTests {
                 let sends: [(SentMessageKind, [String], Int, DocumentReference?)] = [
                     (.invoice, ["booker@example.com"], -12, nil),
                     (.reminder, ["booker@example.com"], -3, kept),
+                    (.reminder, ["booker@example.com"], -2, kept),
                     (.copy, ["accounts@example.com"], -1, gone),
                 ]
                 for (kind, to, offset, document) in sends {
