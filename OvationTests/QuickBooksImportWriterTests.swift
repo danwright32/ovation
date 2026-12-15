@@ -172,6 +172,26 @@ struct QuickBooksImportWriterTests {
         #expect(try Fixture.invoices(in: container).count == 1)
     }
 
+    @Test("an invoice carrying payments imported before names the earliest ledger row, whatever order they are listed in")
+    func arepeatedPaymentNamesTheEarliestRow() async throws {
+        let container = try Fixture.store()
+        let candidates = Fixture.run([Spec(number: "1041"), Spec(number: "1042"), Spec(number: "1043")]).candidates()
+        let earlier = try #require(candidates.first { $0.invoice.number == 1_041 }?.payments.first)
+        let later = try #require(candidates.first { $0.invoice.number == 1_042 }?.payments.first)
+        let third = try #require(candidates.first { $0.invoice.number == 1_043 })
+        #expect(earlier.row.row < later.row.row)
+        let allocator = InvoiceNumberAllocator(modelContainer: container)
+        let first = try await allocator.importInvoices(candidates.filter { $0.invoice.number != 1_043 }, batch: UUID())
+        #expect(first.written.count == 2)
+        let carrying = QuickBooksImportCandidate(key: third.key, invoice: third.invoice, lines: third.lines,
+                                                 payments: [later, earlier])
+
+        let write = try await allocator.importInvoices([carrying], batch: UUID())
+
+        #expect(write.refused == [.init(invoiceRow: third.invoice.row,
+                                        reason: .paymentAlreadyImported(ledgerRow: earlier.row.row))])
+    }
+
     // MARK: a number already held (ovation#71)
 
     @Test("an import refuses a number Ovation already issued, and writes nothing for that invoice")
