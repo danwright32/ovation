@@ -22,10 +22,10 @@
 // it is going. A spinner that looks the same whether the work is progressing,
 // hung or dead is a defect.
 //
-// IT REFUSES A SECOND PRESS WHILE ONE IS RUNNING. Two exports over one directory
-// are two writers of the same three files, and the second would read back and
-// verify against the first's partial write. That has to be impossible from the
-// control rather than unlikely (L33).
+// IT REFUSES A SECOND PRESS WHILE ONE IS RUNNING. Two exports at once would each
+// swap their own folder in as the export folder, and whichever finished second
+// would replace the first. That has to be impossible from the control rather
+// than unlikely (L33).
 //
 // AND IT REFUSES A DISPOSABLE LAUNCH, with a reason. A throwaway run resolves no
 // live export directory, and a control that silently did nothing would be
@@ -86,12 +86,12 @@ final class YearEndExportCommand {
     /// `live...` member answers "where does this live for a real launch" and
     /// returns a URL, and `check-isolation-floor.sh` requires every one of them
     /// to be registered in `LiveDataFloor`. This is not one: it RESOLVES nothing
-    /// new, it composes the two resolvers that are already registered
-    /// (`YearEndExport.liveExportDirectory` and `ExportRunLog.liveExportRunRecord`)
-    /// and carries their refusal forward as a command that says why it cannot
-    /// run. Registering it would put a third name in the floor for two paths
-    /// already in it; naming it `live` while returning something else would make
-    /// the convention the floor rests on untrue.
+    /// new, it composes resolvers that are already registered
+    /// (`YearEndExport.liveExportDirectory`, `ExportRunLog.liveExportRunRecord` and
+    /// `DocumentStore.liveRoot`) and carries their refusal forward as a command
+    /// that says why it cannot run. Registering it would put another name in the
+    /// floor for paths already in it; naming it `live` while returning something
+    /// else would make the convention the floor rests on untrue.
     static func forThisLaunch() -> YearEndExportCommand {
         guard let directory = YearEndExport.liveExportDirectory(),
               let record = ExportRunLog.liveExportRunRecord(),
@@ -124,7 +124,7 @@ final class YearEndExportCommand {
         }
         if case .running(let since) = progress {
             return "An export started at \(BusinessCalendar.dayKey(for: since)) is still "
-                + "running. Two at once would write the same three files over each other."
+                + "running. Two at once would write the same export folder over each other."
         }
         guard directory != nil, runRecord != nil, documents != nil else {
             return "This launch has nowhere to write an export. It is a throwaway run, "
@@ -165,8 +165,8 @@ final class YearEndExportCommand {
     /// would be a second copy of the same sequence, and the two would drift
     /// (L370).
     ///
-    /// THE WORK HAPPENS OFF THIS ACTOR. It reads the whole store and writes three
-    /// files, and doing that on the thread that would have to draw the result is
+    /// THE WORK HAPPENS OFF THIS ACTOR. It reads the whole store and writes the
+    /// export folder, its CSVs, manifest and PDF copies, and doing that on the thread that would have to draw the result is
     /// how the whole window stops responding rather than the one surface that
     /// asked (L236, L241).
     ///
@@ -257,7 +257,8 @@ final class YearEndExportCommand {
                                             container: ModelContainer)
         async -> YearEndExport.Outcome {
         // A DISPATCH QUEUE, NOT `Task.detached`. This work BLOCKS: it reads the
-        // whole store and writes, reads back and verifies three files. The
+        // whole store and writes, reads back and verifies the export folder's
+        // CSVs, manifest and every kept PDF copy. The
         // cooperative pool is about one thread per core and does not grow, so a
         // blocked thread there is never given back and enough of them starve
         // every other await in the app (L241). `Task.detached` reads like "run

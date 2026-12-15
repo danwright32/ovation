@@ -429,6 +429,10 @@ struct YearEndExportTests {
         #expect(try String(contentsOf: world.file("income.csv"), encoding: .utf8) == "last year's income")
         #expect(FileManager.default.fileExists(atPath: world.file("pdfs/Invoice 1 2025-01-01 09.00 invoice.pdf").path))
         #expect(try world.siblingsOfTheExportFolder() == ["exports"], "the folder being written was left behind")
+        // The record of a write that failed claims no PDF copy, since none landed.
+        let (runs, _) = try world.log().load()
+        #expect(runs.last?.outcome == .failed)
+        #expect(runs.last?.manifest?.pdfs == nil)
 
         // A run that verifies replaces the whole folder, so nothing stale survives
         // beside a manifest that does not list it.
@@ -439,6 +443,41 @@ struct YearEndExportTests {
                 == ["Invoice 13 2026-03-01 09.00 invoice.pdf"])
         #expect(try String(contentsOf: world.file("income.csv"), encoding: .utf8).contains("13"))
         #expect(try world.siblingsOfTheExportFolder() == ["exports"])
+    }
+
+    @Test("a finished run's record lists the PDFs it wrote")
+    func theRecordListsThePDFs() throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-03-01", sent: true, number: 14)
+        world.message(.invoice, on: invoice, at: "2026-03-01", hour: 9, minute: 0, document: try world.keep("r"))
+
+        _ = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [invoice], expenses: [], payments: [], refunds: [])
+        }
+
+        let (runs, _) = try world.log().load()
+        #expect(runs.last?.manifest?.pdfs?.map(\.file) == ["pdfs/Invoice 14 2026-03-01 09.00 invoice.pdf"])
+    }
+
+    @Test("a folder an interrupted run left behind is removed once it is an hour old, and a newer one is left alone")
+    func aLeftoverFolderIsRemoved() throws {
+        let world = try World()
+        let old = world.directory.appending(path: ".exports being written OLD", directoryHint: .isDirectory)
+        let recent = world.directory.appending(path: ".exports being written RECENT", directoryHint: .isDirectory)
+        for folder in [old, recent] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data("partial".utf8).write(to: folder.appending(path: "income.csv"))
+        }
+        try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(-3_601)],
+                                              ofItemAtPath: old.path)
+        try FileManager.default.setAttributes([.modificationDate: Self.now.addingTimeInterval(-60)],
+                                              ofItemAtPath: recent.path)
+
+        _ = world.export().run(range: .calendarYear(2026), now: Self.now) {
+            YearEndExport.StoreContents(invoices: [], expenses: [], payments: [], refunds: [])
+        }
+
+        #expect(try world.siblingsOfTheExportFolder() == [".exports being written RECENT", "exports"])
     }
 
     // MARK: privacy

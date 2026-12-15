@@ -39,8 +39,8 @@ struct YearEndExport {
 
     /// What a run came to. Every case is durable in the run record as well.
     enum Outcome: Equatable, Sendable {
-        /// Both files and the manifest are on disk, read back and verified, with
-        /// every kept PDF that verified. `pdfsLeftOut` names each kept PDF that
+        /// The export folder is in place: both CSVs, the manifest and a copy of
+        /// every kept PDF that verified, each read back and checked. `pdfsLeftOut` names each kept PDF that
         /// did not, which held up nothing else (ovation#953).
         case wrote(files: [String], pdfsLeftOut: [KeptPDFLeftOut] = [])
         /// The reconciliation found something, so nothing was written.
@@ -183,12 +183,13 @@ struct YearEndExport {
                                         documents: documents)
         var written = reconciliation.manifest
         written.pdfs = pdfs.listed
-        manifest = written
 
         do {
-            return .wrote(files: try write(income: income, expenses: expenses,
-                                           manifest: written, copies: pdfs.copies),
-                          pdfsLeftOut: pdfs.leftOut)
+            let files = try write(income: income, expenses: expenses, manifest: written,
+                                  copies: pdfs.copies, now: now)
+            // The record names the PDF copies only once they are in place.
+            manifest = written
+            return .wrote(files: files, pdfsLeftOut: pdfs.leftOut)
         } catch ExportRunLogError.couldNotWrite(let why) {
             return .failed("the files could not be written: \(why)")
         } catch {
@@ -264,12 +265,12 @@ struct YearEndExport {
     /// that does not swap it in.
     private func write(income: IncomeExport, expenses: ExpenseExport,
                        manifest: TaxExportManifest,
-                       copies: [KeptPDFExport.Copy]) throws -> [String] {
+                       copies: [KeptPDFExport.Copy], now: Date) throws -> [String] {
         let parent = directory.deletingLastPathComponent()
         try fileManager.createDirectory(at: parent, withIntermediateDirectories: true)
-        let staging = parent.appending(
-            path: ".\(directory.lastPathComponent) being written \(UUID().uuidString)",
-            directoryHint: .isDirectory)
+        removeAbandonedFolders(in: parent, now: now)
+        let staging = parent.appending(path: stagingPrefix + UUID().uuidString,
+                                       directoryHint: .isDirectory)
         var swapped = false
         defer {
             if !swapped { try? fileManager.removeItem(at: staging) }
@@ -312,6 +313,28 @@ struct YearEndExport {
         }
         swapped = true
         return written
+    }
+
+    /// What every folder a run writes into before the swap is called, beside the
+    /// export folder.
+    private var stagingPrefix: String { ".\(directory.lastPathComponent) being written " }
+
+    /// How long a folder being written may go untouched before it is taken to be
+    /// left by a run that ended without finishing. A run writes for seconds, so an
+    /// hour is far past any live one, including one in a second running copy.
+    static let abandonedAfter: TimeInterval = 3_600
+
+    /// Removes folders interrupted runs left behind. Never the export folder
+    /// itself, and never one changed within the last hour. A folder that cannot
+    /// be removed is left; it holds up nothing.
+    private func removeAbandonedFolders(in parent: URL, now: Date) {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: parent.path) else { return }
+        for name in names where name.hasPrefix(stagingPrefix) {
+            let url = parent.appending(path: name, directoryHint: .isDirectory)
+            guard let changed = (try? fileManager.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+                  now.timeIntervalSince(changed) > Self.abandonedAfter else { continue }
+            try? fileManager.removeItem(at: url)
+        }
     }
 
     private func writeAndReadBack(_ data: Data, named name: String, in folder: URL) throws {

@@ -212,10 +212,9 @@ struct YearEndExportCommandTests {
     @MainActor
     @Test("a press while one is already running is refused rather than run twice")
     func nottwiceAtOnce() throws {
-        // Two exports over one directory are two writers of the same three files,
-        // and the second would be read back and verified against the first's
-        // partial write. It must be impossible from the control rather than
-        // unlikely (L33).
+        // Two exports at once would each swap their own folder in as the export
+        // folder, and whichever finished second would replace the first. It must
+        // be impossible from the control rather than unlikely (L33).
         let command = try Harness().command()
         command.began(at: Self.now)
         #expect(command.mayRun == false)
