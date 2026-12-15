@@ -231,7 +231,8 @@ struct InvoicePaymentPresenterTests {
 
     @Test("a draft below zero with a deposit on it keeps Review at its foot")
     func belowZeroDraftKeepsReview() throws {
-        let presenter = Self.present(try Self.belowZero(try Self.store(), sent: false))
+        let context = try Self.store()
+        let presenter = Self.present(try Self.belowZero(context, sent: false))
         #expect(presenter.footAction == .review)
         #expect(presenter.footSecond == nil)
     }
@@ -239,7 +240,8 @@ struct InvoicePaymentPresenterTests {
     /// Only an import could bring one in, since a sent invoice takes no credit.
     @Test("a sent invoice below zero with money on it is not called paid in full, and offers nothing")
     func belowZeroSentIsNotPaidInFull() throws {
-        let presenter = Self.present(try Self.belowZero(try Self.store(), sent: true))
+        let context = try Self.store()
+        let presenter = Self.present(try Self.belowZero(context, sent: true))
         #expect(presenter.footAction == .none)
         #expect(presenter.footSecond == nil)
         #expect(presenter.paymentStarts == nil)
