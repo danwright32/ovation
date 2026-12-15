@@ -18,7 +18,7 @@ THE NAMING RULE IT RESTS ON. A persisted type is a `final class` carrying the
 Both are mechanical, so the scan is exact rather than heuristic.
 
 NOTHING SCANNED IS NOT A PASS (L98). A scan finding no models at all has stopped
-working rather than found a clean tree, because there are fourteen.
+working rather than found a clean tree, because the app has many.
 
 Seams: OVATION_SCHEMA_SCAN_ROOT and OVATION_SCHEMA_FILE.
 
@@ -164,7 +164,7 @@ def main():
 
     if not declared:
         print(f"CANNOT SCAN: no @Model types found under {root}.")
-        print("             That is not a pass: there are fourteen, so a scan finding")
+        print("             That is not a pass: the app has many, so a scan finding")
         print("             none has stopped working rather than found a clean tree.")
         return 2
 

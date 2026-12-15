@@ -800,7 +800,7 @@ struct OvationApp: App {
                                                      container: container, now: Date())
                          }
                      },
-                     // ovation#951, PRD 11a to 11f. Opening the correction to a sent
+                     // ovation#951, PRD 11a to 11e. Opening the correction to a sent
                      // invoice, every change to it, and discarding it, through the
                      // one corrector. The clock is read here and nowhere deeper.
                      writeCorrection: opened.map { container in

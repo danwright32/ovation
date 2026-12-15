@@ -453,7 +453,7 @@ final class InvoiceScreenPresenter {
     var drawsTheFoot: Bool { cancelledBand == nil }
 
     /// What the screen says and offers while a correction waits on this invoice, or
-    /// nil where none does. ovation#951, PRD 11a to 11f.
+    /// nil where none does. ovation#951, PRD 11a to 11e.
     ///
     /// WHILE IT IS SET, the lines, the times, the dates and the money block are the
     /// correction's, and every figure the client was told is read from the invoice.
@@ -909,7 +909,7 @@ final class InvoiceScreenPresenter {
         var rows: [Line] = []
         for shoot in drawn.shoots {
             // PRICED MEANS A LINE CARRIES HOURS, which is the domain's own predicate
-            // (`Invoice.shootsWithNoHours`) and not "a line exists". A real draft is
+            // (`InvoiceCharges.shootsWithNoHours`) and not "a line exists". A real draft is
             // a shoot AND its photography line with no hours, because that is what
             // `Invoice.clearTimes(of:)` leaves and it is the shape that does not
             // dead end on `nothingIsBeingCharged`. Asked as "a line exists", that

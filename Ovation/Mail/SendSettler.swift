@@ -24,15 +24,17 @@ actor SendSettler {
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw SendSettleRefusal.noSuchInvoice }
 
-        // A correction holds the tax status the invoice went out with, and a draft
-        // follows its client's instead, so the two would stop agreeing.
-        guard invoice.correction == nil else { throw SendSettleRefusal.correctionIsWaiting }
-
+        // The send is judged first: a correction opens only on a sent invoice, so
+        // one with a correction is refused as sent, the refusal that is true.
         switch invoice.sentStatus {
         case .attempting, .couldNotDetermine: break
         case .sent: throw SendSettleRefusal.invoiceWasSent
         case .notSent: throw SendSettleRefusal.nothingToSettle
         }
+
+        // A correction holds the tax status the invoice went out with, and a draft
+        // follows its client's instead, so the two would stop agreeing.
+        guard invoice.correction == nil else { throw SendSettleRefusal.correctionIsWaiting }
         // A DRAFT AGAIN, so it follows its client's tax status again (ovation#482).
         invoice.recordSendState(.notSent)
         try modelContext.save()
@@ -59,7 +61,7 @@ enum SendSettleRefusal: Error, Equatable {
         case .invoiceWasSent: return "This invoice was sent, so it cannot be marked unsent."
         case .nothingToSettle: return "This invoice is already a draft, so there is nothing to settle."
         case .correctionIsWaiting:
-            return "A correction to this invoice is waiting, so it is not marked unsent. Discard the correction first, then mark it unsent. Nothing has been changed."
+            return "A correction to this invoice is waiting, so it is not marked unsent. Nothing has been changed."
         }
     }
 }

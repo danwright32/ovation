@@ -96,7 +96,7 @@ struct ShellView: View {
     /// cancelling and redrafting it, answering with what happened. Nil where this
     /// launch has no store to write to, and then the Edit menu has no action.
     var writeCancellation: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?
-    /// ovation#951, PRD 11a to 11f. One change to the correction of the sent
+    /// ovation#951, PRD 11a to 11e. One change to the correction of the sent
     /// invoice on screen: opening it, changing it or discarding it, answering with a
     /// sentence where it changed nothing. Nil where this launch has no store to
     /// write to, and then the Edit menu has no action and the screen no controls.

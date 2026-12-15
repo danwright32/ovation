@@ -1,4 +1,4 @@
-// ovation#951, PRD 11a to 11f. Correcting the sent invoice on screen: the one place
+// ovation#951, PRD 11a to 11e. Correcting the sent invoice on screen: the one place
 // the screen's changes reach `InvoiceCorrector`, and what its asking panel says.
 //
 // A REFUSAL IS AN ANSWER, in the sentence of the rule that refused, and so is a
@@ -60,7 +60,7 @@ enum CorrectInvoice {
 /// value the shell holds and a test can drive without a screen.
 ///
 /// A REFUSAL KEEPS THE QUESTION IT ANSWERS ABOVE IT, with only Close
-/// (`docs/design/settled/edit-and-resend.html` D10 and D11), so the sentence is read
+/// (`docs/design/settled/edit-and-resend.html` D10), so the sentence is read
 /// as the answer to what was pressed.
 struct CorrectionAsking: Equatable {
 

@@ -245,7 +245,7 @@ struct InvoiceScreenView: View {
         var escape: (() -> Void)?
     }
 
-    /// ovation#951, PRD 11a to 11f. What this screen does with the correction
+    /// ovation#951, PRD 11a to 11e. What this screen does with the correction
     /// waiting on its invoice, or nil where none waits or nothing can write one,
     /// and then the correction is drawn with nothing to press.
     var correcting: CorrectionControls?
