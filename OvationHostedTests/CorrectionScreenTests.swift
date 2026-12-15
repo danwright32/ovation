@@ -113,7 +113,8 @@ struct CorrectionScreenTests {
     /// The window the app builds, reading each screen from the store afresh as the
     /// app's own source does, with the real corrector given or absent.
     private static func window(_ world: World, heard: Heard, edits: InvoiceEditCommand,
-                               writes: Bool = true, reviews: Bool = false) -> RootView {
+                               writes: Bool = true, reviews: Bool = false,
+                               payments: Bool = false) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.email = "c0@example.example"
@@ -132,6 +133,8 @@ struct CorrectionScreenTests {
                 return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
                                               today: today, serviceTypes: types, documentsRoot: nil)
             },
+            writePayment: payments ? { _, _ in nil } : nil,
+            writeCleared: payments ? { _ in nil } : nil,
             writeCancellation: { invoice, choice in
                 await CancelInvoice.run(choice, on: invoice, container: container, now: noon)
             },
@@ -170,6 +173,9 @@ struct CorrectionScreenTests {
         var linePanel: CorrectionLinePanel?
         var datePanel: AnotherDatePanel?
         var correcting: InvoiceScreenView.CorrectionControls?
+        /// Whether the shell holds the payment sheet open, or nil where this
+        /// window records no payments.
+        var payingIsOpen: Bool?
     }
 
     private typealias Hosted = InspectableView<ViewType.View<InvoiceScreenView>>
@@ -191,6 +197,7 @@ struct CorrectionScreenTests {
             let actual = try screen.actualView()
             seen.presenter = actual.presenter
             seen.correcting = actual.correcting
+            seen.payingIsOpen = actual.payment?.isOpen
             seen.band = try? screen
                 .find(viewWithAccessibilityIdentifier: InvoiceScreenView.correctionBandID)
                 .find(ViewType.Text.self).string()
@@ -277,6 +284,36 @@ struct CorrectionScreenTests {
 
         #expect(seen.buttons.contains("Discard correction"))
         #expect(!seen.buttons.contains("Review"), "Review is drawn with nothing behind it")
+    }
+
+    @Test("Edit and resend closes the payment sheet it covers, so the sheet is not held open unseen and does not come back after Discard")
+    func editAndResendClosesThePaymentSheet() async throws {
+        let world = try Self.world(paid: false)
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(world, heard: Heard(), edits: edits, payments: true))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+        try await Self.press("Record a payment", in: shell)
+        let paying = try await Self.wait(in: shell) { $0.payingIsOpen == true }
+        #expect(paying.payingIsOpen == true, "the payment sheet did not open, so this case tests nothing")
+
+        let ask = try #require(edits.editAndResend, "the menu was given nothing to run for Edit and resend")
+        ask(world.id)
+        let correcting = try await Self.wait(in: shell) { $0.presenter?.correction != nil }
+
+        #expect(correcting.presenter?.correction != nil)
+        #expect(correcting.payingIsOpen == false, "the sheet is hidden by the correction and still held open")
+
+        try await Self.press("Discard correction", in: shell)
+        _ = try await Self.wait(in: shell) { $0.asking != nil }
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "Discard it").tap()
+        }
+        let gone = try await Self.wait(in: shell) { $0.presenter?.correction == nil }
+
+        #expect(gone.presenter?.correction == nil)
+        #expect(gone.payingIsOpen == false, "the payment sheet came back once the correction was discarded")
     }
 
     @Test("with no correction writer the menu is given nothing to run, and a waiting correction is drawn with nothing to press")

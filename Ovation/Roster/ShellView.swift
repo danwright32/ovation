@@ -975,6 +975,14 @@ struct ShellView: View {
             case .addLine, .line, .removeLine: held.refusedLine = refusal
             case .open, .startTime, .endTime, .shootDay, .discard: held.refusedWrite = refusal
             }
+            // A waiting correction takes the payment sheet off the screen, so the
+            // sheet is closed with it: one left flagged open would refuse a new
+            // invoice with nothing to close, and come back when the correction
+            // is discarded.
+            if held.presenter?.correction != nil {
+                held.payingIsOpen = false
+                held.refusedPayment = nil
+            }
         }
     }
 
