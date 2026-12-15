@@ -45,13 +45,11 @@ struct StoreCheckpointTests {
     func nothingToCheckpoint() throws {
         // A first launch has no store yet, and that is ordinary. Reporting it as
         // a failure would raise a problem on every fresh install (L11).
-        let directory = try World.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
+        try ScratchStore.with("checkpoint-absent") { store in
+            let outcome = StoreCheckpoint.run(storeURL: store)
 
-        let outcome = StoreCheckpoint.run(
-            storeURL: directory.appending(path: "Ovation.store"))
-
-        #expect(outcome == .noStoreFile)
+            #expect(outcome == .noStoreFile)
+        }
     }
 
     @Test("a file that is not a database FAILS by name rather than reporting success")
@@ -60,18 +58,17 @@ struct StoreCheckpointTests {
         // let the backup proceed against something nobody has identified. It
         // must say what went wrong rather than returning the same answer as a
         // clean run (L98, L11).
-        let directory = try World.makeDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let notAStore = directory.appending(path: "Ovation.store")
-        try Data("this is not a database".utf8).write(to: notAStore)
+        try ScratchStore.with("checkpoint-not-a-database") { notAStore in
+            try Data("this is not a database".utf8).write(to: notAStore)
 
-        let outcome = StoreCheckpoint.run(storeURL: notAStore)
+            let outcome = StoreCheckpoint.run(storeURL: notAStore)
 
-        guard case .failed(let detail) = outcome else {
-            Issue.record("expected a named failure, got \(outcome)")
-            return
+            guard case .failed(let detail) = outcome else {
+                Issue.record("expected a named failure, got \(outcome)")
+                return
+            }
+            #expect(!detail.isEmpty)
         }
-        #expect(!detail.isEmpty)
     }
 
     @Test("a checkpoint that could not complete is a FAILURE, not a quiet success")

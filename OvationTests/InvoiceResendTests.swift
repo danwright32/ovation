@@ -179,6 +179,27 @@ struct InvoiceResendTests {
         #expect(gmail.sent.isEmpty)
     }
 
+    @Test("a reminder about an invoice whose total is below zero is refused, and does not call it paid in full")
+    func noreminderForABelowZeroInvoice() async throws {
+        let (container, id) = try Self.sent()
+        let invoice = try #require(try container.mainContext.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        invoice.referralCredit = ReferralCredit(hours: Hours(whole: 40), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try container.mainContext.save()
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail)
+
+        guard case .refused(let sentence) = outcome else {
+            Issue.record("a reminder about an invoice below zero was not refused: \(outcome)")
+            return
+        }
+        #expect(!sentence.lowercased().contains("paid in full"), "said: \(sentence)")
+        #expect(gmail.sent.isEmpty)
+    }
+
     @Test("a reminder about an invoice paid in full is refused")
     func noreminderForAPaidInvoice() async throws {
         let (container, id) = try Self.sent(paid: true)

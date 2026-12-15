@@ -40,6 +40,14 @@ CHARGED_COUNT="$(printf '%s\n' "$CHARGED" | grep -c .)"
 # line, each planted in the folders that refuse it and the folders that allow it.
 RAWOWED="$([ -x "./$TARGET" ] && "./$TARGET" --list-raw-owed 2>/dev/null)"
 RAWOWED_COUNT="$(printf '%s\n' "$RAWOWED" | grep -c .)"
+# The scratch store rule reads the TEST sources and has two lists (ovation#973),
+# one line each as it would be written: the ways a test opens a store on disk, and
+# the ways it deletes by hand. Every one is planted beside the plainest of the
+# other list and refused.
+STOREOPENS="$([ -x "./$TARGET" ] && "./$TARGET" --list-store-opens 2>/dev/null)"
+STOREOPENS_COUNT="$(printf '%s\n' "$STOREOPENS" | grep -c .)"
+STOREDELETES="$([ -x "./$TARGET" ] && "./$TARGET" --list-store-deletions 2>/dev/null)"
+STOREDELETES_COUNT="$(printf '%s\n' "$STOREDELETES" | grep -c .)"
 
 # The unordered pick rule's shapes are a SIXTH and SEVENTH list (ovation#954): the
 # picks it must refuse and the reads it must let through, one expression per line.
@@ -50,7 +58,8 @@ ORDERED_COUNT="$(printf '%s\n' "$ORDERED" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
     $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
-       + 5 + PICKS_COUNT + ORDERED_COUNT))
+       + 5 + PICKS_COUNT + ORDERED_COUNT
+       + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -59,6 +68,15 @@ run_on() {
 }
 status_on() {
     OVATION_CONSTRUCT_SCAN_ROOT="$1" OVATION_CONSTRUCT_ALLOWLIST="${2-}" "./$TARGET"
+}
+# The test sources are a second seam, one folder per line, beside a clean app root.
+tests_run_on() {
+    OVATION_CONSTRUCT_SCAN_ROOT="$STORE_APP" OVATION_CONSTRUCT_TEST_ROOTS="$1" \
+        OVATION_CONSTRUCT_ALLOWLIST="${2-}" "./$TARGET" 2>&1
+}
+tests_status_on() {
+    OVATION_CONSTRUCT_SCAN_ROOT="$STORE_APP" OVATION_CONSTRUCT_TEST_ROOTS="$1" \
+        OVATION_CONSTRUCT_ALLOWLIST="${2-}" "./$TARGET"
 }
 
 # ---------------------------------------------------------------------------
@@ -409,12 +427,15 @@ check "and the exempted rule is not" \
 
 # An allowlist that has grown to cover EVERYTHING has scanned nothing, and that
 # is the state in which a scanner reports exactly what a clean tree does (L98).
-# With exemptions per rule, everything means every rule for every file, so the
-# entries are derived from the rules the script declares rather than typed here.
+# With exemptions per rule, everything means every rule that reads the app for
+# every app file, so the entries are derived from the rules the script declares
+# rather than typed here. The one rule that reads only the tests is left out,
+# since an app file cannot be exempted from it.
 EVERYTHING="$WORK/everything-allowed"
 mkdir -p "$EVERYTHING"
 printf 'let progress: Double = 0\n' > "$EVERYTHING/Animation.swift"
 EVERY_RULE="$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null \
+    | grep -v -x 'a scratch store deleted by hand' \
     | sed 's/^\(.*\)$/Animation.swift : \1 # the only file, and it is exempt from this rule/')"
 check_exit "an allowlist covering every rule for every file refuses rather than passing" \
     2 status_on "$EVERYTHING" "$EVERY_RULE"
@@ -745,9 +766,204 @@ SWIFT
 check_exit "a string naming the pick is not a finding" 0 status_on "$QUOTED"
 
 # ---------------------------------------------------------------------------
-# The real root, once, so the seam is not the only thing ever measured (L246).
+# A SCRATCH STORE DELETED BY HAND (ovation#973).
+#
+# A released container's store closes late, so a test that removes its store's
+# folder by hand can remove it while SQLite still has the store open. Every
+# such case runs inside ScratchStore.with, which deletes the folder only once
+# nothing holds a file in it. The rule reads the TEST sources, and refuses a
+# hand deletion in any file there that also opens a store on disk.
 # ---------------------------------------------------------------------------
-check_exit "Ovation's own sources pass, scanned at the real default root" \
+STORE_APP="$WORK/store-app"
+mkdir -p "$STORE_APP"
+printf 'struct Clean {\n    let cents: Int64\n}\n' > "$STORE_APP/Clean.swift"
+FIRST_OPEN="$(printf '%s\n' "$STOREOPENS" | head -1)"
+FIRST_DELETE="$(printf '%s\n' "$STOREDELETES" | head -1)"
+
+check "the scratch store rule names a container opened over a file" \
+    "$(printf '%s\n' "$STOREOPENS" | grep -c -F 'OvationSchema.container(at: url)')" "1"
+check "and the deletion a defer makes" \
+    "$(printf '%s\n' "$STOREDELETES" | grep -c -F -x 'try? FileManager.default.removeItem(at: folder)')" "1"
+
+n=0
+while IFS= read -r OPEN; do
+    [ -n "$OPEN" ] || continue
+    n=$((n + 1))
+    OPENED="$WORK/store-open-$n/OvationTests"
+    mkdir -p "$OPENED"
+    printf 'struct HeldTests {\n    func aCase() throws {\n        defer { %s }\n        _ = %s\n    }\n}\n' \
+        "$FIRST_DELETE" "$OPEN" > "$OPENED/HeldTests.swift"
+    check_exit "a hand deletion beside $OPEN is refused" 1 tests_status_on "$OPENED"
+done <<< "$STOREOPENS"
+
+n=0
+while IFS= read -r DELETE; do
+    [ -n "$DELETE" ] || continue
+    n=$((n + 1))
+    DELETED="$WORK/store-delete-$n/OvationTests"
+    mkdir -p "$DELETED"
+    printf 'struct HeldTests {\n    func aCase() throws {\n        _ = %s\n        %s\n    }\n}\n' \
+        "$FIRST_OPEN" "$DELETE" > "$DELETED/HeldTests.swift"
+    check_exit "$DELETE beside an opened store is refused" 1 tests_status_on "$DELETED"
+done <<< "$STOREDELETES"
+
+PLANTED="$WORK/store-planted/OvationTests"
+mkdir -p "$PLANTED"
+# A clean file beside it, so the folder holds one file the rule reads.
+printf 'struct Quiet {\n    let cents: Int64\n}\n' > "$PLANTED/Quiet.swift"
+cat > "$PLANTED/HeldNumberTests.swift" <<'SWIFT'
+struct HeldNumberTests {
+    func aQuitGivesItBack() throws {
+        let url = try Self.scratchStore("before-send")
+        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+        let relaunched = try OvationSchema.container(at: url)
+        _ = relaunched
+    }
+}
+SWIFT
+check "a planted copy is refused, naming its target's folder, the file and the line" \
+    "$(tests_run_on "$PLANTED" | grep -c 'OvationTests/HeldNumberTests.swift:4: removeItem')" "1"
+check "and names the rule, which forbids something the others do not" \
+    "$(tests_run_on "$PLANTED" | grep -c '^a scratch store deleted by hand: ')" "1"
+check "and does not print the source line" \
+    "$(tests_run_on "$PLANTED" | grep -c 'deletingLastPathComponent')" "0"
+
+HOSTED="$WORK/store-hosted/OvationHostedTests"
+BESIDE="$WORK/store-hosted/OvationTests"
+mkdir -p "$HOSTED" "$BESIDE"
+printf 'struct Quiet {\n    let cents: Int64\n}\n' > "$BESIDE/Quiet.swift"
+cp "$PLANTED/HeldNumberTests.swift" "$HOSTED/HeldNumberTests.swift"
+check "every folder of tests named is read, and the finding carries its own folder" \
+    "$(tests_run_on "$BESIDE
+$HOSTED" | grep -c 'OvationHostedTests/HeldNumberTests.swift:4: removeItem')" "1"
+
+DOCUMENTS="$WORK/store-documents/OvationTests"
+mkdir -p "$DOCUMENTS"
+cat > "$DOCUMENTS/KeptPDFTests.swift" <<'SWIFT'
+struct KeptPDFTests {
+    func aCase() throws {
+        let folder = URL.temporaryDirectory.appending(path: "kept")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try OvationSchema.container(inMemory: true)
+        _ = container
+    }
+}
+SWIFT
+check_exit "a hand deletion in a file that opens no store on disk passes" \
+    0 tests_status_on "$DOCUMENTS"
+
+HELPED="$WORK/store-helped/OvationTests"
+mkdir -p "$HELPED"
+cat > "$HELPED/HeldNumberTests.swift" <<'SWIFT'
+struct HeldNumberTests {
+    // Never try? FileManager.default.removeItem(at: folder) here; the helper deletes.
+    func aQuitGivesItBack() throws {
+        try ScratchStore.with("before-send") { url in
+            let relaunched = try OvationSchema.container(at: url)
+            _ = relaunched
+        }
+    }
+}
+SWIFT
+check_exit "a store run inside the helper, with a comment naming the deletion, passes" \
+    0 tests_status_on "$HELPED"
+
+HELPER="$WORK/store-helper/OvationTests"
+mkdir -p "$HELPER/Nested"
+# A clean file beside it, so the folder holds one file the rule reads.
+printf 'struct Quiet {\n    let cents: Int64\n}\n' > "$HELPER/Quiet.swift"
+cat > "$HELPER/ScratchStore.swift" <<'SWIFT'
+enum ScratchStore {
+    static func probe(_ url: URL) throws {
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))
+        _ = container
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+}
+SWIFT
+check_exit "the helper itself is where the deletion lives, so it passes" \
+    0 tests_status_on "$HELPER"
+cp "$HELPER/ScratchStore.swift" "$HELPER/Nested/ScratchStore.swift"
+check "a file borrowing the helper's name in a folder below is still refused" \
+    "$(tests_run_on "$HELPER" | grep -c 'OvationTests/Nested/ScratchStore.swift:5: removeItem')" "1"
+
+check_exit "an exemption naming the file, the rule and a reason lifts it" 0 \
+    tests_status_on "$PLANTED" \
+    "OvationTests/HeldNumberTests.swift : a scratch store deleted by hand # deletes archive files only"
+check_exit "an exemption for another file leaves this one refused" 3 \
+    tests_status_on "$PLANTED" \
+    "OvationTests/Missing.swift : a scratch store deleted by hand # a file that is not there"
+# An entry pairing a file with a rule that never reads its folder exempts
+# nothing while reading as an exemption, so it is refused as a rule that does
+# not exist is, in both directions.
+check_exit "a test file exempted from a rule that reads only the app is refused" 3 \
+    tests_status_on "$PLANTED" \
+    "OvationTests/HeldNumberTests.swift : floating point money # not the rule that fired"
+check "and the refusal says that rule never reads the tests" \
+    "$(tests_run_on "$PLANTED" \
+        "OvationTests/HeldNumberTests.swift : floating point money # not the rule that fired" \
+        | grep -c "^  the allowlist entry 'OvationTests/HeldNumberTests.swift' exempts a test file from 'floating point money', which never reads the tests")" "1"
+check_exit "an app file exempted from the scratch store rule is refused" 3 \
+    tests_status_on "$PLANTED" "Clean.swift : a scratch store deleted by hand # reads only the tests"
+check "and the refusal says that rule reads only the tests" \
+    "$(tests_run_on "$PLANTED" "Clean.swift : a scratch store deleted by hand # reads only the tests" \
+        | grep -c "^  the allowlist entry 'Clean.swift' exempts an app file from 'a scratch store deleted by hand', which reads only the tests")" "1"
+
+# A folder of tests whose every file is exempt has been read not at all, which
+# reports exactly what a clean folder does (L98), so it is refused as the app
+# side refuses an app whose every file is exempt.
+EXEMPTED="$WORK/store-all-exempt/OvationTests"
+mkdir -p "$EXEMPTED"
+printf 'struct QuietTests {\n    func aCase() {}\n}\n' > "$EXEMPTED/QuietTests.swift"
+check_exit "a folder of tests whose every file is exempt is not a pass" 2 \
+    tests_status_on "$EXEMPTED" "OvationTests/QuietTests.swift : a scratch store deleted by hand # the only file"
+check "and it says nothing there was read" \
+    "$(tests_run_on "$EXEMPTED" "OvationTests/QuietTests.swift : a scratch store deleted by hand # the only file" \
+        | grep -c "^CANNOT SCAN: no Swift file under $EXEMPTED was read")" "1"
+
+APPSIDE="$WORK/store-app-side"
+mkdir -p "$APPSIDE"
+cat > "$APPSIDE/Restore.swift" <<'SWIFT'
+struct Restore {
+    func replace(_ url: URL) throws {
+        try FileManager.default.removeItem(at: url)
+        let container = try OvationSchema.container(at: url)
+        _ = container
+    }
+}
+SWIFT
+check_exit "the app's own sources are not under this rule, which is about tests" \
+    0 status_on "$APPSIDE"
+
+MONEYTEST="$WORK/store-other-rules/OvationTests"
+mkdir -p "$MONEYTEST"
+printf 'struct TimingTests {\n    let seconds: Double\n    let zone = TimeZone.current\n}\n' \
+    > "$MONEYTEST/TimingTests.swift"
+check_exit "the app's rules are not applied to the tests, which this rule alone reads" \
+    0 tests_status_on "$MONEYTEST"
+
+check_exit "a folder of tests that is not there is not a pass" \
+    2 tests_status_on "$WORK/store-no-such-folder/OvationTests"
+EMPTYTESTS="$WORK/store-empty/OvationTests"
+mkdir -p "$EMPTYTESTS"
+check_exit "and neither is one holding no Swift" 2 tests_status_on "$EMPTYTESTS"
+check "and it says which folder it could not read" \
+    "$(tests_run_on "$EMPTYTESTS" | grep -c "CANNOT SCAN: no Swift files under $EMPTYTESTS")" "1"
+
+check_exit "a throwaway app root with no tests named reads none of the real ones" \
+    0 status_on "$STORE_APP"
+check "and says so, so a scan of the app alone is not read as a scan of both" \
+    "$(run_on "$STORE_APP" | grep -c 'No test sources were named')" "1"
+
+check "the scratch store rule can be named by an exemption" \
+    "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a scratch store deleted by hand')" "1"
+
+# ---------------------------------------------------------------------------
+# The real roots, once, so the seam is not the only thing ever measured (L246).
+# ---------------------------------------------------------------------------
+check_exit "Ovation's own sources pass, scanned at the real default roots" \
     0 "./$TARGET"
+check "and the real scan reads the tests as well as the app" \
+    "$("./$TARGET" 2>&1 | grep -c -E 'and [0-9]+ test file\(s\)')" "1"
 
 harness_end

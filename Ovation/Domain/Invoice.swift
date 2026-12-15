@@ -775,7 +775,11 @@ extension OvationSchemaV12 {
         /// paid, so ovation#582's rule holds here too: an unpriced draft is never paid.
         /// AND MONEY MUST HAVE ARRIVED: a priced comp totalling nothing reads as paid
         /// there, but nobody paid it, so nothing may say Paid in full of it (L11).
-        var isPaidInFull: Bool { paymentState == .paid && amountPaid > .zero }
+        /// AND THE TOTAL IS NOT BELOW ZERO (ovation#971): credit, not money, is what
+        /// covers such an invoice, and Paid in full would sit beside a negative figure.
+        /// `paymentState` still reads it as paid, because it owes nothing and so must
+        /// stay out of the open invoices held money is offered to.
+        var isPaidInFull: Bool { paymentState == .paid && amountPaid > .zero && total >= .zero }
 
         // MARK: what it says about itself
 

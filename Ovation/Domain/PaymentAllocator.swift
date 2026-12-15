@@ -65,8 +65,10 @@ enum PaymentRecordingRefusal: Error, Equatable {
     case sendIsUnsettled
     /// A cancelled or deleted invoice takes no money (PRD 13, 14d).
     case invoiceIsClosed
-    /// Paid in full already. More money would only be held, and holding it
-    /// against an invoice that owes nothing is not a decision this sheet makes.
+    /// Nothing is owed: paid already, comped, or totalling below zero, so its
+    /// sentence claims no more than that. More money would only be held, and
+    /// holding it against an invoice that owes nothing is not a decision this
+    /// sheet makes.
     case nothingIsOwed
     case noSuchPayment
     /// Only a check has a cleared step (PRD 15).
@@ -88,7 +90,7 @@ enum PaymentRecordingRefusal: Error, Equatable {
         case .invoiceIsClosed:
             return "This invoice was cancelled, so it takes no payment."
         case .nothingIsOwed:
-            return "This invoice is already paid in full, so the payment was not recorded."
+            return "Nothing is owed on this invoice, so the payment was not recorded."
         case .noSuchPayment:
             return "That payment is no longer there, so nothing was cleared."
         case .hasNoClearedStep:

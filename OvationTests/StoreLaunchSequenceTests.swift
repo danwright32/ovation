@@ -36,8 +36,7 @@ struct StoreLaunchSequenceTests {
         // tables inside whatever it is handed and opens what looks like an empty
         // store, destroying the other app's data. Checkpointing or backing up
         // first would also be writing to a file that is not ours.
-        let world = try World()
-        try world.writeForeignStore()
+        let world = try World(foreignStore: true)
 
         let outcome = await world.sequence.run(now: world.instant)
 
@@ -51,8 +50,7 @@ struct StoreLaunchSequenceTests {
 
     @Test("the refusal says what was found and that nothing was touched")
     func theRefusalIsSpecific() async throws {
-        let world = try World()
-        try world.writeForeignStore()
+        let world = try World(foreignStore: true)
 
         _ = await world.sequence.run(now: world.instant)
 
@@ -588,48 +586,49 @@ struct StoreLaunchSequenceTests {
     /// upgrades it, gets a new backup holding that work before anything opens.
     @Test("a store backed up this morning and written since gets a new backup before an upgrade opens it")
     func aSameDayBackupOlderThanTheStoreIsNotEnough() async throws {
-        let backups = URL.temporaryDirectory
-            .appending(path: "ovation-launch-backups-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: backups, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: backups) }
-        // The data directory is the World's, which exists only once it is built,
-        // so the step reads it from here. A service is built per call, as the
-        // app builds one per launch.
-        let dataDirectory = DataDirectoryBox()
-        let world = try World(recordedVersion: Schema.Version(1, 0, 0),
-                              runningVersion: Schema.Version(2, 0, 0),
-                              backupAsked: { now, demand in
-            guard let data = dataDirectory.url else { throw FixtureFailure.noDataDirectory }
-            return try Self.backupService(of: data, into: backups).attemptBackup(demand, now: now)
-        })
-        dataDirectory.url = world.directory
-        try DataDirectory.prepare(world.directory)
-        let service = Self.backupService(of: world.directory, into: backups)
+        // The archives each hold a copy of the store, so their folder is the
+        // helper's to delete. The file it names inside is never written.
+        try await ScratchStore.with("launch-backups") { unused in
+            let backups = unused.deletingLastPathComponent()
+            // The data directory is the World's, which exists only once it is built,
+            // so the step reads it from here. A service is built per call, as the
+            // app builds one per launch.
+            let dataDirectory = DataDirectoryBox()
+            let world = try World(recordedVersion: Schema.Version(1, 0, 0),
+                                  runningVersion: Schema.Version(2, 0, 0),
+                                  backupAsked: { now, demand in
+                guard let data = dataDirectory.url else { throw FixtureFailure.noDataDirectory }
+                return try Self.backupService(of: data, into: backups).attemptBackup(demand, now: now)
+            })
+            dataDirectory.url = world.directory
+            try DataDirectory.prepare(world.directory)
+            let service = Self.backupService(of: world.directory, into: backups)
 
-        // This morning's backup, then the afternoon's work written after it.
-        let morning = try service.takeBackup(now: world.instant).archive
-        let schema = Schema([Client.self])
-        do {
-            let container = try ModelContainer(
-                for: schema, configurations: ModelConfiguration(schema: schema, url: world.storeURL))
-            let context = ModelContext(container)
-            context.insert(Client(name: "Riverside Chorale", taxStatus: .exempt))
-            try context.save()
+            // This morning's backup, then the afternoon's work written after it.
+            let morning = try service.takeBackup(now: world.instant).archive
+            let schema = Schema([Client.self])
+            do {
+                let container = try ModelContainer(
+                    for: schema, configurations: ModelConfiguration(schema: schema, url: world.storeURL))
+                let context = ModelContext(container)
+                context.insert(Client(name: "Riverside Chorale", taxStatus: .exempt))
+                try context.save()
+            }
+            #expect(await world.waitUntilTheStoreIsLetGo() == .checkpointed)
+            let afternoon = try Data(contentsOf: world.storeURL)
+            #expect(try Data(contentsOf: morning.appending(path: "Ovation.store")) != afternoon,
+                    "the afternoon's work has to be missing from the morning backup for this to prove anything")
+
+            let outcome = await world.sequence.run(now: world.instant.addingTimeInterval(6 * 3600))
+
+            #expect(outcome == .opened)
+            let archives = try service.archives()
+            #expect(archives.count == 2, "\(archives.map(\.lastPathComponent))")
+            let fresh = try #require(archives.last)
+            #expect(fresh != morning)
+            #expect(try Data(contentsOf: fresh.appending(path: "Ovation.store")) == afternoon,
+                    "the upgrade's backup holds the store as it was just before the rewrite")
         }
-        #expect(await world.waitUntilTheStoreIsLetGo() == .checkpointed)
-        let afternoon = try Data(contentsOf: world.storeURL)
-        #expect(try Data(contentsOf: morning.appending(path: "Ovation.store")) != afternoon,
-                "the afternoon's work has to be missing from the morning backup for this to prove anything")
-
-        let outcome = await world.sequence.run(now: world.instant.addingTimeInterval(6 * 3600))
-
-        #expect(outcome == .opened)
-        let archives = try service.archives()
-        #expect(archives.count == 2, "\(archives.map(\.lastPathComponent))")
-        let fresh = try #require(archives.last)
-        #expect(fresh != morning)
-        #expect(try Data(contentsOf: fresh.appending(path: "Ovation.store")) == afternoon,
-                "the upgrade's backup holds the store as it was just before the rewrite")
     }
 
     /// A BUILD THAT NEVER BACKS UP UPGRADES ANYWAY, AND SAYS SO (Dan, 2026-09-23).
@@ -1304,8 +1303,7 @@ struct StoreLaunchSequenceTests {
         // Asking would mean reading a store the sequence has just refused to
         // open, and answering "nobody has exported" about a database Ovation
         // could not identify is a claim the check never measured (L11).
-        let world = try World(exportNotices: { _, _ in [.stale(days: 99)] })
-        try world.writeForeignStore()
+        let world = try World(foreignStore: true, exportNotices: { _, _ in [.stale(days: 99)] })
 
         _ = await world.sequence.run(now: world.instant)
 
@@ -1351,8 +1349,7 @@ struct StoreLaunchSequenceTests {
     func arefusedLaunchRecordsNoVersion() async throws {
         // Writing beside a file that is not ours is still writing beside somebody
         // else's file.
-        let world = try World()
-        try world.writeForeignStore()
+        let world = try World(foreignStore: true)
 
         _ = await world.sequence.run(now: world.instant)
 
@@ -1409,8 +1406,7 @@ struct StoreLaunchSequenceTests {
         // Seeding is a WRITE, and the whole reason identify comes first is that
         // every later step writes. A foreign file must not gain three service
         // types.
-        let world = try World()
-        try world.writeForeignStore()
+        let world = try World(foreignStore: true)
 
         _ = await world.sequence.run(now: world.instant)
 
@@ -1470,8 +1466,10 @@ struct StoreLaunchSequenceTests {
         /// writes no marker. `runningVersion` is the build doing the launch. The
         /// defaults AGREE, so a fixture that names neither is an ordinary open that
         /// rewrites nothing, which is what every test written before ovation#505
-        /// was describing.
+        /// was describing. `foreignStore` makes the store there somebody else's
+        /// from the start, so no case has to delete Ovation's own to put one in.
         init(withStore: Bool = true,
+             foreignStore: Bool = false,
              recordedVersion: Schema.Version? = Schema.Version(1, 0, 0),
              runningVersion: Schema.Version = Schema.Version(1, 0, 0),
              checkpoint: (@Sendable (URL) -> StoreCheckpoint.Outcome)? = nil,
@@ -1491,7 +1489,9 @@ struct StoreLaunchSequenceTests {
             try FileManager.default.createDirectory(at: directory,
                                                     withIntermediateDirectories: true)
             storeURL = directory.appending(path: "Ovation.store")
-            if withStore {
+            if withStore, foreignStore {
+                try Self.writeForeignStore(at: storeURL)
+            } else if withStore {
                 let schema = Schema([Client.self])
                 let container = try ModelContainer(
                     for: schema,
@@ -1517,9 +1517,9 @@ struct StoreLaunchSequenceTests {
                 while attempts < 200, StoreCheckpoint.run(storeURL: storeURL) != .checkpointed {
                     attempts += 1
                 }
-                if let recordedVersion {
-                    try StoreVersionMarker.write(recordedVersion, besideStoreAt: storeURL)
-                }
+            }
+            if withStore, let recordedVersion {
+                try StoreVersionMarker.write(recordedVersion, besideStoreAt: storeURL)
             }
 
             store = ProblemsStore(journal: InMemoryProblemsJournal())
@@ -1621,13 +1621,7 @@ struct StoreLaunchSequenceTests {
         /// table and ignored the result, so when the rename matched nothing the
         /// fixture silently produced Ovation's own store and the test failed
         /// against a case it had never built (L100).
-        func writeForeignStore() throws {
-            try? FileManager.default.removeItem(at: storeURL)
-            try? FileManager.default.removeItem(
-                at: directory.appending(path: "Ovation.store-wal"))
-            try? FileManager.default.removeItem(
-                at: directory.appending(path: "Ovation.store-shm"))
-
+        private static func writeForeignStore(at storeURL: URL) throws {
             var handle: OpaquePointer?
             guard sqlite3_open_v2(storeURL.path, &handle,
                                   SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK,
@@ -1685,8 +1679,7 @@ struct StoreLaunchSequenceTests {
     /// sentence false (L11).
     @Test("a foreign store is refused before anything is created beside it")
     func aForeignStoreIsRefusedBeforePreparing() async throws {
-        let world = try World()
-        try world.writeForeignStore()
+        let world = try World(foreignStore: true)
 
         await world.sequence.run(now: world.instant)
 
@@ -1740,8 +1733,7 @@ struct StoreLaunchSequenceTests {
         // Handing on a store the sequence refused to open would give the control
         // a container nobody checked, which is the opposite of what the sequence
         // is for (L98).
-        let world = try World()
-        try world.writeForeignStore()
+        let world = try World(foreignStore: true)
         // A counter the @Sendable hook can raise. The existing Recorder in this
         // file is the same shape and for the same reason.
         final class Box: @unchecked Sendable { var count = 0 }

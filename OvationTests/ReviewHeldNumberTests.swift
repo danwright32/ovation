@@ -23,13 +23,6 @@ struct ReviewHeldNumberTests {
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
     private static let clients = #"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"clients"}"#
 
-    private static func scratchStore(_ label: String) throws -> URL {
-        let directory = URL.temporaryDirectory
-            .appending(path: "ovation-held-\(label)-\(UUID().uuidString)", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory.appending(path: "Ovation.store")
-    }
-
     private static func settingsFile() throws -> URL {
         let folder = URL.temporaryDirectory
             .appending(path: "ovation-held-settings-\(UUID().uuidString)", directoryHint: .isDirectory)
@@ -201,66 +194,66 @@ struct ReviewHeldNumberTests {
 
     @Test("a quit between taking the number and the send gives the number back at the next launch")
     func aQuitBeforeTheSendGivesItBack() async throws {
-        let url = try Self.scratchStore("before-send")
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let reviewedID: UUID
-        let number: Int64
-        do {
-            let container = try OvationSchema.container(at: url)
-            reviewedID = try Self.draft(in: container)
-            let gmail = InvoiceSenderTests.FakeGmail()
-            let review = try await Self.reviewer(container, settings: try Self.settingsFile(), gmail: gmail)
-                .open(try Self.modelID(reviewedID, in: container)).get()
-            number = review.number
-            // THE APP DIES HERE: the sheet is open, nothing closes it, nothing is sent.
-            #expect(gmail.sent.isEmpty)
+        try await ScratchStore.with("held-before-send") { url in
+            let reviewedID: UUID
+            let number: Int64
+            do {
+                let container = try OvationSchema.container(at: url)
+                reviewedID = try Self.draft(in: container)
+                let gmail = InvoiceSenderTests.FakeGmail()
+                let review = try await Self.reviewer(container, settings: try Self.settingsFile(), gmail: gmail)
+                    .open(try Self.modelID(reviewedID, in: container)).get()
+                number = review.number
+                // THE APP DIES HERE: the sheet is open, nothing closes it, nothing is sent.
+                #expect(gmail.sent.isEmpty)
+            }
+
+            let relaunched = try OvationSchema.container(at: url)
+            #expect(try Self.stored(reviewedID, in: relaunched).number == number,
+                    "the store did not hold what the review took, so this proves nothing")
+            let sweep = try await InvoiceNumberAllocator(modelContainer: relaunched).releaseNumbersAbandonedReviewsHeld()
+
+            #expect(sweep.released == [number])
+            let after = try Self.stored(reviewedID, in: relaunched)
+            #expect(after.number == nil)
+            #expect(!after.numberHeldByAReview)
+            let nextID = try Self.draft(in: relaunched, name: try Self.anotherFixture())
+            #expect(try await InvoiceNumberAllocator(modelContainer: relaunched)
+                .allocate(to: try Self.modelID(nextID, in: relaunched)) == number,
+                    "the number went back into the sequence rather than leaving a hole")
         }
-
-        let relaunched = try OvationSchema.container(at: url)
-        #expect(try Self.stored(reviewedID, in: relaunched).number == number,
-                "the store did not hold what the review took, so this proves nothing")
-        let sweep = try await InvoiceNumberAllocator(modelContainer: relaunched).releaseNumbersAbandonedReviewsHeld()
-
-        #expect(sweep.released == [number])
-        let after = try Self.stored(reviewedID, in: relaunched)
-        #expect(after.number == nil)
-        #expect(!after.numberHeldByAReview)
-        let nextID = try Self.draft(in: relaunched, name: try Self.anotherFixture())
-        #expect(try await InvoiceNumberAllocator(modelContainer: relaunched)
-            .allocate(to: try Self.modelID(nextID, in: relaunched)) == number,
-                "the number went back into the sequence rather than leaving a hole")
     }
 
     @Test("a quit after the attempt was written keeps the number, whatever Dan says afterwards")
     func aQuitDuringTheSendKeepsIt() async throws {
-        let url = try Self.scratchStore("during-send")
-        defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
-        let reviewedID: UUID
-        let number: Int64
-        do {
-            let container = try OvationSchema.container(at: url)
-            reviewedID = try Self.draft(in: container)
-            let gmail = StoreReadingGmail(container: container, invoiceID: reviewedID)
-            let review = try await Self.reviewer(container, settings: try Self.settingsFile(), gmail: gmail)
-                .open(try Self.modelID(reviewedID, in: container)).get()
-            number = review.number
-            await review.send()
-            // THE APP DIES HERE: Gmail has the message, and it never answered.
+        try await ScratchStore.with("held-during-send") { url in
+            let reviewedID: UUID
+            let number: Int64
+            do {
+                let container = try OvationSchema.container(at: url)
+                reviewedID = try Self.draft(in: container)
+                let gmail = StoreReadingGmail(container: container, invoiceID: reviewedID)
+                let review = try await Self.reviewer(container, settings: try Self.settingsFile(), gmail: gmail)
+                    .open(try Self.modelID(reviewedID, in: container)).get()
+                number = review.number
+                await review.send()
+                // THE APP DIES HERE: Gmail has the message, and it never answered.
+            }
+
+            let relaunched = try OvationSchema.container(at: url)
+            let allocator = InvoiceNumberAllocator(modelContainer: relaunched)
+            #expect(try await allocator.releaseNumbersAbandonedReviewsHeld().released.isEmpty)
+            #expect(try Self.stored(reviewedID, in: relaunched).number == number)
+
+            // DAN SAYS IT DID NOT GO, and the number still stays (Dan, 2026-09-21).
+            try await SendSettler(modelContainer: relaunched)
+                .markNotSent(try Self.modelID(reviewedID, in: relaunched))
+            #expect(try await allocator.releaseNumbersAbandonedReviewsHeld().released.isEmpty,
+                    "a later launch gave back the number of an invoice that may have gone")
+            #expect(try Self.stored(reviewedID, in: relaunched).number == number)
+            let nextID = try Self.draft(in: relaunched, name: try Self.anotherFixture())
+            #expect(try await allocator.allocate(to: try Self.modelID(nextID, in: relaunched)) == number + 1)
         }
-
-        let relaunched = try OvationSchema.container(at: url)
-        let allocator = InvoiceNumberAllocator(modelContainer: relaunched)
-        #expect(try await allocator.releaseNumbersAbandonedReviewsHeld().released.isEmpty)
-        #expect(try Self.stored(reviewedID, in: relaunched).number == number)
-
-        // DAN SAYS IT DID NOT GO, and the number still stays (Dan, 2026-09-21).
-        try await SendSettler(modelContainer: relaunched)
-            .markNotSent(try Self.modelID(reviewedID, in: relaunched))
-        #expect(try await allocator.releaseNumbersAbandonedReviewsHeld().released.isEmpty,
-                "a later launch gave back the number of an invoice that may have gone")
-        #expect(try Self.stored(reviewedID, in: relaunched).number == number)
-        let nextID = try Self.draft(in: relaunched, name: try Self.anotherFixture())
-        #expect(try await allocator.allocate(to: try Self.modelID(nextID, in: relaunched)) == number + 1)
     }
 
     // MARK: the sweep's own rules
