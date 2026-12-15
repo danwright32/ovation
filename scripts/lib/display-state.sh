@@ -21,7 +21,10 @@
 #
 # THREE ANSWERS, NOT TWO. A log that cannot be read, or that holds no display
 # event, is said and is not the display being off: refusing there would refuse
-# every run on a Mac whose log had just been rotated.
+# every run on a Mac whose log had just been rotated. It is not the display
+# being on either. A display off for longer than the log keeps reads that way,
+# so the display is woken there too, once, and the log read once more: a wake
+# changes nothing on a display that is on, and a hold does not turn one on.
 #
 # A DISPLAY FOUND OFF BEFORE THE SUITE IS WOKEN, NOT REFUSED. Pushes are made
 # overnight while the display sleeps, and a runner that refused there would stop
@@ -62,8 +65,9 @@
 # DISPLAY_WAKE_POLL_SECONDS, and DISPLAY_HOLD_PID to nothing. `display_is_off`
 # sets DISPLAY_OFF and DISPLAY_OFF_SINCE in the caller when it succeeds,
 # DISPLAY_WAKE_TRIED when it ran the wake and DISPLAY_HELD when it started the
-# hold. The caller runs `display_release` on every way out while
-# DISPLAY_HOLD_PID is set.
+# hold. The caller runs `display_release` on every way out of the RUN while
+# DISPLAY_HOLD_PID is set, and nowhere before that: a hold let go in the middle
+# of the wait for the locks is not started again.
 
 # How many times the power log is read after the wake before the display is
 # taken to have stayed off.
@@ -113,40 +117,41 @@ display_release() {
   fi
 }
 
-# Asks macOS to wake the display, then reads the power log until it says on.
-# Succeeds when it does. $1 is when the display went off.
+# Asks macOS to wake the display, then reads the power log until it says on, at
+# most $1 times. Succeeds when it does, and otherwise leaves the last reading
+# in DISPLAY_WAKE_READ.
 display_wake() {
-  [ -n "${DISPLAY_WAKE_COMMAND}" ] || return 1
-  local woke reading="" n=0
+  local readings="$1" woke reading="" n=0
   DISPLAY_WAKE_TRIED=yes
-  echo "==> The display is off (the power log's last display event: off at $1), before the hosted suite."
-  echo "    Waking it for the run: ${DISPLAY_WAKE_COMMAND} (ovation#972)."
   bash -c "${DISPLAY_WAKE_COMMAND}" >/dev/null 2>&1
   woke=$?
   if [ "${woke}" -ne 0 ]; then
     echo "==> NOTE: the wake command failed (exit ${woke}). The power log is read all the same."
   fi
-  while [ "${n}" -lt "${DISPLAY_WAKE_READINGS}" ]; do
+  while [ "${n}" -lt "${readings}" ]; do
     n=$((n + 1))
     reading="$(display_reading)"
     if [ "${reading%% *}" = on ]; then
-      echo "==> The display came on after the wake (on at ${reading#* }, reading ${n} of ${DISPLAY_WAKE_READINGS})."
+      echo "==> The display came on after the wake (on at ${reading#* }, reading ${n} of ${readings})."
       return 0
     fi
-    [ "${n}" -ge "${DISPLAY_WAKE_READINGS}" ] || sleep "${DISPLAY_WAKE_POLL_SECONDS}"
+    [ "${n}" -ge "${readings}" ] || sleep "${DISPLAY_WAKE_POLL_SECONDS}"
   done
-  echo "==> The display stayed off after the wake: ${DISPLAY_WAKE_READINGS} readings of the power log, the last of them ${reading}."
+  DISPLAY_WAKE_READ="${reading}"
   return 1
 }
 
 # Succeeds when the display is off and that is acted on. $1 is `before` or
 # `after`, for the hosted suite. Every other answer is printed, and fails.
-# `before` starts the hold and wakes a display found off; `after`, and a
-# `before` that succeeds, let the hold go.
+# `before` starts the hold and wakes a display found off or not found at all;
+# `after`, and a `before` that succeeds, let the hold go.
 display_is_off() {
   [ -n "${DISPLAY_LOG_COMMAND}" ] || return 1
-  local reading state detail off=1 acted=yes
+  local reading state detail off=1 acted=yes wakes=""
   [ "${GITHUB_ACTIONS:-}" != "true" ] || acted=""
+  if [ "$1" = before ] && [ -n "${acted}" ] && [ -n "${DISPLAY_WAKE_COMMAND}" ]; then
+    wakes=yes
+  fi
   reading="$(display_reading)"
   state="${reading%% *}"
   detail="${reading#* }"
@@ -161,15 +166,32 @@ display_is_off() {
       if [ -z "${acted}" ]; then
         echo "==> NOTE: the power log says the display is off (off at ${detail}), $1 the hosted suite."
         echo "    On a GitHub runner that is printed and not acted on (ovation#972)."
-      elif [ "$1" != before ] || ! display_wake "${detail}"; then
+      elif [ -n "${wakes}" ]; then
+        echo "==> The display is off (the power log's last display event: off at ${detail}), before the hosted suite."
+        echo "    Waking it for the run: ${DISPLAY_WAKE_COMMAND} (ovation#972)."
+        if ! display_wake "${DISPLAY_WAKE_READINGS}"; then
+          echo "==> The display stayed off after the wake: ${DISPLAY_WAKE_READINGS} readings of the power log, the last of them ${DISPLAY_WAKE_READ}."
+          off=0
+        fi
+      else
+        off=0
+      fi
+      if [ "${off}" -eq 0 ]; then
         DISPLAY_OFF="$1"
         DISPLAY_OFF_SINCE="${detail}"
-        off=0
       fi
       ;;
     *)
       echo "==> NOTE: could not tell whether the display is on: ${detail}."
-      echo "    The run continues. A hosted suite that hangs here may be a display that is off (ovation#972)."
+      if [ -z "${wakes}" ]; then
+        echo "    The run continues. A hosted suite that hangs here may be a display that is off (ovation#972)."
+      else
+        echo "    Waking it in case it is off: ${DISPLAY_WAKE_COMMAND} (ovation#972)."
+        if ! display_wake 1; then
+          echo "    After the wake the reading is: ${DISPLAY_WAKE_READ}."
+          echo "    The run continues. A hosted suite that hangs here may be a display that is off."
+        fi
+      fi
       ;;
   esac
   if [ "$1" = after ] || [ "${off}" -eq 0 ]; then

@@ -83,7 +83,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 409
+harness_begin "test runner lock tests" 422
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -3252,6 +3252,106 @@ stage_display off
 OUT972Q="$(WAKE="'$WORK/wake-does-nothing.sh' fail" run_display "'$WORK/display-live.sh'" "echo HOSTED-972Q-RAN; $HOSTED_PASSES")"; ST972Q=$?
 check "a wake command that fails is said, and the display it left off makes the run unmeasured" \
     "$ST972Q:$(count_of "$OUT972Q" 'HOSTED-972Q-RAN'):$(count_of "$OUT972Q" '^==> NOTE: the wake command failed \(exit 3\)')" "8:0:1"
+
+# A LOG WITH NO DISPLAY EVENT CANNOT SAY THE DISPLAY IS ON, so the display is
+# woken there too. A display off for longer than the power log keeps reads that
+# way, a hold does not turn a display on, and a wake changes nothing on a
+# display that is on.
+stage_display no-event
+OUT972U="$(WAKE="'$WORK/wake-works.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972U-RAN; $HOSTED_PASSES")"; ST972U=$?
+check "a power log with no display event wakes the display all the same, once, and the run goes on" \
+    "$ST972U:$(count_of "$OUT972U" 'HOSTED-972U-RAN'):$(grep -c . "$WAKES" 2>/dev/null)" "0:1:1"
+check "and a display the wake turned on is said to have come on" \
+    "$(count_of "$OUT972U" '^==> The display came on after the wake \(on at 2026-12-15 09:51:03 -0500')" "1"
+
+stage_display no-event
+OUT972V="$(WAKE="'$WORK/wake-does-nothing.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972V-RAN; $HOSTED_PASSES")"; ST972V=$?
+check "a log still holding no display event after the wake is said both times, and the run goes on" \
+    "$ST972V:$(count_of "$OUT972V" 'HOSTED-972V-RAN'):$(grep -c . "$WAKES" 2>/dev/null):$(count_of "$OUT972V" '^==> NOTE: could not tell whether the display is on')" "0:1:1:2"
+
+# THE HOLD OUTLIVES THE WAIT FOR THE LOCKS, AND ENDS WITH THE RUN.
+#
+# A run that takes Downbeat's lock and finds Overture's busy lets Downbeat's go
+# and waits again. The hold on the display was once let go with it, so the rest
+# of the wait and the whole hosted suite ran unheld while the run's last lines
+# said the display had been held. Overture's lock is kept busy here until the
+# runner has been turned away from it, which a flock that records each refusal
+# shows, and the hold must still be running when the suite starts.
+#
+# A hold that a failing case leaves behind is stopped here by the process id it
+# recorded, so a red run leaves nothing running.
+end_staged_hold() {
+    [ -s "$HOLD_PID_FILE" ] || return 0
+    kill "$(cat "$HOLD_PID_FILE")" 2>/dev/null || true
+}
+# Takes Overture's lock and keeps it until the file named is removed, never for
+# a fixed time. Sets STAGED_HOLDER.
+keep_file_lock_while() {
+    ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c 'while [ -e "$1" ]; do sleep 0.02; done' _ "$1" ) &
+    STAGED_HOLDER=$!
+}
+TURNED_AWAY="$WORK/flock-turned-away"
+printf '%s\n' '#!/bin/bash' \
+    "'$SUITE_FLOCK' \"\$@\"" \
+    'status=$?' \
+    "[ \"\$status\" -eq 0 ] || echo busy >> '$TURNED_AWAY'" \
+    'exit "$status"' > "$WORK/flock-recording.sh"
+chmod +x "$WORK/flock-recording.sh"
+
+rm -rf "$DIR_LOCK"; : > "$FILE_LOCK"; rm -f "$TURNED_AWAY"
+stage_display on
+HOLD_SENTINEL972R="$WORK/hold-972r"; : > "$HOLD_SENTINEL972R"
+keep_file_lock_while "$HOLD_SENTINEL972R"
+HOLDER972R="$STAGED_HOLDER"
+harness_wait_for "Overture's lock to be taken by HOLDER972R" 100 0.05 staged_file_lock_held
+OUTFILE972R="$WORK/run-972r.out"; : > "$OUTFILE972R"
+( FLOCK_OVERRIDE="$WORK/flock-recording.sh" TIMEOUT_OVERRIDE=60 HOLD="'$WORK/hold.sh'" \
+    run_display "'$WORK/display-live.sh'" "$HOLD_WATCH; $HOSTED_PASSES" > "$OUTFILE972R" 2>&1 ) &
+RUNNER972R=$!
+harness_wait_for "the runner to be turned away from Overture's lock (972R)" 400 0.05 test -s "$TURNED_AWAY"
+rm -f "$HOLD_SENTINEL972R"; wait "$HOLDER972R" 2>/dev/null || true
+wait "$RUNNER972R"; ST972R=$?
+check "a hold started before a wait that was turned away from Overture's lock is still running when the suite starts" \
+    "$ST972R:$(grep -c '^HOLD-RUNNING-DURING$' "$OUTFILE972R")" "0:1"
+check "and it is let go once the suite has been read" \
+    "$(hold_state)" "gone"
+end_staged_hold
+rm -rf "$DIR_LOCK"
+
+# Stopped while the hosted suite runs. The hosted command blocks on a sentinel
+# this case removes, so nothing here is timed.
+rm -rf "$DIR_LOCK"; : > "$FILE_LOCK"
+stage_display on
+IN_HOSTED972S="$WORK/in-hosted-972s"; HOLD_HOSTED972S="$WORK/hold-hosted-972s"
+rm -f "$IN_HOSTED972S"; : > "$HOLD_HOSTED972S"
+GITHUB_ACTIONS='' OVATION_DISPLAY_LOG_COMMAND="'$WORK/display-live.sh'" OVATION_DISPLAY_HOLD_COMMAND="'$WORK/hold.sh'" \
+    start_stoppable_runner "$WORK/run-972s.out" "touch '$IN_HOSTED972S'; while [ -e '$HOLD_HOSTED972S' ]; do sleep 0.02; done; $HOSTED_PASSES"
+harness_wait_for "the hosted command to start inside both locks (972S)" 200 0.05 test -e "$IN_HOSTED972S"
+harness_wait_for "the hold to have recorded what it was told (972S)" 200 0.05 test -s "$HOLD_TOLD"
+HELD972S="$(hold_state)"
+kill -TERM "$STOPPABLE_PID"
+rm -f "$HOLD_HOSTED972S"
+stopped_status "$STOPPABLE_PID"
+check "a run stopped while it holds the display on exits with status 143, and its hold ends with it" \
+    "$HELD972S:$STOPPED:$(hold_state)" "running:143:gone"
+end_staged_hold
+rm -rf "$DIR_LOCK"
+
+# Gave up waiting for the locks, so the suite never ran and nothing read the
+# display after it.
+: > "$FILE_LOCK"
+stage_display on
+HOLD_SENTINEL972T="$WORK/hold-972t"; : > "$HOLD_SENTINEL972T"
+keep_file_lock_while "$HOLD_SENTINEL972T"
+HOLDER972T="$STAGED_HOLDER"
+harness_wait_for "Overture's lock to be taken by HOLDER972T" 100 0.05 staged_file_lock_held
+OUT972T="$(TIMEOUT_OVERRIDE=1 HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972T-RAN; $HOSTED_PASSES")"; ST972T=$?
+harness_wait_for "the hold to have started before the run gave up (972T)" 100 0.05 test -s "$HOLD_PID_FILE"
+check "a run that gave up waiting for the locks ran no suite, and its hold on the display ended with it" \
+    "$([ "$ST972T" -ne 0 ] && echo nonzero || echo zero):$(count_of "$OUT972T" 'HOSTED-972T-RAN'):$(hold_state)" "nonzero:0:gone"
+end_staged_hold
+rm -f "$HOLD_SENTINEL972T"; wait "$HOLDER972T" 2>/dev/null || true
+rm -rf "$DIR_LOCK"
 
 
 # EVERY INVOCATION OF THE REAL RUNNER SETS BOTH MACHINE SEAMS (ovation#152).

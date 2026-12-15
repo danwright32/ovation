@@ -489,12 +489,6 @@ release_locks() {
     xcode_project_read_end "${XCODE_PROJECT}" "${PROJECT_READER_PID}"
     PROJECT_READER_PID=""
   fi
-  # A hold left on the display would keep it lit after a run that gave up on the
-  # locks or was stopped (ovation#972). Set only once lib/display-state.sh has
-  # started one.
-  if [ -n "${DISPLAY_HOLD_PID:-}" ]; then
-    display_release
-  fi
 }
 # AND A RUN TOLD TO STOP, STOPS (ovation#274). This was one trap for EXIT, INT
 # and TERM, and a trap on INT or TERM that only cleans up RETURNS to the script:
@@ -517,9 +511,22 @@ release_locks() {
 # foreground command exits normally after the shell got INT, bash takes that
 # command as having handled it and does not run this trap. Ctrl+C, and `kill`
 # (TERM) to this pid, both stop the run.
-trap release_locks EXIT
-trap 'release_locks; exit 130' INT
-trap 'release_locks; exit 143' TERM
+#
+# THE HOLD ON THE DISPLAY ENDS WITH THE RUN, NEVER WITH A LOCK (ovation#972).
+# release_locks is also called in the middle of the wait, each time this run
+# takes Downbeat's lock and finds Overture's busy, and a hold let go there left
+# the rest of the wait and the whole hosted suite unheld. So the hold is let go
+# only here, on the way out, and by lib/display-state.sh once the suite has been
+# read. DISPLAY_HOLD_PID is set only once that library has started one.
+release_on_the_way_out() {
+  release_locks
+  if [ -n "${DISPLAY_HOLD_PID:-}" ]; then
+    display_release
+  fi
+}
+trap release_on_the_way_out EXIT
+trap 'release_on_the_way_out; exit 130' INT
+trap 'release_on_the_way_out; exit 143' TERM
 
 # Ovation does not own flock, it inherits the dependency from Overture, so this
 # is the one that will be absent on a fresh machine. Say so BY NAME with the
