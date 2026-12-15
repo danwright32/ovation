@@ -598,7 +598,7 @@ check_exit "a comment naming the shape is not a finding" 0 status_on "$SAID"
 # THE AMOUNT STILL OWED READ RAW (ovation#959).
 #
 # `amountOutstanding` goes below nothing once more money is applied than the
-# invoice comes to, and the PDF head printed it so while the foot printed $0.00.
+# invoice comes to, so a surface reading it raw disagrees with one that floors it.
 # What is shown reads `amountDue`, floored once on the invoice; the raw figure is
 # read only in Domain and Export. Each shape is planted in the folders the rule
 # refuses it in and the folders it allows it in.

@@ -378,8 +378,8 @@ RAW_OWED_RULE = {
     ),
     "because": (
         "amountOutstanding goes below nothing once more money is applied than the "
-        "invoice comes to, and the PDF's head printed it so while its foot printed "
-        "$0.00 (ovation#959). What a person is shown, and any decision about what "
+        "invoice comes to, so two surfaces reading it raw and floored state two "
+        "answers for one invoice. What a person is shown, and any decision about what "
         "to show, reads invoice.amountDue, floored once on the invoice. The raw "
         "figure is read only in Domain and Export, where it is arithmetic or the "
         "record."
