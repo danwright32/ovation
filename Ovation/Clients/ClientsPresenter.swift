@@ -299,11 +299,12 @@ struct ClientsPresenter: Equatable {
 
     /// Each payment still holding money, named by how it arrived (PRD 14l): money
     /// that came off an invoice it was recorded against is an overpayment on that
-    /// invoice (`Payment.overpaidInvoice`), anything else a deposit. Oldest first.
+    /// invoice (`Payment.overpaidInvoice`), anything else a deposit. Oldest first,
+    /// and payments received the same day by id, since `payments` has no order.
     private static func arrivals(of client: Client) -> [Arrival] {
         client.payments
             .filter { $0.unallocated > .zero }
-            .sorted { $0.receivedOn.dayKey < $1.receivedOn.dayKey }
+            .sorted { ($0.receivedOn.dayKey, $0.id.uuidString) < ($1.receivedOn.dayKey, $1.id.uuidString) }
             .map { payment in
                 let invoice = payment.overpaidInvoice
                 let words = invoice?.number.map { "Overpaid on invoice \(String($0))" }

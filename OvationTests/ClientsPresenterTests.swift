@@ -167,6 +167,28 @@ struct ClientsPresenterTests {
         #expect(Set(said) == ["Overpaid on invoice 1126"])
     }
 
+    @Test("two payments received the same day keep one order, whatever order the store gives them")
+    func sameDayArrivalsKeepOneOrder() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harborlight Ballet")
+        let received = try #require(BusinessCalendar.day(forKey: "2026-09-03"))
+        let smaller = Payment(client: client, amount: Money(dollars: 100), method: .zelle, receivedOn: received)
+        smaller.id = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000002"))
+        let larger = Payment(client: client, amount: Money(dollars: 200), method: .zelle, receivedOn: received)
+        larger.id = try #require(UUID(uuidString: "00000000-0000-0000-0000-000000000001"))
+        context.insert(smaller)
+        context.insert(larger)
+
+        var listed: Set<[String]> = []
+        for read in 0..<40 {
+            client.payments = read.isMultiple(of: 2) ? [smaller, larger] : [larger, smaller]
+            let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+            listed.insert(presenter.pages[client.id]?.arrivals.map(\.amount) ?? [])
+        }
+
+        #expect(listed == [["$200.00", "$100.00"]])
+    }
+
     @Test("money placed from held money and given back still reads as the deposit it arrived as")
     func agivenBackDepositIsStillADeposit() throws {
         let context = try Self.store()
