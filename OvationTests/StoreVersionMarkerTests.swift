@@ -12,10 +12,11 @@ import Testing
 /// backup taken before any of it.
 struct StoreVersionMarkerTests {
 
-    // Every case runs inside `ScratchStore.with`, so a container a case opens is
-    // released when its closure returns, and the folder is deleted only once
-    // nothing holds a file in it. A `defer` that deleted it could run while the
-    // store was still open, which SQLite reports as "vnode unlinked while in use".
+    // A case that puts a store on disk runs inside `ScratchStore.with`, so a
+    // container it opens is released when its closure returns, and the folder
+    // is deleted only once nothing holds a file in it. A `defer` that deleted it
+    // could run while the store was still open, which SQLite reports as "vnode
+    // unlinked while in use".
 
     // MARK: the marker itself
 
