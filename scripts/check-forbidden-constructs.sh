@@ -180,9 +180,11 @@ global queues share one pool of threads, and it stops growing at a ceiling:
 that many threads are waiting, nothing else queued on a global queue runs. A
 thread that waits holds its place in that pool for as long as it waits, so the
 rule refuses what puts blocking work there and what makes a thread wait:
-`DispatchQueue.global`, a `.wait(` that is not awaited (a semaphore's, a
-group's, a condition's), and `.sync` or `.asyncAndWait` onto a queue. Work that
-blocks goes through `BlockingWork`, which starts a thread for it.
+`DispatchQueue.global`, the same queue written `.global(` where its type is
+inferred or sits on the line above, `concurrentPerform`, a `.wait(` that is not
+awaited (a semaphore's, a group's, a condition's), and `.sync` or
+`.asyncAndWait` onto a queue. Work that blocks goes through `BlockingWork`,
+which starts a thread for it.
 
 NO FILE IS EXEMPT BY BEING THE HELPER. `App/BlockingWork.swift` holds none of
 these, and it is read like every other file, so the pool cannot come back at
@@ -196,9 +198,11 @@ awaits it; an `await` written on the line above its call reads as a wait that
 blocks; a wait that follows another awaited call on one line is missed, and so
 is a `sync` whose brace opens on the next line. A wait inside work that
 `BlockingWork` already gave a thread is refused as well, because a line cannot
-show where it runs, and takes an exemption with its reason. It does not look
-for a sleep, a child process waited on, a lock, a blocking read, or a queue the
-app makes for itself.
+show where it runs, and takes an exemption with its reason. A method of the
+app's own called `global` and given arguments is refused like the queue. It
+does not look for a sleep, a child process waited on, a lock, a blocking read,
+an `OperationQueue`, a global queue reached through a name of the app's own, or
+a queue the app makes for itself.
 
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
@@ -644,6 +648,10 @@ SHARED_POOL_RULE = {
         "queue.sync(execute: work)",
         "queue.sync(flags: .barrier) { total = 0 }",
         "queue.asyncAndWait { total += 1 }",
+        "group.notify(queue: .global()) { copy() }",
+        "let pool: DispatchQueue = .global(qos: .userInitiated)",
+        ".global(qos: .utility).async { copy() }",
+        "DispatchQueue.concurrentPerform(iterations: 64) { index in copy(index) }",
     ),
     "allowed": (
         "let outcome = await answer.wait()",
@@ -655,11 +663,16 @@ SHARED_POOL_RULE = {
         "process.waitUntilExit()",
         "defaults.synchronize()",
         "await BlockingWork.untilItAnswers { copy() }",
+        "let frame = proxy.frame(in: .global)",
     ),
     "pattern": re.compile(
         r"\b(DispatchQueue\s*\.\s*global)\b"
         r"|\.\s*(wait)\s*\("
         r"|\.\s*(sync|asyncAndWait)\s*[({]"
+        # Where the type is inferred, or sits on the line above. The paren keeps
+        # SwiftUI's `.global` coordinate space out of it.
+        r"|\.\s*(global)\s*\("
+        r"|\b(concurrentPerform)\b"
     ),
     "because": (
         "Dispatch's global queues share one pool of threads that stops growing at "
@@ -954,8 +967,12 @@ def shared_pool_findings(lines):
                 if _AWAITED.search(code, 0, match.start()):
                     continue
                 token = ".wait("
-            else:
+            elif match.group(3):
                 token = "." + match.group(3)
+            elif match.group(4):
+                token = ".global("
+            else:
+                token = "concurrentPerform"
             findings.append((number, token))
     return findings
 

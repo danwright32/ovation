@@ -68,7 +68,7 @@ harness_begin "forbidden construct tests" \
     $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
-       + 15 + POOLED_COUNT + UNPOOLED_COUNT))
+       + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -993,7 +993,24 @@ while IFS= read -r SHAPE; do
     printf 'struct Worker {\n    func work() async {\n        %s\n    }\n}\n' \
         "$SHAPE" > "$POOLBAD/Worker.swift"
     check_exit "$SHAPE is refused" 1 status_on "$POOLBAD"
+    # By THIS rule: a shape some other rule refused would exit 1 just the same.
+    check "and it is the shared pool rule that refuses it" \
+        "$(run_on "$POOLBAD" | grep -c -F '(blocking work on the shared dispatch pool)')" "1"
 done <<< "$POOLED"
+
+# A GLOBAL QUEUE WRITTEN WITHOUT ITS TYPE. Where Swift can infer `DispatchQueue`
+# the queue is written `.global(`, which is how a queue argument is usually
+# passed, and the type's name may sit on the line above or nowhere at all.
+check "the shared pool rule names a global queue passed as an argument, with no type written" \
+    "$(printf '%s\n' "$POOLED" | grep -c -F -x 'group.notify(queue: .global()) { copy() }')" "1"
+check "and one whose type is on the declaration" \
+    "$(printf '%s\n' "$POOLED" | grep -c -F -x 'let pool: DispatchQueue = .global(qos: .userInitiated)')" "1"
+check "and one whose type is on the line above" \
+    "$(printf '%s\n' "$POOLED" | grep -c -F -x '.global(qos: .utility).async { copy() }')" "1"
+check "and concurrentPerform, which runs on the same pool and blocks its caller" \
+    "$(printf '%s\n' "$POOLED" | grep -c -F 'DispatchQueue.concurrentPerform(')" "1"
+check "and it lets SwiftUI's global coordinate space through, which is no queue" \
+    "$(printf '%s\n' "$UNPOOLED" | grep -c -F -x 'let frame = proxy.frame(in: .global)')" "1"
 
 n=0
 while IFS= read -r SHAPE; do
