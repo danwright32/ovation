@@ -437,6 +437,7 @@ UNORDERED_PICK_RULE = {
         "client.invoices.compactMap(\\.number).max()",
         "invoice.shoots.first(where: { $0.id == shootID })",
         "invoice.lineItems.first { $0.persistentModelID == lineID }",
+        "if let shoot = invoice.shoots.first(where: { $0.id == id }) { use(shoot) }",
         "invoice.allocations.isEmpty ? nil : invoice.number",
         "invoice.sentMessages.count",
         "(shoot.invoice?.lineItems ?? []).count",
@@ -499,8 +500,11 @@ def _chain(code, index):
             members.append((name.group(0), ""))
             index = name.end()
             continue
-        # A trailing closure opens on the same line as what it follows.
+        # A trailing closure opens on the same line as what it follows. After a
+        # call's own argument list, a brace opens the statement's body instead.
         if code[ahead] == "{" and "\n" not in code[index:ahead]:
+            if members and members[-1][1].endswith(")"):
+                break
             end = _closing(code, ahead, "{", "}")
             if members:
                 members[-1] = (members[-1][0], members[-1][1] + code[ahead:end + 1])
