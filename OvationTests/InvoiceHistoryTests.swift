@@ -770,6 +770,23 @@ struct InvoiceHistoryTests {
         #expect(presses.line(for: "sent", atRest: .refused(Self.changedSinceSent)) == .refused(Self.changedSinceSent))
     }
 
+    @Test("a press still opening when the invoice is read again shows it is opening, and its refusal is not said over the newer reading")
+    func apressAnsweredAfterARereadSaysNothingStale() {
+        var presses = InvoiceHistory.PDFPresses()
+        _ = presses.press("sent")
+
+        presses.readAgain()
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .opening, "the press still running stopped showing")
+        let takenWhileOpening = presses.press("sent")
+        #expect(!takenWhileOpening, "a second press was taken while the first was still opening")
+
+        presses.finish("sent", refusal: Self.changedSinceSent)
+        #expect(presses.line(for: "sent", atRest: .openPDF) == .openPDF,
+                "a refusal from before the reading was said over it")
+        let takenAfter = presses.press("sent")
+        #expect(takenAfter, "the control could not be pressed once the old press ended")
+    }
+
     /// THE WAY BACK. What stopped a press can pass (a copy that could not be written,
     /// a Mac that could not open it), so the sentence may not be the end of it.
     @Test("Try again is a press like the first: it takes the sentence down, shows it started, and comes to its own answer")

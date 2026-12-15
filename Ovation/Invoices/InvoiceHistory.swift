@@ -180,15 +180,23 @@ struct InvoiceHistory: Equatable {
         /// above Try again.
         mutating func finish(_ id: String, refusal: String?) {
             opening.remove(id)
+            if pressedBeforeTheReading.remove(id) != nil { return }
             refused[id] = refusal
         }
 
         /// The invoice was read again, and a kept PDF a press was refused over is
         /// verified again with it, so what stands at rest is newer than anything a
         /// press was told.
+        ///
+        /// A PRESS STILL OPENING goes on showing it is opening and keeps a second
+        /// press out, but what it comes to was decided against the earlier reading,
+        /// so its refusal is not said over this one.
         mutating func readAgain() {
             refused = [:]
+            pressedBeforeTheReading = opening
         }
+
+        private var pressedBeforeTheReading: Set<String> = []
 
         /// What stands under the entry now, given what stood there when the screen
         /// was read. A sentence at rest stands whatever was pressed, because there
