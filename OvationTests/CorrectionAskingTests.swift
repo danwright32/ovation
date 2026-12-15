@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#951, PRD 11e and 11f. What the invoice screen's asking panel says about
+/// ovation#951, PRD 11e. What the invoice screen's asking panel says about
 /// a correction: Discard correction asks first with its consequence, and a
 /// correction that cannot be discarded is told why under the question it was
 /// asked, with only Close.

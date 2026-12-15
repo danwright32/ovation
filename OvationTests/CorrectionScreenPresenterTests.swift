@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#951, PRD 11a to 11f. The invoice screen while a correction waits: it
+/// ovation#951, PRD 11a to 11e. The invoice screen while a correction waits: it
 /// draws what the correction would charge, in place, and says of every figure that
 /// it is not sent. The invoice it corrects is read for what the client has and for
 /// the money on it, and is never changed.
@@ -232,7 +232,7 @@ struct CorrectionScreenPresenterTests {
         #expect(screen.lines.map(\.amount) == ["500.00", "60.00", "75.00"], "it is still the correction that is drawn")
     }
 
-    // MARK: D9, D10 and D11: what the asking panel is told
+    // MARK: D9 and D10: what the asking panel is told
 
     @Test("Discard asks about the invoice by number and says what stays, for the total the client has")
     func discardNamesItsConsequence() async throws {

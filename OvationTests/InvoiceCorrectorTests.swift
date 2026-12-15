@@ -25,7 +25,7 @@ struct InvoiceCorrectorTests {
         let correction = try #require(read.correction, "nothing was opened")
         #expect(correction.persistentModelID == id)
         #expect(correction.charges == read.charges)
-        #expect(correction.taxStatus == .notExempt, "it follows the client's status now, not the first send's")
+        #expect(correction.taxStatus == .notExempt, "it keeps the status the invoice was sent with, not the client's now")
         #expect(correction.charges.pricing.total == read.total)
         #expect(correction.charges.pricing.tax > .zero)
         #expect(correction.openedOn == World.today)

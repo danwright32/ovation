@@ -4,7 +4,7 @@ import Testing
 import ViewInspector
 @testable import Ovation
 
-/// ovation#951, PRD 11a to 11f. Correcting a sent invoice, driven the way Dan drives
+/// ovation#951, PRD 11a to 11e. Correcting a sent invoice, driven the way Dan drives
 /// it: the invoice opened from its row, Edit and resend pressed in the Edit menu,
 /// and the correction changed on the invoice's own screen, against a real store
 /// with the real writer.
@@ -800,7 +800,7 @@ struct CorrectionScreenTests {
         #expect(try world.corrections().count == 1)
     }
 
-    // MARK: D10 and D11: the refusals
+    // MARK: D10: the refusal
 
     @Test("Cancel this invoice on an invoice being corrected is refused under its own question, with only Close")
     func cancelIsRefusedWhileACorrectionWaits() async throws {
