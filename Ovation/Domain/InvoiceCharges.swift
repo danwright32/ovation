@@ -101,6 +101,28 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
         Line.amount(billedHours: billedHours(of: line), unitAmount: line.unitAmount)
     }
 
+    /// The shoots charged by their times that have no hours yet: one of a shoot's
+    /// two times is missing and no line of its own gives hours.
+    ///
+    /// THE ONE RULE FOR WHICH SHOOTS ARE WAITING ON A TIME. `isUnpriced` and the
+    /// invoice's send refusals both read it, so a surface drawing `no price` and a
+    /// control saying which time is missing cannot disagree about one invoice.
+    ///
+    /// IT ASKS WHAT IS CHARGED, NOT WHAT THE SHOOT RECORDS. A shoot with no typed
+    /// times whose line already carries hours has a price, and asking the shoot
+    /// alone would refuse every imported row, since those carry hours and were
+    /// never timed.
+    var shootsWithNoHours: [Shoot] {
+        shoots.filter { shoot in
+            (shoot.shotFrom == nil || shoot.shotUntil == nil)
+                && !lines.contains { $0.shootID == shoot.id && billedHours(of: $0) != nil }
+        }
+    }
+
+    /// Whether a shoot here is charged by its times and has no hours yet. Its
+    /// total is then not a price, so nothing paid against it settles it.
+    var isUnpriced: Bool { !shootsWithNoHours.isEmpty }
+
     var pricing: InvoicePricing {
         let charged = Money.sum(of: lines.map(amount(of:)))
         let credit = referralCredit?.amount ?? .zero
@@ -143,11 +165,16 @@ extension InvoiceCharges {
         taxStatus = invoice.taxStatusCharged
         discount = invoice.discount
         referralCredit = invoice.referralCredit
-        shoots = invoice.orderedShoots.map {
-            Shoot(id: $0.id, name: $0.name, when: $0.when, venue: $0.venue,
-                  bookingKey: $0.bookingKey, shotFrom: $0.shotFrom, shotUntil: $0.shotUntil)
-        }
+        shoots = invoice.orderedShoots.map(\.asCharged)
         lines = invoice.orderedLineItems.map(Line.reading)
+    }
+}
+
+extension Shoot {
+    /// This stored shoot as it is charged.
+    var asCharged: InvoiceCharges.Shoot {
+        InvoiceCharges.Shoot(id: id, name: name, when: when, venue: venue,
+                             bookingKey: bookingKey, shotFrom: shotFrom, shotUntil: shotUntil)
     }
 }
 
@@ -219,6 +246,26 @@ extension InvoiceCharges {
         return changed
     }
 
+    /// The invoice without one shoot, and without the lines that charge for it, so
+    /// the price follows the shoots left.
+    ///
+    /// THE LAST SHOOT STAYS. An invoice whose only shoot did not happen is
+    /// cancelled, and taking the shoot off would leave an invoice for nothing.
+    ///
+    /// THE DATES STAY AS THEY ARE, the invoice date and the due date both: a shoot
+    /// that did not happen does not change when the invoice was issued.
+    ///
+    /// Nothing on screen offers it yet: ovation#992 adds removing a shoot to the
+    /// correction, and calls this.
+    func removingShoot(_ id: UUID) throws -> InvoiceCharges {
+        guard shoots.contains(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchShootToRemove }
+        guard shoots.count > 1 else { throw InvoiceChargesRefusal.onlyShoot }
+        var changed = self
+        changed.shoots.removeAll { $0.id == id }
+        changed.lines.removeAll { $0.shootID == id }
+        return changed
+    }
+
     /// One shoot moved to another day, the invoice date with it.
     ///
     /// THE INVOICE IS DATED FROM ITS SHOOTS, as a draft from a booking is, so the
@@ -249,6 +296,57 @@ extension InvoiceCharges {
             else { throw InvoiceChargesRefusal.dueDateCannotBeWorkedOut }
             changed.dueDate = moved
         }
+        return changed
+    }
+
+    /// One flat line more, after the lines already charged.
+    ///
+    /// FLAT, WITH NO SHOOT AND NO HOURS, as a line added to a draft is: a charge on
+    /// the invoice that hours must never multiply. No amount is refused.
+    func addingLine(_ id: UUID, summary: String, unitAmount: Money, serviceTypeID: UUID?) throws -> InvoiceCharges {
+        let words = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { throw InvoiceChargesRefusal.summaryIsBlank }
+        guard !lines.contains(where: { $0.id == id }) else { throw InvoiceChargesRefusal.namesARowTwice }
+        var changed = self
+        changed.lines.append(Line(id: id, summary: words, hours: nil, unitAmount: unitAmount,
+                                  serviceTypeID: serviceTypeID, shootID: nil))
+        return changed
+    }
+
+    /// One line charged as another service type, at another amount, in the place
+    /// and under the id it had. Its hours are left as they are, so the rules for
+    /// what a line's hours may become are `editingLine`'s and are not met here.
+    func chargingLine(_ id: UUID, as summary: String, serviceTypeID: UUID?,
+                      unitAmount: Money) throws -> InvoiceCharges {
+        guard let index = lines.firstIndex(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchLine }
+        var changed = try editingLine(id, summary: summary, hours: lines[index].hours, unitAmount: unitAmount)
+        changed.lines[index].serviceTypeID = serviceTypeID
+        return changed
+    }
+
+    /// When one shoot started. The line it prices follows, since a shoot's line is
+    /// charged by the shoot's times.
+    func settingStart(_ time: ClockTime, ofShoot id: UUID) throws -> InvoiceCharges {
+        guard let index = shoots.firstIndex(where: { $0.id == id }) else { throw ShootTimesRefusal.noSuchShoot }
+        var changed = self
+        changed.shoots[index].shotFrom = time
+        return changed
+    }
+
+    /// When one shoot ended.
+    func settingEnd(_ time: ClockTime, ofShoot id: UUID) throws -> InvoiceCharges {
+        guard let index = shoots.firstIndex(where: { $0.id == id }) else { throw ShootTimesRefusal.noSuchShoot }
+        var changed = self
+        changed.shoots[index].shotUntil = time
+        return changed
+    }
+
+    /// The invoice falling due on another day, by the one rule for a due date
+    /// against an invoice date.
+    func dueOn(_ day: BusinessDate) throws -> InvoiceCharges {
+        if Self.isDue(day, before: invoiceDate) { throw InvoiceDueDateRefusal.beforeTheInvoiceDate }
+        var changed = self
+        changed.dueDate = day
         return changed
     }
 
@@ -283,6 +381,10 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
     case noSuchLine
     /// The shoot is not on this invoice.
     case noSuchShoot
+    /// The shoot to take off is not on this invoice.
+    case noSuchShootToRemove
+    /// The invoice's only shoot would be taken off.
+    case onlyShoot
     /// The line would print with no words.
     case summaryIsBlank
     /// Hours of zero or less charge for no time.
@@ -316,6 +418,10 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
             return "That line is no longer on this invoice, so nothing was changed."
         case .noSuchShoot:
             return "That shoot is no longer on this invoice, so its date was not changed."
+        case .noSuchShootToRemove:
+            return "That shoot is no longer on this invoice, so nothing was removed."
+        case .onlyShoot:
+            return "This is the invoice's only shoot, so it stays. If the shoot did not happen, discard the correction and cancel the invoice."
         case .summaryIsBlank:
             return "A line needs words, or it prints with nothing to say what it charges for."
         case .hoursNotAboveZero:

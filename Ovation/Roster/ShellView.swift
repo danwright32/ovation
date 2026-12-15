@@ -96,6 +96,11 @@ struct ShellView: View {
     /// cancelling and redrafting it, answering with what happened. Nil where this
     /// launch has no store to write to, and then the Edit menu has no action.
     var writeCancellation: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?
+    /// ovation#951, PRD 11a to 11e. One change to the correction of the sent
+    /// invoice on screen: opening it, changing it or discarding it, answering with a
+    /// sentence where it changed nothing. Nil where this launch has no store to
+    /// write to, and then the Edit menu has no action and the screen no controls.
+    var writeCorrection: ((PersistentIdentifier, CorrectionChange) async -> String?)?
 
     /// ovation#568. The Clients screen, derived in the same read as the list, or
     /// nil where that read failed (or in a hosted test written before it existed).
@@ -200,6 +205,10 @@ struct ShellView: View {
         /// is closed. A panel kept inside the screen would lose the outcome it was
         /// about to say when the screen is rebuilt after the write.
         var cancelAsking: CancelInvoiceAsking?
+        /// ovation#951. The asking panel for the correction waiting on this invoice:
+        /// Discard correction's question, or why it is not discarded. Held
+        /// here for the reason the cancel panel is.
+        var correctionAsking: CorrectionAsking?
     }
 
     /// The invoice being worked on and what the shell holds about it, or nil while
@@ -318,6 +327,10 @@ struct ShellView: View {
         }
         if onScreen?.cancelAsking != nil {
             return "The \(InvoiceEditCommand.cancelInvoiceTitle) panel is open. "
+                 + "Close it before starting a new invoice."
+        }
+        if onScreen?.correctionAsking != nil {
+            return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."
         }
         return nil
@@ -941,6 +954,88 @@ struct ShellView: View {
         edits?.cancelInvoice = writeCancellation == nil ? nil : { invoice in
             askToCancel(invoice)
         }
+        edits?.editAndResend = writeCorrection == nil ? nil : { invoice in
+            Task { await corrected(invoice, .open) }
+        }
+    }
+
+    // MARK: correcting a sent invoice (ovation#951)
+
+    /// One change to the correction, written and then read back, so the band, the
+    /// lines, the money block and the foot change together or not at all.
+    ///
+    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's beside the due
+    /// date, a line's under the table, and anything else in the head.
+    private func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async {
+        guard let write = writeCorrection else { return }
+        let refusal = await write(invoice, change)
+        landed(on: invoice) { held in
+            switch change {
+            case .dueDate: held.refusedDate = refusal
+            case .addLine, .line, .removeLine: held.refusedLine = refusal
+            case .open, .startTime, .endTime, .shootDay, .discard: held.refusedWrite = refusal
+            }
+            // A waiting correction takes the payment sheet off the screen, so the
+            // sheet is closed with it: one left flagged open would refuse a new
+            // invoice with nothing to close, and come back when the correction
+            // is discarded.
+            if held.presenter?.correction != nil {
+                held.payingIsOpen = false
+                held.refusedPayment = nil
+            }
+        }
+    }
+
+    /// What the screen does with the correction waiting on the invoice it shows, or
+    /// nil where none waits or this launch cannot write one.
+    private func correctionControls(for held: OnScreen) -> InvoiceScreenView.CorrectionControls? {
+        guard writeCorrection != nil, held.presenter?.correction != nil else { return nil }
+        let invoice = held.id
+        return InvoiceScreenView.CorrectionControls(
+            change: { change in Task { await corrected(invoice, change) } },
+            askToDiscard: { askToDiscardTheCorrection(of: invoice) })
+    }
+
+    /// Opens Discard correction's panel on its question, or on the refusal where
+    /// the screen already knows the correction may not be discarded.
+    private func askToDiscardTheCorrection(of invoice: PersistentIdentifier) {
+        guard let held = onScreen, held.id == invoice, held.cancelAsking == nil,
+              let facts = held.presenter?.correction else { return }
+        onScreen?.correctionAsking = .discard(invoice, question: facts.discardQuestion,
+                                              consequence: facts.discardConsequence,
+                                              refusal: facts.whyNotDiscarded)
+    }
+
+    private func pressedTheCorrectionPanel(_ press: CorrectionAsking.Press) {
+        guard var asking = onScreen?.correctionAsking else { return }
+        switch asking.press(press) {
+        case .nothing:
+            onScreen?.correctionAsking = asking
+        case .close:
+            onScreen?.correctionAsking = nil
+        case .discard:
+            onScreen?.correctionAsking = asking
+            Task { await discardedTheCorrection(of: asking.invoice) }
+        }
+    }
+
+    /// Discards the correction, then re-reads the invoice, so the screen goes back
+    /// to the sent invoice whole or stays on the correction saying why.
+    private func discardedTheCorrection(of invoice: PersistentIdentifier) async {
+        guard let write = writeCorrection else { return }
+        let refusal = await write(invoice, .discard)
+        guard var asking = onScreen?.correctionAsking, asking.invoice == invoice else {
+            // The panel is gone, so there is nowhere to say it; the screen still
+            // has to stop describing the invoice as it was.
+            landed(on: invoice) { $0.refusedWrite = refusal }
+            return
+        }
+        switch asking.finished(refusal: refusal) {
+        case .stay:
+            landed(on: invoice) { $0.correctionAsking = asking }
+        case .close:
+            landed(on: invoice) { $0.correctionAsking = nil }
+        }
     }
 
     // MARK: cancelling (ovation#47)
@@ -952,14 +1047,25 @@ struct ShellView: View {
     /// the panel floats over that screen and names its number, so a press that
     /// arrives about any other invoice opens nothing.
     private func askToCancel(_ invoice: PersistentIdentifier) {
-        guard let held = onScreen, held.id == invoice,
+        guard let held = onScreen, held.id == invoice, held.correctionAsking == nil,
               let facts = held.presenter?.cancelling else { return }
-        onScreen?.cancelAsking = CancelInvoiceAsking(invoice: invoice, number: facts.number,
-                                                     refusal: facts.refusal)
+        onScreen?.cancelAsking = CancelInvoiceAsking(
+            invoice: invoice, number: facts.number, refusal: facts.refusal,
+            refusalKeepsTheQuestion: facts.refusalKeepsTheQuestion)
     }
 
-    /// The panel as the screen draws it, or nil while it is closed.
+    /// The panel as the screen draws it, or nil while it is closed. The screen asks
+    /// one thing at a time, and each panel is opened only while no other is.
     private func askingControls(for held: OnScreen) -> InvoiceScreenView.AskingControls? {
+        if let asking = held.correctionAsking, asking.invoice == held.id {
+            return InvoiceScreenView.AskingControls(
+                panel: asking.panel,
+                press: { action in
+                    guard let press = CorrectionAsking.Press(rawValue: action.id) else { return }
+                    pressedTheCorrectionPanel(press)
+                },
+                escape: asking.escapes ? { pressedTheCorrectionPanel(asking.wayOut) } : nil)
+        }
         guard let asking = held.cancelAsking, asking.invoice == held.id else { return nil }
         return InvoiceScreenView.AskingControls(
             panel: asking.panel,
@@ -1067,6 +1173,7 @@ struct ShellView: View {
                     refusedResend: held.refusedResend,
                     history: historyControls(for: held),
                     asking: askingControls(for: held),
+                    correcting: correctionControls(for: held),
                     inspection: screenInspection)
                 // THE SCREEN IS THE INVOICE'S, NOT THIS PLACE IN THE WINDOW'S. One
                 // invoice can take another's place without the list between them

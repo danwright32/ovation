@@ -73,6 +73,8 @@ enum CancellationRefusal: Error, Equatable {
     case sendIsUnsettled
     /// It has been cancelled or dismissed already, carrying the day it happened.
     case alreadyClosed(on: String)
+    /// A correction to it is waiting to be sent (ovation#46).
+    case correctionIsWaiting
     case noSuchInvoice
 
     /// Why this invoice may not be cancelled, or nil when it may: every refusal a
@@ -86,6 +88,11 @@ enum CancellationRefusal: Error, Equatable {
         if let closure = invoice.closure {
             return .alreadyClosed(on: closure.closedOn.dayKey)
         }
+
+        // ASKED BEFORE EVERY OTHER RULE, because it is the one Dan clears himself:
+        // an answer about money or the tax year would send him elsewhere while his
+        // own unsent edit is what stands in the way.
+        if invoice.correction != nil { return .correctionIsWaiting }
 
         // A SENT INVOICE OR A NUMBERED ONE NEVER SENT (Dan, ovation#45). The number
         // may be on a copy somebody saw, so a gap in the sequence is explained by a
@@ -140,6 +147,9 @@ enum CancellationRefusal: Error, Equatable {
         case .alreadyClosed(let day):
             return "This invoice was already closed on \(day), and closing it again would "
                 + "overwrite the reason and the date recorded then. Nothing has been changed."
+        case .correctionIsWaiting:
+            return "A correction to this invoice is waiting, so it is not canceled. Discard the "
+                + "correction first, then cancel it. Nothing has been changed."
         case .noSuchInvoice:
             return "That invoice is no longer in the store, so there was nothing to cancel. "
                 + "It may have been removed by another window since this one read it."
