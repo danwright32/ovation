@@ -256,22 +256,17 @@ final class YearEndExportCommand {
                                             range: TaxExportRange, now: Date,
                                             container: ModelContainer)
         async -> YearEndExport.Outcome {
-        // A DISPATCH QUEUE, NOT `Task.detached`. This work BLOCKS: it reads the
-        // whole store and writes, reads back and verifies the export folder's
-        // CSVs, manifest and every kept PDF copy. The
-        // cooperative pool is about one thread per core and does not grow, so a
-        // blocked thread there is never given back and enough of them starve
-        // every other await in the app (L241). `Task.detached` reads like "run
-        // this somewhere else" and somewhere else is that same fixed pool; the
-        // global queue grows. check-forbidden-constructs.sh holds the whole tree
-        // to this, and caught this line being written the wrong way round.
-        await withCheckedContinuation { continuation in
-            DispatchQueue.global(qos: .userInitiated).async {
-                continuation.resume(returning: perform(
-                    directory: directory, log: ExportRunLog(url: runRecord),
+        // ON A THREAD OF ITS OWN. This work BLOCKS: it reads the whole store and
+        // writes, reads back and verifies the export folder's CSVs, manifest and
+        // every kept PDF copy. Neither shared pool can afford that: the
+        // cooperative pool is about one thread per core and does not grow, and
+        // the pool behind dispatch's global queues stops growing at a ceiling
+        // everything on a global queue shares. check-forbidden-constructs.sh
+        // holds the whole tree to both.
+        await BlockingWork.untilItAnswers {
+            perform(directory: directory, log: ExportRunLog(url: runRecord),
                     documents: DocumentStore(root: documents),
-                    range: range, now: now, container: container))
-            }
+                    range: range, now: now, container: container)
         }
     }
 

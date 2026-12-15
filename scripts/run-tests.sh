@@ -299,6 +299,36 @@ test_domains() {
 
 count_lines() { printf '%s' "$1" | grep -c . || true; }
 
+# ---------------------------------------------------------------------------
+# A HOSTED SUITE RUN WITH THE DISPLAY OFF IS UNMEASURED (ovation#972).
+#
+# A window opened while the display is off never finishes its animation, so the
+# hosted suite hangs or fails there for a reason that is not in the code. The
+# measurement, and how the display is read, are in lib/display-state.sh.
+#
+# THE DISPLAY IS READ TWICE: before the wait for the sibling locks, so a display
+# that is off costs no wait and no hosted run, and again when the suite ends,
+# because in the hang this was written against the display went off half an hour
+# into the run. A display found off either time makes the run UNMEASURED: exit 8,
+# its own code, never a pass and never the suite's own failure. What the suite
+# did to this Mac is still judged, so a deleted live store or a write to live
+# data stays a refusal. The rest of the run is not stopped for it: the shell and
+# pure suites open no windows, and what they found stands.
+#
+# NOT READ FOR A STAGED RUN THAT NAMES NO LOG. A run with an injected hosted
+# command opens no window, and the runner's own suite stages hundreds of them:
+# reading this Mac's real display there would fail that suite whenever Dan's
+# screen was asleep. OVATION_DISPLAY_LOG_COMMAND names a stand-in log.
+# ---------------------------------------------------------------------------
+DISPLAY_LOG_COMMAND="${OVATION_DISPLAY_LOG_COMMAND:-}"
+if [ -z "${DISPLAY_LOG_COMMAND}" ] && [ -z "${HOSTED_TEST_COMMAND}" ]; then
+  DISPLAY_LOG_COMMAND="pmset -g log"
+fi
+# Empty while every reading said on or could not tell; `before` or `after` once
+# one said off.
+DISPLAY_OFF=""
+DISPLAY_OFF_SINCE=""
+
 # A STORE DELETED WHILE STILL OPEN FAILS THE RUN (ovation#632). SQLite prints
 # "vnode unlinked while in use" when a test removes a store that a container
 # still holds, and every case still passes, so the line scrolled by on every run
@@ -1488,6 +1518,12 @@ else
   # exit 0, so a renamed target would silently stop running these while the gate
   # stayed green (L98, L288). The count is read back and a run that executed no
   # tests is refused.
+  # Sourced here and not at the top: what the push gate counts as read by the
+  # Xcode phase is derived from this region, and a change to how the display is
+  # read is a change to whether the hosted suite runs.
+  # shellcheck source=lib/display-state.sh
+  require_lib "${REPO_ROOT}/scripts/lib/display-state.sh"
+  . "${REPO_ROOT}/scripts/lib/display-state.sh"
   if [ "${STATUS}" -eq 0 ]; then
     if [ "${ONLY_TARGET}" = "OvationTests" ]; then
       # The filter is in the pure suite, so the hosted half has nothing to run and
@@ -1500,6 +1536,13 @@ else
       # with an injected command, so the real hosted run would be meaningless here.
       # No lock is taken for a suite that does not run.
       echo "==> Hosted suite skipped: the pure command was injected and no hosted one was."
+    elif display_is_off before; then
+      # Asked before the wait for the sibling locks, so neither is taken for a
+      # suite that will not run.
+      echo "==> UNMEASURED: the display is off (the power log's last display event: off at ${DISPLAY_OFF_SINCE}),"
+      echo "    so the hosted suite was NOT run and neither test lock was taken (ovation#972)."
+      echo "    A window opened while the display is off never finishes its animation, so the"
+      echo "    suite hangs or fails for a reason that is not in the code."
     else
       # WHO WENT AHEAD, AND A RECORD OF EVERY WAIT (ovation#236).
       #
@@ -1837,7 +1880,18 @@ else
       echo "==> ${SHOT_COUNT} screenshots captured into ${SHOT_DIR}."
     fi
 
-    if [ "${HOSTED_STATUS}" -ne 0 ]; then
+    if display_is_off after; then
+      # The suite's own verdict is set aside, passing or failing: neither was
+      # measured. What it did to this Mac is still judged.
+      echo "==> UNMEASURED: the display was off when the hosted suite ended (the power log's last"
+      echo "    display event: off at ${DISPLAY_OFF_SINCE}). What the suite reported, exit ${HOSTED_STATUS}, is not a"
+      echo "    measurement of the code: a window opened while the display is off never finishes"
+      echo "    its animation (ovation#972)."
+      if grep -qF "${VNODE_MARKER}" <<<"${HOSTED_OUTPUT}"; then
+        refuse_deleted_live_store <<<"${HOSTED_OUTPUT}"
+        STATUS=7
+      fi
+    elif [ "${HOSTED_STATUS}" -ne 0 ]; then
       STATUS="${HOSTED_STATUS}"
     # A HERE STRING, NOT A PIPE (ovation#241). This asked
     # `printf ... | grep -qE ...`, and under the `set -o pipefail` at the top of
@@ -1926,6 +1980,20 @@ if [ -n "${DOMAINS_BRACKETED}" ]; then
       echo "==> No ovation.tests. preference domain was left behind ($(count_lines "${DOMAINS_BEFORE}") before, $(count_lines "${DOMAINS_AFTER}") after)."
     fi
   fi
+fi
+
+# A DISPLAY THAT WAS OFF ENDS THE RUN UNMEASURED, with its own code (ovation#972).
+# It never overwrites a real failure: a red shell or pure suite, a leak into live
+# data and a preference domain left behind have each set their own code by here.
+if [ "${STATUS}" -eq 0 ] && [ -n "${DISPLAY_OFF}" ]; then
+  if [ "${DISPLAY_OFF}" = before ]; then
+    echo "==> The run is UNMEASURED: the display was off, so the hosted suite did not run." >&2
+  else
+    echo "==> The run is UNMEASURED: the display was off by the time the hosted suite ended." >&2
+  fi
+  echo "    That is not a pass and not a failure. Nothing else in the run failed." >&2
+  echo "    Wake the display and run this again." >&2
+  STATUS=8
 fi
 
 # A SHELL SUITE THAT COULD NOT MEASURE ENDS THE RUN NON-ZERO, at the END rather

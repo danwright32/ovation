@@ -85,8 +85,8 @@ RUNS_ONLY_ONCE = re.compile(r"\bhasLaunched\b")
 # NOT `Task.detached`, which `check-forbidden-constructs.sh` refuses in this
 # tree and which caught this in the writing: the cooperative pool is about one
 # thread per core and does not grow, so blocking work on it starves every other
-# await. `BlockingWork` is Downbeat's helper, ported for this, and it uses a
-# dispatch queue that DOES grow, under a deadline.
+# await. `BlockingWork` is Downbeat's helper, ported for this, and it runs the
+# work on a thread of its own, under a deadline.
 #
 # ovation#507: THE BACKUP'S OWN HELPERS COUNT. `LaunchBackupOutcome.run` and
 # `.reverify` are BlockingWork with the wait sized for what is copied, and they

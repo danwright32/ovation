@@ -56,10 +56,19 @@ PICKS_COUNT="$(printf '%s\n' "$PICKS" | grep -c .)"
 ORDERED="$([ -x "./$TARGET" ] && "./$TARGET" --list-unordered-pick-allowed 2>/dev/null)"
 ORDERED_COUNT="$(printf '%s\n' "$ORDERED" | grep -c .)"
 
+# The shared pool rule's shapes are an EIGHTH and NINTH list (ovation#972): the
+# waits and global queues it must refuse and the lines it must let through, one
+# line each as it would be written.
+POOLED="$([ -x "./$TARGET" ] && "./$TARGET" --list-shared-pool 2>/dev/null)"
+POOLED_COUNT="$(printf '%s\n' "$POOLED" | grep -c .)"
+UNPOOLED="$([ -x "./$TARGET" ] && "./$TARGET" --list-shared-pool-allowed 2>/dev/null)"
+UNPOOLED_COUNT="$(printf '%s\n' "$UNPOOLED" | grep -c .)"
+
 harness_begin "forbidden construct tests" \
     $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
-       + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT))
+       + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
+       + 15 + POOLED_COUNT + UNPOOLED_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -957,6 +966,116 @@ check "and says so, so a scan of the app alone is not read as a scan of both" \
 
 check "the scratch store rule can be named by an exemption" \
     "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a scratch store deleted by hand')" "1"
+
+# ---------------------------------------------------------------------------
+# BLOCKING WORK ON THE SHARED DISPATCH POOL (ovation#972).
+#
+# Dispatch's global queues share one pool of threads that stops growing at a
+# ceiling, and a thread made to wait holds its place there. Each refused shape
+# and each allowed line is planted in a plain type. The planted file is the
+# year end export's old line, a global queue two lines inside a continuation.
+# ---------------------------------------------------------------------------
+check "the shared pool rule names a global queue" \
+    "$(printf '%s\n' "$POOLED" | grep -c -F 'DispatchQueue.global(')" "2"
+check "and a wait on a semaphore" \
+    "$(printf '%s\n' "$POOLED" | grep -c -F -x 'semaphore.wait()')" "1"
+check "and a wait on a group" \
+    "$(printf '%s\n' "$POOLED" | grep -c -F -x 'group.wait()')" "1"
+check "and a sync onto a queue" \
+    "$(printf '%s\n' "$POOLED" | grep -c -F -x 'queue.sync { total += 1 }')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    POOLBAD="$WORK/shared-pool-$n"
+    mkdir -p "$POOLBAD"
+    printf 'struct Worker {\n    func work() async {\n        %s\n    }\n}\n' \
+        "$SHAPE" > "$POOLBAD/Worker.swift"
+    check_exit "$SHAPE is refused" 1 status_on "$POOLBAD"
+done <<< "$POOLED"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    POOLOK="$WORK/shared-pool-allowed-$n"
+    mkdir -p "$POOLOK"
+    printf 'struct Worker {\n    func work() async {\n        %s\n    }\n}\n' \
+        "$SHAPE" > "$POOLOK/Worker.swift"
+    check_exit "$SHAPE passes" 0 status_on "$POOLOK"
+done <<< "$UNPOOLED"
+
+EXPORTED="$WORK/shared-pool-planted"
+mkdir -p "$EXPORTED/Export"
+cat > "$EXPORTED/Export/Command.swift" <<'SWIFT'
+enum Command {
+    static func offTheMainActor(directory: URL) async -> Outcome {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: perform(directory: directory))
+            }
+        }
+    }
+}
+SWIFT
+check "a global queue inside a continuation is refused, naming the file and the line" \
+    "$(run_on "$EXPORTED" | grep -c -F -x '  Export/Command.swift:4: DispatchQueue.global (blocking work on the shared dispatch pool)')" "1"
+check "and names the rule, with the helper that gives the work a thread of its own" \
+    "$(run_on "$EXPORTED" | grep -c '^blocking work on the shared dispatch pool: .*BlockingWork')" "1"
+
+# THE HELPER IS READ LIKE ANY OTHER FILE. It starts a thread of its own and so
+# holds none of these, and an allowance for it would let the pool back in at the
+# one place every blocking call goes through.
+HELPER="$WORK/shared-pool-helper"
+mkdir -p "$HELPER/App"
+printf 'enum BlockingWork {\n    static func start(_ work: @escaping () -> Void) {\n        DispatchQueue.global().async { work() }\n    }\n}\n' \
+    > "$HELPER/App/BlockingWork.swift"
+check "a global queue in the helper itself is refused" \
+    "$(run_on "$HELPER" | grep -c -F 'App/BlockingWork.swift:3: DispatchQueue.global')" "1"
+
+POOLTALK="$WORK/shared-pool-comment"
+mkdir -p "$POOLTALK"
+cat > "$POOLTALK/Worker.swift" <<'SWIFT'
+struct Worker {
+    // Never DispatchQueue.global().async here, and never semaphore.wait().
+    func work() async { await BlockingWork.untilItAnswers { copy() } }
+}
+SWIFT
+check_exit "a comment naming a global queue and a wait is not a finding" 0 status_on "$POOLTALK"
+
+POOLQUOTE="$WORK/shared-pool-string"
+mkdir -p "$POOLQUOTE"
+cat > "$POOLQUOTE/Worker.swift" <<'SWIFT'
+struct Worker {
+    let hint = "queue.sync { } and group.wait() hold a thread while they wait"
+}
+SWIFT
+check_exit "a string naming a sync and a wait is not a finding" 0 status_on "$POOLQUOTE"
+
+# One wait a line cannot show to be harmless still has the route every rule has:
+# its own file, its own rule, its own reason.
+WAITING="$WORK/shared-pool-wait"
+mkdir -p "$WAITING"
+printf 'struct Worker {\n    func work() {\n        semaphore.wait()\n    }\n}\n' > "$WAITING/Worker.swift"
+check_exit "a file exempted from the rule by name, with a reason, is not refused" \
+    0 status_on "$WAITING" \
+    "Worker.swift : blocking work on the shared dispatch pool # waits inside work BlockingWork already gave a thread"
+check_exit "and an exemption from another rule does not lift this one" \
+    1 status_on "$WAITING" \
+    "Worker.swift : blocking work on the cooperative pool # a reason for the other pool"
+check "the shared pool rule can be named by an exemption" \
+    "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'blocking work on the shared dispatch pool')" "1"
+
+# THE OLDER RULE USED TO SEND PEOPLE TO THE POOL THIS ONE REFUSES. Its sentence
+# told whoever wrote a detached task to use a global queue, so the two rules
+# would have answered each other for ever.
+check "the cooperative pool rule no longer recommends a global queue" \
+    "$(run_on "$WORK/bad-Task.detached" | grep -c 'global queue, which grows')" "0"
+check "and names the helper in its place" \
+    "$(run_on "$WORK/bad-Task.detached" | grep -c '^blocking work on the cooperative pool: .*BlockingWork')" "1"
+check "the refusal for a wait names the wait, never the source line" \
+    "$(run_on "$WAITING" | grep -c -F -x '  Worker.swift:3: .wait( (blocking work on the shared dispatch pool)')" "1"
 
 # ---------------------------------------------------------------------------
 # The real roots, once, so the seam is not the only thing ever measured (L246).

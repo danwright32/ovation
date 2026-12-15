@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 107
+harness_begin "git hooks tests" 110
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -148,6 +148,17 @@ check "a red suite refuses the push" \
 # only machine that has ever been in that state (ovation#135, ovation#143, L156).
 check "and it says why, rather than failing silently" \
     "$(printf '%s' "$OUT7" | grep -c 'Push refused')" "1"
+
+# 7b. A suite the runner calls UNMEASURED because the display was off (its exit
+#     8, ovation#972) refuses too, in its own words: nothing failed, so it is
+#     never called red, and what to do about it is not what to do about a red.
+OUT7B="$(hook "exit 8")"; ST7B=$?
+check "a run left unmeasured by a display that was off refuses the push" \
+    "$([ "$ST7B" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7B" | grep -c 'Push refused')" "nonzero:1"
+check "and says the display was off and how to get a measured run" \
+    "$(printf '%s' "$OUT7B" | grep -c 'pre-push: the display was off'):$(printf '%s' "$OUT7B" | grep -c 'wake the display and push again')" "1:1"
+check "and never calls it a red suite" \
+    "$(printf '%s' "$OUT7B" | grep -c 'the suite is RED')" "0"
 
 # 8. The documented escape hatch works, and SAYS it was used. An override that
 #    can happen quietly is one that happens by accident.

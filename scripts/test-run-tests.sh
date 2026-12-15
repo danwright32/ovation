@@ -44,7 +44,8 @@ unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_SHELL_SUITES OVATION_SHOT_DIR TEST_RUNNER_OVATION_SHOT_DIR \
       OVATION_APP_CHANGES_ROOT OVATION_APP_CHANGES_BASE OVATION_APP_BUILD_COMMAND \
       OVATION_PURE_TESTS_ROOT OVATION_TEST_LOCK_PRIORITY \
-      OVATION_SYMBOL_ARCHIVE_LOG OVATION_SYMBOL_ARCHIVE_RECORD_STAGED
+      OVATION_SYMBOL_ARCHIVE_LOG OVATION_SYMBOL_ARCHIVE_RECORD_STAGED \
+      OVATION_DISPLAY_LOG_COMMAND
 
 # THE TOOL THIS WHOLE SUITE NEEDS, ASKED FOR ONCE (L41), AND ITS ABSENCE IS NOT A
 # FAILURE (L411).
@@ -81,7 +82,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 369
+harness_begin "test runner lock tests" 387
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -3005,6 +3006,106 @@ OUT591B="$(OVATION_LIVE_DATA_PROCESS_LIST="$WORK/installed-open" \
 rm -f "$LIVE_DATA_ROOT/Ovation-Debug/leaked"
 check "but a change it does not explain still fails the run as a leak" \
     "$ST591B:$(count_of "$OUT591B" '^LIVE DATA CHANGED while the tests ran')" "7:1"
+
+
+# ---------------------------------------------------------------------------
+# A HOSTED SUITE RUN WITH THE DISPLAY OFF IS UNMEASURED (ovation#972).
+#
+# A window opened while the display is off never finishes its animation, and 64
+# of them left a hosted run hanging with nothing wrong in the code. So the runner
+# reads the display before it waits for the locks and again when the suite ends,
+# from the power log's last display event, and a run it finds off is neither a
+# pass nor a failure: it has a code and a sentence of its own.
+#
+# THE LOG LINES ARE THIS MAC'S OWN, copied from `pmset -g log`: the display going
+# off at 01:43:19 on 2026-12-15, the assertion powerd released in the same
+# second, whose NAME holds the words "display is on" and is not an event, and
+# the display coming back at 09:51:03.
+# ---------------------------------------------------------------------------
+WENT_OFF='2026-12-15 01:43:19 -0500 Notification        	Display is turned off                                                      	          '
+CAME_ON='2026-12-15 09:51:03 -0500 Notification        	Display is turned on                                                       	          '
+POWERD_LET_GO='2026-12-15 01:43:19 -0500 Assertions          	PID 349(powerd) Released PreventUserIdleSystemSleep "Powerd - Prevent sleep while display is on" 15:00:04  id:0x0x1000091f2 [System: PrevIdle]          '
+printf '%s\n%s\n%s\n' \
+    '2026-12-14 10:43:14 -0500 Notification        	Display is turned on                                                       	          ' \
+    "$WENT_OFF" "$POWERD_LET_GO" > "$WORK/power-off.log"
+printf '%s\n%s\n%s\n' "$WENT_OFF" "$POWERD_LET_GO" "$CAME_ON" > "$WORK/power-on.log"
+printf '%s\n' "$POWERD_LET_GO" > "$WORK/power-no-event.log"
+
+# GITHUB_ACTIONS is set to nothing unless a case says otherwise, because this
+# suite runs on GitHub's runners too and the runner under test reads it.
+run_display() {
+    GITHUB_ACTIONS="${ON_GITHUB:-}" OVATION_DISPLAY_LOG_COMMAND="$1" \
+        run_runner "${2:-$HOSTED_PASSES}"
+}
+
+OUT972A="$(run_display "cat '$WORK/power-off.log'" "echo HOSTED-972A-RAN; $HOSTED_PASSES")"; ST972A=$?
+check "a display that is off before the hosted suite makes the run unmeasured, with its own code" \
+    "$ST972A:$(count_of "$OUT972A" '^==> UNMEASURED: the display is off')" "8:1"
+check "and the hosted suite is not run" \
+    "$(count_of "$OUT972A" 'HOSTED-972A-RAN')" "0"
+check "nor is either test lock waited for" \
+    "$(count_of "$OUT972A" 'Waiting for both test locks')" "0"
+check "the refusal says when the display went off, read past an assertion that only names it" \
+    "$(count_of "$OUT972A" 'off at 2026-12-15 01:43:19 -0500')" "1"
+check "and the last line calls the run unmeasured, neither a pass nor a failure" \
+    "$(printf '%s\n' "$OUT972A" | tail -n 3 | grep -c 'The run is UNMEASURED')" "1"
+
+OUT972B="$(run_display "cat '$WORK/power-on.log'" "echo HOSTED-972B-RAN; $HOSTED_PASSES")"; ST972B=$?
+check "a display that came back on is read as on, before the suite and after it, and the run passes" \
+    "$ST972B:$(count_of "$OUT972B" '^==> The display is on .*on at 2026-12-15 09:51:03 -0500')" "0:2"
+check "and the hosted suite runs" \
+    "$(count_of "$OUT972B" 'HOSTED-972B-RAN')" "1"
+
+# The display goes off WHILE the suite runs, which is what happened: the first
+# reading is on and the second is off.
+went_off_during() {
+    rm -f "$WORK/display-read-once"
+    printf '%s\n' '#!/bin/bash' \
+        "if [ -e '$WORK/display-read-once' ]; then" \
+        "    cat '$WORK/power-off.log'" \
+        'else' \
+        "    : > '$WORK/display-read-once'" \
+        "    cat '$WORK/power-on.log'" \
+        'fi' > "$WORK/display-goes-off.sh"
+    chmod +x "$WORK/display-goes-off.sh"
+}
+went_off_during
+OUT972C="$(run_display "'$WORK/display-goes-off.sh'" "echo HOSTED-972C-RAN; $HOSTED_PASSES")"; ST972C=$?
+check "a display that went off while the suite ran makes a passing run unmeasured" \
+    "$ST972C:$(count_of "$OUT972C" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+check "though the suite did run" \
+    "$(count_of "$OUT972C" 'HOSTED-972C-RAN')" "1"
+
+went_off_during
+OUT972D="$(run_display "'$WORK/display-goes-off.sh'" "echo HOSTED-972D-RAN; exit 65")"; ST972D=$?
+check "and a FAILING run unmeasured too, never a plain failure" \
+    "$ST972D:$(count_of "$OUT972D" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+check "naming what the suite itself reported" \
+    "$(count_of "$OUT972D" 'exit 65')" "1"
+
+OUT972E="$(run_display "cat '$WORK/power-no-event.log'" "echo HOSTED-972E-RAN; $HOSTED_PASSES")"; ST972E=$?
+check "a power log with no display event is said to be unreadable, and the run goes on" \
+    "$ST972E:$(count_of "$OUT972E" '^==> NOTE: could not tell whether the display is on: the power log holds no display event')" "0:2"
+check "with the hosted suite run" \
+    "$(count_of "$OUT972E" 'HOSTED-972E-RAN')" "1"
+
+OUT972F="$(run_display "exit 1")"; ST972F=$?
+check "a power log that cannot be read at all says so too, apart from an empty one" \
+    "$ST972F:$(count_of "$OUT972F" '^==> NOTE: could not tell whether the display is on: the power log could not be read')" "0:2"
+
+OUT972G="$(ON_GITHUB=true run_display "cat '$WORK/power-off.log'" "echo HOSTED-972G-RAN; $HOSTED_PASSES")"; ST972G=$?
+check "on a GitHub runner an off reading is printed and not acted on" \
+    "$ST972G:$(count_of "$OUT972G" '^==> NOTE: the power log says the display is off')" "0:2"
+check "and the hosted suite runs there" \
+    "$(count_of "$OUT972G" 'HOSTED-972G-RAN')" "1"
+
+OUT972H="$(GITHUB_ACTIONS= run_runner)"; ST972H=$?
+check "a staged run that names no power log reads no display at all" \
+    "$ST972H:$(count_of "$OUT972H" '[Dd]isplay')" "0:0"
+
+OUT972I="$(PURE_OVERRIDE='exit 1' run_display "cat '$WORK/power-off.log'")"; ST972I=$?
+check "a red pure suite is still red with the display off, never unmeasured" \
+    "$([ "$ST972I" -ne 0 ] && [ "$ST972I" -ne 8 ] && echo red || echo "$ST972I"):$(count_of "$OUT972I" 'UNMEASURED')" "red:0"
 
 
 # EVERY INVOCATION OF THE REAL RUNNER SETS BOTH MACHINE SEAMS (ovation#152).

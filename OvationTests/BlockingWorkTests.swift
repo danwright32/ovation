@@ -114,6 +114,175 @@ struct BlockingWorkTests {
         #expect(outcome == .answered(false))
     }
 
+    /// STUCK WORK COSTS ITS OWN THREAD AND NOBODY ELSE'S (ovation#972). The pool
+    /// behind dispatch's global queues stops adding threads at 64 on this Mac, so
+    /// 64 calls stuck there leave every other block on a global queue waiting for
+    /// one of them to return, and a share that has hung returns none. The pool
+    /// behind `await` is smaller still. So the work runs on threads `BlockingWork`
+    /// starts itself, and this holds 64 of them stuck, each already given up on,
+    /// and asks both shared pools to run something.
+    ///
+    /// The waiting is done on a thread of the test's own, which also lets the
+    /// stuck work go: a pool that this case has starved could not run the code
+    /// that would free it, and the case would hang where it should fail.
+    @Test("64 calls stuck past their deadline leave both shared pools free to run other work")
+    func stuckCallsDoNotStarveOtherWork() async {
+        let held = 64
+        let stuck = StuckWork()
+        for _ in 0..<held {
+            Task {
+                let outcome = await BlockingWork.run(
+                    deadline: .seconds(5),
+                    // Driven, never waited for: the deadline arrives at once.
+                    sleeping: { _ in },
+                    { stuck.holdUntilReleased() })
+                if case .gaveUp = outcome { stuck.countGaveUp() }
+            }
+        }
+
+        let reading = await Self.poolsWhile(stuck, holds: held, givenUpOn: held)
+
+        #expect(reading.gaveUp == held, "every stuck call is given up on at its deadline")
+        #expect(reading.started == held, "every stuck call is running at once, each on a thread")
+        #expect(reading.dispatchPoolRan,
+                "a block on a dispatch global queue still runs while \(held) calls are stuck")
+        #expect(reading.cooperativePoolRan,
+                "a task still runs while \(held) calls are stuck")
+    }
+
+    /// AND THE SAME FOR WORK WAITED ON WITH NO DEADLINE, which is how the year
+    /// end export runs. Nothing gives up on these, so only the pools are read.
+    @Test("64 calls stuck with no deadline leave both shared pools free to run other work")
+    func stuckCallsWithNoDeadlineDoNotStarveOtherWork() async {
+        let held = 64
+        let stuck = StuckWork()
+        for _ in 0..<held {
+            Task { await BlockingWork.untilItAnswers { stuck.holdUntilReleased() } }
+        }
+
+        let reading = await Self.poolsWhile(stuck, holds: held, givenUpOn: 0)
+
+        #expect(reading.started == held, "every stuck call is running at once, each on a thread")
+        #expect(reading.dispatchPoolRan,
+                "a block on a dispatch global queue still runs while \(held) calls are stuck")
+        #expect(reading.cooperativePoolRan,
+                "a task still runs while \(held) calls are stuck")
+    }
+
+    @Test("work waited on with no deadline comes back with its answer, off the main thread")
+    @MainActor
+    func untilItAnswersComesBack() async {
+        let answer = await BlockingWork.untilItAnswers { Thread.isMainThread ? "main" : "off main" }
+
+        #expect(answer == "off main")
+    }
+
+    /// Waits for the stuck work to be running, asks each shared pool to run one
+    /// thing, and lets the stuck work go whatever the pools answered.
+    private static func poolsWhile(_ stuck: StuckWork, holds held: Int,
+                                   givenUpOn expected: Int) async -> PoolReading {
+        let patience = Date.now.addingTimeInterval(15)
+        return await onAThreadOfTheTestsOwn { () -> PoolReading in
+            let started = stuck.waitForStarted(held, until: patience)
+            let gaveUp = stuck.waitForGaveUp(expected, until: patience)
+
+            let dispatchPool = Signal()
+            DispatchQueue.global(qos: .userInitiated).async { dispatchPool.raise() }
+            let cooperativePool = Signal()
+            Task { cooperativePool.raise() }
+
+            let limit = Date.now.addingTimeInterval(15)
+            let reading = PoolReading(
+                started: started, gaveUp: gaveUp,
+                dispatchPoolRan: dispatchPool.wait(until: limit),
+                cooperativePoolRan: cooperativePool.wait(until: limit))
+            stuck.release()
+            return reading
+        }
+    }
+
+    private struct PoolReading: Sendable {
+        let started: Int
+        let gaveUp: Int
+        let dispatchPoolRan: Bool
+        let cooperativePoolRan: Bool
+    }
+
+    private static func onAThreadOfTheTestsOwn<Value: Sendable>(
+        _ body: @escaping @Sendable () -> Value
+    ) async -> Value {
+        await withCheckedContinuation { continuation in
+            Thread.detachNewThread { continuation.resume(returning: body()) }
+        }
+    }
+
+    /// Work that stays stuck until the case lets it go, and counts how much of it
+    /// is running and how much has been given up on.
+    private final class StuckWork: @unchecked Sendable {
+        private let condition = NSCondition()
+        private var started = 0
+        private var gaveUp = 0
+        private var released = false
+
+        func holdUntilReleased() {
+            condition.lock()
+            started += 1
+            condition.broadcast()
+            while !released { condition.wait() }
+            condition.unlock()
+        }
+
+        func countGaveUp() {
+            condition.lock()
+            gaveUp += 1
+            condition.broadcast()
+            condition.unlock()
+        }
+
+        func release() {
+            condition.lock()
+            released = true
+            condition.broadcast()
+            condition.unlock()
+        }
+
+        /// How many were running by `limit`, returning as soon as `wanted` are.
+        func waitForStarted(_ wanted: Int, until limit: Date) -> Int {
+            condition.lock()
+            defer { condition.unlock() }
+            while started < wanted, condition.wait(until: limit) {}
+            return started
+        }
+
+        func waitForGaveUp(_ wanted: Int, until limit: Date) -> Int {
+            condition.lock()
+            defer { condition.unlock() }
+            while gaveUp < wanted, condition.wait(until: limit) {}
+            return gaveUp
+        }
+    }
+
+    /// Raised once by whatever a pool was asked to run.
+    private final class Signal: @unchecked Sendable {
+        private let condition = NSCondition()
+        private var raised = false
+
+        func raise() {
+            condition.lock()
+            raised = true
+            condition.broadcast()
+            condition.unlock()
+        }
+
+        /// Whether it was raised by `limit`, returning as soon as it is.
+        func wait(until limit: Date) -> Bool {
+            condition.lock()
+            defer { condition.unlock() }
+            while !raised, condition.wait(until: limit) {}
+            return raised
+        }
+    }
+
     /// A gate a test can hold open and then release, so a case about the deadline
     /// does not leave a thread parked for the rest of the run.
     private final class Gate: @unchecked Sendable {
