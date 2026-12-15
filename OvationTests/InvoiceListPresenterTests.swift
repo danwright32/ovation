@@ -546,7 +546,7 @@ struct InvoiceListPresenterTests {
         let list = Self.present([part])
         let row = try #require(list.bands.flatMap(\.rows).first)
         #expect(row.amount.contains("owed of"))
-        #expect(row.amount == "688.75 owed of 1,088.75", "what is still owed reads as it always has")
+        #expect(row.amount == "688.75 owed of 1,088.75", "a part paid row shows what is owed and the total")
     }
 
     @Test("a row paid beyond its total shows its total and never a negative amount owed")

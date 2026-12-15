@@ -208,7 +208,7 @@ struct InvoiceDocumentTests {
         #expect(document.money.last == ["Total due", "$0.00"])
     }
 
-    @Test("an invoice with money still owed states the same amount due at the head and the foot as before")
+    @Test("an invoice with money still owed states what is owed as its amount due at the head and the foot")
     func stillOwedReadsTheSame() throws {
         let context = try Self.store()
         let partly = try InvoiceDocument(invoice: try InvoiceFixtures.invoice("Deposit applied", in: context),

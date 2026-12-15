@@ -207,7 +207,7 @@ struct InvoicePaymentPresenterTests {
         #expect(presenter.money.filter { $0.label == "Outstanding" && $0.value.hasPrefix("-") }.isEmpty)
     }
 
-    @Test("an invoice with money still owed states the same Outstanding and payment start as before")
+    @Test("an invoice with money still owed states what is owed as its Outstanding and payment start")
     func stillOwedReadsTheSameOnTheScreen() throws {
         let context = try Self.store()
         let invoice = Self.invoice(context)
