@@ -719,7 +719,7 @@ struct WritersReachTheScreenTests {
                 let invoices = (try? draft.context.fetch(FetchDescriptor<Invoice>())) ?? []
                 return invoices.first { $0.persistentModelID == id }.map {
                     InvoiceScreenPresenter(invoice: $0, footer: .fixed, launch: .beforeAnyFixture,
-                                           today: today, serviceTypes: [draft.type])
+                                           today: today, serviceTypes: [draft.type], documentsRoot: nil)
                 }
             },
             writeTime: { _, _, _ in "refused by writeTime" },
@@ -1010,10 +1010,12 @@ struct WritersReachTheScreenTests {
             asked.append(file)
             answered(NoApplication())
         })
-        // Answered from another thread, as the workspace answers.
+        // Answered from another thread, as the workspace answers. A thread of its
+        // own, because a block on a global queue never runs once the app under test
+        // has used up its dispatch threads, and this case would wait on it forever.
         let opened = await OvationApp.openWithTheMac(file, asking: { file, answered in
             asked.append(file)
-            DispatchQueue.global().async { answered(nil) }
+            Thread.detachNewThread { answered(nil) }
         })
 
         #expect(refused == "This PDF is the one that was sent, but macOS could not open it: "

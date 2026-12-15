@@ -41,7 +41,7 @@ struct InvoiceFootAndHistoryViewTests {
     }
 
     private static func present(_ invoice: Invoice) -> InvoiceScreenPresenter {
-        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
+        InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
     }
 
     private static func text(in view: some View) throws -> [String] {
@@ -378,7 +378,7 @@ struct InvoiceFootAndHistoryViewTests {
         var said = try Self.pane(of: opening)
         var at = try #require(said.firstIndex(of: "Corrected invoice sent"))
         #expect(Array(said[at...].prefix(3)) == ["Corrected invoice sent", "to booker@example.com", "Opening"])
-        #expect(try Self.openPDFButtons(in: opening).count == 1, "the send being opened can be pressed again")
+        #expect(try Self.openPDFButtons(in: opening).count == 1, "the one button left is the other send's Open PDF: the send being opened carries no control")
 
         let changed = "The PDF kept for this message has changed since it was sent, so it is not the one the client got."
         presses.finish(corrected.id, refusal: changed)

@@ -982,7 +982,7 @@ struct InvoiceHistoryTests {
         #expect(screen.documentsRoot == documents.root)
 
         let nowhere = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
-                                             today: Self.day(0))
+                                             today: Self.day(0), documentsRoot: nil)
         #expect(nowhere.pdfLines[corrected.id]
                     == .refused("This copy of Ovation has no documents folder, so the PDF cannot be opened."))
     }

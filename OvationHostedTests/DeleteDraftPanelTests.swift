@@ -313,7 +313,7 @@ struct DeleteDraftPanelTests {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let invoice = try Self.draftHoldingADeposit(context)
         let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
-                                               today: try Self.day("2 Oct 2026"))
+                                               today: try Self.day("2 Oct 2026"), documentsRoot: nil)
         let asked = Asked()
 
         let shut = InvoiceScreenView(presenter: presenter, close: {},
@@ -336,7 +336,7 @@ struct DeleteDraftPanelTests {
         invoice.number = 1_123
         invoice.recordSendState(.sent(route: .ovationSentIt, at: Date(timeIntervalSince1970: 1_794_531_600)))
         let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
-                                               today: try Self.day("2 Oct 2026"))
+                                               today: try Self.day("2 Oct 2026"), documentsRoot: nil)
         let view = InvoiceScreenView(presenter: presenter, close: {},
                                      deletion: Self.controls(Asked(), isOpen: true))
         #expect(!(try Self.text(in: view).contains("Delete this draft")))

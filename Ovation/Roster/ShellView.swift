@@ -144,9 +144,9 @@ struct ShellView: View {
         let id: PersistentIdentifier
         /// The invoice as last read, or nil where that read failed (ovation#457).
         ///
-        /// EVERY READ VERIFIES EACH KEPT PDF AGAIN, so what a press on Open PDF was
-        /// refused for is dropped with the reading it was pressed on: the new
-        /// reading says the same where it is still true.
+        /// WHAT A PRESS ON OPEN PDF WAS REFUSED FOR IS DROPPED WITH THE READING it
+        /// was pressed on. The new reading states each line itself, from the verdict
+        /// remembered for a file that still looks untouched or from a fresh one.
         var presenter: InvoiceScreenPresenter? {
             didSet { pdfPresses.readAgain() }
         }

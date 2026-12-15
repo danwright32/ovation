@@ -735,7 +735,7 @@ struct NewInvoiceScreenTests {
         let invoice = try #require(try container.mainContext.fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == id })
         let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
-                                               today: today, clients: clients)
+                                               today: today, clients: clients, documentsRoot: nil)
         let screen = InvoiceScreenView(presenter: presenter, close: {}, changeFromScratch: { _ in })
         let words = try screen.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
         let buttons = try screen.inspect().findAll(ViewType.Button.self)
@@ -795,7 +795,7 @@ struct NewInvoiceScreenTests {
         let asMade = try #require(try ModelContext(world.container).fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == id })
         let unread = InvoiceScreenPresenter(invoice: asMade, footer: .fixed, launch: .beforeAnyFixture,
-                                            today: Self.today, clients: nil)
+                                            today: Self.today, clients: nil, documentsRoot: nil)
         let drafter = FromScratchDrafter(modelContainer: world.container)
         try await drafter.apply(.client(try #require(world.clients.last)), to: id)
         try await drafter.apply(.kind(.printSale), to: id)

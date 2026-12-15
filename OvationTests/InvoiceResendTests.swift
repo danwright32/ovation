@@ -674,19 +674,19 @@ struct InvoiceResendTests {
         let today = BusinessDate.stamping(Self.noon)
         let (owedContainer, owedID) = try Self.sent()
         let owed = InvoiceScreenPresenter(invoice: try Self.invoice(owedID, in: owedContainer),
-                                          footer: .fixed, launch: .beforeAnyFixture, today: today)
+                                          footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         #expect(owed.footAction == .recordPayment)
         #expect(owed.footSecond == .reminder)
 
         let (paidContainer, paidID) = try Self.sent(paid: true)
         let paid = InvoiceScreenPresenter(invoice: try Self.invoice(paidID, in: paidContainer),
-                                          footer: .fixed, launch: .beforeAnyFixture, today: today)
+                                          footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         #expect(paid.footAction == .paidInFull)
         #expect(paid.footSecond == .copy)
 
         let (draftContainer, draftID) = try Self.sent(sent: false)
         let draft = InvoiceScreenPresenter(invoice: try Self.invoice(draftID, in: draftContainer),
-                                           footer: .fixed, launch: .beforeAnyFixture, today: today)
+                                           footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
         #expect(draft.footSecond == nil)
     }
 
@@ -708,7 +708,7 @@ struct InvoiceResendTests {
         try context.save()
 
         #expect(invoice.isPaidInFull)
-        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: day)
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: day, documentsRoot: nil)
         #expect(presenter.footAction == .paidInFull)
         #expect(presenter.footSecond == .copy)
     }

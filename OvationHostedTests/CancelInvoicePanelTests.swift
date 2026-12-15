@@ -110,7 +110,7 @@ struct CancelInvoicePanelTests {
                 let reader = ModelContext(container)
                 guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
                     .first(where: { $0.persistentModelID == id }) else { return nil }
-                return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today)
+                return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
             },
             writeCancellation: writer,
             edits: edits,

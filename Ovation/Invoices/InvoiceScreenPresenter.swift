@@ -432,10 +432,12 @@ final class InvoiceScreenPresenter {
     ///   or nil where they could not be read out of the store.
     /// - Parameter documentsRoot: the folder every PDF sent is kept in, or nil in a
     ///   launch that may touch nothing real, where a kept PDF says it cannot be opened.
+    ///   It has no default, because a caller that left it out would build a screen
+    ///   whose every kept PDF says it cannot be opened, and nothing would say why.
     /// - Parameter keptPDFs: what is remembered of each kept PDF from earlier readings,
     ///   or nil to verify every one from its file.
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
-         serviceTypes: [ServiceType] = [], clients: [Client]? = [], documentsRoot: URL? = nil,
+         serviceTypes: [ServiceType] = [], clients: [Client]? = [], documentsRoot: URL?,
          keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil) {
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
