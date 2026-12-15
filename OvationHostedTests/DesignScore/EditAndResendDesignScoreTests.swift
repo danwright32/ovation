@@ -56,8 +56,10 @@ struct EditAndResendDesignScoreTests {
     static let settledPath = "OvationHostedTests/DesignScore/EditAndResend/settled.json"
 
     /// The decisions this issue builds. Every other decision of the settled design
-    /// is a later issue's, and is scored unmet until that issue draws it.
-    static let builtHere = ["D1", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10", "D11"]
+    /// is a later issue's, and is scored unmet until that issue draws it. D4's
+    /// Review and D11's panel are ovation#952's: nothing can send a correction
+    /// until then, and a word nobody can use is not shown.
+    static let builtHere = ["D1", "D3", "D5", "D6", "D7", "D8", "D9", "D10"]
 
     /// What the settled design's own spec says of its frames and decisions.
     @MainActor
@@ -99,10 +101,9 @@ struct EditAndResendDesignScoreTests {
         let facts: InvoiceScreenPresenter.Correcting
     }
 
-    /// - Parameter year: the year the invoice is dated, sent and paid in. The
-    ///   correction lengthens its shoot to end at nine, as the design draws.
-    private static func waiting(year: Int) async throws -> Waiting {
-        let world = try CorrectionScreenTests.world(year: year)
+    /// The correction lengthens its shoot to end at nine, as the design draws.
+    private static func waiting() async throws -> Waiting {
+        let world = try CorrectionScreenTests.world(year: 2026)
         try await world.make(.open)
         let shoot = try #require(try world.corrections().first?.charges.shoots.first)
         try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
@@ -120,7 +121,7 @@ struct EditAndResendDesignScoreTests {
         InvoiceScreenView(
             presenter: waiting.screen, close: {}, resend: { _ in },
             asking: asking.map { .init(panel: $0, press: { _ in }, escape: nil) },
-            correcting: .init(change: { _ in }, askToDiscard: {}, review: {}, refusedReview: nil))
+            correcting: .init(change: { _ in }, askToDiscard: {}))
     }
 
     private static func lineSheet(_ waiting: Waiting, _ fixture: EditAndResendFixture) throws -> some View {
@@ -134,7 +135,7 @@ struct EditAndResendDesignScoreTests {
     }
 
     /// The panel each asking frame opens on, as `ShellView` builds it.
-    private static func asking(_ draws: String, now: Waiting, earlier: Waiting) throws -> AskingPanelContent? {
+    private static func asking(_ draws: String, now: Waiting) throws -> AskingPanelContent? {
         switch draws {
         case "discard":
             return CorrectionAsking.discard(now.id, question: now.facts.discardQuestion,
@@ -144,17 +145,13 @@ struct EditAndResendDesignScoreTests {
             let facts = try #require(now.screen.cancelling)
             return CancelInvoiceAsking(invoice: now.id, number: facts.number, refusal: facts.refusal,
                                        refusalKeepsTheQuestion: facts.refusalKeepsTheQuestion).panel
-        case "taxyear":
-            return CorrectionAsking.notSent(
-                earlier.id, question: earlier.facts.sendQuestion,
-                refusal: try #require(earlier.facts.whyNotSent, "the earlier year's correction is not refused")).panel
         default:
             return nil
         }
     }
 
     /// One frame as built, or nothing where this issue does not build it.
-    private static func built(_ draws: String, now: Waiting, earlier: Waiting,
+    private static func built(_ draws: String, now: Waiting,
                               fixture: EditAndResendFixture) throws -> AnyView? {
         switch draws {
         case "waiting":
@@ -166,9 +163,7 @@ struct EditAndResendDesignScoreTests {
             let sheet = try shootDaySheet(now)
             return AnyView(ZStack { screen(now); sheet })
         case "discard", "cancelrefused":
-            return AnyView(screen(now, asking: try asking(draws, now: now, earlier: earlier)))
-        case "taxyear":
-            return AnyView(screen(earlier, asking: try asking(draws, now: now, earlier: earlier)))
+            return AnyView(screen(now, asking: try asking(draws, now: now)))
         default:
             return nil
         }
@@ -198,7 +193,7 @@ struct EditAndResendDesignScoreTests {
     }
 
     /// The design's check for each decision this issue builds, on one frame.
-    private static func checks(_ draws: String, now: Waiting, earlier: Waiting,
+    private static func checks(_ draws: String, now: Waiting,
                                fixture: EditAndResendFixture) throws -> [DesignScoreCheck] {
         let number = fixture.number
         switch draws {
@@ -224,6 +219,8 @@ struct EditAndResendDesignScoreTests {
                 DesignScoreCheck(
                     "D3", ok: bandAt != nil && words.buttons.contains("Send a copy of it"),
                     detail: "the band is drawn: \(bandAt != nil); the buttons read \(words.buttons)"),
+                // Scored and not asserted: the foot draws Discard correction alone
+                // until ovation#952 builds Review.
                 DesignScoreCheck(
                     "D4", ok: Array(words.buttons.suffix(2)) == ["Discard correction", "Review"],
                     detail: "the last two buttons read \(Array(words.buttons.suffix(2)))"),
@@ -264,7 +261,7 @@ struct EditAndResendDesignScoreTests {
                     && words.buttons == ["Cancel", "Save"],
                 detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
         case "discard":
-            let panel = try #require(try asking(draws, now: now, earlier: earlier))
+            let panel = try #require(try asking(draws, now: now))
             let words = try Words(AskingPanel(content: panel, press: { _ in }))
             return [DesignScoreCheck(
                 "D9",
@@ -273,7 +270,7 @@ struct EditAndResendDesignScoreTests {
                     && words.buttons == ["Keep editing", "Discard it"],
                 detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
         case "cancelrefused":
-            let panel = try #require(try asking(draws, now: now, earlier: earlier))
+            let panel = try #require(try asking(draws, now: now))
             let words = try Words(AskingPanel(content: panel, press: { _ in }))
             return [DesignScoreCheck(
                 "D10",
@@ -281,14 +278,6 @@ struct EditAndResendDesignScoreTests {
                                       "A correction to this invoice is waiting, so it is not canceled. Discard the "
                                         + "correction first, then cancel it. Nothing has been changed."]
                     && words.buttons == ["Close"],
-                detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
-        case "taxyear":
-            let panel = try #require(try asking(draws, now: now, earlier: earlier))
-            let words = try Words(AskingPanel(content: panel, press: { _ in }))
-            let said = words.besides.joined(separator: " ")
-            return [DesignScoreCheck(
-                "D11",
-                ok: said.contains("2025") && said.contains("cannot be sent") && words.buttons == ["Close"],
                 detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
         default:
             return []
@@ -311,18 +300,17 @@ struct EditAndResendDesignScoreTests {
                 "a decision this suite checks is on no frame of the settled design")
     }
 
-    @Test("the screen drawn for the score meets the design's check for the band, the foot, the money rows, each Change and every panel this issue builds")
+    @Test("the screen drawn for the score meets the design's check for the band, the money rows, each Change and every panel this issue builds")
     func drawsTheSettledScreen() async throws {
         let spec = try DesignScoreSpec(Self.specPath)
         let fixture = try spec.fixture(EditAndResendFixture.self)
         let settled = try Settled(beside: spec)
-        let now = try await Self.waiting(year: 2026)
-        let earlier = try await Self.waiting(year: 2025)
+        let now = try await Self.waiting()
 
         var met: [String: Bool] = [:]
         var said: [String: String] = [:]
         for frame in settled.frames {
-            for check in try Self.checks(frame.draws, now: now, earlier: earlier, fixture: fixture) {
+            for check in try Self.checks(frame.draws, now: now, fixture: fixture) {
                 met[check.id] = (met[check.id] ?? true) && check.ok
                 said[check.id, default: ""] += check.detail
             }
@@ -330,6 +318,7 @@ struct EditAndResendDesignScoreTests {
         // D1 names the shoot's line by its service, Concert photography, where the
         // app draws the shoot's own name there (ovation#95), so it is scored and
         // not asserted here.
+        #expect(met["D4"] == false, "D4 is met, so Review is drawn: add it to builtHere")
         for id in Self.builtHere where id != "D1" {
             #expect(met[id] == true, "\(id): \(said[id] ?? "no frame checked it")")
         }
@@ -345,21 +334,20 @@ struct EditAndResendDesignScoreTests {
         let fixture = try spec.fixture(EditAndResendFixture.self)
         let settled = try Settled(beside: spec)
         let draws = Dictionary(uniqueKeysWithValues: settled.frames.map { ($0.id, $0.draws) })
-        let now = try await Self.waiting(year: 2026)
-        let earlier = try await Self.waiting(year: 2025)
+        let now = try await Self.waiting()
 
         var unread: [String] = []
         try DesignScoreCapture.capture(
             folder: folder,
             build: "InvoiceScreenView with a correction waiting",
             view: { frame in
-                let view = try? Self.built(draws[frame] ?? "", now: now, earlier: earlier, fixture: fixture)
+                let view = try? Self.built(draws[frame] ?? "", now: now, fixture: fixture)
                 return spec.framed(view ?? AnyView(Color.clear))
             },
             checks: { frame in
                 var checks: [DesignScoreCheck] = []
                 do {
-                    checks = try Self.checks(draws[frame] ?? "", now: now, earlier: earlier, fixture: fixture)
+                    checks = try Self.checks(draws[frame] ?? "", now: now, fixture: fixture)
                 } catch {
                     unread.append("\(frame): \(error)")
                 }

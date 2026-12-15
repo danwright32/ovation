@@ -206,7 +206,7 @@ struct ShellView: View {
         /// about to say when the screen is rebuilt after the write.
         var cancelAsking: CancelInvoiceAsking?
         /// ovation#951. The asking panel for the correction waiting on this invoice:
-        /// Discard correction's question, or why it is not discarded or sent. Held
+        /// Discard correction's question, or why it is not discarded. Held
         /// here for the reason the cancel panel is.
         var correctionAsking: CorrectionAsking?
     }
@@ -985,9 +985,7 @@ struct ShellView: View {
         let invoice = held.id
         return InvoiceScreenView.CorrectionControls(
             change: { change in Task { await corrected(invoice, change) } },
-            askToDiscard: { askToDiscardTheCorrection(of: invoice) },
-            review: { reviewTheCorrection(of: invoice) },
-            refusedReview: held.refusedReview)
+            askToDiscard: { askToDiscardTheCorrection(of: invoice) })
     }
 
     /// Opens Discard correction's panel on its question, or on the refusal where
@@ -998,22 +996,6 @@ struct ShellView: View {
         onScreen?.correctionAsking = .discard(invoice, question: facts.discardQuestion,
                                               consequence: facts.discardConsequence,
                                               refusal: facts.whyNotDiscarded)
-    }
-
-    /// Review on a correction: the refusal under its question where the correction
-    /// cannot be sent.
-    private func reviewTheCorrection(of invoice: PersistentIdentifier) {
-        guard let held = onScreen, held.id == invoice, held.cancelAsking == nil,
-              let facts = held.presenter?.correction else { return }
-        onScreen?.refusedReview = nil
-        if let refusal = facts.whyNotSent {
-            onScreen?.correctionAsking = .notSent(invoice, question: facts.sendQuestion,
-                                                  refusal: refusal)
-            return
-        }
-        // Reviewing and sending a correction is ovation#952. Until it is built the
-        // press says so, since a word that does nothing reads as broken.
-        onScreen?.refusedReview = CorrectInvoice.sendingIsNotBuilt
     }
 
     private func pressedTheCorrectionPanel(_ press: CorrectionAsking.Press) {

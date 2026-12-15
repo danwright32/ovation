@@ -4,8 +4,8 @@ import Testing
 
 /// ovation#951, PRD 11e and 11f. What the invoice screen's asking panel says about
 /// a correction: Discard correction asks first with its consequence, and a
-/// correction that cannot be discarded or sent is told why under the question it
-/// was asked, with only Close.
+/// correction that cannot be discarded is told why under the question it was
+/// asked, with only Close.
 @MainActor
 struct CorrectionAskingTests {
 
@@ -29,11 +29,9 @@ struct CorrectionAskingTests {
         #expect(CorrectInvoice.discardQuestion(number: 1_042) == "Discard the correction to invoice 1042?")
         #expect(CorrectInvoice.discardConsequence(number: 1_042, total: "555.26")
                     == "Invoice 1042 stays as the client has it, for 555.26.")
-        #expect(CorrectInvoice.sendQuestion(number: 1_042) == "Send the correction to invoice 1042?")
         #expect(CorrectInvoice.discardQuestion(number: nil) == "Discard the correction to this invoice?")
         #expect(CorrectInvoice.discardConsequence(number: nil, total: "555.26")
                     == "This invoice stays as the client has it, for 555.26.")
-        #expect(CorrectInvoice.sendQuestion(number: nil) == "Send the correction to this invoice?")
     }
 
     @Test("Discard correction asks with its consequence, Keep editing first and Discard it drawn as destructive")
@@ -97,21 +95,6 @@ struct CorrectionAskingTests {
         #expect(asking.panel.says == CorrectionRefusal.sendMayHaveGone.sentence)
         #expect(asking.panel.actions.map(\.word) == ["Close"])
         #expect(asking.press(.discard) == .nothing)
-        #expect(asking.press(.close) == .close)
-    }
-
-    @Test("a correction that cannot be sent is told why under Send the correction to invoice 1042?, with only Close")
-    func aCorrectionThatCannotBeSentIsToldWhy() throws {
-        let sentence = CorrectionRefusal.changesAnEarlierTaxYear(year: 2025).sentence
-        var asking = CorrectionAsking.notSent(try Self.invoice(),
-                                              question: CorrectInvoice.sendQuestion(number: 1_042),
-                                              refusal: sentence)
-
-        #expect(asking.panel == AskingPanelContent(
-            title: "Send the correction to invoice 1042?", says: sentence,
-            actions: [.init(id: "close", word: "Close", look: .accent)]))
-        #expect(asking.wayOut == .close)
-        #expect(asking.press(.keep) == .nothing)
         #expect(asking.press(.close) == .close)
     }
 

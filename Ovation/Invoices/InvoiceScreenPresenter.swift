@@ -121,7 +121,8 @@ final class InvoiceScreenPresenter {
         case paidInFull
         /// Cancelled or deleted: nothing is offered.
         case none
-        /// A correction waits on it: Discard correction and Review (ovation#951).
+        /// A correction waits on it: Discard correction (ovation#951), and Review once
+        /// a correction can be sent (ovation#952).
         case correction
     }
 
@@ -495,11 +496,6 @@ final class InvoiceScreenPresenter {
         /// Why the correction is not discarded, in the writer's own sentence, or nil
         /// where Discard correction asks.
         let whyNotDiscarded: String?
-        /// The question a correction that cannot be sent is refused under.
-        let sendQuestion: String
-        /// Why the correction cannot be sent, from `CorrectionRefusal.refusingToSend`
-        /// on the day the screen was read, or nil where it can be.
-        let whyNotSent: String?
     }
 
     /// - Parameter clients: what a draft made from scratch chooses its client from,
@@ -802,10 +798,7 @@ final class InvoiceScreenPresenter {
             discardConsequence: CorrectInvoice.discardConsequence(number: invoice.number, total: told),
             // THE WRITER'S OWN RULE AND SENTENCE, so Discard correction is answered
             // here exactly where `InvoiceCorrector.discard` would refuse it.
-            whyNotDiscarded: mayChange ? nil : CorrectionRefusal.sendMayHaveGone.sentence,
-            sendQuestion: CorrectInvoice.sendQuestion(number: invoice.number),
-            whyNotSent: CorrectionRefusal.refusingToSend(
-                invoice, charging: drawn.charges, now: today.instant)?.sentence)
+            whyNotDiscarded: mayChange ? nil : CorrectionRefusal.sendMayHaveGone.sentence)
     }
 
     /// THE ROUNDING IS NEVER SILENT, AND IT SAYS WHICH RULE MOVED THE FIGURE, which

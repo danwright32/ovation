@@ -258,34 +258,6 @@ struct CorrectionScreenPresenterTests {
         #expect(cancelling.refusalKeepsTheQuestion)
     }
 
-    /// R3, on the screen: the rule is `CorrectionRefusal.refusingToSend`, and this
-    /// holds the screen to asking it of what the correction charges on the day the
-    /// screen was read.
-    @Test("Review is refused for a correction that changes an earlier tax year's income, naming the year, and not for a due date change")
-    func reviewIsRefusedForAnEarlierYear() async throws {
-        let world = try World(year: 2025)
-        try await world.make(.open)
-        try await world.make(.dueDate(try Self.day("2025-09-30")))
-        let wording = try #require(try world.screen().correction)
-        #expect(wording.whyNotSent == nil, "a due date change is not income")
-        #expect(wording.sendQuestion == "Send the correction to invoice 1042?")
-
-        let shoot = try #require(try world.screen().shoots.first)
-        try await world.make(.endTime(shoot: shoot.charged, try #require(ClockTime("21:00"))))
-        let income = try #require(try world.screen().correction)
-
-        #expect(income.whyNotSent == CorrectionRefusal.changesAnEarlierTaxYear(year: 2025).sentence)
-        #expect(income.whyNotSent?.contains("2025 tax year") == true)
-    }
-
-    @Test("the same correction to this year's invoice is not refused, so the rule is not simply always on")
-    func reviewIsNotRefusedThisYear() async throws {
-        let world = try World()
-        try await world.openAndEndAtNine()
-
-        #expect(try #require(try world.screen().correction).whyNotSent == nil)
-    }
-
     // MARK: the foot's dates
 
     @Test("the due date control offers the terms counted from the correction's own invoice date")

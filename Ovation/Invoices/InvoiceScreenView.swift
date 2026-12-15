@@ -255,9 +255,6 @@ struct InvoiceScreenView: View {
         var change: (CorrectionChange) -> Void
         /// Discard correction, which asks before anything is discarded.
         var askToDiscard: () -> Void
-        var review: () -> Void
-        /// Why the last Review opened nothing, said beside the word.
-        var refusedReview: String?
     }
 
     /// The written line whose panel is open, and the shoot whose date panel is.
@@ -1620,20 +1617,15 @@ struct InvoiceScreenView: View {
                     .foregroundStyle(OvationPalette.quiet)
                 secondWord
             case .correction:
-                // D4. Discard correction is the quiet second word and Review the
-                // action the foot is for. Neither is drawn where nothing can write.
+                // D4. Discard correction is the quiet second word, and it is not
+                // drawn where nothing can write. Review, the action the foot is
+                // for, goes after it once a correction can be sent (ovation#952):
+                // a word nobody can use is not shown.
                 if let correcting {
-                    if let refused = correcting.refusedReview {
-                        Text(refused)
-                            .font(.system(size: 13))
-                            .foregroundStyle(OvationPalette.soft)
-                            .multilineTextAlignment(.trailing)
-                    }
                     Button("Discard correction", action: correcting.askToDiscard)
                         .buttonStyle(WholeTarget())
                         .font(.system(size: 13))
                         .foregroundStyle(OvationPalette.quiet)
-                    ActionWord(word: "Review", size: 14, press: correcting.review, notYet: nil)
                 }
             case .none:
                 EmptyView()

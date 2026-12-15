@@ -255,7 +255,6 @@ struct CorrectionScreenTests {
         #expect(first.band
                     == "Correction to invoice 1042, not sent. The client has the version sent 12 Sep, for 555.26.")
         #expect(first.buttons.contains("Discard correction"))
-        #expect(first.buttons.contains("Review"))
         #expect(!first.buttons.contains("Send a copy"), "the foot still offers the sent invoice's own second word")
         #expect(try world.corrections().count == 1)
 
@@ -266,6 +265,18 @@ struct CorrectionScreenTests {
         #expect(heard.changes == [.open, .open])
         #expect(try world.corrections().count == 1, "a second press opened a second correction")
         #expect(try await Self.look(at: shell).presenter?.correction != nil)
+    }
+
+    @Test("the correction's foot offers Discard correction and no Review, since nothing can send a correction yet")
+    func theFootOffersOnlyDiscardCorrection() async throws {
+        let world = try Self.world()
+        let shell = try await Self.correcting(world, heard: Heard(), edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        let seen = try await Self.look(at: shell)
+
+        #expect(seen.buttons.contains("Discard correction"))
+        #expect(!seen.buttons.contains("Review"), "Review is drawn with nothing behind it")
     }
 
     @Test("with no correction writer the menu is given nothing to run, and a waiting correction is drawn with nothing to press")
@@ -594,8 +605,7 @@ struct CorrectionScreenTests {
         let day = try #require(facts.shootDays.first)
         func screen() -> InvoiceScreenView {
             InvoiceScreenView(presenter: presenter, close: {}, resend: { _ in },
-                              correcting: .init(change: { _ in }, askToDiscard: {}, review: {},
-                                                refusedReview: nil))
+                              correcting: .init(change: { _ in }, askToDiscard: {}))
         }
         let window = CGSize(width: 856, height: 560)
         let halfScreen = CGSize(width: OvationWindow.minimumWidth - OvationWindow.railWidth, height: 560)
@@ -777,30 +787,5 @@ struct CorrectionScreenTests {
         let closed = try await Self.wait(in: shell) { $0.asking == nil }
         #expect(closed.presenter?.correction != nil)
         #expect(try world.stored().closure == nil)
-    }
-
-    @Test("Review on a correction that changes an earlier tax year's income opens the refusal under its question, and sends nothing")
-    func reviewIsRefusedForAnEarlierTaxYear() async throws {
-        let world = try Self.world(year: 2025)
-        try await world.make(.open)
-        let shoot = try #require(try world.corrections().first?.charges.shoots.first)
-        try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
-        let heard = Heard()
-        let shell = try Self.shell(of: Self.window(world, heard: heard, edits: InvoiceEditCommand()))
-        ViewHosting.host(view: shell)
-        defer { ViewHosting.expel() }
-        try await Self.open(world, in: shell)
-
-        try await Self.press("Review", in: shell)
-        let asked = try await Self.wait(in: shell) { $0.asking != nil }
-
-        #expect(asked.asking == AskingPanelContent(
-            title: "Send the correction to invoice 1042?",
-            says: "This invoice belongs to the 2025 tax year, and that year's income has already been "
-                + "reported. This correction changes its income, so it cannot be sent. A change to the "
-                + "wording or the due date can be.",
-            actions: [.init(id: "close", word: "Close", look: .accent)]))
-        #expect(heard.changes.isEmpty)
-        #expect(try world.corrections().first?.sentStatus == .notSent)
     }
 }

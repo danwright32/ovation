@@ -53,21 +53,11 @@ enum CorrectInvoice {
     static func discardConsequence(number: Int64?, total: String) -> String {
         "\(number.map { "Invoice \($0)" } ?? "This invoice") stays as the client has it, for \(total)."
     }
-
-    /// What Review says of a correction that may be sent, until ovation#952 builds
-    /// the sending of one.
-    static let sendingIsNotBuilt = "Ovation cannot send a correction yet, so nothing was sent. "
-        + "The correction is kept as it is."
-
-    /// The question a correction that cannot be sent is refused under.
-    static func sendQuestion(number: Int64?) -> String {
-        number.map { "Send the correction to invoice \($0)?" } ?? "Send the correction to this invoice?"
-    }
 }
 
 /// The asking panel for a correction, from the press that opens it to the panel
-/// closing: Discard correction's question, or why a correction is not discarded or
-/// sent. A value the shell holds and a test can drive without a screen.
+/// closing: Discard correction's question, or why a correction is not discarded. A
+/// value the shell holds and a test can drive without a screen.
 ///
 /// A REFUSAL KEEPS THE QUESTION IT ANSWERS ABOVE IT, with only Close
 /// (`docs/design/settled/edit-and-resend.html` D10 and D11), so the sentence is read
@@ -79,7 +69,7 @@ struct CorrectionAsking: Equatable {
         case asking
         /// The discard is with the writer.
         case working
-        /// Why nothing was discarded or sent, with only Close.
+        /// Why nothing was discarded, with only Close.
         case refused(String)
     }
 
@@ -118,13 +108,6 @@ struct CorrectionAsking: Equatable {
                         refusal: String?) -> CorrectionAsking {
         CorrectionAsking(invoice: invoice, question: question, consequence: consequence,
                          step: refusal.map(Step.refused) ?? .asking)
-    }
-
-    /// Why a correction is not sent, under the question Review would have asked.
-    static func notSent(_ invoice: PersistentIdentifier, question: String,
-                        refusal: String) -> CorrectionAsking {
-        CorrectionAsking(invoice: invoice, question: question, consequence: nil,
-                         step: .refused(refusal))
     }
 
     var panel: AskingPanelContent {
