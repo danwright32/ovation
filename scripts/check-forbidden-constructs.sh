@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 ''''exec python3 "$0" "$@" #'''
 # Started with bash, the line above runs this file under python3 instead (ovation#257).
-__doc__ = """Refuse a construct Ovation has ruled out, anywhere in its app sources.
+__doc__ = """Refuse a construct Ovation has ruled out, anywhere in its app sources,
+and one more in its tests (rule nine).
 
 ovation#53 (plan 1.4) and ovation#54 (plan 1.5). ONE scanner, several rules.
 The rules share the walk, the comment stripping, the word boundary matching, the
@@ -148,6 +149,31 @@ without a dot inside its own model (`allocations.first` in `Payment`) is missed;
 so are a subscript (`[0]`), `prefix`, `dropFirst` and `randomElement`, and a
 `for` loop that breaks on its first member. The alternative is a Swift parser.
 
+RULE NINE, A SCRATCH STORE DELETED BY HAND (ovation#973). The one rule that
+reads the TEST sources, and no other rule does. A store's file closes late once
+its container is released, so a test that removes its store's folder itself can
+remove it while SQLite still has the file open. SQLite reports that as "vnode
+unlinked while in use" and the test runner refuses the whole run, though every
+case passed (ovation#967). `ScratchStore.with` runs a case and deletes its
+folder only once nothing holds a file in it, so every test that puts a store on
+disk runs inside it, and this rule keeps a second way of cleaning up from
+coming back.
+
+It is a PAIR rather than a token. A file under the test sources that opens a
+store on disk (`ModelContainer(`, `container(at:`, `sqlite3_open`,
+`EarlierVersionStore`) may not also delete by hand (`removeItem`, `trashItem`).
+Each finding is a deletion, and the file opening a store is what puts it under
+the rule. `ScratchStore.swift` at the top of a folder of tests is the helper,
+where the one deletion lives. Every line in the rule's `opens` and `deletions`
+is planted by the suite beside the plainest line of the other list (L1).
+
+Its known gaps, stated rather than discovered: a store opened by a helper in
+another file, so the file itself names no opener; a deletion made by a helper
+in another file; a store file moved or written over rather than deleted; and a
+container built in memory, which reads as one on disk, so a file building one
+and deleting something else is refused until it carries an exemption with its
+reason. It reads the file, not what the folder holds.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -168,12 +194,16 @@ NOTHING SCANNED IS NOT A PASS (L98). A scanner that walks an empty or absent
 root exits 0 and reads as coverage, and Ovation's own tree was five files old
 when this was written.
 
-Seams: OVATION_CONSTRUCT_SCAN_ROOT and OVATION_CONSTRUCT_ALLOWLIST.
+Seams: OVATION_CONSTRUCT_SCAN_ROOT, OVATION_CONSTRUCT_ALLOWLIST and
+OVATION_CONSTRUCT_TEST_ROOTS, the folders of tests rule nine reads, one to a
+line. Under a seamed scan root the tests are read only where that seam names
+them, so a throwaway app root never brings the real tests with it.
 
 Exit codes, one per outcome (L11):
     0  scanned, and clean
     1  a forbidden construct is present
-    2  nothing was scanned: no root, or no Swift files under it
+    2  nothing was scanned: no root, or no Swift files under it, or the same
+       for a folder of tests
     3  the allowlist itself is bad
 """
 import os
@@ -530,6 +560,43 @@ def unordered_pick_findings(lines):
                 break
     return findings
 
+# RULE NINE, A SCRATCH STORE DELETED BY HAND (ovation#973). Read in the test
+# sources only, and the only rule read there. A file is under it once it names
+# an opener, and every deleter in such a file is a finding. `opens` and
+# `deletions` are one line each, written as they would appear in a test, and the
+# suite plants each one; a token added to either pattern belongs in its list too,
+# or it is refused by a check nothing exercises (L217).
+SCRATCH_STORE_RULE = {
+    "name": "a scratch store deleted by hand",
+    "roots": ("OvationTests", "OvationHostedTests"),
+    "helper": "ScratchStore.swift",
+    "openers": ("ModelContainer(", "container(at:", "sqlite3_open", "sqlite3_open_v2",
+                "sqlite3_open16", "EarlierVersionStore"),
+    "opens": (
+        "try OvationSchema.container(at: url)",
+        "try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: url))",
+        "sqlite3_open(url.path, &handle)",
+        "sqlite3_open_v2(url.path, &handle, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)",
+        "sqlite3_open16(url.path, &handle)",
+        "try EarlierVersionStore.write(OvationSchemaV1.self, at: url) { _ in }",
+    ),
+    "deleters": ("removeItem", "trashItem"),
+    "deletions": (
+        "try? FileManager.default.removeItem(at: folder)",
+        "try FileManager.default.removeItem(atPath: folder.path)",
+        "try FileManager.default.trashItem(at: folder, resultingItemURL: nil)",
+    ),
+    "because": (
+        "A store's file closes late once its container is released, so a folder a "
+        "test removes itself can go while SQLite still has the store open. SQLite "
+        "reports that as 'vnode unlinked while in use' and the test runner refuses "
+        "the whole run though every case passed (ovation#967). Run the case "
+        "inside ScratchStore.with, which deletes its folder only once nothing holds "
+        "a file in it. A deletion that takes away something other than a store's "
+        "folder belongs in a file that opens no store on disk, or carries an "
+        "exemption saying what it deletes."
+    ),
+}
 
 VIEW_TYPE = re.compile(r"\b(?:struct|class|extension)\s+\w+[^{]*?:\s*[^{]*?\bView\b[^{]*\{")
 DRAWING_REGIONS = (
@@ -567,6 +634,7 @@ ACTION_OPENERS = re.compile(
 #
 # EMPTY ON PURPOSE, and it stays that way until something earns a place.
 # Each entry is "<path relative to the scan root> : <rule name> # <the reason>",
+# a test file being named from its folder of tests (`OvationTests/<file>`),
 # and it lifts THAT rule from THAT file and nothing else (ovation#210). An entry
 # with no reason is refused rather than honoured: an exemption carrying no
 # written reason, sitting beside neighbours that have one, is evidence nobody
@@ -605,6 +673,18 @@ DEFAULT_ALLOWLIST = (
     "Mail/OvationGmail.swift : a second Gmail call site # this IS the one call site: "
     "it owns the approved scope list and the refusal of a disposable launch and of a "
     "Debug build, and the rule exists to keep every other construction out",
+    # A BACKUP CASE TAKES FILES AWAY ON PURPOSE. Each deletion in that file is the
+    # loss or damage a case is about: a store file, a document, a manifest or the
+    # backups folder gone before the service is asked about it. None of them is a
+    # cleanup, and no container opens a store there.
+    #
+    # THIS EXEMPTION IS WRONG THE MOMENT A CONTAINER OPENS A STORE IN THAT FILE,
+    # or a case there removes its own folder when it ends. Its stores are made
+    # up bytes, or real ones written and read through a sqlite3 handle closed
+    # before the function that opened it returns.
+    "OvationTests/BackupTests.swift : a scratch store deleted by hand # each deletion is a "
+    "file or folder a case takes away to model loss or damage, never a cleanup, and no "
+    "container opens a store in this file",
 )
 
 def _bounded(token):
@@ -630,6 +710,12 @@ for _rule in RULES:
     )
 RAW_OWED_RULE["pattern"] = re.compile(
     "(" + "|".join(_bounded(t) for t in RAW_OWED_RULE["tokens"]) + ")"
+)
+SCRATCH_STORE_RULE["opens_pattern"] = re.compile(
+    "(" + "|".join(_bounded(t) for t in SCRATCH_STORE_RULE["openers"]) + ")"
+)
+SCRATCH_STORE_RULE["pattern"] = re.compile(
+    "(" + "|".join(_bounded(t) for t in SCRATCH_STORE_RULE["deleters"]) + ")"
 )
 
 
@@ -761,15 +847,40 @@ def view_store_findings(lines):
     return findings
 
 
+def scratch_store_findings(lines):
+    """(line number, token) for every hand deletion in a file that opens a store
+    on disk. Nothing at all for a file that opens none.
+
+    Strings are blanked as well as comments, because a test quoting a message or
+    a piece of source that names a deletion has deleted nothing.
+    """
+    code = [(number, blank_strings(text)) for number, text in strip_comments(lines)]
+    if not any(SCRATCH_STORE_RULE["opens_pattern"].search(text) for _, text in code):
+        return []
+    return [(number, match.group(1)) for number, text in code
+            for match in SCRATCH_STORE_RULE["pattern"].finditer(text)]
+
+
+def test_file_name(test_root, path):
+    """A test file as a finding and an exemption name it: its folder of tests,
+    then its path inside that folder."""
+    return (os.path.basename(test_root) + "/"
+            + os.path.relpath(path, test_root).replace(os.sep, "/"))
+
+
 def rule_names():
     """Every rule an exemption can name, the scoped one included, in order."""
     return ([rule["name"] for rule in RULES]
             + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"],
-               RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"]])
+               RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"],
+               SCRATCH_STORE_RULE["name"]])
 
 
-def parse_allowlist(entries, root, problems):
+def parse_allowlist(entries, root, problems, test_roots=()):
     """The (file, rule name) pairs the allowlist exempts.
+
+    A file is named from the scan root, or, for a test, from beside its folder of
+    tests (`OvationTests/BackupTests.swift`), which is how a finding names it.
 
     AN ENTRY NAMES A RULE AS WELL AS A FILE (ovation#210). It used to name only a
     file, and the scan skipped that file entirely, so an exemption written for one
@@ -804,7 +915,11 @@ def parse_allowlist(entries, root, problems):
             problems.append(f"the allowlist entry '{path}' names a rule that does not exist, '{rule}'")
             unknown_rule = True
             continue
-        if not os.path.isfile(os.path.join(root, path)):
+        in_the_tests = any(
+            path.startswith(os.path.basename(test_root) + "/")
+            and os.path.isfile(os.path.join(os.path.dirname(test_root), path))
+            for test_root in test_roots)
+        if not os.path.isfile(os.path.join(root, path)) and not in_the_tests:
             problems.append(
                 f"the allowlist entry '{path}' names a file that is not there, "
                 "so its reason has outlived it"
@@ -846,6 +961,14 @@ def main(argv):
         for shape in UNORDERED_PICK_RULE["allowed"]:
             print(shape)
         return 0
+    if "--list-store-opens" in argv:
+        for line in SCRATCH_STORE_RULE["opens"]:
+            print(line)
+        return 0
+    if "--list-store-deletions" in argv:
+        for line in SCRATCH_STORE_RULE["deletions"]:
+            print(line)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -859,10 +982,24 @@ def main(argv):
         print("             That is not a pass. Point OVATION_CONSTRUCT_SCAN_ROOT at the sources.")
         return 2
 
+    named_test_roots = os.environ.get("OVATION_CONSTRUCT_TEST_ROOTS")
+    if named_test_roots is not None:
+        test_roots = [line.strip() for line in named_test_roots.splitlines() if line.strip()]
+    elif os.environ.get("OVATION_CONSTRUCT_SCAN_ROOT"):
+        test_roots = []
+    else:
+        test_roots = [os.path.join(repo_root, name) for name in SCRATCH_STORE_RULE["roots"]]
+    test_roots = [os.path.abspath(test_root) for test_root in test_roots]
+    for test_root in test_roots:
+        if not os.path.isdir(test_root):
+            print(f"CANNOT SCAN: {test_root} is not a directory, so its tests were not checked.")
+            print("             That is not a pass. Point OVATION_CONSTRUCT_TEST_ROOTS at the tests.")
+            return 2
+
     raw_allowlist = os.environ.get("OVATION_CONSTRUCT_ALLOWLIST")
     entries = raw_allowlist.splitlines() if raw_allowlist is not None else list(DEFAULT_ALLOWLIST)
     problems = []
-    allowed = parse_allowlist(entries, root, problems)
+    allowed = parse_allowlist(entries, root, problems, test_roots)
     if problems:
         print("BAD ALLOWLIST: an exemption cannot be honoured.")
         for problem in problems:
@@ -926,15 +1063,43 @@ def main(argv):
         print("             exactly what a clean tree does.")
         return 2
 
+    # The tests, under rule nine alone. A file exempt from it is not read and
+    # not counted, and neither is the helper, which is where the deletion lives.
+    tested = 0
+    for test_root in test_roots:
+        seen = 0
+        for directory, _, filenames in os.walk(test_root):
+            for filename in sorted(filenames):
+                if not filename.endswith(".swift"):
+                    continue
+                seen += 1
+                path = os.path.join(directory, filename)
+                if path == os.path.join(test_root, SCRATCH_STORE_RULE["helper"]):
+                    continue
+                name = test_file_name(test_root, path)
+                if (name, SCRATCH_STORE_RULE["name"]) in allowed:
+                    continue
+                tested += 1
+                with open(path, "r", encoding="utf-8", errors="replace") as handle:
+                    lines = handle.read().splitlines()
+                for number, token in scratch_store_findings(lines):
+                    findings.append((name, number, token, SCRATCH_STORE_RULE["name"]))
+        if seen == 0:
+            print(f"CANNOT SCAN: no Swift files under {test_root}.")
+            print("             That is not a pass: a scanner with nothing to read reports")
+            print("             exactly what a clean tree does.")
+            return 2
+
     if findings:
-        print(f"FOUND: forbidden constructs in {scanned} scanned file(s).")
+        print(f"FOUND: forbidden constructs in {scanned + tested} scanned file(s).")
         for relative, number, token, rule_name in findings:
             print(f"  {relative}:{number}: {token} ({rule_name})")
         # A sentence per rule that actually fired, because two rules forbidding
         # different things for different reasons are two findings, not one
         # (L11). A rule nobody tripped says nothing.
         fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE,
-                                           RAW_OWED_RULE, UNORDERED_PICK_RULE)
+                                           RAW_OWED_RULE, UNORDERED_PICK_RULE,
+                                           SCRATCH_STORE_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")
@@ -943,7 +1108,12 @@ def main(argv):
         print("rule, WITH ITS REASON.")
         return 1
 
-    print(f"OK: scanned {scanned} Swift file(s) under {root}, no forbidden constructs.")
+    if test_roots:
+        print(f"OK: scanned {scanned} Swift file(s) under {root} and {tested} test file(s), "
+              "no forbidden constructs.")
+    else:
+        print(f"OK: scanned {scanned} Swift file(s) under {root}, no forbidden constructs.")
+        print("    No test sources were named, so the scratch store rule read none.")
     return 0
 
 
