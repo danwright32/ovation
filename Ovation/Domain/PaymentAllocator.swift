@@ -88,7 +88,9 @@ enum PaymentRecordingRefusal: Error, Equatable {
         case .invoiceIsClosed:
             return "This invoice was cancelled, so it takes no payment."
         case .nothingIsOwed:
-            return "This invoice is already paid in full, so the payment was not recorded."
+            // Raised wherever nothing is owed, which a comp and a total below zero
+            // reach as well as a paid invoice, so it claims no more than that.
+            return "Nothing is owed on this invoice, so the payment was not recorded."
         case .noSuchPayment:
             return "That payment is no longer there, so nothing was cleared."
         case .hasNoClearedStep:

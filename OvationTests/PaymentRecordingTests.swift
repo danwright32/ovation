@@ -135,6 +135,25 @@ struct PaymentRecordingTests {
         #expect(try Self.read(container, draft.id).amountOutstanding == Money(dollars: 40))
     }
 
+    @Test("an invoice whose total is below zero takes no payment, and is not called paid in full for it")
+    func aBelowZeroInvoiceIsRefusedWithoutPaidInFull() async throws {
+        let container = try Self.store()
+        let context = ModelContext(container)
+        let invoice = Self.invoice(context, owing: Money(dollars: 100))
+        invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try context.save()
+        let recorder = PaymentAllocator(modelContainer: container)
+
+        await #expect(throws: PaymentRecordingRefusal.nothingIsOwed) {
+            try await recorder.record(Money(dollars: 20), method: .zelle,
+                                      receivedOn: .stamping(Self.day),
+                                      onto: invoice.persistentModelID, press: UUID())
+        }
+        #expect(!PaymentRecordingRefusal.nothingIsOwed.sentence.lowercased().contains("paid in full"))
+    }
+
     @Test("an invoice already paid in full takes no more, and says so rather than holding it")
     func aPaidInvoiceIsRefused() async throws {
         let container = try Self.store()
