@@ -101,7 +101,7 @@ struct CorrectionScreenTests {
         return World(container: container, invoice: invoice, prints: prints)
     }
 
-    /// A reviewer that opens no sheet and says which kind of send it was asked for.
+    /// A reviewer that opens no sheet: its sender is unavailable, so it only refuses.
     private static func reviewer(_ world: World, _ heard: Heard) -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
