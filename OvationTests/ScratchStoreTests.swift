@@ -114,7 +114,7 @@ struct ScratchStoreTests {
     }
 
     /// AN ASYNC CASE NEVER BLOCKS A THREAD WHILE IT WAITS (L241). The async
-    /// overload is used by 16 cases, the migration ones among them, which saw
+    /// overload carries the async cases, the migration ones among them, which saw
     /// stores close 2s late under load; a blocking sleep there parks one of the
     /// cooperative pool's few threads (three on CI) and stalls every other async
     /// case beside it. Here a real file is left open by the body and closed by
