@@ -446,7 +446,7 @@ final class InvoiceScreenPresenter {
         }
         history = InvoiceHistory(invoice)
         paymentStarts = footAction == .recordPayment
-            ? PaymentStart(amount: PDFText.amount(invoice.amountOutstanding),
+            ? PaymentStart(amount: PDFText.amount(invoice.amountDue),
                            received: today, method: .zelle,
                            number: invoice.number.map(String.init) ?? "")
             : nil
@@ -832,7 +832,7 @@ final class InvoiceScreenPresenter {
         let heldIsOn = standing.contains(where: \.isHeldMoney)
         let outstandingIsDrawn = payments.isEmpty
             ? heldIsOn
-            : invoice.amountOutstanding > .zero
+            : invoice.amountDue > .zero
         rows.append(MoneyRow(label: "Total", value: figure(invoice.total),
                              isTotal: !outstandingIsDrawn))
         return rows
@@ -853,7 +853,7 @@ final class InvoiceScreenPresenter {
         // payment that never arrived (L11), so the foot says nothing. Both are read
         // from `isPaidInFull`, the one predicate the page and the sheet read (L16).
         if invoice.isPaidInFull { return .paidInFull }
-        return invoice.amountOutstanding > .zero ? .recordPayment : .none
+        return invoice.amountDue > .zero ? .recordPayment : .none
     }
 
     /// The payments under the Total (PRD 51n, 14k, 14m), oldest first.
@@ -876,7 +876,7 @@ final class InvoiceScreenPresenter {
         let waitingWords = "Check, not cleared"
         func key(_ payment: Payment) -> String { "payment-\(payment.id.uuidString)" }
 
-        if invoice.amountOutstanding <= .zero {
+        if invoice.amountDue <= .zero {
             return standing.compactMap { allocation in
                 guard let payment = allocation.payment, payment.isWaitingToClear else { return nil }
                 return MoneyRow(label: waitingWords, value: "", isTotal: false,
@@ -898,7 +898,7 @@ final class InvoiceScreenPresenter {
                 .map { "Paid \($0) by \(method)" } ?? "Paid by \(method)"
             return MoneyRow(label: label, value: figure, isTotal: false, key: key(payment))
         }
-        rows.append(MoneyRow(label: "Outstanding", value: PDFText.amount(invoice.amountOutstanding),
+        rows.append(MoneyRow(label: "Outstanding", value: PDFText.amount(invoice.amountDue),
                              isTotal: true))
         return rows
     }
@@ -933,7 +933,7 @@ final class InvoiceScreenPresenter {
             // the figure is stated once (the design record's own rule).
             if payments.isEmpty {
                 rows.append(MoneyRow(label: "Outstanding",
-                                     value: PDFText.amount(max(invoice.amountOutstanding, .zero)),
+                                     value: PDFText.amount(invoice.amountDue),
                                      isTotal: true))
             }
             // WHAT IS LEFT IS SAID, never left as a subtraction (14k, 5.14e).

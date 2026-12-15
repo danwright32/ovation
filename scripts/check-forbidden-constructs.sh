@@ -109,6 +109,21 @@ lines, a `for` loop adding each line's amount, a closure naming its parameter
 (`{ line in line.amount }`), and the lines first bound to another name are all
 missed. The alternative is a Swift parser.
 
+RULE SEVEN, THE AMOUNT STILL OWED READ RAW (ovation#959). `amountOutstanding`
+is the invoice's total less what is applied to it, and it goes below nothing
+once more money is applied than the invoice comes to. What a person is shown is
+`amountDue`, the same figure floored at $0.00 once on the invoice, so no two
+surfaces can state two answers for one invoice. The raw figure is real money and stays where arithmetic and the record
+need it: the token is refused in every file outside `Domain/` and `Export/`,
+so a folder added for a new screen is covered without being named here. Every
+shape in `RAW_OWED_RULE["shapes"]` is planted by the suite in folders that
+refuse it and folders that allow it (L1).
+
+Its known gaps, stated rather than discovered: the figure worked out again by
+hand (`invoice.total - invoice.amountPaid`), a raw value carried out of Domain
+under another name and shown, and a file in Domain or Export that draws for a
+person are all missed. It reads the folder, not what the code does with it.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -347,6 +362,29 @@ CHARGED_SUM_RULE = {
     ),
 }
 
+# RULE SEVEN, THE AMOUNT STILL OWED READ RAW (ovation#959). A token, refused in
+# every file outside `allowed_under`. `shapes` is one line each, written as it
+# would appear in code, and the suite plants each one; a shape the token stops
+# catching belongs here too, or it is refused by a check nothing exercises (L217).
+RAW_OWED_RULE = {
+    "name": "the amount still owed read raw",
+    "tokens": ("amountOutstanding",),
+    "allowed_under": ("Domain/", "Export/"),
+    "shapes": (
+        "PDFText.money(invoice.amountOutstanding)",
+        "PDFText.amount(invoice.amountOutstanding)",
+        "invoice.amountOutstanding > .zero",
+    ),
+    "because": (
+        "amountOutstanding goes below nothing once more money is applied than the "
+        "invoice comes to, so two surfaces reading it raw and floored state two "
+        "answers for one invoice. What a person is shown, and any decision about what "
+        "to show, reads invoice.amountDue, floored once on the invoice. The raw "
+        "figure is read only in Domain and Export, where it is arithmetic or the "
+        "record."
+    ),
+}
+
 VIEW_TYPE = re.compile(r"\b(?:struct|class|extension)\s+\w+[^{]*?:\s*[^{]*?\bView\b[^{]*\{")
 DRAWING_REGIONS = (
     re.compile(r"\bvar\s+\w+\s*:\s*some\s+View\s*\{"),
@@ -444,6 +482,9 @@ for _rule in RULES:
     _rule["pattern"] = re.compile(
         "(" + "|".join(_bounded(t) for t in _rule["tokens"]) + ")"
     )
+RAW_OWED_RULE["pattern"] = re.compile(
+    "(" + "|".join(_bounded(t) for t in RAW_OWED_RULE["tokens"]) + ")"
+)
 
 
 def strip_comments(lines):
@@ -577,7 +618,8 @@ def view_store_findings(lines):
 def rule_names():
     """Every rule an exemption can name, the scoped one included, in order."""
     return ([rule["name"] for rule in RULES]
-            + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"]])
+            + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"],
+               RAW_OWED_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems):
@@ -646,6 +688,10 @@ def main(argv):
         for shape in CHARGED_SUM_RULE["shapes"]:
             print(shape)
         return 0
+    if "--list-raw-owed" in argv:
+        for shape in RAW_OWED_RULE["shapes"]:
+            print(shape)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -685,8 +731,13 @@ def main(argv):
             drawing_applies = (relative, DRAWING_RULE["name"]) not in allowed
             view_store_applies = (relative, VIEW_STORE_RULE["name"]) not in allowed
             charged_sum_applies = (relative, CHARGED_SUM_RULE["name"]) not in allowed
+            # Scoped by folder rather than exempted: the raw figure belongs in
+            # these folders, and a file in them was never under this rule.
+            raw_owed_applies = ((relative, RAW_OWED_RULE["name"]) not in allowed
+                                and not relative.replace(os.sep, "/").startswith(
+                                    RAW_OWED_RULE["allowed_under"]))
             if (not applying and not drawing_applies and not view_store_applies
-                    and not charged_sum_applies):
+                    and not charged_sum_applies and not raw_owed_applies):
                 continue
             scanned += 1
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -699,6 +750,10 @@ def main(argv):
                     for match in CHARGED_SUM_RULE["pattern"].finditer(code):
                         findings.append((relative, number, match.group(1),
                                          CHARGED_SUM_RULE["name"]))
+                if raw_owed_applies:
+                    for match in RAW_OWED_RULE["pattern"].finditer(code):
+                        findings.append((relative, number, match.group(1),
+                                         RAW_OWED_RULE["name"]))
             if drawing_applies:
                 for number, token in drawing_findings(lines):
                     findings.append((relative, number, token, DRAWING_RULE["name"]))
@@ -719,7 +774,8 @@ def main(argv):
         # A sentence per rule that actually fired, because two rules forbidding
         # different things for different reasons are two findings, not one
         # (L11). A rule nobody tripped says nothing.
-        fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE)
+        fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE,
+                                           RAW_OWED_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")

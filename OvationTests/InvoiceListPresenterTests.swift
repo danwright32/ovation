@@ -546,6 +546,21 @@ struct InvoiceListPresenterTests {
         let list = Self.present([part])
         let row = try #require(list.bands.flatMap(\.rows).first)
         #expect(row.amount.contains("owed of"))
+        #expect(row.amount == "688.75 owed of 1,088.75", "a part paid row shows what is owed and the total")
+    }
+
+    @Test("a row paid beyond its total shows its total and never a negative amount owed")
+    func anoverpaidRowShowsNothingNegative() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Westfield Choral Society")
+        let over = Self.invoice(context, for: client, shoot: Self.day(-30), due: Self.day(-16),
+                                number: 1022, sent: true, amount: 1000)
+        Self.settle(over, in: context, on: Self.day(-10), amount: Money(dollars: 1200))
+        try #require(over.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+
+        let row = try #require(Self.present([over]).bands.flatMap(\.rows).first)
+        #expect(!row.amount.hasPrefix("-"))
+        #expect(!row.amount.contains("owed"))
     }
 
     @Test("an ordinary row shows one figure and does not label it")

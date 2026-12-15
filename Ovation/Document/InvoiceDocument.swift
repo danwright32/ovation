@@ -219,7 +219,7 @@ struct InvoiceDocument: Equatable, Sendable {
             amountDueLabel = "Amount due"
             // What is still owed, which is the total unless money is already
             // applied (Dan, 2026-09-14, ovation#167).
-            amountDue = PDFText.money(invoice.amountOutstanding)
+            amountDue = PDFText.money(invoice.amountDue)
             dueLine = "by " + due
         }
         strip = [["Bill to", client.name], ["Invoice", String(number)], ["Issued", issued]]
@@ -310,9 +310,11 @@ struct InvoiceDocument: Equatable, Sendable {
             // rather than an omission: PRD 14k states that on the invoice SCREEN,
             // which is his surface, and the client's copy is not also a statement
             // of their account.
-            rows.append(["Balance due", PDFText.money(max(invoice.amountOutstanding, .zero))])
+            rows.append(["Balance due", PDFText.money(invoice.amountDue)])
         } else {
-            rows.append(["Total due", PDFText.money(invoice.total)])
+            // With nothing applied this is the total, except that a total below
+            // nothing reads $0.00 here as it does at the head.
+            rows.append(["Total due", PDFText.money(invoice.amountDue)])
         }
         return rows
     }

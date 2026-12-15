@@ -36,9 +36,13 @@ VIEWSTORE_COUNT="$(printf '%s\n' "$VIEWSTORE" | grep -c .)"
 # per line, each planted in a plain type and refused.
 CHARGED="$([ -x "./$TARGET" ] && "./$TARGET" --list-charged-sum 2>/dev/null)"
 CHARGED_COUNT="$(printf '%s\n' "$CHARGED" | grep -c .)"
+# The raw owed rule's shapes are a FIFTH list (ovation#959), one expression per
+# line, each planted in the folders that refuse it and the folders that allow it.
+RAWOWED="$([ -x "./$TARGET" ] && "./$TARGET" --list-raw-owed 2>/dev/null)"
+RAWOWED_COUNT="$(printf '%s\n' "$RAWOWED" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
-    $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT))
+    $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -589,6 +593,75 @@ struct Writer {
 }
 SWIFT
 check_exit "a comment naming the shape is not a finding" 0 status_on "$SAID"
+
+# ---------------------------------------------------------------------------
+# THE AMOUNT STILL OWED READ RAW (ovation#959).
+#
+# `amountOutstanding` goes below nothing once more money is applied than the
+# invoice comes to, so a surface reading it raw disagrees with one that floors it.
+# What is shown reads `amountDue`, floored once on the invoice; the raw figure is
+# read only in Domain and Export. Each shape is planted in the folders the rule
+# refuses it in and the folders it allows it in.
+# ---------------------------------------------------------------------------
+check "the raw owed rule names the PDF head's own raw figure" \
+    "$(printf '%s\n' "$RAWOWED" | grep -c -F -x 'PDFText.money(invoice.amountOutstanding)')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    for FOLDER in Document Invoices Clients; do
+        SHOWN="$WORK/raw-owed-$n-$FOLDER"
+        mkdir -p "$SHOWN/$FOLDER"
+        printf 'struct Row {\n    func figure(_ invoice: Invoice) -> Any {\n        %s\n    }\n}\n' \
+            "$SHAPE" > "$SHOWN/$FOLDER/Row.swift"
+        check_exit "$SHAPE in $FOLDER is refused" 1 status_on "$SHOWN"
+    done
+    for FOLDER in Domain Export; do
+        KEPT="$WORK/raw-owed-$n-$FOLDER"
+        mkdir -p "$KEPT/$FOLDER"
+        printf 'struct Row {\n    func figure(_ invoice: Invoice) -> Any {\n        %s\n    }\n}\n' \
+            "$SHAPE" > "$KEPT/$FOLDER/Row.swift"
+        check_exit "$SHAPE in $FOLDER passes, where the raw figure belongs" 0 status_on "$KEPT"
+    done
+done <<< "$RAWOWED"
+
+PLANTED="$WORK/raw-owed-planted"
+mkdir -p "$PLANTED/Document"
+cat > "$PLANTED/Document/Page.swift" <<'SWIFT'
+struct Page {
+    let amountDue: String
+    init(_ invoice: Invoice) {
+        amountDue = PDFText.money(invoice.amountOutstanding)
+    }
+}
+SWIFT
+check "a planted copy is refused, naming the file and the line" \
+    "$(run_on "$PLANTED" | grep -c 'Document/Page.swift:4: amountOutstanding')" "1"
+check "and names the rule, which forbids something the others do not" \
+    "$(run_on "$PLANTED" | grep -c '^the amount still owed read raw: ')" "1"
+
+ELSEWHERE="$WORK/raw-owed-new-folder"
+mkdir -p "$ELSEWHERE/Statements"
+printf 'struct Line {\n    func owed(_ invoice: Invoice) -> Money { invoice.amountOutstanding }\n}\n' \
+    > "$ELSEWHERE/Statements/Line.swift"
+check_exit "a folder nobody has named yet is refused too, so a new screen is covered" \
+    1 status_on "$ELSEWHERE"
+
+FLOORED="$WORK/raw-owed-floored"
+mkdir -p "$FLOORED/Invoices"
+cat > "$FLOORED/Invoices/Row.swift" <<'SWIFT'
+struct Row {
+    // Never invoice.amountOutstanding here; it goes below nothing.
+    func owed(_ invoice: Invoice) -> String { PDFText.amount(invoice.amountDue) }
+    func carried(_ invoice: Invoice) -> Money { invoice.amountOutstandingBeforeTax }
+}
+SWIFT
+check_exit "the floored figure, a comment naming the raw one, and a longer name all pass" \
+    0 status_on "$FLOORED"
+
+check "the raw owed rule can be named by an exemption" \
+    "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'the amount still owed read raw')" "1"
 
 # ---------------------------------------------------------------------------
 # The real root, once, so the seam is not the only thing ever measured (L246).

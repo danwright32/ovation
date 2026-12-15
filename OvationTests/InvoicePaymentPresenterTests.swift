@@ -191,4 +191,29 @@ struct InvoicePaymentPresenterTests {
         #expect(Set(presenter.money.map(\.id)).count == presenter.money.count,
                 "no two rows share an identity, so the screen draws each one")
     }
+
+    // MARK: what is still owed, never below nothing
+
+    @Test("an invoice paid beyond its total states no negative amount owed anywhere on the screen")
+    func overpaidShowsNothingNegativeOwed() throws {
+        let context = try Self.store()
+        let invoice = Self.invoice(context)
+        Self.pay(invoice, Money(dollars: 500), by: .zelle, in: context)
+        try #require(invoice.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+        let presenter = Self.present(invoice)
+        #expect(presenter.footAction == .paidInFull)
+        #expect(presenter.paymentStarts == nil)
+        #expect(Self.fromTheTotal(presenter) == ["Total|408.28|heavy"])
+        #expect(presenter.money.filter { $0.label == "Outstanding" && $0.value.hasPrefix("-") }.isEmpty)
+    }
+
+    @Test("an invoice with money still owed states what is owed as its Outstanding and payment start")
+    func stillOwedReadsTheSameOnTheScreen() throws {
+        let context = try Self.store()
+        let invoice = Self.invoice(context)
+        Self.pay(invoice, Money(dollars: 100), by: .zelle, in: context)
+        let presenter = Self.present(invoice)
+        #expect(presenter.money.last.map { "\($0.label)|\($0.value)" } == "Outstanding|308.28")
+        #expect(presenter.paymentStarts?.amount == "308.28")
+    }
 }

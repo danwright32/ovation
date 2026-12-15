@@ -511,7 +511,7 @@ final class InvoiceListPresenter {
         guard invoice.paymentState == .partlyPaid else {
             return PDFText.amount(invoice.total)
         }
-        return PDFText.amount(invoice.amountOutstanding)
+        return PDFText.amount(invoice.amountDue)
             + " owed of " + PDFText.amount(invoice.total)
     }
 

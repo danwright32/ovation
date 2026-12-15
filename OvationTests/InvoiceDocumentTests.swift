@@ -171,6 +171,56 @@ struct InvoiceDocumentTests {
         #expect(document.figures.owed == .zero)
     }
 
+    /// A deposit larger than what is priced so far, on a draft with a shoot still
+    /// waiting on its times: the draft is not paid in full, so the head states an
+    /// amount due, and it must agree with the foot.
+    @Test("an invoice holding more money than it comes to says $0.00 due at the head and the foot alike")
+    func overpaidHeadAndFootAgree() throws {
+        let context = try Self.store()
+        let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
+        invoice.discount = Discount(dollars: invoice.subtotal - Money(dollars: 1))
+        invoice.add(Shoot(name: "Second set", when: nil, venue: nil))
+        try #require(invoice.isUnpriced, "the fixture no longer waits on a shoot's times")
+        try #require(invoice.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+
+        let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
+
+        #expect(document.amountDueLabel == "Amount due")
+        #expect(document.amountDue == "$0.00")
+        #expect(document.money.last == ["Balance due", "$0.00"])
+    }
+
+    /// A referral credit larger than the charges takes the total below nothing.
+    /// That invoice may not be sent, but its page is still drawn for review, and
+    /// it must not ask for a negative amount at either end.
+    @Test("an invoice whose total is below nothing says $0.00 due at the head and the foot alike")
+    func belowNothingHeadAndFootAgree() throws {
+        let context = try Self.store()
+        let invoice = try Self.ordinary(context)
+        invoice.referralCredit = ReferralCredit(hours: Hours(hundredths: 200), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        try #require(invoice.total < .zero, "the fixture no longer totals below nothing")
+
+        let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
+
+        #expect(document.amountDueLabel == "Amount due")
+        #expect(document.amountDue == "$0.00")
+        #expect(document.money.last == ["Total due", "$0.00"])
+    }
+
+    @Test("an invoice with money still owed states what is owed as its amount due at the head and the foot")
+    func stillOwedReadsTheSame() throws {
+        let context = try Self.store()
+        let partly = try InvoiceDocument(invoice: try InvoiceFixtures.invoice("Deposit applied", in: context),
+                                         footer: .fixed)
+        let unpaid = try InvoiceDocument(invoice: try Self.ordinary(context), footer: .fixed)
+
+        #expect(partly.amountDue == "$172.19")
+        #expect(partly.money.last == ["Balance due", "$172.19"])
+        #expect(unpaid.amountDue == "$272.19")
+        #expect(unpaid.money.last == ["Total due", "$272.19"])
+    }
+
     // MARK: refusals, each by name (L11, L100)
 
     private static func ordinary(_ context: ModelContext) throws -> Invoice {
