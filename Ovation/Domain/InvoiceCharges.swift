@@ -153,11 +153,16 @@ extension InvoiceCharges {
         taxStatus = invoice.taxStatusCharged
         discount = invoice.discount
         referralCredit = invoice.referralCredit
-        shoots = invoice.orderedShoots.map {
-            Shoot(id: $0.id, name: $0.name, when: $0.when, venue: $0.venue,
-                  bookingKey: $0.bookingKey, shotFrom: $0.shotFrom, shotUntil: $0.shotUntil)
-        }
+        shoots = invoice.orderedShoots.map(\.asCharged)
         lines = invoice.orderedLineItems.map(Line.reading)
+    }
+}
+
+extension Shoot {
+    /// This stored shoot as it is charged.
+    var asCharged: InvoiceCharges.Shoot {
+        InvoiceCharges.Shoot(id: id, name: name, when: when, venue: venue,
+                             bookingKey: bookingKey, shotFrom: shotFrom, shotUntil: shotUntil)
     }
 }
 
@@ -276,6 +281,57 @@ extension InvoiceCharges {
             else { throw InvoiceChargesRefusal.dueDateCannotBeWorkedOut }
             changed.dueDate = moved
         }
+        return changed
+    }
+
+    /// One flat line more, after the lines already charged.
+    ///
+    /// FLAT, WITH NO SHOOT AND NO HOURS, as a line added to a draft is: a charge on
+    /// the invoice that hours must never multiply. No amount is refused.
+    func addingLine(_ id: UUID, summary: String, unitAmount: Money, serviceTypeID: UUID?) throws -> InvoiceCharges {
+        let words = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { throw InvoiceChargesRefusal.summaryIsBlank }
+        guard !lines.contains(where: { $0.id == id }) else { throw InvoiceChargesRefusal.namesARowTwice }
+        var changed = self
+        changed.lines.append(Line(id: id, summary: words, hours: nil, unitAmount: unitAmount,
+                                  serviceTypeID: serviceTypeID, shootID: nil))
+        return changed
+    }
+
+    /// One line charged as another service type, at another amount, in the place
+    /// and under the id it had. Its hours are left as they are, so the rules for
+    /// what a line's hours may become are `editingLine`'s and are not met here.
+    func chargingLine(_ id: UUID, as summary: String, serviceTypeID: UUID?,
+                      unitAmount: Money) throws -> InvoiceCharges {
+        guard let index = lines.firstIndex(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchLine }
+        var changed = try editingLine(id, summary: summary, hours: lines[index].hours, unitAmount: unitAmount)
+        changed.lines[index].serviceTypeID = serviceTypeID
+        return changed
+    }
+
+    /// When one shoot started. The line it prices follows, since a shoot's line is
+    /// charged by the shoot's times.
+    func settingStart(_ time: ClockTime, ofShoot id: UUID) throws -> InvoiceCharges {
+        guard let index = shoots.firstIndex(where: { $0.id == id }) else { throw ShootTimesRefusal.noSuchShoot }
+        var changed = self
+        changed.shoots[index].shotFrom = time
+        return changed
+    }
+
+    /// When one shoot ended.
+    func settingEnd(_ time: ClockTime, ofShoot id: UUID) throws -> InvoiceCharges {
+        guard let index = shoots.firstIndex(where: { $0.id == id }) else { throw ShootTimesRefusal.noSuchShoot }
+        var changed = self
+        changed.shoots[index].shotUntil = time
+        return changed
+    }
+
+    /// The invoice falling due on another day, by the one rule for a due date
+    /// against an invoice date.
+    func dueOn(_ day: BusinessDate) throws -> InvoiceCharges {
+        if Self.isDue(day, before: invoiceDate) { throw InvoiceDueDateRefusal.beforeTheInvoiceDate }
+        var changed = self
+        changed.dueDate = day
         return changed
     }
 

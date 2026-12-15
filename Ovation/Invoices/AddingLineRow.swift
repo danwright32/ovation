@@ -107,21 +107,41 @@ struct AddingLineRow: View {
         }
     }
 
-    /// THE TYPE IS CHOSEN IN THE ROW'S OWN DESCRIPTION CELL, and it reads as a
-    /// control at rest rather than on hover only (L49). Its triangle is drawn
-    /// rather than typed, so nothing between here and a render can mangle it.
-    ///
-    /// A CHOSEN TYPE STAYS THE CHOOSER (Dan, 2026-09-29, PRD 51t), rejected
-    /// against plain text that reopens the list, because plain text reads as a
-    /// line already written and nothing at rest says it can be pressed. It is
-    /// drawn SHADED WITH NO BORDER, a soft patch of the selection shade, rejected
-    /// against an underlined name and a square outline: before a type is chosen
-    /// the bordered button asks a question, and after it the shade says the answer
-    /// can still be changed without asking it again.
     private var chooser: some View {
-        Button { line.listIsOpen.toggle() } label: {
+        TypeChooser(chosen: line.chosen?.name, listIsOpen: $line.listIsOpen, types: types,
+                    askNewType: askNewType, choose: choose)
+    }
+}
+
+/// The control a line's service type is chosen with, and the one list under it.
+///
+/// THE TYPE IS CHOSEN IN THE LINE'S OWN DESCRIPTION, and it reads as a control at
+/// rest rather than on hover only (L49). Its triangle is drawn rather than typed,
+/// so nothing between here and a render can mangle it.
+///
+/// A CHOSEN TYPE STAYS THE CHOOSER (Dan, 2026-09-29, PRD 51t), rejected against
+/// plain text that reopens the list, because plain text reads as a line already
+/// written and nothing at rest says it can be pressed. It is drawn SHADED WITH NO
+/// BORDER, a soft patch of the selection shade, rejected against an underlined name
+/// and a square outline: before a type is chosen the bordered button asks a
+/// question, and after it the shade says the answer can still be changed without
+/// asking it again.
+struct TypeChooser: View {
+
+    /// What the line is charged as, or nil while the chooser still asks.
+    let chosen: String?
+    @Binding var listIsOpen: Bool
+    /// The types on offer, as the one list draws them.
+    let types: [PopupList.Choice]
+    /// Whether the list offers to make a new type. NIL DROPS THE ENTRY rather
+    /// than offering a word that opens nothing (L109).
+    var askNewType: (() -> Void)?
+    let choose: (PopupList.Choice) -> Void
+
+    var body: some View {
+        Button { listIsOpen.toggle() } label: {
             HStack(spacing: 6) {
-                Text(line.chosen?.name ?? "Choose a type")
+                Text(chosen ?? "Choose a type")
                 Triangle()
                     .fill(OvationPalette.faint)
                     .frame(width: 8, height: 5)
@@ -133,13 +153,13 @@ struct AddingLineRow: View {
             .background(face)
         }
         .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5)))
-        .accessibilityLabel(line.chosen == nil ? "Choose a type" : "Type")
-        .accessibilityValue(line.chosen?.name ?? "")
-        .popover(isPresented: $line.listIsOpen, arrowEdge: .bottom) {
+        .accessibilityLabel(chosen == nil ? "Choose a type" : "Type")
+        .accessibilityValue(chosen ?? "")
+        .popover(isPresented: $listIsOpen, arrowEdge: .bottom) {
             PopupList(choices: types,
                       asks: askNewType == nil ? nil : "New type...",
                       ask: {
-                          line.listIsOpen = false
+                          listIsOpen = false
                           askNewType?()
                       },
                       choose: choose)
@@ -148,7 +168,7 @@ struct AddingLineRow: View {
 
     /// The chooser's face: bordered while it asks, shaded once it is answered.
     @ViewBuilder private var face: some View {
-        if line.chosen == nil {
+        if chosen == nil {
             RoundedRectangle(cornerRadius: 5)
                 .fill(OvationPalette.chrome)
                 .overlay(RoundedRectangle(cornerRadius: 5)

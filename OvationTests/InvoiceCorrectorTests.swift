@@ -261,6 +261,133 @@ struct InvoiceCorrectorTests {
         #expect(try world.count(InvoiceCorrection.self) == 1)
     }
 
+    // MARK: what the screen asks for
+
+    @Test("Edit and resend, a change and Discard each reach the correction through the one entry, and the invoice never moves")
+    func theScreensChangesLand() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        let album = world.serviceType("Album design", usually: 75)
+        try world.save()
+        let id = invoice.persistentModelID
+        let sent = try world.reread(invoice).charges
+        let concert = try #require(sent.shoots.first)
+        let prints = try #require(sent.lines.last)
+        let later = try #require(BusinessCalendar.day(forKey: "2026-05-22"))
+        let due = try #require(BusinessCalendar.day(forKey: "2026-06-30"))
+        let halfPastNine = try #require(ClockTime(hour: 21, minute: 30))
+        let halfPastSix = try #require(ClockTime(hour: 18, minute: 30))
+
+        try await world.corrector().make(.open, on: id, day: World.today)
+        #expect(try world.reread(invoice).correction?.charges == sent)
+
+        try await world.corrector().make(.endTime(shoot: concert.id, halfPastNine),
+                                         on: id, day: World.today)
+        try await world.corrector().make(.startTime(shoot: concert.id, halfPastSix),
+                                         on: id, day: World.today)
+        try await world.corrector().make(.addLine(type: album.persistentModelID, amount: Money(dollars: 75)),
+                                         on: id, day: World.today)
+        try await world.corrector().make(.line(prints.id, type: nil, amount: Money(dollars: 80)),
+                                         on: id, day: World.today)
+        try await world.corrector().make(.dueDate(due), on: id, day: World.today)
+
+        var held = try #require(try world.reread(invoice).correction).charges
+        #expect(held.shoots.first?.shotFrom == halfPastSix)
+        #expect(held.shoots.first?.shotUntil == halfPastNine)
+        #expect(held.lines.map(\.summary)
+                    == ["Concert photography", "Rehearsal photography", "Gallery prints", "Album design"])
+        #expect(held.lines.last?.serviceTypeID == album.id)
+        #expect(held.lines.last?.unitAmount == Money(dollars: 75))
+        #expect(held.lines[2].unitAmount == Money(dollars: 80))
+        #expect(held.lines[2].id == prints.id, "the line Dan changed is still the invoice's own row")
+        #expect(held.dueDate == due)
+
+        try await world.corrector().make(.line(prints.id, type: album.persistentModelID, amount: Money(dollars: 90)),
+                                         on: id, day: World.today)
+        try await world.corrector().make(.shootDay(shoot: concert.id, later), on: id, day: World.today)
+        let added = try #require(held.lines.last)
+        try await world.corrector().make(.removeLine(added.id), on: id, day: World.today)
+
+        held = try #require(try world.reread(invoice).correction).charges
+        #expect(held.lines[2].summary == "Album design")
+        #expect(held.lines[2].serviceTypeID == album.id)
+        #expect(held.lines[2].unitAmount == Money(dollars: 90))
+        #expect(held.lines.count == 3)
+        #expect(held.shoots.first?.when?.day.dayKey == "2026-05-22")
+        #expect(try world.reread(invoice).charges == sent, "the sent invoice moved")
+
+        try await world.corrector().make(.discard, on: id, day: World.today)
+        #expect(try world.reread(invoice).correction == nil)
+        #expect(try world.reread(invoice).charges == sent)
+    }
+
+    @Test("a line is not charged as a type that is retired or gone, and the correction is left as it was")
+    func atypeThatCannotBeChargedIsRefused() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        let retired = world.serviceType("Slideshow", usually: 40)
+        retired.retiredOn = World.today
+        let gone = world.serviceType("Drone footage", usually: 200)
+        try world.save()
+        let goneID = gone.persistentModelID
+        world.context.delete(gone)
+        try world.save()
+        let id = invoice.persistentModelID
+        try await world.corrector().make(.open, on: id, day: World.today)
+        let before = try #require(try world.reread(invoice).correction).charges
+        let prints = try #require(before.lines.last)
+
+        await #expect(throws: InvoiceLineRefusal.serviceTypeIsRetired) {
+            try await world.corrector().make(.addLine(type: retired.persistentModelID, amount: Money(dollars: 40)),
+                                             on: id, day: World.today)
+        }
+        await #expect(throws: InvoiceLineRefusal.serviceTypeIsRetired) {
+            try await world.corrector().make(.line(prints.id, type: retired.persistentModelID, amount: .zero),
+                                             on: id, day: World.today)
+        }
+        await #expect(throws: InvoiceLineRefusal.noSuchServiceType) {
+            try await world.corrector().make(.addLine(type: goneID, amount: Money(dollars: 200)),
+                                             on: id, day: World.today)
+        }
+
+        #expect(try #require(try world.reread(invoice).correction).charges == before)
+    }
+
+    @Test("what the screen is told is nil for a change that landed and the refusal's own sentence for one that did not")
+    func theScreenIsToldWhy() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        let id = invoice.persistentModelID
+        let early = try #require(BusinessCalendar.day(forKey: "2026-05-01"))
+
+        let nothingWaiting = await CorrectInvoice.run(.dueDate(early), on: id, container: world.container,
+                                                      now: World.now)
+        #expect(nothingWaiting == CorrectionRefusal.noCorrectionWaiting.sentence)
+
+        let opened = await CorrectInvoice.run(.open, on: id, container: world.container, now: World.now)
+        #expect(opened == nil)
+        #expect(try world.reread(invoice).correction?.openedOn == World.today)
+
+        let tooEarly = await CorrectInvoice.run(.dueDate(early), on: id, container: world.container,
+                                                now: World.now)
+        #expect(tooEarly == InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence)
+        let noLine = await CorrectInvoice.run(.removeLine(UUID()), on: id, container: world.container,
+                                              now: World.now)
+        #expect(noLine == InvoiceChargesRefusal.noSuchLine.sentence)
+        let nine = try #require(ClockTime(hour: 21, minute: 0))
+        let noShoot = await CorrectInvoice.run(.endTime(shoot: UUID(), nine), on: id,
+                                               container: world.container, now: World.now)
+        #expect(noShoot == ShootTimesRefusal.noSuchShoot.sentence)
+
+        let correction = try #require(try world.context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+        correction.recordSendState(.couldNotDetermine(checkedAt: World.now))
+        try world.save()
+        let held = await CorrectInvoice.run(.discard, on: id, container: world.container, now: World.now)
+        #expect(held == CorrectionRefusal.sendMayHaveGone.sentence)
+        #expect(try world.count(InvoiceCorrection.self) == 1)
+    }
+
     // MARK: fixtures
 
     private final class World {
@@ -276,6 +403,12 @@ struct InvoiceCorrectorTests {
 
         func corrector() -> InvoiceCorrector { InvoiceCorrector(modelContainer: container) }
         func save() throws { try context.save() }
+
+        func serviceType(_ name: String, usually dollars: Int64) -> ServiceType {
+            let type = ServiceType(name: name, role: .ordinary, defaultUnitAmount: Money(dollars: dollars))
+            context.insert(type)
+            return type
+        }
 
         func count<T: PersistentModel>(_ type: T.Type) throws -> Int {
             try ModelContext(container).fetchCount(FetchDescriptor<T>())

@@ -800,6 +800,15 @@ struct OvationApp: App {
                                                      container: container, now: Date())
                          }
                      },
+                     // ovation#951, PRD 11a to 11f. Opening the correction to a sent
+                     // invoice, every change to it, and discarding it, through the
+                     // one corrector. The clock is read here and nowhere deeper.
+                     writeCorrection: opened.map { container in
+                         { invoice, change in
+                             await CorrectInvoice.run(change, on: invoice,
+                                                      container: container, now: Date())
+                         }
+                     },
                      // ovation#568. The Clients screen, from the same read as the
                      // list, and the two facts its pages record besides the tax
                      // status, each through the actor that owns the write (PRD 51l).
@@ -1000,6 +1009,16 @@ struct OvationApp: App {
                         Text(why).font(.footnote)
                     }
                 }
+                // ovation#951, PRD 11a. DRAWN WHERE `offersToEditAndResend` SAYS: an
+                // open invoice the client holds. It opens the correction on the
+                // invoice's own screen, and a second press opens the same one.
+                if InvoiceEditCommand.offersToEditAndResend(edits.open) {
+                    Button(InvoiceEditCommand.editAndResendTitle) { editAndResend() }
+                        .disabled(edits.whyTheEditAndResendEntryIsDisabled(container: opened) != nil)
+                    if let why = edits.whyTheEditAndResendEntryIsDisabled(container: opened) {
+                        Text(why).font(.footnote)
+                    }
+                }
                 // ovation#47, PRD 13 and 13a. DRAWN WHERE `offersToCancel` SAYS: a
                 // sent invoice, or a numbered one never sent, and it writes nothing: the
                 // press opens the screen's asking panel. An invoice that will be
@@ -1075,6 +1094,16 @@ struct OvationApp: App {
               edits.whyTheCancelEntryIsDisabled(container: opened) == nil,
               let ask = edits.cancelInvoice else { return }
         ask(open.id)
+    }
+
+    /// Opens the correction to the invoice the menu is describing. Gated on the
+    /// answers that draw and disable the entry, as the entries above are.
+    private func editAndResend() {
+        guard let open = edits.open,
+              InvoiceEditCommand.offersToEditAndResend(open),
+              edits.whyTheEditAndResendEntryIsDisabled(container: opened) == nil,
+              let correct = edits.editAndResend else { return }
+        correct(open.id)
     }
 
     /// Why the menu item would do nothing, in Dan's words rather than the code's

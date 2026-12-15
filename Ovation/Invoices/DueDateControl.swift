@@ -136,11 +136,14 @@ struct AnotherDatePanel: View {
         case due
         /// The date of the work on a draft made from scratch (ovation#914).
         case workDay
+        /// The day one shoot of a correction was (ovation#951).
+        case shootDay
 
         var title: String {
             switch self {
             case .due: return "When this invoice is due"
             case .workDay: return "The date of the work"
+            case .shootDay: return "When the shoot was"
             }
         }
 
@@ -148,6 +151,7 @@ struct AnotherDatePanel: View {
             switch self {
             case .due: return "Due"
             case .workDay: return "Date"
+            case .shootDay: return "Shoot date"
             }
         }
 
@@ -155,6 +159,7 @@ struct AnotherDatePanel: View {
             switch self {
             case .due: return "Due date"
             case .workDay: return "Date of the work"
+            case .shootDay: return "Shoot date"
             }
         }
     }

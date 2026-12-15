@@ -124,6 +124,7 @@ struct WritersReachTheScreenTests {
             writeHeldMoney: spying ? { _, _ in heard.record("writeHeldMoney"); return nil } : nil,
             writeDeletion: writeDeletion
                 ?? (spying ? { _, _ in heard.record("writeDeletion"); return nil } : nil),
+            writeCorrection: spying ? { _, _ in heard.record("writeCorrection"); return nil } : nil,
             clients: ClientsPresenter(clients: [draft.client]),
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
@@ -217,6 +218,10 @@ struct WritersReachTheScreenTests {
                         edits.applyReferralCredit.map { apply in { apply(invoice) } }))
         presses.append(("Edit menu: remove the referral credit", "writeReferralCredit",
                         edits.removeReferralCredit.map { remove in { remove(invoice) } }))
+        // ovation#951. Edit and resend, which the shell hands the one corrector. What
+        // the corrector's changes do on a sent invoice is `CorrectionScreenTests`.
+        presses.append(("Edit menu: Edit and resend", "writeCorrection",
+                        edits.editAndResend.map { correct in { correct(invoice) } }))
         // ovation#96 and ovation#692. The Delete this draft panel's own button.
         // LAST, because a delete that lands leaves the invoice for the list.
         presses.append(("Delete this draft panel: Delete it", "writeDeletion",

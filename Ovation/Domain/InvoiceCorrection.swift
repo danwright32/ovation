@@ -69,6 +69,13 @@ extension OvationSchemaV12 {
             }
         }
 
+        /// What the client would owe once this is sent: what it comes to less the
+        /// money already on the invoice, never below nothing. Nothing is owed on it
+        /// until then.
+        var owedOnceSent: Money {
+            max(charges.pricing.total - (invoice?.amountPaid ?? .zero), .zero)
+        }
+
         /// What this correction would charge, as one value.
         var charges: InvoiceCharges {
             InvoiceCharges(

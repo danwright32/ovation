@@ -96,6 +96,26 @@ enum CorrectionRefusal: Error, Equatable {
     }
 }
 
+/// One thing the invoice screen asks of a correction. Shoots and lines are named
+/// by the id `InvoiceCharges` carries for them, which for a row copied from the
+/// invoice is the invoice's own row's.
+enum CorrectionChange: Equatable, Sendable {
+    /// Edit and resend: opens the correction, or finds the one waiting.
+    case open
+    case startTime(shoot: UUID, ClockTime)
+    case endTime(shoot: UUID, ClockTime)
+    /// The shoot moved to another day, the invoice's dates with it.
+    case shootDay(shoot: UUID, BusinessDate)
+    case dueDate(BusinessDate)
+    /// One flat line more, charged as this service type.
+    case addLine(type: PersistentIdentifier, amount: Money)
+    /// A line charged at another amount, and as another service type where one
+    /// is given.
+    case line(UUID, type: PersistentIdentifier?, amount: Money)
+    case removeLine(UUID)
+    case discard
+}
+
 /// The one writer of a correction: it opens one, changes what it charges and
 /// discards it. It never writes the invoice's own charges, so every figure that
 /// counts goes on reading what the client was sent.
@@ -173,6 +193,59 @@ actor InvoiceCorrector {
         invoice.correction = nil
         modelContext.delete(correction)
         try modelContext.saveUndoingOnFailure()
+    }
+
+    /// Makes one change the invoice screen asks for, each by the rule
+    /// `InvoiceCharges` keeps for it, so a correction and a draft are changed by the
+    /// same rules.
+    ///
+    /// - Parameter day: the day Edit and resend was pressed, which only opening
+    ///   records.
+    func make(_ change: CorrectionChange, on invoiceID: PersistentIdentifier,
+              day: BusinessDate) async throws {
+        switch change {
+        case .open:
+            try await open(invoiceID, on: day)
+        case .discard:
+            try await discard(invoiceID)
+        case .startTime(let shoot, let time):
+            try await self.change(invoiceID) { try $0.settingStart(time, ofShoot: shoot) }
+        case .endTime(let shoot, let time):
+            try await self.change(invoiceID) { try $0.settingEnd(time, ofShoot: shoot) }
+        case .shootDay(let shoot, let moved):
+            try await self.change(invoiceID) { try $0.movingShoot(shoot, to: moved) }
+        case .dueDate(let due):
+            try await self.change(invoiceID) { try $0.dueOn(due) }
+        case .addLine(let typeID, let amount):
+            let type = try chargeable(typeID)
+            let added = UUID()
+            try await self.change(invoiceID) {
+                try $0.addingLine(added, summary: type.name, unitAmount: amount, serviceTypeID: type.id)
+            }
+        case .line(let line, let typeID, let amount):
+            let type = try typeID.map(chargeable)
+            try await self.change(invoiceID) { charges in
+                guard let was = charges.lines.first(where: { $0.id == line }) else {
+                    throw InvoiceChargesRefusal.noSuchLine
+                }
+                return try charges.chargingLine(line, as: type?.name ?? was.summary,
+                                                serviceTypeID: type?.id ?? was.serviceTypeID,
+                                                unitAmount: amount)
+            }
+        case .removeLine(let line):
+            try await self.change(invoiceID) { try $0.removingLine(line) }
+        }
+    }
+
+    /// The service type a line is to be charged as, by the id and the name a line
+    /// carries, refused by `InvoiceLineWriter`'s own names where it is gone or
+    /// retired, since a retired type names work no longer offered.
+    private func chargeable(_ typeID: PersistentIdentifier) throws -> (id: UUID, name: String) {
+        guard let type = try modelContext.fetch(FetchDescriptor<ServiceType>())
+            .first(where: { $0.persistentModelID == typeID })
+        else { throw InvoiceLineRefusal.noSuchServiceType }
+        guard type.retiredOn == nil else { throw InvoiceLineRefusal.serviceTypeIsRetired }
+        return (type.id, type.name)
     }
 
     // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the invoice may have been removed

@@ -71,6 +71,7 @@ struct ImportedStateTests {
             "allocations": "a record of its own, which the revert names as a dependent",
             "refunds": "a record of its own, which the revert names as a dependent",
             "sentMessages": "a record of its own, which the revert names as a dependent",
+            "correction": "a record of its own, which the revert names as a reason to leave the invoice",
             "replacedBy": "set only by a cancellation, which the stamped closure already shows",
             "replaces": "set only on a draft Ovation made, which no import stamps",
         ],
