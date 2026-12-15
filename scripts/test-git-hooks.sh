@@ -152,11 +152,13 @@ check "and it says why, rather than failing silently" \
 # 7b. A suite the runner calls UNMEASURED because the display was off (its exit
 #     8, ovation#972) refuses too, in its own words: nothing failed, so it is
 #     never called red, and what to do about it is not what to do about a red.
+#     The runner has already tried to wake the display by then, so the hook
+#     says that and does not ask for what was tried.
 OUT7B="$(hook "exit 8")"; ST7B=$?
 check "a run left unmeasured by a display that was off refuses the push" \
     "$([ "$ST7B" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7B" | grep -c 'Push refused')" "nonzero:1"
-check "and says the display was off and how to get a measured run" \
-    "$(printf '%s' "$OUT7B" | grep -c 'pre-push: the display was off'):$(printf '%s' "$OUT7B" | grep -c 'wake the display and push again')" "1:1"
+check "and says the display was off, that the runner could not wake it or keep it on, and when to push again" \
+    "$(printf '%s' "$OUT7B" | grep -c 'pre-push: the display was off'):$(printf '%s' "$OUT7B" | grep -c 'the runner could not wake it or keep it on'):$(printf '%s' "$OUT7B" | grep -c 'Push again once the display is on')" "1:1:1"
 check "and never calls it a red suite" \
     "$(printf '%s' "$OUT7B" | grep -c 'the suite is RED')" "0"
 

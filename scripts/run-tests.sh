@@ -307,27 +307,49 @@ count_lines() { printf '%s' "$1" | grep -c . || true; }
 # measurement, and how the display is read, are in lib/display-state.sh.
 #
 # THE DISPLAY IS READ TWICE: before the wait for the sibling locks, so a display
-# that is off costs no wait and no hosted run, and again when the suite ends,
-# because in the hang this was written against the display went off half an hour
-# into the run. A display found off either time makes the run UNMEASURED: exit 8,
-# its own code, never a pass and never the suite's own failure. What the suite
-# did to this Mac is still judged, so a deleted live store or a write to live
-# data stays a refusal. The rest of the run is not stopped for it: the shell and
-# pure suites open no windows, and what they found stands.
+# that cannot be brought on costs no wait and no hosted run, and again when the
+# suite ends, because in the hang this was written against the display went off
+# half an hour into the run.
 #
-# NOT READ FOR A STAGED RUN THAT NAMES NO LOG. A run with an injected hosted
-# command opens no window, and the runner's own suite stages hundreds of them:
-# reading this Mac's real display there would fail that suite whenever Dan's
-# screen was asleep. OVATION_DISPLAY_LOG_COMMAND names a stand-in log.
+# A DISPLAY FOUND OFF BEFORE THE SUITE IS WOKEN FOR THE RUN, and held on until
+# the suite has been read, because pushes are made overnight while the display
+# sleeps and a refusal there would stop every one of them. Only a display that
+# stayed off after the wake, or one that went off during the run although it was
+# held, makes the run UNMEASURED: exit 8, its own code, never a pass and never
+# the suite's own failure. What the suite did to this Mac is still judged, so a
+# deleted live store or a write to live data stays a refusal. The rest of the
+# run is not stopped for it: the shell and pure suites open no windows, and
+# what they found stands.
+#
+# NOTHING IS READ, WOKEN OR HELD FOR A STAGED RUN THAT NAMES NO LOG. A run with
+# an injected hosted command opens no window, and the runner's own suite stages
+# hundreds of them: reading this Mac's real display there would fail that suite
+# whenever Dan's screen was asleep, and waking it would light his screen once a
+# case. OVATION_DISPLAY_LOG_COMMAND names a stand-in log, and
+# OVATION_DISPLAY_WAKE_COMMAND and OVATION_DISPLAY_HOLD_COMMAND stand-ins for
+# the two caffeinate commands. A run that names a log and no wake or hold has
+# neither.
 # ---------------------------------------------------------------------------
 DISPLAY_LOG_COMMAND="${OVATION_DISPLAY_LOG_COMMAND:-}"
+DISPLAY_WAKE_COMMAND="${OVATION_DISPLAY_WAKE_COMMAND:-}"
+DISPLAY_HOLD_COMMAND="${OVATION_DISPLAY_HOLD_COMMAND:-}"
+# Slept between two readings of the power log after the wake.
+DISPLAY_WAKE_POLL_SECONDS="${OVATION_DISPLAY_WAKE_POLL_SECONDS:-2}"
 if [ -z "${DISPLAY_LOG_COMMAND}" ] && [ -z "${HOSTED_TEST_COMMAND}" ]; then
   DISPLAY_LOG_COMMAND="pmset -g log"
+  # `-u` declares user activity, which turns the display on. `-d -w` holds it on
+  # until the process named after it ends, and the runner's own id is added
+  # where the hold is started.
+  [ -n "${DISPLAY_WAKE_COMMAND}" ] || DISPLAY_WAKE_COMMAND="caffeinate -u -t 3"
+  [ -n "${DISPLAY_HOLD_COMMAND}" ] || DISPLAY_HOLD_COMMAND="caffeinate -d -w"
 fi
 # Empty while every reading said on or could not tell; `before` or `after` once
-# one said off.
+# one said off and nothing brought it back.
 DISPLAY_OFF=""
 DISPLAY_OFF_SINCE=""
+DISPLAY_WAKE_TRIED=""
+DISPLAY_HELD=""
+DISPLAY_HOLD_PID=""
 
 # A STORE DELETED WHILE STILL OPEN FAILS THE RUN (ovation#632). SQLite prints
 # "vnode unlinked while in use" when a test removes a store that a container
@@ -466,6 +488,12 @@ release_locks() {
   if [ -n "${PROJECT_READER_PID}" ]; then
     xcode_project_read_end "${XCODE_PROJECT}" "${PROJECT_READER_PID}"
     PROJECT_READER_PID=""
+  fi
+  # A hold left on the display would keep it lit after a run that gave up on the
+  # locks or was stopped (ovation#972). Set only once lib/display-state.sh has
+  # started one.
+  if [ -n "${DISPLAY_HOLD_PID:-}" ]; then
+    display_release
   fi
 }
 # AND A RUN TOLD TO STOP, STOPS (ovation#274). This was one trap for EXIT, INT
@@ -1538,7 +1566,8 @@ else
       echo "==> Hosted suite skipped: the pure command was injected and no hosted one was."
     elif display_is_off before; then
       # Asked before the wait for the sibling locks, so neither is taken for a
-      # suite that will not run.
+      # suite that will not run. A display found off has been woken by here, and
+      # this is the one that stayed off.
       echo "==> UNMEASURED: the display is off (the power log's last display event: off at ${DISPLAY_OFF_SINCE}),"
       echo "    so the hosted suite was NOT run and neither test lock was taken (ovation#972)."
       echo "    A window opened while the display is off never finishes its animation, so the"
@@ -1986,13 +2015,18 @@ fi
 # It never overwrites a real failure: a red shell or pure suite, a leak into live
 # data and a preference domain left behind have each set their own code by here.
 if [ "${STATUS}" -eq 0 ] && [ -n "${DISPLAY_OFF}" ]; then
-  if [ "${DISPLAY_OFF}" = before ]; then
+  if [ "${DISPLAY_OFF}" = before ] && [ -n "${DISPLAY_WAKE_TRIED}" ]; then
+    echo "==> The run is UNMEASURED: the display was off and stayed off after the runner tried to wake it, so the hosted suite did not run." >&2
+  elif [ "${DISPLAY_OFF}" = before ]; then
     echo "==> The run is UNMEASURED: the display was off, so the hosted suite did not run." >&2
   else
     echo "==> The run is UNMEASURED: the display was off by the time the hosted suite ended." >&2
+    if [ -n "${DISPLAY_HELD}" ]; then
+      echo "    The runner asked macOS to keep the display on for the run, and the power log says it went off all the same." >&2
+    fi
   fi
   echo "    That is not a pass and not a failure. Nothing else in the run failed." >&2
-  echo "    Wake the display and run this again." >&2
+  echo "    Run this again once the display is on." >&2
   STATUS=8
 fi
 

@@ -829,14 +829,15 @@ elif [ "${STATUS}" -eq 2 ]; then
     exit 1
 elif [ "${STATUS}" -eq 8 ]; then
     # THE DISPLAY WAS OFF, SO THE HOSTED SUITE WAS NOT MEASURED (ovation#972).
-    # REFUSED, by the rule above: a suite that could not measure something this
-    # push contains is not a pass, and the hosted suite runs only for a push the
-    # Xcode phase reads. NOT HELD until the display comes back, because that ends
-    # only when a person wakes the Mac, where the wait for the sibling locks ends
-    # by itself. And never called red, because nothing failed.
-    echo "pre-push: the display was off, so the hosted suite was not measured (see above)." >&2
-    echo "pre-push: that is neither a red suite nor a green one. Push refused." >&2
-    echo "pre-push: wake the display and push again." >&2
+    # The runner wakes a display it finds off and holds it on for the suite, so
+    # this is the display that stayed off after the wake or went off although it
+    # was held. REFUSED, by the rule above: a suite that could not measure
+    # something this push contains is not a pass, and the hosted suite runs only
+    # for a push the Xcode phase reads. And never called red, because nothing
+    # failed.
+    echo "pre-push: the display was off, and the runner could not wake it or keep it on" >&2
+    echo "pre-push: (see above), so the hosted suite was not measured. That is neither a" >&2
+    echo "pre-push: red suite nor a green one. Push refused. Push again once the display is on." >&2
     exit 1
 elif [ "${STATUS}" -ne 0 ]; then
     echo "pre-push: the suite is RED. Push refused." >&2

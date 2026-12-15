@@ -45,7 +45,8 @@ unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_APP_CHANGES_ROOT OVATION_APP_CHANGES_BASE OVATION_APP_BUILD_COMMAND \
       OVATION_PURE_TESTS_ROOT OVATION_TEST_LOCK_PRIORITY \
       OVATION_SYMBOL_ARCHIVE_LOG OVATION_SYMBOL_ARCHIVE_RECORD_STAGED \
-      OVATION_DISPLAY_LOG_COMMAND
+      OVATION_DISPLAY_LOG_COMMAND OVATION_DISPLAY_WAKE_COMMAND \
+      OVATION_DISPLAY_HOLD_COMMAND OVATION_DISPLAY_WAKE_POLL_SECONDS
 
 # THE TOOL THIS WHOLE SUITE NEEDS, ASKED FOR ONCE (L41), AND ITS ABSENCE IS NOT A
 # FAILURE (L411).
@@ -82,7 +83,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 387
+harness_begin "test runner lock tests" 409
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -3032,9 +3033,13 @@ printf '%s\n%s\n%s\n' "$WENT_OFF" "$POWERD_LET_GO" "$CAME_ON" > "$WORK/power-on.
 printf '%s\n' "$POWERD_LET_GO" > "$WORK/power-no-event.log"
 
 # GITHUB_ACTIONS is set to nothing unless a case says otherwise, because this
-# suite runs on GitHub's runners too and the runner under test reads it.
+# suite runs on GitHub's runners too and the runner under test reads it. WAKE
+# and HOLD name stand-ins for the two caffeinate commands, and a case that names
+# neither stages a runner with no way to wake the display or hold it on.
 run_display() {
     GITHUB_ACTIONS="${ON_GITHUB:-}" OVATION_DISPLAY_LOG_COMMAND="$1" \
+    OVATION_DISPLAY_WAKE_COMMAND="${WAKE:-}" OVATION_DISPLAY_HOLD_COMMAND="${HOLD:-}" \
+    OVATION_DISPLAY_WAKE_POLL_SECONDS=0 \
         run_runner "${2:-$HOSTED_PASSES}"
 }
 
@@ -3106,6 +3111,147 @@ check "a staged run that names no power log reads no display at all" \
 OUT972I="$(PURE_OVERRIDE='exit 1' run_display "cat '$WORK/power-off.log'")"; ST972I=$?
 check "a red pure suite is still red with the display off, never unmeasured" \
     "$([ "$ST972I" -ne 0 ] && [ "$ST972I" -ne 8 ] && echo red || echo "$ST972I"):$(count_of "$OUT972I" 'UNMEASURED')" "red:0"
+
+check "a runner given no way to wake the display does not say it tried" \
+    "$(count_of "$OUT972A" 'tried to wake')" "0"
+
+# THE RUNNER WAKES A DISPLAY IT FINDS OFF, AND HOLDS IT ON FOR THE SUITE.
+#
+# Pushes are made overnight while the display sleeps, so a runner that only
+# refused there would stop every one of them. It asks macOS to wake the display,
+# reads the power log again until it says on or a fixed number of readings has
+# passed, and keeps a hold on the display from before the wake until the suite
+# has been read. Only a display still off after the wake is unmeasured.
+#
+# NO REAL caffeinate RUNS HERE. The wake and the hold are stand-ins, named the
+# way the power log is: one that turns the staged log on, one that changes
+# nothing, and a hold that records its own process id and what it was told.
+WAKES="$WORK/wake-calls"
+READS="$WORK/display-reads"
+HOLD_PID_FILE="$WORK/hold.pid"
+HOLD_TOLD="$WORK/hold.told"
+printf '%s\n' '#!/bin/bash' \
+    "echo read >> '$READS'" \
+    "cat '$WORK/power-live.log'" > "$WORK/display-live.sh"
+# On from the third reading after the wake, as a log that lags it would be.
+printf '%s\n' '#!/bin/bash' \
+    "echo read >> '$READS'" \
+    "if [ -e '$WAKES' ] && [ \"\$(grep -c . '$READS')\" -ge 4 ]; then" \
+    "    cat '$WORK/power-on.log'" \
+    'else' \
+    "    cat '$WORK/power-off.log'" \
+    'fi' > "$WORK/display-lags.sh"
+printf '%s\n' '#!/bin/bash' \
+    "echo called >> '$WAKES'" \
+    "cat '$WORK/power-on.log' > '$WORK/power-live.log'" > "$WORK/wake-works.sh"
+# `held` waits for the hold to have started and records whether it is running,
+# and `fail` exits non-zero. Neither turns the display on.
+printf '%s\n' '#!/bin/bash' \
+    'if [ "${1:-}" = held ]; then' \
+    '    n=0' \
+    "    until [ -s '$HOLD_TOLD' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done" \
+    "    if kill -0 \"\$(cat '$HOLD_PID_FILE')\" 2>/dev/null; then echo 'called while held' >> '$WAKES'; exit 0; fi" \
+    'fi' \
+    "echo called >> '$WAKES'" \
+    '[ "${1:-}" != fail ] || exit 3' > "$WORK/wake-does-nothing.sh"
+printf '%s\n' '#!/bin/bash' \
+    "echo \"\$\$\" > '$HOLD_PID_FILE'" \
+    "echo \"\$*\" > '$HOLD_TOLD'" \
+    'exec sleep 300' > "$WORK/hold.sh"
+printf '%s\n' '#!/bin/bash' \
+    ": > '$WORK/hold.ended'" \
+    'exit 5' > "$WORK/hold-ends.sh"
+chmod +x "$WORK/display-live.sh" "$WORK/display-lags.sh" "$WORK/wake-works.sh" \
+    "$WORK/wake-does-nothing.sh" "$WORK/hold.sh" "$WORK/hold-ends.sh"
+
+# $1 is the staged log to start from.
+stage_display() {
+    rm -f "$WAKES" "$READS" "$HOLD_PID_FILE" "$HOLD_TOLD"
+    cp "$WORK/power-$1.log" "$WORK/power-live.log"
+}
+hold_state() {
+    if [ ! -s "$HOLD_PID_FILE" ]; then
+        echo never-started
+    elif kill -0 "$(cat "$HOLD_PID_FILE")" 2>/dev/null; then
+        echo running
+    else
+        echo gone
+    fi
+}
+# Run as the hosted suite: waits for the hold to have started, then says whether
+# it is running and whether the process id it was told is this runner's.
+HOLD_WATCH="n=0; until [ -s '$HOLD_TOLD' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done"
+HOLD_WATCH="$HOLD_WATCH; kill -0 \"\$(cat '$HOLD_PID_FILE')\" 2>/dev/null && echo HOLD-RUNNING-DURING"
+HOLD_WATCH="$HOLD_WATCH; ps -o command= -p \"\$(cat '$HOLD_TOLD')\" | grep -q 'run-tests.sh' && echo HOLD-TOLD-THE-RUNNER"
+
+stage_display off
+OUT972J="$(WAKE="'$WORK/wake-works.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972J-RAN; $HOSTED_PASSES")"; ST972J=$?
+check "a display found off is woken, and once the power log says on the hosted suite runs and passes" \
+    "$ST972J:$(count_of "$OUT972J" 'HOSTED-972J-RAN'):$(count_of "$OUT972J" 'UNMEASURED')" "0:1:0"
+check "the wake is asked for once" \
+    "$(grep -c . "$WAKES" 2>/dev/null)" "1"
+check "the run says it found the display off and is waking it" \
+    "$(count_of "$OUT972J" '^==> The display is off .*off at 2026-12-15 01:43:19 -0500')" "1"
+check "and that it came on, with the event it read" \
+    "$(count_of "$OUT972J" '^==> The display came on after the wake \(on at 2026-12-15 09:51:03 -0500, reading 1 of')" "1"
+
+stage_display off
+OUT972K="$(WAKE="'$WORK/wake-does-nothing.sh' held" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972K-RAN; $HOSTED_PASSES")"; ST972K=$?
+check "a display still off after the wake makes the run unmeasured, and the hosted suite is not run" \
+    "$ST972K:$(count_of "$OUT972K" 'HOSTED-972K-RAN'):$(count_of "$OUT972K" '^==> UNMEASURED: the display is off')" "8:0:1"
+check "the run says the display stayed off after the wake" \
+    "$(count_of "$OUT972K" '^==> The display stayed off after the wake')" "1"
+check "and its last lines say the runner tried to wake it" \
+    "$(printf '%s\n' "$OUT972K" | tail -n 3 | grep -c 'stayed off after the runner tried to wake it')" "1"
+check "the power log is read a fixed number of times after the wake, never for ever" \
+    "$(grep -c . "$READS" 2>/dev/null)" "11"
+check "the hold is already on the display when the wake is asked for, so nothing lets it sleep between" \
+    "$(cat "$WAKES" 2>/dev/null)" "called while held"
+check "and the hold is let go when the suite is not going to run" \
+    "$(hold_state)" "gone"
+
+stage_display off
+OUT972L="$(WAKE="'$WORK/wake-does-nothing.sh'" run_display "'$WORK/display-lags.sh'" "echo HOSTED-972L-RAN; $HOSTED_PASSES")"; ST972L=$?
+check "a power log that lags the wake is read again until it says on" \
+    "$ST972L:$(count_of "$OUT972L" 'HOSTED-972L-RAN'):$(count_of "$OUT972L" '^==> The display came on after the wake \(.*reading 3 of')" "0:1:1"
+
+stage_display on
+OUT972M="$(WAKE="'$WORK/wake-works.sh'" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "$HOLD_WATCH; $HOSTED_PASSES")"; ST972M=$?
+check "a display that is on is not woken" \
+    "$ST972M:$([ -e "$WAKES" ] && echo woken || echo left)" "0:left"
+check "it is held on while the hosted suite runs" \
+    "$(count_of "$OUT972M" '^HOLD-RUNNING-DURING$')" "1"
+check "by a hold told the runner's own process id, so it ends when the runner does" \
+    "$(count_of "$OUT972M" '^HOLD-TOLD-THE-RUNNER$')" "1"
+check "and the hold is let go once the suite has been read" \
+    "$(hold_state)" "gone"
+
+went_off_during
+stage_display on
+OUT972N="$(HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-goes-off.sh'" "$HOLD_WATCH; $HOSTED_PASSES")"; ST972N=$?
+check "a display that went off during the run although it was held still makes the run unmeasured" \
+    "$ST972N:$(count_of "$OUT972N" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+check "and its last lines say the display was held and went off all the same" \
+    "$(printf '%s\n' "$OUT972N" | tail -n 4 | grep -c 'asked macOS to keep the display on')" "1"
+check "with the hold let go" \
+    "$(hold_state)" "gone"
+
+stage_display off
+OUT972O="$(ON_GITHUB=true WAKE="'$WORK/wake-works.sh'" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972O-RAN; $HOSTED_PASSES")"; ST972O=$?
+check "on a GitHub runner nothing is woken and nothing is held" \
+    "$ST972O:$(count_of "$OUT972O" 'HOSTED-972O-RAN'):$([ -e "$WAKES" ] && echo woken || echo left):$(hold_state)" "0:1:left:never-started"
+
+stage_display on
+rm -f "$WORK/hold.ended"
+HOLD_ENDED="n=0; until [ -e '$WORK/hold.ended' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done"
+OUT972P="$(HOLD="'$WORK/hold-ends.sh'" run_display "'$WORK/display-live.sh'" "$HOLD_ENDED; echo HOSTED-972P-RAN; $HOSTED_PASSES")"; ST972P=$?
+check "a hold that ended by itself is said, with its exit, and the run goes on to be read" \
+    "$ST972P:$(count_of "$OUT972P" 'HOSTED-972P-RAN'):$(count_of "$OUT972P" '^==> NOTE: the hold on the display .*had ended by itself \(exit 5\)')" "0:1:1"
+
+stage_display off
+OUT972Q="$(WAKE="'$WORK/wake-does-nothing.sh' fail" run_display "'$WORK/display-live.sh'" "echo HOSTED-972Q-RAN; $HOSTED_PASSES")"; ST972Q=$?
+check "a wake command that fails is said, and the display it left off makes the run unmeasured" \
+    "$ST972Q:$(count_of "$OUT972Q" 'HOSTED-972Q-RAN'):$(count_of "$OUT972Q" '^==> NOTE: the wake command failed \(exit 3\)')" "8:0:1"
 
 
 # EVERY INVOCATION OF THE REAL RUNNER SETS BOTH MACHINE SEAMS (ovation#152).
