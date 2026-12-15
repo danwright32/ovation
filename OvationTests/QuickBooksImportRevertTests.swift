@@ -79,6 +79,29 @@ struct QuickBooksImportRevertTests {
         #expect(backups.taken.isEmpty, "a revert that was always going to refuse took a backup first")
     }
 
+    @Test("a payment with the batch's shares on two invoices is named by the lower number")
+    func aPaymentIsNamedByItsLowestInvoice() async throws {
+        let container = try Fixture.store()
+        let batch = UUID()
+        try await Fixture.write(Fixture.run([Spec(number: "1041"), Spec(number: "1042")]),
+                                into: container, batch: batch)
+        let context = ModelContext(container)
+        let invoices = try context.fetch(FetchDescriptor<Invoice>())
+        let lower = try #require(invoices.first { $0.number == 1_041 })
+        let higher = try #require(invoices.first { $0.number == 1_042 })
+        let payment = try #require(higher.allocations.compactMap(\.payment).first)
+        context.insert(PaymentAllocation.imported(payment: payment, invoice: lower, amount: Money(dollars: 1),
+                                                  allocatedOn: payment.receivedOn, batch: batch))
+        context.insert(Refund(invoice: nil, payment: payment, amount: Money(dollars: 1),
+                              refundedOn: try Self.day("2026-03-03"), method: .zelle))
+        try context.save()
+
+        let named = try await Self.allocator(container).previewRevert(of: batch).blockers.map(\.row)
+
+        #expect(named.contains(.payment(paidInvoice: 1_041)))
+        #expect(!named.contains(.payment(paidInvoice: 1_042)))
+    }
+
     @Test("a clean batch reverted and imported again by a corrected importer comes back once")
     func aRevertedBatchComesBackOnce() async throws {
         let container = try Fixture.store()

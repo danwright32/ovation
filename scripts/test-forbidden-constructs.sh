@@ -41,8 +41,16 @@ CHARGED_COUNT="$(printf '%s\n' "$CHARGED" | grep -c .)"
 RAWOWED="$([ -x "./$TARGET" ] && "./$TARGET" --list-raw-owed 2>/dev/null)"
 RAWOWED_COUNT="$(printf '%s\n' "$RAWOWED" | grep -c .)"
 
+# The unordered pick rule's shapes are a SIXTH and SEVENTH list (ovation#954): the
+# picks it must refuse and the reads it must let through, one expression per line.
+PICKS="$([ -x "./$TARGET" ] && "./$TARGET" --list-unordered-pick 2>/dev/null)"
+PICKS_COUNT="$(printf '%s\n' "$PICKS" | grep -c .)"
+ORDERED="$([ -x "./$TARGET" ] && "./$TARGET" --list-unordered-pick-allowed 2>/dev/null)"
+ORDERED_COUNT="$(printf '%s\n' "$ORDERED" | grep -c .)"
+
 harness_begin "forbidden construct tests" \
-    $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT))
+    $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
+       + 5 + PICKS_COUNT + ORDERED_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -578,7 +586,7 @@ mkdir -p "$ONELINE"
 cat > "$ONELINE/Row.swift" <<'SWIFT'
 struct Row {
     func first(_ invoice: Invoice) -> Money? {
-        invoice.lineItems.first?.amount
+        invoice.orderedLineItems.first?.amount
     }
 }
 SWIFT
@@ -662,6 +670,79 @@ check_exit "the floored figure, a comment naming the raw one, and a longer name 
 
 check "the raw owed rule can be named by an exemption" \
     "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'the amount still owed read raw')" "1"
+
+# ---------------------------------------------------------------------------
+# A PICK FROM A LIST WITH NO ORDER (ovation#954).
+#
+# A SwiftData to-many comes back in no fixed order, so its first or last member
+# can be a different one on the next read. Each refused shape and each allowed
+# read is planted in a plain type, and the multi line case is the Clients
+# screen's old label, whose `.first` sits four lines below the list it picks from.
+# ---------------------------------------------------------------------------
+check "the unordered pick rule names the plainest pick" \
+    "$(printf '%s\n' "$PICKS" | grep -c -F -x 'payment.allocations.first')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    PICKED="$WORK/unordered-pick-$n"
+    mkdir -p "$PICKED"
+    printf 'struct Reader {\n    func read(_ invoice: Invoice, _ client: Client, _ payment: Payment) {\n        let value = %s\n        use(value)\n    }\n}\n' \
+        "$SHAPE" > "$PICKED/Reader.swift"
+    check_exit "$SHAPE is refused" 1 status_on "$PICKED"
+done <<< "$PICKS"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    KEPT="$WORK/unordered-pick-allowed-$n"
+    mkdir -p "$KEPT"
+    printf 'struct Reader {\n    func read(_ invoice: Invoice, _ client: Client, _ payment: Payment) {\n        let value = %s\n        use(value)\n    }\n}\n' \
+        "$SHAPE" > "$KEPT/Reader.swift"
+    check_exit "$SHAPE passes" 0 status_on "$KEPT"
+done <<< "$ORDERED"
+
+CHAINED="$WORK/unordered-pick-planted"
+mkdir -p "$CHAINED/Clients"
+cat > "$CHAINED/Clients/Presenter.swift" <<'SWIFT'
+struct Presenter {
+    func words(for payment: Payment) -> String? {
+        let against = payment.allocations
+            .filter { !$0.isHeldMoney }
+            .compactMap { allocation -> Int64? in
+                let invoice = allocation.invoice
+                return invoice?.number
+            }
+            .first
+        return against.map { "Overpaid on invoice \(String($0))" }
+    }
+}
+SWIFT
+check "a pick four lines below its list is refused, naming the file and the list's line" \
+    "$(run_on "$CHAINED" | grep -c 'Clients/Presenter.swift:3: allocations.first')" "1"
+check "and names the rule, which forbids something the others do not" \
+    "$(run_on "$CHAINED" | grep -c '^a pick from a list with no order: ')" "1"
+
+TALKED="$WORK/unordered-pick-comment"
+mkdir -p "$TALKED"
+cat > "$TALKED/Reader.swift" <<'SWIFT'
+struct Reader {
+    // Never payment.allocations.first; read payment.overpaidInvoice.
+    func read(_ payment: Payment) -> Invoice? { payment.overpaidInvoice }
+}
+SWIFT
+check_exit "a comment naming the pick is not a finding" 0 status_on "$TALKED"
+
+QUOTED="$WORK/unordered-pick-string"
+mkdir -p "$QUOTED"
+cat > "$QUOTED/Reader.swift" <<'SWIFT'
+struct Reader {
+    let hint = "payment.allocations.first is a pick from a list with no order"
+}
+SWIFT
+check_exit "a string naming the pick is not a finding" 0 status_on "$QUOTED"
 
 # ---------------------------------------------------------------------------
 # The real root, once, so the seam is not the only thing ever measured (L246).
