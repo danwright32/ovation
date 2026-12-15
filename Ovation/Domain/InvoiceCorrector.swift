@@ -143,7 +143,7 @@ actor InvoiceCorrector {
         let correction = InvoiceCorrection(openedOn: day, chargedUnder: charges.taxStatus)
         modelContext.insert(correction)
         do {
-            try correction.hold(charges, in: modelContext)
+            try correction.holdAsSent(charges, in: modelContext)
         } catch {
             modelContext.rollback()
             throw error

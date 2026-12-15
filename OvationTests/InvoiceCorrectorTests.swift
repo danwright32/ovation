@@ -32,6 +32,51 @@ struct InvoiceCorrectorTests {
         #expect(correction.sentStatus == .notSent)
     }
 
+    /// An import writes the due date its file gives, which nothing holds to the
+    /// invoice date, and what was sent is copied as it was sent: the rule for a due
+    /// date is a rule for a change.
+    @Test("a sent invoice due before its own date opens for correction as it was sent, and its due date can then be put right")
+    func anInvoiceDueBeforeItsDateStillOpens() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        invoice.dueDate = BusinessCalendar.day(forKey: "2026-05-01")
+        try world.save()
+
+        try await world.corrector().open(invoice.persistentModelID, on: World.today)
+
+        let opened = try world.reread(invoice)
+        #expect(try #require(opened.correction, "nothing was opened").charges == opened.charges)
+
+        await #expect(throws: InvoiceDueDateRefusal.beforeTheInvoiceDate) {
+            try await world.corrector().change(invoice.persistentModelID) { charges in
+                var changed = charges
+                changed.hourlyRate = Money(dollars: 300)
+                return changed
+            }
+        }
+        let due = try #require(BusinessCalendar.day(forKey: "2026-06-03"))
+        try await world.corrector().change(invoice.persistentModelID) { try $0.dueOn(due) }
+        #expect(try #require(try world.reread(invoice).correction).charges.dueDate == due)
+    }
+
+    @Test("a sent invoice with a line naming a shoot it does not hold opens for correction as it was sent")
+    func aLineNamingAShootElsewhereStillOpens() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        let elsewhere = Shoot(name: "Another evening", when: nil, venue: nil)
+        world.context.insert(elsewhere)
+        invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                    describedAs: "Another evening", for: elsewhere))
+        try world.save()
+        #expect(invoice.charges.lines.contains { $0.shootID == elsewhere.id },
+                "the invoice does not carry the line this case is about")
+
+        try await world.corrector().open(invoice.persistentModelID, on: World.today)
+
+        let opened = try world.reread(invoice)
+        #expect(try #require(opened.correction, "nothing was opened").charges == opened.charges)
+    }
+
     @Test("a second press opens the same correction, with the changes made to it")
     func asecondPressFindsTheFirst() async throws {
         let world = try World()

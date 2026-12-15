@@ -102,15 +102,33 @@ extension OvationSchemaV12 {
         /// not carry, a due date before the invoice date, and a tax status other than
         /// the one the correction was opened with.
         func hold(_ charges: InvoiceCharges, in context: ModelContext) throws {
+            try put(charges, in: context, asAChange: true)
+        }
+
+        /// Puts what the invoice was sent charging on this correction, as it was
+        /// sent, for the caller to save.
+        ///
+        /// THE RULES FOR A CHANGE ARE NOT ASKED OF WHAT WAS SENT. An imported
+        /// invoice's due date is whatever its file gave, which can be before the
+        /// invoice date, and refusing the copy for that would leave the invoice
+        /// with no way to be corrected, under a sentence about a change nobody
+        /// made. Every change after the copy goes through `hold`.
+        func holdAsSent(_ charges: InvoiceCharges, in context: ModelContext) throws {
+            try put(charges, in: context, asAChange: false)
+        }
+
+        private func put(_ charges: InvoiceCharges, in context: ModelContext, asAChange: Bool) throws {
             guard Set(charges.lines.map(\.id)).count == charges.lines.count,
                   Set(charges.shoots.map(\.id)).count == charges.shoots.count
             else { throw InvoiceChargesRefusal.namesARowTwice }
             let carried = Set(charges.shoots.map(\.id))
-            guard charges.lines.allSatisfy({ $0.shootID.map(carried.contains) ?? true }),
-                  charges.taxStatus == taxStatus
-            else { throw InvoiceChargesRefusal.notWrittenHere }
-            if InvoiceCharges.isDue(charges.dueDate, before: charges.invoiceDate) {
-                throw InvoiceDueDateRefusal.beforeTheInvoiceDate
+            guard charges.taxStatus == taxStatus else { throw InvoiceChargesRefusal.notWrittenHere }
+            if asAChange {
+                guard charges.lines.allSatisfy({ $0.shootID.map(carried.contains) ?? true })
+                else { throw InvoiceChargesRefusal.notWrittenHere }
+                if InvoiceCharges.isDue(charges.dueDate, before: charges.invoiceDate) {
+                    throw InvoiceDueDateRefusal.beforeTheInvoiceDate
+                }
             }
 
             kind = charges.kind
