@@ -517,7 +517,7 @@ Oldest first within each group. Today's shoots outrank overdue invoices because 
 
 **A check from group 4 still not cleared 7 days after it was recorded leads the list instead** (46h, ovation#546), under the held money group of 46d, and a search narrows these groups in place rather than replacing them (39a, ovation#449).
 
-**CORRECTED 2026-09-06 (ovation#49): those eight groups are NOT the whole state space, and reading them as though they were is how a record becomes unreachable.** The list is the only way to reach an invoice, so a state matching no group is not merely awkward, it is invisible, and an invisible unbilled shoot stays unbilled. Four states have no group above:
+**CORRECTED 2026-09-06 (ovation#49): those eight groups are NOT the whole state space, and reading them as though they were is how a record becomes unreachable.** The list is the only way to reach an invoice that is not canceled (a canceled one is reached from its client's page, 13c), so a state matching no group is not merely awkward, it is invisible, and an invisible unbilled shoot stays unbilled. Four states have no group above:
 
 - **A draft with no shoot date.** Groups 1, 3 and 6 are all keyed on the shoot date, and an invoice can be created from scratch with no booking behind it, so a dateless draft matches none of them. ovation#49 settles where it goes: **with group 3**, because "should have been sent" is what needs Dan about it. It is not a ninth group.
 - **Could not determine whether it was sent.** ovation#45 treats sent as something only ever observed, never asserted, which makes the sent state a triple rather than a pair. The third member is the one that needs a person, and it must not be collapsed into either of the other two.

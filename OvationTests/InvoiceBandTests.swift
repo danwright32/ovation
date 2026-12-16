@@ -6,8 +6,9 @@ import Testing
 /// THE PROPERTY TEST IS THE POINT, and the example tests below it are not a
 /// substitute for it. Examples confirm the states somebody thought of; the sweep
 /// is what catches the one nobody did, which is by definition the state whose
-/// records become unreachable. The list is the only way to reach an invoice, so a
-/// state in no band is not awkward, it is invisible (L45).
+/// records become unreachable. The list is the only way to reach an invoice that
+/// is not canceled (a canceled one is reached from its client's page, PRD 13c), so
+/// any other state in no band is not awkward, it is invisible (L45).
 ///
 /// IT ASSERTS BOTH DIRECTIONS. A record claimed by two bands is drawn twice and
 /// makes every count over the list disagree with the list; a record claimed by
@@ -130,8 +131,8 @@ struct InvoiceBandTests {
         // the list disagrees with it, a record in none is unreachable (L53).
         #expect(claimedByNothing.isEmpty, """
             \(claimedByNothing.count) invoice states are in NO band, so an invoice \
-            in any of them cannot be reached from the only screen that reaches \
-            invoices:
+            in any of them is invisible on the list, the only screen that reaches \
+            an invoice that is not canceled:
             \(claimedByNothing.joined(separator: "\n"))
             """)
         #expect(claimedBySeveral.isEmpty, """
