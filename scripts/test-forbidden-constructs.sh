@@ -972,8 +972,8 @@ check "the scratch store rule can be named by an exemption" \
 #
 # Dispatch's global queues share one pool of threads that stops growing at a
 # ceiling, and a thread made to wait holds its place there. Each refused shape
-# and each allowed line is planted in a plain type. The planted file puts a
-# global queue two lines inside a continuation.
+# and each allowed line is planted in a plain type. One planted file puts a
+# global queue inside a continuation.
 # ---------------------------------------------------------------------------
 check "the shared pool rule names a global queue" \
     "$(printf '%s\n' "$POOLED" | grep -c -F 'DispatchQueue.global(')" "2"
