@@ -1084,9 +1084,9 @@ check_exit "and an exemption from another rule does not lift this one" \
 check "the shared pool rule can be named by an exemption" \
     "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'blocking work on the shared dispatch pool')" "1"
 
-# THE OLDER RULE USED TO SEND PEOPLE TO THE POOL THIS ONE REFUSES. Its sentence
-# told whoever wrote a detached task to use a global queue, so the two rules
-# would have answered each other for ever.
+# THE COOPERATIVE POOL RULE NEVER SENDS PEOPLE TO THE POOL THE SHARED POOL RULE
+# REFUSES. A sentence telling whoever wrote a detached task to use a global
+# queue would have the two rules answer each other for ever.
 check "the cooperative pool rule no longer recommends a global queue" \
     "$(run_on "$WORK/bad-Task.detached" | grep -c 'global queue, which grows')" "0"
 check "and names the helper in its place" \

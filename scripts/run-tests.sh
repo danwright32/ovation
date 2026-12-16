@@ -323,7 +323,7 @@ count_lines() { printf '%s' "$1" | grep -c . || true; }
 #
 # NOTHING IS READ, WOKEN OR HELD FOR A RUN WHOSE HOSTED COMMAND WAS INJECTED AND
 # THAT NAMES NO LOG. Such a run opens no window, and the runner's own suite
-# stages hundreds of them: reading this Mac's real display there would fail that
+# stages many of them: reading this Mac's real display there would fail that
 # suite whenever Dan's screen was asleep, and waking it would light his screen
 # once a case. OVATION_DISPLAY_LOG_COMMAND names a stand-in log, and
 # OVATION_DISPLAY_WAKE_COMMAND and OVATION_DISPLAY_HOLD_COMMAND stand-ins for

@@ -3299,9 +3299,9 @@ check "a log still holding no display event after the wake is said both times, a
 # THE HOLD OUTLIVES THE WAIT FOR THE LOCKS, AND ENDS WITH THE RUN.
 #
 # A run that takes Downbeat's lock and finds Overture's busy lets Downbeat's go
-# and waits again. The hold on the display was once let go with it, so the rest
-# of the wait and the whole hosted suite ran unheld while the run's last lines
-# said the display had been held. Overture's lock is kept busy here until the
+# and waits again. The hold on the display is kept through that wait and ends
+# only with the run, or the hosted suite runs unheld while the run's last lines
+# say the display was held. Overture's lock is kept busy here until the
 # runner has been turned away from it, which a flock that records each refusal
 # shows, and the hold must still be running when the suite starts.
 #
@@ -3382,8 +3382,8 @@ rm -rf "$DIR_LOCK"
 
 # EVERY PART OF A RUN THAT WAS NOT MEASURED IS SAID AT THE END, whatever code
 # the run already ends with. A display that was off and a shell suite that could
-# not measure are two things nobody knows, and the end once said only the first
-# and added that nothing else had failed.
+# not measure are two things nobody knows, so the end names both, and claims
+# nothing else failed only when nothing did.
 clear_suites
 stage_suite "a-cannot" 2
 stage_suite "b-pass" 0
