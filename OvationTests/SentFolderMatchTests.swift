@@ -13,20 +13,141 @@ struct SentFolderMatchTests {
     private static let earlier = "1794506400000"
     private static let later = "1794592800000"
 
-    private static func message(_ id: String, labels: [String]?, at internalDate: String? = earlier) -> String {
+    /// The client every reading here is taken for, with an email and a contract
+    /// email, as the app always asks.
+    private static let client = SentFolderAddressee.client(
+        ClientAddresses(fields: ["booker@client.example", "accounts@client.example"]))
+
+    /// One message as Gmail answers. `headers` are its recipient headers, by name;
+    /// by default it went to the client's email, and nil leaves the payload out.
+    private static func message(_ id: String, labels: [String]?, at internalDate: String? = earlier,
+                                headers: [(name: String, value: String)]? = [("To", "booker@client.example")])
+        -> String {
         var fields = [#""id":"\#(id)""#]
         if let labels {
             fields.append(#""labelIds":[\#(labels.map { "\"\($0)\"" }.joined(separator: ","))]"#)
         }
         if let internalDate { fields.append(#""internalDate":"\#(internalDate)""#) }
+        if let headers {
+            let written = headers.map { header in
+                let value = header.value.replacingOccurrences(of: "\"", with: "\\\"")
+                return #"{"name":"\#(header.name)","value":"\#(value)"}"#
+            }
+            fields.append(#""payload":{"headers":[\#(written.joined(separator: ","))]}"#)
+        }
         return "{" + fields.joined(separator: ",") + "}"
     }
+
+    // MARK: who it was addressed to (ovation#1017, PRD 1g)
+
+    /// Seen to fail: with the addressee not judged, this message establishes the
+    /// send, which is the test email settling a real invoice.
+    @Test("a sent message addressed to somebody other than the client is ignored, so it establishes nothing")
+    func amessageToSomebodyElseIsIgnored() async {
+        let mailbox = FakeMailbox(ids: ["t1"], messages: [
+            "t1": Self.message("t1", labels: ["SENT"], headers: [("To", "dan.own@icloud.example")]),
+        ])
+
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox)
+
+        #expect(reading.verdict == .noSentMessage)
+        #expect(reading.candidates.map(\.acceptedAsSent) == [true])
+        #expect(reading.candidates.map(\.addressedToTheClient) == [false])
+        // The control: the same mailbox read for nobody in particular finds a send.
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, from: mailbox).verdict
+            == .sentByUser(messageID: "t1", at: Date(timeIntervalSince1970: 1_794_506_400)))
+    }
+
+    @Test("a test email beside the real send leaves the real send's moment, not the earlier test's")
+    func theTestEmailDoesNotDateTheRealSend() async {
+        let mailbox = FakeMailbox(ids: ["real", "test"], messages: [
+            "real": Self.message("real", labels: ["SENT"], at: Self.later),
+            "test": Self.message("test", labels: ["SENT"], at: Self.earlier,
+                                 headers: [("To", "dan.own@icloud.example")]),
+        ])
+
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox).verdict
+            == .sentByUser(messageID: "real", at: Date(timeIntervalSince1970: 1_794_592_800)))
+    }
+
+    @Test("a message counts where the client is any one of its recipients, in any recipient header, however the address is cased or named",
+          arguments: [
+            [(name: "To", value: "accounts@client.example")],
+            [(name: "To", value: "dan.own@icloud.example, Booker <BOOKER@Client.Example>")],
+            [(name: "To", value: "dan.own@icloud.example"), (name: "Cc", value: "booker@client.example")],
+            [(name: "to", value: "dan.own@icloud.example"), (name: "BCC", value: "booker@client.example")],
+            [(name: "To", value: "\"Hill, Cedar\" <booker@client.example>")],
+          ])
+    func theClientAmongTheRecipientsCounts(headers: [(name: String, value: String)]) async {
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: headers)])
+
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox)
+
+        #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_506_400)))
+        #expect(reading.candidates.map(\.addressedToTheClient) == [true])
+    }
+
+    @Test("a header other than To, Cc and Bcc naming the client does not make the message addressed to them")
+    func onlyRecipientHeadersCount() async {
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: [
+            ("To", "dan.own@icloud.example"), ("Reply-To", "booker@client.example"),
+        ])])
+
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox).verdict
+            == .noSentMessage)
+    }
+
+    @Test("a sent message whose recipients cannot be read is refused by name, never taken as the client's or as somebody else's",
+          arguments: ["no payload", "no recipient header", "a recipient header with no address"])
+    func unreadableRecipientsAreRefused(shape: String) async {
+        let headers: [(name: String, value: String)]?
+        switch shape {
+        case "no payload": headers = nil
+        case "no recipient header": headers = [("Subject", "Invoice 1123")]
+        default: headers = [("To", "undisclosed-recipients:;")]
+        }
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: headers)])
+
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox)
+
+        #expect(reading.verdict == .couldNotDetermine(.recipientsMissing(messageID: "m1")))
+        #expect(reading.candidates.map(\.addressedToTheClient) == [nil])
+    }
+
+    @Test("a send to the client beside one whose recipients cannot be read still establishes the send")
+    func asendToTheClientOutweighsAnUnreadableOne() async {
+        let mailbox = FakeMailbox(ids: ["m1", "m2"], messages: [
+            "m1": Self.message("m1", labels: ["SENT"], headers: nil),
+            "m2": Self.message("m2", labels: ["SENT"]),
+        ])
+
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox).verdict
+            == .sentByUser(messageID: "m2", at: Date(timeIntervalSince1970: 1_794_506_400)))
+    }
+
+    @Test("a draft is never asked who it was addressed to, so one with nobody typed in is still only a draft")
+    func adraftWithNoRecipientIsStillOnlyADraft() async {
+        let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["DRAFT"], headers: nil)])
+
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox).verdict
+            == .noSentMessage)
+    }
+
+    @Test("an invoice whose client has no address finds no send in any message")
+    func aclientWithNoAddressMatchesNothing() async {
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"])])
+
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .client(ClientAddresses(fields: ["", nil])),
+                                           from: mailbox).verdict == .noSentMessage)
+    }
+
+    // MARK: sent or a draft (ovation#45)
 
     @Test("a message carrying SENT and no DRAFT establishes the send, at the moment Gmail recorded")
     func asentMessageEstablishesTheSend() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT", "INBOX"])])
 
-        let reading = await SentFolderMatch.read(number: 1_123, from: mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
 
         #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
@@ -37,18 +158,19 @@ struct SentFolderMatchTests {
     func adraftDoesNotEstablishTheSend() async {
         let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["DRAFT"])])
 
-        let reading = await SentFolderMatch.read(number: 1_123, from: mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
 
         #expect(reading.verdict == .noSentMessage)
         #expect(reading.candidates == [SentFolderCandidate(messageID: "d1", hasLabelIds: true, carriesSent: false,
-                                                           carriesDraft: true, acceptedAsSent: false)])
+                                                           carriesDraft: true, acceptedAsSent: false,
+                                                           addressedToTheClient: nil)])
     }
 
     @Test("a message carrying both SENT and DRAFT is not accepted")
     func sentAndDraftTogetherIsNotAccepted() async {
         let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["SENT", "DRAFT"])])
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict == .noSentMessage)
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict == .noSentMessage)
     }
 
     /// Seen to fail (plan probe 6): a response without `labelIds` is a named refusal,
@@ -57,7 +179,7 @@ struct SentFolderMatchTests {
     func missingLabelIdsIsRefused() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: nil)])
 
-        let reading = await SentFolderMatch.read(number: 1_123, from: mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
 
         #expect(reading.verdict == .couldNotDetermine(.labelIdsMissing(messageID: "m1")))
         #expect(reading.candidates.map(\.hasLabelIds) == [false])
@@ -70,7 +192,7 @@ struct SentFolderMatchTests {
             "early": Self.message("early", labels: ["SENT"], at: Self.earlier),
         ])
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
             == .sentByUser(messageID: "early", at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
 
@@ -81,7 +203,7 @@ struct SentFolderMatchTests {
             "m2": Self.message("m2", labels: ["SENT"]),
         ])
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
             == .sentByUser(messageID: "m2", at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
 
@@ -89,13 +211,13 @@ struct SentFolderMatchTests {
     func asentMessageWithNoMomentIsRefused() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], at: nil)])
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
             == .couldNotDetermine(.sentMomentMissing(messageID: "m1")))
     }
 
     @Test("no message at all is no sent message")
     func nothingFoundIsNoSentMessage() async {
-        let reading = await SentFolderMatch.read(number: 1_123, from: FakeMailbox(ids: [], messages: [:]))
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:FakeMailbox(ids: [], messages: [:]))
 
         #expect(reading.verdict == .noSentMessage)
         #expect(reading.candidates.isEmpty)
@@ -106,7 +228,7 @@ struct SentFolderMatchTests {
         let mailbox = FakeMailbox(ids: ["m1"], hasMore: true,
                                   messages: ["m1": Self.message("m1", labels: ["SENT"])])
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
             == .couldNotDetermine(.moreCandidatesThanRead))
     }
 
@@ -114,7 +236,7 @@ struct SentFolderMatchTests {
     func asearchErrorCouldNotDetermine() async {
         let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 500))
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
             == .couldNotDetermine(.gmailFailed(status: 500)))
     }
 
@@ -123,7 +245,7 @@ struct SentFolderMatchTests {
     func anunreadableAnswerIsItsOwnRefusal() async {
         let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .unreadable)
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
             == .couldNotDetermine(.gmailAnswerUnreadable))
     }
 
@@ -135,7 +257,7 @@ struct SentFolderMatchTests {
             func message(_ id: String) async throws -> Data { throw Unclassed() }
         }
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: ThrowingMailbox()).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:ThrowingMailbox()).verdict
             == .couldNotDetermine(.readingFailed))
     }
 
@@ -143,7 +265,7 @@ struct SentFolderMatchTests {
     func amessageReadErrorCouldNotDetermine() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: [:], messageFailure: .answered(status: 429))
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
             == .couldNotDetermine(.gmailFailed(status: 429)))
     }
 
@@ -151,7 +273,7 @@ struct SentFolderMatchTests {
     func anunreadableMessageCouldNotDetermine() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": "not json"])
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
             == .couldNotDetermine(.unreadableMessage(messageID: "m1")))
     }
 
@@ -159,14 +281,14 @@ struct SentFolderMatchTests {
     func anunreachableMailboxIsItsOwnOutcome() async {
         let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable)
 
-        #expect(await SentFolderMatch.read(number: 1_123, from: mailbox).verdict == .mailboxUnreachable)
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict == .mailboxUnreachable)
     }
 
     @Test("the search covers Sent and Drafts for the number as Ovation's own subject writes it")
     func thequeryNamesTheNumberAsTheSubjectDoes() async {
         let mailbox = FakeMailbox(ids: [], messages: [:])
 
-        _ = await SentFolderMatch.read(number: 1_123, from: mailbox)
+        _ = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
 
         #expect(await mailbox.queries == [#"{in:sent in:drafts} "Invoice 1123""#])
         #expect(InvoiceMail.subject(number: 1_123, shoots: ["Spring Gala"]).hasPrefix("Invoice 1123"))
@@ -179,25 +301,31 @@ struct SentFolderMatchTests {
             ($0, Self.message($0, labels: ["DRAFT"]))
         }))
 
-        _ = await SentFolderMatch.read(number: 1_123, from: mailbox)
+        _ = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
 
         #expect(await mailbox.maxResultsAsked == [SentFolderMatch.candidatesRead])
         #expect(await mailbox.messagesRead.count == SentFolderMatch.candidatesRead)
     }
 
     /// The privacy floor's shape rule: what a reading holds about a message is an id
-    /// and four booleans, so no subject, address or body can be carried or printed.
-    @Test("a candidate holds an id and booleans, and nothing a message says")
+    /// and booleans, so no subject, address or body can be carried or printed. The
+    /// recipient IS read here, compared with the client's own address and matched,
+    /// and still none of it is in the reading.
+    @Test("a candidate holds an id and booleans, and nothing a message says, its recipients included")
     func acandidateHoldsNoContent() async throws {
         let json = #"{"id":"m1","labelIds":["SENT"],"internalDate":"1794506400000","snippet":"Dear Zzyzx Fictional Ensemble","payload":{"headers":[{"name":"To","value":"someone@zzyzxfictional.example"}]}}"#
-        let reading = await SentFolderMatch.read(number: 1_123,
+        let client = SentFolderAddressee.client(ClientAddresses(fields: ["someone@zzyzxfictional.example"]))
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: client,
                                                  from: FakeMailbox(ids: ["m1"], messages: ["m1": json]))
 
+        #expect(reading.candidates.map(\.addressedToTheClient) == [true],
+                "the recipient was not read, so its absence below proves nothing")
         let printed = String(describing: reading)
         #expect(!printed.contains("Zzyzx"))
         #expect(!printed.contains("zzyzxfictional"))
         #expect(Mirror(reflecting: try #require(reading.candidates.first)).children.compactMap(\.label)
-            == ["messageID", "hasLabelIds", "carriesSent", "carriesDraft", "acceptedAsSent"])
+            == ["messageID", "hasLabelIds", "carriesSent", "carriesDraft", "acceptedAsSent",
+                "addressedToTheClient"])
     }
 }
 

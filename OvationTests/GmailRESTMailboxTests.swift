@@ -50,16 +50,21 @@ struct GmailRESTMailboxTests {
         #expect(page == SentFolderSearchPage(messageIDs: [], hasMore: false))
     }
 
-    /// The privacy floor: the restriction is what keeps a subject, an address or a
-    /// snippet from ever reaching Ovation.
-    @Test("a message is asked for in a format carrying labelIds, restricted to id, labelIds and internalDate")
+    /// The privacy floor: the restriction is what keeps a subject, a snippet or a body
+    /// from ever reaching Ovation. The three recipient headers are asked for by name,
+    /// to be compared with the client's addresses (ovation#1017), and no other header
+    /// is, the subject's included.
+    @Test("a message is asked for as metadata naming To, Cc and Bcc alone, restricted to id, labelIds, internalDate and those headers")
     func themessageRequest() async throws {
         let recorder = Recorder()
         _ = try await Self.mailbox(body: #"{"id":"a"}"#, recorder: recorder).message("a b")
 
         let request = try #require(recorder.all.first)
         #expect(request.url?.path == "/gmail/v1/users/me/messages/a b")
-        #expect(Self.query(request) == ["format": "minimal", "fields": "id,labelIds,internalDate"])
+        let asked = URLComponents(url: try #require(request.url), resolvingAgainstBaseURL: false)?
+            .queryItems?.map { "\($0.name)=\($0.value ?? "")" }
+        #expect(asked == ["format=metadata", "metadataHeaders=To", "metadataHeaders=Cc",
+                          "metadataHeaders=Bcc", "fields=id,labelIds,internalDate,payload/headers"])
         #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer tok")
     }
 

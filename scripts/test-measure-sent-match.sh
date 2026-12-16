@@ -43,6 +43,7 @@ fi
 SAME_FILES="$(python3 -B - <<'PY'
 import os
 pairs = [("SentFolderMatch.swift", "Ovation/Mail/SentFolderMatch.swift"),
+         ("ClientAddresses.swift", "Ovation/Domain/ClientAddresses.swift"),
          ("SentMatchProbePass.swift", "Ovation/Mail/SentMatchProbePass.swift"),
          ("StoreLocation.swift", "Ovation/App/StoreLocation.swift"),
          ("AppEnvironment.swift", "Ovation/App/AppEnvironment.swift")]
@@ -54,8 +55,8 @@ for name, app in pairs:
 print(same)
 PY
 )"
-check "the probe compiles the app's match, pass and sign in location, linked rather than copied (of 4)" \
-    "$SAME_FILES" "4"
+check "the probe compiles the app's match, the addresses it judges by, pass and sign in location, linked rather than copied (of 5)" \
+    "$SAME_FILES" "5"
 
 # THE PASS GOES WHERE THE INSTALLED APP READS IT: the app reads its standard defaults, which
 # for the installed build is the bundle identifier project.yml gives the app, and the probe

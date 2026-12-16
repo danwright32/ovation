@@ -15,10 +15,22 @@ measures the feature rather than a neighbor of it:
    the Drafts folder on purpose, so abandoned drafts come back and the judgment has to tell
    them apart, which is the half the feature rests on (L181, L246).
 2. Fetch each candidate in a format that returns `labelIds`, restricted by Gmail's own
-   `fields` parameter to the message id, `labelIds` and `internalDate`, so no subject,
-   address, snippet or body ever reaches the probe.
+   `fields` parameter to the message id, `labelIds`, `internalDate` and its To, Cc and Bcc
+   headers, so no subject, snippet or body ever reaches the probe. The recipient headers
+   are the app's to compare with a client's addresses (below); the probe never reads them.
 3. Judge each candidate with backstage's shared `GmailSentStatus.wasSentByUser`: `SENT`
    present and `DRAFT` absent, refusing when `labelIds` is missing.
+
+**What it does not measure: who a message was addressed to** (ovation#1017, PRD 1g). The
+app's hourly check also ignores a sent message none of whose recipients is the address of
+the invoice's client, so a test email left in Gmail Sent cannot settle a real invoice that
+later takes its number. That judgment is `ClientAddresses.areAmong`, compiled into the
+probe with the match and covered by `OvationTests/SentFolderMatchTests.swift`. The probe is
+given numbers and reads no store, so it knows no client and asks about nobody: a number it
+reports as sent is one the app records as sent only where that message went to the client.
+So a test send, which went to an address of Dan's own, is found by the probe and ignored
+by the app. That Gmail returns the recipient headers on the real mailbox is not yet measured
+by any run.
 
 It prints first the commit it was built from, or that the probe has uncommitted changes and
 so names none. Then, per number: the count of candidates and what the app's hourly check

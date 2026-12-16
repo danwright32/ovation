@@ -7,14 +7,26 @@
 // match could use (the number, the attachment, the recipient) is carried identically
 // by a draft started in Spark and abandoned (L181).
 //
+// A MESSAGE NOT ADDRESSED TO THE INVOICE'S CLIENT IS IGNORED (ovation#1017, PRD 1g).
+// A test send carries the invoice's number in its subject and goes to an address of
+// Dan's own, and it stays in Gmail Sent after the test invoice is deleted and its
+// number is given to a real one. So a message Gmail really sent counts only where
+// one of its recipients is the client's own address, judged by
+// `ClientAddresses.areAmong`, the same question a test invoice is recognized by. A
+// sent message whose recipients cannot be read is a refusal by name, never taken as
+// addressed to the client and never as not.
+//
 // THE PROBE COMPILES THIS SAME FILE (scripts/measure-sent-match.sh, ovation#41), so
 // what the probe measures against the real mailbox is what the app runs. That is
-// why it imports nothing of Ovation's own.
+// why it imports nothing of Ovation's own but `ClientAddresses`, which the probe
+// compiles beside it. THE PROBE READS NO STORE AND SO KNOWS NO CLIENT: it asks with
+// `.notJudged`, and what it measures is the search and the draft judgment.
 //
-// NO CONTENT EVER ARRIVES. Each message is asked for with Gmail's `fields` parameter
-// restricted to its id, `labelIds` and `internalDate`, so no subject, address,
-// snippet or body reaches Ovation, and a reading has nowhere to hold one
-// (docs/PRIVACY-FLOOR.md).
+// NO SUBJECT, SNIPPET OR BODY EVER ARRIVES. Each message is asked for with Gmail's
+// `fields` parameter restricted to its id, `labelIds`, `internalDate` and its To, Cc
+// and Bcc headers. The recipients are compared with the client's addresses and
+// dropped: a reading keeps only whether one matched, and has nowhere to hold an
+// address (docs/PRIVACY-FLOOR.md).
 import BackstageGoogle
 import Foundation
 
@@ -22,8 +34,19 @@ import Foundation
 protocol GmailMailboxReading: Sendable {
     /// Message ids matching a Gmail search, newest first, at most `maxResults`.
     func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage
-    /// One message as Gmail's JSON, holding only its id, `labelIds` and `internalDate`.
+    /// One message as Gmail's JSON, holding only its id, `labelIds`, `internalDate`
+    /// and its To, Cc and Bcc headers.
     func message(_ id: String) async throws -> Data
+}
+
+/// Who a sent message must have been addressed to for it to count (PRD 1g).
+enum SentFolderAddressee: Equatable, Sendable {
+    /// The invoice's client. A sent message none of whose recipients is theirs is
+    /// ignored. What the app always asks with.
+    case client(ClientAddresses)
+    /// Nobody in particular. The sent match probe's only, which is given numbers
+    /// and reads no store.
+    case notJudged
 }
 
 struct SentFolderSearchPage: Equatable, Sendable {
@@ -52,6 +75,10 @@ struct SentFolderCandidate: Equatable, Sendable {
     let carriesDraft: Bool
     /// `GmailSentStatus.wasSentByUser`, the shared predicate.
     let acceptedAsSent: Bool
+    /// Whether one of its recipients is the client's own address. Nil where that was
+    /// not judged: the message is not one the mailbox sent, the reading asked about
+    /// nobody, or its recipients could not be read.
+    let addressedToTheClient: Bool?
 }
 
 /// Why a reading could not answer. Each is its own case so the probe can count them
@@ -65,6 +92,9 @@ enum SentFolderRefusal: Equatable, Sendable {
     case readingFailed
     case labelIdsMissing(messageID: String)
     case sentMomentMissing(messageID: String)
+    /// A message the mailbox sent carried no recipient that could be read, so
+    /// whether it went to the client is not known.
+    case recipientsMissing(messageID: String)
     case unreadableMessage(messageID: String)
     case moreCandidatesThanRead
 }
@@ -99,7 +129,11 @@ enum SentFolderMatch {
         #"{in:sent in:drafts} "Invoice \#(number)""#
     }
 
-    static func read(number: Int64, from mailbox: any GmailMailboxReading) async -> SentFolderReading {
+    /// Reads Gmail for one invoice number. A message counts as the invoice's send
+    /// only where the mailbox really sent it and, for `.client`, it was addressed to
+    /// that client.
+    static func read(number: Int64, addressedTo addressee: SentFolderAddressee,
+                     from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         func ending(_ candidates: [SentFolderCandidate], _ verdict: SentFolderVerdict) -> SentFolderReading {
             SentFolderReading(number: number, candidates: candidates, verdict: verdict)
         }
@@ -113,6 +147,7 @@ enum SentFolderMatch {
         var candidates: [SentFolderCandidate] = []
         var sent: [(id: String, at: Date?)] = []
         var firstUnlabelled: String?
+        var firstWithoutRecipients: String?
         for id in page.messageIDs.prefix(candidatesRead) {
             let data: Data
             do {
@@ -126,11 +161,25 @@ enum SentFolderMatch {
             }
             let labels = GmailSentStatus.labelIds(of: message)
             let accepted = GmailSentStatus.wasSentByUser(message)
+            // ASKED ONLY OF A MESSAGE THE MAILBOX SENT. A draft is refused already,
+            // and one abandoned before anybody was typed in has no recipient to read.
+            var addressed: Bool?
+            var counts = accepted
+            if accepted, case .client(let client) = addressee {
+                if let recipients = recipients(of: message) {
+                    addressed = client.areAmong(recipients)
+                    counts = addressed == true
+                } else {
+                    counts = false
+                    if firstWithoutRecipients == nil { firstWithoutRecipients = id }
+                }
+            }
             candidates.append(SentFolderCandidate(messageID: id, hasLabelIds: labels != nil,
                                                   carriesSent: labels?.contains("SENT") ?? false,
                                                   carriesDraft: labels?.contains("DRAFT") ?? false,
-                                                  acceptedAsSent: accepted))
-            if accepted { sent.append((id, moment(of: message))) }
+                                                  acceptedAsSent: accepted,
+                                                  addressedToTheClient: addressed))
+            if counts { sent.append((id, moment(of: message))) }
             if labels == nil, firstUnlabelled == nil { firstUnlabelled = id }
         }
 
@@ -144,10 +193,41 @@ enum SentFolderMatch {
         if let earliest = dated.min(by: { $0.at < $1.at }) {
             return ending(candidates, .sentByUser(messageID: earliest.id, at: earliest.at))
         }
+        if let firstWithoutRecipients {
+            return ending(candidates,
+                          .couldNotDetermine(.recipientsMissing(messageID: firstWithoutRecipients)))
+        }
         if let firstUnlabelled {
             return ending(candidates, .couldNotDetermine(.labelIdsMissing(messageID: firstUnlabelled)))
         }
         return ending(candidates, .noSentMessage)
+    }
+
+    /// The headers a message's recipients are written in.
+    static let recipientHeaders = ["To", "Cc", "Bcc"]
+
+    /// Every address in the message's To, Cc and Bcc headers, or nil where it
+    /// carries none that can be read, which a message the mailbox sent never does.
+    private static func recipients(of message: [String: Any]) -> [String]? {
+        guard let payload = message["payload"] as? [String: Any],
+              let headers = payload["headers"] as? [[String: Any]] else { return nil }
+        let wanted = Set(recipientHeaders.map { $0.lowercased() })
+        let found = headers
+            .filter { ($0["name"] as? String).map { wanted.contains($0.lowercased()) } ?? false }
+            .compactMap { $0["value"] as? String }
+            .flatMap(addresses(inHeader:))
+        return found.isEmpty ? nil : found
+    }
+
+    /// The addresses in one recipient header, which writes each as an address or as
+    /// a name with the address after it, separated by commas. Read by what an
+    /// address looks like rather than by splitting, because a name can hold a comma.
+    static func addresses(inHeader value: String) -> [String] {
+        let part = #"[^\s<>,;:"()\[\]]+"#
+        guard let pattern = try? NSRegularExpression(pattern: part + "@" + part) else { return [] }
+        let whole = NSRange(value.startIndex..., in: value)
+        return pattern.matches(in: value, range: whole)
+            .compactMap { Range($0.range, in: value).map { String(value[$0]) } }
     }
 
     private static func verdict(for error: any Error) -> SentFolderVerdict {
@@ -205,10 +285,16 @@ struct GmailRESTMailbox: GmailMailboxReading {
     }
 
     func message(_ id: String) async throws -> Data {
-        try await get(Self.messages.appendingPathComponent(id), [
-            URLQueryItem(name: "format", value: "minimal"),
-            URLQueryItem(name: "fields", value: "id,labelIds,internalDate"),
-        ])
+        // THE METADATA FORMAT, NAMING THE THREE RECIPIENT HEADERS, is the one that
+        // returns a header without the body. `fields` then keeps Gmail's snippet and
+        // everything else that format adds out of the answer.
+        let headers = SentFolderMatch.recipientHeaders
+            .map { URLQueryItem(name: "metadataHeaders", value: $0) }
+        return try await get(Self.messages.appendingPathComponent(id),
+                             [URLQueryItem(name: "format", value: "metadata")] + headers + [
+                                 URLQueryItem(name: "fields",
+                                              value: "id,labelIds,internalDate,payload/headers"),
+                             ])
     }
 
     private func get(_ url: URL, _ items: [URLQueryItem]) async throws -> Data {

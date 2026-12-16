@@ -17,11 +17,13 @@
 // which was measured in a folder it could not write; `defaults read` answers from what
 // was stored.
 //
-// IT PRINTS IDS AND BOOLEANS. Each message is fetched restricted to its id, labelIds
-// and internalDate (`GmailRESTMailbox`), and nothing here prints even those beyond the
-// four booleans the doc names, so no subject, address or snippet can reach a terminal
-// (docs/PRIVACY-FLOOR.md). scripts/test-output-privacy.sh drives it with a client name
-// planted in a message Gmail should never have returned.
+// IT PRINTS IDS AND BOOLEANS. Each message is fetched restricted to its id, labelIds,
+// internalDate and its To, Cc and Bcc headers (`GmailRESTMailbox`), which the app
+// compares with a client's addresses and the probe never reads (ovation#1017).
+// Nothing here prints even the rest beyond the four booleans the doc names, so no
+// subject, address or snippet can reach a terminal (docs/PRIVACY-FLOOR.md).
+// scripts/test-output-privacy.sh drives it with a client name planted in a message
+// Gmail should never have returned.
 //
 // A RUN THAT COULD NOT READ GMAIL JUDGES NOTHING. Any reading that failed, partway or at
 // the start, ends the run with exit 3 and no marks, because a mark judged on the numbers
@@ -239,6 +241,7 @@ func recorded(_ verdict: SentFolderVerdict) -> String {
     case .couldNotDetermine(.labelIdsMissing): "could not determine (a candidate has no labelIds)"
     case .couldNotDetermine(.sentMomentMissing): "could not determine (a sent candidate has no internalDate)"
     case .couldNotDetermine(.moreCandidatesThanRead): "could not determine (more matches than it reads in one pass)"
+    case .couldNotDetermine(.recipientsMissing): "could not determine (a sent candidate has no recipient it can read)"
     case .couldNotDetermine, .mailboxUnreachable: "nothing (Gmail could not be read)"
     }
 }
@@ -301,7 +304,11 @@ func run() async -> Never {
     var readings: [(list: ProbeList, reading: SentFolderReading)] = []
     for list in ProbeList.allCases {
         for number in lists[list] ?? [] {
-            let reading = await SentFolderMatch.read(number: number, from: reader)
+            // NOBODY IN PARTICULAR. The app also ignores a sent message not addressed
+            // to the invoice's client (ovation#1017); the probe is given numbers and
+            // reads no store, so it knows no client and judges the rest.
+            let reading = await SentFolderMatch.read(number: number, addressedTo: .notJudged,
+                                                     from: reader)
             if let failure = failedToRead(reading.verdict) {
                 finish(.couldNotRun, refusal: "COULD NOT RUN: \(failure) while reading invoice \(number), "
                     + "so nothing was judged and no mark is reported as met.")
