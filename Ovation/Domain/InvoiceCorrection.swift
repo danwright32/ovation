@@ -19,7 +19,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV12 {
+extension OvationSchemaV13 {
 
     @Model
     final class InvoiceCorrection {
@@ -44,6 +44,12 @@ extension OvationSchemaV12 {
         /// its send was begun, so the client may hold it.
         private(set) var sentStatus: SentStatus = SentStatus.notSent
 
+        /// The figures the page of its own send said, written with the attempt and
+        /// before Gmail is called, so a send settled later records what the client
+        /// was told and not the invoice as it stands by then. Nil until a send
+        /// begins (schema version 13).
+        private(set) var figuresSent: SentFigures?
+
         @Relationship(deleteRule: .cascade, inverse: \CorrectionShoot.correction)
         var shoots: [CorrectionShoot] = []
 
@@ -57,6 +63,13 @@ extension OvationSchemaV12 {
 
         func recordSendState(_ status: SentStatus) {
             sentStatus = status
+        }
+
+        /// Records that its send has begun and the figures its page said, together,
+        /// so an attempt never stands with no record of what it carried.
+        func recordSendBegan(_ attempt: SendAttempt, carrying figures: SentFigures) {
+            sentStatus = .attempting(attempt)
+            figuresSent = figures
         }
 
         /// Whether its send was begun and Ovation cannot say it did not go out. While
@@ -222,6 +235,6 @@ extension OvationSchemaV12 {
     }
 }
 
-typealias InvoiceCorrection = OvationSchemaV12.InvoiceCorrection
-typealias CorrectionShoot = OvationSchemaV12.CorrectionShoot
-typealias CorrectionLine = OvationSchemaV12.CorrectionLine
+typealias InvoiceCorrection = OvationSchemaV13.InvoiceCorrection
+typealias CorrectionShoot = OvationSchemaV13.CorrectionShoot
+typealias CorrectionLine = OvationSchemaV13.CorrectionLine
