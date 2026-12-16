@@ -96,7 +96,7 @@ struct InvoiceDiscountWriterTests {
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.taxableAmount == .zero)
-        #expect(invoice.total == .zero)
+        #expect(invoice.total == .priced(.zero))
     }
 
     // MARK: what cannot be written

@@ -248,7 +248,7 @@ actor InvoiceNumberAllocator {
             guard named.count == 1 else { refuse(candidate, .clientNameHeldBySeveral(count: named.count)); continue }
 
             let invoice = QuickBooksImportBuilder.invoice(candidate, client: client, batch: batch, in: modelContext)
-            guard invoice.total == candidate.invoice.amount else {
+            guard invoice.total == .priced(candidate.invoice.amount) else {
                 refuse(candidate, .totalDiffers(ovation: invoice.total, quickBooks: candidate.invoice.amount))
                 // Deleted before any save, so nothing of it reaches the store.
                 modelContext.delete(invoice)

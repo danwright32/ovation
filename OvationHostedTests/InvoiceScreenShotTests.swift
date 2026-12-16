@@ -314,7 +314,7 @@ struct InvoiceScreenShotTests {
             }
         }
         let paidByCheck: Money? = state == .partPaidByACheck ? Money(dollars: 200)
-            : state == .paidByACheckWaiting || state == .historyOpenAfterRecording ? invoice.total : nil
+            : state == .paidByACheckWaiting || state == .historyOpenAfterRecording ? invoice.total.fixturePrice : nil
         if let paidByCheck {
             let check = Payment(client: client, amount: paidByCheck, method: .check,
                                 receivedOn: today)

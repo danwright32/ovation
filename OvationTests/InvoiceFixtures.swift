@@ -175,3 +175,14 @@ enum InvoiceFixtures {
         return invoice
     }
 }
+
+extension InvoiceAmount {
+    /// The price a test reads, nil where there is none. Kept in the test target, so
+    /// app code still has to say what it does with an invoice that has no price.
+    var price: Money? {
+        switch self {
+        case .priced(let amount): return amount
+        case .notPricedYet: return nil
+        }
+    }
+}

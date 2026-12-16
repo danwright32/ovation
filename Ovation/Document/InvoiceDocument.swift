@@ -90,6 +90,9 @@ struct InvoiceDocument: Equatable, Sendable {
         /// The terms would be a negative number of days, which is a mistake in the
         /// dates rather than a term to print.
         case dueBeforeInvoiceDate
+        /// A shoot on it waits on its times, so it has no total to print
+        /// (ovation#924).
+        case notPricedYet
     }
 
     struct FootBlock: Equatable, Sendable {
@@ -181,7 +184,8 @@ struct InvoiceDocument: Equatable, Sendable {
         guard let client = billed else { throw Refusal.noClient }
         guard let dueDate = invoice.dueDate else { throw Refusal.noDueDate }
         chargedUnder = invoice.taxStatusCharged
-        figures = SentFigures(of: invoice)
+        guard let figures = SentFigures(of: invoice) else { throw Refusal.notPricedYet }
+        self.figures = figures
         // The invoice's own predicate, so the page and the send cannot disagree
         // about what an oversized discount is (L16).
         if invoice.refusals.contains(.discountExceedsSubtotal) { throw Refusal.discountExceedsSubtotal }
@@ -216,13 +220,13 @@ struct InvoiceDocument: Equatable, Sendable {
                   let paidWritten = PDFText.date(settledOn)
             else { throw Refusal.unreadableDate }
             amountDueLabel = "Paid in full"
-            amountDue = PDFText.money(invoice.total)
+            amountDue = PDFText.money(figures.total)
             dueLine = "paid " + paidWritten
         } else {
             amountDueLabel = "Amount due"
             // What is still owed, which is the total unless money is already
             // applied (Dan, 2026-09-14, ovation#167).
-            amountDue = PDFText.money(invoice.amountDue)
+            amountDue = PDFText.money(figures.owed)
             dueLine = "by " + due
         }
         strip = [["Bill to", client.name], ["Invoice", String(number)], ["Issued", issued]]
@@ -230,7 +234,7 @@ struct InvoiceDocument: Equatable, Sendable {
         columns = ["Description", "Hours", "Rate", "Amount"]
         let charges = invoice.charges
         items = try invoice.orderedLineItems.map { try Self.row($0, pricedBy: charges) }
-        money = Self.moneyRows(invoice, taxed: invoice.taxStatusCharged?.isTaxed ?? true)
+        money = Self.moneyRows(invoice, figures: figures, taxed: invoice.taxStatusCharged?.isTaxed ?? true)
         // A BLOCK WITH NOTHING TO SAY IS LEFT OFF, rather than drawn as a heading
         // over a gap (ovation#319). The page is still BUILT when a required line is
         // missing, and that is deliberate: Dan reviews this page before sending,
@@ -282,7 +286,7 @@ struct InvoiceDocument: Equatable, Sendable {
     /// lines totalled as Services above it (Dan, 2026-09-14, ovation#131 and
     /// ovation#167); with no credit the two are one number and it is written once.
     /// A discount sits below the subtotal and the tax is charged on what is left.
-    private static func moneyRows(_ invoice: Invoice, taxed: Bool) -> [[String]] {
+    private static func moneyRows(_ invoice: Invoice, figures: SentFigures, taxed: Bool) -> [[String]] {
         var rows: [[String]] = []
         if invoice.referralCreditAmount > .zero {
             rows.append(["Services", PDFText.money(invoice.subtotal + invoice.referralCreditAmount)])
@@ -300,7 +304,7 @@ struct InvoiceDocument: Equatable, Sendable {
         // ends on what is still owed: Total, Payments received, Balance due (Dan,
         // 2026-09-14, ovation#167, chosen by looking at four wordings).
         if invoice.amountPaid > .zero {
-            rows.append(["Total", PDFText.money(invoice.total)])
+            rows.append(["Total", PDFText.money(figures.total)])
             rows.append(["Payments received", PDFText.money(-invoice.amountPaid)])
             // STILL `Balance due` when nothing is left owed (Dan, 2026-09-20,
             // ovation#326), chosen against repeating `Paid in full` from the
@@ -313,11 +317,11 @@ struct InvoiceDocument: Equatable, Sendable {
             // rather than an omission: PRD 14k states that on the invoice SCREEN,
             // which is his surface, and the client's copy is not also a statement
             // of their account.
-            rows.append(["Balance due", PDFText.money(invoice.amountDue)])
+            rows.append(["Balance due", PDFText.money(figures.owed)])
         } else {
             // With nothing applied this is the total, except that a total below
             // nothing reads $0.00 here as it does at the head.
-            rows.append(["Total due", PDFText.money(invoice.amountDue)])
+            rows.append(["Total due", PDFText.money(figures.owed)])
         }
         return rows
     }

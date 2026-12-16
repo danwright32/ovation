@@ -98,7 +98,7 @@ struct SentTaxStatusTests {
 
         #expect(invoice.taxStatusCharged == .notExempt)
         #expect(invoice.tax == Money(cents: 8_875))
-        #expect(invoice.total == Money(cents: 108_875))
+        #expect(invoice.total == .priced(Money(cents: 108_875)))
     }
 
     @Test("and the other way: an invoice sent exempt stays untaxed when the client is corrected")
@@ -110,7 +110,7 @@ struct SentTaxStatusTests {
         Self.correct(invoice, to: .notExempt)
 
         #expect(invoice.tax == .zero)
-        #expect(invoice.total == Money(dollars: 1_000))
+        #expect(invoice.total == .priced(Money(dollars: 1_000)))
     }
 
     @Test("settling an attempt as sent keeps the status recorded when it was attempted")

@@ -110,7 +110,7 @@ struct DesignMoneyCasesTests {
             #expect(read.subtotal == Self.money(item.expect.subtotal), "subtotal: \(item.why)")
             #expect(read.discountAmount == Self.money(item.expect.discount), "discount: \(item.why)")
             #expect(read.tax == Self.money(item.expect.tax), "tax: \(item.why)")
-            #expect(read.total == Self.money(item.expect.total), "total: \(item.why)")
+            #expect(read.total == .priced(Self.money(item.expect.total)), "total: \(item.why)")
         }
     }
 }

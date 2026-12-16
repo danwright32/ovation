@@ -32,9 +32,9 @@ struct InvoiceFootAndHistoryViewTests {
         invoice.number = 1_123
         invoice.recordSendState(.sent(route: .ovationSentIt, at: noon.addingTimeInterval(-5 * 86_400)))
         if paid {
-            let payment = Payment(client: client, amount: invoice.total, method: .check, receivedOn: today)
+            let payment = Payment(client: client, amount: invoice.total.fixturePrice, method: .check, receivedOn: today)
             context.insert(payment)
-            context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: invoice.total,
+            context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: invoice.total.fixturePrice,
                                              allocatedOn: today, source: .recordedWithThePayment))
         }
         return invoice

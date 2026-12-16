@@ -667,7 +667,8 @@ extension OvationSchemaV12 {
             return client?.taxStatus
         }
 
-        var total: Money { pricing.total }
+        /// Not a number while `isUnpriced` (ovation#924): see `InvoiceAmount`.
+        var total: InvoiceAmount { pricing.total }
 
         // MARK: what has been paid against it
 
@@ -681,13 +682,13 @@ extension OvationSchemaV12 {
         /// The total less what is applied, which goes below nothing once more money
         /// is applied than the invoice comes to. That overpayment is real money, so
         /// arithmetic and the record read this; nothing shown to a person does.
-        var amountOutstanding: Money { total - amountPaid }
+        var amountOutstanding: InvoiceAmount { total.less(amountPaid) }
 
         /// What is still owed, never below $0.00: the one figure anything shown to a
         /// person states, so no two surfaces give two answers for one invoice.
         /// `check-forbidden-constructs.sh` refuses `amountOutstanding` outside
         /// Domain and Export.
-        var amountDue: Money { max(amountOutstanding, .zero) }
+        var amountDue: InvoiceAmount { amountOutstanding.neverBelowZero }
 
         /// The day the money that settled this invoice arrived, where it is
         /// settled by money at all.
@@ -764,7 +765,7 @@ extension OvationSchemaV12 {
         /// Money on an invoice whose price is not yet known is part of it, never all.
         /// Asked here, where standing is derived, so every reader agrees (L16).
         var paymentState: InvoicePaymentState {
-            InvoicePaymentState.standing(paid: amountPaid, total: total, isUnpriced: isUnpriced)
+            InvoicePaymentState.standing(paid: amountPaid, total: total)
         }
 
         /// Whether money recorded against this invoice covers what it came to, which is
@@ -779,7 +780,10 @@ extension OvationSchemaV12 {
         /// covers such an invoice, and Paid in full would sit beside a negative figure.
         /// `paymentState` still reads it as paid, because it owes nothing and so must
         /// stay out of the open invoices held money is offered to.
-        var isPaidInFull: Bool { paymentState == .paid && amountPaid > .zero && total >= .zero }
+        var isPaidInFull: Bool {
+            guard paymentState == .paid, amountPaid > .zero, case .priced(let total) = total else { return false }
+            return total >= .zero
+        }
 
         // MARK: what it says about itself
 
@@ -826,7 +830,9 @@ extension OvationSchemaV12 {
             if lineItems.isEmpty { found.insert(.nothingIsBeingCharged) }
             // PRD 5.4c. Below zero, never at it: a zero total is the comped invoice
             // PRD 5.1b says no guard may refuse.
-            if total < .zero { found.insert(.totalBelowZero) }
+            // An invoice with no price is not known to be below zero; the refusals
+            // for its missing times below say what it waits on.
+            if case .priced(let total) = total, total < .zero { found.insert(.totalBelowZero) }
             // PRD 3b. ASKED OF EVERY SHOOT, because PRD 5.1a puts more than one on
             // an invoice and a rule reading only the first would pass an invoice
             // whose second shoot is the mistyped one.

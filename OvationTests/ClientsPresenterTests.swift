@@ -359,6 +359,26 @@ struct ClientsPresenterTests {
         #expect(lines[1].amount == "1,088.75")
     }
 
+    /// ovation#924. The rate on a booking draft's untimed line is not a price.
+    @Test("a draft waiting on its shoot's times says no price, in the invoice list's words")
+    func anunpricedDraftSaysNoPrice() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Calder Street Theatre")
+        let invoice = Invoice(client: client, kind: .fromABooking, invoiceDate: nil,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        context.insert(invoice)
+        let shoot = Shoot(name: "Winter matinee", when: nil, venue: nil)
+        invoice.add(shoot)
+        let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                   describedAs: "Photography", for: shoot)
+        line.hours = nil
+        invoice.add(line)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let lines = try #require(presenter.pages[client.id]).invoices
+        #expect(lines.map(\.amount) == ["no price"])
+    }
+
     // MARK: correcting a tax status (ovation#482, PRD 51j1)
 
     @Test("an answer where none was recorded is saved at once, and the same answer does nothing")

@@ -61,8 +61,9 @@ struct QuickBooksImportWrite: Equatable, Sendable {
         case paymentAlreadyImported(ledgerRow: Int)
         /// Ovation's own arithmetic over the lines and the client's tax status does
         /// not arrive at QuickBooks' total, so the invoice would read as owing a
-        /// figure QuickBooks never billed (L150).
-        case totalDiffers(ovation: Money, quickBooks: Money)
+        /// figure QuickBooks never billed (L150). Ovation's has no price where a shoot
+        /// on it waits on its times, which differs from any figure QuickBooks billed.
+        case totalDiffers(ovation: InvoiceAmount, quickBooks: Money)
     }
 
     /// The run that wrote these, which every row it wrote carries (ovation#69).

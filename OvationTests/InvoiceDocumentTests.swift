@@ -163,7 +163,7 @@ struct InvoiceDocumentTests {
         let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
         // A discount just short of the subtotal leaves less owed than was applied.
         invoice.discount = Discount(dollars: invoice.subtotal - Money(dollars: 1))
-        try #require(invoice.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+        try #require(invoice.amountOutstanding.price.map { $0 < .zero } == true, "the fixture no longer owes less than nothing")
 
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
 
@@ -181,7 +181,7 @@ struct InvoiceDocumentTests {
         invoice.discount = Discount(dollars: invoice.subtotal - Money(dollars: 1))
         invoice.add(Shoot(name: "Second set", when: nil, venue: nil))
         try #require(invoice.isUnpriced, "the fixture no longer waits on a shoot's times")
-        try #require(invoice.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+        try #require(invoice.amountOutstanding.price.map { $0 < .zero } == true, "the fixture no longer owes less than nothing")
 
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
 
@@ -199,7 +199,7 @@ struct InvoiceDocumentTests {
         let invoice = try Self.ordinary(context)
         invoice.referralCredit = ReferralCredit(hours: Hours(hundredths: 200), at: Money(dollars: 250),
                                                 earnedFrom: nil)
-        try #require(invoice.total < .zero, "the fixture no longer totals below nothing")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below nothing")
 
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
 
@@ -214,7 +214,7 @@ struct InvoiceDocumentTests {
         let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
         invoice.referralCredit = ReferralCredit(hours: Hours(hundredths: 200), at: Money(dollars: 250),
                                                 earnedFrom: nil)
-        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
         try #require(invoice.amountPaid > .zero, "the fixture no longer has money applied")
 
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)

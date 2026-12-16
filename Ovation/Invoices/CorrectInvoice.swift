@@ -49,9 +49,10 @@ enum CorrectInvoice {
     }
 
     /// What discarding leaves: the invoice as the client has it, for the total they
-    /// were sent.
-    static func discardConsequence(number: Int64?, total: String) -> String {
-        "\(number.map { "Invoice \($0)" } ?? "This invoice") stays as the client has it, for \(total)."
+    /// were sent. With no price, nil, and no figure is said.
+    static func discardConsequence(number: Int64?, total: String?) -> String {
+        "\(number.map { "Invoice \($0)" } ?? "This invoice") stays as the client has it"
+            + (total.map { ", for \($0)." } ?? ".")
     }
 }
 

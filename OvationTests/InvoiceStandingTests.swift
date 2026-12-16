@@ -89,7 +89,7 @@ struct InvoiceStandingTests {
         // is what PRD 5.1b protects. An invoice with nothing on it at all is a
         // different thing, and an unpriced draft is a third.
         invoice.add(LineItem.flat(.zero, describedAs: "Photography, comped"))
-        #expect(invoice.total == .zero)
+        #expect(invoice.total == .priced(.zero))
         #expect(!invoice.isUnpriced)
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
                                        couldSettleMoreThanOne: false)
@@ -117,7 +117,7 @@ struct InvoiceStandingTests {
         let invoice = Self.unpriced(context)
         // The premise the defect needed: it is unpriced AND it totals zero.
         #expect(invoice.isUnpriced)
-        #expect(invoice.total == .zero)
+        #expect(invoice.total == .priced(.zero))
 
         #expect(invoice.paymentState == .unpaid)
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
@@ -178,9 +178,9 @@ struct InvoiceStandingTests {
         invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: invoice.hourlyRate,
                                     describedAs: "Photography", for: priced))
         #expect(invoice.isUnpriced)
-        #expect(invoice.total > .zero)
+        #expect(try #require(invoice.total.price) > .zero)
         Self.pay(invoice, in: context, method: .zelle, cleared: true)
-        #expect(invoice.amountPaid == invoice.total)
+        #expect(InvoiceAmount.priced(invoice.amountPaid) == invoice.total)
 
         #expect(invoice.paymentState == .partlyPaid)
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
@@ -358,12 +358,16 @@ struct InvoiceStandingTests {
     /// flag, so what is asserted above is what the app's own arithmetic produces.
     private static func pay(_ invoice: Invoice, in context: ModelContext,
                             method: PaymentMethod, cleared: Bool) {
-        let payment = Payment(client: invoice.client, amount: invoice.total,
+        guard let total = invoice.total.price else {
+            Issue.record("an invoice with no price cannot be settled in full")
+            return
+        }
+        let payment = Payment(client: invoice.client, amount: total,
                               method: method, receivedOn: dayAfter)
         context.insert(payment)
         if cleared { _ = payment.markCleared(on: dayAfter) }
         let allocation = PaymentAllocation(payment: payment, invoice: invoice,
-                                           amount: invoice.total, allocatedOn: dayAfter,
+                                           amount: total, allocatedOn: dayAfter,
                                            source: .recordedWithThePayment)
         context.insert(allocation)
         invoice.allocations.append(allocation)

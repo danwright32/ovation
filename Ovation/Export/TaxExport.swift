@@ -224,7 +224,7 @@ enum TaxExport {
             range: range,
             document: document,
             rowsIncluded: rows.count,
-            total: Money.sum(of: rows.map(\.total)),
+            total: Money.sum(of: rows.compactMap(pricedTotal(of:))),
             salesTax: Money.sum(of: rows.map(\.tax)),
             notIncluded: omissions(from: invoices, in: range))
     }
@@ -270,11 +270,10 @@ enum TaxExport {
             .formatted(pricing.subtotal.exportAmount),
             .formatted(pricing.discount.exportAmount),
             .formatted(pricing.tax.exportAmount),
-            .formatted(pricing.total.exportAmount),
+            .formatted(exportAmount(pricing.total)),
             .formatted(paid.exportAmount),
-            .formatted((pricing.total - paid).exportAmount),
-            .formatted(InvoicePaymentState.standing(paid: paid, total: pricing.total,
-                                                    isUnpriced: charges.isUnpriced).exportLabel),
+            .formatted(exportAmount(pricing.total.less(paid))),
+            .formatted(InvoicePaymentState.standing(paid: paid, total: pricing.total).exportLabel),
             .formatted(joined(allocations.map { $0.payment?.receivedOn.dayKey ?? "" })),
             .formatted(joined(allocations.map(\.amount.exportAmount))),
             .formatted(joined(allocations.map { $0.payment?.method.exportLabel ?? "" })),
@@ -305,6 +304,23 @@ enum TaxExport {
     /// column when a person copies it out.
     private static func joined(_ values: [String]) -> String {
         values.joined(separator: "; ")
+    }
+
+    /// An amount as the accountant is handed it, blank where the invoice has no
+    /// price: a state rather than a zero, as a draft's missing number is.
+    private static func exportAmount(_ amount: InvoiceAmount) -> String {
+        switch amount {
+        case .priced(let amount): return amount.exportAmount
+        case .notPricedYet: return ""
+        }
+    }
+
+    /// The total an income row's column states, nil where it states none.
+    private static func pricedTotal(of invoice: Invoice) -> Money? {
+        switch invoice.total {
+        case .priced(let total): return total
+        case .notPricedYet: return nil
+        }
     }
 
     // MARK: expenses

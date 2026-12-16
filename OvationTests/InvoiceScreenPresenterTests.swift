@@ -450,7 +450,7 @@ struct InvoiceScreenPresenterTests {
         #expect(rows.map(\.label).contains("Subtotal"))
         #expect(rows.map(\.label).contains("Total"))
         #expect(rows.first { $0.label == "Total" }?.value
-                == PDFText.amount(invoice.total))
+                == PDFText.amount(try #require(invoice.total.price)))
     }
 
     /// THE DESIGN'S OWN SEPARATOR, which is a comma here and a parenthesis on the

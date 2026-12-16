@@ -27,10 +27,13 @@ struct SentFigures: Equatable, Hashable, Codable, Sendable {
 extension SentFigures {
     /// What this invoice's page says, through the invoice's own computed figures and
     /// the same status reading the page labels its tax with, so the two cannot
-    /// disagree about a total or a status.
-    init(of invoice: Invoice) {
-        self.init(total: invoice.total, tax: invoice.tax, discount: invoice.discountAmount,
-                  paid: invoice.amountPaid, owed: invoice.amountDue,
+    /// disagree about a total or a status. Nil where the invoice has no price, which
+    /// no page states (ovation#924).
+    init?(of invoice: Invoice) {
+        guard case .priced(let total) = invoice.total,
+              case .priced(let owed) = invoice.amountDue else { return nil }
+        self.init(total: total, tax: invoice.tax, discount: invoice.discountAmount,
+                  paid: invoice.amountPaid, owed: owed,
                   chargedUnder: invoice.taxStatusCharged, taxRate: invoice.taxRate)
     }
 }

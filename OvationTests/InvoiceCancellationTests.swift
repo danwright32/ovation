@@ -69,7 +69,7 @@ struct InvoiceCancellationTests {
 
         let read = try world.reread(invoice)
         #expect(read.lineItems.count == 1)
-        #expect(read.total > .zero, "and it still says what it was for")
+        #expect(try #require(read.total.price) > .zero, "and it still says what it was for")
     }
 
     // MARK: the prior year refusal

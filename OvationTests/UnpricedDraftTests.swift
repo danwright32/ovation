@@ -173,7 +173,7 @@ struct UnpricedDraftTests {
                                    for: shoot)
         invoice.add(line)
 
-        #expect(invoice.total == .zero, "a comped shoot really does come to nothing")
+        #expect(invoice.total == .priced(.zero), "a comped shoot really does come to nothing")
         #expect(invoice.isUnpriced == false)
         #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil,
                 "PRD 1b: no guard may refuse a zero invoice")
@@ -193,7 +193,7 @@ struct UnpricedDraftTests {
         let invoice = Self.invoice(context)
         try Self.shoot(on: invoice, from: "19:00", until: "20:00")
 
-        #expect(invoice.total == .zero)
+        #expect(invoice.total == .priced(.zero))
         #expect(invoice.refusals.contains(.nothingIsBeingCharged))
         #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) ==
                 "There is nothing on this invoice to charge for.")
@@ -212,7 +212,7 @@ struct UnpricedDraftTests {
         invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: .zero,
                                     describedAs: "Photography", for: shoot))
 
-        #expect(invoice.total == .zero, "both come to nothing, which is the point")
+        #expect(invoice.total == .priced(.zero), "both come to nothing, which is the point")
         #expect(!invoice.refusals.contains(.nothingIsBeingCharged))
         #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil)
     }
@@ -301,5 +301,63 @@ struct UnpricedDraftTests {
         #expect(omissions[.neverIssued] == 1)
         #expect(TaxExport.income(from: [invoice], in: range).rowsIncluded == 0,
                 "and it is in no row, so no zero reaches the return")
+    }
+
+    // MARK: it has no total (ovation#924)
+
+    /// The booking draft's shape: an untimed shoot whose line carries the rate and
+    /// no hours. Arithmetic over that line comes to the rate plus tax.
+    private static func bookingDraft(_ context: ModelContext) throws -> Invoice {
+        let invoice = Self.invoice(context)
+        let shoot = try Self.shoot(on: invoice, from: "19:30", until: nil)
+        let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                   describedAs: "Photography", for: shoot)
+        line.hours = nil
+        invoice.add(line)
+        return invoice
+    }
+
+    @Test("an unpriced invoice and the charges it is read from have no total, and none is owed as a price")
+    func anunpricedInvoiceHasNoTotal() throws {
+        let context = try Self.store()
+        let invoice = try Self.bookingDraft(context)
+
+        #expect(invoice.isUnpriced)
+        #expect(invoice.charges.pricing.total == .notPricedYet)
+        #expect(invoice.total == .notPricedYet)
+        #expect(invoice.amountDue == .notPricedYet)
+        #expect(invoice.paymentState == .unpaid)
+        #expect(!invoice.isPaidInFull)
+        #expect(!invoice.refusals.contains(.totalBelowZero))
+    }
+
+    @Test("money on an unpriced invoice is never all of it, as before")
+    func moneyOnAnUnpricedInvoiceIsPartOfIt() {
+        #expect(InvoicePaymentState.standing(paid: Money(dollars: 10_000), total: .notPricedYet) == .partlyPaid)
+        #expect(InvoicePaymentState.standing(paid: .zero, total: .notPricedYet) == .unpaid)
+        #expect(InvoicePaymentState.standing(paid: .zero, total: .priced(.zero)) == .paid,
+                "a priced comp owes nothing")
+    }
+
+    @Test("an income row for charges with no price leaves the total and what is outstanding blank")
+    func anincomeRowStatesNoPrice() throws {
+        let context = try Self.store()
+        let invoice = try Self.bookingDraft(context)
+
+        let row = TaxExport.incomeRow(invoice, charging: invoice.charges)
+        let total = try #require(TaxExport.incomeColumns.firstIndex(of: "Total"))
+        let outstanding = try #require(TaxExport.incomeColumns.firstIndex(of: "Amount outstanding"))
+        #expect(row[total] == .formatted(""))
+        #expect(row[outstanding] == .formatted(""))
+    }
+
+    @Test("its page is not drawn, because it has no total to print")
+    func itspageIsNotDrawn() throws {
+        let context = try Self.store()
+        let invoice = try Self.bookingDraft(context)
+        invoice.number = 1_123
+
+        #expect(InvoiceDocument.refusalToRender(invoice) == .notPricedYet)
+        #expect(SentFigures(of: invoice) == nil)
     }
 }

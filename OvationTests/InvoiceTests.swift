@@ -179,7 +179,7 @@ struct InvoiceTests {
         #expect(invoice.taxableAmount == Money(dollars: 800))
         // 8.875% of $800.00 is $71.00 exactly.
         #expect(invoice.tax == Money(dollars: 71))
-        #expect(invoice.total == Money(dollars: 871))
+        #expect(invoice.total == .priced(Money(dollars: 871)))
     }
 
     @Test("with no discount the taxable amount is the subtotal itself")
@@ -198,7 +198,7 @@ struct InvoiceTests {
         invoice.add(LineItem.flat(Money(dollars: 625), describedAs: "Photography"))
         invoice.discount = Discount(percentBasisPoints: 10_000)
 
-        #expect(invoice.total == Money.zero)
+        #expect(invoice.total == .priced(Money.zero))
         #expect(invoice.tax == Money.zero, "there is nothing left to tax")
         #expect(invoice.refusals.isEmpty, "a zero total is not a fault")
     }
@@ -221,7 +221,7 @@ struct InvoiceTests {
         let invoice = Self.invoice(context, for: Self.client(context, tax: .exempt))
         invoice.add(LineItem.flat(Money(dollars: 1_000), describedAs: "Photography"))
         #expect(invoice.tax == Money.zero)
-        #expect(invoice.total == Money(dollars: 1_000))
+        #expect(invoice.total == .priced(Money(dollars: 1_000)))
     }
 
     @Test("a client whose status was never recorded IS taxed, and the send is REFUSED")
@@ -276,7 +276,7 @@ struct InvoiceTests {
         invoice.discount = Discount(dollars: Money(dollars: 500))
 
         #expect(invoice.taxableAmount == Money(dollars: -400))
-        #expect(invoice.total == Money(cents: -43_550))
+        #expect(invoice.total == .priced(Money(cents: -43_550)))
         #expect(invoice.refusals ==
                 [.taxStatusNeverRecorded, .discountExceedsSubtotal, .totalBelowZero])
     }
@@ -296,7 +296,7 @@ struct InvoiceTests {
                                                 at: invoice.hourlyRate, earnedFrom: nil)
 
         #expect(invoice.subtotal == Money(dollars: -150), "$100 of charges less a $250 credit")
-        #expect(invoice.total < .zero, "the fixture reaches the state, rather than merely nearing it")
+        #expect(try #require(invoice.total.price) < .zero, "the fixture reaches the state, rather than merely nearing it")
         #expect(invoice.refusals == [.totalBelowZero])
     }
 
@@ -312,7 +312,7 @@ struct InvoiceTests {
         invoice.referralCredit = ReferralCredit(hours: Hours(whole: 1),
                                                 at: invoice.hourlyRate, earnedFrom: nil)
 
-        #expect(invoice.total == .zero, "the charges and the credit cancel exactly")
+        #expect(invoice.total == .priced(.zero), "the charges and the credit cancel exactly")
         #expect(invoice.refusals.isEmpty)
     }
 
@@ -331,7 +331,7 @@ struct InvoiceTests {
         invoice.discount = Discount(percentBasisPoints: 10_000)
 
         #expect(invoice.subtotal == Money(dollars: -150), "the subtotal IS below zero")
-        #expect(invoice.total == .zero, "and the total is not")
+        #expect(invoice.total == .priced(.zero), "and the total is not")
         #expect(invoice.refusals.isEmpty)
     }
 
@@ -402,7 +402,7 @@ struct InvoiceTests {
         // composed number rather than about the lines.
         let parts = Money.sum(of: invoice.orderedLineItems.map(\.amount))
         #expect(invoice.subtotal == parts - invoice.referralCreditAmount)
-        #expect(invoice.total == invoice.taxableAmount + invoice.tax)
+        #expect(invoice.total == .priced(invoice.taxableAmount + invoice.tax))
         #expect(invoice.taxableAmount == invoice.subtotal - invoice.discountAmount)
     }
 

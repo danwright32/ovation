@@ -366,7 +366,7 @@ struct InvoiceHistoryTests {
         let context = try Self.context()
         let owed = Self.invoice(context)
         #expect(!owed.isPaidInFull)
-        _ = Self.pay(owed, owed.total, by: .zelle, on: Self.day(0), in: context)
+        _ = Self.pay(owed, try #require(owed.total.price), by: .zelle, on: Self.day(0), in: context)
         #expect(owed.isPaidInFull)
 
         let part = Self.invoice(context)
@@ -395,12 +395,12 @@ struct InvoiceHistoryTests {
         invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250),
                                                 earnedFrom: nil)
         _ = Self.pay(invoice, Money(dollars: 50), by: .zelle, on: Self.day(0), in: context)
-        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
 
         #expect(!invoice.isPaidInFull)
         // Owing nothing keeps it out of the open invoices held money is offered to.
         #expect(invoice.paymentState == .paid)
-        #expect(invoice.amountDue == .zero)
+        #expect(invoice.amountDue == .priced(.zero))
     }
 
     // MARK: the PDF each message went out with (ovation#949)

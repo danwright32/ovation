@@ -54,11 +54,11 @@ struct CorrectionScreenPresenterTests {
             made.recordSendState(.sent(route: .ovationSentIt, at: sent.instant))
             if paid {
                 let received = try CorrectionScreenPresenterTests.day("\(year)-09-26")
-                let payment = Payment(client: client, amount: made.total, method: .check,
+                let payment = Payment(client: client, amount: try #require(made.total.price), method: .check,
                                       receivedOn: received)
                 _ = payment.markCleared(on: try CorrectionScreenPresenterTests.day("\(year)-10-02"))
                 context.insert(payment)
-                let allocation = PaymentAllocation(payment: payment, invoice: made, amount: made.total,
+                let allocation = PaymentAllocation(payment: payment, invoice: made, amount: try #require(made.total.price),
                                                    allocatedOn: received, source: .recordedWithThePayment)
                 context.insert(allocation)
                 payment.allocations.append(allocation)
@@ -148,8 +148,8 @@ struct CorrectionScreenPresenterTests {
         #expect(screen.footAction == .correction)
         #expect(screen.paymentStarts == nil)
         let stored = try #require(try ModelContext(world.container).fetch(FetchDescriptor<Invoice>()).first)
-        #expect(PDFText.amount(stored.total) == "555.26")
-        #expect(stored.amountDue == .zero)
+        #expect(PDFText.amount(try #require(stored.total.price)) == "555.26")
+        #expect(stored.amountDue == .priced(.zero))
         #expect(stored.isPaidInFull)
     }
 

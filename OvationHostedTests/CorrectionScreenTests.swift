@@ -87,11 +87,11 @@ struct CorrectionScreenTests {
         invoice.recordSendState(.sent(route: .ovationSentIt, at: try day("\(year)-09-12").instant))
         if paid {
             let received = try day("\(year)-09-26")
-            let payment = Payment(client: client, amount: invoice.total, method: .check,
+            let payment = Payment(client: client, amount: invoice.total.fixturePrice, method: .check,
                                   receivedOn: received)
             _ = payment.markCleared(on: try day("\(year)-10-02"))
             context.insert(payment)
-            let allocation = PaymentAllocation(payment: payment, invoice: invoice, amount: invoice.total,
+            let allocation = PaymentAllocation(payment: payment, invoice: invoice, amount: invoice.total.fixturePrice,
                                                allocatedOn: received, source: .recordedWithThePayment)
             context.insert(allocation)
             payment.allocations.append(allocation)
@@ -363,7 +363,7 @@ struct CorrectionScreenTests {
         #expect(saved.presenter?.lines.map(\.amount) == ["375.00", "80.00", "75.00"])
         #expect(saved.presenter?.money.last?.label == "Owed once sent")
         let stored = try world.stored()
-        #expect(PDFText.amount(stored.total) == "555.26", "the sent invoice was changed")
+        #expect(PDFText.amount(stored.total.fixturePrice) == "555.26", "the sent invoice was changed")
         #expect(stored.orderedLineItems.map(\.unitAmount) == [Money(dollars: 250), Money(dollars: 60), Money(dollars: 75)])
     }
 
@@ -424,7 +424,7 @@ struct CorrectionScreenTests {
         #expect(timed.presenter?.money.map(\.value) == ["635.00", "56.36", "691.36", "-555.26", "136.10"])
         let stored = try world.stored()
         #expect(stored.orderedShoots.first?.shotUntil == ClockTime("20:30"), "the sent invoice's time moved")
-        #expect(stored.amountDue == .zero)
+        #expect(stored.amountDue == .priced(.zero))
     }
 
     @Test("Change beside the shoot opens When the shoot was, and Save moves the correction's shoot")

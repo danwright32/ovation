@@ -534,12 +534,12 @@ struct InvoiceListViewTests {
 
     private static func settle(_ invoice: Invoice, in context: ModelContext,
                                on day: BusinessDate, method: PaymentMethod, cleared: Bool) {
-        let payment = Payment(client: invoice.client, amount: invoice.total,
+        let payment = Payment(client: invoice.client, amount: invoice.total.fixturePrice,
                               method: method, receivedOn: day)
         context.insert(payment)
         if cleared { _ = payment.markCleared(on: day) }
         let allocation = PaymentAllocation(payment: payment, invoice: invoice,
-                                           amount: invoice.total, allocatedOn: day,
+                                           amount: invoice.total.fixturePrice, allocatedOn: day,
                                            source: .recordedWithThePayment)
         context.insert(allocation)
         invoice.allocations.append(allocation)

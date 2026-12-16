@@ -226,14 +226,20 @@ enum InvoicePaymentState: String, CaseIterable, Codable, Hashable, Sendable {
         }
     }
 
-    /// THE ONE RULE FOR WHERE AN INVOICE STANDS, from what was paid, what it comes
-    /// to and whether that is a price yet. An invoice reads it for itself, and the
-    /// tax export reads it for what a correction would charge, so the two cannot
-    /// come to disagree.
-    static func standing(paid: Money, total: Money, isUnpriced: Bool) -> InvoicePaymentState {
-        if paid <= .zero && (total > .zero || isUnpriced) { return .unpaid }
-        if paid >= total && !isUnpriced { return .paid }
-        return .partlyPaid
+    /// THE ONE RULE FOR WHERE AN INVOICE STANDS, from what was paid and what it comes
+    /// to, which also says whether that is a price yet. An invoice reads it for
+    /// itself, and the tax export reads it for what a correction would charge, so the
+    /// two cannot come to disagree. Money on an invoice with no price is never all
+    /// of it.
+    static func standing(paid: Money, total: InvoiceAmount) -> InvoicePaymentState {
+        switch total {
+        case .notPricedYet:
+            return paid <= .zero ? .unpaid : .partlyPaid
+        case .priced(let total):
+            if paid <= .zero && total > .zero { return .unpaid }
+            if paid >= total { return .paid }
+            return .partlyPaid
+        }
     }
 }
 

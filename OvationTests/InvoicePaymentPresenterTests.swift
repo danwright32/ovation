@@ -199,7 +199,7 @@ struct InvoicePaymentPresenterTests {
         let context = try Self.store()
         let invoice = Self.invoice(context)
         Self.pay(invoice, Money(dollars: 500), by: .zelle, in: context)
-        try #require(invoice.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+        try #require(invoice.amountOutstanding.price.map { $0 < .zero } == true, "the fixture no longer owes less than nothing")
         let presenter = Self.present(invoice)
         #expect(presenter.footAction == .paidInFull)
         #expect(presenter.paymentStarts == nil)
@@ -225,7 +225,7 @@ struct InvoicePaymentPresenterTests {
         invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250),
                                                 earnedFrom: nil)
         Self.pay(invoice, Money(dollars: 50), by: .zelle, in: context)
-        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
         return invoice
     }
 

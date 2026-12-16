@@ -215,10 +215,10 @@ struct InvoiceListShotTests {
                                                 (linden, "Summer serenade", -3, Int64(1_036))] {
             let paid = invoice(owner, name, on: day(-30), hours: Hours(whole: 4), number: number)
             paid.recordSendState(.sent(route: .ovationSentIt, at: noon.addingTimeInterval(-30 * 86_400)))
-            let payment = Payment(client: owner, amount: paid.total, method: .check,
+            let payment = Payment(client: owner, amount: paid.total.fixturePrice, method: .check,
                                   receivedOn: day(recorded))
             context.insert(payment)
-            let allocation = PaymentAllocation(payment: payment, invoice: paid, amount: paid.total,
+            let allocation = PaymentAllocation(payment: payment, invoice: paid, amount: paid.total.fixturePrice,
                                                allocatedOn: day(recorded),
                                                source: .recordedWithThePayment)
             context.insert(allocation)

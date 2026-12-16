@@ -79,7 +79,7 @@ struct ClientsViewTests {
                            receivedOn: try day("2026-10-02"))
         context.insert(over)
         let settled = try #require(paid)
-        let allocation = PaymentAllocation(payment: over, invoice: settled, amount: settled.total,
+        let allocation = PaymentAllocation(payment: over, invoice: settled, amount: settled.total.fixturePrice,
                                            allocatedOn: over.receivedOn, source: .recordedWithThePayment)
         context.insert(allocation)
         over.allocations.append(allocation)

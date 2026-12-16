@@ -54,7 +54,7 @@ struct TaxExportTests {
         // carried separately so the accountant can take it back out: tax
         // collected is a liability rather than income, which is the whole reason
         // PRD 25 asks for its own column.
-        #expect(export.total == invoice.total)
+        #expect(InvoiceAmount.priced(export.total) == invoice.total)
         #expect(export.salesTax == invoice.tax)
         #expect(export.total - export.salesTax == Money(dollars: 500))
     }
@@ -392,8 +392,8 @@ struct TaxExportTests {
 
         let export = TaxExport.income(from: invoices, in: .calendarYear(2026))
 
-        #expect(export.total == invoices[0].total)
-        #expect(export.total < invoices[1].total, "the 2027 invoice is not in this number")
+        #expect(InvoiceAmount.priced(export.total) == invoices[0].total)
+        #expect(export.total < (try #require(invoices[1].total.price)), "the 2027 invoice is not in this number")
     }
 
     @Test("the rows are ordered by date, so two runs of one range are the same file")

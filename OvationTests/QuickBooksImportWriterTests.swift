@@ -42,7 +42,7 @@ struct QuickBooksImportWriterTests {
         #expect(invoice.orderedLineItems.map(\.summary) == ["Imaginary gala", "Rush delivery"])
         #expect(invoice.orderedLineItems.map(\.hours) == [Hours(hundredths: 250), nil])
         #expect(invoice.orderedLineItems.map(\.amount) == [Money(cents: 62_500), Money(cents: 15_000)])
-        #expect(invoice.total == Money(cents: 77_500), "Ovation's own arithmetic arrives at QuickBooks' total")
+        #expect(invoice.total == .priced(Money(cents: 77_500)), "Ovation's own arithmetic arrives at QuickBooks' total")
     }
 
     @Test("an imported invoice was billed in QuickBooks on its own date, and Ovation says so")
@@ -262,7 +262,7 @@ struct QuickBooksImportWriterTests {
             return
         }
         #expect(quickBooks == Money(cents: 10_000))
-        #expect(ovation > quickBooks)
+        #expect(try #require(ovation.price) > quickBooks)
         #expect(try Fixture.invoices(in: container).isEmpty)
         #expect(try ModelContext(container).fetch(FetchDescriptor<LineItem>()).isEmpty, "its lines were left behind")
         #expect(try Fixture.payments(in: container).isEmpty)

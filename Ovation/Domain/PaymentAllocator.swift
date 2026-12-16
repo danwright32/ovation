@@ -598,14 +598,14 @@ actor PaymentAllocator {
     /// The most money this invoice may take: its total, or nothing while it waits on
     /// its shoot's times (PRD 3c, ovation#582).
     ///
-    /// NOT THE TOTAL ALONE, because a draft drafted from a booking carries its
-    /// photography line with no hours, and a line with no hours is charged at its
-    /// unit amount, so that draft TOTALS a rate it was never priced at while
-    /// `isUnpriced` says it has no price. Read as the total, held money went onto a
-    /// draft nobody had priced and a deposit recorded on one was split against a
-    /// figure no screen shows. The 0.00 draft in ovation#96 is this one.
+    /// NOTHING FITS ON AN AMOUNT NOBODY KNOWS. Held money once went onto a draft
+    /// nobody had priced, and a deposit recorded on one was split against a figure
+    /// no screen shows. The 0.00 draft in ovation#96 is this one.
     private static func ceiling(of invoice: Invoice) -> Money {
-        invoice.isUnpriced ? .zero : invoice.total
+        switch invoice.total {
+        case .priced(let total): return total
+        case .notPricedYet: return .zero
+        }
     }
 
     /// What this invoice may still take, below zero where it already holds more than
