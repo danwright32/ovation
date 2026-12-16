@@ -6,8 +6,9 @@ import Testing
 /// when it was applied, who said it went and the figures of the version it
 /// replaced, and on a correction the figures and the attempt of its own send. A real version
 /// 12 store, written through version 12's own frozen classes, opens under version
-/// 13 with every row it held and none of those filled: no correction was sent
-/// before version 13.
+/// 13 with every row it held and nothing version 13 adds filled. The fixture's
+/// correction is in the middle of a send, so the test also shows that a status
+/// written under version 12 still reads.
 ///
 /// KEPT OUT OF `SchemaMigrationTests` for the reason `SchemaMigrationV11Tests` gives.
 struct SchemaMigrationV13Tests {

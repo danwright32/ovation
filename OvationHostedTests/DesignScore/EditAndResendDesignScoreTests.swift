@@ -121,6 +121,7 @@ struct EditAndResendDesignScoreTests {
         // ITS SEND BEGUN, in a context of its own that is never saved, so the waiting
         // correction above stays as it is.
         let unsettled = ModelContext(world.container)
+        unsettled.autosaveEnabled = false
         let begun = try #require(try unsettled.fetch(FetchDescriptor<Invoice>()).first)
         try #require(begun.correction).recordSendBegan(
             SendAttempt(destination: [], wasRedirected: false, renderSHA256: "",

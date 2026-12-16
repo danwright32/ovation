@@ -20,13 +20,16 @@ struct CorrectionSenderTests {
     private static let recipients = ["booker@client.example"]
 
     /// A save that fails its first `failures` calls, which an in memory store
-    /// never does by itself.
+    /// never does by itself. It also records, for every context it is handed,
+    /// whether that context would save by itself.
     private final class FailingSave: @unchecked Sendable {
         struct Failed: Error {}
         private var left: Int
+        private(set) var autosaveSeen: [Bool] = []
         init(failures: Int) { left = failures }
         var save: CorrectionSender.SettleSave {
             { context in
+                self.autosaveSeen.append(context.autosaveEnabled)
                 if self.left > 0 {
                     self.left -= 1
                     throw Failed()
@@ -431,6 +434,45 @@ struct CorrectionSenderTests {
         let said = try #require(problems.open.first { $0.kind == .acceptedCorrectionNotApplied })
         #expect(said.sentence == "A correction that went out is recorded with no invoice, so Ovation cannot put "
             + "its charges anywhere. Nothing on screen can repair that.")
+    }
+
+    // MARK: a try that fails leaves nothing behind to save itself
+
+    @Test("every context the sender hands a save has autosave off, whichever try it is for")
+    func noContextOfTheSendersSavesByItself() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+
+        // The attempt, the acceptance with the apply (failed), then the acceptance alone.
+        let begun = FailingSave(failures: 0)
+        let settled = FailingSave(failures: 1)
+        _ = try await Self.send(invoice, in: world, gmail: FakeGmail(), begun: begun.save, save: settled.save)
+        #expect(begun.autosaveSeen == [false])
+        #expect(settled.autosaveSeen == [false, false])
+
+        // The launch's apply, failed, then It went out finishing it.
+        let sender = CorrectionSender(modelContainer: world.container)
+        let atLaunch = FailingSave(failures: 1)
+        _ = try await sender.applyAccepted(at: CorrectionWorld.now, save: atLaunch.save)
+        #expect(atLaunch.autosaveSeen == [false])
+        let answered = FailingSave(failures: 0)
+        try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now, save: answered.save)
+        #expect(answered.autosaveSeen == [false])
+    }
+
+    @Test("the sender makes every context in one place, and that place turns autosave off")
+    func theSenderMakesItsContextsInOnePlace() throws {
+        let file = URL(fileURLWithPath: "\(#filePath)").deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Ovation/Mail/CorrectionSender.swift")
+        let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+        let made = lines.indices.filter {
+            lines[$0].contains("ModelContext(") && !lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix("//")
+        }
+
+        #expect(made.count == 1, "contexts are made on lines \(made.map { $0 + 1 }), so one can miss the setting")
+        let next = made.first.map { lines[$0 + 1] } ?? ""
+        #expect(next.contains("autosaveEnabled = false"), "the line after the one that makes a context: \(next)")
     }
 
     // MARK: Dan's two answers

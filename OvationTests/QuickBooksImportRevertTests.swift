@@ -284,8 +284,7 @@ struct QuickBooksImportRevertTests {
         "Ovation/Mail/InvoiceSender.swift#savingRecord":
             "the save resend makes after it has taken the gate and found the invoice still there",
         "Ovation/Mail/CorrectionSender.swift#saving":
-            "the save itself; send, before Gmail and after it, itWentOut and applyAccepted each hold the gate "
-            + "while they make it",
+            "the save itself, which writes nothing of its own; a caller must hold the gate while it runs",
         "Ovation/Booking/BookingDrafter.swift#draft": "writes new drafts only",
         "Ovation/Domain/FromScratchDrafter.swift#draft": "writes new drafts only, for a client it only reads",
         "Ovation/Domain/InvoiceNumberAllocator.swift#write":

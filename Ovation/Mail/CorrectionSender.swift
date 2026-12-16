@@ -165,7 +165,7 @@ actor CorrectionSender {
         defer { gate.unlock() }
 
         // A context of its own, thrown away where the save fails: see `settle`.
-        let context = ModelContext(modelContainer)
+        let context = contextForOneTry()
         guard let invoice = invoice(invoiceID, in: context) else { throw CorrectionSettleRefusal.noSuchInvoice }
         guard let correction = invoice.correction else {
             if invoice.correctedOn != nil { return }
@@ -229,13 +229,13 @@ actor CorrectionSender {
         defer { gate.unlock() }
 
         var finished = Finished()
-        let waiting = try ModelContext(modelContainer).fetch(FetchDescriptor<SentMessage>())
+        let waiting = try contextForOneTry().fetch(FetchDescriptor<SentMessage>())
             .filter { $0.kind == .correction && $0.appliedAt == nil }
             .map(\.id)
         for id in waiting {
             // A context of its own for each, thrown away where its save fails: see
             // `settle`.
-            let context = ModelContext(modelContainer)
+            let context = contextForOneTry()
             // One gone since it was listed has nothing left to apply.
             guard let message = try context.fetch(FetchDescriptor<SentMessage>(
                       predicate: #Predicate { $0.id == id })).first else { continue }
@@ -451,7 +451,7 @@ actor CorrectionSender {
         }
         let removed = InvoiceMail.notRecorded("correction", "the invoice or its correction was removed while it was going")
 
-        let together = ModelContext(modelContainer)
+        let together = contextForOneTry()
         guard let (invoice, accepted) = recordAcceptance(in: together) else {
             return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
         }
@@ -465,7 +465,7 @@ actor CorrectionSender {
         }
         // THE ACCEPTANCE ALONE, so what Gmail said is not lost with the apply that
         // failed. The correction stays, recorded as sent, and the launch applies it.
-        let alone = ModelContext(modelContainer)
+        let alone = contextForOneTry()
         guard recordAcceptance(in: alone) != nil else {
             return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
         }
@@ -476,6 +476,18 @@ actor CorrectionSender {
             return .couldNotTell("Gmail accepted the correction, and Ovation could not record that "
                 + "(\(error.localizedDescription)). Answer It went out on the invoice to count it.")
         }
+    }
+
+    /// A context for one try, or for one read. Every context the sender makes by
+    /// hand comes from here.
+    ///
+    /// AUTOSAVE IS OFF, said here and not left to the default: a try whose save
+    /// fails is undone by dropping its context, and a context that saved by itself
+    /// later would write the half finished try the drop was meant to lose.
+    private func contextForOneTry() -> ModelContext {
+        let context = ModelContext(modelContainer)
+        context.autosaveEnabled = false
+        return context
     }
 
     // FETCHED AND MATCHED, NEVER SUBSCRIPTED: a subscript on a removed row traps.
