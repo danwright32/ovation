@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design score runner tests" 26
+harness_begin "design score runner tests" 28
 
 TARGET="scripts/design-score.sh"
 require_target "$TARGET"
@@ -127,6 +127,13 @@ OUT="$(FAKE_CAPTURE_EXIT=2 run proof)"; ST=$?
 check "a design side that failed stops the run, as could not score" "$ST $(logged tests)" "2 0"
 OUT="$(FAKE_TESTS_EXIT=65 run proof)"; ST=$?
 check "a snapshot that failed stops before the score reads stale pictures" "$ST $(logged score-tool)" "2 0"
+# The runner's exit 8: the display was off, so nothing failed and nothing was
+# measured. Still no score, and never called a failed suite.
+OUT="$(FAKE_TESTS_EXIT=8 run proof)"; ST=$?
+check "a snapshot left unmeasured by a display that was off is no score, and nothing is scored" \
+    "$ST $(logged score-tool)" "2 0"
+check "and it says the display was off, never that the suite failed" \
+    "$(grep -c 'the display was off' <<< "$OUT") $(grep -c 'snapshot suite failed' <<< "$OUT")" "1 0"
 
 OUT="$(FAKE_SCORE_EXIT=1 run proof --pr 12)"; ST=$?
 CAPTURE="$(sed -n 's/^capture .* --out \([^ ]*\) .*/\1/p' "$LOG")"

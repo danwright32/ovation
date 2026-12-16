@@ -44,7 +44,9 @@ unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_SHELL_SUITES OVATION_SHOT_DIR TEST_RUNNER_OVATION_SHOT_DIR \
       OVATION_APP_CHANGES_ROOT OVATION_APP_CHANGES_BASE OVATION_APP_BUILD_COMMAND \
       OVATION_PURE_TESTS_ROOT OVATION_TEST_LOCK_PRIORITY \
-      OVATION_SYMBOL_ARCHIVE_LOG OVATION_SYMBOL_ARCHIVE_RECORD_STAGED
+      OVATION_SYMBOL_ARCHIVE_LOG OVATION_SYMBOL_ARCHIVE_RECORD_STAGED \
+      OVATION_DISPLAY_LOG_COMMAND OVATION_DISPLAY_WAKE_COMMAND \
+      OVATION_DISPLAY_HOLD_COMMAND OVATION_DISPLAY_WAKE_POLL_SECONDS
 
 # THE TOOL THIS WHOLE SUITE NEEDS, ASKED FOR ONCE (L41), AND ITS ABSENCE IS NOT A
 # FAILURE (L411).
@@ -81,7 +83,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 369
+harness_begin "test runner lock tests" 428
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -2444,6 +2446,23 @@ printf '%s\n' "\$@" > "$ONLY/xcodebuild-args"
 echo "Test run with 3 tests in 1 suite passed"
 STUB
 chmod +x "$ONLY/bin/xcodebuild"
+# To the runner the stand in above is the real xcodebuild, so a case that uses
+# it leaves the hosted command as it is, and the runner then reads the power log
+# and holds the display by commands of its own (ovation#972). Stand-ins for
+# those two commands sit beside it and record what they were asked: a log whose
+# last display event is on, and a hold that waits to be ended as the real one
+# does. Without them each such case reads this Mac's display and holds it on.
+cat > "$ONLY/bin/pmset" <<STUB
+#!/bin/bash
+printf 'pmset %s\n' "\$*" >> "$ONLY/display-commands"
+echo '2001-01-01 00:00:00 -0500 Notification  Display is turned on'
+STUB
+cat > "$ONLY/bin/caffeinate" <<STUB
+#!/bin/bash
+printf 'caffeinate %s\n' "\$*" >> "$ONLY/display-commands"
+case "\$*" in -d*) exec sleep 300 ;; esac
+STUB
+chmod +x "$ONLY/bin/pmset" "$ONLY/bin/caffeinate"
 
 # A CHECKOUT WHOSE APP ONLY FILES ARE UNCHANGED, for every narrowed run that is
 # not about them (ovation#515). A narrowed pure run builds the app when a file the
@@ -2577,10 +2596,20 @@ check "a narrowed hosted run waits on Downbeat's lock and does not run past it" 
 
 # 321g. THE REAL HOSTED COMMAND LINE carries the filter IN PLACE of the whole
 #       hosted target, not beside it.
-rm -f "$ONLY/xcodebuild-args"
-OUT321L="$(ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" ONLY_HOSTED="" only_run --only OvationHostedTests/LaunchTests)"; ST321L=$?
+rm -f "$ONLY/xcodebuild-args" "$ONLY/display-commands"
+OUT321L="$(GITHUB_ACTIONS='' ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" ONLY_HOSTED="" only_run --only OvationHostedTests/LaunchTests)"; ST321L=$?
 check "the real hosted xcodebuild is narrowed to the filter in place of the whole hosted target" \
     "$ST321L:$(grep -cx -- '-only-testing:OvationHostedTests/LaunchTests' "$ONLY/xcodebuild-args" 2>/dev/null):$(grep -cx -- '-only-testing:OvationHostedTests' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1:0"
+# 972Y. THAT RUN READS AND HOLDS THE DISPLAY BY THE RUNNER'S OWN COMMAND LINES
+#       (ovation#972), since its hosted command was not injected: the power log
+#       before and after the suite, and one hold naming the runner's process id.
+#       The stand-ins beside the stand in xcodebuild answer both, so no case
+#       here reads, wakes or holds this Mac's display. GITHUB_ACTIONS is set to
+#       nothing because a GitHub runner holds nothing.
+check "a run with no injected command reads the power log twice and holds the display once, by the runner's own command lines" \
+    "$(grep -cx 'pmset -g log' "$ONLY/display-commands" 2>/dev/null):$(grep -cE '^caffeinate -d -w [0-9]+$' "$ONLY/display-commands" 2>/dev/null):$(grep -c '^caffeinate -u' "$ONLY/display-commands" 2>/dev/null)" "2:1:0"
+check "and the reading it prints is the stand-in's, never this Mac's" \
+    "$(count_of "$OUT321L" 'on at 2001-01-01 00:00:00 -0500\), before the hosted suite')" "1"
 
 # 321g2. A RUN WITH NO INJECTED COMMAND STILL RECORDS ITS WAIT (ovation#368). The
 #        rule that silences staged runs must leave real ones exactly as they were,
@@ -3005,6 +3034,374 @@ OUT591B="$(OVATION_LIVE_DATA_PROCESS_LIST="$WORK/installed-open" \
 rm -f "$LIVE_DATA_ROOT/Ovation-Debug/leaked"
 check "but a change it does not explain still fails the run as a leak" \
     "$ST591B:$(count_of "$OUT591B" '^LIVE DATA CHANGED while the tests ran')" "7:1"
+
+
+# ---------------------------------------------------------------------------
+# A HOSTED SUITE RUN WITH THE DISPLAY OFF IS UNMEASURED (ovation#972).
+#
+# A window opened while the display is off never finishes its animation, and 64
+# of them left a hosted run hanging with nothing wrong in the code. So the runner
+# reads the display before it waits for the locks and again when the suite ends,
+# from the power log's last display event, and a run it finds off is neither a
+# pass nor a failure: it has a code and a sentence of its own.
+#
+# THE LOG LINES ARE THIS MAC'S OWN, copied from `pmset -g log`: the display going
+# off at 01:43:19 on 2026-12-15, the assertion powerd released in the same
+# second, whose NAME holds the words "display is on" and is not an event, and
+# the display coming back at 09:51:03.
+# ---------------------------------------------------------------------------
+WENT_OFF='2026-12-15 01:43:19 -0500 Notification        	Display is turned off                                                      	          '
+CAME_ON='2026-12-15 09:51:03 -0500 Notification        	Display is turned on                                                       	          '
+POWERD_LET_GO='2026-12-15 01:43:19 -0500 Assertions          	PID 349(powerd) Released PreventUserIdleSystemSleep "Powerd - Prevent sleep while display is on" 15:00:04  id:0x0x1000091f2 [System: PrevIdle]          '
+printf '%s\n%s\n%s\n' \
+    '2026-12-14 10:43:14 -0500 Notification        	Display is turned on                                                       	          ' \
+    "$WENT_OFF" "$POWERD_LET_GO" > "$WORK/power-off.log"
+printf '%s\n%s\n%s\n' "$WENT_OFF" "$POWERD_LET_GO" "$CAME_ON" > "$WORK/power-on.log"
+printf '%s\n' "$POWERD_LET_GO" > "$WORK/power-no-event.log"
+
+# GITHUB_ACTIONS is set to nothing unless a case says otherwise, because this
+# suite runs on GitHub's runners too and the runner under test reads it. WAKE
+# and HOLD name stand-ins for the two caffeinate commands, and a case that names
+# neither stages a runner with no way to wake the display or hold it on.
+run_display() {
+    GITHUB_ACTIONS="${ON_GITHUB:-}" OVATION_DISPLAY_LOG_COMMAND="$1" \
+    OVATION_DISPLAY_WAKE_COMMAND="${WAKE:-}" OVATION_DISPLAY_HOLD_COMMAND="${HOLD:-}" \
+    OVATION_DISPLAY_WAKE_POLL_SECONDS=0 \
+        run_runner "${2:-$HOSTED_PASSES}"
+}
+
+OUT972A="$(run_display "cat '$WORK/power-off.log'" "echo HOSTED-972A-RAN; $HOSTED_PASSES")"; ST972A=$?
+check "a display that is off before the hosted suite makes the run unmeasured, with its own code" \
+    "$ST972A:$(count_of "$OUT972A" '^==> UNMEASURED: the display is off')" "8:1"
+check "and the hosted suite is not run" \
+    "$(count_of "$OUT972A" 'HOSTED-972A-RAN')" "0"
+check "nor is either test lock waited for" \
+    "$(count_of "$OUT972A" 'Waiting for both test locks')" "0"
+check "the refusal says when the display went off, read past an assertion that only names it" \
+    "$(count_of "$OUT972A" 'off at 2026-12-15 01:43:19 -0500')" "1"
+check "and the last line calls the run unmeasured, neither a pass nor a failure" \
+    "$(printf '%s\n' "$OUT972A" | tail -n 3 | grep -c 'The run is UNMEASURED')" "1"
+
+OUT972B="$(run_display "cat '$WORK/power-on.log'" "echo HOSTED-972B-RAN; $HOSTED_PASSES")"; ST972B=$?
+check "a display that came back on is read as on, before the suite and after it, and the run passes" \
+    "$ST972B:$(count_of "$OUT972B" '^==> The display is on .*on at 2026-12-15 09:51:03 -0500')" "0:2"
+check "and the hosted suite runs" \
+    "$(count_of "$OUT972B" 'HOSTED-972B-RAN')" "1"
+
+# The display goes off WHILE the suite runs, which is what happened: the first
+# reading is on and the second is off.
+went_off_during() {
+    rm -f "$WORK/display-read-once"
+    printf '%s\n' '#!/bin/bash' \
+        "if [ -e '$WORK/display-read-once' ]; then" \
+        "    cat '$WORK/power-off.log'" \
+        'else' \
+        "    : > '$WORK/display-read-once'" \
+        "    cat '$WORK/power-on.log'" \
+        'fi' > "$WORK/display-goes-off.sh"
+    chmod +x "$WORK/display-goes-off.sh"
+}
+went_off_during
+OUT972C="$(run_display "'$WORK/display-goes-off.sh'" "echo HOSTED-972C-RAN; $HOSTED_PASSES")"; ST972C=$?
+check "a display that went off while the suite ran makes a passing run unmeasured" \
+    "$ST972C:$(count_of "$OUT972C" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+check "though the suite did run" \
+    "$(count_of "$OUT972C" 'HOSTED-972C-RAN')" "1"
+
+went_off_during
+OUT972D="$(run_display "'$WORK/display-goes-off.sh'" "echo HOSTED-972D-RAN; exit 65")"; ST972D=$?
+check "and a FAILING run unmeasured too, never a plain failure" \
+    "$ST972D:$(count_of "$OUT972D" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+check "naming what the suite itself reported" \
+    "$(count_of "$OUT972D" 'exit 65')" "1"
+
+OUT972E="$(run_display "cat '$WORK/power-no-event.log'" "echo HOSTED-972E-RAN; $HOSTED_PASSES")"; ST972E=$?
+check "a power log with no display event is said to be unreadable, and the run goes on" \
+    "$ST972E:$(count_of "$OUT972E" '^==> NOTE: could not tell whether the display is on: the power log holds no display event')" "0:2"
+check "with the hosted suite run" \
+    "$(count_of "$OUT972E" 'HOSTED-972E-RAN')" "1"
+
+OUT972F="$(run_display "exit 1")"; ST972F=$?
+check "a power log that cannot be read at all says so too, apart from an empty one" \
+    "$ST972F:$(count_of "$OUT972F" '^==> NOTE: could not tell whether the display is on: the power log could not be read')" "0:2"
+
+OUT972G="$(ON_GITHUB=true run_display "cat '$WORK/power-off.log'" "echo HOSTED-972G-RAN; $HOSTED_PASSES")"; ST972G=$?
+check "on a GitHub runner an off reading is printed and not acted on" \
+    "$ST972G:$(count_of "$OUT972G" '^==> NOTE: the power log says the display is off')" "0:2"
+check "and the hosted suite runs there" \
+    "$(count_of "$OUT972G" 'HOSTED-972G-RAN')" "1"
+
+OUT972H="$(GITHUB_ACTIONS= run_runner)"; ST972H=$?
+check "a staged run that names no power log reads no display at all" \
+    "$ST972H:$(count_of "$OUT972H" '[Dd]isplay')" "0:0"
+
+OUT972I="$(PURE_OVERRIDE='exit 1' run_display "cat '$WORK/power-off.log'")"; ST972I=$?
+check "a red pure suite is still red with the display off, never unmeasured" \
+    "$([ "$ST972I" -ne 0 ] && [ "$ST972I" -ne 8 ] && echo red || echo "$ST972I"):$(count_of "$OUT972I" 'UNMEASURED')" "red:0"
+
+check "a runner given no way to wake the display does not say it tried" \
+    "$(count_of "$OUT972A" 'tried to wake')" "0"
+
+# THE RUNNER WAKES A DISPLAY IT FINDS OFF, AND HOLDS IT ON FOR THE SUITE.
+#
+# Pushes are made overnight while the display sleeps, so a runner that only
+# refused there would stop every one of them. It asks macOS to wake the display,
+# reads the power log again until it says on or a fixed number of readings has
+# passed, and keeps a hold on the display from before the wake until the suite
+# has been read. Only a display still off after the wake is unmeasured.
+#
+# NO REAL caffeinate RUNS HERE. The wake and the hold are stand-ins, named the
+# way the power log is: one that turns the staged log on, one that changes
+# nothing, and a hold that records its own process id and what it was told.
+WAKES="$WORK/wake-calls"
+READS="$WORK/display-reads"
+HOLD_PID_FILE="$WORK/hold.pid"
+HOLD_TOLD="$WORK/hold.told"
+printf '%s\n' '#!/bin/bash' \
+    "echo read >> '$READS'" \
+    "cat '$WORK/power-live.log'" > "$WORK/display-live.sh"
+# On from the third reading after the wake, as a log that lags it would be.
+printf '%s\n' '#!/bin/bash' \
+    "echo read >> '$READS'" \
+    "if [ -e '$WAKES' ] && [ \"\$(grep -c . '$READS')\" -ge 4 ]; then" \
+    "    cat '$WORK/power-on.log'" \
+    'else' \
+    "    cat '$WORK/power-off.log'" \
+    'fi' > "$WORK/display-lags.sh"
+printf '%s\n' '#!/bin/bash' \
+    "echo called >> '$WAKES'" \
+    "cat '$WORK/power-on.log' > '$WORK/power-live.log'" > "$WORK/wake-works.sh"
+# `held` waits for the hold to have started and records whether it is running,
+# and `fail` exits non-zero. Neither turns the display on.
+printf '%s\n' '#!/bin/bash' \
+    'if [ "${1:-}" = held ]; then' \
+    '    n=0' \
+    "    until [ -s '$HOLD_TOLD' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done" \
+    "    if kill -0 \"\$(cat '$HOLD_PID_FILE')\" 2>/dev/null; then echo 'called while held' >> '$WAKES'; exit 0; fi" \
+    'fi' \
+    "echo called >> '$WAKES'" \
+    '[ "${1:-}" != fail ] || exit 3' > "$WORK/wake-does-nothing.sh"
+printf '%s\n' '#!/bin/bash' \
+    "echo \"\$\$\" > '$HOLD_PID_FILE'" \
+    "echo \"\$*\" > '$HOLD_TOLD'" \
+    'exec sleep 300' > "$WORK/hold.sh"
+printf '%s\n' '#!/bin/bash' \
+    ": > '$WORK/hold.ended'" \
+    'exit 5' > "$WORK/hold-ends.sh"
+chmod +x "$WORK/display-live.sh" "$WORK/display-lags.sh" "$WORK/wake-works.sh" \
+    "$WORK/wake-does-nothing.sh" "$WORK/hold.sh" "$WORK/hold-ends.sh"
+
+# $1 is the staged log to start from.
+stage_display() {
+    rm -f "$WAKES" "$READS" "$HOLD_PID_FILE" "$HOLD_TOLD"
+    cp "$WORK/power-$1.log" "$WORK/power-live.log"
+}
+hold_state() {
+    if [ ! -s "$HOLD_PID_FILE" ]; then
+        echo never-started
+    elif kill -0 "$(cat "$HOLD_PID_FILE")" 2>/dev/null; then
+        echo running
+    else
+        echo gone
+    fi
+}
+# Run as the hosted suite: waits for the hold to have started, then says whether
+# it is running and whether the process id it was told is this runner's.
+HOLD_WATCH="n=0; until [ -s '$HOLD_TOLD' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done"
+HOLD_WATCH="$HOLD_WATCH; kill -0 \"\$(cat '$HOLD_PID_FILE')\" 2>/dev/null && echo HOLD-RUNNING-DURING"
+HOLD_WATCH="$HOLD_WATCH; ps -o command= -p \"\$(cat '$HOLD_TOLD')\" | grep -q 'run-tests.sh' && echo HOLD-TOLD-THE-RUNNER"
+
+stage_display off
+OUT972J="$(WAKE="'$WORK/wake-works.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972J-RAN; $HOSTED_PASSES")"; ST972J=$?
+check "a display found off is woken, and once the power log says on the hosted suite runs and passes" \
+    "$ST972J:$(count_of "$OUT972J" 'HOSTED-972J-RAN'):$(count_of "$OUT972J" 'UNMEASURED')" "0:1:0"
+check "the wake is asked for once" \
+    "$(grep -c . "$WAKES" 2>/dev/null)" "1"
+check "the run says it found the display off and is waking it" \
+    "$(count_of "$OUT972J" '^==> The display is off .*off at 2026-12-15 01:43:19 -0500')" "1"
+check "and that it came on, with the event it read" \
+    "$(count_of "$OUT972J" '^==> The display came on after the wake \(on at 2026-12-15 09:51:03 -0500, reading 1 of')" "1"
+
+stage_display off
+OUT972K="$(WAKE="'$WORK/wake-does-nothing.sh' held" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972K-RAN; $HOSTED_PASSES")"; ST972K=$?
+check "a display still off after the wake makes the run unmeasured, and the hosted suite is not run" \
+    "$ST972K:$(count_of "$OUT972K" 'HOSTED-972K-RAN'):$(count_of "$OUT972K" '^==> UNMEASURED: the display is off')" "8:0:1"
+check "the run says the display stayed off after the wake" \
+    "$(count_of "$OUT972K" '^==> The display stayed off after the wake')" "1"
+check "and its last lines say the runner tried to wake it" \
+    "$(printf '%s\n' "$OUT972K" | tail -n 3 | grep -c 'stayed off after the runner tried to wake it')" "1"
+check "the power log is read a fixed number of times after the wake, never for ever" \
+    "$(grep -c . "$READS" 2>/dev/null)" "11"
+check "the hold is already on the display when the wake is asked for, so nothing lets it sleep between" \
+    "$(cat "$WAKES" 2>/dev/null)" "called while held"
+check "and the hold is let go when the suite is not going to run" \
+    "$(hold_state)" "gone"
+
+stage_display off
+OUT972L="$(WAKE="'$WORK/wake-does-nothing.sh'" run_display "'$WORK/display-lags.sh'" "echo HOSTED-972L-RAN; $HOSTED_PASSES")"; ST972L=$?
+check "a power log that lags the wake is read again until it says on" \
+    "$ST972L:$(count_of "$OUT972L" 'HOSTED-972L-RAN'):$(count_of "$OUT972L" '^==> The display came on after the wake \(.*reading 3 of')" "0:1:1"
+
+stage_display on
+OUT972M="$(WAKE="'$WORK/wake-works.sh'" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "$HOLD_WATCH; $HOSTED_PASSES")"; ST972M=$?
+check "a display that is on is not woken" \
+    "$ST972M:$([ -e "$WAKES" ] && echo woken || echo left)" "0:left"
+check "it is held on while the hosted suite runs" \
+    "$(count_of "$OUT972M" '^HOLD-RUNNING-DURING$')" "1"
+check "by a hold told the runner's own process id, so it ends when the runner does" \
+    "$(count_of "$OUT972M" '^HOLD-TOLD-THE-RUNNER$')" "1"
+check "and the hold is let go once the suite has been read" \
+    "$(hold_state)" "gone"
+
+went_off_during
+stage_display on
+OUT972N="$(HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-goes-off.sh'" "$HOLD_WATCH; $HOSTED_PASSES")"; ST972N=$?
+check "a display that went off during the run although it was held still makes the run unmeasured" \
+    "$ST972N:$(count_of "$OUT972N" '^==> UNMEASURED: the display was off when the hosted suite ended')" "8:1"
+check "and its last lines say the display was held and went off all the same" \
+    "$(printf '%s\n' "$OUT972N" | tail -n 4 | grep -c 'asked macOS to keep the display on')" "1"
+check "with the hold let go" \
+    "$(hold_state)" "gone"
+
+stage_display off
+OUT972O="$(ON_GITHUB=true WAKE="'$WORK/wake-works.sh'" HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972O-RAN; $HOSTED_PASSES")"; ST972O=$?
+check "on a GitHub runner nothing is woken and nothing is held" \
+    "$ST972O:$(count_of "$OUT972O" 'HOSTED-972O-RAN'):$([ -e "$WAKES" ] && echo woken || echo left):$(hold_state)" "0:1:left:never-started"
+
+stage_display on
+rm -f "$WORK/hold.ended"
+HOLD_ENDED="n=0; until [ -e '$WORK/hold.ended' ] || [ \"\$n\" -ge 200 ]; do sleep 0.05; n=\$((n + 1)); done"
+OUT972P="$(HOLD="'$WORK/hold-ends.sh'" run_display "'$WORK/display-live.sh'" "$HOLD_ENDED; echo HOSTED-972P-RAN; $HOSTED_PASSES")"; ST972P=$?
+check "a hold that ended by itself is said, with its exit, and the run goes on to be read" \
+    "$ST972P:$(count_of "$OUT972P" 'HOSTED-972P-RAN'):$(count_of "$OUT972P" '^==> NOTE: the hold on the display .*had ended by itself \(exit 5\)')" "0:1:1"
+
+stage_display off
+OUT972Q="$(WAKE="'$WORK/wake-does-nothing.sh' fail" run_display "'$WORK/display-live.sh'" "echo HOSTED-972Q-RAN; $HOSTED_PASSES")"; ST972Q=$?
+check "a wake command that fails is said, and the display it left off makes the run unmeasured" \
+    "$ST972Q:$(count_of "$OUT972Q" 'HOSTED-972Q-RAN'):$(count_of "$OUT972Q" '^==> NOTE: the wake command failed \(exit 3\)')" "8:0:1"
+
+# A LOG WITH NO DISPLAY EVENT CANNOT SAY THE DISPLAY IS ON, so the display is
+# woken there too. A display off for longer than the power log keeps reads that
+# way, a hold does not turn a display on, and a wake changes nothing on a
+# display that is on.
+stage_display no-event
+OUT972U="$(WAKE="'$WORK/wake-works.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972U-RAN; $HOSTED_PASSES")"; ST972U=$?
+check "a power log with no display event wakes the display all the same, once, and the run goes on" \
+    "$ST972U:$(count_of "$OUT972U" 'HOSTED-972U-RAN'):$(grep -c . "$WAKES" 2>/dev/null)" "0:1:1"
+check "and a display the wake turned on is said to have come on" \
+    "$(count_of "$OUT972U" '^==> The display came on after the wake \(on at 2026-12-15 09:51:03 -0500')" "1"
+
+stage_display no-event
+OUT972V="$(WAKE="'$WORK/wake-does-nothing.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972V-RAN; $HOSTED_PASSES")"; ST972V=$?
+check "a log still holding no display event after the wake is said both times, and the run goes on" \
+    "$ST972V:$(count_of "$OUT972V" 'HOSTED-972V-RAN'):$(grep -c . "$WAKES" 2>/dev/null):$(count_of "$OUT972V" '^==> NOTE: could not tell whether the display is on')" "0:1:1:2"
+
+# THE HOLD OUTLIVES THE WAIT FOR THE LOCKS, AND ENDS WITH THE RUN.
+#
+# A run that takes Downbeat's lock and finds Overture's busy lets Downbeat's go
+# and waits again. The hold on the display is kept through that wait and ends
+# only with the run, or the hosted suite runs unheld while the run's last lines
+# say the display was held. Overture's lock is kept busy here until the
+# runner has been turned away from it, which a flock that records each refusal
+# shows, and the hold must still be running when the suite starts.
+#
+# A hold that a failing case leaves behind is stopped here by the process id it
+# recorded, so a red run leaves nothing running.
+end_staged_hold() {
+    [ -s "$HOLD_PID_FILE" ] || return 0
+    kill "$(cat "$HOLD_PID_FILE")" 2>/dev/null || true
+}
+# Takes Overture's lock and keeps it until the file named is removed, never for
+# a fixed time. Sets STAGED_HOLDER.
+keep_file_lock_while() {
+    ( "$SUITE_FLOCK" "$FILE_LOCK" bash -c 'while [ -e "$1" ]; do sleep 0.02; done' _ "$1" ) &
+    STAGED_HOLDER=$!
+}
+TURNED_AWAY="$WORK/flock-turned-away"
+printf '%s\n' '#!/bin/bash' \
+    "'$SUITE_FLOCK' \"\$@\"" \
+    'status=$?' \
+    "[ \"\$status\" -eq 0 ] || echo busy >> '$TURNED_AWAY'" \
+    'exit "$status"' > "$WORK/flock-recording.sh"
+chmod +x "$WORK/flock-recording.sh"
+
+rm -rf "$DIR_LOCK"; : > "$FILE_LOCK"; rm -f "$TURNED_AWAY"
+stage_display on
+HOLD_SENTINEL972R="$WORK/hold-972r"; : > "$HOLD_SENTINEL972R"
+keep_file_lock_while "$HOLD_SENTINEL972R"
+HOLDER972R="$STAGED_HOLDER"
+harness_wait_for "Overture's lock to be taken by HOLDER972R" 100 0.05 staged_file_lock_held
+OUTFILE972R="$WORK/run-972r.out"; : > "$OUTFILE972R"
+( FLOCK_OVERRIDE="$WORK/flock-recording.sh" TIMEOUT_OVERRIDE=60 HOLD="'$WORK/hold.sh'" \
+    run_display "'$WORK/display-live.sh'" "$HOLD_WATCH; $HOSTED_PASSES" > "$OUTFILE972R" 2>&1 ) &
+RUNNER972R=$!
+harness_wait_for "the runner to be turned away from Overture's lock (972R)" 400 0.05 test -s "$TURNED_AWAY"
+rm -f "$HOLD_SENTINEL972R"; wait "$HOLDER972R" 2>/dev/null || true
+wait "$RUNNER972R"; ST972R=$?
+check "a hold started before a wait that was turned away from Overture's lock is still running when the suite starts" \
+    "$ST972R:$(grep -c '^HOLD-RUNNING-DURING$' "$OUTFILE972R")" "0:1"
+check "and it is let go once the suite has been read" \
+    "$(hold_state)" "gone"
+end_staged_hold
+rm -rf "$DIR_LOCK"
+
+# Stopped while the hosted suite runs. The hosted command blocks on a sentinel
+# this case removes, so nothing here is timed.
+rm -rf "$DIR_LOCK"; : > "$FILE_LOCK"
+stage_display on
+IN_HOSTED972S="$WORK/in-hosted-972s"; HOLD_HOSTED972S="$WORK/hold-hosted-972s"
+rm -f "$IN_HOSTED972S"; : > "$HOLD_HOSTED972S"
+GITHUB_ACTIONS='' OVATION_DISPLAY_LOG_COMMAND="'$WORK/display-live.sh'" OVATION_DISPLAY_HOLD_COMMAND="'$WORK/hold.sh'" \
+    start_stoppable_runner "$WORK/run-972s.out" "touch '$IN_HOSTED972S'; while [ -e '$HOLD_HOSTED972S' ]; do sleep 0.02; done; $HOSTED_PASSES"
+harness_wait_for "the hosted command to start inside both locks (972S)" 200 0.05 test -e "$IN_HOSTED972S"
+harness_wait_for "the hold to have recorded what it was told (972S)" 200 0.05 test -s "$HOLD_TOLD"
+HELD972S="$(hold_state)"
+kill -TERM "$STOPPABLE_PID"
+rm -f "$HOLD_HOSTED972S"
+stopped_status "$STOPPABLE_PID"
+check "a run stopped while it holds the display on exits with status 143, and its hold ends with it" \
+    "$HELD972S:$STOPPED:$(hold_state)" "running:143:gone"
+end_staged_hold
+rm -rf "$DIR_LOCK"
+
+# Gave up waiting for the locks, so the suite never ran and nothing read the
+# display after it.
+: > "$FILE_LOCK"
+stage_display on
+HOLD_SENTINEL972T="$WORK/hold-972t"; : > "$HOLD_SENTINEL972T"
+keep_file_lock_while "$HOLD_SENTINEL972T"
+HOLDER972T="$STAGED_HOLDER"
+harness_wait_for "Overture's lock to be taken by HOLDER972T" 100 0.05 staged_file_lock_held
+OUT972T="$(TIMEOUT_OVERRIDE=1 HOLD="'$WORK/hold.sh'" run_display "'$WORK/display-live.sh'" "echo HOSTED-972T-RAN; $HOSTED_PASSES")"; ST972T=$?
+harness_wait_for "the hold to have started before the run gave up (972T)" 100 0.05 test -s "$HOLD_PID_FILE"
+check "a run that gave up waiting for the locks ran no suite, and its hold on the display ended with it" \
+    "$([ "$ST972T" -ne 0 ] && echo nonzero || echo zero):$(count_of "$OUT972T" 'HOSTED-972T-RAN'):$(hold_state)" "nonzero:0:gone"
+end_staged_hold
+rm -f "$HOLD_SENTINEL972T"; wait "$HOLDER972T" 2>/dev/null || true
+rm -rf "$DIR_LOCK"
+
+# EVERY PART OF A RUN THAT WAS NOT MEASURED IS SAID AT THE END, whatever code
+# the run already ends with. A display that was off and a shell suite that could
+# not measure are two things nobody knows, so the end names both, and claims
+# nothing else failed only when nothing did.
+clear_suites
+stage_suite "a-cannot" 2
+stage_suite "b-pass" 0
+OUT972W="$(GITHUB_ACTIONS='' OVATION_DISPLAY_LOG_COMMAND="cat '$WORK/power-off.log'" shell_run)"; ST972W=$?
+check "a display that was off and a shell suite that could not measure end the run unmeasured, with the display's code" \
+    "$ST972W:$(count_of "$OUT972W" '^==> The run is UNMEASURED: the display was off')" "8:1"
+check "and the end says the shell suites could not all measure either" \
+    "$(printf '%s\n' "$OUT972W" | tail -n 6 | grep -c '^==> AND CANNOT MEASURE')" "1"
+check "and it never says nothing else went wrong" \
+    "$(count_of "$OUT972W" 'Nothing else in the run failed')" "0"
+clear_suites
+
+# And a display that went off under a run that failed for its own reason: the
+# failure keeps its code, and the end still says the suite was not measured.
+went_off_during
+OUT972X="$(run_display "'$WORK/display-goes-off.sh'" "$HOSTED_PASSES; ${VNODE_LINE}")"; ST972X=$?
+check "a run that deleted a live store while the display went off keeps that failure's code, and the end still says the display" \
+    "$ST972X:$(printf '%s\n' "$OUT972X" | tail -n 4 | grep -c '^==> ALSO UNMEASURED: the display was off by the time the hosted suite ended')" "7:1"
 
 
 # EVERY INVOCATION OF THE REAL RUNNER SETS BOTH MACHINE SEAMS (ovation#152).
