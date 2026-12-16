@@ -32,6 +32,9 @@ enum CorrectionSettleRefusal: Error, Equatable {
     case sendNotBegun
     /// Gmail accepted the correction, so it cannot be put back to unsent.
     case alreadyAccepted
+    /// The send is unsettled and nothing says who it went to or which PDF went, so
+    /// there is nothing to record a sent correction from.
+    case nothingKeptOfTheSend
 
     var sentence: String {
         switch self {
@@ -44,6 +47,9 @@ enum CorrectionSettleRefusal: Error, Equatable {
         case .alreadyAccepted:
             return "Gmail accepted this correction, so it went out and is not put back to unsent. "
                 + "Nothing was changed."
+        case .nothingKeptOfTheSend:
+            return "Ovation kept no record of who this correction was sent to or the PDF that went, so it "
+                + "cannot count it as sent. Nothing was changed. Say It did not go out, then send it again."
         }
     }
 }
@@ -51,9 +57,9 @@ enum CorrectionSettleRefusal: Error, Equatable {
 @ModelActor
 actor CorrectionSender {
 
-    /// How the write after Gmail's answer is saved. A seam so that save can be made
-    /// to fail, which an in memory store never does. Every caller but a test takes
-    /// `saving`.
+    /// How the write before the call and the write after Gmail's answer are saved. A
+    /// seam so that either save can be made to fail, which an in memory store never
+    /// does. Every caller but a test takes `saving`.
     typealias SettleSave = @Sendable (ModelContext) throws -> Void
     static let saving: SettleSave = { try $0.save() }
 
@@ -73,6 +79,7 @@ actor CorrectionSender {
               message: String, settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
               approvedRecipients: [String], through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
+              saveBegun: SettleSave = CorrectionSender.saving,
               saveSettled: SettleSave = CorrectionSender.saving) async -> InvoiceSendOutcome {
         let sender = route.sender
         let asking = Asked(invoiceID: invoiceID, render: render, approved: approved,
@@ -93,7 +100,7 @@ actor CorrectionSender {
         // with the figures the page said, all before the call.
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
-        let began = begin(asking, sender: sender, clock: clock)
+        let began = begin(asking, sender: sender, now: clock(), save: saveBegun)
         gate.unlock()
         let begun: Begun
         switch began {
@@ -165,14 +172,19 @@ actor CorrectionSender {
             throw CorrectionSettleRefusal.noCorrectionWaiting
         }
         switch correction.sentStatus {
-        case .notSent, .couldNotDetermine:
+        case .notSent:
             throw CorrectionSettleRefusal.sendNotBegun
         case .sent:
             // Gmail's acceptance is already recorded; only its apply is left.
             for accepted in invoice.sentMessages where accepted.kind == .correction {
                 try CorrectionApply.apply(accepted, to: invoice, at: now, in: context)
             }
-        case .attempting(let attempt):
+        case .attempting, .couldNotDetermine:
+            // The attempt outlives the status it began under: a look for the send
+            // that could not reach Gmail leaves only a time in the status.
+            guard let attempt = correction.sendAttempt else {
+                throw CorrectionSettleRefusal.nothingKeptOfTheSend
+            }
             let said = SentMessage(
                 kind: .correction, recipients: attempt.destination, sentAt: attempt.startedAt,
                 subject: invoice.number.map {
@@ -201,6 +213,10 @@ actor CorrectionSender {
 
         var applied = 0
         var failed: [Failure] = []
+        /// Accepted corrections recorded with no invoice to put them on. Counted,
+        /// never passed over: a pass that left one behind did not apply every
+        /// accepted correction.
+        var withNoInvoice = 0
     }
 
     /// Puts every correction Gmail accepted onto its invoice, where the save that
@@ -220,9 +236,13 @@ actor CorrectionSender {
             // A context of its own for each, thrown away where its save fails: see
             // `settle`.
             let context = ModelContext(modelContainer)
+            // One gone since it was listed has nothing left to apply.
             guard let message = try context.fetch(FetchDescriptor<SentMessage>(
-                      predicate: #Predicate { $0.id == id })).first,
-                  let invoice = message.invoice else { continue }
+                      predicate: #Predicate { $0.id == id })).first else { continue }
+            guard let invoice = message.invoice else {
+                finished.withNoInvoice += 1
+                continue
+            }
             let named = invoice.number.map { "invoice \($0)" } ?? "an invoice with no number"
             do {
                 try CorrectionApply.apply(message, to: invoice, at: now, in: context)
@@ -262,6 +282,8 @@ actor CorrectionSender {
         let mail: OutgoingMail
         let kept: DocumentReference
         let figures: SentFigures
+        /// When the attempt was written, on the day the page says it was corrected.
+        let startedAt: Date
     }
 
     private struct Refused: Error {
@@ -343,33 +365,45 @@ actor CorrectionSender {
 
     /// The write before the call: the PDF kept, then the attempt and the figures
     /// its page said. Its caller holds the gate.
-    private func begin(_ asked: Asked, sender: any MailSender,
-                       clock: @Sendable () -> Date) -> Result<Begun, Refused> {
+    ///
+    /// ONE MOMENT IS BOTH ASKED ABOUT AND WRITTEN: the day the press is checked
+    /// against the page's is the day the attempt says it began.
+    private func begin(_ asked: Asked, sender: any MailSender, now: Date,
+                       save: SettleSave) -> Result<Begun, Refused> {
         let prepared: Prepared
-        switch prepare(asked, sender: sender, now: clock()) {
+        switch prepare(asked, sender: sender, now: now) {
         case .failure(let refusal): return .failure(refusal)
         case .success(let made): prepared = made
         }
-        let kept: DocumentReference
+        let documents = DocumentStore(root: prepared.documentsRoot)
+        let kept: DocumentStore.Kept
         do {
-            kept = try DocumentStore(root: prepared.documentsRoot).store(asked.render.bytes, extension: "pdf")
+            kept = try documents.storeNoting(asked.render.bytes, extension: "pdf")
         } catch {
             return .failure(Refused(InvoiceMail.notKept(error)))
         }
         prepared.correction.recordSendBegan(
             SendAttempt(destination: prepared.recipients,
                         wasRedirected: asked.settings.destination.isRedirected,
-                        renderSHA256: asked.render.sha256, startedAt: clock(), document: kept),
+                        renderSHA256: asked.render.sha256, startedAt: now, document: kept.reference),
             carrying: asked.render.figures)
         do {
-            try modelContext.save()
+            try save(modelContext)
         } catch {
             modelContext.rollback()
-            return .failure(Refused("The send could not be recorded before it started, so nothing was sent: "
-                + error.localizedDescription))
+            // THE PDF GOES WITH THE ATTEMPT THAT WAS TO NAME IT. The file is kept
+            // first so that no saved attempt ever names a PDF that is not on disk,
+            // which leaves this one failure holding a file nothing names.
+            var said = "The send could not be recorded before it started, so nothing was sent"
+            do {
+                try documents.takeBack(kept)
+            } catch {
+                said += ", and the copy of its PDF is left in Ovation's documents folder"
+            }
+            return .failure(Refused(said + ": " + error.localizedDescription))
         }
-        return .success(Begun(recipients: prepared.recipients, mail: prepared.mail, kept: kept,
-                              figures: asked.render.figures))
+        return .success(Begun(recipients: prepared.recipients, mail: prepared.mail, kept: kept.reference,
+                              figures: asked.render.figures, startedAt: now))
     }
 
     /// Gmail said no, so nothing went: the correction is not sent, as it was.
@@ -406,6 +440,10 @@ actor CorrectionSender {
                                                  subject: begun.mail.subject, receipt: receipt,
                                                  kept: begun.kept, figures: begun.figures)
             accepted.establishedBy = .gmailAccepted
+            // THE DAY IS THE PAGE'S, not the day Gmail answered: a send begun just
+            // before midnight is accepted after it, and the invoice must go on
+            // saying the day printed on the PDF the client holds.
+            accepted.sentOn = .stamping(begun.startedAt)
             context.insert(accepted)
             accepted.invoice = invoice
             correction.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
@@ -559,15 +597,33 @@ enum AcceptedCorrections {
             + "Ovation will try again next launch."
     }
 
+    /// What is said of accepted corrections recorded with no invoice. Trying again
+    /// cannot help these, so the sentence does not promise it.
+    static func recordedWithNoInvoice(_ count: Int) -> String {
+        count == 1
+            ? "A correction that went out is recorded with no invoice, so Ovation cannot put its charges "
+                + "anywhere. Nothing on screen can repair that."
+            : "\(count) corrections that went out are recorded with no invoice, so Ovation cannot put their "
+                + "charges anywhere. Nothing on screen can repair that."
+    }
+
+    /// Everything one pass left unapplied, as the problems list says it, or nil
+    /// where it left nothing.
+    static func leftUnapplied(_ finished: CorrectionSender.Finished) -> String? {
+        var said: [String] = []
+        if !finished.failed.isEmpty { said.append(couldNotApply(finished.failed)) }
+        if finished.withNoInvoice > 0 { said.append(recordedWithNoInvoice(finished.withNoInvoice)) }
+        return said.isEmpty ? nil : said.joined(separator: " ")
+    }
+
     /// One pass with its work supplied, which is how the suite makes one fail.
     static func apply(pass: () async throws -> CorrectionSender.Finished,
                       problems: ProblemsStore, now: Date) async {
         let id = Problem.identity(kind: .acceptedCorrectionNotApplied, subject: nil)
         do {
             let finished = try await pass()
-            guard finished.failed.isEmpty else {
-                _ = problems.raise(kind: .acceptedCorrectionNotApplied, subject: nil,
-                                   sentence: couldNotApply(finished.failed), now: now)
+            if let left = leftUnapplied(finished) {
+                _ = problems.raise(kind: .acceptedCorrectionNotApplied, subject: nil, sentence: left, now: now)
                 return
             }
             if problems.open.contains(where: { $0.id == id }) {

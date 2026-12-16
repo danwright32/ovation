@@ -50,6 +50,13 @@ extension OvationSchemaV13 {
         /// begins (schema version 13).
         private(set) var figuresSent: SentFigures?
 
+        /// The attempt its own send began with: who it was addressed to, the PDF
+        /// kept and when. Kept beside `sentStatus` because a status that moves on
+        /// to could not determine carries only a time, and settling the send still
+        /// needs what went. Nil until a send begins, and again once it is back to
+        /// not sent (schema version 13).
+        private(set) var attemptBegun: SendAttempt?
+
         @Relationship(deleteRule: .cascade, inverse: \CorrectionShoot.correction)
         var shoots: [CorrectionShoot] = []
 
@@ -63,16 +70,27 @@ extension OvationSchemaV13 {
 
         func recordSendState(_ status: SentStatus) {
             sentStatus = status
-            // The figures belong to one send, so a correction back to not sent
-            // carries none into its next one.
-            if case .notSent = status { figuresSent = nil }
+            // The figures and the attempt belong to one send, so a correction back
+            // to not sent carries neither into its next one.
+            if case .notSent = status {
+                figuresSent = nil
+                attemptBegun = nil
+            }
         }
 
         /// Records that its send has begun and the figures its page said, together,
         /// so an attempt never stands with no record of what it carried.
         func recordSendBegan(_ attempt: SendAttempt, carrying figures: SentFigures) {
             sentStatus = .attempting(attempt)
+            attemptBegun = attempt
             figuresSent = figures
+        }
+
+        /// What its own send carried, for as long as that send is begun and not put
+        /// back to not sent, whatever the status has moved on to since.
+        var sendAttempt: SendAttempt? {
+            if case .attempting(let attempt) = sentStatus { return attempt }
+            return attemptBegun
         }
 
         /// Whether its send was begun and Ovation cannot say it did not go out. While

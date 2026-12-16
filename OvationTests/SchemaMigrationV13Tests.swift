@@ -4,7 +4,7 @@ import Testing
 
 /// ovation#952. Version 13 records, on the message a sent correction went out as,
 /// when it was applied, who said it went and the figures of the version it
-/// replaced, and on a correction the figures its own send carried. A real version
+/// replaced, and on a correction the figures and the attempt of its own send. A real version
 /// 12 store, written through version 12's own frozen classes, opens under version
 /// 13 with every row it held and none of those filled: no correction was sent
 /// before version 13.
@@ -73,6 +73,7 @@ struct SchemaMigrationV13Tests {
             #expect(correction.sentStatus == .attempting(attempt))
             #expect(correction.lines.map(\.unitAmount) == [Money(dollars: 60)])
             #expect(correction.figuresSent == nil, "figures appeared on a correction whose send carried none")
+            #expect(correction.sendAttempt == attempt, "the attempt its status carries was not read as its send's")
         }
     }
 
@@ -87,6 +88,10 @@ struct SchemaMigrationV13Tests {
             paid: Money(cents: 55_526), owed: Money(cents: 13_610), chargedUnder: .notExempt,
             taxRate: .newYorkCity)
         let appliedAt = Date(timeIntervalSince1970: 1_796_100_000)
+        let attempt = SendAttempt(
+            destination: ["office@calder.example", "books@calder.example"], wasRedirected: false,
+            renderSHA256: "abc", startedAt: appliedAt,
+            document: DocumentReference(relativePath: "ab/abc123.pdf", sha256: "abc123", byteCount: 4_096))
         try await ScratchStore.with("thirteen") { url in
             do {
                 let context = ModelContext(try OvationSchema.container(at: url))
@@ -101,11 +106,14 @@ struct SchemaMigrationV13Tests {
                 let correction = InvoiceCorrection(openedOn: .stamping(appliedAt), chargedUnder: .notExempt)
                 correction.hourlyRate = Money(dollars: 275)
                 correction.discount = Discount(percentBasisPoints: 1_000)
-                correction.recordSendBegan(
-                    SendAttempt(destination: [], wasRedirected: false, renderSHA256: "abc",
-                                startedAt: appliedAt, document: nil),
-                    carrying: carried)
+                correction.recordSendBegan(attempt, carrying: carried)
+                // A later look for the send that could not reach Gmail leaves only
+                // a time in the status.
+                correction.recordSendState(.couldNotDetermine(checkedAt: appliedAt.addingTimeInterval(3_600)))
                 context.insert(correction)
+                let unsent = InvoiceCorrection(openedOn: .stamping(appliedAt), chargedUnder: .notExempt)
+                unsent.hourlyRate = Money(dollars: 300)
+                context.insert(unsent)
                 try context.save()
             }
             let context = ModelContext(try OvationSchema.container(at: url))
@@ -114,8 +122,14 @@ struct SchemaMigrationV13Tests {
             #expect(message.establishedBy == .danSaidSo)
             #expect(message.figures == Self.told)
             #expect(message.replacedFigures == replaced, "the two sets of figures on one message were read as one")
-            let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+            let corrections = try context.fetch(FetchDescriptor<InvoiceCorrection>())
+            let correction = try #require(corrections.first { $0.hourlyRate == Money(dollars: 275) })
             #expect(correction.figuresSent == carried)
+            #expect(correction.sentStatus == .couldNotDetermine(checkedAt: appliedAt.addingTimeInterval(3_600)))
+            #expect(correction.sendAttempt == attempt, "the attempt did not outlive the status it began under")
+            let unsent = try #require(corrections.first { $0.hourlyRate == Money(dollars: 300) })
+            #expect(unsent.sendAttempt == nil, "a correction never sent reads as carrying an attempt")
+            #expect(unsent.figuresSent == nil)
             #expect(correction.hourlyRate == Money(dollars: 275), "the figures were read over the correction's own rate")
             #expect(correction.taxRate == .newYorkCity)
             #expect(correction.discount == Discount(percentBasisPoints: 1_000))

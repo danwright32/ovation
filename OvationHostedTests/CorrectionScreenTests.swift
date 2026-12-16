@@ -778,23 +778,40 @@ struct CorrectionScreenTests {
         seen.buttons.filter { ["Discard correction", "Review", "It did not go out", "It went out"].contains($0) }
     }
 
-    @Test("a correction whose send may have gone out offers only the two answers, and It did not go out puts it back to unsent")
-    func aSendThatMayHaveGoneIsAnsweredFromTheFoot() async throws {
-        let world = try Self.world()
+    /// Invoice 1042 open on screen with a correction whose send began at noon and
+    /// was then looked for with Gmail out of reach: the attempt and its figures
+    /// written first, as the send writes them, then the state that says only when
+    /// Gmail could not be reached.
+    private static func unsettled(_ world: World, heard: Heard) async throws -> ShellView {
         try await world.make(.open)
         let context = ModelContext(world.container)
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
-        correction.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+        let invoice = try #require(correction.invoice)
+        let figures = try #require(CorrectionSettlement(of: invoice)?.figures)
+        correction.recordSendBegan(
+            SendAttempt(destination: ["office@cedarhillyo.example"], wasRedirected: false,
+                        renderSHA256: "abc123", startedAt: noon, document: nil),
+            carrying: figures)
+        correction.recordSendState(.couldNotDetermine(checkedAt: noon.addingTimeInterval(3_600)))
         try context.save()
-        let heard = Heard()
-        let shell = try Self.shell(of: Self.window(world, heard: heard, edits: InvoiceEditCommand(), reviews: true))
+        let shell = try shell(of: window(world, heard: heard, edits: InvoiceEditCommand(), reviews: true))
         ViewHosting.host(view: shell)
+        try await open(world, in: shell)
+        return shell
+    }
+
+    @Test("a correction whose send may have gone out offers only the two answers, and It did not go out puts it back to unsent")
+    func aSendThatMayHaveGoneIsAnsweredFromTheFoot() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.unsettled(world, heard: heard)
         defer { ViewHosting.expel() }
-        try await Self.open(world, in: shell)
 
         let seen = try await Self.look(at: shell)
         #expect(!seen.buttons.contains("Change"))
         #expect(Self.footWords(seen) == ["It did not go out", "It went out"])
+        #expect(seen.band?.contains("may have gone out on ") == true,
+                "the band does not say when the send began: \(seen.band ?? "no band")")
 
         try await Self.press("It did not go out", in: shell)
         let asked = try await Self.wait(in: shell) { $0.asking != nil }
@@ -813,6 +830,39 @@ struct CorrectionScreenTests {
         #expect(Self.footWords(back) == ["Discard correction", "Review"])
         #expect(try world.corrections().count == 1)
         #expect(try world.corrections().first?.sendMayHaveGone == false)
+        #expect(heard.changes.isEmpty)
+    }
+
+    @Test("It went out on a correction whose send may have gone out counts it, and the invoice carries it")
+    func aSendThatMayHaveGoneIsCountedFromTheFoot() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.unsettled(world, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.press("It went out", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+        #expect(asked.asking == AskingPanelContent(
+            title: "Count the correction to invoice 1042?",
+            says: "Its total becomes 555.26, with nothing outstanding.",
+            actions: [.init(id: "keep", word: "Cancel", look: .quiet),
+                      .init(id: "wentOut", word: "It went out", look: .accent)]))
+        #expect(try world.corrections().count == 1, "asking alone counted it")
+
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "It went out").tap()
+        }
+        let counted = try await Self.wait(in: shell) { $0.asking == nil && $0.presenter?.correction == nil }
+
+        #expect(counted.asking == nil, "the panel stayed: \(counted.asking?.says ?? "with nothing said")")
+        #expect(counted.band == nil)
+        #expect(Self.footWords(counted).isEmpty)
+        #expect(try world.corrections().isEmpty)
+        let stored = try world.stored()
+        #expect(stored.correctedOn?.dayKey == BusinessDate.stamping(Self.noon).dayKey)
+        let message = try #require(stored.orderedSentMessages.last { $0.kind == .correction })
+        #expect(message.establishedBy == .danSaidSo)
+        #expect(message.recipients == ["office@cedarhillyo.example"])
         #expect(heard.changes.isEmpty)
     }
 

@@ -20,7 +20,8 @@
 // it waits to be sent, `Invoice.correction`, and the three entities that hold one
 // (ovation#951). The difference from version 13 is the absence of what a sent
 // correction records: `SentMessage.appliedAt`, `establishedBy` and
-// `replacedFigures`, and `InvoiceCorrection.figuresSent` (ovation#952).
+// `replacedFigures`, and `InvoiceCorrection.figuresSent` and `attemptBegun`
+// (ovation#952).
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation every older
 // copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`, `SentStatus`,

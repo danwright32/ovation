@@ -832,11 +832,11 @@ final class InvoiceScreenPresenter {
             case .review, .none, .correction: bandSends = nil
             }
             foot = .review
-        case .attempting(let attempt):
-            band = "Correction to \(about) may have gone out\(on(attempt.startedAt)); \(unsettled)"
-            foot = .unsettled(wentOutConsequence: wentOutConsequence())
-        case .couldNotDetermine:
-            band = "Correction to \(about) may have gone out; \(unsettled)"
+        case .attempting, .couldNotDetermine:
+            // The day is the attempt's, which the correction keeps whatever its
+            // status has moved on to; one with no attempt kept names no day.
+            let began = correction.sendAttempt.map { on($0.startedAt) } ?? ""
+            band = "Correction to \(about) may have gone out\(began); \(unsettled)"
             foot = .unsettled(wentOutConsequence: wentOutConsequence())
         case .sent(_, let at):
             band = "Correction to \(about) went out\(on(at)), and Ovation has not finished recording it. "

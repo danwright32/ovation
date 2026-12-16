@@ -592,8 +592,8 @@ enum OvationSchemaV12: VersionedSchema {
 /// Version 13: version 12 plus what a sent correction records (ovation#952).
 ///
 /// THE ONLY DIFFERENCES ARE ADDED OPTIONAL VALUES: `appliedAt`, `establishedBy` and
-/// `replacedFigures` on `SentMessage`, and `figuresSent` on `InvoiceCorrection`,
-/// which is why the stage below is lightweight, measured for the earlier additive
+/// `replacedFigures` on `SentMessage`, and `figuresSent` and `attemptBegun` on
+/// `InvoiceCorrection`, which is why the stage below is lightweight, measured for the earlier additive
 /// changes in `SchemaMigrationTests` and for this one in `SchemaMigrationV13Tests`.
 ///
 /// NOTHING IS FILLED FOR ROWS ALREADY THERE, and nil is the truth: no correction
