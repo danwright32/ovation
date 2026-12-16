@@ -200,6 +200,30 @@ struct InvoiceResendTests {
         #expect(gmail.sent.isEmpty)
     }
 
+    /// ovation#924. Money larger than the rate plus tax is on it, which the rate read
+    /// as a price would call owing nothing.
+    @Test("a reminder about an invoice with no price is not refused as owing nothing")
+    func areminderForAnUnpricedInvoiceIsNotOwingNothing() throws {
+        let (container, id) = try Self.sent()
+        let context = container.mainContext
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        for shoot in invoice.shoots {
+            shoot.shotFrom = nil
+            shoot.shotUntil = nil
+        }
+        for line in invoice.lineItems where line.shoot != nil { line.hours = nil }
+        let day = try #require(invoice.invoiceDate)
+        let payment = Payment(client: invoice.client, amount: Money(dollars: 5_000), method: .zelle, receivedOn: day)
+        context.insert(payment)
+        context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: Money(dollars: 5_000),
+                                         allocatedOn: day, source: .recordedWithThePayment))
+        try context.save()
+        try #require(invoice.total == .notPricedYet)
+
+        #expect(InvoiceMailKind.reminder.refusal(for: invoice) == nil)
+    }
+
     @Test("a reminder about an invoice paid in full is refused")
     func noreminderForAPaidInvoice() async throws {
         let (container, id) = try Self.sent(paid: true)

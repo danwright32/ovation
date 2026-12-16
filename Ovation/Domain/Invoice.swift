@@ -597,13 +597,14 @@ extension OvationSchemaV12 {
         /// negative one, and round 6 of ovation#111 took it out. The conclusion 5.4b
         /// draws is unchanged and its reason is not, so the subtotal composes two
         /// things rather than summing one.
-        var subtotal: Money { pricing.subtotal }
+        var subtotal: InvoiceAmount { pricing.subtotal }
 
-        /// What the discount takes off. Zero where there is none.
-        var discountAmount: Money { pricing.discount }
+        /// What the discount takes off. Zero where there is none, and no price
+        /// where the invoice has none.
+        var discountAmount: InvoiceAmount { pricing.discount }
 
         /// What the tax is charged on. PRD 5.4a: the subtotal AFTER the discount.
-        var taxableAmount: Money { pricing.taxable }
+        var taxableAmount: InvoiceAmount { pricing.taxable }
 
         /// The tax, or nothing at all for an exempt client.
         ///
@@ -622,7 +623,7 @@ extension OvationSchemaV12 {
         /// every invoice already issued, and PRD 51j1 is the correction it
         /// anticipated: a status can now be corrected, and what went out is what it
         /// says. See `taxStatusCharged`.
-        var tax: Money { pricing.tax }
+        var tax: InvoiceAmount { pricing.tax }
 
         /// The sales tax status this invoice is charged under: the one it was sent
         /// under once it has gone out, and its client's until then. Nil only where
@@ -757,12 +758,12 @@ extension OvationSchemaV12 {
         /// payment, so one check clears once however many invoices it settled, and an
         /// invoice can never be cleared on its own.
         ///
-        /// AN UNPRICED DRAFT IS NEVER PAID (ovation#582). It totals 0.00 only because
-        /// nothing has been charged yet, and `0 >= 0` read it as paid, which took it
-        /// out of PRD 14j's count of open invoices and let 14h put held money on the
-        /// other one by itself. Paid needs money recorded against a known amount;
-        /// PRD 5.1b's legitimate zero is a PRICED comp, which still reads as paid.
-        /// Money on an invoice whose price is not yet known is part of it, never all.
+        /// AN UNPRICED DRAFT IS NEVER PAID (ovation#582). Its total is no price at
+        /// all, so nothing paid against it can be all of it: reading it as paid would
+        /// take it out of PRD 14j's count of open invoices and let 14h put held money
+        /// on the other one by itself. Paid needs money recorded against a known
+        /// amount; PRD 5.1b's legitimate zero is a PRICED comp, which still reads as
+        /// paid. Money on an invoice whose price is not yet known is part of it.
         /// Asked here, where standing is derived, so every reader agrees (L16).
         var paymentState: InvoicePaymentState {
             InvoicePaymentState.standing(paid: amountPaid, total: total)
@@ -814,7 +815,10 @@ extension OvationSchemaV12 {
             // whose reduction changes nothing (L111). Where the subtotal has not gone
             // below zero on its own, an oversized discount genuinely is what takes
             // the invoice under, and it keeps its own name.
-            if subtotal >= .zero, discount?.exceeds(subtotal) == true {
+            // With no price there is no subtotal to exceed, and the refusals for
+            // the missing times say what the invoice waits on.
+            if case .priced(let subtotal) = subtotal, subtotal >= .zero,
+               discount?.exceeds(subtotal) == true {
                 found.insert(.discountExceedsSubtotal)
             }
             if clientTaxStatus == .neverRecorded { found.insert(.taxStatusNeverRecorded) }

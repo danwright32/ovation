@@ -30,9 +30,9 @@ extension SentFigures {
     /// disagree about a total or a status. Nil where the invoice has no price, which
     /// no page states (ovation#924).
     init?(of invoice: Invoice) {
-        guard case .priced(let total) = invoice.total,
+        guard let prices = invoice.pricing.prices,
               case .priced(let owed) = invoice.amountDue else { return nil }
-        self.init(total: total, tax: invoice.tax, discount: invoice.discountAmount,
+        self.init(total: prices.total, tax: prices.tax, discount: prices.discount,
                   paid: invoice.amountPaid, owed: owed,
                   chargedUnder: invoice.taxStatusCharged, taxRate: invoice.taxRate)
     }

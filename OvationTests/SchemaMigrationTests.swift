@@ -492,14 +492,14 @@ struct SchemaMigrationTests {
             #expect(shoot.shotFrom == nil)
             #expect(shoot.shotUntil == nil)
             #expect(migrated.lineItems.first?.billedHours == Hours(whole: 2))
-            #expect(migrated.subtotal == Money(dollars: 500))
+            #expect(migrated.subtotal.price == Money(dollars: 500))
 
             // And they can be written, which is the half a read of a migrated store
             // cannot show on its own.
             shoot.shotFrom = ClockTime("19:30")
             shoot.shotUntil = ClockTime("21:00")
             try context.save()
-            #expect(migrated.subtotal == Money(dollars: 375), "the typed times now decide it")
+            #expect(migrated.subtotal.price == Money(dollars: 375), "the typed times now decide it")
         }
     }
 
@@ -544,7 +544,7 @@ struct SchemaMigrationTests {
             #expect(migrated.number == 1_042)
             #expect(migrated.client?.name == "Cedar Hill Youth Orchestra")
             #expect(migrated.shoots.first?.shotFrom == ClockTime("19:00"), "version 3's own field survived")
-            #expect(migrated.subtotal == Money(dollars: 375))
+            #expect(migrated.subtotal.price == Money(dollars: 375))
             if case .sent = migrated.sentStatus {} else {
                 Issue.record("the sent status did not survive: \(migrated.sentStatus)")
             }

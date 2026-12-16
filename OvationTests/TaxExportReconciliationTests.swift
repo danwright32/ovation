@@ -456,8 +456,8 @@ struct TaxExportReconciliationTests {
             everyPayment: [], everyRefund: []).manifest
 
         #expect(manifest.incomeRows == income.document.rowCount)
-        #expect(manifest.incomeTotal == income.total.exportAmount)
-        #expect(manifest.salesTax == income.salesTax.exportAmount)
+        #expect(manifest.incomeTotal == income.total?.exportAmount)
+        #expect(manifest.salesTax == income.salesTax?.exportAmount)
         #expect(manifest.expenseRows == expenseExport.document.rowCount)
         #expect(manifest.expenseTotal == expenseExport.total.exportAmount)
     }

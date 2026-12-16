@@ -184,7 +184,9 @@ struct InvoiceDocument: Equatable, Sendable {
         guard let client = billed else { throw Refusal.noClient }
         guard let dueDate = invoice.dueDate else { throw Refusal.noDueDate }
         chargedUnder = invoice.taxStatusCharged
-        guard let figures = SentFigures(of: invoice) else { throw Refusal.notPricedYet }
+        guard let figures = SentFigures(of: invoice), let prices = invoice.pricing.prices else {
+            throw Refusal.notPricedYet
+        }
         self.figures = figures
         // The invoice's own predicate, so the page and the send cannot disagree
         // about what an oversized discount is (L16).
@@ -234,7 +236,8 @@ struct InvoiceDocument: Equatable, Sendable {
         columns = ["Description", "Hours", "Rate", "Amount"]
         let charges = invoice.charges
         items = try invoice.orderedLineItems.map { try Self.row($0, pricedBy: charges) }
-        money = Self.moneyRows(invoice, figures: figures, taxed: invoice.taxStatusCharged?.isTaxed ?? true)
+        money = Self.moneyRows(invoice, prices: prices, figures: figures,
+                               taxed: invoice.taxStatusCharged?.isTaxed ?? true)
         // A BLOCK WITH NOTHING TO SAY IS LEFT OFF, rather than drawn as a heading
         // over a gap (ovation#319). The page is still BUILT when a required line is
         // missing, and that is deliberate: Dan reviews this page before sending,
@@ -286,20 +289,21 @@ struct InvoiceDocument: Equatable, Sendable {
     /// lines totalled as Services above it (Dan, 2026-09-14, ovation#131 and
     /// ovation#167); with no credit the two are one number and it is written once.
     /// A discount sits below the subtotal and the tax is charged on what is left.
-    private static func moneyRows(_ invoice: Invoice, figures: SentFigures, taxed: Bool) -> [[String]] {
+    private static func moneyRows(_ invoice: Invoice, prices: InvoicePrices, figures: SentFigures,
+                                  taxed: Bool) -> [[String]] {
         var rows: [[String]] = []
         if invoice.referralCreditAmount > .zero {
-            rows.append(["Services", PDFText.money(invoice.subtotal + invoice.referralCreditAmount)])
+            rows.append(["Services", PDFText.money(prices.subtotal + invoice.referralCreditAmount)])
             rows.append(["Referral credit", PDFText.money(-invoice.referralCreditAmount)])
         }
-        rows.append(["Subtotal", PDFText.money(invoice.subtotal)])
+        rows.append(["Subtotal", PDFText.money(prices.subtotal)])
         if let discount = invoice.discount {
             let share = discount.percentBasisPoints.map { " (\(percent($0)))" } ?? ""
-            rows.append(["Discount" + share, PDFText.money(-invoice.discountAmount)])
-            rows.append(["Taxable", PDFText.money(invoice.taxableAmount)])
+            rows.append(["Discount" + share, PDFText.money(-prices.discount)])
+            rows.append(["Taxable", PDFText.money(prices.taxable)])
         }
         let rate = taxed ? invoice.taxRate.description : "exempt"
-        rows.append(["Sales tax (\(rate))", PDFText.money(invoice.tax)])
+        rows.append(["Sales tax (\(rate))", PDFText.money(prices.tax)])
         // Money already applied sits BELOW the total (PRD 14k), and the page then
         // ends on what is still owed: Total, Payments received, Balance due (Dan,
         // 2026-09-14, ovation#167, chosen by looking at four wordings).

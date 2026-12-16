@@ -1006,9 +1006,9 @@ final class InvoiceScreenPresenter {
         // time its shoot ended drew `Subtotal 0.00`, `Sales tax 0.00`, `Total 0.00`,
         // which is the same page a comped invoice draws, and is ovation#458's
         // defect class arriving on the screen instead of in the gate.
-        let pending = charges.isUnpriced
         let pricing = charges.pricing
-        func figure(_ amount: Money) -> String { pending ? "" : PDFText.amount(amount) }
+        let prices = pricing.prices
+        func figure(_ amount: InvoiceAmount) -> String { priceOrNil(amount) ?? "" }
         var rows: [MoneyRow] = []
         // PRD 8, round 6: the credit is its OWN block between the lines and the
         // subtotal, never a line among the charges, and the lines are totalled as
@@ -1018,10 +1018,10 @@ final class InvoiceScreenPresenter {
         // `Services` row above an identical `Subtotal` states one fact twice (L605).
         if pricing.referralCredit > .zero {
             rows.append(MoneyRow(label: "Services",
-                                 value: figure(pricing.subtotal + pricing.referralCredit),
+                                 value: prices.map { PDFText.amount($0.subtotal + pricing.referralCredit) } ?? "",
                                  isTotal: false))
             rows.append(MoneyRow(label: "Referral credit",
-                                 value: pending ? "" : "-" + PDFText.amount(pricing.referralCredit),
+                                 value: prices == nil ? "" : "-" + PDFText.amount(pricing.referralCredit),
                                  isTotal: false))
         }
         rows.append(MoneyRow(label: "Subtotal", value: figure(pricing.subtotal), isTotal: false))
@@ -1030,7 +1030,7 @@ final class InvoiceScreenPresenter {
         if let discount = charges.discount {
             let share = discount.percentBasisPoints.map { ", \(percent($0))" } ?? ""
             rows.append(MoneyRow(label: "Discount" + share,
-                                 value: pending ? "" : "-" + PDFText.amount(pricing.discount),
+                                 value: prices.map { "-" + PDFText.amount($0.discount) } ?? "",
                                  isTotal: false, isDiscount: true))
             rows.append(MoneyRow(label: "Taxable", value: figure(pricing.taxable),
                                  isTotal: false))

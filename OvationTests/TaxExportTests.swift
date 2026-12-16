@@ -54,9 +54,11 @@ struct TaxExportTests {
         // carried separately so the accountant can take it back out: tax
         // collected is a liability rather than income, which is the whole reason
         // PRD 25 asks for its own column.
-        #expect(InvoiceAmount.priced(export.total) == invoice.total)
-        #expect(export.salesTax == invoice.tax)
-        #expect(export.total - export.salesTax == Money(dollars: 500))
+        let total = try #require(export.total)
+        let salesTax = try #require(export.salesTax)
+        #expect(InvoiceAmount.priced(total) == invoice.total)
+        #expect(InvoiceAmount.priced(salesTax) == invoice.tax)
+        #expect(total - salesTax == Money(dollars: 500))
     }
 
     @Test("an invoice issued in December and paid in January is in the DECEMBER year only")
@@ -124,7 +126,8 @@ struct TaxExportTests {
 
         #expect(export.rowsIncluded == 1)
         #expect(export.total == TaxExport.income(from: [sent], in: .calendarYear(2026)).total)
-        #expect(export.total > .zero)
+        let total = try #require(export.total)
+        #expect(total > .zero)
         #expect(export.notIncluded[.neverIssued] == 1)
     }
 
@@ -269,8 +272,9 @@ struct TaxExportTests {
         let columns = try #require(Self.headerColumns(export.document))
         let taxColumn = try #require(columns.firstIndex(of: "Sales tax"))
         let row = try #require(Self.dataRows(export.document).first)
-        #expect(row[taxColumn] == invoice.tax.exportAmount)
-        #expect(invoice.tax > .zero, "a zero tax would pass this without measuring anything")
+        let tax = try #require(invoice.tax.price)
+        #expect(row[taxColumn] == tax.exportAmount)
+        #expect(tax > .zero, "a zero tax would pass this without measuring anything")
     }
 
     @Test("the kind is its own column, including the rows whose kind was never recorded")
@@ -392,8 +396,10 @@ struct TaxExportTests {
 
         let export = TaxExport.income(from: invoices, in: .calendarYear(2026))
 
-        #expect(InvoiceAmount.priced(export.total) == invoices[0].total)
-        #expect(export.total < (try #require(invoices[1].total.price)), "the 2027 invoice is not in this number")
+        let total = try #require(export.total)
+        let later = try #require(invoices[1].total.price)
+        #expect(InvoiceAmount.priced(total) == invoices[0].total)
+        #expect(total < later, "the 2027 invoice is not in this number")
     }
 
     @Test("the rows are ordered by date, so two runs of one range are the same file")

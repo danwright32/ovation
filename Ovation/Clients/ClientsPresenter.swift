@@ -55,7 +55,7 @@ struct ClientsPresenter: Equatable {
         /// calls "Sent" (L629): an unsettled send is listed as "Send not settled".
         let isSent: Bool
         /// Whether it carries any sales tax at all, so "charged sales tax" is said
-        /// only of one that was.
+        /// only of one that was. One with no price has charged none yet.
         let chargedTax: Bool
     }
 
@@ -346,7 +346,7 @@ struct ClientsPresenter: Equatable {
                     status: status(of: invoice),
                     sentUnder: invoice.taxStatusWhenSent,
                     isSent: invoice.sentStatus.wasSent,
-                    chargedTax: invoice.tax > .zero)
+                    chargedTax: invoice.pricing.prices.map { $0.tax > .zero } == true)
             }
     }
 

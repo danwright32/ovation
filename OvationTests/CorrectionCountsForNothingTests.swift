@@ -17,7 +17,7 @@ struct CorrectionCountsForNothingTests {
     /// fresh context each time.
     struct Figures: Equatable {
         let total: InvoiceAmount
-        let tax: Money
+        let tax: InvoiceAmount
         let paid: Money
         let outstanding: InvoiceAmount
         let paymentState: InvoicePaymentState
@@ -26,8 +26,8 @@ struct CorrectionCountsForNothingTests {
         let heldOnTheRail: String?
         let heldForTheClient: Money
         let export: CSVDocument
-        let exportTotal: Money
-        let exportSalesTax: Money
+        let exportTotal: Money?
+        let exportSalesTax: Money?
         let clients: ClientsPresenter
         /// The page a reminder or a copy is drawn from.
         let page: InvoiceDocument

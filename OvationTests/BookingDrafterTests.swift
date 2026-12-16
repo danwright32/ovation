@@ -182,9 +182,8 @@ struct BookingDrafterTests {
         #expect(says == "Waiting on the shoot's start and end times.", "it says \(says ?? "nothing")")
     }
 
-    /// ovation#924. Its photography line carries the hourly rate and no hours, and
-    /// the rate alone once read as the line's amount, so this draft totaled the rate
-    /// plus tax while it had no price.
+    /// Its photography line carries the hourly rate and no hours, so a sum of its
+    /// lines comes to the rate plus tax, which is not a price.
     @Test("a booking draft with no times has a total that is not a price, and its times price it")
     func aBookingDraftWithNoTimesHasNoPrice() async throws {
         let container = try Self.store()

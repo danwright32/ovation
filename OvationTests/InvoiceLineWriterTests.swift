@@ -264,7 +264,7 @@ struct InvoiceLineWriterTests {
         #expect(rush.id == rushBefore, "the line was put back as a new row")
         #expect(rush.summary == "Rush turnaround, 24 hours")
         #expect(rush.amount == Money(dollars: 200))
-        #expect(invoice.subtotal == Money(dollars: 950))
+        #expect(invoice.subtotal.price == Money(dollars: 950))
     }
 
     @Test("a removed line leaves the invoice and the store, and the other line stays")
@@ -277,7 +277,7 @@ struct InvoiceLineWriterTests {
         #expect(invoice.orderedLineItems.map(\.summary) == ["Photography"])
         let stored = try ModelContext(booked.container).fetch(FetchDescriptor<LineItem>())
         #expect(stored.count == 1, "the removed line is still in the store")
-        #expect(invoice.subtotal == Money(dollars: 750))
+        #expect(invoice.subtotal.price == Money(dollars: 750))
     }
 
     @Test("a value refusal reaches the caller and writes nothing")
@@ -362,17 +362,17 @@ struct InvoiceLineWriterTests {
         var queued = false
         for _ in 0 ..< 10_000 {
             if gate.waiting > 0 { queued = true; break }
-            if try Self.read(booked.invoice, in: booked.container).subtotal != Money(dollars: 900) { break }
+            if try Self.read(booked.invoice, in: booked.container).subtotal.price != Money(dollars: 900) { break }
             await Task.yield()
         }
 
         #expect(queued, "the edit never queued on the money gate")
-        #expect(try Self.read(booked.invoice, in: booked.container).subtotal == Money(dollars: 900),
+        #expect(try Self.read(booked.invoice, in: booked.container).subtotal.price == Money(dollars: 900),
                 "the line was edited while the gate was held")
 
         gate.unlock()
         try await writing.value
 
-        #expect(try Self.read(booked.invoice, in: booked.container).subtotal == Money(dollars: 1_050))
+        #expect(try Self.read(booked.invoice, in: booked.container).subtotal.price == Money(dollars: 1_050))
     }
 }

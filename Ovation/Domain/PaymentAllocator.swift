@@ -598,9 +598,9 @@ actor PaymentAllocator {
     /// The most money this invoice may take: its total, or nothing while it waits on
     /// its shoot's times (PRD 3c, ovation#582).
     ///
-    /// NOTHING FITS ON AN AMOUNT NOBODY KNOWS. Held money once went onto a draft
-    /// nobody had priced, and a deposit recorded on one was split against a figure
-    /// no screen shows. The 0.00 draft in ovation#96 is this one.
+    /// NOTHING FITS ON AN AMOUNT NOBODY KNOWS, so held money is never put on an
+    /// invoice with no price, and a deposit recorded on one is never split against
+    /// a figure no screen shows.
     private static func ceiling(of invoice: Invoice) -> Money {
         switch invoice.total {
         case .priced(let total): return total

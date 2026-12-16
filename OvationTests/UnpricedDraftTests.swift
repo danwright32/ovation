@@ -339,16 +339,64 @@ struct UnpricedDraftTests {
                 "a priced comp owes nothing")
     }
 
-    @Test("an income row for charges with no price leaves the total and what is outstanding blank")
+    @Test("an income row for charges with no price leaves every figure of the price blank")
     func anincomeRowStatesNoPrice() throws {
         let context = try Self.store()
         let invoice = try Self.bookingDraft(context)
 
         let row = TaxExport.incomeRow(invoice, charging: invoice.charges)
-        let total = try #require(TaxExport.incomeColumns.firstIndex(of: "Total"))
-        let outstanding = try #require(TaxExport.incomeColumns.firstIndex(of: "Amount outstanding"))
-        #expect(row[total] == .formatted(""))
-        #expect(row[outstanding] == .formatted(""))
+        for column in ["Subtotal", "Discount", "Sales tax", "Total", "Amount outstanding"] {
+            let index = try #require(TaxExport.incomeColumns.firstIndex(of: column))
+            #expect(row[index] == .formatted(""), "\(column) said \(row[index])")
+        }
+    }
+
+    @Test("an unpriced invoice has no subtotal, discount, taxable amount or tax")
+    func anunpricedInvoiceHasNoFigures() throws {
+        let context = try Self.store()
+        let invoice = try Self.bookingDraft(context)
+        invoice.discount = try #require(Discount(dollars: Money(dollars: 10)))
+
+        #expect(invoice.subtotal == .notPricedYet)
+        #expect(invoice.discountAmount == .notPricedYet)
+        #expect(invoice.taxableAmount == .notPricedYet)
+        #expect(invoice.tax == .notPricedYet)
+        #expect(invoice.pricing.prices == nil)
+    }
+
+    /// Its subtotal is not known, so no discount can be said to exceed it; the
+    /// refusals for its missing times say what it waits on.
+    @Test("an unpriced invoice is not refused for a discount larger than a subtotal it does not have")
+    func anunpricedInvoiceIsNotRefusedForItsDiscount() throws {
+        let context = try Self.store()
+        let invoice = try Self.bookingDraft(context)
+        invoice.discount = try #require(Discount(dollars: Money(dollars: 10_000)))
+
+        #expect(!invoice.refusals.contains(.discountExceedsSubtotal))
+        #expect(invoice.refusals.contains(.shootEndTimeNotGiven))
+    }
+
+    /// No writer sends an invoice with no price: the send gate refuses it and a sent
+    /// invoice's times and hours cannot be changed. Stored data is not proven, so the
+    /// export does not sum around one: it has no total, and the check names it.
+    @Test("a sent invoice with no price leaves the year with no total, and the check names it")
+    func asentUnpricedInvoiceIsNamedByTheCheck() throws {
+        let context = try Self.store()
+        let invoice = try Self.bookingDraft(context)
+        invoice.number = 1_123
+        invoice.recordSendState(.sent(route: .ovationSentIt, at: Date(timeIntervalSince1970: 1_794_531_600)))
+        let range = TaxExportRange.calendarYear(2026)
+        let income = TaxExport.income(from: [invoice], in: range)
+
+        #expect(income.rowsIncluded == 1)
+        #expect(income.total == nil)
+        #expect(income.salesTax == nil)
+        let check = TaxExportReconciliation.check(
+            income: income, expenses: TaxExport.expenses(from: [], in: range),
+            everyInvoice: [invoice], everyExpense: [], everyPayment: [], everyRefund: [])
+        #expect(check.findings.contains(.issuedWithNoPrice(invoiceNumber: 1_123,
+                                                           dayKey: invoice.invoiceDate?.dayKey ?? "")))
+        #expect(!check.isComplete)
     }
 
     @Test("its page is not drawn, because it has no total to print")

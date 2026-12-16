@@ -52,7 +52,7 @@ struct SchemaMigrationV12Tests {
             #expect(invoice.taxStatusWhenSent == .notExempt)
             #expect(invoice.lineItems.map(\.summary) == ["Concert photography"])
             #expect(invoice.shoots.map(\.name) == ["Autumn Evensong"])
-            #expect(invoice.subtotal == Money(dollars: 450), "the migrated invoice no longer prices as it did")
+            #expect(invoice.subtotal.price == Money(dollars: 450), "the migrated invoice no longer prices as it did")
             let message = try #require(invoice.sentMessages.first)
             #expect(message.document == reference, "version 11's kept PDF was lost on the way")
 

@@ -162,7 +162,7 @@ struct InvoiceDocumentTests {
         let context = try Self.store()
         let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
         // A discount just short of the subtotal leaves less owed than was applied.
-        invoice.discount = Discount(dollars: invoice.subtotal - Money(dollars: 1))
+        invoice.discount = Discount(dollars: (try #require(invoice.subtotal.price)) - Money(dollars: 1))
         try #require(invoice.amountOutstanding.price.map { $0 < .zero } == true, "the fixture no longer owes less than nothing")
 
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
@@ -172,13 +172,13 @@ struct InvoiceDocumentTests {
     }
 
     /// A deposit larger than what is priced so far, on a draft with a shoot still
-    /// waiting on its times. Its head once stated an amount due worked out from the
-    /// priced part; since ovation#924 the draft has no total, so no page states one.
+    /// waiting on its times. The draft has no total, so no page states an amount
+    /// due for it.
     @Test("an invoice holding more money than is priced so far, with a shoot waiting on its times, is not drawn")
     func overpaidUnpricedDraftIsNotDrawn() throws {
         let context = try Self.store()
         let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
-        invoice.discount = Discount(dollars: invoice.subtotal - Money(dollars: 1))
+        invoice.discount = Discount(dollars: (try #require(invoice.subtotal.price)) - Money(dollars: 1))
         invoice.add(Shoot(name: "Second set", when: nil, venue: nil))
         try #require(invoice.isUnpriced, "the fixture no longer waits on a shoot's times")
 

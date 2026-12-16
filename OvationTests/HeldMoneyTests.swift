@@ -394,8 +394,8 @@ struct HeldMoneyTests {
     /// What applying held money changes, read back whole, so Remove can be held
     /// to restoring every one of them rather than the one somebody thought of.
     private struct Reading: Equatable {
-        let subtotal: Money
-        let tax: Money
+        let subtotal: InvoiceAmount
+        let tax: InvoiceAmount
         let total: InvoiceAmount
         let paid: Money
         let outstanding: InvoiceAmount

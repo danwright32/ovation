@@ -107,8 +107,10 @@ struct IncomeExport: Sendable {
     let range: TaxExportRange
     let document: CSVDocument
     let rowsIncluded: Int
-    let total: Money
-    let salesTax: Money
+    /// Nil when an included invoice has no price, so the year has no total to
+    /// state; the reconciliation names that invoice.
+    let total: Money?
+    let salesTax: Money?
     /// Counted by reason, never summed into one number, because the remedies
     /// differ and one of the three is alarming.
     let notIncluded: [IncomeOmission: Int]
@@ -116,13 +118,15 @@ struct IncomeExport: Sendable {
     /// What may be printed. Counts and totals, never a name (L222).
     var summary: String {
         var out = "income \(range.firstDayKey) to \(range.lastDayKey): "
-            + "\(rowsIncluded) row(s), total \(total.exportAmount), "
-            + "sales tax \(salesTax.exportAmount)"
+            + "\(rowsIncluded) row(s), total \(total?.exportAmount ?? Self.noPrice), "
+            + "sales tax \(salesTax?.exportAmount ?? Self.noPrice)"
         for omission in IncomeOmission.allCases where notIncluded[omission] != nil {
             out += ", \(omission.rawValue) \(notIncluded[omission] ?? 0)"
         }
         return out
     }
+
+    static let noPrice = "not known, an invoice has no price"
 }
 
 struct ExpenseExport: Sendable {
@@ -224,8 +228,8 @@ enum TaxExport {
             range: range,
             document: document,
             rowsIncluded: rows.count,
-            total: Money.sum(of: rows.compactMap(pricedTotal(of:))),
-            salesTax: Money.sum(of: rows.map(\.tax)),
+            total: sum(of: rows, \.total),
+            salesTax: sum(of: rows, \.tax),
             notIncluded: omissions(from: invoices, in: range))
     }
 
@@ -267,9 +271,9 @@ enum TaxExport {
             .text(client?.name ?? ""),
             .formatted(charges.kind.exportLabel),
             .formatted(statusLabel(for: invoice)),
-            .formatted(pricing.subtotal.exportAmount),
-            .formatted(pricing.discount.exportAmount),
-            .formatted(pricing.tax.exportAmount),
+            .formatted(exportAmount(pricing.subtotal)),
+            .formatted(exportAmount(pricing.discount)),
+            .formatted(exportAmount(pricing.tax)),
             .formatted(exportAmount(pricing.total)),
             .formatted(paid.exportAmount),
             .formatted(exportAmount(pricing.total.less(paid))),
@@ -315,12 +319,16 @@ enum TaxExport {
         }
     }
 
-    /// The total an income row's column states, nil where it states none.
-    private static func pricedTotal(of invoice: Invoice) -> Money? {
-        switch invoice.total {
-        case .priced(let total): return total
-        case .notPricedYet: return nil
+    /// One figure summed over every row, or nil when any row has no price: a sum
+    /// that left one out would read as the year's figure and be short of it.
+    private static func sum(of rows: [Invoice],
+                            _ figure: (InvoicePrices) -> Money) -> Money? {
+        var figures: [Money] = []
+        for invoice in rows {
+            guard let prices = invoice.pricing.prices else { return nil }
+            figures.append(figure(prices))
         }
+        return Money.sum(of: figures)
     }
 
     // MARK: expenses

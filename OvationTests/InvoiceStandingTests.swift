@@ -106,11 +106,10 @@ struct InvoiceStandingTests {
         return invoice
     }
 
-    /// PAID NEEDS MONEY RECORDED, NOT A ZERO TOTAL. An unpriced draft comes to
-    /// 0.00 only because nothing has been charged yet, and reading that as paid
-    /// took it out of the held money count (PRD 14h, 14j) and would have put
-    /// money on it automatically the moment it was priced. PRD 5.1b's zero is the
-    /// comped invoice above, which IS priced, at nothing.
+    /// PAID NEEDS MONEY RECORDED AGAINST A PRICE. An unpriced draft has no total,
+    /// and reading it as paid would take it out of the held money count (PRD 14h,
+    /// 14j) and put money on it automatically the moment it was priced. PRD
+    /// 5.1b's zero is the comped invoice above, which IS priced, at nothing.
     @Test("a draft waiting on its shoot times is owed, never paid by coming to nothing")
     func anUnpricedDraftIsNotPaid() throws {
         let context = try Self.store()
@@ -180,8 +179,8 @@ struct InvoiceStandingTests {
                                     describedAs: "Photography", for: priced))
         #expect(invoice.isUnpriced)
         #expect(invoice.total == .notPricedYet)
-        // The priced part, worked out from the figures the total would sum.
-        let pricedPart = invoice.taxableAmount + invoice.tax
+        // The priced part: the timed hour and its tax.
+        let pricedPart = invoice.hourlyRate + invoice.taxRate.tax(on: invoice.hourlyRate)
         #expect(pricedPart > .zero)
         Self.pay(invoice, in: context, method: .zelle, cleared: true, amount: pricedPart)
         #expect(invoice.amountPaid == pricedPart)

@@ -1197,4 +1197,65 @@ struct InvoiceScreenPresenterTests {
 
         #expect(Self.present(invoice).due.isEmpty)
     }
+
+    // MARK: an invoice with no price (ovation#924)
+
+    /// The booking draft's shape: the shoot has no times and its line no hours.
+    private static func unpriced(_ context: ModelContext, sent: Bool = false) throws -> Invoice {
+        let invoice = try Self.invoice(context, from: nil, until: nil)
+        for line in invoice.lineItems { line.hours = nil }
+        if sent {
+            invoice.number = 1_123
+            invoice.recordSendState(.sent(route: .ovationSentIt, at: noon))
+        }
+        try #require(invoice.total == .notPricedYet)
+        return invoice
+    }
+
+    /// Money recorded against the invoice, through the real models.
+    private static func pay(_ dollars: Int64, on invoice: Invoice, in context: ModelContext) {
+        let payment = Payment(client: invoice.client, amount: Money(dollars: dollars), method: .zelle,
+                              receivedOn: today)
+        context.insert(payment)
+        let allocation = PaymentAllocation(payment: payment, invoice: invoice, amount: Money(dollars: dollars),
+                                           allocatedOn: today, source: .recordedWithThePayment)
+        context.insert(allocation)
+        invoice.allocations.append(allocation)
+        payment.allocations.append(allocation)
+    }
+
+    @Test("an invoice with no price draws its Total blank")
+    func anUnpricedTotalIsBlank() throws {
+        let context = try Self.store()
+        let invoice = try Self.unpriced(context)
+
+        #expect(Self.present(invoice).money.first { $0.label == "Total" }?.value == "")
+    }
+
+    @Test("a sent invoice with no price and a payment on it draws Outstanding blank")
+    func anUnpricedOutstandingIsBlank() throws {
+        let context = try Self.store()
+        let invoice = try Self.unpriced(context, sent: true)
+        Self.pay(100, on: invoice, in: context)
+
+        let outstanding = Self.present(invoice).money.filter { $0.label == "Outstanding" }
+        #expect(outstanding.map(\.value) == [""])
+    }
+
+    @Test("an amount with no price counts as owed, so a sent invoice with no price offers a payment")
+    func anUnpricedInvoiceOffersAPayment() throws {
+        let context = try Self.store()
+        let invoice = try Self.unpriced(context, sent: true)
+
+        #expect(Self.present(invoice).footAction == .recordPayment)
+    }
+
+    @Test("the payment started on a sent invoice with no price has no amount filled in")
+    func anUnpricedPaymentStartIsBlank() throws {
+        let context = try Self.store()
+        let invoice = try Self.unpriced(context, sent: true)
+
+        let start = try #require(Self.present(invoice).paymentStarts)
+        #expect(start.amount == "")
+    }
 }
