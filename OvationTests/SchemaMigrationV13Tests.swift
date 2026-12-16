@@ -6,9 +6,13 @@ import Testing
 /// when it was applied, who said it went and the figures of the version it
 /// replaced, and on a correction the figures and the attempt of its own send. A real version
 /// 12 store, written through version 12's own frozen classes, opens under version
-/// 13 with every row it held and nothing version 13 adds filled. The fixture's
-/// correction is in the middle of a send, so the test also shows that a status
-/// written under version 12 still reads.
+/// 13 with every row it held.
+///
+/// THE FIXTURE HOLDS A CORRECTION WHOSE SEND HAD BEGUN, its status `.attempting`.
+/// So the message opens with no applied day, no word on who said it went and no
+/// replaced figures, and the correction with no figures sent, while the
+/// correction's send attempt is not empty: it reads as the attempt that status
+/// was written with.
 ///
 /// KEPT OUT OF `SchemaMigrationTests` for the reason `SchemaMigrationV11Tests` gives.
 struct SchemaMigrationV13Tests {

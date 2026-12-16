@@ -609,6 +609,30 @@ struct CorrectionScreenTests {
         #expect(Self.times(refusal, isSaidIn: timed) == 0, "the head still says a refusal older than its last write")
     }
 
+    @Test("a shoot day the corrector accepts clears the refusal of a time the head was saying")
+    func anAcceptedShootDayClearsATimesRefusal() async throws {
+        let world = try Self.world()
+        let refusal = ShootTimesRefusal.noSuchShoot.sentence
+        let shell = try await Self.correcting(world, heard: Heard(), edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        let before = try await Self.look(at: shell)
+        let change = try #require(before.correcting?.change)
+        let shoot = try #require(before.presenter?.correction?.shootDays.first?.shoot)
+
+        // A time for a shoot the correction does not hold, which the corrector refuses.
+        change(.endTime(shoot: UUID(), try #require(ClockTime("21:00"))))
+        let said = try await Self.wait(in: shell) { Self.times(refusal, isSaidIn: $0) == 1 }
+        try #require(Self.times(refusal, isSaidIn: said) == 1, "the refusal never reached the head")
+
+        change(.shootDay(shoot: shoot, try Self.day("2026-09-05")))
+        let moved = try await Self.wait(in: shell) {
+            $0.presenter?.shoot == "Side by Side concert, 5 Sep 2026" && Self.times(refusal, isSaidIn: $0) == 0
+        }
+
+        #expect(moved.presenter?.shoot == "Side by Side concert, 5 Sep 2026")
+        #expect(Self.times(refusal, isSaidIn: moved) == 0, "the head still says a refusal older than its last write")
+    }
+
     /// The correction's own send starts underneath the screen, as a second window's
     /// would, and a correction that may have gone out offers no due date to change.
     @Test("a due date refused because the correction may have gone out is said on the screen, where the panel it was typed in can no longer be drawn")
