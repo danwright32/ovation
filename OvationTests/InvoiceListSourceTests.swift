@@ -434,6 +434,164 @@ struct InvoiceListSourceTests {
         #expect(screen.mayAddLine(canMakeAType: true), "an empty list still offers making a type (ovation#490)")
     }
 
+    // MARK: a screen's reads that fail (ovation#936)
+
+    /// A source over this store whose screen reads fail where asked, which a real
+    /// store cannot be asked to do. The list's own read always works.
+    private static func source(over container: ModelContainer, problems: ProblemsStore,
+                               invoicesFail: @escaping () -> Bool = { false },
+                               typesFail: @escaping () -> Bool = { false }) -> InvoiceListSource {
+        InvoiceListSource(
+            read: {
+                let reader = ModelContext(container)
+                return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
+                        clients: try reader.fetch(FetchDescriptor<Client>()))
+            },
+            problems: problems, now: { Self.noon },
+            makeReader: { ModelContext(container) },
+            readInvoices: { reader in
+                if invoicesFail() { throw CocoaError(.fileReadUnknown) }
+                return try reader.fetch(FetchDescriptor<Invoice>())
+            },
+            readServiceTypes: { reader in
+                if typesFail() { throw CocoaError(.fileReadUnknown) }
+                return try reader.fetch(FetchDescriptor<ServiceType>())
+            })
+    }
+
+    /// A store holding one active service type and one draft, so a types list that
+    /// comes back empty can only be the read failing.
+    private static func storeWithATypeAndADraft() throws -> (ModelContainer, PersistentIdentifier) {
+        let container = try OvationSchema.container(inMemory: true)
+        let setUp = ModelContext(container)
+        let invoice = Self.invoice(setUp, for: Self.client(setUp))
+        setUp.insert(ServiceType(name: "Rush turnaround", role: .ordinary,
+                                 defaultUnitAmount: Money(dollars: 150)))
+        try setUp.save()
+        return (container, invoice.persistentModelID)
+    }
+
+    @Test("an invoice that could not be read opens nothing and says the read failed, never that the invoice is gone")
+    func aninvoiceThatCouldNotBeReadIsSaid() throws {
+        let (container, id) = try Self.storeWithATypeAndADraft()
+        let problems = Self.problems()
+        let source = Self.source(over: container, problems: problems, invoicesFail: { true })
+        defer { source.stop() }
+        #expect(problems.open.isEmpty, "something was wrong before the screen was read")
+
+        let screen = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+
+        #expect(screen == nil, "an invoice that was never read was opened")
+        #expect(problems.open.map(\.kind) == [ProblemKind.invoicesUnreadable], "the failure was not reported")
+        #expect(problems.open.first?.sentence.contains("could not read the invoice") == true)
+    }
+
+    /// THE CONTROL. A row that is not there is read, and is not there: nil and no
+    /// report, which the case above must not be mistaken for.
+    @Test("an invoice no longer in the store opens nothing and reports nothing")
+    func aninvoiceThatIsGoneReportsNothing() throws {
+        let (container, id) = try Self.storeWithATypeAndADraft()
+        let remove = ModelContext(container)
+        for each in try remove.fetch(FetchDescriptor<Invoice>()) { remove.delete(each) }
+        try remove.save()
+        let problems = Self.problems()
+        let source = Self.source(over: container, problems: problems)
+        defer { source.stop() }
+
+        #expect(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil) == nil)
+        #expect(problems.open.isEmpty)
+    }
+
+    @Test("service types that could not be read are said, and the screen offers no line rather than a store with no types")
+    func typesThatCouldNotBeReadAreNotAnEmptyList() throws {
+        let (container, id) = try Self.storeWithATypeAndADraft()
+        let problems = Self.problems()
+        let source = Self.source(over: container, problems: problems, typesFail: { true })
+        defer { source.stop() }
+
+        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil),
+                                  "the draft did not open at all")
+
+        #expect(screen.serviceTypesCouldNotBeRead, "types that were never read were handed over as a list")
+        #expect(screen.mayAddLine(canMakeAType: true) == false,
+                "Add a line was offered over a list that was never read, as if the store held no type")
+        #expect(problems.open.map(\.kind) == [ProblemKind.invoicesUnreadable], "the failure was not reported")
+        #expect(problems.open.first?.sentence.contains("could not read the service types") == true)
+    }
+
+    @Test("a types read that works says nothing failed")
+    func typesThatWereReadAreNotAFailure() throws {
+        let (container, id) = try Self.storeWithATypeAndADraft()
+        let problems = Self.problems()
+        let source = Self.source(over: container, problems: problems)
+        defer { source.stop() }
+
+        let screen = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
+
+        #expect(!screen.serviceTypesCouldNotBeRead)
+        #expect(screen.serviceTypes.map(\.name) == ["Rush turnaround"])
+        #expect(problems.open.isEmpty)
+    }
+
+    /// The list is read again only when the store is written, so the invoice
+    /// opening is the first evidence the read works again.
+    @Test("an invoice read that works again takes back the notice that it could not be opened")
+    func aninvoiceReadThatWorksAgainSettlesItsNotice() throws {
+        let (container, id) = try Self.storeWithATypeAndADraft()
+        var invoicesFail = true
+        let problems = Self.problems()
+        let source = Self.source(over: container, problems: problems, invoicesFail: { invoicesFail })
+        defer { source.stop() }
+
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+        #expect(problems.open.count == 1, "the failed read was not reported")
+        invoicesFail = false
+        let screen = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+
+        #expect(screen != nil)
+        #expect(problems.open.isEmpty, "the invoice opened and the notice that it cannot be opened still stands")
+    }
+
+    /// EACH READ IS ITS OWN PROBLEM. `ProblemsStore.raise` keys on kind plus
+    /// subject and overwrites the sentence, so two reads raised under one key
+    /// would leave only whichever spoke last.
+    @Test("the invoice read and the types read each keep their own sentence, a list read that works takes back the invoice's, and only a types read that works takes back the types'")
+    func eachFailedReadIsItsOwnAndIsTakenBackOnlyByWhatReadsIt() throws {
+        let (container, id) = try Self.storeWithATypeAndADraft()
+        var invoicesFail = false
+        var typesFail = true
+        let problems = Self.problems()
+        let source = Self.source(over: container, problems: problems,
+                                 invoicesFail: { invoicesFail }, typesFail: { typesFail })
+        defer { source.stop() }
+
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+        invoicesFail = true
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+
+        let sentences = problems.open.map(\.sentence)
+        #expect(sentences.count == 2, "one failed read's sentence took the place of the other's")
+        #expect(sentences.contains { $0.contains("could not read the service types") })
+        #expect(sentences.contains { $0.contains("could not read the invoice") })
+
+        invoicesFail = false
+        source.reread()
+
+        // The list read fetches invoices and clients, never the types, so it
+        // proves nothing about them.
+        let standing = problems.open.map(\.sentence)
+        #expect(standing.count == 1 && standing.first?.contains("could not read the service types") == true,
+                "a list read that never fetched the types took back their notice, or kept the invoice's")
+
+        typesFail = false
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+
+        #expect(problems.open.isEmpty, "the types were read again and their notice still stands")
+        #expect(problems.all.count == 2)
+        #expect(problems.all.allSatisfy { $0.resolutionReason?.isEmpty == false },
+                "resolved with no reason, which is a notice tidied away rather than settled")
+    }
+
     /// THE SCREEN IS JUDGED BY THE LAUNCH DAY IT WAS OPENED WITH (ovation#914), so the
     /// day Settings holds reaches the screen rather than stopping at the source.
     @Test("a screen opened with a launch day after the draft's work refuses Review in the launch rule's words")

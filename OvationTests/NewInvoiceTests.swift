@@ -185,6 +185,64 @@ struct NewInvoiceTests {
         #expect(problems.open.first?.sentence.contains("could not read the clients") == true)
     }
 
+    @Test("a clients read that works again takes back the notice that they could not be read")
+    func aClientsReadThatWorksAgainSettlesItsNotice() async throws {
+        let (container, _) = try Self.store(clients: ["Gallery Nine"])
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let problems = Self.problems()
+        var clientsFail = true
+        let source = InvoiceListSource(
+            read: {
+                let reader = ModelContext(container)
+                return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
+                        clients: try reader.fetch(FetchDescriptor<Client>()))
+            },
+            problems: problems, now: { Self.noon },
+            makeReader: { ModelContext(container) },
+            readClients: { reader in
+                if clientsFail { throw CocoaError(.fileReadUnknown) }
+                return try reader.fetch(FetchDescriptor<Client>())
+            })
+        defer { source.stop() }
+
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+        #expect(problems.open.count == 1, "the failed read was not reported")
+        clientsFail = false
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+
+        #expect(problems.open.isEmpty, "the clients were read and the notice that they could not be still stands")
+    }
+
+    /// TWO FAILURES ARE TWO PROBLEMS. `ProblemsStore.raise` keys on kind plus
+    /// subject and overwrites the sentence, so a clients read raised under the
+    /// list read's own key would leave only whichever spoke last.
+    @Test("a failed clients read and a failed list read each keep their own sentence")
+    func aFailedClientsReadDoesNotReplaceAFailedListRead() async throws {
+        let (container, _) = try Self.store(clients: ["Gallery Nine"])
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let problems = Self.problems()
+        var listFails = false
+        let source = InvoiceListSource(
+            read: {
+                if listFails { throw CocoaError(.fileReadUnknown) }
+                let reader = ModelContext(container)
+                return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
+                        clients: try reader.fetch(FetchDescriptor<Client>()))
+            },
+            problems: problems, now: { Self.noon },
+            makeReader: { ModelContext(container) },
+            readClients: { _ in throw CocoaError(.fileReadUnknown) })
+        defer { source.stop() }
+
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+        listFails = true
+        source.reread()
+
+        let sentences = problems.open.map(\.sentence)
+        #expect(sentences.count == 2, "one failed read's sentence took the place of the other's")
+        #expect(sentences.contains { $0.contains("could not read the clients") })
+    }
+
     /// THE CONTROL. A store holding no client is read, and holds none: an empty
     /// list and no report, which the case above must not be mistaken for.
     @Test("a store with no client at all gives an empty list and reports nothing")
