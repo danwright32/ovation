@@ -195,7 +195,7 @@ final class YearEndExportCommand {
         let range = Self.range(for: now)
         let year = BusinessCalendar.year(for: now)
         // THE TASK STAYS ON THIS ACTOR AND THE WORK DOES NOT. Only values cross
-        // into the detached work below, so nothing main-actor-isolated (this
+        // into the work below, which runs on a thread of its own, so nothing main-actor-isolated (this
         // command, the problems store, the callback) is ever touched off it.
         Task { @MainActor in
             let outcome = await Self.offTheMainActor(directory: directory,
@@ -250,7 +250,7 @@ final class YearEndExportCommand {
     /// The same work, awaited from the main actor without running on it.
     ///
     /// IT TAKES THE RECORD'S URL RATHER THAN THE LOG, so that only values cross
-    /// into the detached work: `ExportRunLog` holds a `FileManager`, which is not
+    /// into the work on its own thread: `ExportRunLog` holds a `FileManager`, which is not
     /// one, and passing it would be the compiler correctly refusing a race.
     nonisolated static func offTheMainActor(directory: URL, runRecord: URL, documents: URL,
                                             range: TaxExportRange, now: Date,

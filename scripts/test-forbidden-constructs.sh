@@ -972,8 +972,8 @@ check "the scratch store rule can be named by an exemption" \
 #
 # Dispatch's global queues share one pool of threads that stops growing at a
 # ceiling, and a thread made to wait holds its place there. Each refused shape
-# and each allowed line is planted in a plain type. The planted file is the
-# year end export's old line, a global queue two lines inside a continuation.
+# and each allowed line is planted in a plain type. The planted file puts a
+# global queue two lines inside a continuation.
 # ---------------------------------------------------------------------------
 check "the shared pool rule names a global queue" \
     "$(printf '%s\n' "$POOLED" | grep -c -F 'DispatchQueue.global(')" "2"
@@ -1087,7 +1087,7 @@ check "the shared pool rule can be named by an exemption" \
 # THE COOPERATIVE POOL RULE NEVER SENDS PEOPLE TO THE POOL THE SHARED POOL RULE
 # REFUSES. A sentence telling whoever wrote a detached task to use a global
 # queue would have the two rules answer each other for ever.
-check "the cooperative pool rule no longer recommends a global queue" \
+check "the cooperative pool rule does not recommend a global queue" \
     "$(run_on "$WORK/bad-Task.detached" | grep -c 'global queue, which grows')" "0"
 check "and names the helper in its place" \
     "$(run_on "$WORK/bad-Task.detached" | grep -c '^blocking work on the cooperative pool: .*BlockingWork')" "1"
