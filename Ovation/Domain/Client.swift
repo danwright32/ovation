@@ -215,9 +215,14 @@ extension OvationSchemaV12 {
         /// every recipient (PRD 5.10, L64). It is not this function's job, and doing
         /// it here refused a value Dan writes on purpose.
         private static func addresses(in value: String) -> [String] {
-            value.split(whereSeparator: { $0 == "," || $0 == ";" })
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .filter { !$0.isEmpty }
+            ClientAddresses.parts(of: value)
+        }
+
+        /// Every address that is this client's own: whoever booked, and where their
+        /// invoices go instead where that differs. What a send is compared with to
+        /// say whether it was addressed to the client (ovation#1017).
+        var ownAddresses: ClientAddresses {
+            ClientAddresses(fields: [email, contractEmail])
         }
 
         /// Nil where the value is fine, otherwise what is wrong with it.

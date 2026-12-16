@@ -260,7 +260,12 @@ struct WritersReachTheScreenTests {
     /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
     /// the panel from the menu's action and presses it, from RootView down, and the
     /// case above counts it.
-    private static let askingPanelWriters: Set<String> = ["writeCancellation"]
+    ///
+    /// ovation#1017. And the write reached through the asking panel on a TEST
+    /// invoice, one whose sends all missed its client, which this suite's draft is
+    /// not either. `DeleteTestInvoicePanelTests` opens that panel the same way and
+    /// presses Delete it, from RootView down.
+    private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion"]
 
     @Test("the Clients screen is given the tax status, payment terms and shared address writes")
     func theclientsScreenIsGivenItsWrites() async throws {
@@ -819,9 +824,11 @@ struct WritersReachTheScreenTests {
         #expect(Set(kept) == ["onScreen",
                               // The window's own: which row and which client are
                               // selected, the review floating over either screen,
-                              // and what the list asked and was refused.
+                              // what the list asked and was refused, and what it
+                              // says was done to an invoice that is gone
+                              // (ovation#1017), which opening any invoice clears.
                               "selectedClient", "selectedInvoice", "openReview",
-                              "reviewOnScreen", "settling", "refusedOnTheList"],
+                              "reviewOnScreen", "settling", "refusedOnTheList", "doneOnTheList"],
                 "the shell keeps \(kept.sorted())")
     }
 

@@ -96,6 +96,10 @@ struct ShellView: View {
     /// cancelling and redrafting it, answering with what happened. Nil where this
     /// launch has no store to write to, and then the Edit menu has no action.
     var writeCancellation: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?
+    /// ovation#1017, PRD 1f. Deleting the test invoice on screen outright, answering
+    /// with what happened. Nil where this launch has no store to write to, and then
+    /// the Edit menu has no action.
+    var writeTestInvoiceDeletion: ((PersistentIdentifier) async -> DeleteTestInvoice.Outcome)?
     /// ovation#951, PRD 11a to 11e. One change to the correction of the sent
     /// invoice on screen: opening it, changing it or discarding it, answering with a
     /// sentence where it changed nothing. Nil where this launch has no store to
@@ -209,6 +213,15 @@ struct ShellView: View {
         /// Discard correction's question, or why it is not discarded. Held
         /// here for the reason the cancel panel is.
         var correctionAsking: CorrectionAsking?
+        /// ovation#1017. The asking panel for deleting this test invoice, or nil
+        /// while it is closed. Held here for the reason the cancel panel is.
+        var testDeletionAsking: DeleteTestInvoiceAsking?
+
+        /// Whether one of the screen's asking panels is open. The screen asks one
+        /// thing at a time, so each panel opens only while this is false.
+        var isAsking: Bool {
+            cancelAsking != nil || correctionAsking != nil || testDeletionAsking != nil
+        }
     }
 
     /// The invoice being worked on and what the shell holds about it, or nil while
@@ -231,6 +244,10 @@ struct ShellView: View {
     /// Why the last Mark unsent or Send from the list did not happen, said on the
     /// list where it was pressed (L109).
     @State private var refusedOnTheList: String?
+    /// What the last action that left an invoice for the list did, said on the list
+    /// because the invoice it was done to is no longer there to say it over
+    /// (ovation#1017). Dropped when an invoice is opened.
+    @State private var doneOnTheList: String?
 
     /// What a destination with no screen behind it says about itself. A constant
     /// because a test counts them, and because the same words appear once per
@@ -333,6 +350,10 @@ struct ShellView: View {
             return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."
         }
+        if onScreen?.testDeletionAsking != nil {
+            return "The \(InvoiceEditCommand.deleteTestInvoiceTitle) panel is open. "
+                 + "Close it before starting a new invoice."
+        }
         return nil
     }
 
@@ -364,6 +385,7 @@ struct ShellView: View {
     /// taking its place, with no route to remember it on.
     private func show(_ id: PersistentIdentifier?) {
         if onScreen?.id != id { tellTheWriterItWasLeft() }
+        if id != nil { doneOnTheList = nil }
         onScreen = id.map { OnScreen(id: $0, presenter: openInvoice?($0)) }
         publishWhatIsOpen()
     }
@@ -957,6 +979,9 @@ struct ShellView: View {
         edits?.editAndResend = writeCorrection == nil ? nil : { invoice in
             Task { await corrected(invoice, .open) }
         }
+        edits?.deleteTestInvoice = writeTestInvoiceDeletion == nil ? nil : { invoice in
+            askToDeleteTheTest(invoice)
+        }
     }
 
     // MARK: correcting a sent invoice (ovation#951)
@@ -999,7 +1024,7 @@ struct ShellView: View {
     /// Opens Discard correction's panel on its question, or on the refusal where
     /// the screen already knows the correction may not be discarded.
     private func askToDiscardTheCorrection(of invoice: PersistentIdentifier) {
-        guard let held = onScreen, held.id == invoice, held.cancelAsking == nil,
+        guard let held = onScreen, held.id == invoice, !held.isAsking,
               let facts = held.presenter?.correction else { return }
         onScreen?.correctionAsking = .discard(invoice, question: facts.discardQuestion,
                                               consequence: facts.discardConsequence,
@@ -1047,7 +1072,7 @@ struct ShellView: View {
     /// the panel floats over that screen and names its number, so a press that
     /// arrives about any other invoice opens nothing.
     private func askToCancel(_ invoice: PersistentIdentifier) {
-        guard let held = onScreen, held.id == invoice, held.correctionAsking == nil,
+        guard let held = onScreen, held.id == invoice, !held.isAsking,
               let facts = held.presenter?.cancelling else { return }
         onScreen?.cancelAsking = CancelInvoiceAsking(
             invoice: invoice, number: facts.number, refusal: facts.refusal,
@@ -1065,6 +1090,15 @@ struct ShellView: View {
                     pressedTheCorrectionPanel(press)
                 },
                 escape: asking.escapes ? { pressedTheCorrectionPanel(asking.wayOut) } : nil)
+        }
+        if let asking = held.testDeletionAsking, asking.invoice == held.id {
+            return InvoiceScreenView.AskingControls(
+                panel: asking.panel,
+                press: { action in
+                    guard let press = DeleteTestInvoiceAsking.Press(rawValue: action.id) else { return }
+                    pressedTheTestDeletionPanel(press)
+                },
+                escape: asking.escapes ? { pressedTheTestDeletionPanel(asking.wayOut) } : nil)
         }
         guard let asking = held.cancelAsking, asking.invoice == held.id else { return nil }
         return InvoiceScreenView.AskingControls(
@@ -1113,6 +1147,58 @@ struct ShellView: View {
         // was made from, the panel included, is drawn over it.
         case .open(let draft):
             show(draft)
+        }
+    }
+
+    // MARK: deleting a test invoice (ovation#1017)
+
+    /// Opens the asking panel for the test invoice the menu was describing, on the
+    /// question, or on the refusal where the screen already knows of one.
+    ///
+    /// ONLY FOR THE INVOICE ON SCREEN, and only where it is a test invoice: the
+    /// panel floats over that screen and names its number.
+    private func askToDeleteTheTest(_ invoice: PersistentIdentifier) {
+        guard let held = onScreen, held.id == invoice, !held.isAsking,
+              let facts = held.presenter?.deletingTheTest else { return }
+        onScreen?.testDeletionAsking = DeleteTestInvoiceAsking(
+            invoice: invoice, number: facts.number, refusal: facts.refusal)
+    }
+
+    private func pressedTheTestDeletionPanel(_ press: DeleteTestInvoiceAsking.Press) {
+        guard var asking = onScreen?.testDeletionAsking else { return }
+        switch asking.press(press) {
+        case .nothing:
+            onScreen?.testDeletionAsking = asking
+        case .close:
+            onScreen?.testDeletionAsking = nil
+        case .write:
+            onScreen?.testDeletionAsking = asking
+            Task { await deletedTheTest(asking.invoice) }
+        }
+    }
+
+    /// Deletes the test invoice, then leaves it for the list, which says what was
+    /// done: there is no invoice left to say it over. A refusal stays in the panel,
+    /// over the invoice read again.
+    private func deletedTheTest(_ invoice: PersistentIdentifier) async {
+        guard let write = writeTestInvoiceDeletion else { return }
+        let outcome = await write(invoice)
+        guard var asking = onScreen?.testDeletionAsking, asking.invoice == invoice else {
+            // The panel is gone, so a refusal has nowhere to be said. A delete that
+            // landed is still said on the list, once the list is what is showing.
+            readAgain()
+            publishWhatIsOpen()
+            if case .deleted(let said) = outcome, onScreen == nil { doneOnTheList = said }
+            return
+        }
+        switch asking.finished(outcome) {
+        case .stay:
+            onScreen?.testDeletionAsking = asking
+            readAgain()
+            publishWhatIsOpen()
+        case .leave(let said):
+            leaveTheInvoice()
+            doneOnTheList = said
         }
     }
 
@@ -1202,8 +1288,8 @@ struct ShellView: View {
                     // RESERVED AT THE FOOT, never laid over the rows, so a refusal
                     // cannot cover the last one at the real count (L189).
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if let refusedOnTheList {
-                            Text(refusedOnTheList)
+                        if let said = refusedOnTheList ?? doneOnTheList {
+                            Text(said)
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(OvationPalette.ink)
                                 .padding(.horizontal, 24)
