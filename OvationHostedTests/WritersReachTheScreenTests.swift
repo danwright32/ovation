@@ -706,6 +706,95 @@ struct WritersReachTheScreenTests {
         #expect(reopened?.contains(refusal) == false, "the panel opened saying the refusal of an earlier date")
     }
 
+    // ONE DATE AT A TIME. While a date is with its writer nothing starts another
+    // or opens or closes a date panel, so the answer is always the answer to the
+    // panel on screen, or to no panel at all.
+
+    @Test("a second Save while the first date is with the writer writes nothing more, and the panel waits for the one answer")
+    func asecondSaveWhileADateIsOutIsIgnored() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        #expect(try await Self.current(in: shell)?.dateIsOut == true)
+        try await shell.screenInspection.inspect { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
+        #expect(try await Self.anotherDatePanel(in: shell) != nil)
+        #expect(heard.names == ["2026-11-26"], "a second press wrote the date again")
+
+        dates.answer()
+        let words = try await Self.anotherDatePanel(in: shell) { $0 == nil }
+        #expect(words == nil, "the one answer did not close the panel")
+        #expect(heard.names == ["2026-11-26"], "a second press wrote the date again")
+        #expect(try await Self.current(in: shell)?.dateIsOut == false)
+    }
+
+    @Test("Cancel while a date is with the writer leaves the panel, and the writer's refusal is said in it")
+    func cancelWhileADateIsOutIsIgnored() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        #expect(try await Self.cancelAnotherDate(in: shell), "the panel was gone before Cancel could be pressed")
+        #expect(try await Self.anotherDatePanel(in: shell) != nil,
+                "Cancel closed a panel whose date was still with the writer")
+
+        dates.answer(refusal)
+        let words = try await Self.anotherDatePanel(in: shell) { $0?.contains(refusal) == true }
+        #expect(words?.contains(refusal) == true, "the refusal was not said in the panel that asked")
+    }
+
+    @Test("Another date does not open while a term is with the writer, so the term's refusal is said on the screen and in no panel")
+    func noDatePanelOpensWhileADateIsOut() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.sendIsUnsettled.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.chooseATerm(Self.today, in: shell)
+        await dates.arrived()
+        try await Self.askAnotherDate(in: shell)
+        #expect(try await Self.anotherDatePanel(in: shell) == nil,
+                "a date panel opened while another date was still with the writer")
+
+        dates.answer(refusal)
+        let said = try await Self.words(on: shell) { $0.contains(refusal) }
+        #expect(said.filter { $0 == refusal }.count == 1)
+        #expect(try await Self.anotherDatePanel(in: shell) == nil)
+    }
+
+    @Test("an edit to the field drops the refusal of the date that was in it, from the panel and from the screen")
+    func anEditDropsTheRefusal() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        dates.answer(refusal)
+        let refused = try await Self.anotherDatePanel(in: shell) { $0?.contains(refusal) == true }
+        try #require(refused?.contains(refusal) == true, "the refusal never reached the panel, so nothing below is judged")
+
+        // As the field does when it is typed in (DueDateControlTests holds that).
+        try await shell.screenInspection.inspect { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(AnotherDatePanel.self).actualView().edited()
+        }
+        let edited = try await Self.words(on: shell) { !$0.contains(refusal) }
+        #expect(try await Self.anotherDatePanel(in: shell) != nil, "an edit closed the panel")
+        #expect(!edited.contains(refusal), "the refusal of a date no longer in the field is still said")
+    }
+
     /// A REFUSAL USUALLY MEANS THE INVOICE CHANGED UNDERNEATH THE SCREEN, and an
     /// invoice that was sent offers no due date to change, so the panel the date was
     /// typed in cannot be drawn to say so.
@@ -986,6 +1075,10 @@ struct WritersReachTheScreenTests {
         // was written.
         let setTime = try #require(screen.setTime)
         setTime(draft.shoot.persistentModelID, .start, ClockTime("20:00"))
+        // The time is answered before the date is pressed: the head's answer drops
+        // a date's refusal, so the two are held together only in this order.
+        try #require(try await Self.eventually(in: shell) { $0?.refused != nil },
+                     "the time's refusal never reached the head")
         let setDueDate = try #require(screen.setDueDate)
         setDueDate(today)
         let answerTax = try #require(screen.answerTax)

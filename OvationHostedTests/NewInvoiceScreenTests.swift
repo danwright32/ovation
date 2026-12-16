@@ -59,13 +59,17 @@ struct NewInvoiceScreenTests {
     ///   - stored: a store made beforehand with `store(clients:)`, for a case that
     ///     needs an invoice in the list the window is built with. The window reads
     ///     its list once, as it is built.
-    ///   - refusing: where given, every change from the head is refused with this
-    ///     sentence in place of being written.
+    ///   - refusing: where given, every change from the head that `refusingWhere`
+    ///     picks is refused with this sentence in place of being written.
+    ///   - holdingDates: where given, a date of the work is held unanswered until
+    ///     the case answers it, and nothing is written.
     ///   - edits: where given, the window has the Edit menu and a writer for
     ///     Delete this draft, which is what the menu's entry opens the panel with.
     private static func world(clients names: [String] = ["Gallery Nine", "Larkspur Strings"],
                               over stored: (ModelContainer, [PersistentIdentifier])? = nil,
                               refusing: String? = nil,
+                              refusingWhere: @escaping (FromScratchChange) -> Bool = { $0 != .left },
+                              holdingDates: WritersReachTheScreenTests.HeldAnswers? = nil,
                               edits: InvoiceEditCommand? = nil,
                               showing destination: Destination = .invoices) throws -> World {
         let (container, clients) = try stored ?? store(clients: names)
@@ -89,7 +93,8 @@ struct NewInvoiceScreenTests {
             writeFromScratch: { invoice, change in
                 writes.begin()
                 defer { writes.end() }
-                if let refusing, change != .left { return refusing }
+                if case .workDay = change, let holdingDates { return await holdingDates.hold() }
+                if let refusing, refusingWhere(change) { return refusing }
                 do {
                     try await FromScratchDrafter(modelContainer: container).apply(change, to: invoice)
                     return nil
@@ -453,6 +458,76 @@ struct NewInvoiceScreenTests {
         let reopened = try await Self.datePanel(in: world.shell) { $0.panel != nil }
         #expect(reopened.panel != nil, "the panel did not open again")
         #expect(reopened.panel?.refused == nil)
+    }
+
+    @Test("a second Save of the date of the work while the first is with the writer asks the writer once")
+    func asecondSaveOfTheDateOfTheWorkIsIgnored() async throws {
+        let dates = WritersReachTheScreenTests.HeldAnswers()
+        let world = try Self.world(holdingDates: dates)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let panel = try await Self.askingForTheDate(in: world)
+        let workDay = try #require(BusinessCalendar.day(forKey: "2026-11-10"))
+
+        panel.save(workDay)
+        await dates.arrived()
+        #expect(try await Self.current(in: world.shell)?.dateIsOut == true)
+        panel.save(workDay)
+        #expect(try await Self.datePanel(in: world.shell).panel != nil)
+        #expect(world.writes.asked == 1, "a second press asked the writer again")
+
+        dates.answer()
+        let saved = try await Self.datePanel(in: world.shell) { $0.panel == nil }
+        #expect(saved.panel == nil, "the one answer did not close the panel")
+        #expect(world.writes.asked == 1, "a second press asked the writer again")
+    }
+
+    /// THE HEAD SAYS ITS LAST WRITE'S REFUSAL AND NO OLDER ONE, whichever of its
+    /// controls each write came from.
+    @Test("a date of the work the writer accepts clears the refusal of a client the head was saying")
+    func anAcceptedDateClearsTheHeadsRefusal() async throws {
+        let refusal = FromScratchChangeRefusal.clientNotHeld.sentence
+        let world = try Self.world(refusing: refusal, refusingWhere: {
+            if case .client = $0 { return true }
+            return false
+        })
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+        try Self.choose(.client(world.clients[0]), on: screen)
+        _ = try await Self.screen(in: world.shell, "the refusal never reached the head") { $0.refused == refusal }
+
+        try Self.choose(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), on: screen)
+        let dated = try await Self.screen(in: world.shell, "the head never read the date back") {
+            $0.presenter.fromScratch?.workDay == "10 Nov 2026"
+        }
+
+        #expect(dated.refused == nil, "the head still says a refusal older than its last write")
+        #expect(!(try await Self.datePanel(in: world.shell).words.contains(refusal)))
+    }
+
+    @Test("a client the writer accepts clears the refusal of a date of the work the head was saying")
+    func anAcceptedChangeClearsADatesRefusal() async throws {
+        let refusal = FromScratchChangeRefusal.carriesTheClientsMoney.sentence
+        let world = try Self.world(refusing: refusal, refusingWhere: {
+            if case .workDay = $0 { return true }
+            return false
+        })
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+        // With no panel open, as a refusal that outlives its panel is held.
+        try Self.choose(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), on: screen)
+        _ = try await Self.screen(in: world.shell, "the refusal never reached the screen") { $0.refusedDate == refusal }
+        #expect(try await Self.datePanel(in: world.shell).words.filter { $0 == refusal }.count == 1)
+
+        try Self.choose(.client(world.clients[0]), on: screen)
+        let chosen = try await Self.screen(in: world.shell, "the head never read the client back") {
+            $0.presenter.client == "Gallery Nine"
+        }
+
+        #expect(chosen.refusedDate == nil, "the head still says a refusal older than its last write")
+        #expect(!(try await Self.datePanel(in: world.shell).words.contains(refusal)))
     }
 
     @Test("a date of the work the writer accepts closes its panel, and the head reads the date back")

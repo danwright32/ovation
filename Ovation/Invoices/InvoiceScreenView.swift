@@ -47,15 +47,18 @@ struct InvoiceScreenView: View {
     /// ovation#473. What saving a due date does, or nil where the caller has
     /// nowhere for it to go yet.
     var setDueDate: ((BusinessDate) -> Void)?
-    /// Why the last date was not saved, said rather than swallowed (L109): the due
-    /// date, typed or chosen from its list, the date of the work or a shoot's day.
-    /// The panel the date was typed in says it, and the head does where no such
-    /// panel is open.
+    /// Why the last date asked to be saved was not, said rather than swallowed
+    /// (L109). SAID ONCE: by the date panel that is open, and by the head where
+    /// none is, so it is never missing and never drawn twice.
     var refusedDate: String?
     /// How many dates the shell has seen saved. The panel a date was typed in is
     /// closed each time it moves and never on the press, because only the answer
     /// says whether the date was saved.
     var datesSaved = 0
+    /// Whether a date is with its writer. Until it answers nothing opens or closes
+    /// a date panel, so the answer is said in the panel that asked or, with none
+    /// open, in the head, and never in a panel opened since.
+    var dateIsOut = false
     /// Drops `refusedDate`: it has been read, or a date is about to be asked for
     /// again and it is not the answer to that one.
     var forgetRefusedDate: (() -> Void)?
@@ -352,12 +355,13 @@ struct InvoiceScreenView: View {
                 Self.lineSheet(line, types: presenter.serviceTypes, change: change,
                                close: { lineBeingChanged = nil })
             } else if let day = shootDayBeingChanged, let change = changeTheCorrection {
-                Self.shootDaySheet(day, refused: refusedDate, change: change, close: cancelTheDate)
+                Self.shootDaySheet(day, refused: refusedDate, change: change, close: cancelTheDate,
+                                   edited: dropTheRefusedDate)
             } else if anotherDateIsOpen, presenter.mayEdit, let save = dueSetter,
                       let first = presenter.dueChoices.first {
                 FloatingSheet(below: 0, escape: cancelTheDate) {
                     AnotherDatePanel(due: presenter.due, example: first.day, refused: refusedDate,
-                                     save: save, close: cancelTheDate)
+                                     save: save, close: cancelTheDate, edited: dropTheRefusedDate)
                 }
             } else if workDateIsOpen, let head = presenter.fromScratch,
                       let change = changeFromScratch {
@@ -365,7 +369,7 @@ struct InvoiceScreenView: View {
                     AnotherDatePanel(asks: .workDay, due: head.workDay ?? "",
                                      example: head.today, refused: refusedDate,
                                      save: { change(.workDay($0)) },
-                                     close: cancelTheDate)
+                                     close: cancelTheDate, edited: dropTheRefusedDate)
                 }
             }
         }
@@ -544,21 +548,22 @@ struct InvoiceScreenView: View {
     static func shootDaySheet(_ day: InvoiceScreenPresenter.Correcting.ShootDay,
                               refused: String? = nil,
                               change: @escaping (CorrectionChange) -> Void,
-                              close: @escaping () -> Void) -> some View {
+                              close: @escaping () -> Void,
+                              edited: @escaping () -> Void = {}) -> some View {
         FloatingSheet(below: 0, escape: close) {
             AnotherDatePanel(asks: .shootDay, due: day.day, example: day.example,
                              refused: refused,
                              save: { change(.shootDay(shoot: day.shoot, $0)) },
-                             close: close)
+                             close: close, edited: edited)
         }
     }
 
     // MARK: asking for a date
 
-    /// Whether a date panel is on screen: the due date's, the date of the work's
-    /// or a shoot's day. EACH FLAG WITH THE OVERLAY'S OWN CONDITION FOR DRAWING
-    /// IT, so a refusal that also takes the panel away is said in the head in the
-    /// same pass, not hidden behind a flag with no panel under it.
+    /// Whether a date panel is on screen. EACH FLAG WITH THE OVERLAY'S OWN
+    /// CONDITION FOR DRAWING IT, so a refusal that also takes the panel away is
+    /// said in the head in the same pass, not hidden behind a flag with no panel
+    /// under it.
     private var aDatePanelIsOpen: Bool {
         (anotherDateIsOpen && canAskAnotherDate)
             || (workDateIsOpen && presenter.fromScratch != nil && changeFromScratch != nil)
@@ -572,10 +577,18 @@ struct InvoiceScreenView: View {
         aDatePanelIsOpen ? nil : refusedDate
     }
 
+    /// Drops the refusal being held, where one is: it has been read, or it is not
+    /// about the date now being asked for.
+    private func dropTheRefusedDate() {
+        if refusedDate != nil { forgetRefusedDate?() }
+    }
+
     /// Opens a date panel with nothing said in it: a refusal of an earlier date is
-    /// not the answer to the one about to be typed.
+    /// not the answer to the one about to be typed. NOT WHILE A DATE IS WITH ITS
+    /// WRITER, or that date's answer would be said in this panel.
     private func askForADate(_ open: () -> Void) {
-        forgetRefusedDate?()
+        guard !dateIsOut else { return }
+        dropTheRefusedDate()
         open()
     }
 
@@ -586,10 +599,13 @@ struct InvoiceScreenView: View {
     }
 
     /// Cancel and Escape. A refusal read in the panel goes with it, or the head
-    /// would start saying it once the panel is gone.
+    /// would start saying it once the panel is gone. NOT WHILE A DATE IS WITH ITS
+    /// WRITER: the date may already be saved, and the answer to the press is what
+    /// closes the panel then.
     private func cancelTheDate() {
+        guard !dateIsOut else { return }
         closeTheDatePanels()
-        forgetRefusedDate?()
+        dropTheRefusedDate()
     }
 
     /// How a test finds the band.

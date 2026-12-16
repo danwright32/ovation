@@ -117,10 +117,13 @@ struct CorrectionScreenTests {
     ///   sentence in place of being written. The corrector's own rules refuse no day
     ///   that leaves the correction open to change, and a race that would is not one
     ///   a test can hold still.
+    /// - Parameter holdingDueDates: where given, a due date is held unanswered until
+    ///   the case answers it, and nothing is written.
     private static func window(_ world: World, heard: Heard, edits: InvoiceEditCommand,
                                writes: Bool = true, reviews: Bool = false,
                                payments: Bool = false,
-                               refusingShootDays: String? = nil) -> RootView {
+                               refusingShootDays: String? = nil,
+                               holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.email = "c0@example.example"
@@ -147,6 +150,7 @@ struct CorrectionScreenTests {
             writeCorrection: writes ? { invoice, change in
                 heard.changes.append(change)
                 if case .shootDay = change, let refusingShootDays { return refusingShootDays }
+                if case .dueDate = change, let holdingDueDates { return await holdingDueDates.hold() }
                 return await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
             } : nil,
             edits: edits,
@@ -244,9 +248,11 @@ struct CorrectionScreenTests {
     /// The window on screen with the invoice open and Edit and resend pressed.
     private static func correcting(_ world: World, heard: Heard, edits: InvoiceEditCommand,
                                    reviews: Bool = false,
-                                   refusingShootDays: String? = nil) async throws -> ShellView {
+                                   refusingShootDays: String? = nil,
+                                   holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil) async throws -> ShellView {
         let shell = try shell(of: window(world, heard: heard, edits: edits, reviews: reviews,
-                                         refusingShootDays: refusingShootDays))
+                                         refusingShootDays: refusingShootDays,
+                                         holdingDueDates: holdingDueDates))
         ViewHosting.host(view: shell)
         try await open(world, in: shell)
         #expect(InvoiceEditCommand.offersToEditAndResend(edits.open),
@@ -519,28 +525,88 @@ struct CorrectionScreenTests {
 
     /// A correction's due date is typed into the invoice's own panel and answered by
     /// the corrector, so the panel has to hear the corrector's answer too.
+    ///
+    /// THE SHOOT MOVES UNDERNEATH THE SCREEN, as a second window's change would move
+    /// it, and the invoice's date with it, past the due date the field is holding.
+    /// So the panel's own Save hands over a date the corrector refuses while the
+    /// correction can still be changed.
     @Test("a due date the corrector refuses leaves Another date open, with the refusal said in it and nowhere else")
     func aRefusedDueDateStaysInThePanel() async throws {
         let world = try Self.world()
         let heard = Heard()
         let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
         defer { ViewHosting.expel() }
-        let early = try Self.day("2026-08-01")
         let refusal = InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence
 
         try await Self.askAnotherDate(in: shell)
-        let panel = try #require(try await Self.wait(in: shell) { $0.datePanel != nil }.datePanel,
-                                 "Another date opened no panel")
-        // As the panel's own Save does once it has read the date (DueDateControlTests
-        // holds that).
-        panel.save(early)
+        let open = try await Self.wait(in: shell) { $0.datePanel != nil }
+        try #require(open.datePanel?.due == "12 Sep 2026", "Another date opened no panel holding the due date")
+        let shoot = try #require(open.presenter?.correction?.shootDays.first?.shoot)
+        try await world.make(.shootDay(shoot: shoot, try Self.day("2026-10-01")))
+        try await Self.onScreen(shell) { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
         let refused = try await Self.wait(in: shell) { $0.datePanel?.refused == refusal }
 
-        #expect(heard.changes == [.open, .dueDate(early)])
+        #expect(heard.changes == [.open, .dueDate(try Self.day("2026-09-12"))])
+        #expect(refused.presenter?.issued == "1 Oct 2026",
+                "the screen never read the moved shoot, so the refusal below is not the corrector's")
         #expect(refused.datePanel != nil, "a refused date closed the panel as though it was saved")
         #expect(refused.datePanel?.refused == refusal)
         #expect(Self.times(refusal, isSaidIn: refused) == 1)
-        #expect(refused.presenter?.due == "12 Sep 2026")
+    }
+
+    @Test("a second Save on a correction while the first due date is with the corrector asks the corrector once")
+    func asecondSaveOnACorrectionIsIgnored() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let dates = WritersReachTheScreenTests.HeldAnswers()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand(),
+                                              holdingDueDates: dates)
+        defer { ViewHosting.expel() }
+        let due = try Self.day("2026-09-12")
+
+        try await Self.askAnotherDate(in: shell)
+        try await Self.onScreen(shell) { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
+        await dates.arrived()
+        try await Self.onScreen(shell) { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
+        #expect(try await Self.look(at: shell).datePanel != nil)
+        #expect(heard.changes == [.open, .dueDate(due)], "a second press asked the corrector again")
+
+        dates.answer()
+        let saved = try await Self.wait(in: shell) { $0.datePanel == nil }
+        #expect(saved.datePanel == nil, "the one answer did not close the panel")
+        #expect(heard.changes == [.open, .dueDate(due)], "a second press asked the corrector again")
+    }
+
+    @Test("a time the corrector accepts clears the refusal of a shoot day the head was saying")
+    func anAcceptedTimeClearsAShootDaysRefusal() async throws {
+        let world = try Self.world()
+        let refusal = InvoiceChargesRefusal.noSuchShoot.sentence
+        let shell = try await Self.correcting(world, heard: Heard(), edits: InvoiceEditCommand(),
+                                              refusingShootDays: refusal)
+        defer { ViewHosting.expel() }
+        let before = try await Self.look(at: shell)
+        let change = try #require(before.correcting?.change)
+        let shoot = try #require(before.presenter?.correction?.shootDays.first?.shoot)
+        let nine = try #require(ClockTime("21:00"))
+
+        // With no panel open, as a refusal that outlives its panel is held.
+        change(.shootDay(shoot: shoot, try Self.day("2026-09-05")))
+        let said = try await Self.wait(in: shell) { Self.times(refusal, isSaidIn: $0) == 1 }
+        try #require(Self.times(refusal, isSaidIn: said) == 1, "the refusal never reached the head")
+
+        change(.endTime(shoot: shoot, nine))
+        let timed = try await Self.wait(in: shell) {
+            $0.presenter?.shoots.first?.end == nine && Self.times(refusal, isSaidIn: $0) == 0
+        }
+
+        #expect(timed.presenter?.shoots.first?.end == nine)
+        #expect(Self.times(refusal, isSaidIn: timed) == 0, "the head still says a refusal older than its last write")
     }
 
     /// The correction's own send starts underneath the screen, as a second window's

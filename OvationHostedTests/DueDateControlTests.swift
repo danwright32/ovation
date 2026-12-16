@@ -198,6 +198,53 @@ struct DueDateControlTests {
         #expect(pressed.closed == 0, "the panel closed before its save was answered")
     }
 
+    /// A refusal answers the date that was in the field when Save was pressed, so an
+    /// edit is what lets its holder drop it before the panel says it beside another.
+    @Test("an edit to the field is reported, and opening the panel is not one")
+    func anEditIsReported() async throws {
+        final class Heard { var edits = 0 }
+        let heard = Heard()
+        let panel = AnotherDatePanel(due: "26 Nov 2026", example: BusinessCalendar.day(forKey: "2026-11-12")!,
+                                     refused: "This invoice has been sent, so its date stays.",
+                                     save: { _ in }, close: {}, edited: { heard.edits += 1 })
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+        try await panel.inspection.inspect { _ in }
+        #expect(heard.edits == 0)
+
+        try await panel.inspection.inspect { view in
+            try view.find(ViewType.TextField.self).setInput("next Tuesday")
+        }
+        for _ in 0..<200 where heard.edits == 0 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(heard.edits == 1)
+    }
+
+    /// The date that cannot be read is the one in the field now, and the writer's
+    /// refusal was about a date that is no longer there.
+    @Test("a date that cannot be read is the one sentence the panel says, over a refusal of the date before it")
+    func onlyTheCurrentSentenceIsSaid() async throws {
+        let refusal = "This invoice has been sent, so its date stays."
+        let panel = AnotherDatePanel(due: "26 Nov 2026", example: BusinessCalendar.day(forKey: "2026-11-12")!,
+                                     refused: refusal, save: { _ in }, close: {})
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+        try await panel.inspection.inspect { view in
+            try view.find(ViewType.TextField.self).setInput("next Tuesday")
+        }
+        try await panel.inspection.inspect { view in
+            try view.find(button: "Save").tap()
+        }
+        final class Seen { var words: [String] = [] }
+        let seen = Seen()
+        try await panel.inspection.inspect { view in
+            seen.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+        #expect(seen.words.contains("Not a date Ovation can read. Write it like 12 Nov 2026."))
+        #expect(!seen.words.contains(refusal))
+    }
+
     @Test("Cancel closes the panel and saves nothing")
     func cancelClosesThePanel() async throws {
         let pressed = Pressed()

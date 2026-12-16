@@ -177,6 +177,10 @@ struct AnotherDatePanel: View {
     let save: (BusinessDate) -> Void
     /// What Cancel does.
     let close: () -> Void
+    /// Told each time the field's text changes. `refused` answers the date that
+    /// was in the field when Save was pressed, so whoever holds it drops it here
+    /// and the panel never says it beside a date it was not about.
+    let edited: () -> Void
 
     @State private var typed: String
     @State private var badlyTyped = false
@@ -184,13 +188,15 @@ struct AnotherDatePanel: View {
     let inspection = Inspection<Self>()
 
     init(asks: Asks = .due, due: String, example: BusinessDate, refused: String?,
-         save: @escaping (BusinessDate) -> Void, close: @escaping () -> Void) {
+         save: @escaping (BusinessDate) -> Void, close: @escaping () -> Void,
+         edited: @escaping () -> Void = {}) {
         self.asks = asks
         self.due = due
         self.example = example
         self.refused = refused
         self.save = save
         self.close = close
+        self.edited = edited
         _typed = State(initialValue: due)
     }
 
@@ -207,6 +213,7 @@ struct AnotherDatePanel: View {
                 .font(.system(size: 13))
                 .frame(width: 220)
                 .onSubmit(commit)
+                .onChange(of: typed) { _, _ in edited() }
                 .accessibilityLabel(asks.spoken)
             if badlyTyped {
                 // THE EXAMPLE IS THIS INVOICE'S OWN DATE, which is already on
@@ -216,8 +223,9 @@ struct AnotherDatePanel: View {
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 260, alignment: .leading)
-            }
-            if let refused {
+            } else if let refused {
+                // ONE SENTENCE AT A TIME. A date that could not be read is the one
+                // in the field now, so it is said over a refusal of the one before.
                 Text(refused)
                     .font(.system(size: 12))
                     .foregroundStyle(OvationPalette.quiet)
