@@ -44,9 +44,11 @@ import Foundation
 import SwiftData
 
 extension ProblemKind {
-    /// Raised when the store opened but its invoices could not be read out of it,
-    /// and when the clients an invoice screen chooses from could not be, with a
-    /// sentence that says which.
+    /// Raised when the store opened but something an invoice screen needs could
+    /// not be read out of it: the invoice list, the one invoice a screen opens,
+    /// the service types its lines are added as, or the clients a draft made from
+    /// scratch chooses from. Each has its own subject and a sentence that says
+    /// which.
     ///
     /// ITS OWN KIND rather than the roster's, because the two failures need
     /// different sentences: one means no invoice can be sent, the other means the
@@ -97,6 +99,13 @@ final class InvoiceListSource {
     /// How to make a read only context, where there is a store at all. Nil under
     /// the closure based initialiser, which a test drives without one.
     private let makeReader: (() -> ModelContext)?
+    /// The subjects a screen's failed reads are raised under, one each, because
+    /// `ProblemsStore.raise` overwrites the sentence of a kind and subject already
+    /// open. The list's own failed read has none.
+    private static let invoiceSubject = "invoice-screen-invoice"
+    private static let serviceTypesSubject = "invoice-screen-service-types"
+    private static let clientsSubject = "invoice-screen-clients"
+
     /// How a screen's invoice is found, read out of a reader.
     private let readInvoices: (ModelContext) throws -> [Invoice]
     /// How the service types a screen adds lines as are read out of a reader.
@@ -219,7 +228,11 @@ final class InvoiceListSource {
         // nothing else retracts it, `ProblemsStore` never retracts on its own, and
         // a standing notice about a condition that has passed is one Dan learns to
         // click past (L36).
-        for standing in problems.open where standing.kind == .invoicesUnreadable {
+        //
+        // NOT THE SERVICE TYPES' NOTICE: this read never fetches them, so it is no
+        // evidence about them. Only a types read that works settles that one.
+        for standing in problems.open where standing.kind == .invoicesUnreadable
+            && standing.subject != Self.serviceTypesSubject {
             _ = problems.resolve(standing.id,
                                  because: "the invoices were read",
                                  now: moment)
@@ -253,11 +266,8 @@ final class InvoiceListSource {
         let reader = makeReader()
         // A READ THAT FAILED IS SAID, never answered as a row that is gone
         // (ovation#936). It opens nothing either way, but only an absent row is
-        // an answer. Each of the screen's reads has a subject of its own, because
-        // `ProblemsStore.raise` keys on kind plus subject and overwrites the
-        // sentence, so two reads under one key would keep only the last to fail.
-        // The next read of the list that works retracts them with the rest of
-        // their kind.
+        // an answer. The next read of the list that works retracts it, since that
+        // read fetches the invoices too.
         let invoice: Invoice
         do {
             guard let found = try readInvoices(reader)
@@ -267,7 +277,7 @@ final class InvoiceListSource {
         } catch {
             _ = problems.raise(
                 kind: .invoicesUnreadable,
-                subject: "invoice-screen-invoice",
+                subject: Self.invoiceSubject,
                 sentence: "Ovation opened its database but could not read the invoice out of it "
                     + "when it was chosen: \(error). Until this is fixed that invoice cannot be "
                     + "opened, so it cannot be sent, chased or marked paid.",
@@ -282,14 +292,21 @@ final class InvoiceListSource {
         //
         // NIL WHERE THEY COULD NOT BE READ, never an empty list, for the reason
         // the clients below are.
+        //
+        // A TYPES READ THAT WORKS settles the notice a failed one raised, since
+        // the list read never fetches them and so cannot.
         let types: [ServiceType]?
         do {
             types = try readServiceTypes(reader)
+            let raised = Problem.identity(kind: .invoicesUnreadable, subject: Self.serviceTypesSubject)
+            if problems.open.contains(where: { $0.id == raised }) {
+                _ = problems.resolve(raised, because: "the service types were read", now: now())
+            }
         } catch {
             types = nil
             _ = problems.raise(
                 kind: .invoicesUnreadable,
-                subject: "invoice-screen-service-types",
+                subject: Self.serviceTypesSubject,
                 sentence: "Ovation opened its database but could not read the service types out "
                     + "of it: \(error). Every line is added as one of them, so until this is fixed "
                     + "the invoice on screen cannot have a line added.",
@@ -312,7 +329,7 @@ final class InvoiceListSource {
                 clients = nil
                 _ = problems.raise(
                     kind: .invoicesUnreadable,
-                    subject: nil,
+                    subject: Self.clientsSubject,
                     sentence: "Ovation opened its database but could not read the clients out "
                         + "of it: \(error). A new invoice's client is chosen from them, so until "
                         + "this is fixed the invoice on screen cannot be given a client, or have "

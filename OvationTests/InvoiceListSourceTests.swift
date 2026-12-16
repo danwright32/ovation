@@ -536,8 +536,8 @@ struct InvoiceListSourceTests {
     /// EACH READ IS ITS OWN PROBLEM. `ProblemsStore.raise` keys on kind plus
     /// subject and overwrites the sentence, so two reads raised under one key
     /// would leave only whichever spoke last.
-    @Test("the invoice read and the types read each keep their own sentence, and the next list read that works takes both back")
-    func eachFailedReadIsItsOwnAndARecoveredListRetractsThem() throws {
+    @Test("the invoice read and the types read each keep their own sentence, a list read that works takes back the invoice's, and only a types read that works takes back the types'")
+    func eachFailedReadIsItsOwnAndIsTakenBackOnlyByWhatReadsIt() throws {
         let (container, id) = try Self.storeWithATypeAndADraft()
         var invoicesFail = false
         var typesFail = true
@@ -556,10 +556,18 @@ struct InvoiceListSourceTests {
         #expect(sentences.contains { $0.contains("could not read the invoice") })
 
         invoicesFail = false
-        typesFail = false
         source.reread()
 
-        #expect(problems.open.isEmpty, "the store is readable again and a notice still stands")
+        // The list read fetches invoices and clients, never the types, so it
+        // proves nothing about them.
+        let standing = problems.open.map(\.sentence)
+        #expect(standing.count == 1 && standing.first?.contains("could not read the service types") == true,
+                "a list read that never fetched the types took back their notice, or kept the invoice's")
+
+        typesFail = false
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+
+        #expect(problems.open.isEmpty, "the types were read again and their notice still stands")
         #expect(problems.all.count == 2)
         #expect(problems.all.allSatisfy { $0.resolutionReason?.isEmpty == false },
                 "resolved with no reason, which is a notice tidied away rather than settled")
