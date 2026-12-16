@@ -1,61 +1,475 @@
 {
-  "title": "Ovation, correcting a sent invoice",
-  "intro": "For Dan, correcting an invoice the client already has: it is corrected in place, keeps its number and its payments, and the client gets the corrected copy (ovation#46). Drawn inside the settled invoice window and on the settled PDF page, from invoice 1042, sent on 12 Sep for 555.26 and paid in full, whose correction ends the shoot half an hour later, at 9:00 PM, taking it to 691.36. Settled over seven rounds on 2026-12-14 (ovation#948). Approved by Dan.",
-  "requirements": [
-    {"number": "11a", "text": "Edit and resend, in the Edit menu of a sent invoice, opens a correction to it, edited in place on the invoice screen; pressing it again opens the same correction (ovation#951)."},
-    {"number": "11b", "text": "While a correction waits, a band across the top of the invoice reads \"Correction to invoice N, not sent. The client has the version sent <date>, for <total>.\", followed by Send a copy of it on a paid invoice or Remind on an unpaid one, which send that version and never the correction. The foot holds Discard correction and Review (ovation#951)."},
-    {"number": "11c", "text": "A correction's written lines each carry Change, which opens a panel with Type, Amount, Remove the line, Cancel and Save; the shoot's own line has none. The shoot's date carries Change, which opens the date panel; a new date dates the invoice from it and moves its due date by the same number of days (ovation#951)."},
-    {"number": "11d", "text": "Until Gmail accepts a correction, every figure that counts (the list, balances, the export, held money, the Clients screen) reads the version the client has, and the correction's last money row reads Owed once sent (ovation#951)."},
-    {"number": "11e", "text": "Discard correction asks \"Discard the correction to invoice N?\", saying \"Invoice N stays as the client has it, for <total>.\", with Keep editing and Discard it. While a correction waits, Cancel this invoice, Mark unsent and the QuickBooks import revert are refused in their own panel with a sentence saying to discard the correction first, and only Close (ovation#951)."},
-    {"number": "11f", "text": "Review refuses, in the asking panel with only Close, a correction that changes the income of an invoice from an earlier tax year, naming the year; a change to the wording or the due date is sent (ovation#951)."},
-    {"number": "11g", "text": "A correction is sent through the review and send sheet with the subject \"Corrected invoice N\"; once Gmail accepts it, its figures count and the invoice reads as any sent invoice, with Outstanding (ovation#952)."},
-    {"number": "11h", "text": "When Ovation began sending a correction and could not reach Gmail to see whether it went out, the invoice is read only, its band reads \"Correction to invoice N may have gone out on <date>; Ovation could not reach Gmail to see. Until it can, the client has either the version sent <date>, for <total>, or this one.\", and its foot offers It did not go out and It went out, each asking first. Ovation also looks in Gmail's Sent folder each time it opens and settles it by itself (ovation#952), through the same reader as 10a and under the same gate: until the sent match probe has met every pass mark on that Mac, the search settles nothing, the invoice stays as above, and only Dan's two answers settle it."},
-    {"number": "11i", "text": "The corrected PDF says \"Corrected <date>\" in a quiet line under the title Invoice, and its strip is unchanged (ovation#952)."},
-    {"number": "11j", "text": "Each send in an invoice's history carries Open PDF on its own line under who it went to, opening the exact PDF the client got once it verifies; a send from before PDFs were kept reads \"No PDF kept, sent before this version\", and a kept PDF that does not verify is not opened and its sentence takes Open PDF's place (ovation#949)."}
-  ],
-  "chromes": [
-    {"name": "invoice", "captured": "invoice-chrome.html", "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied", "slot": "#mainslot", "width": 1112},
-    {"name": "pdf", "captured": "pdf-chrome.html", "from": "docs/design/invoice-pdf.html at f2558f4, invoice 1042 corrected and partly paid, drawn headless at 900 wide on 2026-12-14; the page's padded body emptied", "slot": "#padslot", "width": 864}
-  ],
-  "builder": "builder.js",
-  "styles": "screen.css",
-  "fixture": "fixture.json",
-  "howFar": {"none": "The job's bigger version, corrections in place that keep every PDF the client got, was already picked by Dan on offer toolu_01Bjorvn8PyfBJBwzciCmji4, which covers #948 to #953; each round here settled one part of that version."},
-  "frames": [
-    {"id": "f1", "title": "A correction waiting", "width": 1112, "chrome": "invoice", "variant": {"frame": "waiting"}},
-    {"id": "f2", "title": "Changing a written line", "width": 1112, "chrome": "invoice", "variant": {"frame": "linepanel"}},
-    {"id": "f3", "title": "Changing the shoot's date", "width": 1112, "chrome": "invoice", "variant": {"frame": "datepanel"}},
-    {"id": "f4", "title": "Discarding the correction", "width": 1112, "chrome": "invoice", "variant": {"frame": "discard"}},
-    {"id": "f5", "title": "Cancel refused while a correction waits", "width": 1112, "chrome": "invoice", "variant": {"frame": "cancelrefused"}},
-    {"id": "f6", "title": "A correction to an earlier tax year's income", "width": 1112, "chrome": "invoice", "variant": {"frame": "taxyear"}},
-    {"id": "f7", "title": "It may have gone out", "width": 1112, "chrome": "invoice", "variant": {"frame": "maybe"}},
-    {"id": "f8", "title": "Saying it went out", "width": 1112, "chrome": "invoice", "variant": {"frame": "wentout"}},
-    {"id": "f9", "title": "Saying it did not go out", "width": 1112, "chrome": "invoice", "variant": {"frame": "didnot"}},
-    {"id": "f10", "title": "Sent, with the history open", "width": 1112, "chrome": "invoice", "variant": {"frame": "sent"}},
-    {"id": "f11", "title": "A PDF that cannot be opened", "width": 1112, "chrome": "invoice", "variant": {"frame": "pdftrouble"}},
-    {"id": "f12", "title": "The corrected PDF", "width": 864, "chrome": "pdf", "variant": {"frame": "pdf"}}
-  ],
-  "decisions": [
-    {"id": "D1", "decision": "The correction is edited in place: the invoice screen itself shows the corrected times, lines and totals", "why": "Round 1, 2026-12-14: Edited in place, over a separate correction screen.", "requirement": "11a", "frames": ["f1"], "check": "The invoice screen shows Total 691.36 and the lines Concert photography, Gallery prints and Album design, with the band above the client's name."},
-    {"id": "D2", "decision": "Edit and resend sits in the Edit menu of a sent invoice, beside Cancel this invoice", "why": "Settled in the invoice design's Edit menu, which holds the rare actions.", "requirement": "11a", "verify": "elsewhere", "provenBy": "docs/design/invoice.html draws the Edit menu with Edit and resend for a sent invoice; #951's hosted test presses it twice and finds one correction"},
-    {"id": "D3", "decision": "The band reads Correction to invoice 1042, not sent. The client has the version sent 12 Sep, for 555.26, followed by Send a copy of it", "why": "Round 1 settled the sentence; round 7, 2026-12-14: In the band, so the action sits with the version it sends. Remind takes its place on an unpaid invoice.", "requirement": "11b", "frames": ["f1"], "check": "The band reads \"Correction to invoice 1042, not sent. The client has the version sent 12 Sep, for 555.26.\" followed by a Send a copy of it button."},
-    {"id": "D4", "decision": "The foot holds Discard correction, then Review", "why": "Round 1: Review opens the settled review and send sheet, as a draft's does.", "requirement": "11b", "frames": ["f1"], "check": "The foot's actions read, in order: Discard correction, Review."},
-    {"id": "D5", "decision": "The money rows end with Paid 26 Sep by check, -555.26, and Owed once sent, 136.10", "why": "Round 1: nothing on a waiting correction reads as a balance the client has been told about (R2).", "requirement": "11d", "frames": ["f1"], "check": "The last two money rows read Paid 26 Sep by check -555.26 and Owed once sent 136.10."},
-    {"id": "D6", "decision": "Each written line carries Change; the shoot's own line has none", "why": "Round 2, 2026-12-14: Change opens a panel, over fields edited in the row.", "requirement": "11c", "frames": ["f1"], "check": "Gallery prints and Album design each carry a Change button and Concert photography carries none."},
-    {"id": "D7", "decision": "Change opens a panel titled Change Gallery prints with Type, Amount, Remove the line on the left, Cancel and Save", "why": "Round 2: the panel keeps the row quiet; removing is drawn as destructive and set apart.", "requirement": "11c", "frames": ["f2"], "check": "The panel's heading reads Change Gallery prints, it holds Type and Amount, and its buttons read Remove the line, Cancel, Save."},
-    {"id": "D8", "decision": "The shoot's date stays text with Change beside it, which opens the date panel When the shoot was", "why": "Round 3, 2026-12-14: Change beside it, the same word the lines use.", "requirement": "11c", "frames": ["f1", "f3"], "check": "The shoot line reads Side by Side concert, 29 Aug 2026 with a Change button; on f3 a panel headed When the shoot was holds a Shoot date field, Cancel and Save."},
-    {"id": "D9", "decision": "Discard correction asks Discard the correction to invoice 1042? with its consequence, Keep editing and Discard it", "why": "A destructive action confirms with the specific consequence, and Discard it is drawn as destructive.", "requirement": "11e", "frames": ["f4"], "check": "The panel reads Discard the correction to invoice 1042? and Invoice 1042 stays as the client has it, for 555.26., with Keep editing and Discard it."},
-    {"id": "D10", "decision": "Cancel this invoice is refused in its own panel while a correction waits, with only Close", "why": "Refusals are said in the panel after pressing, as cancelling's are (Dan, 2026-09-29).", "requirement": "11e", "frames": ["f5"], "check": "The panel reads Cancel invoice 1042? and A correction to this invoice is waiting, so it is not canceled. Discard the correction first, then cancel it. Nothing has been changed., with only Close."},
-    {"id": "D11", "decision": "Review refuses a correction that changes an earlier tax year's income, naming the year, with only Close", "why": "R3: a correction never changes the income of a year already reported; a wording or due date change still goes.", "requirement": "11f", "frames": ["f6"], "check": "On invoice 1042 dated 29 Aug 2025, corrected in 2026, the panel names the 2025 tax year, says the correction cannot be sent, and offers only Close."},
-    {"id": "D12", "decision": "While it may have gone out, the band says so and nothing on the correction can be changed", "why": "Until Ovation knows, the client has one of two versions, and an edit could match neither.", "requirement": "11h", "frames": ["f7"], "check": "The band reads Correction to invoice 1042 may have gone out on 6 Oct; Ovation could not reach Gmail to see. Until it can, the client has either the version sent 12 Sep, for 555.26, or this one., and no Change button or time field is shown."},
-    {"id": "D13", "decision": "The foot offers It did not go out, then It went out", "why": "Round 6, 2026-12-14: You say which, after looking in Gmail; Ovation still settles it by itself when it reaches Gmail.", "requirement": "11h", "frames": ["f7"], "check": "The foot's actions read, in order: It did not go out, It went out."},
-    {"id": "D14", "decision": "It went out asks Count the correction to invoice 1042? with the new total and what is outstanding", "why": "It changes what counts, so it asks first with the figures it will set.", "requirement": "11h", "frames": ["f8"], "check": "The panel reads Count the correction to invoice 1042? and Its total becomes 691.36, with 136.10 outstanding., with Cancel and It went out."},
-    {"id": "D15", "decision": "It did not go out asks Put the correction back to unsent? and warns of a second copy", "why": "If it did arrive, a second send would be a duplicate the client sees.", "requirement": "11h", "frames": ["f9"], "check": "The panel reads Put the correction back to unsent? and If it did reach the client, sending it again sends them a second copy., with Cancel and It did not go out."},
-    {"id": "D16", "decision": "Once sent, the invoice reads as any sent invoice: read only, Outstanding 136.10, Remind and Record a payment", "why": "Round 4: after the send the corrected figures are the invoice's figures (R9).", "requirement": "11g", "frames": ["f10"], "check": "No band is shown, the last money row reads Outstanding 136.10, and the foot's actions read Remind, Record a payment."},
-    {"id": "D17", "decision": "Each send in the history carries Open PDF on its own line under who it went to", "why": "Round 4, 2026-12-14: Open PDF under it.", "requirement": "11j", "frames": ["f10"], "check": "The history entries Sent and Corrected invoice sent each carry an Open PDF button below their recipient, and no other entry does."},
-    {"id": "D18", "decision": "A send with no kept PDF, or one that does not verify, says why in Open PDF's place", "why": "A refusal is said where the control was, in the code's own sentence for each verdict.", "requirement": "11j", "frames": ["f11"], "check": "Under Sent the history reads No PDF kept, sent before this version, and under Corrected invoice sent it reads The PDF kept for this message is missing from Ovation's documents folder., with no Open PDF button."},
-    {"id": "D19", "decision": "The corrected PDF says Corrected October 6, 2026 in a quiet line under the title Invoice", "why": "Round 5, 2026-12-14: Under the title, read with the title; the strip keeps its three pairs.", "requirement": "11i", "frames": ["f12"], "check": "The line under the title Invoice reads Corrected October 6, 2026, and the strip holds only Bill to, Invoice and Issued."},
-    {"id": "D20", "decision": "No loading frame", "why": "The invoice, its correction and its history are read from the store on this Mac and draw at once; the one wait, the send, is the settled review and send sheet's.", "noCode": "Nothing here waits on the network to draw.", "verify": "elsewhere", "provenBy": "docs/design/review-send.html, the settled send and its progress"}
-  ],
-  "exceptions": []
+ "title": "Ovation, correcting a sent invoice",
+ "intro": "For Dan, correcting an invoice the client already has: it is corrected in place, keeps its number and its payments, and the client gets the corrected copy (ovation#46). Drawn inside the settled invoice window and on the settled PDF page, from invoice 1042, sent on 12 Sep for 555.26 and paid in full, whose correction ends the shoot half an hour later, at 9:00 PM, taking it to 691.36. Settled over seven rounds on 2026-12-14 (ovation#948). Approved by Dan. Three frames added on 2026-12-16 for a line billed by the hour and for removing a shoot (ovation#995, #992), each settled in a round of its own and approved by Dan.",
+ "requirements": [
+  {
+   "number": "11a",
+   "text": "Edit and resend, in the Edit menu of a sent invoice, opens a correction to it, edited in place on the invoice screen; pressing it again opens the same correction (ovation#951)."
+  },
+  {
+   "number": "11b",
+   "text": "While a correction waits, a band across the top of the invoice reads \"Correction to invoice N, not sent. The client has the version sent <date>, for <total>.\", followed by Send a copy of it on a paid invoice or Remind on an unpaid one, which send that version and never the correction. The foot holds Discard correction and Review (ovation#951)."
+  },
+  {
+   "number": "11c",
+   "text": "A correction's written lines each carry Change, which opens a panel with Type, Amount, Remove the line, Cancel and Save; the shoot's own line has none. The shoot's date carries Change, which opens the date panel; a new date dates the invoice from it and moves its due date by the same number of days (ovation#951)."
+  },
+  {
+   "number": "11d",
+   "text": "Until Gmail accepts a correction, every figure that counts (the list, balances, the export, held money, the Clients screen) reads the version the client has, and the correction's last money row reads Owed once sent (ovation#951)."
+  },
+  {
+   "number": "11e",
+   "text": "Discard correction asks \"Discard the correction to invoice N?\", saying \"Invoice N stays as the client has it, for <total>.\", with Keep editing and Discard it. While a correction waits, Cancel this invoice, Mark unsent and the QuickBooks import revert are refused in their own panel with a sentence saying to discard the correction first, and only Close (ovation#951)."
+  },
+  {
+   "number": "11f",
+   "text": "Review refuses, in the asking panel with only Close, a correction that changes the income of an invoice from an earlier tax year, naming the year; a change to the wording or the due date is sent (ovation#951)."
+  },
+  {
+   "number": "11g",
+   "text": "A correction is sent through the review and send sheet with the subject \"Corrected invoice N\"; once Gmail accepts it, its figures count and the invoice reads as any sent invoice, with Outstanding (ovation#952)."
+  },
+  {
+   "number": "11h",
+   "text": "When Ovation began sending a correction and could not reach Gmail to see whether it went out, the invoice is read only, its band reads \"Correction to invoice N may have gone out on <date>; Ovation could not reach Gmail to see. Until it can, the client has either the version sent <date>, for <total>, or this one.\", and its foot offers It did not go out and It went out, each asking first. Ovation also looks in Gmail's Sent folder each time it opens and settles it by itself (ovation#952), through the same reader as 10a and under the same gate: until the sent match probe has met every pass mark on that Mac, the search settles nothing, the invoice stays as above, and only Dan's two answers settle it."
+  },
+  {
+   "number": "11i",
+   "text": "The corrected PDF says \"Corrected <date>\" in a quiet line under the title Invoice, and its strip is unchanged (ovation#952)."
+  },
+  {
+   "number": "11j",
+   "text": "Each send in an invoice's history carries Open PDF on its own line under who it went to, opening the exact PDF the client got once it verifies; a send from before PDFs were kept reads \"No PDF kept, sent before this version\", and a kept PDF that does not verify is not opened and its sentence takes Open PDF's place (ovation#949)."
+  },
+  {
+   "number": "11k",
+   "text": "A charge line billed by the hour is changed in a panel showing Type, then Hours and Rate side by side, with its Amount shown as text worked out from them, never typed; Remove the line, Cancel and Save close it as on any line (ovation#995)."
+  },
+  {
+   "number": "11l",
+   "text": "On an invoice with several shoots each shoot's row ends with Remove, which asks first, naming the shoot and its date, the line that comes off and the total it becomes, with Keep it and Remove the shoot; the header names the first shoot and how many more (ovation#992)."
+  }
+ ],
+ "chromes": [
+  {
+   "name": "invoice",
+   "captured": "invoice-chrome.html",
+   "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied",
+   "slot": "#mainslot",
+   "width": 1112
+  },
+  {
+   "name": "pdf",
+   "captured": "pdf-chrome.html",
+   "from": "docs/design/invoice-pdf.html at f2558f4, invoice 1042 corrected and partly paid, drawn headless at 900 wide on 2026-12-14; the page's padded body emptied",
+   "slot": "#padslot",
+   "width": 864
+  }
+ ],
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "none": "The job's bigger version, corrections in place that keep every PDF the client got, was already picked by Dan on offer toolu_01Bjorvn8PyfBJBwzciCmji4, which covers #948 to #953; each round here settled one part of that version. The rounds for #992 and #995 settled parts of the version Dan picked on offer toolu_013QSdvgzfVL4a5HoBmXKHZ5, drafts and corrections sharing one editor."
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "A correction waiting",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "waiting"
+   }
+  },
+  {
+   "id": "f2",
+   "title": "Changing a written line",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "linepanel"
+   }
+  },
+  {
+   "id": "f3",
+   "title": "Changing the shoot's date",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "datepanel"
+   }
+  },
+  {
+   "id": "f4",
+   "title": "Discarding the correction",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "discard"
+   }
+  },
+  {
+   "id": "f5",
+   "title": "Cancel refused while a correction waits",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "cancelrefused"
+   }
+  },
+  {
+   "id": "f6",
+   "title": "A correction to an earlier tax year's income",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "taxyear"
+   }
+  },
+  {
+   "id": "f7",
+   "title": "It may have gone out",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "maybe"
+   }
+  },
+  {
+   "id": "f8",
+   "title": "Saying it went out",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "wentout"
+   }
+  },
+  {
+   "id": "f9",
+   "title": "Saying it did not go out",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "didnot"
+   }
+  },
+  {
+   "id": "f10",
+   "title": "Sent, with the history open",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "sent"
+   }
+  },
+  {
+   "id": "f11",
+   "title": "A PDF that cannot be opened",
+   "width": 1112,
+   "chrome": "invoice",
+   "variant": {
+    "frame": "pdftrouble"
+   }
+  },
+  {
+   "id": "f12",
+   "title": "The corrected PDF",
+   "width": 864,
+   "chrome": "pdf",
+   "variant": {
+    "frame": "pdf"
+   }
+  },
+  {
+   "id": "f13",
+   "title": "Changing a line billed by the hour",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "frame": "hourpanel"
+   }
+  },
+  {
+   "id": "f14",
+   "title": "An invoice with two shoots",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "frame": "removeshoot"
+   }
+  },
+  {
+   "id": "f15",
+   "title": "Asking before a shoot comes off",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "frame": "removeconfirm"
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "The correction is edited in place: the invoice screen itself shows the corrected times, lines and totals",
+   "why": "Round 1, 2026-12-14: Edited in place, over a separate correction screen.",
+   "requirement": "11a",
+   "frames": [
+    "f1"
+   ],
+   "check": "The invoice screen shows Total 691.36 and the lines Concert photography, Gallery prints and Album design, with the band above the client's name."
+  },
+  {
+   "id": "D2",
+   "decision": "Edit and resend sits in the Edit menu of a sent invoice, beside Cancel this invoice",
+   "why": "Settled in the invoice design's Edit menu, which holds the rare actions.",
+   "requirement": "11a",
+   "verify": "elsewhere",
+   "provenBy": "docs/design/invoice.html draws the Edit menu with Edit and resend for a sent invoice; #951's hosted test presses it twice and finds one correction"
+  },
+  {
+   "id": "D3",
+   "decision": "The band reads Correction to invoice 1042, not sent. The client has the version sent 12 Sep, for 555.26, followed by Send a copy of it",
+   "why": "Round 1 settled the sentence; round 7, 2026-12-14: In the band, so the action sits with the version it sends. Remind takes its place on an unpaid invoice.",
+   "requirement": "11b",
+   "frames": [
+    "f1"
+   ],
+   "check": "The band reads \"Correction to invoice 1042, not sent. The client has the version sent 12 Sep, for 555.26.\" followed by a Send a copy of it button."
+  },
+  {
+   "id": "D4",
+   "decision": "The foot holds Discard correction, then Review",
+   "why": "Round 1: Review opens the settled review and send sheet, as a draft's does.",
+   "requirement": "11b",
+   "frames": [
+    "f1"
+   ],
+   "check": "The foot's actions read, in order: Discard correction, Review."
+  },
+  {
+   "id": "D5",
+   "decision": "The money rows end with Paid 26 Sep by check, -555.26, and Owed once sent, 136.10",
+   "why": "Round 1: nothing on a waiting correction reads as a balance the client has been told about (R2).",
+   "requirement": "11d",
+   "frames": [
+    "f1"
+   ],
+   "check": "The last two money rows read Paid 26 Sep by check -555.26 and Owed once sent 136.10."
+  },
+  {
+   "id": "D6",
+   "decision": "Each written line carries Change; the shoot's own line has none",
+   "why": "Round 2, 2026-12-14: Change opens a panel, over fields edited in the row.",
+   "requirement": "11c",
+   "frames": [
+    "f1"
+   ],
+   "check": "Gallery prints and Album design each carry a Change button and Concert photography carries none."
+  },
+  {
+   "id": "D7",
+   "decision": "Change opens a panel titled Change Gallery prints with Type, Amount, Remove the line on the left, Cancel and Save",
+   "why": "Round 2: the panel keeps the row quiet; removing is drawn as destructive and set apart.",
+   "requirement": "11c",
+   "frames": [
+    "f2"
+   ],
+   "check": "The panel's heading reads Change Gallery prints, it holds Type and Amount, and its buttons read Remove the line, Cancel, Save."
+  },
+  {
+   "id": "D8",
+   "decision": "The shoot's date stays text with Change beside it, which opens the date panel When the shoot was",
+   "why": "Round 3, 2026-12-14: Change beside it, the same word the lines use.",
+   "requirement": "11c",
+   "frames": [
+    "f1",
+    "f3"
+   ],
+   "check": "The shoot line reads Side by Side concert, 29 Aug 2026 with a Change button; on f3 a panel headed When the shoot was holds a Shoot date field, Cancel and Save."
+  },
+  {
+   "id": "D9",
+   "decision": "Discard correction asks Discard the correction to invoice 1042? with its consequence, Keep editing and Discard it",
+   "why": "A destructive action confirms with the specific consequence, and Discard it is drawn as destructive.",
+   "requirement": "11e",
+   "frames": [
+    "f4"
+   ],
+   "check": "The panel reads Discard the correction to invoice 1042? and Invoice 1042 stays as the client has it, for 555.26., with Keep editing and Discard it."
+  },
+  {
+   "id": "D10",
+   "decision": "Cancel this invoice is refused in its own panel while a correction waits, with only Close",
+   "why": "Refusals are said in the panel after pressing, as cancelling's are (Dan, 2026-09-29).",
+   "requirement": "11e",
+   "frames": [
+    "f5"
+   ],
+   "check": "The panel reads Cancel invoice 1042? and A correction to this invoice is waiting, so it is not canceled. Discard the correction first, then cancel it. Nothing has been changed., with only Close."
+  },
+  {
+   "id": "D11",
+   "decision": "Review refuses a correction that changes an earlier tax year's income, naming the year, with only Close",
+   "why": "R3: a correction never changes the income of a year already reported; a wording or due date change still goes.",
+   "requirement": "11f",
+   "frames": [
+    "f6"
+   ],
+   "check": "On invoice 1042 dated 29 Aug 2025, corrected in 2026, the panel names the 2025 tax year, says the correction cannot be sent, and offers only Close."
+  },
+  {
+   "id": "D12",
+   "decision": "While it may have gone out, the band says so and nothing on the correction can be changed",
+   "why": "Until Ovation knows, the client has one of two versions, and an edit could match neither.",
+   "requirement": "11h",
+   "frames": [
+    "f7"
+   ],
+   "check": "The band reads Correction to invoice 1042 may have gone out on 6 Oct; Ovation could not reach Gmail to see. Until it can, the client has either the version sent 12 Sep, for 555.26, or this one., and no Change button or time field is shown."
+  },
+  {
+   "id": "D13",
+   "decision": "The foot offers It did not go out, then It went out",
+   "why": "Round 6, 2026-12-14: You say which, after looking in Gmail; Ovation still settles it by itself when it reaches Gmail.",
+   "requirement": "11h",
+   "frames": [
+    "f7"
+   ],
+   "check": "The foot's actions read, in order: It did not go out, It went out."
+  },
+  {
+   "id": "D14",
+   "decision": "It went out asks Count the correction to invoice 1042? with the new total and what is outstanding",
+   "why": "It changes what counts, so it asks first with the figures it will set.",
+   "requirement": "11h",
+   "frames": [
+    "f8"
+   ],
+   "check": "The panel reads Count the correction to invoice 1042? and Its total becomes 691.36, with 136.10 outstanding., with Cancel and It went out."
+  },
+  {
+   "id": "D15",
+   "decision": "It did not go out asks Put the correction back to unsent? and warns of a second copy",
+   "why": "If it did arrive, a second send would be a duplicate the client sees.",
+   "requirement": "11h",
+   "frames": [
+    "f9"
+   ],
+   "check": "The panel reads Put the correction back to unsent? and If it did reach the client, sending it again sends them a second copy., with Cancel and It did not go out."
+  },
+  {
+   "id": "D16",
+   "decision": "Once sent, the invoice reads as any sent invoice: read only, Outstanding 136.10, Remind and Record a payment",
+   "why": "Round 4: after the send the corrected figures are the invoice's figures (R9).",
+   "requirement": "11g",
+   "frames": [
+    "f10"
+   ],
+   "check": "No band is shown, the last money row reads Outstanding 136.10, and the foot's actions read Remind, Record a payment."
+  },
+  {
+   "id": "D17",
+   "decision": "Each send in the history carries Open PDF on its own line under who it went to",
+   "why": "Round 4, 2026-12-14: Open PDF under it.",
+   "requirement": "11j",
+   "frames": [
+    "f10"
+   ],
+   "check": "The history entries Sent and Corrected invoice sent each carry an Open PDF button below their recipient, and no other entry does."
+  },
+  {
+   "id": "D18",
+   "decision": "A send with no kept PDF, or one that does not verify, says why in Open PDF's place",
+   "why": "A refusal is said where the control was, in the code's own sentence for each verdict.",
+   "requirement": "11j",
+   "frames": [
+    "f11"
+   ],
+   "check": "Under Sent the history reads No PDF kept, sent before this version, and under Corrected invoice sent it reads The PDF kept for this message is missing from Ovation's documents folder., with no Open PDF button."
+  },
+  {
+   "id": "D19",
+   "decision": "The corrected PDF says Corrected October 6, 2026 in a quiet line under the title Invoice",
+   "why": "Round 5, 2026-12-14: Under the title, read with the title; the strip keeps its three pairs.",
+   "requirement": "11i",
+   "frames": [
+    "f12"
+   ],
+   "check": "The line under the title Invoice reads Corrected October 6, 2026, and the strip holds only Bill to, Invoice and Issued."
+  },
+  {
+   "id": "D20",
+   "decision": "No loading frame",
+   "why": "The invoice, its correction and its history are read from the store on this Mac and draw at once; the one wait, the send, is the settled review and send sheet's.",
+   "noCode": "Nothing here waits on the network to draw.",
+   "verify": "elsewhere",
+   "provenBy": "docs/design/review-send.html, the settled send and its progress"
+  },
+  {
+   "id": "D21",
+   "decision": "A line billed by the hour is changed by its Hours and Rate, side by side, with Amount worked out from them",
+   "why": "Round on 2026-12-16 (ovation#995): Hours and rate, so the figure Dan bills by is the one he edits.",
+   "requirement": "11k",
+   "frames": [
+    "f13"
+   ],
+   "check": "The Change Editing panel shows Type, then a Hours field holding 2 beside a Rate field holding 75.00, then the text Amount 150.00, which is not a field."
+  },
+  {
+   "id": "D22",
+   "decision": "The hourly panel closes with Remove the line, Cancel and Save, as the amount panel does",
+   "why": "One panel shape for every line, so changing a line never looks different by how it is billed.",
+   "requirement": "11k",
+   "frames": [
+    "f13"
+   ],
+   "check": "The panel's actions read, in order: Remove the line, Cancel, Save."
+  },
+  {
+   "id": "D23",
+   "decision": "Each shoot's row ends with Remove",
+   "why": "Round on 2026-12-16 (ovation#992): In the shoot's row, so it is plain which shoot comes off.",
+   "requirement": "11l",
+   "frames": [
+    "f14",
+    "f15"
+   ],
+   "check": "Each of the two shoot rows ends with a Remove button."
+  },
+  {
+   "id": "D24",
+   "decision": "Remove asks first: Remove Side by Side matinee, 30 Aug 2026? Its line, 2 hours for 500.00, comes off the correction, and the total becomes 691.36.",
+   "why": "Round on 2026-12-16 (ovation#992): The line and the new total, so the consequence is read before it happens.",
+   "requirement": "11l",
+   "frames": [
+    "f15"
+   ],
+   "check": "The question reads \"Remove Side by Side matinee, 30 Aug 2026?\" over \"Its line, 2 hours for 500.00, comes off the correction, and the total becomes 691.36.\""
+  },
+  {
+   "id": "D25",
+   "decision": "The question's buttons are Keep it, then Remove the shoot, drawn as harm",
+   "why": "A removal looks destructive and names what it does.",
+   "requirement": "11l",
+   "frames": [
+    "f15"
+   ],
+   "check": "The question's buttons read Keep it, then Remove the shoot, and Remove the shoot is drawn in the harm style."
+  },
+  {
+   "id": "D26",
+   "decision": "With several shoots the header reads the first shoot and its date, then and 1 more",
+   "why": "Keeps the header one line however many shoots the invoice holds; each shoot is still listed in full in its own row.",
+   "requirement": "11l",
+   "frames": [
+    "f14",
+    "f15"
+   ],
+   "check": "The header reads \"Side by Side concert, 29 Aug 2026 and 1 more\"."
+  }
+ ],
+ "exceptions": []
 }
