@@ -121,7 +121,7 @@ final class InvoiceListPresenter {
     /// about payment.
     var emptySentence: String {
         holdsACancelledInvoice
-            ? "No invoices are on this list, and the cancelled ones are on each client's page."
+            ? "No invoices are on this list, and the canceled ones are on each client's page."
             : "Nothing is waiting. Every invoice is sent, paid and cleared."
     }
 

@@ -449,7 +449,7 @@ struct InvoiceListViewTests {
         let view = InvoiceListView(presenter: presenter, heldMoney: nil, selected: .constant(nil))
 
         let drawn = try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
-        #expect(drawn.contains("No invoices are on this list, and the cancelled ones are on each client's page."))
+        #expect(drawn.contains("No invoices are on this list, and the canceled ones are on each client's page."))
         #expect(!drawn.contains { $0.contains("paid and cleared") })
     }
 

@@ -135,7 +135,7 @@ struct InvoiceListPresenterTests {
         let list = Self.present([canceled])
         #expect(list.bands.isEmpty, "the list is not empty, so its empty sentence is never drawn")
         #expect(list.emptySentence
-                == "No invoices are on this list, and the cancelled ones are on each client's page.")
+                == "No invoices are on this list, and the canceled ones are on each client's page.")
     }
 
     @Test("a search does not reach a canceled invoice, by its client, its shoot or its number")
