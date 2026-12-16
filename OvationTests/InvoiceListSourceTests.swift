@@ -533,6 +533,25 @@ struct InvoiceListSourceTests {
         #expect(problems.open.isEmpty)
     }
 
+    /// The list is read again only when the store is written, so the invoice
+    /// opening is the first evidence the read works again.
+    @Test("an invoice read that works again takes back the notice that it could not be opened")
+    func aninvoiceReadThatWorksAgainSettlesItsNotice() throws {
+        let (container, id) = try Self.storeWithATypeAndADraft()
+        var invoicesFail = true
+        let problems = Self.problems()
+        let source = Self.source(over: container, problems: problems, invoicesFail: { invoicesFail })
+        defer { source.stop() }
+
+        _ = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+        #expect(problems.open.count == 1, "the failed read was not reported")
+        invoicesFail = false
+        let screen = source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)
+
+        #expect(screen != nil)
+        #expect(problems.open.isEmpty, "the invoice opened and the notice that it cannot be opened still stands")
+    }
+
     /// EACH READ IS ITS OWN PROBLEM. `ProblemsStore.raise` keys on kind plus
     /// subject and overwrites the sentence, so two reads raised under one key
     /// would leave only whichever spoke last.

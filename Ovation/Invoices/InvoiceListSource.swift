@@ -266,13 +266,16 @@ final class InvoiceListSource {
         let reader = makeReader()
         // A READ THAT FAILED IS SAID, never answered as a row that is gone
         // (ovation#936). It opens nothing either way, but only an absent row is
-        // an answer. The next read of the list that works retracts it, since that
-        // read fetches the invoices too.
+        // an answer.
+        //
+        // EACH OF THE SCREEN'S READS SETTLES ITS OWN NOTICE when it works. The list
+        // is read again only when the store is written, so a screen opening is
+        // often the first evidence the store gives up its rows again.
         let invoice: Invoice
         do {
-            guard let found = try readInvoices(reader)
-                .first(where: { $0.persistentModelID == id })
-            else { return nil }
+            let read = try readInvoices(reader)
+            settle(Self.invoiceSubject, because: "the invoice was read")
+            guard let found = read.first(where: { $0.persistentModelID == id }) else { return nil }
             invoice = found
         } catch {
             _ = problems.raise(
@@ -292,16 +295,10 @@ final class InvoiceListSource {
         //
         // NIL WHERE THEY COULD NOT BE READ, never an empty list, for the reason
         // the clients below are.
-        //
-        // A TYPES READ THAT WORKS settles the notice a failed one raised, since
-        // the list read never fetches them and so cannot.
         let types: [ServiceType]?
         do {
             types = try readServiceTypes(reader)
-            let raised = Problem.identity(kind: .invoicesUnreadable, subject: Self.serviceTypesSubject)
-            if problems.open.contains(where: { $0.id == raised }) {
-                _ = problems.resolve(raised, because: "the service types were read", now: now())
-            }
+            settle(Self.serviceTypesSubject, because: "the service types were read")
         } catch {
             types = nil
             _ = problems.raise(
@@ -325,6 +322,7 @@ final class InvoiceListSource {
         if invoice.isADraftFromScratch {
             do {
                 clients = try readClients(reader)
+                settle(Self.clientsSubject, because: "the clients were read")
             } catch {
                 clients = nil
                 _ = problems.raise(
@@ -341,6 +339,14 @@ final class InvoiceListSource {
                                       today: .stamping(now()), serviceTypes: types,
                                       clients: clients, documentsRoot: documentsRoot,
                                       keptPDFs: keptPDFs)
+    }
+
+    /// Resolves the notice a screen read raised under `subject`, if one stands.
+    /// A notice already resolved is left as it is, so its first reason stays.
+    private func settle(_ subject: String, because reason: String) {
+        let raised = Problem.identity(kind: .invoicesUnreadable, subject: subject)
+        guard problems.open.contains(where: { $0.id == raised }) else { return }
+        _ = problems.resolve(raised, because: reason, now: now())
     }
 
     /// Stops listening for writes. Idempotent.
