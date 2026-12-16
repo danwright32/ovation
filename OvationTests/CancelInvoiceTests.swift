@@ -308,6 +308,83 @@ struct CancelInvoiceTests {
                 == InvoiceEditCommand.nothingRegistered)
     }
 
+    // MARK: Edit and resend (ovation#951, ovation#929)
+
+    @Test("the Edit menu offers Edit and resend on an open invoice the client holds, and nowhere else")
+    func theMenuOffersEditAndResendOnASentOpenInvoice() throws {
+        let world = try World()
+        #expect(InvoiceEditCommand.editAndResendTitle == "Edit and resend")
+        let cancelled = world.sentInvoice(number: 1_043)
+        cancelled.closure = .cancelled(on: World.today, reason: CancelInvoice.reason)
+        let unsettled = world.sentInvoice(number: 1_044, sent: false)
+        unsettled.recordSendState(.couldNotDetermine(checkedAt: World.now))
+        let beingCorrected = world.sentInvoice(number: 1_046)
+        beingCorrected.correction = InvoiceCorrection(openedOn: World.today,
+                                                      chargedUnder: beingCorrected.charges.taxStatus)
+        let onSent = Self.offersEditAndResend(world.sentInvoice(number: 1_042))
+        let onBeingCorrected = Self.offersEditAndResend(beingCorrected)
+        let onDraft = Self.offersEditAndResend(world.sentInvoice(number: nil, sent: false))
+        let onNumberedDraft = Self.offersEditAndResend(world.sentInvoice(number: 1_045, sent: false))
+        let onCancelled = Self.offersEditAndResend(cancelled)
+        let onUnsettled = Self.offersEditAndResend(unsettled)
+        let onNothing = InvoiceEditCommand.offersToEditAndResend(nil)
+        #expect(onSent == true)
+        #expect(onBeingCorrected == true)
+        #expect(onDraft == false)
+        #expect(onNumberedDraft == false)
+        #expect(onCancelled == false)
+        #expect(onUnsettled == false)
+        #expect(onNothing == false)
+    }
+
+    @Test("the entry is drawn exactly where a correction opens, so a press it offers is never refused for the invoice's state")
+    func theEntryAndTheWriterAgree() throws {
+        let world = try World()
+        let cancelled = world.sentInvoice(number: 1_043)
+        cancelled.closure = .cancelled(on: World.today, reason: CancelInvoice.reason)
+        let attempting = world.sentInvoice(number: 1_044, sent: false)
+        attempting.recordSendState(.couldNotDetermine(checkedAt: World.now))
+        for invoice in [world.sentInvoice(number: 1_042), cancelled, attempting,
+                        world.sentInvoice(number: nil, sent: false),
+                        world.sentInvoice(number: 1_045, sent: false)] {
+            let offered = Self.offersEditAndResend(invoice)
+            let opens = CorrectionRefusal.refusingToOpen(invoice) == nil
+            #expect(offered == opens)
+        }
+    }
+
+    @Test("the refusal a paid invoice gets names Edit and resend, and the menu offers that entry on the same invoice")
+    func thePaidRefusalNamesAnEntryTheMenuOffers() throws {
+        let world = try World()
+        let paid = world.sentInvoice(number: 1_042)
+        world.pay(paid, Money(dollars: 450))
+        let refusal = try #require(CancellationRefusal.refusing(paid, now: World.now))
+        #expect(refusal == .paidAgainst(amount: Money(dollars: 450)))
+        #expect(refusal.sentence.contains("use \(InvoiceEditCommand.editAndResendTitle)."))
+
+        let command = InvoiceEditCommand()
+        command.open = InvoiceEditCommand.Open(paid)
+        command.editAndResend = { _ in }
+        let offered = InvoiceEditCommand.offersToEditAndResend(command.open)
+        #expect(offered == true)
+        #expect(command.whyTheEditAndResendEntryIsDisabled(container: world.container) == nil)
+        #expect(CorrectionRefusal.refusingToOpen(paid) == nil)
+    }
+
+    @Test("the Edit and resend entry is greyed with its reason only where pressing it would do nothing")
+    func theEditAndResendEntrySaysWhyNothingWouldRun() throws {
+        let world = try World()
+        let command = InvoiceEditCommand()
+        command.open = .init(world.sentInvoice(number: 1_042))
+        #expect(command.whyTheEditAndResendEntryIsDisabled(container: nil) == NoStoreOpen.sentence)
+        #expect(command.whyTheEditAndResendEntryIsDisabled(container: world.container)
+                == InvoiceEditCommand.nothingRegistered)
+    }
+
+    private static func offersEditAndResend(_ invoice: Invoice) -> Bool {
+        InvoiceEditCommand.offersToEditAndResend(InvoiceEditCommand.Open(invoice))
+    }
+
     // MARK: the world
 
     @MainActor

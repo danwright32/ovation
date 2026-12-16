@@ -1,0 +1,828 @@
+import SwiftData
+import SwiftUI
+import Testing
+import ViewInspector
+@testable import Ovation
+
+/// ovation#951, PRD 11a to 11e. Correcting a sent invoice, driven the way Dan drives
+/// it: the invoice opened from its row, Edit and resend pressed in the Edit menu,
+/// and the correction changed on the invoice's own screen, against a real store
+/// with the real writer.
+///
+/// IT STARTS AT `RootView`, for the reason `WritersReachTheScreenTests` gives: the
+/// writer travels from the app through `RootView` and `ShellView` as a closure, nil
+/// is legitimate at every layer, and a layer that forgets it draws exactly the
+/// screen of a launch that cannot write.
+///
+/// THE FIGURES ARE THE SETTLED DESIGN'S OWN (`docs/design/settled/edit-and-resend.html`).
+/// What the screen is told to draw, as values, is
+/// `OvationTests/CorrectionScreenPresenterTests.swift`; this holds that the values
+/// reach the screen and that pressing its words does what they say.
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct CorrectionScreenTests {
+
+    private static let noon = Date(timeIntervalSince1970: 1_791_302_400)  // 6 Oct 2026
+    static let today = BusinessDate.stamping(noon)
+
+    private static func day(_ key: String) throws -> BusinessDate {
+        try #require(BusinessCalendar.day(forKey: key))
+    }
+
+    /// What the writers were asked for.
+    @MainActor
+    final class Heard {
+        var changes: [CorrectionChange] = []
+    }
+
+    /// Invoice 1042 in a store that lives as long as the test.
+    struct World {
+        let container: ModelContainer
+        let invoice: Invoice
+        let prints: ServiceType
+        var id: PersistentIdentifier { invoice.persistentModelID }
+
+        func stored() throws -> Invoice {
+            let wanted = id
+            return try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
+                .first { $0.persistentModelID == wanted })
+        }
+
+        func corrections() throws -> [InvoiceCorrection] {
+            try ModelContext(container).fetch(FetchDescriptor<InvoiceCorrection>())
+        }
+
+        @MainActor
+        func make(_ change: CorrectionChange) async throws {
+            try await InvoiceCorrector(modelContainer: container)
+                .make(change, on: id, day: CorrectionScreenTests.today)
+        }
+    }
+
+    /// - Parameter year: the year the invoice is dated, sent and paid in.
+    /// - Parameter paid: whether the check for the whole of it was recorded.
+    static func world(year: Int = 2026, paid: Bool = true) throws -> World {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        client.email = "office@cedarhillyo.example"
+        context.insert(client)
+        let prints = ServiceType(name: "Framed prints", role: .ordinary, defaultUnitAmount: Money(dollars: 90))
+        context.insert(prints)
+        let shot = try day("\(year)-08-29")
+        let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        invoice.dueDate = try day("\(year)-09-12")
+        invoice.number = 1_042
+        context.insert(invoice)
+        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot),
+                          venue: "Cedar Hill Arts Center")
+        shoot.shotFrom = ClockTime("19:00")
+        shoot.shotUntil = ClockTime("20:30")
+        invoice.add(shoot)
+        invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                    describedAs: "Concert photography", for: shoot))
+        invoice.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
+        invoice.add(LineItem.flat(Money(dollars: 75), describedAs: "Album design"))
+        invoice.recordSendState(.sent(route: .ovationSentIt, at: try day("\(year)-09-12").instant))
+        if paid {
+            let received = try day("\(year)-09-26")
+            let payment = Payment(client: client, amount: invoice.total, method: .check,
+                                  receivedOn: received)
+            _ = payment.markCleared(on: try day("\(year)-10-02"))
+            context.insert(payment)
+            let allocation = PaymentAllocation(payment: payment, invoice: invoice, amount: invoice.total,
+                                               allocatedOn: received, source: .recordedWithThePayment)
+            context.insert(allocation)
+            payment.allocations.append(allocation)
+            invoice.allocations.append(allocation)
+        }
+        try context.save()
+        return World(container: container, invoice: invoice, prints: prints)
+    }
+
+    /// A reviewer that opens no sheet: its sender is unavailable, so it only refuses.
+    private static func reviewer(_ world: World, _ heard: Heard) -> InvoiceReviewer {
+        let noon = Self.noon
+        return InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
+                        settingsFile: nil,
+                        makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                        documentsRoot: nil, clock: { noon })
+    }
+
+    /// The window the app builds, reading each screen from the store afresh as the
+    /// app's own source does, with the real corrector given or absent.
+    private static func window(_ world: World, heard: Heard, edits: InvoiceEditCommand,
+                               writes: Bool = true, reviews: Bool = false,
+                               payments: Bool = false) -> RootView {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
+        blocking.email = "c0@example.example"
+        let roster = RosterPresenter(clients: [blocking], write: { _, _ in })
+        let container = world.container
+        return RootView(
+            presenter: LaunchPresenter(store: store), store: store,
+            roster: roster,
+            shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
+            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today),
+            openInvoice: { id in
+                let reader = ModelContext(container)
+                guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
+                    .first(where: { $0.persistentModelID == id }) else { return nil }
+                let types = (try? reader.fetch(FetchDescriptor<ServiceType>())) ?? []
+                return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                              today: today, serviceTypes: types, documentsRoot: nil)
+            },
+            writePayment: payments ? { _, _ in nil } : nil,
+            writeCleared: payments ? { _ in nil } : nil,
+            writeCancellation: { invoice, choice in
+                await CancelInvoice.run(choice, on: invoice, container: container, now: noon)
+            },
+            writeCorrection: writes ? { invoice, change in
+                heard.changes.append(change)
+                return await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
+            } : nil,
+            edits: edits,
+            reviewer: reviews ? reviewer(world, heard) : nil)
+    }
+
+    private static func shell(of root: RootView) throws -> ShellView {
+        try root.inspect().find(ShellView.self).actualView()
+    }
+
+    /// Opens the invoice from its row, as Dan does.
+    private static func open(_ world: World, in shell: ShellView) async throws {
+        let id = world.id
+        try await shell.inspection.inspect { view in
+            let list = try view.find(InvoiceListView.self).actualView()
+            let open = try #require(list.open, "the list was given no way to open a row")
+            open(id)
+        }
+    }
+
+    /// What is on screen now, read again each time because the shell rebuilds the
+    /// screen after every write.
+    @MainActor
+    final class Seen {
+        var isOpen = false
+        var presenter: InvoiceScreenPresenter?
+        var band: String?
+        var buttons: [String] = []
+        var texts: [String] = []
+        var asking: AskingPanelContent?
+        var linePanel: CorrectionLinePanel?
+        var datePanel: AnotherDatePanel?
+        var correcting: InvoiceScreenView.CorrectionControls?
+        /// Whether the shell holds the payment sheet open, or nil where this
+        /// window records no payments.
+        var payingIsOpen: Bool?
+    }
+
+    private typealias Hosted = InspectableView<ViewType.View<InvoiceScreenView>>
+
+    /// One step against the invoice screen AS IT IS HOSTED. The shell's own tree
+    /// builds the screen again from nothing, so a panel the screen opened, or a row
+    /// it is adding, is only ever there through the screen's own inspection.
+    private static func onScreen(_ shell: ShellView, _ body: @escaping (Hosted) throws -> Void) async throws {
+        try await shell.screenInspection.inspect { view in try body(view) }
+    }
+
+    private static func look(at shell: ShellView) async throws -> Seen {
+        let seen = Seen()
+        try await shell.inspection.inspect { view in
+            seen.isOpen = (try? view.find(InvoiceScreenView.self)) != nil
+        }
+        guard seen.isOpen else { return seen }
+        try await onScreen(shell) { screen in
+            let actual = try screen.actualView()
+            seen.presenter = actual.presenter
+            seen.correcting = actual.correcting
+            seen.payingIsOpen = actual.payment?.isOpen
+            seen.band = try? screen
+                .find(viewWithAccessibilityIdentifier: InvoiceScreenView.correctionBandID)
+                .find(ViewType.Text.self).string()
+            seen.buttons = screen.findAll(ViewType.Button.self)
+                .compactMap { try? $0.labelView().text().string() }
+            seen.texts = screen.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            seen.asking = try? screen.find(AskingPanel.self).actualView().content
+            seen.linePanel = try? screen.find(CorrectionLinePanel.self).actualView()
+            seen.datePanel = try? screen.find(AnotherDatePanel.self).actualView()
+        }
+        return seen
+    }
+
+    /// Waits, at a bound in time, for what a press starts in a task of its own.
+    private static func wait(in shell: ShellView, until done: (Seen) -> Bool) async throws -> Seen {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(5))
+        var seen = try await look(at: shell)
+        while !done(seen), clock.now < deadline {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            seen = try await look(at: shell)
+        }
+        return seen
+    }
+
+    private static func press(_ word: String, in shell: ShellView) async throws {
+        try await onScreen(shell) { view in try view.find(button: word).tap() }
+    }
+
+    /// Presses the control VoiceOver reads as `spoken`.
+    private static func press(spoken: String, in shell: ShellView) async throws {
+        try await onScreen(shell) { view in
+            try view.find(viewWithAccessibilityLabel: spoken).button().tap()
+        }
+    }
+
+    /// The window on screen with the invoice open and Edit and resend pressed.
+    private static func correcting(_ world: World, heard: Heard, edits: InvoiceEditCommand,
+                                   reviews: Bool = false) async throws -> ShellView {
+        let shell = try shell(of: window(world, heard: heard, edits: edits, reviews: reviews))
+        ViewHosting.host(view: shell)
+        try await open(world, in: shell)
+        #expect(InvoiceEditCommand.offersToEditAndResend(edits.open),
+                "the menu was not told a sent invoice is open, so it draws no Edit and resend")
+        let ask = try #require(edits.editAndResend, "the menu was given nothing to run for Edit and resend")
+        ask(world.id)
+        _ = try await wait(in: shell) { $0.presenter?.correction != nil }
+        return shell
+    }
+
+    // MARK: D2: Edit and resend
+
+    @Test("Edit and resend opens the correction on the invoice's own screen, and pressing it again opens the same one")
+    func editAndResendTwiceIsOneCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let edits = InvoiceEditCommand()
+        let shell = try await Self.correcting(world, heard: heard, edits: edits)
+        defer { ViewHosting.expel() }
+
+        let first = try await Self.look(at: shell)
+        #expect(first.band
+                    == "Correction to invoice 1042, not sent. The client has the version sent 12 Sep, for 555.26.")
+        #expect(first.buttons.contains("Discard correction"))
+        #expect(!first.buttons.contains("Send a copy"), "the foot still offers the sent invoice's own second word")
+        #expect(try world.corrections().count == 1)
+
+        let again = try #require(edits.editAndResend)
+        again(world.id)
+        _ = try await Self.wait(in: shell) { _ in heard.changes.count == 2 }
+
+        #expect(heard.changes == [.open, .open])
+        #expect(try world.corrections().count == 1, "a second press opened a second correction")
+        #expect(try await Self.look(at: shell).presenter?.correction != nil)
+    }
+
+    @Test("the correction's foot offers Discard correction and no Review, since nothing can send a correction yet")
+    func theFootOffersOnlyDiscardCorrection() async throws {
+        let world = try Self.world()
+        let shell = try await Self.correcting(world, heard: Heard(), edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        let seen = try await Self.look(at: shell)
+
+        #expect(seen.buttons.contains("Discard correction"))
+        #expect(!seen.buttons.contains("Review"), "Review is drawn with nothing behind it")
+    }
+
+    @Test("Edit and resend closes the payment sheet it covers, so the sheet is not held open unseen and does not come back after Discard")
+    func editAndResendClosesThePaymentSheet() async throws {
+        let world = try Self.world(paid: false)
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(world, heard: Heard(), edits: edits, payments: true))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+        try await Self.press("Record a payment", in: shell)
+        let paying = try await Self.wait(in: shell) { $0.payingIsOpen == true }
+        #expect(paying.payingIsOpen == true, "the payment sheet did not open, so this case tests nothing")
+
+        let ask = try #require(edits.editAndResend, "the menu was given nothing to run for Edit and resend")
+        ask(world.id)
+        let correcting = try await Self.wait(in: shell) { $0.presenter?.correction != nil }
+
+        #expect(correcting.presenter?.correction != nil)
+        #expect(correcting.payingIsOpen == false, "the sheet is hidden by the correction and still held open")
+
+        try await Self.press("Discard correction", in: shell)
+        _ = try await Self.wait(in: shell) { $0.asking != nil }
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "Discard it").tap()
+        }
+        let gone = try await Self.wait(in: shell) { $0.presenter?.correction == nil }
+
+        #expect(gone.presenter?.correction == nil)
+        #expect(gone.payingIsOpen == false, "the payment sheet came back once the correction was discarded")
+    }
+
+    @Test("with no correction writer the menu is given nothing to run, and a waiting correction is drawn with nothing to press")
+    func noWriterNoCorrecting() async throws {
+        let world = try Self.world()
+        try await world.make(.open)
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(world, heard: Heard(), edits: edits, writes: false))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+
+        let seen = try await Self.look(at: shell)
+
+        #expect(edits.editAndResend == nil)
+        #expect(seen.band != nil, "the screen stopped saying a correction waits")
+        #expect(seen.correcting == nil)
+        #expect(!seen.buttons.contains("Change"))
+        #expect(!seen.buttons.contains("Discard correction"))
+        #expect(!seen.buttons.contains("Review"))
+        #expect(!seen.buttons.contains(InvoiceListPresenter.Action.addALine))
+    }
+
+    // MARK: D6, D7 and D8: changing it in place
+
+    @Test("Change on a written line opens its panel, and Save changes the correction and never the sent invoice")
+    func aLineIsChangedOnTheCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        #expect(try await Self.look(at: shell).buttons.filter { $0 == "Change" }.count == 3,
+                "one for the shoot's date and one for each written line")
+
+        try await Self.press(spoken: "Change Gallery prints", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.linePanel != nil }
+        let panel = try #require(opened.linePanel, "Change opened no panel")
+        #expect(panel.line.name == "Gallery prints")
+        #expect(panel.line.amount == "60.00")
+        #expect(opened.texts.contains("Change Gallery prints"))
+        #expect(["Remove the line", "Cancel", "Save"].allSatisfy(opened.buttons.contains))
+
+        panel.save(nil, Money(dollars: 80))
+        let saved = try await Self.wait(in: shell) { $0.presenter?.lines.map(\.amount).contains("80.00") == true }
+
+        #expect(saved.linePanel == nil, "the panel stayed open after it saved")
+        #expect(saved.presenter?.lines.map(\.amount) == ["375.00", "80.00", "75.00"])
+        #expect(saved.presenter?.money.last?.label == "Owed once sent")
+        let stored = try world.stored()
+        #expect(PDFText.amount(stored.total) == "555.26", "the sent invoice was changed")
+        #expect(stored.orderedLineItems.map(\.unitAmount) == [Money(dollars: 250), Money(dollars: 60), Money(dollars: 75)])
+    }
+
+    @Test("Remove the line takes the line off the correction and leaves it on the sent invoice")
+    func aLineIsRemovedFromTheCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        try await Self.press(spoken: "Change Album design", in: shell)
+        let panel = try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel)
+        panel.remove()
+        let removed = try await Self.wait(in: shell) { $0.presenter?.lines.count == 2 }
+
+        #expect(removed.presenter?.lines.map(\.describes) == ["Side by Side concert", "Gallery prints"])
+        #expect(removed.linePanel == nil)
+        #expect(try world.stored().lineItems.count == 3, "the sent invoice lost a line")
+    }
+
+    @Test("a line's type is changed in its panel, to a type the store holds")
+    func aLineIsChargedAsAnotherType() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        try await Self.press(spoken: "Change Gallery prints", in: shell)
+        let panel = try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel)
+        #expect(panel.types.map(\.name).contains("Framed prints"), "the panel was not given the store's types")
+        panel.save(world.prints.persistentModelID, Money(dollars: 60))
+        let saved = try await Self.wait(in: shell) {
+            $0.presenter?.lines.map(\.describes).contains("Framed prints") == true
+        }
+
+        #expect(saved.presenter?.lines.map(\.describes) == ["Side by Side concert", "Framed prints", "Album design"])
+        #expect(saved.presenter?.lines.map(\.amount) == ["375.00", "60.00", "75.00"],
+                "choosing a type changed the amount that was typed")
+        #expect(try world.stored().orderedLineItems.map(\.summary).contains("Gallery prints"))
+    }
+
+    @Test("the end time typed in the head lands on the correction, with the totals it produces")
+    func theEndTimeLandsOnTheCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        let nine = try #require(ClockTime("21:00"))
+
+        try await shell.inspection.inspect { view in
+            let pickers = try view.find(InvoiceScreenView.self).findAll(ViewType.DatePicker.self)
+            let end = try #require(pickers.last, "the times are not fields on a correction that may change")
+            try end.select(date: InvoiceScreenView.date(of: nine))
+        }
+        let timed = try await Self.wait(in: shell) { $0.presenter?.shoots.first?.end == nine }
+
+        #expect(timed.presenter?.lines.map(\.amount) == ["500.00", "60.00", "75.00"])
+        #expect(timed.presenter?.money.map(\.value) == ["635.00", "56.36", "691.36", "-555.26", "136.10"])
+        let stored = try world.stored()
+        #expect(stored.orderedShoots.first?.shotUntil == ClockTime("20:30"), "the sent invoice's time moved")
+        #expect(stored.amountDue == .zero)
+    }
+
+    @Test("Change beside the shoot opens When the shoot was, and Save moves the correction's shoot")
+    func theShootDayLandsOnTheCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        try await Self.press(spoken: "Change the date of Side by Side concert", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.datePanel != nil }
+        let panel = try #require(opened.datePanel, "Change opened no panel")
+        #expect(opened.texts.contains("When the shoot was"))
+        #expect(opened.texts.contains("Shoot date"))
+        #expect(panel.due == "29 Aug 2026")
+
+        // As the panel's own Save does once it has read the date (DueDateControlTests
+        // holds that): it closes, then hands the day over.
+        panel.close()
+        panel.save(try Self.day("2026-09-05"))
+        let moved = try await Self.wait(in: shell) { $0.presenter?.shoot == "Side by Side concert, 5 Sep 2026" }
+
+        #expect(moved.presenter?.issued == "5 Sep 2026")
+        #expect(moved.datePanel == nil)
+        #expect(try world.stored().invoiceDate?.dayKey == "2026-08-29", "the sent invoice was redated")
+    }
+
+    @Test("a term chosen at the foot and a line added beneath the table both land on the correction")
+    func theDueDateAndANewLineLandOnTheCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        let later = try Self.day("2026-09-28")
+        let prints = world.prints.persistentModelID
+
+        try await shell.inspection.inspect { view in
+            let due = try view.find(DueDateControl.self).actualView()
+            let save = try #require(due.save, "the due date is not a control on a correction that may change")
+            save(later)
+        }
+        _ = try await Self.wait(in: shell) { $0.presenter?.due == "28 Sep 2026" }
+        #expect(try await Self.look(at: shell).buttons.contains(InvoiceListPresenter.Action.addALine))
+        try await Self.press(InvoiceListPresenter.Action.addALine, in: shell)
+        try await Self.onScreen(shell) { view in
+            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
+        }
+        try await Self.onScreen(shell) { view in
+            let row = try view.find(AddingLineRow.self).actualView()
+            let choice = try #require(row.types.first { $0.says == "Framed prints" })
+            row.choose(choice)
+        }
+        try await Self.onScreen(shell) { view in
+            try view.find(AddingLineRow.self).actualView().commit()
+        }
+        let added = try await Self.wait(in: shell) { $0.presenter?.lines.count == 4 }
+
+        #expect(added.presenter?.lines.last?.describes == "Framed prints")
+        #expect(added.presenter?.lines.last?.amount == "90.00")
+        #expect(heard.changes == [.open, .dueDate(later), .addLine(type: prints, amount: Money(dollars: 90))])
+        let stored = try world.stored()
+        #expect(stored.dueDate?.dayKey == "2026-09-12")
+        #expect(stored.lineItems.count == 3)
+    }
+
+    @Test("a change the corrector refuses is said beneath the lines in its own sentence, and nothing is changed")
+    func aRefusedChangeIsSaid() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        try await Self.press(spoken: "Change Gallery prints", in: shell)
+        let panel = try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel)
+
+        // Its send starts underneath the open panel, as a second window's would.
+        let context = ModelContext(world.container)
+        let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+        correction.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+        try context.save()
+        panel.save(nil, Money(dollars: 80))
+        let refused = try await Self.wait(in: shell) {
+            $0.texts.contains(CorrectionRefusal.sendMayHaveGone.sentence)
+        }
+
+        #expect(refused.texts.contains(CorrectionRefusal.sendMayHaveGone.sentence))
+        #expect(try world.corrections().first?.charges.lines.map(\.unitAmount).contains(Money(dollars: 80)) == false)
+    }
+
+    // MARK: D7: the line panel by itself
+
+    /// What the panel handed the screen.
+    @MainActor
+    final class Asked {
+        var saved: [PersistentIdentifier?] = []
+        var amounts: [Money] = []
+        var removed = 0
+        var closed = 0
+    }
+
+    /// The panel as the screen opens it on Gallery prints, hosted alone so its own
+    /// field can be typed in.
+    private static func linePanel(_ world: World, _ asked: Asked) async throws -> CorrectionLinePanel {
+        try await world.make(.open)
+        let reader = ModelContext(world.container)
+        let invoice = try #require(try reader.fetch(FetchDescriptor<Invoice>()).first)
+        let screen = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                            today: today, serviceTypes: try reader.fetch(FetchDescriptor<ServiceType>()),
+                                            documentsRoot: nil)
+        let line = try #require(screen.lines.compactMap(\.changes).first { $0.name == "Gallery prints" })
+        return CorrectionLinePanel(
+            line: line, types: screen.serviceTypes,
+            save: { type, amount in
+                asked.saved.append(type)
+                asked.amounts.append(amount)
+            },
+            remove: { asked.removed += 1 }, close: { asked.closed += 1 })
+    }
+
+    @Test("Save hands the screen the amount typed, with no type until one is chosen and that type once it is")
+    func thePanelSavesWhatWasTypedAndChosen() async throws {
+        let world = try Self.world()
+        let asked = Asked()
+        let panel = try await Self.linePanel(world, asked)
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+
+        try await panel.inspection.inspect { view in
+            #expect(try view.find(ViewType.TextField.self).input() == "60.00")
+            try view.find(ViewType.TextField.self).setInput("80")
+        }
+        try await panel.inspection.inspect { view in try view.find(button: "Save").tap() }
+        #expect(asked.saved == [nil])
+        #expect(asked.amounts == [Money(dollars: 80)])
+
+        try await panel.inspection.inspect { view in
+            let chooser = try view.find(TypeChooser.self).actualView()
+            #expect(chooser.chosen == "Gallery prints")
+            let row = try #require(chooser.types.first { $0.says == "Framed prints" })
+            chooser.choose(row)
+        }
+        try await panel.inspection.inspect { view in
+            #expect(try view.find(TypeChooser.self).actualView().chosen == "Framed prints")
+            #expect(try view.find(ViewType.TextField.self).input() == "80", "choosing a type changed the amount typed")
+            try view.find(button: "Save").tap()
+        }
+        #expect(asked.saved == [nil, world.prints.persistentModelID])
+        #expect(asked.amounts == [Money(dollars: 80), Money(dollars: 80)])
+        #expect(asked.removed == 0)
+    }
+
+    @Test("an amount the panel cannot read leaves Save off, and Return saves nothing")
+    func anUnreadableAmountSavesNothing() async throws {
+        let world = try Self.world()
+        let asked = Asked()
+        let panel = try await Self.linePanel(world, asked)
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+
+        try await panel.inspection.inspect { view in
+            #expect(try !view.find(button: "Save").isDisabled())
+            try view.find(ViewType.TextField.self).setInput("about eighty")
+        }
+        try await panel.inspection.inspect { view in
+            let save = try view.find(button: "Save")
+            #expect(save.isDisabled())
+            try view.find(ViewType.TextField.self).callOnSubmit()
+        }
+
+        #expect(asked.saved.isEmpty)
+        #expect(asked.closed == 0)
+    }
+
+    @Test("Remove the line and Cancel each hand the screen their own word, and neither saves")
+    func thePanelRemovesAndCancels() async throws {
+        let world = try Self.world()
+        let asked = Asked()
+        let panel = try await Self.linePanel(world, asked)
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+
+        try await panel.inspection.inspect { view in try view.find(button: "Remove the line").tap() }
+        #expect(asked.removed == 1)
+        #expect(asked.closed == 0)
+        try await panel.inspection.inspect { view in try view.find(button: "Cancel").tap() }
+        #expect(asked.closed == 1)
+        #expect(asked.saved.isEmpty)
+    }
+
+    // MARK: the pictures
+
+    /// The screen is looked at as well as read: every state this issue draws, at
+    /// the window's size and at the half screen Dan works at. OPT IN, AND IT SAYS
+    /// WHEN IT DID NOTHING.
+    @Test("the correction screen, its two panels and its half screen width are captured, or it says it captured nothing")
+    func captureTheCorrectionScreen() async throws {
+        let environment = ProcessInfo.processInfo.environment
+        let named = environment["OVATION_SHOT_DIR"] ?? environment["TEST_RUNNER_OVATION_SHOT_DIR"] ?? ""
+        guard !named.isEmpty else {
+            print("CORRECTION SCREEN SHOTS: no TEST_RUNNER_OVATION_SHOT_DIR, so nothing was captured.")
+            return
+        }
+        let directory = URL(fileURLWithPath: named)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let world = try Self.world()
+        try await world.make(.open)
+        let shoot = try #require(try world.corrections().first?.charges.shoots.first)
+        try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
+        let reader = ModelContext(world.container)
+        let invoice = try #require(try reader.fetch(FetchDescriptor<Invoice>()).first)
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                               today: Self.today, serviceTypes: try reader.fetch(FetchDescriptor<ServiceType>()),
+                                               documentsRoot: nil)
+        let facts = try #require(presenter.correction)
+        let line = try #require(presenter.lines.compactMap(\.changes).first)
+        let day = try #require(facts.shootDays.first)
+        func screen() -> InvoiceScreenView {
+            InvoiceScreenView(presenter: presenter, close: {}, resend: { _ in },
+                              correcting: .init(change: { _ in }, askToDiscard: {}))
+        }
+        let window = CGSize(width: 856, height: 560)
+        let halfScreen = CGSize(width: OvationWindow.minimumWidth - OvationWindow.railWidth, height: 560)
+
+        var written = 0
+        try OffscreenShot.capture(screen(), size: window, scheme: .light,
+                                  to: directory.appending(path: "correction-waiting.png"))
+        written += 1
+        try OffscreenShot.capture(screen(), size: halfScreen, scheme: .light,
+                                  to: directory.appending(path: "correction-waiting-half-screen.png"))
+        written += 1
+        try OffscreenShot.capture(
+            ZStack {
+                screen()
+                InvoiceScreenView.lineSheet(line, types: presenter.serviceTypes, change: { _ in }, close: {})
+            }, size: window, scheme: .light, to: directory.appending(path: "correction-line-panel.png"))
+        written += 1
+        try OffscreenShot.capture(
+            ZStack {
+                screen()
+                InvoiceScreenView.shootDaySheet(day, change: { _ in }, close: {})
+            }, size: window, scheme: .light, to: directory.appending(path: "correction-shoot-day-panel.png"))
+        written += 1
+        #expect(written == 4)
+        print("CORRECTION SCREEN SHOTS: wrote \(written) into \(directory.path)")
+    }
+
+    // MARK: D3: the band sends the version the client has
+
+    @Test("the band's Send a copy of it opens the one review on a copy of the invoice the client has, at the total they were sent")
+    func theBandSendsACopy() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand(), reviews: true)
+        defer { ViewHosting.expel() }
+        #expect(try await Self.look(at: shell).buttons.contains("Send a copy of it"))
+        // The correction bills longer hours and a dearer line than the client was
+        // sent, so a copy drawn from any of it would show.
+        let shoot = try #require(try world.corrections().first?.charges.shoots.first)
+        try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
+        try await Self.press(spoken: "Change Gallery prints", in: shell)
+        let panel = try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel)
+        panel.save(nil, Money(dollars: 80))
+        let changed = try await Self.wait(in: shell) { $0.presenter?.lines.map(\.amount).contains("80.00") == true }
+        #expect(changed.presenter?.lines.map(\.amount) == ["500.00", "80.00", "75.00"],
+                "the correction charges what was sent, so this test could not tell the two apart")
+
+        try await shell.inspection.inspect { view in
+            try view.find(InvoiceScreenView.self)
+                .find(viewWithAccessibilityIdentifier: InvoiceScreenView.correctionBandID)
+                .find(button: "Send a copy of it").tap()
+        }
+        let floating = Floating()
+        for _ in 0..<300 where floating.kind == nil {
+            try await shell.inspection.inspect { view in
+                let review = try? view.find(ReviewSheet.self).actualView().review
+                floating.kind = review?.kind
+                floating.says = try? review?.presenter.rendered().fingerprint
+            }
+            if floating.kind == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        }
+
+        #expect(floating.kind == .copy, "the band's word did not open a copy of the sent invoice")
+        // The same invoice with no correction at all says exactly what this copy says.
+        let untouched = try Self.world()
+        let told = try await Self.reviewer(untouched, Heard()).open(untouched.id, as: .copy).get()
+        #expect(floating.says != nil)
+        #expect(floating.says == (try told.presenter.rendered().fingerprint),
+                "the copy does not say what the client was sent")
+        #expect(try world.corrections().first?.sentStatus == .notSent)
+    }
+
+    final class Floating {
+        var kind: InvoiceMailKind?
+        /// Every string the copy's page decided, as one fingerprint.
+        var says: String?
+    }
+
+    @Test("with no reviewer the band says which version the client has and offers no send")
+    func noReviewerNoBandWord() async throws {
+        let world = try Self.world()
+        let shell = try await Self.correcting(world, heard: Heard(), edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        let seen = try await Self.look(at: shell)
+
+        #expect(seen.band != nil)
+        #expect(!seen.buttons.contains("Send a copy of it"))
+    }
+
+    // MARK: D9: Discard correction
+
+    @Test("Discard correction asks with what it leaves, Keep editing keeps it, and Discard it puts the screen back on the sent invoice")
+    func discardAsksThenDiscards() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        try await Self.press("Discard correction", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+        #expect(asked.asking == AskingPanelContent(
+            title: "Discard the correction to invoice 1042?",
+            says: "Invoice 1042 stays as the client has it, for 555.26.",
+            actions: [.init(id: "keep", word: "Keep editing", look: .quiet),
+                      .init(id: "discard", word: "Discard it", look: .destructive)]))
+        #expect(heard.changes == [.open], "asking discarded something")
+
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "Keep editing").tap()
+        }
+        let kept = try await Self.wait(in: shell) { $0.asking == nil }
+        #expect(kept.presenter?.correction != nil)
+        #expect(try world.corrections().count == 1)
+
+        try await Self.press("Discard correction", in: shell)
+        _ = try await Self.wait(in: shell) { $0.asking != nil }
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "Discard it").tap()
+        }
+        let gone = try await Self.wait(in: shell) { $0.presenter?.correction == nil }
+
+        #expect(gone.asking == nil)
+        #expect(gone.band == nil)
+        #expect(gone.presenter?.footAction == .paidInFull)
+        #expect(gone.presenter?.money.last?.value == "555.26")
+        #expect(try world.corrections().isEmpty)
+        #expect(heard.changes == [.open, .discard])
+    }
+
+    @Test("a correction whose send may have gone out is not asked about: Discard correction says why, with only Close")
+    func aSendThatMayHaveGoneIsNotDiscarded() async throws {
+        let world = try Self.world()
+        try await world.make(.open)
+        let context = ModelContext(world.container)
+        let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+        correction.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+        try context.save()
+        let heard = Heard()
+        let shell = try Self.shell(of: Self.window(world, heard: heard, edits: InvoiceEditCommand()))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+
+        let seen = try await Self.look(at: shell)
+        #expect(!seen.buttons.contains("Change"))
+        try await Self.press("Discard correction", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+
+        #expect(asked.asking == AskingPanelContent(
+            title: "Discard the correction to invoice 1042?",
+            says: CorrectionRefusal.sendMayHaveGone.sentence,
+            actions: [.init(id: "close", word: "Close", look: .accent)]))
+        #expect(heard.changes.isEmpty)
+        #expect(try world.corrections().count == 1)
+    }
+
+    // MARK: D10: the refusal
+
+    @Test("Cancel this invoice on an invoice being corrected is refused under its own question, with only Close")
+    func cancelIsRefusedWhileACorrectionWaits() async throws {
+        let world = try Self.world(paid: false)
+        let edits = InvoiceEditCommand()
+        let shell = try await Self.correcting(world, heard: Heard(), edits: edits)
+        defer { ViewHosting.expel() }
+
+        let cancel = try #require(edits.cancelInvoice)
+        cancel(world.id)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+
+        #expect(asked.asking == AskingPanelContent(
+            title: "Cancel invoice 1042?",
+            says: "A correction to this invoice is waiting, so it is not canceled. Discard the "
+                + "correction first, then cancel it. Nothing has been changed.",
+            actions: [.init(id: "close", word: "Close", look: .accent)]))
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "Close").tap()
+        }
+        let closed = try await Self.wait(in: shell) { $0.asking == nil }
+        #expect(closed.presenter?.correction != nil)
+        #expect(try world.stored().closure == nil)
+    }
+}

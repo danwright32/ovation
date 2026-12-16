@@ -230,6 +230,19 @@ enum TaxExport {
     }
 
     private static func incomeRow(_ invoice: Invoice) -> [CSVDocument.Field] {
+        incomeRow(invoice, charging: invoice.charges)
+    }
+
+    /// The row `invoice` would have were it charging `charges`, with its money and
+    /// its history as they stand.
+    ///
+    /// THE EXPORT WRITES IT FOR WHAT THE INVOICE CHARGES, and the rule that keeps a
+    /// correction out of an earlier tax year compares that row with the one the
+    /// correction would give, so "changes a year's income" is decided by the
+    /// columns the accountant is handed and by no second list of them.
+    static func incomeRow(_ invoice: Invoice, charging charges: InvoiceCharges) -> [CSVDocument.Field] {
+        let pricing = charges.pricing
+        let paid = invoice.amountPaid
         // The allocations that still stand, in a declared order, so the three
         // payment columns line up with each other row by row.
         let allocations = invoice.allocations
@@ -249,18 +262,19 @@ enum TaxExport {
             // A number is Ovation's own, and a draft has none, which is a state
             // rather than a zero.
             .formatted(invoice.number.map(String.init) ?? ""),
-            .formatted(invoice.invoiceDate?.dayKey ?? ""),
+            .formatted(charges.invoiceDate?.dayKey ?? ""),
             // The one field on this row that came from outside Ovation.
             .text(client?.name ?? ""),
-            .formatted(invoice.kind.exportLabel),
+            .formatted(charges.kind.exportLabel),
             .formatted(statusLabel(for: invoice)),
-            .formatted(invoice.subtotal.exportAmount),
-            .formatted(invoice.discountAmount.exportAmount),
-            .formatted(invoice.tax.exportAmount),
-            .formatted(invoice.total.exportAmount),
-            .formatted(invoice.amountPaid.exportAmount),
-            .formatted(invoice.amountOutstanding.exportAmount),
-            .formatted(invoice.paymentState.exportLabel),
+            .formatted(pricing.subtotal.exportAmount),
+            .formatted(pricing.discount.exportAmount),
+            .formatted(pricing.tax.exportAmount),
+            .formatted(pricing.total.exportAmount),
+            .formatted(paid.exportAmount),
+            .formatted((pricing.total - paid).exportAmount),
+            .formatted(InvoicePaymentState.standing(paid: paid, total: pricing.total,
+                                                    isUnpriced: charges.isUnpriced).exportLabel),
             .formatted(joined(allocations.map { $0.payment?.receivedOn.dayKey ?? "" })),
             .formatted(joined(allocations.map(\.amount.exportAmount))),
             .formatted(joined(allocations.map { $0.payment?.method.exportLabel ?? "" })),

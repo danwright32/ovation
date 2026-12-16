@@ -200,7 +200,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV11 {
+extension OvationSchemaV12 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -460,6 +460,16 @@ extension OvationSchemaV11 {
         var replacedBy: Invoice?
         var replaces: Invoice?
 
+        /// The correction waiting to be sent, where Edit and resend opened one
+        /// (schema version 12).
+        ///
+        /// TO ONE, so an invoice cannot carry two, and CASCADE, because a correction
+        /// with no invoice corrects nothing. Nothing on this class reads it to work
+        /// out a figure: until its send is accepted the invoice is what the client
+        /// has. `InvoiceCorrector` is its writer.
+        @Relationship(deleteRule: .cascade, inverse: \InvoiceCorrection.invoice)
+        var correction: InvoiceCorrection?
+
         /// The messages in the order they went, never the store's order (L343).
         var orderedSentMessages: [SentMessage] {
             sentMessages.sorted { ($0.sentAt, $0.id.uuidString) < ($1.sentAt, $1.id.uuidString) }
@@ -717,21 +727,6 @@ extension OvationSchemaV11 {
             }
         }
 
-        /// The shoots this invoice still has NO HOURS for.
-        ///
-        /// IT ASKS WHAT THE INVOICE CHARGES, NOT WHAT THE SHOOT RECORDS, and that
-        /// distinction is the whole of it. PRD 3c's unpriced draft is one that "has
-        /// no hours and no amount"; a shoot with no typed times whose line already
-        /// carries hours is not that. Asking the shoot alone would refuse every
-        /// QuickBooks row ovation#68 imports, since those carry hours and were never
-        /// timed, and every fixture in the design record's own PDF, which is how the
-        /// narrower reading was found rather than reasoned out.
-        private var shootsWithNoHours: [Shoot] {
-            orderedShoots.filter { shoot in
-                !lineItems.contains { $0.shoot?.id == shoot.id && $0.billedHours != nil }
-            }
-        }
-
         /// PRD 3c. It has no duration yet, so it has no hours and no amount.
         ///
         /// A NAME RATHER THAN A NIL AT EACH SURFACE (ovation#117). Every screen that
@@ -739,14 +734,14 @@ extension OvationSchemaV11 {
         /// come to nothing, and a surface inferring it from a zero would draw the two
         /// the same way while they need opposite actions. The list asks this and
         /// draws `no price`; its action word is `Add hours` (PRD 46f).
-        /// ASKED OF THE REFUSALS, not of the shoots again. A surface reading this
-        /// and a send control reading `refusals` must never disagree about one
-        /// invoice, and two predicates over the same facts is how they come to
-        /// (L370, L16). A shoot that IS timed and simply has no line yet is not
-        /// waiting on anything a person can give it, so it is not this state.
+        /// ASKED OF WHAT THE INVOICE CHARGES, by `InvoiceCharges.shootsWithNoHours`,
+        /// which `refusals` reads too. A surface reading this and a send control
+        /// reading `refusals` must never disagree about one invoice, and two
+        /// predicates over the same facts is how they come to. A shoot that IS
+        /// timed and simply has no line yet is not waiting on anything a person
+        /// can give it, so it is not this state.
         var isUnpriced: Bool {
-            !refusals.isDisjoint(with: [.shootTimesNotGiven, .shootEndTimeNotGiven,
-                                        .shootStartTimeNotGiven])
+            charges.isUnpriced
         }
 
         /// Where this invoice stands on money alone.
@@ -769,9 +764,7 @@ extension OvationSchemaV11 {
         /// Money on an invoice whose price is not yet known is part of it, never all.
         /// Asked here, where standing is derived, so every reader agrees (L16).
         var paymentState: InvoicePaymentState {
-            if amountPaid <= .zero && (total > .zero || isUnpriced) { return .unpaid }
-            if amountPaid >= total && !isUnpriced { return .paid }
-            return .partlyPaid
+            InvoicePaymentState.standing(paid: amountPaid, total: total, isUnpriced: isUnpriced)
         }
 
         /// Whether money recorded against this invoice covers what it came to, which is
@@ -844,7 +837,8 @@ extension OvationSchemaV11 {
             // waiting on, so an invoice covering two shoots can be waiting on two
             // different things at once. ReviewGate's order decides which one a
             // control says.
-            for shoot in shootsWithNoHours {
+            let waiting = Set(charges.shootsWithNoHours.map(\.id))
+            for shoot in shoots where waiting.contains(shoot.id) {
                 switch shoot.timesMissing {
                 case .both: found.insert(.shootTimesNotGiven)
                 case .end: found.insert(.shootEndTimeNotGiven)
@@ -863,6 +857,6 @@ extension OvationSchemaV11 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV11.Invoice
+typealias Invoice = OvationSchemaV12.Invoice
 
-extension OvationSchemaV11.Invoice: SentTaxStamping {}
+extension OvationSchemaV12.Invoice: SentTaxStamping {}

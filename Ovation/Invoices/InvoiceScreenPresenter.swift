@@ -44,6 +44,21 @@ final class InvoiceScreenPresenter {
         /// (round 3). Drawn quieter, and never red: an unpriced draft is work
         /// waiting, not something that has gone wrong (PRD 5.45).
         let amountIsAWord: Bool
+        /// What Change on this line starts from, or nil where the line carries no
+        /// Change: every line of an invoice with no correction waiting, the shoot's
+        /// own line, and a line charged by hours of its own, since the panel asks
+        /// for one amount (ovation#951, PRD 11d).
+        var changes: LineChange?
+    }
+
+    /// What the panel that changes one written line of a correction starts from.
+    struct LineChange: Equatable {
+        /// The line in the correction, as the corrector addresses it.
+        let line: UUID
+        /// What the line is charged as now, which the panel's title and chooser say.
+        let name: String
+        /// Its amount as a person would type it.
+        let amount: String
     }
 
     /// One row of the money block, label and figure.
@@ -106,6 +121,9 @@ final class InvoiceScreenPresenter {
         case paidInFull
         /// Cancelled or deleted: nothing is offered.
         case none
+        /// A correction waits on it: Discard correction (ovation#951), and Review once
+        /// a correction can be sent (ovation#952).
+        case correction
     }
 
     /// What the payment sheet starts with (PRD 51m, round 4 and Dan's two notes):
@@ -123,6 +141,9 @@ final class InvoiceScreenPresenter {
     /// multiple event case he was worried about).
     struct TimedShoot: Identifiable, Equatable {
         let id: PersistentIdentifier
+        /// The shoot as the charges name it, which is how a correction's writer is
+        /// told which shoot a time or a date is for.
+        let charged: UUID
         let name: String
         let start: ClockTime?
         let end: ClockTime?
@@ -414,6 +435,9 @@ final class InvoiceScreenPresenter {
         /// the panel asks. Read from `CancellationRefusal.refusing`, the rule the
         /// writer itself applies, so the two cannot disagree.
         let refusal: String?
+        /// Whether the refusal is said under the question it answers, which only
+        /// the one for a waiting correction is.
+        var refusalKeepsTheQuestion = false
     }
 
     /// Nil where there is nothing to cancel: a draft, a send not yet settled, or an
@@ -427,6 +451,52 @@ final class InvoiceScreenPresenter {
     /// A cancelled invoice has no foot, because neither its dates nor its actions
     /// apply any longer (Dan, ovation#47).
     var drawsTheFoot: Bool { cancelledBand == nil }
+
+    /// What the screen says and offers while a correction waits on this invoice, or
+    /// nil where none does. ovation#951, PRD 11a to 11e.
+    ///
+    /// WHILE IT IS SET, the lines, the times, the dates and the money block are the
+    /// correction's, and every figure the client was told is read from the invoice.
+    let correction: Correcting?
+
+    struct Correcting: Equatable {
+        /// One shoot's day, with the word that changes it.
+        struct ShootDay: Identifiable, Equatable {
+            var id: UUID { shoot }
+            let shoot: UUID
+            let name: String
+            /// The day as written, or what stands for a shoot with none.
+            let day: String
+            /// The day a refused typed date shows as its example: the shoot's own,
+            /// or the day the screen was read on where it has none.
+            let example: BusinessDate
+        }
+
+        /// Above the client's name: that this is a correction and is not sent, and
+        /// which version the client has.
+        let band: String
+        /// What the band's own action sends of the version the client has, or nil
+        /// where that version offers neither a reminder nor a copy.
+        let bandSends: InvoiceMailKind?
+        var bandWord: String? {
+            switch bandSends {
+            case .reminder?: return InvoiceMailKind.reminder.footWord
+            case .copy?: return "Send a copy of it"
+            case nil: return nil
+            }
+        }
+        /// Whether the correction may still be changed, which it may not once its
+        /// own send may have gone out.
+        let mayChange: Bool
+        /// Each shoot's day, where it may be changed. Empty where nothing may.
+        let shootDays: [ShootDay]
+        let discardQuestion: String
+        /// What discarding leaves, which the panel says before it is confirmed.
+        let discardConsequence: String
+        /// Why the correction is not discarded, in the writer's own sentence, or nil
+        /// where Discard correction asks.
+        let whyNotDiscarded: String?
+    }
 
     /// - Parameter clients: what a draft made from scratch chooses its client from,
     ///   or nil where they could not be read out of the store.
@@ -450,21 +520,45 @@ final class InvoiceScreenPresenter {
         // compiler fault that depends on how files are batched (ovation#497).
         let invoiceClient = invoice.client
         client = invoiceClient?.name ?? Self.noClient
-        shoot = Self.shootLine(invoice)
-        lines = Self.rows(of: invoice)
-        let charged = Self.moneyRows(invoice)
-        // HELD MONEY IS DRAWN ONLY BENEATH A TOTAL WITH A FIGURE, for the reason
-        // the design record gives the Total itself: a figure taken off a price
-        // nobody has established asserts something the screen cannot support.
-        let totalHasAFigure = charged.contains { $0.label == "Total" && !$0.value.isEmpty }
-        money = charged
-            + (totalHasAFigure ? Self.heldRows(invoice, today: today) : [])
-            + Self.paymentRows(invoice)
-        footAction = Self.footAction(for: invoice)
+        // ONE READING OF WHAT IS DRAWN, the invoice's own charges or the waiting
+        // correction's, so the head, the table and the money block cannot be drawn
+        // from two different versions of one invoice.
+        let waiting = invoice.correction
+        let drawn = waiting.map { Drawn($0, on: invoice) } ?? Drawn(invoice)
+        let mayChange = waiting.map { !$0.sendMayHaveGone } ?? false
+        shoot = Self.shootLine(drawn)
+        lines = Self.rows(of: drawn) { line in
+            guard mayChange, line.isFlat else { return nil }
+            // The figure's formatter writes no sign, and a field that dropped one
+            // would turn an amount taken off into a charge on Save.
+            return LineChange(line: line.id, name: line.summary,
+                              amount: (line.unitAmount < .zero ? "-" : "")
+                                  + PDFText.amount(line.unitAmount))
+        }
+        // WHAT THE CLIENT HAS, asked of the invoice whether or not a correction
+        // waits, because the band's action sends that version.
+        let standing = Self.footAction(for: invoice)
+        if let waiting {
+            let charged = Self.moneyRows(drawn.charges, totalCarriesTheWeight: false)
+            let totalHasAFigure = charged.contains { $0.label == "Total" && !$0.value.isEmpty }
+            money = charged + (totalHasAFigure ? Self.paidAndOwedOnceSent(waiting, on: invoice) : [])
+            footAction = .correction
+        } else {
+            let charged = Self.moneyRows(
+                drawn.charges, totalCarriesTheWeight: !Self.outstandingIsDrawn(on: invoice))
+            // HELD MONEY IS DRAWN ONLY BENEATH A TOTAL WITH A FIGURE, for the reason
+            // the design record gives the Total itself: a figure taken off a price
+            // nobody has established asserts something the screen cannot support.
+            let totalHasAFigure = charged.contains { $0.label == "Total" && !$0.value.isEmpty }
+            money = charged
+                + (totalHasAFigure ? Self.heldRows(invoice, today: today) : [])
+                + Self.paymentRows(invoice)
+            footAction = standing
+        }
         switch footAction {
         case .recordPayment: footSecond = .reminder
         case .paidInFull: footSecond = .copy
-        case .review, .none: footSecond = nil
+        case .review, .none, .correction: footSecond = nil
         }
         history = InvoiceHistory(invoice)
         self.documentsRoot = documentsRoot
@@ -476,9 +570,9 @@ final class InvoiceScreenPresenter {
                            received: today, method: .zelle,
                            number: invoice.number.map(String.init) ?? "")
             : nil
-        due = invoice.dueDate.flatMap(BusinessCalendar.shortDate) ?? ""
-        issued = invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? ""
-        dueChoices = Self.dueChoices(for: invoice)
+        due = drawn.charges.dueDate.flatMap(BusinessCalendar.shortDate) ?? ""
+        issued = drawn.charges.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? ""
+        dueChoices = Self.dueChoices(issued: drawn.charges.invoiceDate, due: drawn.charges.dueDate)
         state = Self.state(of: invoice)
         // ASKED OF THE SEND GATE, never decided again here, so the sentence on this
         // screen and the one the review refuses with cannot name different things
@@ -507,8 +601,13 @@ final class InvoiceScreenPresenter {
         remediesShown = shown
         let answered = shown.map { ReviewGate.sentence(for: $0.answers) }
         refusalAtTheFoot = refusal.map(answered.contains) == true ? nil : refusal
-        shoots = invoice.orderedShoots.map { Self.timed($0, on: invoice) }
-        mayEdit = invoice.sentStatus == .notSent
+        shoots = drawn.shoots.map(Self.timed)
+        // A CORRECTION IS CHANGED WHERE A DRAFT IS, in the same fields, until its
+        // own send may have gone out.
+        mayEdit = waiting == nil ? invoice.sentStatus == .notSent : mayChange
+        correction = waiting.map {
+            Self.correcting($0, on: invoice, drawn: drawn, sends: standing, today: today)
+        }
         fromScratch = invoice.isADraftFromScratch
             ? FromScratchHead(
                 clients: clients.map { read in
@@ -528,9 +627,10 @@ final class InvoiceScreenPresenter {
             : nil
         // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
         // so an entry that is drawn always has something to open.
+        let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant)
         cancelling = InvoiceEditCommand.offersToCancel(editMenuFacts)
-            ? Cancelling(number: invoice.number,
-                         refusal: CancellationRefusal.refusing(invoice, now: today.instant)?.sentence)
+            ? Cancelling(number: invoice.number, refusal: whyNotCancelled?.sentence,
+                         refusalKeepsTheQuestion: whyNotCancelled == .correctionIsWaiting)
             : nil
         if case .cancelled(let on, _) = invoice.closure {
             cancelledBand = ["Cancelled", BusinessCalendar.shortDate(on)]
@@ -566,21 +666,139 @@ final class InvoiceScreenPresenter {
     /// AND A DUE DATE ON NO TERM MARKS NONE OF THEM rather than the nearest: a
     /// date Dan typed is its own answer, and marking a term beside it would claim
     /// he had chosen that term (L11).
-    private static func dueChoices(for invoice: Invoice) -> [DueChoice] {
-        guard let issued = invoice.invoiceDate else { return [] }
+    private static func dueChoices(issued: BusinessDate?, due: BusinessDate?) -> [DueChoice] {
+        guard let issued else { return [] }
         return PaymentTerms.all.compactMap { term in
             guard let day = term.from(issued),
                   let lands = BusinessCalendar.shortDate(day) else { return nil }
             return DueChoice(says: term.says, lands: lands, day: day,
-                             isCurrent: invoice.dueDate?.dayKey == day.dayKey)
+                             isCurrent: due?.dayKey == day.dayKey)
+        }
+    }
+
+    /// What the head, the table and the money block are drawn from: what the
+    /// invoice charges, or what the correction waiting on it would charge.
+    private struct Drawn {
+        struct TimedRow {
+            /// The stored row the shoot is drawn under.
+            let row: PersistentIdentifier
+            let shoot: InvoiceCharges.Shoot
+        }
+
+        struct LineRow {
+            /// The stored row the line is drawn under.
+            let row: PersistentIdentifier
+            let line: InvoiceCharges.Line
+            /// The shoot the line names, which on an invoice need not be one the
+            /// invoice carries.
+            let names: InvoiceCharges.Shoot?
+        }
+
+        let charges: InvoiceCharges
+        let shoots: [TimedRow]
+        let lines: [LineRow]
+        /// What a shoot with nothing priced against it says where its amount would
+        /// be, in the gate's own short form, or nil where the gate has no word.
+        let waitingWord: String?
+        let wasMadeFromScratch: Bool
+
+        init(_ invoice: Invoice) {
+            let charges = invoice.charges
+            self.charges = charges
+            let shootRows = Dictionary(invoice.shoots.map { ($0.id, $0.persistentModelID) },
+                                       uniquingKeysWith: { first, _ in first })
+            shoots = charges.shoots.compactMap { shoot in
+                shootRows[shoot.id].map { TimedRow(row: $0, shoot: shoot) }
+            }
+            let items = Dictionary(invoice.lineItems.map { ($0.id, $0) },
+                                   uniquingKeysWith: { first, _ in first })
+            lines = charges.lines.compactMap { line in
+                guard let item = items[line.id] else { return nil }
+                // Bound first, for the compiler fault ovation#497 records.
+                let named = item.shoot
+                return LineRow(row: item.persistentModelID, line: line, names: named?.asCharged)
+            }
+            // THE SHORT FORM THE GATE OWNS, never a second wording written here, so
+            // the word beside the figure and the sentence under the action come from
+            // one place (L118, L370).
+            waitingWord = ReviewGate.order
+                .first { invoice.refusals.contains($0) && ReviewGate.says(for: $0) != nil }
+                .flatMap(ReviewGate.says)
+            wasMadeFromScratch = invoice.wasMadeFromScratch
+        }
+
+        init(_ correction: InvoiceCorrection, on invoice: Invoice) {
+            let charges = correction.charges
+            self.charges = charges
+            let shootRows = Dictionary(correction.shoots.map { ($0.id, $0.persistentModelID) },
+                                       uniquingKeysWith: { first, _ in first })
+            shoots = charges.shoots.compactMap { shoot in
+                shootRows[shoot.id].map { TimedRow(row: $0, shoot: shoot) }
+            }
+            let lineRows = Dictionary(correction.lines.map { ($0.id, $0.persistentModelID) },
+                                      uniquingKeysWith: { first, _ in first })
+            lines = charges.lines.compactMap { line in
+                lineRows[line.id].map { LineRow(row: $0, line: line, names: charges.shoot(of: line)) }
+            }
+            // A sent invoice's shoots were all priced, so the only times a correction
+            // can hold that price nothing are ones too far apart to be a shoot.
+            let tooLong = charges.shoots.contains { shoot in
+                guard let start = shoot.shotFrom, let end = shoot.shotUntil else { return false }
+                if case .longerThanAShoot = ShootDuration.between(start, and: end) { return true }
+                return false
+            }
+            waitingWord = tooLong ? ReviewGate.says(for: .durationLongerThanAShoot) : nil
+            wasMadeFromScratch = invoice.wasMadeFromScratch
         }
     }
 
     /// One shoot's times and what they produce.
-    private static func timed(_ shoot: Shoot, on invoice: Invoice) -> TimedShoot {
-        TimedShoot(id: shoot.persistentModelID, name: shoot.name,
-                   start: shoot.shotFrom, end: shoot.shotUntil,
-                   derived: derived(of: shoot, on: invoice))
+    private static func timed(_ timed: Drawn.TimedRow) -> TimedShoot {
+        TimedShoot(id: timed.row, charged: timed.shoot.id, name: timed.shoot.name,
+                   start: timed.shoot.shotFrom, end: timed.shoot.shotUntil,
+                   derived: derived(from: timed.shoot.shotFrom, until: timed.shoot.shotUntil))
+    }
+
+    /// What the band, the panels and the shoot's date word say for a waiting
+    /// correction.
+    ///
+    /// - Parameter sends: the foot the invoice would draw with no correction
+    ///   waiting, which says what can be sent of the version the client has.
+    private static func correcting(_ correction: InvoiceCorrection, on invoice: Invoice,
+                                   drawn: Drawn, sends: FootAction,
+                                   today: BusinessDate) -> Correcting {
+        let told = PDFText.amount(invoice.total)
+        let about = invoice.number.map { "invoice \($0)" } ?? "this invoice"
+        // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap.
+        var version = "The client has the version sent"
+        if case .sent(_, let at) = invoice.sentStatus,
+           let day = BusinessCalendar.day(forKey: BusinessCalendar.dayKey(for: at)),
+           let written = BusinessCalendar.dayAndMonth(day) {
+            version += " \(written)"
+        }
+        let bandSends: InvoiceMailKind?
+        switch sends {
+        case .recordPayment: bandSends = .reminder
+        case .paidInFull: bandSends = .copy
+        case .review, .none, .correction: bandSends = nil
+        }
+        let mayChange = !correction.sendMayHaveGone
+        return Correcting(
+            band: "Correction to \(about), not sent. \(version), for \(told).",
+            bandSends: bandSends,
+            mayChange: mayChange,
+            shootDays: mayChange ? drawn.shoots.map { timed in
+                let day = timed.shoot.when?.day
+                return Correcting.ShootDay(
+                    shoot: timed.shoot.id, name: timed.shoot.name,
+                    day: day.flatMap(BusinessCalendar.shortDate) ?? "",
+                    example: day ?? today)
+            } : [],
+            discardQuestion: CorrectInvoice.discardQuestion(number: invoice.number),
+            discardConsequence: CorrectInvoice.discardConsequence(number: invoice.number, total: told),
+            // THE WRITER'S OWN RULE AND SENTENCE, so Discard correction is answered
+            // here exactly where `InvoiceCorrector.discard` would refuse it.
+            whyNotDiscarded: mayChange ? nil : CorrectionRefusal.sendMayHaveGone.sentence)
     }
 
     /// THE ROUNDING IS NEVER SILENT, AND IT SAYS WHICH RULE MOVED THE FIGURE, which
@@ -588,8 +806,8 @@ final class InvoiceScreenPresenter {
     /// from ever drew: both stopped at "billed as 1.50", so the reason the figure
     /// moved was on the page nowhere. `ShootDuration.Priced.atMinimum` has existed
     /// since it was written and nothing had read it (L46).
-    private static func derived(of shoot: Shoot, on invoice: Invoice) -> String {
-        guard let start = shoot.shotFrom, let end = shoot.shotUntil else {
+    private static func derived(from start: ClockTime?, until end: ClockTime?) -> String {
+        guard let start, let end else {
             // Nothing to derive yet, and the row already carries the waiting word,
             // so the head says nothing rather than saying it twice (L605).
             return ""
@@ -634,14 +852,15 @@ final class InvoiceScreenPresenter {
     }
 
     /// The shoot and its day, or what the invoice has instead.
-    private static func shootLine(_ invoice: Invoice) -> String {
-        let shoots = invoice.orderedShoots
-        if invoice.wasMadeFromScratch {
+    private static func shootLine(_ drawn: Drawn) -> String {
+        let charges = drawn.charges
+        let shoots = charges.shoots
+        if drawn.wasMadeFromScratch {
             // ovation#914. An invoice with nothing behind it says what it is for and
             // the date of the work where a booked one names its shoot, and says
             // which of the two is still missing.
-            let kind = invoice.kind.wasRecorded ? invoice.kind.exportLabel : "No kind chosen"
-            let day = invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "no date given"
+            let kind = charges.kind.wasRecorded ? charges.kind.exportLabel : "No kind chosen"
+            let day = charges.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "no date given"
             return "\(kind), \(day)"
         }
         guard let first = shoots.first else {
@@ -656,7 +875,7 @@ final class InvoiceScreenPresenter {
             // names the first with a count rather than a list that would not fit.
             parts.append("and \(shoots.count - 1) more")
         }
-        if let day = first.day, let written = BusinessCalendar.shortDate(day) {
+        if let day = first.when?.day, let written = BusinessCalendar.shortDate(day) {
             parts.append(written)
         }
         return parts.joined(separator: ", ")
@@ -672,29 +891,35 @@ final class InvoiceScreenPresenter {
     ///
     /// FOUND BY LOOKING AT THE RENDERING. Built from line items, the commonest
     /// screen in the product was a column header over an empty space (L606).
-    private static func rows(of invoice: Invoice) -> [Line] {
-        // GROUPED AND PRICED BY THE INVOICE'S CHARGES, the value its total is summed
-        // from, so each line is placed under the shoot the total prices it by, and
-        // a line whose shoot is not this invoice's is drawn with the extras rather
-        // than lost. A shoot's lines without hours are still left off where
-        // another line on that shoot has some.
-        let charges = invoice.charges
-        let byShoot = Dictionary(grouping: invoice.orderedLineItems) { charges.shoot(of: .reading($0))?.id }
-        let line = { (item: LineItem) in Self.line(item, pricedBy: charges) }
+    ///
+    /// - Parameter changing: what Change on a line starts from, or nil for a line
+    ///   that carries none.
+    private static func rows(of drawn: Drawn,
+                             changing: (InvoiceCharges.Line) -> LineChange?) -> [Line] {
+        // GROUPED AND PRICED BY THE CHARGES, the value the total is summed from, so
+        // each line is placed under the shoot the total prices it by, and a line
+        // whose shoot is not this invoice's is drawn with the extras rather than
+        // lost. A shoot's lines without hours are still left off where another
+        // line on that shoot has some.
+        let charges = drawn.charges
+        let byShoot = Dictionary(grouping: drawn.lines) { charges.shoot(of: $0.line)?.id }
+        let line = { (row: Drawn.LineRow) in
+            Self.line(row, pricedBy: charges, changes: changing(row.line))
+        }
         var rows: [Line] = []
-        for shoot in invoice.orderedShoots {
+        for shoot in drawn.shoots {
             // PRICED MEANS A LINE CARRIES HOURS, which is the domain's own predicate
-            // (`Invoice.shootsWithNoHours`) and not "a line exists". A real draft is
+            // (`InvoiceCharges.shootsWithNoHours`) and not "a line exists". A real draft is
             // a shoot AND its photography line with no hours, because that is what
             // `Invoice.clearTimes(of:)` leaves and it is the shape that does not
             // dead end on `nothingIsBeingCharged`. Asked as "a line exists", that
             // draft drew the line, and a line with no hours reports its RATE as its
             // amount, so an unpriced draft read `250.00` (L16, L342).
-            let priced = (byShoot[shoot.id] ?? []).filter {
-                charges.billedHours(of: .reading($0)) != nil
+            let priced = (byShoot[shoot.shoot.id] ?? []).filter {
+                charges.billedHours(of: $0.line) != nil
             }
             if priced.isEmpty {
-                rows.append(Self.waitingRow(for: shoot, on: invoice))
+                rows.append(Self.waitingRow(for: shoot, saying: drawn.waitingWord))
             } else {
                 rows += priced.map(line)
             }
@@ -707,19 +932,13 @@ final class InvoiceScreenPresenter {
 
     /// A shoot with nothing priced against it yet: a word where the amount would
     /// be, in the design record's own short form.
-    private static func waitingRow(for shoot: Shoot, on invoice: Invoice) -> Line {
-        // THE SHORT FORM THE GATE OWNS, never a second wording written here, so
-        // the word beside the figure and the sentence under the action come from
-        // one place (L118, L370).
-        let word = ReviewGate.order
-            .first { invoice.refusals.contains($0) && ReviewGate.says(for: $0) != nil }
-            .flatMap(ReviewGate.says)
-        return Line(id: shoot.persistentModelID,
-                    describes: shoot.name,
-                    beneath: Self.beneath(shoot),
-                    hours: "", rate: "",
-                    amount: word ?? "",
-                    amountIsAWord: word != nil)
+    private static func waitingRow(for shoot: Drawn.TimedRow, saying word: String?) -> Line {
+        Line(id: shoot.row,
+             describes: shoot.shoot.name,
+             beneath: Self.beneath(shoot.shoot),
+             hours: "", rate: "",
+             amount: word ?? "",
+             amountIsAWord: word != nil)
     }
 
     /// Where the shoot was and when, under its description.
@@ -737,10 +956,10 @@ final class InvoiceScreenPresenter {
     /// ONE DERIVATION FOR BOTH LINES, the priced one and the one still waiting on
     /// a time, because they are two renderings of one fact and written twice they
     /// drift (L370).
-    private static func beneath(_ shoot: Shoot) -> String {
+    private static func beneath(_ shoot: InvoiceCharges.Shoot) -> String {
         let venue = (shoot.venue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         var parts = [venue.isEmpty ? "No venue recorded" : venue]
-        if let day = shoot.day, let written = BusinessCalendar.shortDate(day) {
+        if let day = shoot.when?.day, let written = BusinessCalendar.shortDate(day) {
             parts.append(written)
         }
         return parts.joined(separator: ", ")
@@ -751,27 +970,33 @@ final class InvoiceScreenPresenter {
     /// DERIVED THE SAME WAY THE PAGE DERIVES THEM (`InvoiceDocument.row`), because
     /// the figure a client reads and the figure Dan approves are one fact. What
     /// differs is only the formatting helper each surface uses.
-    private static func line(_ item: LineItem, pricedBy charges: InvoiceCharges) -> Line {
-        let charge = InvoiceCharges.Line.reading(item)
+    private static func line(_ row: Drawn.LineRow, pricedBy charges: InvoiceCharges,
+                             changes: LineChange?) -> Line {
+        let charge = row.line
         let billedHours = charges.billedHours(of: charge)
         return Line(
-            id: item.persistentModelID,
-            describes: item.shoot?.name ?? item.summary,
-            beneath: item.shoot.map(Self.beneath) ?? "",
+            id: row.row,
+            describes: row.names?.name ?? charge.summary,
+            beneath: row.names.map(Self.beneath) ?? "",
             // A FLAT CHARGE DRAWS NEITHER, blank rather than zero. The design
             // record says it in as many words: a value the invoice has no number
             // for yet is blank, never zero, because a zero is legitimate.
             hours: billedHours.map(PDFText.hours) ?? "",
-            rate: billedHours == nil ? "" : PDFText.amount(item.unitAmount),
+            rate: billedHours == nil ? "" : PDFText.amount(charge.unitAmount),
             amount: PDFText.amount(charges.amount(of: charge)),
-            amountIsAWord: false)
+            amountIsAWord: false,
+            changes: changes)
     }
 
     /// The money block, in the design's order.
     ///
-    /// THE FIGURES ARE THE INVOICE'S OWN, never recomputed here, so this screen and
-    /// the PDF cannot come to disagree about what an invoice comes to (L107).
-    private static func moneyRows(_ invoice: Invoice) -> [MoneyRow] {
+    /// THE FIGURES ARE THE CHARGES' OWN PRICING, the arithmetic the invoice's total
+    /// and the PDF read, never recomputed here, so this screen and the PDF cannot
+    /// come to disagree about what an invoice comes to (L107).
+    ///
+    /// - Parameter totalCarriesTheWeight: whether Total is the closing figure, which
+    ///   it is not where a row beneath it says what is owed.
+    private static func moneyRows(_ charges: InvoiceCharges, totalCarriesTheWeight: Bool) -> [MoneyRow] {
         // BLANK, NEVER ZERO, while the invoice has no number for these yet. The
         // design record states it exactly: "A value the invoice has no number for
         // yet. Blank, never zero: a zero total is a legitimate comped invoice (PRD
@@ -781,7 +1006,8 @@ final class InvoiceScreenPresenter {
         // time its shoot ended drew `Subtotal 0.00`, `Sales tax 0.00`, `Total 0.00`,
         // which is the same page a comped invoice draws, and is ovation#458's
         // defect class arriving on the screen instead of in the gate.
-        let pending = invoice.isUnpriced
+        let pending = charges.isUnpriced
+        let pricing = charges.pricing
         func figure(_ amount: Money) -> String { pending ? "" : PDFText.amount(amount) }
         var rows: [MoneyRow] = []
         // PRD 8, round 6: the credit is its OWN block between the lines and the
@@ -790,23 +1016,23 @@ final class InvoiceScreenPresenter {
         //
         // WITH NO CREDIT THE TWO ARE ONE NUMBER, so only the subtotal is drawn. A
         // `Services` row above an identical `Subtotal` states one fact twice (L605).
-        if invoice.referralCreditAmount > .zero {
+        if pricing.referralCredit > .zero {
             rows.append(MoneyRow(label: "Services",
-                                 value: figure(invoice.subtotal + invoice.referralCreditAmount),
+                                 value: figure(pricing.subtotal + pricing.referralCredit),
                                  isTotal: false))
             rows.append(MoneyRow(label: "Referral credit",
-                                 value: pending ? "" : "-" + PDFText.amount(invoice.referralCreditAmount),
+                                 value: pending ? "" : "-" + PDFText.amount(pricing.referralCredit),
                                  isTotal: false))
         }
-        rows.append(MoneyRow(label: "Subtotal", value: figure(invoice.subtotal), isTotal: false))
+        rows.append(MoneyRow(label: "Subtotal", value: figure(pricing.subtotal), isTotal: false))
         // PRD 4a: below the subtotal, and the tax is charged on what is left, so
         // `Taxable` follows or the subtotal stops explaining the tax.
-        if let discount = invoice.discount {
+        if let discount = charges.discount {
             let share = discount.percentBasisPoints.map { ", \(percent($0))" } ?? ""
             rows.append(MoneyRow(label: "Discount" + share,
-                                 value: pending ? "" : "-" + PDFText.amount(invoice.discountAmount),
+                                 value: pending ? "" : "-" + PDFText.amount(pricing.discount),
                                  isTotal: false, isDiscount: true))
-            rows.append(MoneyRow(label: "Taxable", value: figure(invoice.taxableAmount),
+            rows.append(MoneyRow(label: "Taxable", value: figure(pricing.taxable),
                                  isTotal: false))
         }
         // NEVER RECORDED IS NOT THE SAME AS NOT EXEMPT, which PRD 5.5 states
@@ -838,29 +1064,50 @@ final class InvoiceScreenPresenter {
         // compiler fault that depends on how files are batched (ovation#497).
         // THE STATUS THE INVOICE IS CHARGED UNDER, which for a sent one is the one it
         // went out with rather than the client's today (ovation#482, PRD 51j1).
-        guard let status = invoice.taxStatusCharged, status != .neverRecorded else {
+        guard let status = charges.taxStatus, status != .neverRecorded else {
             return rows
         }
         // THE DESIGN'S OWN SEPARATOR, a comma rather than the PDF's parenthesis.
         // Both were settled on the surface they are drawn on.
-        let rate = status.isTaxed ? invoice.taxRate.description : "exempt"
-        rows.append(MoneyRow(label: "Sales tax, \(rate)", value: figure(invoice.tax),
+        let rate = status.isTaxed ? charges.taxRate.description : "exempt"
+        rows.append(MoneyRow(label: "Sales tax, \(rate)", value: figure(pricing.tax),
                              isTotal: false))
-        // WHERE OUTSTANDING IS DRAWN IT CARRIES THE WEIGHT, and Total drops to an
-        // ordinary line (PRD 14m). Only then: on almost every invoice the Total IS
-        // what is owed and stays heavy (ovation#510).
-        //
-        // HELD MONEY DRAWS ITS OWN Outstanding where no payment stands beside it,
-        // at 0.00 too, which is the design record's own treatment: it states what
-        // the held money left owed rather than leaving a subtraction (14k).
+        rows.append(MoneyRow(label: "Total", value: figure(pricing.total),
+                             isTotal: totalCarriesTheWeight))
+        return rows
+    }
+
+    /// Whether an invoice with no correction waiting draws Outstanding beneath its
+    /// Total.
+    ///
+    /// WHERE OUTSTANDING IS DRAWN IT CARRIES THE WEIGHT, and Total drops to an
+    /// ordinary line (PRD 14m). Only then: on almost every invoice the Total IS
+    /// what is owed and stays heavy (ovation#510).
+    ///
+    /// HELD MONEY DRAWS ITS OWN Outstanding where no payment stands beside it,
+    /// at 0.00 too, which is the design record's own treatment: it states what
+    /// the held money left owed rather than leaving a subtraction (14k).
+    private static func outstandingIsDrawn(on invoice: Invoice) -> Bool {
         let standing = invoice.allocations.filter { $0.releasedOn == nil && $0.payment != nil }
         let payments = standing.filter { !$0.isHeldMoney }
         let heldIsOn = standing.contains(where: \.isHeldMoney)
-        let outstandingIsDrawn = payments.isEmpty
-            ? heldIsOn
-            : invoice.amountDue > .zero
-        rows.append(MoneyRow(label: "Total", value: figure(invoice.total),
-                             isTotal: !outstandingIsDrawn))
+        return payments.isEmpty ? heldIsOn : invoice.amountDue > .zero
+    }
+
+    /// Beneath a waiting correction's Total: the money already on the invoice, one
+    /// line for each payment, and what the client would owe once the correction is
+    /// sent (ovation#951, PRD 11c).
+    ///
+    /// NEVER Outstanding, which is what an invoice is owed now. Nothing here is
+    /// owed until the correction is sent, and the row says so in its own words.
+    private static func paidAndOwedOnceSent(_ correction: InvoiceCorrection,
+                                            on invoice: Invoice) -> [MoneyRow] {
+        var rows: [MoneyRow] = []
+        let held = heldMoneyOn(invoice)
+        if held > .zero { rows.append(heldAppliedRow(held, on: invoice)) }
+        rows += standingPayments(on: invoice).compactMap(paymentLine)
+        rows.append(MoneyRow(label: "Owed once sent", value: PDFText.amount(correction.owedOnceSent),
+                             isTotal: true))
         return rows
     }
 
@@ -891,42 +1138,66 @@ final class InvoiceScreenPresenter {
     /// quiet line for each check still waiting to clear (round 2), in the same
     /// words, which Dan chose for both.
     private static func paymentRows(_ invoice: Invoice) -> [MoneyRow] {
-        // HELD MONEY IS NOT A PAYMENT LINE. It has its own line, carrying Remove,
-        // drawn by `heldRows` (PRD 14i), and drawn here too it would be the same
-        // money stated twice.
-        let standing = invoice.allocations
-            .filter { $0.releasedOn == nil && $0.payment != nil && !$0.isHeldMoney }
-            .sorted { ($0.payment?.receivedOn.dayKey ?? "", $0.allocatedOn.dayKey)
-                    < ($1.payment?.receivedOn.dayKey ?? "", $1.allocatedOn.dayKey) }
+        let standing = standingPayments(on: invoice)
         guard !standing.isEmpty else { return [] }
-        let waitingWords = "Check, not cleared"
-        func key(_ payment: Payment) -> String { "payment-\(payment.id.uuidString)" }
 
         if invoice.amountDue <= .zero {
             return standing.compactMap { allocation in
                 guard let payment = allocation.payment, payment.isWaitingToClear else { return nil }
-                return MoneyRow(label: waitingWords, value: "", isTotal: false,
+                return MoneyRow(label: checkNotCleared, value: "", isTotal: false,
                                 clears: payment.persistentModelID, isQuiet: true,
-                                key: key(payment))
+                                key: paymentKey(payment))
             }
         }
-        var rows = standing.compactMap { allocation -> MoneyRow? in
-            guard let payment = allocation.payment else { return nil }
-            let figure = "-" + PDFText.amount(allocation.amount)
-            if payment.isWaitingToClear {
-                return MoneyRow(label: waitingWords, value: figure, isTotal: false,
-                                clears: payment.persistentModelID, key: key(payment))
-            }
-            // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap: "Paid by
-            // Zelle" claims only what is known (L11).
-            let method = payment.method.inASentence
-            let label = BusinessCalendar.dayAndMonth(payment.receivedOn)
-                .map { "Paid \($0) by \(method)" } ?? "Paid by \(method)"
-            return MoneyRow(label: label, value: figure, isTotal: false, key: key(payment))
-        }
+        var rows = standing.compactMap(paymentLine)
         rows.append(MoneyRow(label: "Outstanding", value: PDFText.amount(invoice.amountDue),
                              isTotal: true))
         return rows
+    }
+
+    private static let checkNotCleared = "Check, not cleared"
+
+    private static func paymentKey(_ payment: Payment) -> String { "payment-\(payment.id.uuidString)" }
+
+    /// The payments standing against an invoice, oldest first.
+    ///
+    /// HELD MONEY IS NOT A PAYMENT LINE. It has its own line, carrying Remove
+    /// (PRD 14i), and drawn among these it would be the same money stated twice.
+    private static func standingPayments(on invoice: Invoice) -> [PaymentAllocation] {
+        invoice.allocations
+            .filter { $0.releasedOn == nil && $0.payment != nil && !$0.isHeldMoney }
+            .sorted { ($0.payment?.receivedOn.dayKey ?? "", $0.allocatedOn.dayKey)
+                    < ($1.payment?.receivedOn.dayKey ?? "", $1.allocatedOn.dayKey) }
+    }
+
+    /// One payment's line with its figure: when it arrived and how, or that its
+    /// check has not cleared, with Mark cleared.
+    private static func paymentLine(_ allocation: PaymentAllocation) -> MoneyRow? {
+        guard let payment = allocation.payment else { return nil }
+        let figure = "-" + PDFText.amount(allocation.amount)
+        if payment.isWaitingToClear {
+            return MoneyRow(label: checkNotCleared, value: figure, isTotal: false,
+                            clears: payment.persistentModelID, key: paymentKey(payment))
+        }
+        // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap: "Paid by
+        // Zelle" claims only what is known (L11).
+        let method = payment.method.inASentence
+        let label = BusinessCalendar.dayAndMonth(payment.receivedOn)
+            .map { "Paid \($0) by \(method)" } ?? "Paid by \(method)"
+        return MoneyRow(label: label, value: figure, isTotal: false, key: paymentKey(payment))
+    }
+
+    /// The client's held money standing on an invoice.
+    private static func heldMoneyOn(_ invoice: Invoice) -> Money {
+        Money.sum(of: invoice.allocations
+            .filter { $0.releasedOn == nil && $0.isHeldMoney }.map(\.amount))
+    }
+
+    /// The applied held money's line, carrying Remove.
+    private static func heldAppliedRow(_ on: Money, on invoice: Invoice) -> MoneyRow {
+        MoneyRow(label: "Held money applied", value: "-" + PDFText.amount(on),
+                 isTotal: false, key: "held-applied",
+                 takesOffHeld: invoice.persistentModelID)
     }
 
     /// The client's held money on this invoice, under the Total (PRD 14h to 14k),
@@ -946,15 +1217,11 @@ final class InvoiceScreenPresenter {
     private static func heldRows(_ invoice: Invoice, today: BusinessDate) -> [MoneyRow] {
         guard let client = invoice.client else { return [] }
         let held = client.moneyHeld
-        let on = Money.sum(of: invoice.allocations
-            .filter { $0.releasedOn == nil && $0.isHeldMoney }.map(\.amount))
-        let payments = invoice.allocations
-            .filter { $0.releasedOn == nil && $0.payment != nil && !$0.isHeldMoney }
+        let on = heldMoneyOn(invoice)
+        let payments = standingPayments(on: invoice)
 
         if on > .zero {
-            var rows = [MoneyRow(label: "Held money applied", value: "-" + PDFText.amount(on),
-                                 isTotal: false, key: "held-applied",
-                                 takesOffHeld: invoice.persistentModelID)]
+            var rows = [heldAppliedRow(on, on: invoice)]
             // Where a payment stands too, its block draws the one Outstanding, so
             // the figure is stated once (the design record's own rule).
             if payments.isEmpty {

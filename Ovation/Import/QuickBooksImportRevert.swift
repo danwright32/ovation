@@ -83,6 +83,9 @@ struct ImportRevertBlocker: Equatable, Sendable {
         case refundRecorded
         case messageSentAboutIt
         case referralCreditSpentOnIt
+        /// A correction to it is waiting to be sent. That is Dan's own edit, and he
+        /// discards it; a revert never does (ovation#46).
+        case correctionIsWaiting
         /// Part of an imported payment now settles an invoice the import did not write.
         case paymentPutOnAnotherInvoice
     }
@@ -199,6 +202,7 @@ private struct BatchRows {
             if !invoice.refunds.isEmpty { reasons.append(.refundRecorded) }
             if !invoice.sentMessages.isEmpty { reasons.append(.messageSentAboutIt) }
             if spent.contains(invoice.id) { reasons.append(.referralCreditSpentOnIt) }
+            if invoice.correction != nil { reasons.append(.correctionIsWaiting) }
             if !reasons.isEmpty { found.append(.init(row: .invoice(number: invoice.number), reasons: reasons)) }
         }
         for payment in payments {

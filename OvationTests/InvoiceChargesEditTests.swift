@@ -287,6 +287,94 @@ struct InvoiceChargesEditTests {
         }
     }
 
+    // MARK: what a correction also changes (ovation#951)
+
+    @Test("a flat line is added last, charged as its type and at its amount, and nothing else moves")
+    func aFlatLineIsAdded() throws {
+        let before = try Self.booked()
+        let prints = UUID()
+        let type = UUID()
+
+        let after = try before.addingLine(prints, summary: " Gallery prints ", unitAmount: Money(dollars: 60),
+                                          serviceTypeID: type)
+
+        var expected = before
+        expected.lines.append(InvoiceCharges.Line(id: prints, summary: "Gallery prints", hours: nil,
+                                                  unitAmount: Money(dollars: 60), serviceTypeID: type,
+                                                  shootID: nil))
+        #expect(after == expected)
+        #expect(after.lines.last?.isFlat == true)
+        #expect(after.pricing.charged == before.pricing.charged + Money(dollars: 60))
+    }
+
+    @Test("a line with no words, or one already on the invoice, is not added")
+    func aLineThatCannotBeAddedIsRefused() throws {
+        #expect(throws: InvoiceChargesRefusal.summaryIsBlank) {
+            try Self.booked().addingLine(UUID(), summary: "  ", unitAmount: .zero, serviceTypeID: nil)
+        }
+        #expect(throws: InvoiceChargesRefusal.namesARowTwice) {
+            try Self.booked().addingLine(Self.rush, summary: "Rush turnaround", unitAmount: .zero,
+                                         serviceTypeID: nil)
+        }
+    }
+
+    @Test("a written line is charged as another type at another amount, keeping its place and its row")
+    func aLineIsChargedAsAnotherType() throws {
+        let before = try Self.booked()
+        let type = UUID()
+
+        let after = try before.chargingLine(Self.rush, as: "Album design", serviceTypeID: type,
+                                            unitAmount: Money(dollars: 75))
+
+        var expected = before
+        expected.lines[1].summary = "Album design"
+        expected.lines[1].serviceTypeID = type
+        expected.lines[1].unitAmount = Money(dollars: 75)
+        #expect(after == expected)
+        #expect(throws: InvoiceChargesRefusal.noSuchLine) {
+            try before.chargingLine(UUID(), as: "Album design", serviceTypeID: type, unitAmount: .zero)
+        }
+    }
+
+    @Test("a shoot's start and end are each set alone, and its line is priced by the new times")
+    func ashootsTimesAreSet() throws {
+        let before = try Self.booked()
+        let halfPastTen = try #require(ClockTime(hour: 22, minute: 30))
+        let halfPastSix = try #require(ClockTime(hour: 18, minute: 30))
+
+        let later = try before.settingEnd(halfPastTen, ofShoot: Self.gala)
+        let earlier = try later.settingStart(halfPastSix, ofShoot: Self.gala)
+
+        var expected = before
+        expected.shoots[0].shotUntil = halfPastTen
+        #expect(later == expected)
+        expected.shoots[0].shotFrom = halfPastSix
+        #expect(earlier == expected)
+        #expect(earlier.pricing.charged == Money(dollars: 1_150), "four hours at 250, and the rush charge")
+        #expect(throws: ShootTimesRefusal.noSuchShoot) {
+            try before.settingEnd(halfPastTen, ofShoot: UUID())
+        }
+        #expect(throws: ShootTimesRefusal.noSuchShoot) {
+            try before.settingStart(halfPastSix, ofShoot: UUID())
+        }
+    }
+
+    @Test("the due date moves alone, and a day before the invoice date is refused")
+    func theDueDateIsSet() throws {
+        let before = try Self.booked()
+
+        let after = try before.dueOn(try Self.day("2026-12-12"))
+
+        var expected = before
+        expected.dueDate = try Self.day("2026-12-12")
+        #expect(after == expected)
+        #expect(try before.dueOn(try Self.day("2026-11-12")).dueDate?.dayKey == "2026-11-12",
+                "on receipt is the invoice date itself")
+        #expect(throws: InvoiceDueDateRefusal.beforeTheInvoiceDate) {
+            try before.dueOn(try Self.day("2026-11-11"))
+        }
+    }
+
     @Test("every refusal has its own sentence")
     func everyRefusalHasItsOwnSentence() {
         let sentences = InvoiceChargesRefusal.allCases.map(\.sentence)

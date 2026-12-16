@@ -184,6 +184,32 @@ struct QuickBooksImportRevertTests {
                                            reasons: [.messageSentAboutIt, .referralCreditSpentOnIt])]))
     }
 
+    /// ovation#46. A waiting correction is Dan's own edit to the invoice, and deleting
+    /// the invoice would take it too, so the revert refuses and names it.
+    @Test("an imported invoice with a correction waiting refuses the revert, and nothing is deleted")
+    func awaitingCorrectionRefuses() async throws {
+        let container = try Fixture.store()
+        let batch = UUID()
+        try await Fixture.write(Fixture.run([Spec(number: "1041")]), into: container, batch: batch)
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        let correction = InvoiceCorrection(openedOn: try Self.day("2026-03-03"), chargedUnder: invoice.charges.taxStatus)
+        context.insert(correction)
+        try correction.hold(invoice.charges, in: context)
+        invoice.correction = correction
+        try context.save()
+
+        let preview = try await Self.allocator(container).previewRevert(of: batch)
+        let outcome = try await Self.allocator(container).revertImport(batch, takeVerifiedBackup: Backups(container).take)
+
+        let blocked = [ImportRevertBlocker(row: .invoice(number: 1_041), reasons: [.correctionIsWaiting])]
+        #expect(preview.blockers == blocked)
+        #expect(outcome == .refused(blocked))
+        let reader = ModelContext(container)
+        #expect(try reader.fetchCount(FetchDescriptor<Invoice>()) == 1)
+        #expect(try reader.fetchCount(FetchDescriptor<InvoiceCorrection>()) == 1)
+    }
+
     // MARK: nothing lands between the last check and the delete (review of 3d585a0)
 
     @Test("a writer arriving after the last check waits until the delete is saved, and finds nothing to change")

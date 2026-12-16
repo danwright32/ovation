@@ -49,7 +49,7 @@ enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case correction
 }
 
-extension OvationSchemaV11 {
+extension OvationSchemaV12 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -115,4 +115,4 @@ extension SentMessageKind {
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV11.SentMessage
+typealias SentMessage = OvationSchemaV12.SentMessage

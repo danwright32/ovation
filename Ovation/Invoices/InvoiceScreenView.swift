@@ -245,6 +245,23 @@ struct InvoiceScreenView: View {
         var escape: (() -> Void)?
     }
 
+    /// ovation#951, PRD 11a to 11e. What this screen does with the correction
+    /// waiting on its invoice, or nil where none waits or nothing can write one,
+    /// and then the correction is drawn with nothing to press.
+    var correcting: CorrectionControls?
+
+    struct CorrectionControls {
+        /// One change to the correction, which the shell writes and reads back.
+        var change: (CorrectionChange) -> Void
+        /// Discard correction, which asks before anything is discarded.
+        var askToDiscard: () -> Void
+    }
+
+    /// The written line whose panel is open, and the shoot whose date panel is.
+    /// The screen's own, since each is this viewing's and writes nothing until Save.
+    @State private var lineBeingChanged: InvoiceScreenPresenter.LineChange?
+    @State private var shootDayBeingChanged: InvoiceScreenPresenter.Correcting.ShootDay?
+
     /// How a test finds the pane.
     static let historyPaneID = "invoice-history-pane"
     /// What a screen reader hears after the payment just recorded.
@@ -280,7 +297,7 @@ struct InvoiceScreenView: View {
             let layout = HistoryLayout.forWidth(space.size.width)
             if let history, layout == .cover {
                 VStack(alignment: .leading, spacing: 0) {
-                    head
+                    top
                     ZStack(alignment: .topTrailing) {
                         invoiceBody
                         historyPane(history, covering: true)
@@ -293,7 +310,7 @@ struct InvoiceScreenView: View {
             } else {
                 HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 0) {
-                        head
+                        top
                         invoiceBody
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -321,7 +338,12 @@ struct InvoiceScreenView: View {
                              close: payment.close, edited: payment.edited)
             } else if panelIsOpen {
                 FloatingSheet(below: 0, escape: { panelIsOpen = false }) { newTypePanel }
-            } else if anotherDateIsOpen, presenter.mayEdit, let save = setDueDate,
+            } else if let line = lineBeingChanged, let change = changeTheCorrection {
+                Self.lineSheet(line, types: presenter.serviceTypes, change: change,
+                               close: { lineBeingChanged = nil })
+            } else if let day = shootDayBeingChanged, let change = changeTheCorrection {
+                Self.shootDaySheet(day, change: change, close: { shootDayBeingChanged = nil })
+            } else if anotherDateIsOpen, presenter.mayEdit, let save = dueSetter,
                       let first = presenter.dueChoices.first {
                 FloatingSheet(below: 0, escape: { anotherDateIsOpen = false }) {
                     AnotherDatePanel(due: presenter.due, example: first.day, refused: refusedDate,
@@ -347,8 +369,97 @@ struct InvoiceScreenView: View {
         .onChange(of: canAskAnotherDate) { _, can in
             if !can { anotherDateIsOpen = false }
         }
+        .onChange(of: changeTheCorrection == nil) { _, gone in
+            if gone {
+                lineBeingChanged = nil
+                shootDayBeingChanged = nil
+            }
+        }
         .ovationAppearance()
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
+    }
+
+    /// The band a waiting correction says itself in, then the head.
+    private var top: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let correcting = presenter.correction { correctionBand(correcting) }
+            head
+        }
+    }
+
+    /// How a test finds the band.
+    static let correctionBandID = "invoice-correction-band"
+
+    /// A CORRECTION SAYS IT IS ONE, AND THAT IT IS NOT SENT, ABOVE THE CLIENT'S NAME
+    /// (`docs/design/settled/edit-and-resend.html`, D3), so no figure beneath it is
+    /// read as what the client was told. Its one word sends the version the client
+    /// has, which is the foot's own second word moved to where that version is named.
+    private func correctionBand(_ correcting: InvoiceScreenPresenter.Correcting) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(correcting.band)
+                    .font(.system(size: 13))
+                    .foregroundStyle(OvationPalette.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let kind = correcting.bandSends, let word = correcting.bandWord, let resend {
+                    ActionWord(word: word, size: 13, press: { resend(kind) }, treatment: .heldBack)
+                        .fixedSize()
+                }
+            }
+            if let refusedResend {
+                Text(refusedResend)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OvationPalette.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, Column.sideMargin)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(OvationPalette.sunk)
+        .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
+        .accessibilityIdentifier(Self.correctionBandID)
+    }
+
+    /// What changes the waiting correction, or nil where there is none to change:
+    /// no correction waits, its send may have gone out, or nothing can write it.
+    private var changeTheCorrection: ((CorrectionChange) -> Void)? {
+        guard presenter.correction?.mayChange == true else { return nil }
+        return correcting?.change
+    }
+
+    /// What a time typed in the head does: it changes the waiting correction where
+    /// one waits, and the draft otherwise. DECIDED BY WHAT THE SCREEN DRAWS, so a
+    /// draft's writer is never handed a correction's row.
+    private var timeSetter: ((InvoiceScreenPresenter.TimedShoot, Edge, ClockTime?) -> Void)? {
+        guard presenter.correction == nil else {
+            return changeTheCorrection.map { change in
+                { shoot, edge, time in
+                    guard let time else { return }
+                    change(edge == .start ? .startTime(shoot: shoot.charged, time)
+                                          : .endTime(shoot: shoot.charged, time))
+                }
+            }
+        }
+        return setTime.map { set in { shoot, edge, time in set(shoot.id, edge, time) } }
+    }
+
+    /// The same for the due date.
+    private var dueSetter: ((BusinessDate) -> Void)? {
+        guard presenter.correction == nil else {
+            return changeTheCorrection.map { change in { change(.dueDate($0)) } }
+        }
+        return setDueDate
+    }
+
+    /// And for a line added beneath the table.
+    private var lineAdder: ((PersistentIdentifier, Money) -> Void)? {
+        guard presenter.correction == nil else {
+            return changeTheCorrection.map { change in
+                { type, amount in change(.addLine(type: type, amount: amount)) }
+            }
+        }
+        return addLine
     }
 
     /// Everything below the head: the lines, the money and the foot, which the pane
@@ -391,6 +502,42 @@ struct InvoiceScreenView: View {
     static func askingSheet(_ asking: AskingControls) -> some View {
         FloatingSheet(below: 0, dim: .faint, escape: asking.escape) {
             AskingPanel(content: asking.panel, press: asking.press)
+        }
+    }
+
+    /// The panel that changes one written line of a correction, as this screen
+    /// floats it: over the asking panel's own veil, which its settled design draws
+    /// it on. Named so the design score draws the same composition the screen does.
+    static func lineSheet(_ line: InvoiceScreenPresenter.LineChange,
+                          types: [InvoiceScreenPresenter.ServiceChoice],
+                          change: @escaping (CorrectionChange) -> Void,
+                          close: @escaping () -> Void) -> some View {
+        FloatingSheet(below: 0, dim: .faint, escape: close) {
+            CorrectionLinePanel(
+                line: line, types: types,
+                save: { type, amount in
+                    change(.line(line.line, type: type, amount: amount))
+                    close()
+                },
+                remove: {
+                    change(.removeLine(line.line))
+                    close()
+                },
+                close: close)
+        }
+    }
+
+    /// The panel that changes the day of one shoot of a correction, as this screen
+    /// floats it. THE REFUSAL OF A WRITE IS SAID IN THE HEAD, because the panel
+    /// closes as it saves.
+    static func shootDaySheet(_ day: InvoiceScreenPresenter.Correcting.ShootDay,
+                              change: @escaping (CorrectionChange) -> Void,
+                              close: @escaping () -> Void) -> some View {
+        FloatingSheet(below: 0, escape: close) {
+            AnotherDatePanel(asks: .shootDay, due: day.day, example: day.example,
+                             refused: nil,
+                             save: { change(.shootDay(shoot: day.shoot, $0)) },
+                             close: close)
         }
     }
 
@@ -650,15 +797,20 @@ struct InvoiceScreenView: View {
                         .font(.system(size: 25, weight: .regular, design: .serif))
                         .foregroundStyle(OvationPalette.ink)
                         .lineLimit(1)
-                    Text(presenter.shoot)
-                        .font(.system(size: 13))
-                        .foregroundStyle(OvationPalette.quiet)
-                        .lineLimit(1)
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(presenter.shoot)
+                            .font(.system(size: 13))
+                            .foregroundStyle(OvationPalette.quiet)
+                            .lineLimit(1)
+                        // A CORRECTION'S ONE SHOOT IS REDATED BESIDE ITS DATE (D8).
+                        if let day = soleShootDay { changeDay(day) }
+                    }
                 }
                 // ONE ELEMENT FOR WHAT THE INVOICE IS, and the two words beside it stay
                 // buttons of their own (L20). Combining the whole row made VoiceOver read
-                // one label and swallowed History and Back to the list with it.
-                .accessibilityElement(children: .combine)
+                // one label and swallowed History and Back to the list with it. Where
+                // the shoot carries Change the children are kept, for the same reason.
+                .accessibilityElement(children: soleShootDay == nil ? .combine : .contain)
                 .accessibilityLabel("\(presenter.client), \(presenter.shoot), \(presenter.state)")
             }
             Spacer(minLength: 0)
@@ -712,6 +864,15 @@ struct InvoiceScreenView: View {
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(OvationPalette.quiet)
                                 .lineLimit(1)
+                            // With more than one shoot the head names only the first,
+                            // so each is redated in its own row, beside its date.
+                            if let day = shootDay(of: shoot) {
+                                Text(day.day)
+                                    .font(.system(size: 12.5))
+                                    .foregroundStyle(OvationPalette.quiet)
+                                    .fixedSize()
+                                changeDay(day)
+                            }
                         }
                         Text("Ran").font(.system(size: 12.5))
                             .foregroundStyle(OvationPalette.quiet)
@@ -731,6 +892,28 @@ struct InvoiceScreenView: View {
         }
     }
 
+    /// The one shoot of a correction that may be changed, where the head names it
+    /// with its date; nil with several, which are each redated in their own row.
+    private var soleShootDay: InvoiceScreenPresenter.Correcting.ShootDay? {
+        guard changeTheCorrection != nil, let days = presenter.correction?.shootDays,
+              days.count == 1 else { return nil }
+        return days.first
+    }
+
+    private func shootDay(of shoot: InvoiceScreenPresenter.TimedShoot)
+        -> InvoiceScreenPresenter.Correcting.ShootDay? {
+        guard changeTheCorrection != nil else { return nil }
+        return presenter.correction?.shootDays.first { $0.shoot == shoot.charged }
+    }
+
+    /// Change, beside the date it changes, in the held back treatment the settled
+    /// design gives every such word.
+    private func changeDay(_ day: InvoiceScreenPresenter.Correcting.ShootDay) -> some View {
+        ActionWord(word: "Change", size: 12, press: { shootDayBeingChanged = day },
+                   spoken: "Change the date of \(day.name)", treatment: .heldBack)
+            .fixedSize()
+    }
+
     /// ONE TIME, AS THE PLATFORM'S OWN CONTROL. The design record says so in as many
     /// words: "In the real app this is a SwiftUI DatePicker in its field style,
     /// which is exactly this: a compact field of segments with a stepper. So this
@@ -745,7 +928,7 @@ struct InvoiceScreenView: View {
     @ViewBuilder
     private func timeField(_ shoot: InvoiceScreenPresenter.TimedShoot, _ edge: Edge,
                            _ time: ClockTime?, label: String) -> some View {
-        if presenter.mayEdit, let setTime {
+        if presenter.mayEdit, let setTime = timeSetter {
             // A TIME THAT IS NOT GIVEN IS NOT DRAWN AS A TIME, and this is the one
             // place the platform control cannot do what the design record's own can.
             // `DatePicker` has no empty state: handed a placeholder it renders it as
@@ -773,7 +956,7 @@ struct InvoiceScreenView: View {
                     label,
                     selection: Binding(
                         get: { Self.date(of: time ?? shoot.start) },
-                        set: { setTime(shoot.id, edge, Self.clockTime(of: $0)) }),
+                        set: { setTime(shoot, edge, Self.clockTime(of: $0)) }),
                     displayedComponents: .hourAndMinute)
                     .datePickerStyle(.field)
                     .labelsHidden()
@@ -857,10 +1040,18 @@ struct InvoiceScreenView: View {
     private func line(for row: InvoiceScreenPresenter.Line) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(row.describes)
-                    .font(.system(size: 14.5))
-                    .foregroundStyle(OvationPalette.ink)
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(row.describes)
+                        .font(.system(size: 14.5))
+                        .foregroundStyle(OvationPalette.ink)
+                        .lineLimit(1)
+                    // A WRITTEN LINE OF A CORRECTION CARRIES CHANGE BESIDE ITS NAME (D6).
+                    if let changes = row.changes, changeTheCorrection != nil {
+                        ActionWord(word: "Change", size: 12, press: { lineBeingChanged = changes },
+                                   spoken: "Change \(changes.name)", treatment: .heldBack)
+                            .fixedSize()
+                    }
+                }
                 if !row.beneath.isEmpty {
                     Text(row.beneath)
                         .font(.system(size: 12.5))
@@ -894,8 +1085,10 @@ struct InvoiceScreenView: View {
         .padding(.vertical, 8)
         .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.ruleSoft) }
         // ONE ELEMENT READ AS ONE LINE, in the order the line reads, which is what
-        // the list already does for its rows.
-        .accessibilityElement(children: .combine)
+        // the list already does for its rows. A line carrying Change keeps its
+        // children, or the word would be swallowed into the line's own label.
+        .accessibilityElement(
+            children: row.changes != nil && changeTheCorrection != nil ? .contain : .combine)
         .accessibilityLabel(Self.spoken(row))
     }
 
@@ -940,7 +1133,7 @@ struct InvoiceScreenView: View {
     /// pressing it can do anything come from one answer rather than two that can
     /// disagree (L70). `InvoiceLineWriter` refuses the same states, because a
     /// screen gating a write is not the write being guarded (L196).
-    private var offersALine: Bool { presenter.mayAddLine(canMakeAType: createType != nil) && addLine != nil }
+    private var offersALine: Bool { presenter.mayAddLine(canMakeAType: createType != nil) && lineAdder != nil }
 
     /// THE WORD IS QUIET AND IT IS A BUTTON, which is the design record's own
     /// `.laddbtn`: a word with padding, no border and no underline. It is not
@@ -1076,7 +1269,7 @@ struct InvoiceScreenView: View {
     /// which is the design record's own rule and PRD 5.1b's reason.
     private func commitLine() {
         guard let written = lineBeingAdded?.written else { return }
-        addLine?(written.type, written.amount)
+        lineAdder?(written.type, written.amount)
         lineBeingAdded = nil
     }
 
@@ -1361,7 +1554,7 @@ struct InvoiceScreenView: View {
     /// Whether "Another date..." can open its panel: the invoice may be edited, a
     /// date has somewhere to be saved, and there is a date to count from.
     private var canAskAnotherDate: Bool {
-        presenter.mayEdit && setDueDate != nil && !presenter.dueChoices.isEmpty
+        presenter.mayEdit && dueSetter != nil && !presenter.dueChoices.isEmpty
     }
 
     /// WHAT THE FOOT CARRIES CHANGES WITH THE INVOICE'S STATE (round 9), and the
@@ -1375,7 +1568,7 @@ struct InvoiceScreenView: View {
             // be changed could not be.
             DueDateControl(issued: presenter.issued, due: presenter.due,
                            choices: presenter.dueChoices,
-                           save: presenter.mayEdit ? setDueDate : nil,
+                           save: presenter.mayEdit ? dueSetter : nil,
                            // ONLY WHERE THE PANEL CAN BE DRAWN, the overlay's own
                            // conditions, or the flag would stand with nothing on
                            // screen and the panel would open later, unasked.
@@ -1423,6 +1616,17 @@ struct InvoiceScreenView: View {
                     .font(.system(size: 12.5))
                     .foregroundStyle(OvationPalette.quiet)
                 secondWord
+            case .correction:
+                // D4. Discard correction is the quiet second word, and it is not
+                // drawn where nothing can write. Review, the action the foot is
+                // for, goes after it once a correction can be sent (ovation#952):
+                // a word nobody can use is not shown.
+                if let correcting {
+                    Button("Discard correction", action: correcting.askToDiscard)
+                        .buttonStyle(WholeTarget())
+                        .font(.system(size: 13))
+                        .foregroundStyle(OvationPalette.quiet)
+                }
             case .none:
                 EmptyView()
             }

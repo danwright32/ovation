@@ -116,13 +116,21 @@ struct CancelInvoiceAsking: Equatable {
     let invoice: PersistentIdentifier
     let number: Int64?
     private(set) var step: Step
+    /// Whether the refusal the panel opened on is said under the question, with
+    /// Close as the word the panel is for. Only the refusal for a waiting
+    /// correction is drawn so (`docs/design/settled/edit-and-resend.html` D10).
+    private let opensOnARefusalUnderTheQuestion: Bool
 
     /// - Parameter refusal: why this invoice may not be cancelled, where that is
     ///   already known, and then the panel opens on it rather than on the question.
-    init(invoice: PersistentIdentifier, number: Int64?, refusal: String?) {
+    /// - Parameter refusalKeepsTheQuestion: whether that refusal is said under the
+    ///   question it answers.
+    init(invoice: PersistentIdentifier, number: Int64?, refusal: String?,
+         refusalKeepsTheQuestion: Bool = false) {
         self.invoice = invoice
         self.number = number
         step = refusal.map(Step.said) ?? .asking
+        opensOnARefusalUnderTheQuestion = refusal != nil && refusalKeepsTheQuestion
     }
 
     var panel: AskingPanelContent {
@@ -137,8 +145,10 @@ struct CancelInvoiceAsking: Equatable {
                 ])
         case .said(let sentence):
             return AskingPanelContent(
-                title: nil, says: sentence,
-                actions: [.init(id: Press.close.rawValue, word: "Close", look: .quiet)])
+                title: opensOnARefusalUnderTheQuestion ? CancelInvoice.question(number: number) : nil,
+                says: sentence,
+                actions: [.init(id: Press.close.rawValue, word: "Close",
+                                look: opensOnARefusalUnderTheQuestion ? .accent : .quiet)])
         }
     }
 

@@ -175,7 +175,10 @@ struct InvoiceDocument: Equatable, Sendable {
         // missing the client first: naming the due date would send Dan to set a
         // date that the client's terms set, on an invoice that still has nobody to
         // go to (ovation#914). One with a client and no due date is still told so.
-        guard let client = invoice.client else { throw Refusal.noClient }
+        // Bound first and then unwrapped, never unwrapped straight off the invoice,
+        // for the compiler fault that depends on how files are batched (ovation#497).
+        let billed = invoice.client
+        guard let client = billed else { throw Refusal.noClient }
         guard let dueDate = invoice.dueDate else { throw Refusal.noDueDate }
         chargedUnder = invoice.taxStatusCharged
         figures = SentFigures(of: invoice)

@@ -93,6 +93,46 @@ struct SendSettlerTests {
         }
     }
 
+    /// ovation#46. A correction corrects a sent invoice, so the invoice does not go
+    /// back to a draft underneath one that is waiting.
+    @Test("an unsettled invoice with a correction waiting is not marked unsent")
+    func awaitingCorrectionRefuses() async throws {
+        let (container, id) = try Self.invoice(Self.attempt)
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        let correction = InvoiceCorrection(openedOn: .stamping(Self.noon))
+        context.insert(correction)
+        invoice.correction = correction
+        try context.save()
+
+        await #expect(throws: SendSettleRefusal.correctionIsWaiting) {
+            try await SendSettler(modelContainer: container).markNotSent(id)
+        }
+
+        let after = try Self.read(id, in: container)
+        #expect(after.sentStatus == Self.attempt)
+        #expect(after.correction != nil)
+        #expect(SendSettleRefusal.correctionIsWaiting.sentence
+                    == "A correction to this invoice is waiting, so it is not marked unsent. Nothing has been changed.")
+    }
+
+    /// A correction opens only on a sent invoice, so a refusal there must say the
+    /// invoice was sent: discarding the correction would change nothing.
+    @Test("a sent invoice with a correction waiting is refused as sent")
+    func aSentInvoiceWithACorrectionIsRefusedAsSent() async throws {
+        let (container, id) = try Self.invoice(.sent(route: .ovationSentIt, at: Self.noon))
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        let correction = InvoiceCorrection(openedOn: .stamping(Self.noon))
+        context.insert(correction)
+        invoice.correction = correction
+        try context.save()
+
+        await #expect(throws: SendSettleRefusal.invoiceWasSent) {
+            try await SendSettler(modelContainer: container).markNotSent(id)
+        }
+    }
+
     @Test("each refusal says what happened")
     func eachRefusalIsSaid() {
         #expect(SendSettleRefusal.invoiceWasSent.sentence == "This invoice was sent, so it cannot be marked unsent.")

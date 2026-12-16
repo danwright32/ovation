@@ -192,6 +192,18 @@ struct DueDateControlTests {
         #expect(pressed.closed == 1)
     }
 
+    @Test("asked for a shoot's day the panel is titled When the shoot was over a Shoot date field holding the day it was")
+    func askedForAShootsDay() throws {
+        let panel = AnotherDatePanel(asks: .shootDay, due: "29 Aug 2026",
+                                     example: BusinessCalendar.day(forKey: "2026-08-29")!,
+                                     refused: nil, save: { _ in }, close: {})
+        let words = try Self.text(in: panel)
+        #expect(words.contains("When the shoot was"))
+        #expect(words.contains("Shoot date"))
+        #expect(!words.contains("When this invoice is due"))
+        #expect(try panel.inspect().find(ViewType.TextField.self).input() == "29 Aug 2026")
+    }
+
     /// Why the last save did not happen is said in the panel, where the date is typed,
     /// rather than swallowed (L109).
     @Test("a refused save is said in the panel")

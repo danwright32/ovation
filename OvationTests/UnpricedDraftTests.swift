@@ -262,6 +262,28 @@ struct UnpricedDraftTests {
         #expect(invoice.refusals.contains(.shootEndTimeNotGiven))
     }
 
+    /// A list drawing `no price` and a send control saying which time is missing
+    /// are asked about one invoice, so neither may say it of an invoice the other
+    /// does not.
+    @Test("an invoice is unpriced exactly where its send is refused for a missing time", arguments: [
+        ["", "", ""], ["19:30", "", ""], ["", "21:00", ""], ["19:30", "21:00", ""],
+        ["", "", "hours"], ["19:30", "", "hours"], ["19:30", "21:00", "hours"],
+    ])
+    func unpricedAndTheRefusalsAgree(state: [String]) throws {
+        let context = try Self.store()
+        let invoice = Self.invoice(context)
+        let shoot = try Self.shoot(on: invoice, from: state[0].isEmpty ? nil : state[0],
+                                   until: state[1].isEmpty ? nil : state[1])
+        if !state[2].isEmpty {
+            invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 250),
+                                        describedAs: "Autumn Evensong", for: shoot))
+        }
+
+        let refusedForATime = !invoice.refusals.isDisjoint(
+            with: [.shootTimesNotGiven, .shootEndTimeNotGiven, .shootStartTimeNotGiven])
+        #expect(invoice.isUnpriced == refusedForATime)
+    }
+
     // MARK: what the year end export does with one
 
     /// PRD 24b and ovation#61. An unpriced draft must not silently reach a return

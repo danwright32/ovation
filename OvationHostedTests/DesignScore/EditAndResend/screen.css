@@ -1,0 +1,13 @@
+/* Edit and resend, on the settled invoice window and the settled PDF page. */
+.corrroot { display: contents; }
+.corrband { margin: 0; padding: 9px 24px; background: var(--sunk); border-bottom: 1px solid var(--rule);
+            font-size: 13px; color: var(--soft); }
+.corrscroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.corrdesc { display: flex; align-items: baseline; gap: 10px; }
+.invshoot { display: flex; align-items: baseline; gap: 8px; }
+.corrlinepanel .popwrap { display: block; margin: 0 0 12px; }
+.corrlinepanel input { margin: 0 0 16px; }
+.corrlinepanel .panelacts .corrleft { margin-right: auto; }
+.hpdfline { display: block; margin-top: 3px; }
+.hpdfsaid { display: block; font-size: 12.5px; line-height: 1.4; color: var(--soft); }
+.corrtitle { margin-top: 5px; }
