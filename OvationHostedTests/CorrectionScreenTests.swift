@@ -112,9 +112,15 @@ struct CorrectionScreenTests {
 
     /// The window the app builds, reading each screen from the store afresh as the
     /// app's own source does, with the real corrector given or absent.
+    ///
+    /// - Parameter refusingShootDays: where given, a shoot's day is refused with this
+    ///   sentence in place of being written. The corrector's own rules refuse no day
+    ///   that leaves the correction open to change, and a race that would is not one
+    ///   a test can hold still.
     private static func window(_ world: World, heard: Heard, edits: InvoiceEditCommand,
                                writes: Bool = true, reviews: Bool = false,
-                               payments: Bool = false) -> RootView {
+                               payments: Bool = false,
+                               refusingShootDays: String? = nil) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.email = "c0@example.example"
@@ -140,6 +146,7 @@ struct CorrectionScreenTests {
             },
             writeCorrection: writes ? { invoice, change in
                 heard.changes.append(change)
+                if case .shootDay = change, let refusingShootDays { return refusingShootDays }
                 return await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
             } : nil,
             edits: edits,
@@ -236,8 +243,10 @@ struct CorrectionScreenTests {
 
     /// The window on screen with the invoice open and Edit and resend pressed.
     private static func correcting(_ world: World, heard: Heard, edits: InvoiceEditCommand,
-                                   reviews: Bool = false) async throws -> ShellView {
-        let shell = try shell(of: window(world, heard: heard, edits: edits, reviews: reviews))
+                                   reviews: Bool = false,
+                                   refusingShootDays: String? = nil) async throws -> ShellView {
+        let shell = try shell(of: window(world, heard: heard, edits: edits, reviews: reviews,
+                                         refusingShootDays: refusingShootDays))
         ViewHosting.host(view: shell)
         try await open(world, in: shell)
         #expect(InvoiceEditCommand.offersToEditAndResend(edits.open),
@@ -442,13 +451,15 @@ struct CorrectionScreenTests {
         #expect(panel.due == "29 Aug 2026")
 
         // As the panel's own Save does once it has read the date (DueDateControlTests
-        // holds that): it closes, then hands the day over.
-        panel.close()
+        // holds that): it hands the day over and leaves closing to the answer.
         panel.save(try Self.day("2026-09-05"))
-        let moved = try await Self.wait(in: shell) { $0.presenter?.shoot == "Side by Side concert, 5 Sep 2026" }
+        let moved = try await Self.wait(in: shell) {
+            $0.presenter?.shoot == "Side by Side concert, 5 Sep 2026" && $0.datePanel == nil
+        }
 
+        #expect(moved.presenter?.shoot == "Side by Side concert, 5 Sep 2026")
         #expect(moved.presenter?.issued == "5 Sep 2026")
-        #expect(moved.datePanel == nil)
+        #expect(moved.datePanel == nil, "a shoot day the corrector accepted left its panel open")
         #expect(try world.stored().invoiceDate?.dayKey == "2026-08-29", "the sent invoice was redated")
     }
 
@@ -488,6 +499,128 @@ struct CorrectionScreenTests {
         let stored = try world.stored()
         #expect(stored.dueDate?.dayKey == "2026-09-12")
         #expect(stored.lineItems.count == 3)
+    }
+
+    // MARK: a date and what the corrector answers (ovation#994)
+
+    /// Chooses Another date from the due date's list, as the list's last entry does.
+    private static func askAnotherDate(in shell: ShellView) async throws {
+        try await onScreen(shell) { view in
+            let ask = try #require(try view.find(DueDateControl.self).actualView().askAnotherDate,
+                                   "the correction offers no Another date")
+            ask()
+        }
+    }
+
+    /// How often the screen is drawing `sentence`, a panel floating over it included.
+    private static func times(_ sentence: String, isSaidIn seen: Seen) -> Int {
+        seen.texts.filter { $0 == sentence }.count
+    }
+
+    /// A correction's due date is typed into the invoice's own panel and answered by
+    /// the corrector, so the panel has to hear the corrector's answer too.
+    @Test("a due date the corrector refuses leaves Another date open, with the refusal said in it and nowhere else")
+    func aRefusedDueDateStaysInThePanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        let early = try Self.day("2026-08-01")
+        let refusal = InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence
+
+        try await Self.askAnotherDate(in: shell)
+        let panel = try #require(try await Self.wait(in: shell) { $0.datePanel != nil }.datePanel,
+                                 "Another date opened no panel")
+        // As the panel's own Save does once it has read the date (DueDateControlTests
+        // holds that).
+        panel.save(early)
+        let refused = try await Self.wait(in: shell) { $0.datePanel?.refused == refusal }
+
+        #expect(heard.changes == [.open, .dueDate(early)])
+        #expect(refused.datePanel != nil, "a refused date closed the panel as though it was saved")
+        #expect(refused.datePanel?.refused == refusal)
+        #expect(Self.times(refusal, isSaidIn: refused) == 1)
+        #expect(refused.presenter?.due == "12 Sep 2026")
+    }
+
+    /// The correction's own send starts underneath the screen, as a second window's
+    /// would, and a correction that may have gone out offers no due date to change.
+    @Test("a due date refused because the correction may have gone out is said on the screen, where the panel it was typed in can no longer be drawn")
+    func aRefusalThatTakesThePanelAwayIsSaid() async throws {
+        let world = try Self.world()
+        let shell = try await Self.correcting(world, heard: Heard(), edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        let refusal = CorrectionRefusal.sendMayHaveGone.sentence
+        try await Self.askAnotherDate(in: shell)
+        let open = try await Self.wait(in: shell) { $0.datePanel != nil }
+        try #require(open.datePanel != nil, "Another date opened no panel")
+        #expect(Self.times(refusal, isSaidIn: open) == 0)
+        let context = ModelContext(world.container)
+        let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+        correction.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+        try context.save()
+
+        try await Self.onScreen(shell) { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
+        let refused = try await Self.wait(in: shell) {
+            $0.presenter?.correction?.mayChange == false && Self.times(refusal, isSaidIn: $0) > 0
+        }
+
+        #expect(refused.presenter?.correction?.mayChange == false,
+                "the screen never read the correction's send, so nothing below is judged")
+        #expect(refused.datePanel == nil)
+        #expect(Self.times(refusal, isSaidIn: refused) == 1,
+                "the refusal went unsaid when the panel it was typed in closed")
+    }
+
+    @Test("Another date on a correction closes once the corrector accepts the date")
+    func anotherDateClosesOnceTheCorrectorAccepts() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        let shown = try #require(try await Self.look(at: shell).presenter?.due)
+        let due = try #require(PaymentTerms.read(shown), "the correction shows no due date to save")
+
+        try await Self.askAnotherDate(in: shell)
+        try await Self.onScreen(shell) { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
+        _ = try await Self.wait(in: shell) { _ in heard.changes.count == 2 }
+        let saved = try await Self.wait(in: shell) { $0.datePanel == nil }
+
+        #expect(heard.changes == [.open, .dueDate(due)])
+        #expect(saved.datePanel == nil, "an accepted date left the panel open")
+    }
+
+    @Test("a shoot day that is refused leaves When the shoot was open, with the refusal said in it and nowhere else")
+    func aRefusedShootDayStaysInThePanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let refusal = InvoiceChargesRefusal.noSuchShoot.sentence
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand(),
+                                              refusingShootDays: refusal)
+        defer { ViewHosting.expel() }
+
+        try await Self.press(spoken: "Change the date of Side by Side concert", in: shell)
+        let panel = try #require(try await Self.wait(in: shell) { $0.datePanel != nil }.datePanel,
+                                 "Change opened no panel")
+        panel.save(try Self.day("2026-09-05"))
+        let refused = try await Self.wait(in: shell) { $0.datePanel?.refused == refusal }
+
+        #expect(heard.changes.count == 2)
+        #expect(refused.datePanel != nil, "a refused day closed the panel as though it was saved")
+        #expect(refused.datePanel?.refused == refusal)
+        #expect(Self.times(refusal, isSaidIn: refused) == 1)
+
+        // Cancelled, the refusal has been read and is not said again behind the panel.
+        try await Self.onScreen(shell) { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Cancel").tap()
+        }
+        let cancelled = try await Self.wait(in: shell) { $0.datePanel == nil }
+        #expect(cancelled.datePanel == nil)
+        #expect(Self.times(refusal, isSaidIn: cancelled) == 0)
     }
 
     @Test("a change the corrector refuses is said beneath the lines in its own sentence, and nothing is changed")

@@ -166,8 +166,19 @@ struct ShellView: View {
         var refusedClearing: String?
         /// Why the last Use it here, Use it or Remove did nothing.
         var refusedHeldMoney: String?
-        /// Why the last due date was not saved, or nil.
+        /// Why the last date was not saved, or nil: the due date, the date of the
+        /// work or a shoot's day.
         var refusedDate: String?
+        /// Dates saved, handed to the screen so the panel a date was typed in closes
+        /// on the answer and not on the press.
+        var datesSaved = 0
+
+        /// What writing a date came to.
+        mutating func dateAnswered(_ refusal: String?) {
+            refusedDate = refusal
+            if refusal == nil { datesSaved += 1 }
+        }
+
         /// Why the last write was refused, or nil. A refusal here is a race (the row
         /// went, or the invoice was sent from elsewhere), because the field is not
         /// offered at all on an invoice that may not be edited. It is still SAID: a
@@ -396,7 +407,9 @@ struct ShellView: View {
     private func changedFromScratch(_ change: FromScratchChange) async {
         guard let id = onScreen?.id else { return }
         let refusal = await writeFromScratch?(id, change)
-        landed(on: id) { $0.refusedWrite = refusal }
+        landed(on: id) {
+            if case .workDay = change { $0.dateAnswered(refusal) } else { $0.refusedWrite = refusal }
+        }
     }
 
     // MARK: the review (ovation#42)
@@ -686,7 +699,7 @@ struct ShellView: View {
     private func dated(_ due: BusinessDate) async {
         guard let id = onScreen?.id else { return }
         let refusal = await writeDueDate?(id, due)
-        landed(on: id) { $0.refusedDate = refusal }
+        landed(on: id) { $0.dateAnswered(refusal) }
     }
 
     /// ovation#510. The payment controls the invoice screen asks for, or nil where
@@ -964,16 +977,17 @@ struct ShellView: View {
     /// One change to the correction, written and then read back, so the band, the
     /// lines, the money block and the foot change together or not at all.
     ///
-    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's beside the due
-    /// date, a line's under the table, and anything else in the head.
+    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's in the panel it
+    /// was typed in while that is open, a line's under the table, and anything
+    /// else in the head.
     private func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async {
         guard let write = writeCorrection else { return }
         let refusal = await write(invoice, change)
         landed(on: invoice) { held in
             switch change {
-            case .dueDate: held.refusedDate = refusal
+            case .dueDate, .shootDay: held.dateAnswered(refusal)
             case .addLine, .line, .removeLine: held.refusedLine = refusal
-            case .open, .startTime, .endTime, .shootDay, .discard: held.refusedWrite = refusal
+            case .open, .startTime, .endTime, .discard: held.refusedWrite = refusal
             }
             // A waiting correction takes the payment sheet off the screen, so the
             // sheet is closed with it: one left flagged open would refuse a new
@@ -1145,6 +1159,8 @@ struct ShellView: View {
                         Task { await dated(due) }
                     },
                     refusedDate: held.refusedDate,
+                    datesSaved: held.datesSaved,
+                    forgetRefusedDate: { onScreen?.refusedDate = nil },
                     refused: held.refusedWrite,
                     changeFromScratch: writeFromScratch == nil ? nil : { change in
                         Task { await changedFromScratch(change) }

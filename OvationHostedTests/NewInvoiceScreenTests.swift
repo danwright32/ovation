@@ -351,6 +351,127 @@ struct NewInvoiceScreenTests {
         #expect(heard.changes == [.workDay(workDay)])
     }
 
+    // MARK: the date of the work and what the writer answers (ovation#994)
+
+    /// The date panel as the hosted screen draws it now, and every sentence the
+    /// screen is drawing with it.
+    private static func datePanel(in shell: ShellView) async throws -> Found {
+        let found = Found()
+        try await shell.screenInspection.inspect { view in
+            found.panel = try? view.find(AnotherDatePanel.self).actualView()
+            found.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+        return found
+    }
+
+    /// Waits on a condition of the panel and gives up at a bound.
+    private static func datePanel(in shell: ShellView,
+                                  until holds: (Found) -> Bool) async throws -> Found {
+        var found = try await datePanel(in: shell)
+        var tries = 0
+        while !holds(found), tries < 300 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            found = try await datePanel(in: shell)
+            tries += 1
+        }
+        return found
+    }
+
+    /// A new draft on screen with the panel for the date of the work open over it.
+    private static func askingForTheDate(in world: World) async throws -> AnotherDatePanel {
+        _ = try await Self.pressNewInvoice(in: world)
+        try await world.shell.screenInspection.inspect { view in
+            try view.find(button: "Set the date of the work").tap()
+        }
+        return try #require(try await Self.datePanel(in: world.shell).panel,
+                            "Set the date of the work opened no panel")
+    }
+
+    @Test("Save in the panel for the date of the work leaves the panel open until the screen is told the date was saved")
+    func theDatePanelWaitsForItsAnswer() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let workDay = try #require(BusinessCalendar.day(forKey: "2026-11-10"))
+        let invoice = Invoice.draft(for: nil, kind: .fromScratchBeforeItIsChosen, workDay: workDay,
+                                    at: Money(dollars: 250), createdOn: Self.today)
+        container.mainContext.insert(invoice)
+        try container.mainContext.save()
+        let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
+                                       now: { Self.noon })
+        defer { source.stop() }
+        let presenter = try #require(source.screen(for: invoice.persistentModelID, footer: .fixed,
+                                                   launch: .beforeAnyFixture, documentsRoot: nil))
+        final class Heard { var changes: [FromScratchChange] = [] }
+        let heard = Heard()
+        // Nothing answers: the changes are only heard.
+        let screen = InvoiceScreenView(presenter: presenter, close: {},
+                                       changeFromScratch: { heard.changes.append($0) })
+        ViewHosting.host(view: screen)
+        defer { ViewHosting.expel() }
+        try await screen.inspection.inspect { view in
+            try view.find(button: "10 Nov 2026").tap()
+        }
+        try await screen.inspection.inspect { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
+        let found = Found()
+        try await screen.inspection.inspect { view in
+            found.panel = try? view.find(AnotherDatePanel.self).actualView()
+        }
+
+        #expect(heard.changes == [.workDay(workDay)])
+        #expect(found.panel != nil, "the panel closed before its save was answered")
+    }
+
+    @Test("a date of the work the writer refuses leaves its panel open, with the refusal said in it and nowhere else")
+    func arefusedDateOfTheWorkStaysInThePanel() async throws {
+        let refusal = FromScratchChangeRefusal.carriesTheClientsMoney.sentence
+        let world = try Self.world(refusing: refusal)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let panel = try await Self.askingForTheDate(in: world)
+
+        // As the panel's own Save does once it has read the date (DueDateControlTests
+        // holds that).
+        panel.save(try #require(BusinessCalendar.day(forKey: "2026-11-10")))
+        let refused = try await Self.datePanel(in: world.shell) { $0.panel?.refused == refusal }
+
+        #expect(refused.panel != nil, "a refused date closed the panel as though it was saved")
+        #expect(refused.panel?.refused == refusal)
+        #expect(refused.words.filter { $0 == refusal }.count == 1)
+
+        // Cancelled, the refusal has been read and is not said again in the head,
+        // nor when the panel is opened again.
+        try await world.shell.screenInspection.inspect { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Cancel").tap()
+        }
+        let cancelled = try await Self.datePanel(in: world.shell) { $0.panel == nil }
+        #expect(cancelled.panel == nil)
+        #expect(!cancelled.words.contains(refusal))
+        try await world.shell.screenInspection.inspect { view in
+            try view.find(button: "Set the date of the work").tap()
+        }
+        let reopened = try await Self.datePanel(in: world.shell) { $0.panel != nil }
+        #expect(reopened.panel != nil, "the panel did not open again")
+        #expect(reopened.panel?.refused == nil)
+    }
+
+    @Test("a date of the work the writer accepts closes its panel, and the head reads the date back")
+    func anAcceptedDateOfTheWorkClosesThePanel() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let panel = try await Self.askingForTheDate(in: world)
+
+        panel.save(try #require(BusinessCalendar.day(forKey: "2026-11-10")))
+        let saved = try await Self.datePanel(in: world.shell) { $0.panel == nil }
+
+        #expect(saved.panel == nil, "an accepted date left the panel open")
+        let head = try await Self.screen(in: world.shell, "the head never read the date back") {
+            $0.presenter.fromScratch?.workDay == "10 Nov 2026"
+        }
+        #expect(head.refusedDate == nil)
+    }
+
     // MARK: the lists, as the one list draws them
 
     /// The popover each list is presented in is its own window, beyond a view tree

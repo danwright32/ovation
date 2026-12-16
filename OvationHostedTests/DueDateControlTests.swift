@@ -148,8 +148,9 @@ struct DueDateControlTests {
         var closed = 0
     }
 
-    private static func panel(_ pressed: Pressed) -> AnotherDatePanel {
-        AnotherDatePanel(due: "26 Nov 2026", example: BusinessCalendar.day(forKey: "2026-11-12")!,
+    private static func panel(_ pressed: Pressed, asks: AnotherDatePanel.Asks = .due) -> AnotherDatePanel {
+        AnotherDatePanel(asks: asks, due: "26 Nov 2026",
+                         example: BusinessCalendar.day(forKey: "2026-11-12")!,
                          refused: nil, save: { pressed.saved.append($0.dayKey) },
                          close: { pressed.closed += 1 })
     }
@@ -176,10 +177,15 @@ struct DueDateControlTests {
         #expect(pressed.closed == 0)
     }
 
-    @Test("a date typed that can be read is saved, and the panel closes")
-    func aReadableDateIsSaved() async throws {
+    /// SAVE IS A QUESTION UNTIL IT IS ANSWERED. The panel hands the date over and
+    /// stays, because only whoever hears the writer's answer knows whether the date
+    /// was saved, and a panel gone at the press has nowhere to say that it was not.
+    /// Every date the panel can ask for is held to it, one added later included.
+    @Test("Save hands a date that can be read over and never closes the panel itself, whichever date it asks for",
+          arguments: AnotherDatePanel.Asks.allCases)
+    func saveNeverClosesThePanel(asks: AnotherDatePanel.Asks) async throws {
         let pressed = Pressed()
-        let panel = Self.panel(pressed)
+        let panel = Self.panel(pressed, asks: asks)
         ViewHosting.host(view: panel)
         defer { ViewHosting.expel() }
         try await panel.inspection.inspect { view in
@@ -189,6 +195,19 @@ struct DueDateControlTests {
             try view.find(button: "Save").tap()
         }
         #expect(pressed.saved == ["2026-12-03"])
+        #expect(pressed.closed == 0, "the panel closed before its save was answered")
+    }
+
+    @Test("Cancel closes the panel and saves nothing")
+    func cancelClosesThePanel() async throws {
+        let pressed = Pressed()
+        let panel = Self.panel(pressed)
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+        try await panel.inspection.inspect { view in
+            try view.find(button: "Cancel").tap()
+        }
+        #expect(pressed.saved.isEmpty)
         #expect(pressed.closed == 1)
     }
 

@@ -132,7 +132,7 @@ struct DueDateControl: View {
 struct AnotherDatePanel: View {
     /// Which of an invoice's dates the panel is asking for. One panel for both, so
     /// a date is typed, read and refused the same way wherever it is asked.
-    enum Asks {
+    enum Asks: CaseIterable {
         case due
         /// The date of the work on a draft made from scratch (ovation#914).
         case workDay
@@ -172,7 +172,10 @@ struct AnotherDatePanel: View {
     let example: BusinessDate
     /// Why the last save did not happen, said rather than swallowed.
     let refused: String?
+    /// Asks for the date to be saved. Whoever hears the answer closes the panel
+    /// once the date is saved, and hands a refusal back as `refused`.
     let save: (BusinessDate) -> Void
+    /// What Cancel does.
     let close: () -> Void
 
     @State private var typed: String
@@ -238,13 +241,16 @@ struct AnotherDatePanel: View {
     ///
     /// THE PANEL STAYS OPEN ON A REFUSAL, because closing it would throw away
     /// what was typed and leave nothing saying why (L628).
+    ///
+    /// AND IT NEVER CLOSES ITSELF ON A DATE IT COULD READ. A date that reads can
+    /// still be refused by whatever writes it, and that answer arrives after the
+    /// press, so a panel gone at the press would have nowhere to say it.
     func commit() {
         guard let read = PaymentTerms.read(typed) else {
             badlyTyped = true
             return
         }
         badlyTyped = false
-        close()
         save(read)
     }
 }
