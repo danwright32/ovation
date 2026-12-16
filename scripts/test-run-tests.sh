@@ -83,7 +83,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 422
+harness_begin "test runner lock tests" 426
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -3352,6 +3352,29 @@ check "a run that gave up waiting for the locks ran no suite, and its hold on th
 end_staged_hold
 rm -f "$HOLD_SENTINEL972T"; wait "$HOLDER972T" 2>/dev/null || true
 rm -rf "$DIR_LOCK"
+
+# EVERY PART OF A RUN THAT WAS NOT MEASURED IS SAID AT THE END, whatever code
+# the run already ends with. A display that was off and a shell suite that could
+# not measure are two things nobody knows, and the end once said only the first
+# and added that nothing else had failed.
+clear_suites
+stage_suite "a-cannot" 2
+stage_suite "b-pass" 0
+OUT972W="$(GITHUB_ACTIONS='' OVATION_DISPLAY_LOG_COMMAND="cat '$WORK/power-off.log'" shell_run)"; ST972W=$?
+check "a display that was off and a shell suite that could not measure end the run unmeasured, with the display's code" \
+    "$ST972W:$(count_of "$OUT972W" '^==> The run is UNMEASURED: the display was off')" "8:1"
+check "and the end says the shell suites could not all measure either" \
+    "$(printf '%s\n' "$OUT972W" | tail -n 6 | grep -c '^==> AND CANNOT MEASURE')" "1"
+check "and it never says nothing else went wrong" \
+    "$(count_of "$OUT972W" 'Nothing else in the run failed')" "0"
+clear_suites
+
+# And a display that went off under a run that failed for its own reason: the
+# failure keeps its code, and the end still says the suite was not measured.
+went_off_during
+OUT972X="$(run_display "'$WORK/display-goes-off.sh'" "$HOSTED_PASSES; ${VNODE_LINE}")"; ST972X=$?
+check "a run that deleted a live store while the display went off keeps that failure's code, and the end still says the display" \
+    "$ST972X:$(printf '%s\n' "$OUT972X" | tail -n 4 | grep -c '^==> ALSO UNMEASURED: the display was off by the time the hosted suite ended')" "7:1"
 
 
 # EVERY INVOCATION OF THE REAL RUNNER SETS BOTH MACHINE SEAMS (ovation#152).

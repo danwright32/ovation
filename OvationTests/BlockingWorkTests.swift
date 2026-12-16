@@ -115,19 +115,27 @@ struct BlockingWorkTests {
     }
 
     /// STUCK WORK COSTS ITS OWN THREAD AND NOBODY ELSE'S (ovation#972). The pool
-    /// behind dispatch's global queues stops adding threads at 64 on this Mac, so
-    /// 64 calls stuck there leave every other block on a global queue waiting for
-    /// one of them to return, and a share that has hung returns none. The pool
-    /// behind `await` is smaller still. So the work runs on threads `BlockingWork`
-    /// starts itself, and this holds 64 of them stuck, each already given up on,
-    /// and asks both shared pools to run something.
+    /// behind dispatch's global queues stops adding threads at a ceiling, 64 on
+    /// the Mac this was measured on, so that many calls stuck there leave every
+    /// other block on a global queue waiting for one of them to return, and a
+    /// share that has hung returns none. The pool behind `await` is smaller
+    /// still. So the work runs on threads `BlockingWork` starts itself, and this
+    /// holds more of them stuck than the pool could run, each already given up
+    /// on, and asks both shared pools to run something.
+    ///
+    /// HOW MANY IS READ FROM THIS MACHINE, never written down. Fewer stuck calls
+    /// than the ceiling leave the pool room, and the case would then pass
+    /// against work sent to a global queue too. Where the kernel does not say
+    /// what the ceiling is the case is skipped with that reason, which is not a
+    /// pass.
     ///
     /// The waiting is done on a thread of the test's own, which also lets the
     /// stuck work go: a pool that this case has starved could not run the code
     /// that would free it, and the case would hang where it should fail.
-    @Test("64 calls stuck past their deadline leave both shared pools free to run other work")
-    func stuckCallsDoNotStarveOtherWork() async {
-        let held = 64
+    @Test("more calls than the dispatch pool holds, stuck past their deadline, leave both shared pools free to run other work",
+          .enabled(if: DispatchPool.ceiling() != nil, DispatchPool.unmeasured))
+    func stuckCallsDoNotStarveOtherWork() async throws {
+        let held = try #require(DispatchPool.ceiling()) + DispatchPool.spare
         let stuck = StuckWork()
         for _ in 0..<held {
             Task {
@@ -152,9 +160,10 @@ struct BlockingWorkTests {
 
     /// AND THE SAME FOR WORK WAITED ON WITH NO DEADLINE, which is how the year
     /// end export runs. Nothing gives up on these, so only the pools are read.
-    @Test("64 calls stuck with no deadline leave both shared pools free to run other work")
-    func stuckCallsWithNoDeadlineDoNotStarveOtherWork() async {
-        let held = 64
+    @Test("more calls than the dispatch pool holds, stuck with no deadline, leave both shared pools free to run other work",
+          .enabled(if: DispatchPool.ceiling() != nil, DispatchPool.unmeasured))
+    func stuckCallsWithNoDeadlineDoNotStarveOtherWork() async throws {
+        let held = try #require(DispatchPool.ceiling()) + DispatchPool.spare
         let stuck = StuckWork()
         for _ in 0..<held {
             Task { await BlockingWork.untilItAnswers { stuck.holdUntilReleased() } }
@@ -169,12 +178,35 @@ struct BlockingWorkTests {
                 "a task still runs while \(held) calls are stuck")
     }
 
+    @Test("a ceiling the kernel does not name is not guessed at")
+    func anUnnamedCeilingIsNotGuessed() {
+        #expect(DispatchPool.ceiling(named: "kern.ovation_no_such_ceiling") == nil)
+    }
+
     @Test("work waited on with no deadline comes back with its answer, off the main thread")
     @MainActor
     func untilItAnswersComesBack() async {
         let answer = await BlockingWork.untilItAnswers { Thread.isMainThread ? "main" : "off main" }
 
         #expect(answer == "off main")
+    }
+
+    /// What this machine says about the pool behind dispatch's global queues.
+    private enum DispatchPool {
+        /// Held beyond the ceiling, so the pool would be full with calls waiting.
+        static let spare = 8
+
+        static let unmeasured: Comment =
+            "UNMEASURED: this machine does not say how many threads its dispatch pool holds (kern.wq_max_constrained_threads), so no number of stuck calls is known to fill it"
+
+        /// The most threads the pool runs at once, or nil where the kernel does
+        /// not say.
+        static func ceiling(named name: String = "kern.wq_max_constrained_threads") -> Int? {
+            var value: Int32 = 0
+            var size = MemoryLayout<Int32>.size
+            guard sysctlbyname(name, &value, &size, nil, 0) == 0, value > 0 else { return nil }
+            return Int(value)
+        }
     }
 
     /// Waits for the stuck work to be running, asks each shared pool to run one

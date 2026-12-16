@@ -2021,31 +2021,61 @@ fi
 # A DISPLAY THAT WAS OFF ENDS THE RUN UNMEASURED, with its own code (ovation#972).
 # It never overwrites a real failure: a red shell or pure suite, a leak into live
 # data and a preference domain left behind have each set their own code by here.
-if [ "${STATUS}" -eq 0 ] && [ -n "${DISPLAY_OFF}" ]; then
-  if [ "${DISPLAY_OFF}" = before ] && [ -n "${DISPLAY_WAKE_TRIED}" ]; then
-    echo "==> The run is UNMEASURED: the display was off and stayed off after the runner tried to wake it, so the hosted suite did not run." >&2
-  elif [ "${DISPLAY_OFF}" = before ]; then
-    echo "==> The run is UNMEASURED: the display was off, so the hosted suite did not run." >&2
+#
+# THE CODE IS ONE THING AND WHAT THE END SAYS IS ANOTHER. The run ends with one
+# code, the first of a failure, the display's 8 and the shell suites' 2. Every
+# part that was not measured is still said here whichever of them that is, and
+# the display's lines claim that nothing else went wrong only when nothing did:
+# a reader of the end of a run takes what it does not mention as measured.
+FAILED_WITH="${STATUS}"
+if [ -n "${DISPLAY_OFF}" ]; then
+  if [ "${FAILED_WITH}" -eq 0 ]; then
+    DISPLAY_VERDICT="==> The run is UNMEASURED:"
   else
-    echo "==> The run is UNMEASURED: the display was off by the time the hosted suite ended." >&2
+    DISPLAY_VERDICT="==> ALSO UNMEASURED:"
+  fi
+  if [ "${DISPLAY_OFF}" = before ] && [ -n "${DISPLAY_WAKE_TRIED}" ]; then
+    echo "${DISPLAY_VERDICT} the display was off and stayed off after the runner tried to wake it, so the hosted suite did not run." >&2
+  elif [ "${DISPLAY_OFF}" = before ]; then
+    echo "${DISPLAY_VERDICT} the display was off, so the hosted suite did not run." >&2
+  else
+    echo "${DISPLAY_VERDICT} the display was off by the time the hosted suite ended." >&2
     if [ -n "${DISPLAY_HELD}" ]; then
       echo "    The runner asked macOS to keep the display on for the run, and the power log says it went off all the same." >&2
     fi
   fi
-  echo "    That is not a pass and not a failure. Nothing else in the run failed." >&2
-  echo "    Run this again once the display is on." >&2
-  STATUS=8
+  if [ "${FAILED_WITH}" -ne 0 ]; then
+    echo "    The run had already failed with exit ${FAILED_WITH}, and that stands." >&2
+  else
+    if [ -n "${SHELL_UNMEASURED}" ]; then
+      echo "    That is not a pass and not a failure. Nothing in the run failed, and the shell suites could not all measure either (below)." >&2
+    else
+      echo "    That is not a pass and not a failure. Nothing else in the run failed." >&2
+    fi
+    echo "    Run this again once the display is on." >&2
+    STATUS=8
+  fi
 fi
 
 # A SHELL SUITE THAT COULD NOT MEASURE ENDS THE RUN NON-ZERO, at the END rather
 # than where it was found (ovation#139). It keeps its own code, 2, so a caller
 # can tell "something is broken" from "something went unchecked", which is the
 # distinction the suites themselves went to trouble to draw and which this
-# runner used to collapse (L11, L260). It never overwrites a real failure.
-if [ "${STATUS}" -eq 0 ] && [ -n "${SHELL_UNMEASURED}" ]; then
-  echo "==> The run is CANNOT MEASURE: every suite that could run passed, and at" >&2
-  echo "    least one could not measure. Nothing is known about what it covers." >&2
-  STATUS=2
+# runner used to collapse (L11, L260). It never overwrites a real failure, nor
+# the display's code, and it is said beside either.
+if [ -n "${SHELL_UNMEASURED}" ]; then
+  if [ "${STATUS}" -eq 0 ]; then
+    echo "==> The run is CANNOT MEASURE: every suite that could run passed, and at" >&2
+    echo "    least one could not measure. Nothing is known about what it covers." >&2
+    STATUS=2
+  elif [ "${FAILED_WITH}" -eq 0 ]; then
+    echo "==> AND CANNOT MEASURE: every shell suite that could run passed, and at least" >&2
+    echo "    one could not measure. Nothing is known about what it covers. The run" >&2
+    echo "    still ends with the display's code, ${STATUS}." >&2
+  else
+    echo "==> ALSO CANNOT MEASURE: at least one shell suite could not measure. Nothing" >&2
+    echo "    is known about what it covers. The run still ends with its failure, exit ${STATUS}." >&2
+  fi
 fi
 
 # Judge by the EXIT CODE, never by a line of output: a tool's final line is
