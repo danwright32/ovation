@@ -318,6 +318,9 @@ final class InvoiceScreenPresenter {
     /// unless the read declares one (L343). It is by name: the seeder's own order
     /// is not recoverable, since nothing records it.
     let serviceTypes: [ServiceChoice]
+    /// Whether the types could not be read out of the store, which leaves
+    /// `serviceTypes` empty although the store may hold some.
+    let serviceTypesCouldNotBeRead: Bool
 
     /// Whether a line may be added at all.
     ///
@@ -332,8 +335,12 @@ final class InvoiceScreenPresenter {
     /// never empty; requiring a type to exist hid the only route to creating the
     /// first one. Whether the screen CAN make one is the view's to say, since it
     /// holds the control, so it is asked rather than assumed.
+    ///
+    /// NOT WHERE THE TYPES COULD NOT BE READ (ovation#936). The list would open
+    /// holding only the word that makes a type, which is how a store with no
+    /// types looks, and a type made there could be one the store already holds.
     func mayAddLine(canMakeAType: Bool) -> Bool {
-        mayEdit && (!serviceTypes.isEmpty || canMakeAType)
+        mayEdit && !serviceTypesCouldNotBeRead && (!serviceTypes.isEmpty || canMakeAType)
     }
 
     /// The discount as its own controls need it, or nil where there is none to
@@ -498,6 +505,8 @@ final class InvoiceScreenPresenter {
         let whyNotDiscarded: String?
     }
 
+    /// - Parameter serviceTypes: what a line may be added as, or nil where they could
+    ///   not be read out of the store.
     /// - Parameter clients: what a draft made from scratch chooses its client from,
     ///   or nil where they could not be read out of the store.
     /// - Parameter documentsRoot: the folder every PDF sent is kept in, or nil in a
@@ -507,11 +516,12 @@ final class InvoiceScreenPresenter {
     /// - Parameter keptPDFs: what is remembered of each kept PDF from earlier readings,
     ///   or nil to verify every one from its file.
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
-         serviceTypes: [ServiceType] = [], clients: [Client]? = [], documentsRoot: URL?,
+         serviceTypes: [ServiceType]? = [], clients: [Client]? = [], documentsRoot: URL?,
          keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil) {
+        serviceTypesCouldNotBeRead = serviceTypes == nil
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
-        self.serviceTypes = serviceTypes
+        self.serviceTypes = (serviceTypes ?? [])
             .filter { $0.retiredOn == nil }
             .map { ServiceChoice(id: $0.persistentModelID, name: $0.name,
                                  usually: $0.defaultUnitAmount) }

@@ -97,6 +97,10 @@ final class InvoiceListSource {
     /// How to make a read only context, where there is a store at all. Nil under
     /// the closure based initialiser, which a test drives without one.
     private let makeReader: (() -> ModelContext)?
+    /// How a screen's invoice is found, read out of a reader.
+    private let readInvoices: (ModelContext) throws -> [Invoice]
+    /// How the service types a screen adds lines as are read out of a reader.
+    private let readServiceTypes: (ModelContext) throws -> [ServiceType]
     /// How the clients a screen chooses from are read out of a reader.
     private let readClients: (ModelContext) throws -> [Client]
     private let problems: ProblemsStore
@@ -114,14 +118,21 @@ final class InvoiceListSource {
     ///     decided against a day (PRD 46), so an app left open overnight would go
     ///     on banding against the day it was opened and an invoice would fall due
     ///     with the screen never saying so (L175, L74).
-    ///   - readClients: a parameter only so a test can make this one read fail,
-    ///     which a real store cannot be asked to do.
+    ///   - readInvoices, readServiceTypes, readClients: parameters only so a test
+    ///     can make one of a screen's reads fail, which a real store cannot be
+    ///     asked to do.
     init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date,
          makeReader: (() -> ModelContext)? = nil,
+         readInvoices: @escaping (ModelContext) throws -> [Invoice]
+             = { try $0.fetch(FetchDescriptor<Invoice>()) },
+         readServiceTypes: @escaping (ModelContext) throws -> [ServiceType]
+             = { try $0.fetch(FetchDescriptor<ServiceType>()) },
          readClients: @escaping (ModelContext) throws -> [Client]
              = { try $0.fetch(FetchDescriptor<Client>()) }) {
         self.read = read
         self.makeReader = makeReader
+        self.readInvoices = readInvoices
+        self.readServiceTypes = readServiceTypes
         self.readClients = readClients
         self.problems = problems
         self.now = now
@@ -215,7 +226,8 @@ final class InvoiceListSource {
         }
     }
 
-    /// The screen for one invoice, or nil where that row is no longer there.
+    /// The screen for one invoice, or nil where that row is no longer there or
+    /// could not be read, the second raised as a problem.
     ///
     /// THE SOURCE RESOLVES IT BECAUSE A VIEW MAY NOT (PRD 51l, ovation#440). The
     /// list's rows carry a `PersistentIdentifier` and nothing else useful, and a
@@ -239,15 +251,50 @@ final class InvoiceListSource {
                 launch: LaunchCutoff, documentsRoot: URL?) -> InvoiceScreenPresenter? {
         guard let makeReader else { return nil }
         let reader = makeReader()
-        guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == id })
-        else { return nil }
+        // A READ THAT FAILED IS SAID, never answered as a row that is gone
+        // (ovation#936). It opens nothing either way, but only an absent row is
+        // an answer. Each of the screen's reads has a subject of its own, because
+        // `ProblemsStore.raise` keys on kind plus subject and overwrites the
+        // sentence, so two reads under one key would keep only the last to fail.
+        // The next read of the list that works retracts them with the rest of
+        // their kind.
+        let invoice: Invoice
+        do {
+            guard let found = try readInvoices(reader)
+                .first(where: { $0.persistentModelID == id })
+            else { return nil }
+            invoice = found
+        } catch {
+            _ = problems.raise(
+                kind: .invoicesUnreadable,
+                subject: "invoice-screen-invoice",
+                sentence: "Ovation opened its database but could not read the invoice out of it "
+                    + "when it was chosen: \(error). Until this is fixed that invoice cannot be "
+                    + "opened, so it cannot be sent, chased or marked paid.",
+                now: now())
+            return nil
+        }
         // ovation#457. THE TYPES COME FROM THE SAME READ AS THE INVOICE, because
         // this is the only thing here that owns the store and the screen holds no
         // context (PRD 51l). A screen given none draws no way to add a line, which
         // is correct for a store with no types and indistinguishable from this
         // step being forgotten, so it is covered by a case of its own (L3).
-        let types = (try? reader.fetch(FetchDescriptor<ServiceType>())) ?? []
+        //
+        // NIL WHERE THEY COULD NOT BE READ, never an empty list, for the reason
+        // the clients below are.
+        let types: [ServiceType]?
+        do {
+            types = try readServiceTypes(reader)
+        } catch {
+            types = nil
+            _ = problems.raise(
+                kind: .invoicesUnreadable,
+                subject: "invoice-screen-service-types",
+                sentence: "Ovation opened its database but could not read the service types out "
+                    + "of it: \(error). Every line is added as one of them, so until this is fixed "
+                    + "the invoice on screen cannot have a line added.",
+                now: now())
+        }
         // ovation#914. THE CLIENTS COME FROM THAT READ TOO, and only a draft made
         // from scratch reads them: its client is chosen from the ones the store
         // holds, so the screen is handed exactly those.
