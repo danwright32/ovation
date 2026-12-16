@@ -114,8 +114,7 @@ struct InvoiceStandingTests {
     func anUnpricedDraftIsNotPaid() throws {
         let context = try Self.store()
         let invoice = Self.unpriced(context)
-        // The premise the defect needed was a zero total; since ovation#924 it has
-        // no total at all.
+        // It has no total, so nothing can read it as coming to zero.
         #expect(invoice.isUnpriced)
         #expect(invoice.total == .notPricedYet)
 

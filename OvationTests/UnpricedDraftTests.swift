@@ -161,8 +161,8 @@ struct UnpricedDraftTests {
     }
 
     /// THE CASE THE ISSUE EXISTS FOR. A comped invoice really does come to zero
-    /// and is sendable; an unpriced one comes to zero because nothing has been
-    /// priced yet and is not. The two must not answer the same question the same
+    /// and is sendable; an unpriced one has no total at all, because nothing has
+    /// been priced yet, and is not. The two must not answer the same question the same
     /// way (L11, PRD 1b).
     @Test("a comped invoice comes to nothing, is NOT unpriced, and is not refused")
     func acompedInvoiceIsNotAnUnpricedOne() throws {
@@ -331,7 +331,7 @@ struct UnpricedDraftTests {
         #expect(!invoice.refusals.contains(.totalBelowZero))
     }
 
-    @Test("money on an unpriced invoice is never all of it, as before")
+    @Test("money on an unpriced invoice is never all of it")
     func moneyOnAnUnpricedInvoiceIsPartOfIt() {
         #expect(InvoicePaymentState.standing(paid: Money(dollars: 10_000), total: .notPricedYet) == .partlyPaid)
         #expect(InvoicePaymentState.standing(paid: .zero, total: .notPricedYet) == .unpaid)

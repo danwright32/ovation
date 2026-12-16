@@ -200,8 +200,8 @@ struct InvoiceResendTests {
         #expect(gmail.sent.isEmpty)
     }
 
-    /// ovation#924. Money larger than the rate plus tax is on it, which the rate read
-    /// as a price would call owing nothing.
+    /// An invoice with no price owes an amount nobody knows, which is not nothing,
+    /// however much money is on it.
     @Test("a reminder about an invoice with no price is not refused as owing nothing")
     func areminderForAnUnpricedInvoiceIsNotOwingNothing() throws {
         let (container, id) = try Self.sent()
