@@ -41,6 +41,7 @@ struct EditAndResendFixture: Decodable {
     let shootDate: String
     let sentOn: String
     let sentTotal: String
+    let attemptOn: String
     let corrected: Corrected
     let extra: Named
     let second: Named
@@ -55,11 +56,12 @@ struct EditAndResendDesignScoreTests {
     static let specPath = "OvationHostedTests/DesignScore/EditAndResend/built.json"
     static let settledPath = "OvationHostedTests/DesignScore/EditAndResend/settled.json"
 
-    /// The decisions this issue builds. Every other decision of the settled design
-    /// is a later issue's, and is scored unmet until that issue draws it. D4's
-    /// Review and D11's panel are ovation#952's: nothing can send a correction
-    /// until then, and a word nobody can use is not shown.
-    static let builtHere = ["D1", "D3", "D5", "D6", "D7", "D8", "D9", "D10"]
+    /// The decisions built and checked here. Every other decision of the settled
+    /// design is scored unmet until a check is written for it: the sent invoice's
+    /// screen and history (D16 to D18) and the corrected page (D19) are drawn by
+    /// the app and held by the unit suites, and are not read here yet.
+    static let builtHere = ["D1", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
+                            "D11", "D12", "D13", "D14", "D15"]
 
     /// What the settled design's own spec says of its frames and decisions.
     @MainActor
@@ -99,6 +101,10 @@ struct EditAndResendDesignScoreTests {
         let id: PersistentIdentifier
         let screen: InvoiceScreenPresenter
         let facts: InvoiceScreenPresenter.Correcting
+        /// The same correction once its send was begun and Gmail never answered.
+        let maybe: InvoiceScreenPresenter
+        /// Why the same correction to the same invoice a year earlier is not sent.
+        let earlierYear: String
     }
 
     /// The correction lengthens its shoot to end at nine, as the design draws.
@@ -112,16 +118,44 @@ struct EditAndResendDesignScoreTests {
         let screen = InvoiceScreenPresenter(
             invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: CorrectionScreenTests.today,
             serviceTypes: try reader.fetch(FetchDescriptor<ServiceType>()), documentsRoot: nil)
+        // ITS SEND BEGUN, in a context of its own that is never saved, so the waiting
+        // correction above stays as it is.
+        let unsettled = ModelContext(world.container)
+        let begun = try #require(try unsettled.fetch(FetchDescriptor<Invoice>()).first)
+        try #require(begun.correction).recordSendBegan(
+            SendAttempt(destination: [], wasRedirected: false, renderSHA256: "",
+                        startedAt: CorrectionScreenTests.today.instant, document: nil),
+            carrying: try #require(CorrectionSettlement(of: begun)).figures)
+        let maybe = InvoiceScreenPresenter(
+            invoice: begun, footer: .fixed, launch: .beforeAnyFixture, today: CorrectionScreenTests.today,
+            serviceTypes: try unsettled.fetch(FetchDescriptor<ServiceType>()), documentsRoot: nil)
+
+        // THE SAME INVOICE A YEAR EARLIER, corrected on the same day, as f6 draws.
+        let earlier = try CorrectionScreenTests.world(year: 2025)
+        try await earlier.make(.open)
+        let earlierShoot = try #require(try earlier.corrections().first?.charges.shoots.first)
+        try await earlier.make(.endTime(shoot: earlierShoot.id, try #require(ClockTime("21:00"))))
+        let read = ModelContext(earlier.container)
+        let refused = CorrectionGate.refusal(
+            for: try #require(try read.fetch(FetchDescriptor<Invoice>()).first), footer: .fixed,
+            launch: .beforeAnyFixture, now: CorrectionScreenTests.today.instant,
+            serviceTypes: Dictionary(try read.fetch(FetchDescriptor<ServiceType>()).map { ($0.id, $0) },
+                                     uniquingKeysWith: { first, _ in first }))
         return Waiting(id: world.id, screen: screen,
-                       facts: try #require(screen.correction, "the invoice was read with no correction waiting"))
+                       facts: try #require(screen.correction, "the invoice was read with no correction waiting"),
+                       maybe: maybe,
+                       earlierYear: try #require(refused, "the correction to the earlier year was not refused"))
     }
 
-    /// The invoice screen as the shell gives it a waiting correction to work on.
-    private static func screen(_ waiting: Waiting, asking: AskingPanelContent? = nil) -> InvoiceScreenView {
+    /// The invoice screen as the shell gives it a correction to work on: the one
+    /// waiting, or the same one once its send was begun.
+    private static func screen(_ waiting: Waiting, unsettled: Bool = false,
+                               asking: AskingPanelContent? = nil) -> InvoiceScreenView {
         InvoiceScreenView(
-            presenter: waiting.screen, close: {}, resend: { _ in },
+            presenter: unsettled ? waiting.maybe : waiting.screen, close: {}, resend: { _ in },
             asking: asking.map { .init(panel: $0, press: { _ in }, escape: nil) },
-            correcting: .init(change: { _ in }, askToDiscard: {}))
+            correcting: .init(change: { _ in }, askToDiscard: {}, review: {},
+                              askWentOut: {}, askDidNotGoOut: {}))
     }
 
     private static func lineSheet(_ waiting: Waiting, _ fixture: EditAndResendFixture) throws -> some View {
@@ -145,6 +179,15 @@ struct EditAndResendDesignScoreTests {
             let facts = try #require(now.screen.cancelling)
             return CancelInvoiceAsking(invoice: now.id, number: facts.number, refusal: facts.refusal,
                                        refusalKeepsTheQuestion: facts.refusalKeepsTheQuestion).panel
+        case "taxyear":
+            return CorrectionAsking.cannotBeSent(now.id, question: now.facts.sendQuestion,
+                                                 refusal: now.earlierYear).panel
+        case "wentout":
+            guard case .unsettled(let consequence)? = now.maybe.correction?.foot else { return nil }
+            return CorrectionAsking.wentOut(now.id, question: now.facts.wentOutQuestion,
+                                            consequence: consequence).panel
+        case "didnot":
+            return CorrectionAsking.didNotGoOut(now.id).panel
         default:
             return nil
         }
@@ -162,8 +205,14 @@ struct EditAndResendDesignScoreTests {
         case "datepanel":
             let sheet = try shootDaySheet(now)
             return AnyView(ZStack { screen(now); sheet })
-        case "discard", "cancelrefused":
+        // f6's panel is drawn over the invoice as it is here; the design draws the
+        // year earlier beneath it, which only its dates show.
+        case "discard", "cancelrefused", "taxyear":
             return AnyView(screen(now, asking: try asking(draws, now: now)))
+        case "maybe":
+            return AnyView(screen(now, unsettled: true))
+        case "wentout", "didnot":
+            return AnyView(screen(now, unsettled: true, asking: try asking(draws, now: now)))
         default:
             return nil
         }
@@ -219,8 +268,6 @@ struct EditAndResendDesignScoreTests {
                 DesignScoreCheck(
                     "D3", ok: bandAt != nil && words.buttons.contains("Send a copy of it"),
                     detail: "the band is drawn: \(bandAt != nil); the buttons read \(words.buttons)"),
-                // Scored and not asserted: the foot draws Discard correction alone
-                // until ovation#952 builds Review.
                 DesignScoreCheck(
                     "D4", ok: Array(words.buttons.suffix(2)) == ["Discard correction", "Review"],
                     detail: "the last two buttons read \(Array(words.buttons.suffix(2)))"),
@@ -279,6 +326,48 @@ struct EditAndResendDesignScoreTests {
                                         + "correction first, then cancel it. Nothing has been changed."]
                     && words.buttons == ["Close"],
                 detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
+        case "taxyear":
+            let panel = try #require(try asking(draws, now: now))
+            let words = try Words(AskingPanel(content: panel, press: { _ in }))
+            let says = words.besides.last ?? ""
+            return [DesignScoreCheck(
+                "D11",
+                ok: words.besides.first == "Send the correction to invoice \(number)?"
+                    && says.contains("2025 tax year") && says.contains("cannot be sent")
+                    && words.buttons == ["Close"],
+                detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
+        case "maybe":
+            let words = try Words(screen(now, unsettled: true))
+            let band = "Correction to invoice \(number) may have gone out on \(fixture.attemptOn); Ovation could "
+                + "not reach Gmail to see. Until it can, the client has either the version sent "
+                + "\(fixture.sentOn), for \(fixture.sentTotal), or this one."
+            return [
+                DesignScoreCheck(
+                    "D12", ok: words.texts.contains(band) && !words.buttons.contains("Change"),
+                    detail: "the band is drawn: \(words.texts.contains(band)); the buttons read \(words.buttons)"),
+                DesignScoreCheck(
+                    "D13", ok: Array(words.buttons.suffix(2)) == ["It did not go out", "It went out"],
+                    detail: "the last two buttons read \(Array(words.buttons.suffix(2)))"),
+            ]
+        case "wentout":
+            let panel = try #require(try asking(draws, now: now))
+            let words = try Words(AskingPanel(content: panel, press: { _ in }))
+            return [DesignScoreCheck(
+                "D14",
+                ok: words.besides == ["Count the correction to invoice \(number)?",
+                                      "Its total becomes \(fixture.corrected.total), with "
+                                        + "\(fixture.owedOnceSent) outstanding."]
+                    && words.buttons == ["Cancel", "It went out"],
+                detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
+        case "didnot":
+            let panel = try #require(try asking(draws, now: now))
+            let words = try Words(AskingPanel(content: panel, press: { _ in }))
+            return [DesignScoreCheck(
+                "D15",
+                ok: words.besides == ["Put the correction back to unsent?",
+                                      "If it did reach the client, sending it again sends them a second copy."]
+                    && words.buttons == ["Cancel", "It did not go out"],
+                detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
         default:
             return []
         }
@@ -318,7 +407,6 @@ struct EditAndResendDesignScoreTests {
         // D1 names the shoot's line by its service, Concert photography, where the
         // app draws the shoot's own name there (ovation#95), so it is scored and
         // not asserted here.
-        #expect(met["D4"] == false, "D4 is met, so Review is drawn: add it to builtHere")
         for id in Self.builtHere where id != "D1" {
             #expect(met[id] == true, "\(id): \(said[id] ?? "no frame checked it")")
         }
@@ -355,7 +443,7 @@ struct EditAndResendDesignScoreTests {
                 // nothing above read is unmet, said as such.
                 let unbuilt = (settled.decisions[frame] ?? []).filter { id in !checks.contains { $0.id == id } }
                 return checks + unbuilt.map {
-                    DesignScoreCheck($0, ok: false, detail: "not drawn by ovation#951, which builds \(Self.builtHere)")
+                    DesignScoreCheck($0, ok: false, detail: "not read by this suite, which checks \(Self.builtHere)")
                 }
             })
         #expect(unread.isEmpty, "a frame this issue builds could not be read: \(unread)")

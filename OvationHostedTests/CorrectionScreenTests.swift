@@ -773,8 +773,13 @@ struct CorrectionScreenTests {
         #expect(heard.changes == [.open, .discard])
     }
 
-    @Test("a correction whose send may have gone out is not asked about: Discard correction says why, with only Close")
-    func aSendThatMayHaveGoneIsNotDiscarded() async throws {
+    /// The words a correction's foot can hold, in the order the screen draws them.
+    private static func footWords(_ seen: Seen) -> [String] {
+        seen.buttons.filter { ["Discard correction", "Review", "It did not go out", "It went out"].contains($0) }
+    }
+
+    @Test("a correction whose send may have gone out offers only the two answers, and It did not go out puts it back to unsent")
+    func aSendThatMayHaveGoneIsAnsweredFromTheFoot() async throws {
         let world = try Self.world()
         try await world.make(.open)
         let context = ModelContext(world.container)
@@ -782,22 +787,33 @@ struct CorrectionScreenTests {
         correction.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
         try context.save()
         let heard = Heard()
-        let shell = try Self.shell(of: Self.window(world, heard: heard, edits: InvoiceEditCommand()))
+        let shell = try Self.shell(of: Self.window(world, heard: heard, edits: InvoiceEditCommand(), reviews: true))
         ViewHosting.host(view: shell)
         defer { ViewHosting.expel() }
         try await Self.open(world, in: shell)
 
         let seen = try await Self.look(at: shell)
         #expect(!seen.buttons.contains("Change"))
-        try await Self.press("Discard correction", in: shell)
-        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+        #expect(Self.footWords(seen) == ["It did not go out", "It went out"])
 
+        try await Self.press("It did not go out", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
         #expect(asked.asking == AskingPanelContent(
-            title: "Discard the correction to invoice 1042?",
-            says: CorrectionRefusal.sendMayHaveGone.sentence,
-            actions: [.init(id: "close", word: "Close", look: .accent)]))
-        #expect(heard.changes.isEmpty)
+            title: "Put the correction back to unsent?",
+            says: "If it did reach the client, sending it again sends them a second copy.",
+            actions: [.init(id: "keep", word: "Cancel", look: .quiet),
+                      .init(id: "didNotGoOut", word: "It did not go out", look: .accent)]))
+        #expect(try world.corrections().first?.sendMayHaveGone == true, "asking alone put it back")
+
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "It did not go out").tap()
+        }
+        let back = try await Self.wait(in: shell) { $0.asking == nil && $0.buttons.contains("Review") }
+
+        #expect(Self.footWords(back) == ["Discard correction", "Review"])
         #expect(try world.corrections().count == 1)
+        #expect(try world.corrections().first?.sendMayHaveGone == false)
+        #expect(heard.changes.isEmpty)
     }
 
     // MARK: D10: the refusal

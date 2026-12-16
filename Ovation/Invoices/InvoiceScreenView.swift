@@ -250,13 +250,6 @@ struct InvoiceScreenView: View {
     /// and then the correction is drawn with nothing to press.
     var correcting: CorrectionControls?
 
-    struct CorrectionControls {
-        /// One change to the correction, which the shell writes and reads back.
-        var change: (CorrectionChange) -> Void
-        /// Discard correction, which asks before anything is discarded.
-        var askToDiscard: () -> Void
-    }
-
     /// The written line whose panel is open, and the shoot whose date panel is.
     /// The screen's own, since each is this viewing's and writes nothing until Save.
     @State private var lineBeingChanged: InvoiceScreenPresenter.LineChange?
@@ -1617,15 +1610,9 @@ struct InvoiceScreenView: View {
                     .foregroundStyle(OvationPalette.quiet)
                 secondWord
             case .correction:
-                // D4. Discard correction is the quiet second word, and it is not
-                // drawn where nothing can write. Review, the action the foot is
-                // for, goes after it once a correction can be sent (ovation#952):
-                // a word nobody can use is not shown.
+                // Nothing is drawn where nothing can write the correction.
                 if let correcting {
-                    Button("Discard correction", action: correcting.askToDiscard)
-                        .buttonStyle(WholeTarget())
-                        .font(.system(size: 13))
-                        .foregroundStyle(OvationPalette.quiet)
+                    CorrectionFootWords(foot: presenter.correction?.foot, controls: correcting)
                 }
             case .none:
                 EmptyView()

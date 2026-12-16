@@ -559,40 +559,15 @@ actor PaymentAllocator {
     /// then, on a draft only, the deposit recorded on it, newest money first. Answers
     /// whether it changed anything.
     ///
-    /// A SHARE IS CUT BY RELEASING IT AND WRITING WHAT STILL FITS IN ITS PLACE, from
-    /// the same payment, with the same source, in the same write and stamped with the
-    /// same day. An allocation is released and never edited (PRD 5.14d), so the record
-    /// keeps both decisions, and the shared moment is what lets the invoice history
-    /// say the move once, as the amount that left, rather than recording one payment
-    /// twice. The cut amount is no longer allocated, which is what makes it the
-    /// client's held money (PRD 14a).
+    /// WHICH MONEY GOES AND HOW A SHARE IS CUT ARE `MoneyGivenBack`'s and
+    /// `Invoice.giveBack`'s, the plan and the write a correction's apply uses too
+    /// (ovation#952), so money leaves an invoice by one rule whoever lowers its total.
     private func giveBack(over invoice: Invoice, on day: BusinessDate) -> Bool {
-        var over = Money.zero - Self.owed(on: invoice)
-        guard over > .zero else { return false }
         let isDraft: Bool
         if case .notSent = invoice.sentStatus { isDraft = true } else { isDraft = false }
-        let newestFirst: (PaymentAllocation, PaymentAllocation) -> Bool = {
-            ($0.allocatedOn, $0.id.uuidString) > ($1.allocatedOn, $1.id.uuidString)
-        }
-        let standing = invoice.allocations.filter { $0.releasedOn == nil && $0.payment != nil }
-        let held = standing.filter(\.isHeldMoney).sorted(by: newestFirst)
-        let recorded = isDraft ? standing.filter { !$0.isHeldMoney }.sorted(by: newestFirst) : []
-        var changed = false
-        for allocation in held + recorded where over > .zero {
-            let back = min(allocation.amount, over)
-            allocation.releasedOn = day
-            let stays = allocation.amount - back
-            if stays > .zero {
-                // NIL WAS ONLY EVER WRITTEN BEFORE VERSION 5, and there it means the
-                // money was recorded with its payment (`PaymentAllocation.source`).
-                modelContext.insert(PaymentAllocation(
-                    payment: allocation.payment, invoice: invoice, amount: stays, allocatedOn: day,
-                    source: allocation.source ?? .recordedWithThePayment))
-            }
-            over = over - back
-            changed = true
-        }
-        return changed
+        let plan = MoneyGivenBack.plan(taking: Money.zero - Self.owed(on: invoice),
+                                       from: invoice.sharesThatCanGoBack, movingRecorded: isDraft)
+        return invoice.giveBack(plan, on: day, in: modelContext)
     }
 
     /// The most money this invoice may take: its total, or nothing while it waits on

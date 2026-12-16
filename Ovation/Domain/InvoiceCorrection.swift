@@ -63,6 +63,9 @@ extension OvationSchemaV13 {
 
         func recordSendState(_ status: SentStatus) {
             sentStatus = status
+            // The figures belong to one send, so a correction back to not sent
+            // carries none into its next one.
+            if case .notSent = status { figuresSent = nil }
         }
 
         /// Records that its send has begun and the figures its page said, together,

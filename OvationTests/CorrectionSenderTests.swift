@@ -1,0 +1,454 @@
+import BackstageGoogle
+import Foundation
+import SwiftData
+import Testing
+
+/// ovation#952. Sending a correction: every refusal first, the attempt and its
+/// figures written before Gmail, and the acceptance and the apply in one save.
+///
+/// GMAIL IS A STAND IN in every case, recording what it was handed, so nothing in
+/// this suite can reach a real mailbox.
+@MainActor
+struct CorrectionSenderTests {
+
+    private typealias FakeGmail = InvoiceSenderTests.FakeGmail
+    private typealias Readiness = InvoiceSenderTests.Readiness
+
+    private static let later = CorrectionWorld.now.addingTimeInterval(4)
+    private static let settings = SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example",
+                                                  destination: .clients)
+    private static let recipients = ["booker@client.example"]
+
+    /// A save that fails its first `failures` calls, which an in memory store
+    /// never does by itself.
+    private final class FailingSave: @unchecked Sendable {
+        struct Failed: Error {}
+        private var left: Int
+        init(failures: Int) { left = failures }
+        var save: CorrectionSender.SettleSave {
+            { context in
+                if self.left > 0 {
+                    self.left -= 1
+                    throw Failed()
+                }
+                try context.save()
+            }
+        }
+    }
+
+    /// What the review sheet would hold for the correction as the store has it: a
+    /// stand in page carrying the settlement's own figures, and what it charged.
+    private static func reviewed(_ invoice: Invoice, in world: CorrectionWorld)
+    throws -> (render: RenderedInvoice, charges: InvoiceCharges) {
+        let read = try world.reread(invoice)
+        let settlement = try #require(CorrectionSettlement(of: read))
+        let bytes = Data("%PDF-1.7 the corrected page".utf8)
+        return (RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
+                                chargedUnder: settlement.charges.taxStatus, figures: settlement.figures),
+                settlement.charges)
+    }
+
+    private static func send(_ invoice: Invoice, in world: CorrectionWorld, gmail: FakeGmail,
+                             reviewed given: (render: RenderedInvoice, charges: InvoiceCharges)? = nil,
+                             message: String = "Hello,\n\nA corrected invoice is attached.\n\nDan",
+                             approved: [String] = recipients, readiness: Readiness = .init(),
+                             correctedOn: BusinessDate = .stamping(later),
+                             documents: URL? = InvoiceSenderTests.sharedDocuments.root,
+                             save: @escaping CorrectionSender.SettleSave = CorrectionSender.saving)
+    async throws -> InvoiceSendOutcome {
+        let sheet = try given ?? reviewed(invoice, in: world)
+        let answeredAt = later
+        return await CorrectionSender(modelContainer: world.container).send(
+            invoice.persistentModelID, render: sheet.render, charging: sheet.charges, correctedOn: correctedOn,
+            message: message,
+            settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: approved,
+            through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt }, saveSettled: save)
+    }
+
+    private static func corrections(on invoice: Invoice, in world: CorrectionWorld) throws -> [SentMessage] {
+        try world.reread(invoice).orderedSentMessages.filter { $0.kind == .correction }
+    }
+
+    private static func held(in world: CorrectionWorld) throws -> Money {
+        try #require(try ModelContext(world.container).fetch(FetchDescriptor<Payment>()).first).unallocated
+    }
+
+    // MARK: it goes, and it becomes the invoice
+
+    @Test("an accepted correction becomes the invoice in the save that records it")
+    func anacceptedCorrectionIsApplied() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.pay(Money(dollars: 700), onto: invoice)
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try Self.reviewed(invoice, in: world)
+        let gmail = FakeGmail()
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail)
+
+        #expect(outcome == .sent(at: Self.later, to: Self.recipients))
+        let read = try world.reread(invoice)
+        #expect(read.charges == sheet.charges)
+        #expect(read.correction == nil)
+        #expect(read.sentStatus == .sent(route: .ovationSentIt, at: CorrectionWorld.firstSentAt),
+                "the first send's record moved")
+        #expect(SentFigures(of: read) == sheet.render.figures, "the invoice does not say what the page said")
+        let message = try #require(try Self.corrections(on: invoice, in: world).first)
+        #expect(message.establishedBy == .gmailAccepted)
+        #expect(message.appliedAt == Self.later)
+        #expect(message.sentAt == Self.later)
+        #expect(message.recipients == Self.recipients)
+        #expect(message.figures == sheet.render.figures)
+        #expect(message.document?.sha256 == sheet.render.sha256)
+        #expect(message.subject == "Corrected invoice 1042, Side by Side concert")
+        #expect(try Self.held(in: world) == Money(cents: 9_030))
+
+        let mail = try #require(gmail.sent.first)
+        #expect(gmail.sent.count == 1)
+        #expect(mail.to == Self.recipients)
+        #expect(mail.subject == "Corrected invoice 1042, Side by Side concert")
+        #expect(mail.attachments.map(\.filename) == ["Invoice 1042.pdf"])
+        #expect(mail.attachments.first?.data == sheet.render.bytes)
+
+        // A launch after that save finds nothing left to apply, and moves no money.
+        let finished = try await CorrectionSender(modelContainer: world.container).applyAccepted(at: Self.later)
+        #expect(finished == .init())
+        #expect(try Self.held(in: world) == Money(cents: 9_030))
+    }
+
+    // MARK: it does not go
+
+    @Test("a correction Gmail refuses goes back to not sent, and the invoice is as the client has it")
+    func arefusedCorrectionIsStillWaiting() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let before = try world.reread(invoice).charges
+        let gmail = FakeGmail()
+        gmail.answer = .refuses(GmailSendError.api("quota"))
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail)
+
+        guard case .refused(let sentence) = outcome else {
+            Issue.record("expected a refusal, got \(outcome)")
+            return
+        }
+        #expect(sentence.contains("quota"))
+        #expect(sentence.contains("still waiting to be sent"))
+        let read = try world.reread(invoice)
+        let correction = try #require(read.correction)
+        #expect(correction.sentStatus == .notSent)
+        #expect(correction.figuresSent == nil)
+        #expect(read.charges == before)
+        #expect(try Self.corrections(on: invoice, in: world).isEmpty)
+    }
+
+    @Test("a correction Gmail never answers is left unsettled with what it carried, and is not sent again")
+    func anunansweredCorrectionStaysUnsettled() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try Self.reviewed(invoice, in: world)
+        let before = try world.reread(invoice).charges
+        let gmail = FakeGmail()
+        gmail.answer = .neverAnswers(URLError(.timedOut))
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail)
+
+        guard case .couldNotTell = outcome else {
+            Issue.record("expected could not tell, got \(outcome)")
+            return
+        }
+        let read = try world.reread(invoice)
+        let correction = try #require(read.correction)
+        guard case .attempting(let attempt) = correction.sentStatus else {
+            Issue.record("expected an attempt, got \(correction.sentStatus)")
+            return
+        }
+        #expect(attempt.destination == Self.recipients)
+        #expect(attempt.document?.sha256 == sheet.render.sha256)
+        #expect(correction.figuresSent == sheet.render.figures)
+        #expect(read.charges == before)
+        #expect(try Self.corrections(on: invoice, in: world).isEmpty)
+
+        let readiness = Readiness()
+        let again = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet, readiness: readiness)
+        #expect(again == .refused(CorrectionGate.sendHasBegun))
+        #expect(gmail.sent.count == 1)
+        #expect(readiness.calls == 0)
+    }
+
+    // MARK: every refusal first
+
+    @Test("a refusal comes before anything is written and before Gmail is made ready",
+          arguments: ["the correction changed", "a payment arrived", "the recipients changed",
+                      "the message is empty", "no documents folder", "the day changed", "the gate refuses"])
+    func everyRefusalComesFirst(reason: String) async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.pay(Money(dollars: 200), onto: invoice)
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try Self.reviewed(invoice, in: world)
+        let gmail = FakeGmail()
+        let readiness = Readiness()
+        var message = "Hello"
+        var approved = Self.recipients
+        var documents: URL? = InvoiceSenderTests.sharedDocuments.root
+        var correctedOn = BusinessDate.stamping(Self.later)
+        let expected: String
+
+        switch reason {
+        case "the correction changed":
+            try await world.corrector().change(invoice.persistentModelID) { charges in
+                let line = try #require(charges.lines.last)
+                return try charges.editingLine(line.id, summary: line.summary, hours: nil,
+                                               unitAmount: Money(dollars: 75))
+            }
+            expected = InvoiceMail.correctionChanged
+        case "a payment arrived":
+            // The page said 200.00 was paid and 409.70 owed, which a payment since
+            // makes untrue.
+            try await world.pay(Money(dollars: 100), onto: invoice, on: "2026-05-27")
+            expected = InvoiceMail.correctionChanged
+        case "the recipients changed":
+            approved = ["someone@else.example"]
+            expected = InvoiceMail.recipientsChanged
+        case "the message is empty":
+            message = "  \n"
+            expected = InvoiceMail.emptyMessage
+        case "no documents folder":
+            documents = nil
+            expected = InvoiceMail.noDocumentsFolder
+        case "the day changed":
+            // The page says the day before the press.
+            correctedOn = .stamping(Self.later.addingTimeInterval(-86_400))
+            expected = InvoiceMail.correctionDayChanged
+        default:
+            let context = ModelContext(world.container)
+            let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+            correction.discount = Discount(dollars: Money(dollars: 10_000))
+            try context.save()
+            expected = ReviewGate.sentence(for: .discountExceedsSubtotal)
+        }
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet, message: message,
+                                          approved: approved, readiness: readiness, correctedOn: correctedOn,
+                                          documents: documents)
+
+        #expect(outcome == .refused(expected))
+        #expect(readiness.calls == 0)
+        #expect(gmail.sent.isEmpty)
+        let correction = try #require(try world.reread(invoice).correction)
+        #expect(correction.sentStatus == .notSent)
+        #expect(correction.figuresSent == nil)
+    }
+
+    @Test("Gmail that is not ready refuses with nothing written")
+    func anunreadyGmailRefuses() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let readiness = Readiness()
+        readiness.fails = "Connect Gmail first."
+        let gmail = FakeGmail()
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail, readiness: readiness)
+
+        #expect(outcome == .refused("Connect Gmail first."))
+        #expect(gmail.sent.isEmpty)
+        #expect(try #require(try world.reread(invoice).correction).sentStatus == .notSent)
+    }
+
+    // MARK: the save after Gmail accepted fails
+
+    @Test("an acceptance whose apply could not be saved is recorded alone, and the next launch applies it once")
+    func afailedApplyIsFinishedAtLaunch() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.pay(Money(dollars: 700), onto: invoice)
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try Self.reviewed(invoice, in: world)
+        let before = try world.reread(invoice).charges
+        let gmail = FakeGmail()
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail,
+                                          save: FailingSave(failures: 1).save)
+
+        guard case .sent(at: Self.later, to: Self.recipients, notRecorded: let why?) = outcome else {
+            Issue.record("expected sent with a note, got \(outcome)")
+            return
+        }
+        #expect(why.contains("the next time it opens"))
+        let waiting = try world.reread(invoice)
+        #expect(waiting.charges == before, "half an apply was saved")
+        #expect(try #require(waiting.correction).sentStatus == .sent(route: .ovationSentIt, at: Self.later))
+        let accepted = try #require(try Self.corrections(on: invoice, in: world).first)
+        #expect(accepted.appliedAt == nil)
+        #expect(accepted.establishedBy == .gmailAccepted)
+        #expect(try Self.held(in: world) == .zero)
+        #expect(waiting.correctedOn == nil)
+
+        let launch = CorrectionWorld.now.addingTimeInterval(3_600)
+        let sender = CorrectionSender(modelContainer: world.container)
+        #expect(try await sender.applyAccepted(at: launch) == .init(applied: 1))
+        #expect(try await sender.applyAccepted(at: launch) == .init(), "the second launch applied it again")
+
+        let read = try world.reread(invoice)
+        #expect(read.charges == sheet.charges)
+        #expect(read.correction == nil)
+        #expect(try Self.corrections(on: invoice, in: world).map(\.appliedAt) == [launch])
+        #expect(try Self.held(in: world) == Money(cents: 9_030))
+        #expect(SentFigures(of: read) == sheet.render.figures)
+    }
+
+    @Test("an acceptance that could not be recorded at all is left for Dan to answer")
+    func anunrecordedAcceptanceIsLeftForDan() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let gmail = FakeGmail()
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail,
+                                          save: FailingSave(failures: 2).save)
+
+        guard case .couldNotTell(let sentence) = outcome else {
+            Issue.record("expected could not tell, got \(outcome)")
+            return
+        }
+        #expect(sentence.contains("It went out"))
+        let correction = try #require(try world.reread(invoice).correction)
+        guard case .attempting = correction.sentStatus else {
+            Issue.record("expected the attempt to stand, got \(correction.sentStatus)")
+            return
+        }
+        #expect(try Self.corrections(on: invoice, in: world).isEmpty)
+    }
+
+    @Test("a launch reports a correction it could not apply, and applies the others")
+    func alaunchReportsWhatItCouldNotApply() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        _ = try await Self.send(invoice, in: world, gmail: FakeGmail(), save: FailingSave(failures: 1).save)
+
+        let finished = try await CorrectionSender(modelContainer: world.container)
+            .applyAccepted(at: CorrectionWorld.now, save: FailingSave(failures: 1).save)
+
+        #expect(finished.applied == 0)
+        #expect(finished.failed.count == 1)
+        #expect(finished.failed.first?.invoice == "invoice 1042")
+        #expect(try #require(try Self.corrections(on: invoice, in: world).first).appliedAt == nil)
+    }
+
+    // MARK: Dan's two answers
+
+    /// A correction whose send Gmail never answered.
+    private static func unsettled(paying dollars: Int64 = 700) async throws
+    -> (world: CorrectionWorld, invoice: Invoice, sheet: (render: RenderedInvoice, charges: InvoiceCharges)) {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.pay(Money(dollars: dollars), onto: invoice)
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try reviewed(invoice, in: world)
+        let gmail = FakeGmail()
+        gmail.answer = .neverAnswers(URLError(.timedOut))
+        _ = try await send(invoice, in: world, gmail: gmail)
+        return (world, invoice, sheet)
+    }
+
+    @Test("It did not go out puts only the correction back to unsent, and the invoice stays sent")
+    func itDidNotGoOutUndoesOnlyTheCorrection() async throws {
+        let (world, invoice, _) = try await Self.unsettled()
+        let before = try world.reread(invoice).charges
+        let sender = CorrectionSender(modelContainer: world.container)
+
+        try await sender.itDidNotGoOut(invoice.persistentModelID)
+        try await sender.itDidNotGoOut(invoice.persistentModelID)
+
+        let read = try world.reread(invoice)
+        #expect(read.sentStatus == .sent(route: .ovationSentIt, at: CorrectionWorld.firstSentAt))
+        #expect(read.charges == before)
+        #expect(read.number == 1_042)
+        let correction = try #require(read.correction)
+        #expect(correction.sentStatus == .notSent)
+        #expect(correction.figuresSent == nil)
+        #expect(try Self.corrections(on: invoice, in: world).isEmpty)
+        #expect(try Self.held(in: world) == .zero)
+
+        // Back to unsent, it can be changed and sent again.
+        try await world.corrector().change(invoice.persistentModelID) { $0 }
+        let outcome = try await Self.send(invoice, in: world, gmail: FakeGmail())
+        #expect(outcome == .sent(at: Self.later, to: Self.recipients))
+    }
+
+    @Test("It went out records the correction on Dan's word, with what the attempt carried, and applies it once")
+    func itWentOutAppliesOnDansWord() async throws {
+        let (world, invoice, sheet) = try await Self.unsettled()
+        let answered = CorrectionWorld.now.addingTimeInterval(7_200)
+        let sender = CorrectionSender(modelContainer: world.container)
+
+        try await sender.itWentOut(invoice.persistentModelID, now: answered)
+        try await sender.itWentOut(invoice.persistentModelID, now: answered.addingTimeInterval(60))
+
+        let read = try world.reread(invoice)
+        #expect(read.charges == sheet.charges)
+        #expect(read.correction == nil)
+        let messages = try Self.corrections(on: invoice, in: world)
+        #expect(messages.count == 1, "a second press recorded a second message")
+        let message = try #require(messages.first)
+        #expect(message.establishedBy == .danSaidSo)
+        #expect(message.appliedAt == answered)
+        #expect(message.sentAt == Self.later, "it is dated by the attempt, the one moment recorded")
+        #expect(message.recipients == Self.recipients)
+        #expect(message.figures == sheet.render.figures)
+        #expect(message.document?.sha256 == sheet.render.sha256)
+        #expect(message.gmailThreadID == nil)
+        #expect(message.messageID == nil)
+        #expect(try Self.held(in: world) == Money(cents: 9_030))
+    }
+
+    @Test("It went out with a failed save changes nothing, and can be pressed again")
+    func afailedAnswerChangesNothing() async throws {
+        let (world, invoice, sheet) = try await Self.unsettled()
+        let before = try world.reread(invoice).charges
+        let sender = CorrectionSender(modelContainer: world.container)
+
+        await #expect(throws: (any Error).self) {
+            try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now,
+                                       save: FailingSave(failures: 1).save)
+        }
+        #expect(try world.reread(invoice).charges == before)
+        #expect(try Self.corrections(on: invoice, in: world).isEmpty)
+
+        try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now)
+        #expect(try world.reread(invoice).charges == sheet.charges)
+    }
+
+    @Test("neither answer settles a correction that was never sent, or one Gmail accepted")
+    func theAnswersNeedAnUnsettledSend() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        let sender = CorrectionSender(modelContainer: world.container)
+        await #expect(throws: CorrectionSettleRefusal.noCorrectionWaiting) {
+            try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now)
+        }
+        await #expect(throws: CorrectionSettleRefusal.noCorrectionWaiting) {
+            try await sender.itDidNotGoOut(invoice.persistentModelID)
+        }
+
+        try await world.correctByRemovingTheRehearsal(invoice)
+        await #expect(throws: CorrectionSettleRefusal.sendNotBegun) {
+            try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now)
+        }
+
+        _ = try await Self.send(invoice, in: world, gmail: FakeGmail(), save: FailingSave(failures: 1).save)
+        await #expect(throws: CorrectionSettleRefusal.alreadyAccepted) {
+            try await sender.itDidNotGoOut(invoice.persistentModelID)
+        }
+        // Gmail's acceptance stands; It went out only finishes its apply.
+        try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now)
+        let messages = try Self.corrections(on: invoice, in: world)
+        #expect(messages.map(\.establishedBy) == [.gmailAccepted])
+        #expect(messages.first?.appliedAt == CorrectionWorld.now)
+    }
+}

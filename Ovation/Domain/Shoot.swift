@@ -109,14 +109,7 @@ extension OvationSchemaV13 {
         /// written to stop: the screen drew "Needs the times" over a draft with a
         /// start time plainly on it, and a start with no end is the ORDINARY state
         /// of every draft rather than an edge case (PRD 51b, Dan 2026-09-08).
-        var timesMissing: ShootTimesMissing? {
-            switch (shotFrom, shotUntil) {
-            case (nil, nil): return .both
-            case (.some, nil): return .end
-            case (nil, .some): return .start
-            case (.some, .some): return nil
-            }
-        }
+        var timesMissing: ShootTimesMissing? { asCharged.timesMissing }
 
         /// PRD 3b. The two times given span longer than a shoot can be, so this one
         /// prices nothing and the invoice carrying it may not go out.
@@ -125,10 +118,7 @@ extension OvationSchemaV13 {
         /// site, because the pattern for it reaches through an optional and a copy
         /// of that at every reader is where one of them comes to mean "no times
         /// yet" instead (L263).
-        var isLongerThanAShoot: Bool {
-            if case .some(.longerThanAShoot) = duration { return true }
-            return false
-        }
+        var isLongerThanAShoot: Bool { asCharged.isLongerThanAShoot }
     }
 }
 

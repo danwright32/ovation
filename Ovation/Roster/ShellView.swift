@@ -213,7 +213,7 @@ struct ShellView: View {
 
     /// The invoice being worked on and what the shell holds about it, or nil while
     /// the list is showing (ovation#457).
-    @State private var onScreen: OnScreen?
+    @State var onScreen: OnScreen?
 
     /// Which client's page is open on the Clients screen. Held here because the
     /// screen is rebuilt after every write, and a selection kept inside it would be
@@ -382,8 +382,8 @@ struct ShellView: View {
     /// An invoice can be left while a write is in flight, and what the write said
     /// is then about an invoice that is no longer on screen, which is never drawn
     /// over the one that is.
-    private func landed(on id: PersistentIdentifier?,
-                        _ note: (inout OnScreen) -> Void = { _ in }) {
+    func landed(on id: PersistentIdentifier?,
+                _ note: (inout OnScreen) -> Void = { _ in }) {
         guard let id, var held = onScreen, held.id == id else { return }
         held.presenter = openInvoice?(id)
         note(&held)
@@ -426,11 +426,11 @@ struct ShellView: View {
 
     /// Opens the review of one invoice, whichever screen asked, through the one
     /// reviewer, so what is sent never depends on where the press came from.
-    private func review(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind? = nil,
-                        refused: @escaping (String) -> Void) {
+    func review(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind? = nil,
+                correction: Bool = false, refused: @escaping (String) -> Void) {
         guard let reviewer else { return }
         Task {
-            switch await reviewer.open(invoiceID, as: kind) {
+            switch await correction ? reviewer.openCorrection(invoiceID) : reviewer.open(invoiceID, as: kind) {
             case .success(let review):
                 reviewOnScreen.opened(review)
                 openReview = review
@@ -956,85 +956,6 @@ struct ShellView: View {
         }
         edits?.editAndResend = writeCorrection == nil ? nil : { invoice in
             Task { await corrected(invoice, .open) }
-        }
-    }
-
-    // MARK: correcting a sent invoice (ovation#951)
-
-    /// One change to the correction, written and then read back, so the band, the
-    /// lines, the money block and the foot change together or not at all.
-    ///
-    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's beside the due
-    /// date, a line's under the table, and anything else in the head.
-    private func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async {
-        guard let write = writeCorrection else { return }
-        let refusal = await write(invoice, change)
-        landed(on: invoice) { held in
-            switch change {
-            case .dueDate: held.refusedDate = refusal
-            case .addLine, .line, .removeLine: held.refusedLine = refusal
-            case .open, .startTime, .endTime, .shootDay, .discard: held.refusedWrite = refusal
-            }
-            // A waiting correction takes the payment sheet off the screen, so the
-            // sheet is closed with it: one left flagged open would refuse a new
-            // invoice with nothing to close, and come back when the correction
-            // is discarded.
-            if held.presenter?.correction != nil {
-                held.payingIsOpen = false
-                held.refusedPayment = nil
-            }
-        }
-    }
-
-    /// What the screen does with the correction waiting on the invoice it shows, or
-    /// nil where none waits or this launch cannot write one.
-    private func correctionControls(for held: OnScreen) -> InvoiceScreenView.CorrectionControls? {
-        guard writeCorrection != nil, held.presenter?.correction != nil else { return nil }
-        let invoice = held.id
-        return InvoiceScreenView.CorrectionControls(
-            change: { change in Task { await corrected(invoice, change) } },
-            askToDiscard: { askToDiscardTheCorrection(of: invoice) })
-    }
-
-    /// Opens Discard correction's panel on its question, or on the refusal where
-    /// the screen already knows the correction may not be discarded.
-    private func askToDiscardTheCorrection(of invoice: PersistentIdentifier) {
-        guard let held = onScreen, held.id == invoice, held.cancelAsking == nil,
-              let facts = held.presenter?.correction else { return }
-        onScreen?.correctionAsking = .discard(invoice, question: facts.discardQuestion,
-                                              consequence: facts.discardConsequence,
-                                              refusal: facts.whyNotDiscarded)
-    }
-
-    private func pressedTheCorrectionPanel(_ press: CorrectionAsking.Press) {
-        guard var asking = onScreen?.correctionAsking else { return }
-        switch asking.press(press) {
-        case .nothing:
-            onScreen?.correctionAsking = asking
-        case .close:
-            onScreen?.correctionAsking = nil
-        case .discard:
-            onScreen?.correctionAsking = asking
-            Task { await discardedTheCorrection(of: asking.invoice) }
-        }
-    }
-
-    /// Discards the correction, then re-reads the invoice, so the screen goes back
-    /// to the sent invoice whole or stays on the correction saying why.
-    private func discardedTheCorrection(of invoice: PersistentIdentifier) async {
-        guard let write = writeCorrection else { return }
-        let refusal = await write(invoice, .discard)
-        guard var asking = onScreen?.correctionAsking, asking.invoice == invoice else {
-            // The panel is gone, so there is nowhere to say it; the screen still
-            // has to stop describing the invoice as it was.
-            landed(on: invoice) { $0.refusedWrite = refusal }
-            return
-        }
-        switch asking.finished(refusal: refusal) {
-        case .stay:
-            landed(on: invoice) { $0.correctionAsking = asking }
-        case .close:
-            landed(on: invoice) { $0.correctionAsking = nil }
         }
     }
 
