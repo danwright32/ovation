@@ -7,8 +7,9 @@ import Testing
 /// substitute for it. Examples confirm the states somebody thought of; the sweep
 /// is what catches the one nobody did, which is by definition the state whose
 /// records become unreachable. The list is where Dan looks for work, so a state in
-/// no band is not awkward, it is invisible there (L45). Canceled is the one state
-/// left out on purpose, and its client's page lists it (PRD 13b, 13c).
+/// no band is not awkward, it is invisible there (L45). An ended invoice, deleted
+/// or canceled, is left out on purpose, and a canceled one stays on its client's
+/// page (PRD 13b, 13c).
 ///
 /// IT ASSERTS BOTH DIRECTIONS. A record claimed by two bands is drawn twice and
 /// makes every count over the list disagree with the list; a record claimed by
