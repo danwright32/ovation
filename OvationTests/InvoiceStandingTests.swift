@@ -115,9 +115,10 @@ struct InvoiceStandingTests {
     func anUnpricedDraftIsNotPaid() throws {
         let context = try Self.store()
         let invoice = Self.unpriced(context)
-        // The premise the defect needed: it is unpriced AND it totals zero.
+        // The premise the defect needed was a zero total; since ovation#924 it has
+        // no total at all.
         #expect(invoice.isUnpriced)
-        #expect(invoice.total == .priced(.zero))
+        #expect(invoice.total == .notPricedYet)
 
         #expect(invoice.paymentState == .unpaid)
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
@@ -178,9 +179,12 @@ struct InvoiceStandingTests {
         invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: invoice.hourlyRate,
                                     describedAs: "Photography", for: priced))
         #expect(invoice.isUnpriced)
-        #expect(try #require(invoice.total.price) > .zero)
-        Self.pay(invoice, in: context, method: .zelle, cleared: true)
-        #expect(InvoiceAmount.priced(invoice.amountPaid) == invoice.total)
+        #expect(invoice.total == .notPricedYet)
+        // The priced part, worked out from the figures the total would sum.
+        let pricedPart = invoice.taxableAmount + invoice.tax
+        #expect(pricedPart > .zero)
+        Self.pay(invoice, in: context, method: .zelle, cleared: true, amount: pricedPart)
+        #expect(invoice.amountPaid == pricedPart)
 
         #expect(invoice.paymentState == .partlyPaid)
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
@@ -357,8 +361,8 @@ struct InvoiceStandingTests {
     /// Settles `invoice` in full, through the real models rather than by setting a
     /// flag, so what is asserted above is what the app's own arithmetic produces.
     private static func pay(_ invoice: Invoice, in context: ModelContext,
-                            method: PaymentMethod, cleared: Bool) {
-        guard let total = invoice.total.price else {
+                            method: PaymentMethod, cleared: Bool, amount: Money? = nil) {
+        guard let total = amount ?? invoice.total.price else {
             Issue.record("an invoice with no price cannot be settled in full")
             return
         }
