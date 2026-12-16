@@ -9,7 +9,8 @@
 // THE SCREEN IS READ, NOT ACTED ON, apart from the facts that belong to the
 // client rather than to any invoice: the standing payment terms (PRD 51j), the
 // tax status (PRD 51j1) and a shared address said to be correct (PRD 38c).
-// Applying held money lives on the invoice (PRD 14g).
+// Applying held money lives on the invoice (PRD 14g), and each invoice row is the
+// way to that invoice (PRD 13c).
 //
 // IT HOLDS NO STORE. Every write is a closure the shell hands it, which reaches an
 // actor, and the page is re-derived from the store after the write lands (PRD
@@ -33,6 +34,10 @@ struct ClientsView: View {
     var writeTerm: ((PersistentIdentifier, PaymentTerm) async -> String?)?
     /// Saying a shared address is correct.
     var acknowledgeShared: ((PersistentIdentifier) async -> String?)?
+    /// Opening an invoice from its row in the client's history, on the invoice
+    /// screen the invoice list opens (PRD 13c). Nil where nothing can open one,
+    /// and then a row is its facts alone, with no chevron promising a way in.
+    var open: ((PersistentIdentifier) -> Void)?
     /// What VoiceOver is told as something appears that moves no focus: the
     /// question, a write in flight, a refusal (L20). The app posts it; a test hears it.
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
@@ -438,14 +443,6 @@ struct ClientsView: View {
         pageWidth > 0 && OvationWindow.putsClientShootUnderneath(pageWidth: pageWidth)
     }
 
-    private enum Column {
-        static let number: CGFloat = 44
-        static let date: CGFloat = 120
-        static let amount: CGFloat = 92
-        static let status: CGFloat = 108
-        static let gap: CGFloat = 12
-    }
-
     private func invoices(_ page: ClientsPresenter.Page) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Invoices")
@@ -456,24 +453,81 @@ struct ClientsView: View {
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .bottom) { Rectangle().fill(OvationPalette.rule).frame(height: 1) }
-            ForEach(page.invoices) { line in
-                invoiceRow(line)
+            ClientInvoiceRows(lines: page.invoices, shootUnderneath: shootUnderneath, open: open)
+        }
+    }
+}
+
+/// A client's invoices, one row each, and each row the control that opens its
+/// invoice (PRD 13c, docs/design/settled/client-history.html).
+///
+/// EVERY ROW OPENS, A CANCELED ONE INCLUDED, because a canceled invoice is on no
+/// other screen (PRD 13b) and this is the way back to its PDF and its reason.
+///
+/// THE CHEVRON IS WHAT SHOWS AT REST THAT A ROW OPENS, and it is drawn only where
+/// pressing does something: with nothing to open, a row is its facts alone.
+///
+/// Its own view so the design score draws the rows the Clients screen draws.
+struct ClientInvoiceRows: View {
+    let lines: [ClientsPresenter.InvoiceLine]
+    /// Whether each shoot takes a line of its own above its figures (PRD 47c).
+    let shootUnderneath: Bool
+    let open: ((PersistentIdentifier) -> Void)?
+
+    private enum Column {
+        static let number: CGFloat = 44
+        static let date: CGFloat = 120
+        static let amount: CGFloat = 92
+        static let status: CGFloat = 108
+        static let chevron: CGFloat = 14
+        static let gap: CGFloat = 12
+    }
+
+    /// The mark that closes a row that opens, the one macOS lists use for a row
+    /// that goes somewhere.
+    static let chevron = "\u{203A}"
+    /// The tint under a row the pointer is on, the settled design's 5% of the
+    /// accent.
+    static let pointedAt = OvationPalette.accent.opacity(0.05)
+    /// The focus ring, the settled design's `outline: 2px; outline-offset: -2px`,
+    /// which is 2 points of the accent just inside the row's edge.
+    static let focusRingWidth: CGFloat = 2
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(lines) { line in
+                if let open {
+                    Button { open(line.invoiceID) } label: { row(line, opens: true) }
+                        .buttonStyle(OpensItsInvoice())
+                        .accessibilityLabel(line.openLabel)
+                        .accessibilityValue(line.openValue)
+                } else {
+                    row(line, opens: false)
+                        .accessibilityElement(children: .combine)
+                }
             }
         }
     }
 
-    private func invoiceRow(_ line: ClientsPresenter.InvoiceLine) -> some View {
+    private func row(_ line: ClientsPresenter.InvoiceLine, opens: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if shootUnderneath {
-                shoot(line)
+                // THE CHEVRON ENDS THE SHOOT'S LINE HERE, where the room it takes
+                // comes off a name that already shortens. The figures beneath fill
+                // the half screen's width, and a chevron after the status there
+                // would cut the date.
+                HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
+                    shoot(line).frame(maxWidth: .infinity, alignment: .leading)
+                    if opens { chevron }
+                }
                 narrowFigures(line)
             } else {
-                wideFigures(line)
+                wideFigures(line, opens: opens)
             }
         }
         .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) { Rectangle().fill(OvationPalette.ruleSoft).frame(height: 1) }
-        .accessibilityElement(children: .combine)
     }
 
     /// Under the shoot, at the half screen: the date at its own width and the room
@@ -504,14 +558,28 @@ struct ClientsView: View {
             .lineLimit(1)
     }
 
-    private func wideFigures(_ line: ClientsPresenter.InvoiceLine) -> some View {
-            HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
-                figure(line.number).frame(width: Column.number, alignment: .leading)
-                shoot(line).frame(maxWidth: .infinity, alignment: .leading)
-                figure(line.date).frame(width: Column.date, alignment: .leading)
-                amount(line).frame(width: Column.amount, alignment: .trailing)
-                status(line).frame(width: Column.status, alignment: .trailing)
-            }
+    private func wideFigures(_ line: ClientsPresenter.InvoiceLine, opens: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
+            figure(line.number).frame(width: Column.number, alignment: .leading)
+            shoot(line).frame(maxWidth: .infinity, alignment: .leading)
+            figure(line.date).frame(width: Column.date, alignment: .leading)
+            amount(line).frame(width: Column.amount, alignment: .trailing)
+            status(line).frame(width: Column.status, alignment: .trailing)
+            if opens { chevron }
+        }
+    }
+
+    /// NO HEIGHT OF ITS OWN, so a row that opens stands exactly as tall as the row
+    /// did before it opened anything: the mark is set larger than the words
+    /// beside it and would otherwise push every row apart. It still sits on their
+    /// baseline, which the frame hands on from the mark inside it.
+    private var chevron: some View {
+        Text(Self.chevron)
+            .font(.system(size: 16))
+            .foregroundStyle(OvationPalette.faint)
+            .fixedSize()
+            .frame(width: Column.chevron, height: 0, alignment: .trailing)
+            .accessibilityHidden(true)
     }
 
     private func shoot(_ line: ClientsPresenter.InvoiceLine) -> some View {
@@ -527,6 +595,35 @@ struct ClientsView: View {
             .font(.system(size: 12.5, design: .monospaced))
             .foregroundStyle(OvationPalette.soft)
             .lineLimit(1)
+    }
+}
+
+/// A client's invoice row as a control: the whole row takes the press, is tinted
+/// while the pointer is on it and ringed while it holds the keyboard.
+private struct OpensItsInvoice: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Row(configuration: configuration)
+    }
+
+    private struct Row: View {
+        let configuration: ButtonStyleConfiguration
+        @State private var hovering = false
+        @Environment(\.isFocused) private var focused
+
+        var body: some View {
+            configuration.label
+                .background(hovering || configuration.isPressed
+                            ? ClientInvoiceRows.pointedAt : Color.clear)
+                .overlay(
+                    Rectangle()
+                        .strokeBorder(OvationPalette.accent, lineWidth: ClientInvoiceRows.focusRingWidth)
+                        .opacity(focused ? 1 : 0)
+                )
+                // The row is mostly clear, and a button answers only where its
+                // label paints, so the whole row is named as what takes the press.
+                .contentShape(Rectangle())
+                .onHover { hovering = $0 }
+        }
     }
 }
 

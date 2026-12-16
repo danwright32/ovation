@@ -300,7 +300,7 @@ struct ShellView: View {
         // ovation#914. EVERY PRESS OF NEW INVOICE MAKES A NEW DRAFT, so every press
         // changes what is asked for and the shell opens it.
         .onChange(of: newInvoice?.asked) { _, asked in
-            if let asked { openTheNewDraft(asked) }
+            if let asked { openOnTheInvoiceScreen(asked) }
         }
         .onChange(of: whyNoNewInvoiceNow, initial: true) { _, why in
             newInvoice?.whyTheScreenIsBusy = why
@@ -336,11 +336,21 @@ struct ShellView: View {
         return nil
     }
 
-    /// Opens the draft New invoice has just made, on the invoice screen, whatever
-    /// the window was showing.
-    private func openTheNewDraft(_ id: PersistentIdentifier) {
+    /// Opens an invoice on the invoice screen from somewhere other than the list,
+    /// whatever the window was showing: the draft New invoice has just made, or
+    /// one pressed in a client's history.
+    private func openOnTheInvoiceScreen(_ id: PersistentIdentifier) {
         shell.go(to: .invoices)
         show(id)
+    }
+
+    /// Opens an invoice pressed in a client's history (PRD 13c), on the invoice
+    /// screen the list opens, by the list's own gesture: the invoice is selected
+    /// and shown. So Back to the list comes back to its row, or, for a canceled
+    /// invoice, which the list does not hold (PRD 13b), to the list saying so.
+    private func openFromAClientsPage(_ id: PersistentIdentifier) {
+        selectedInvoice = id
+        openOnTheInvoiceScreen(id)
     }
 
     /// Tells the writer the invoice on screen is being left, which removes a draft
@@ -1222,7 +1232,8 @@ struct ShellView: View {
             if let clients {
                 ClientsView(presenter: clients, selected: $selectedClient,
                             writeTax: writeTaxStatus, writeTerm: writePaymentTerm,
-                            acknowledgeShared: acknowledgeSharedAddress)
+                            acknowledgeShared: acknowledgeSharedAddress,
+                            open: openInvoice == nil ? nil : { id in openFromAClientsPage(id) })
             } else {
                 clientsCouldNotBeRead
             }
