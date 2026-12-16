@@ -179,7 +179,7 @@ struct InvoiceResendTests {
         #expect(gmail.sent.isEmpty)
     }
 
-    @Test("a reminder about an invoice whose total is below zero is refused, and does not call it paid in full")
+    @Test("a reminder about an invoice whose total is below zero is refused as owing nothing")
     func noreminderForABelowZeroInvoice() async throws {
         let (container, id) = try Self.sent()
         let invoice = try #require(try container.mainContext.fetch(FetchDescriptor<Invoice>())
@@ -196,7 +196,7 @@ struct InvoiceResendTests {
             Issue.record("a reminder about an invoice below zero was not refused: \(outcome)")
             return
         }
-        #expect(!sentence.lowercased().contains("paid in full"), "said: \(sentence)")
+        #expect(sentence == InvoiceMailKind.reminderOwesNothing)
         #expect(gmail.sent.isEmpty)
     }
 
