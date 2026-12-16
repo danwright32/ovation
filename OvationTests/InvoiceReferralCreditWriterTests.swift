@@ -86,7 +86,7 @@ struct InvoiceReferralCreditWriterTests {
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.referralCredit?.hours == Hours(whole: 1))
         #expect(invoice.referralCreditAmount == Money(dollars: 250))
-        #expect(invoice.subtotal == Money(dollars: 150))
+        #expect(invoice.subtotal.price == Money(dollars: 150))
         #expect(try Self.balance(clientID, in: container) == .zero)
     }
 
@@ -104,7 +104,7 @@ struct InvoiceReferralCreditWriterTests {
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.referralCreditAmount == Money(dollars: 400))
-        #expect(invoice.subtotal == .zero)
+        #expect(invoice.subtotal.price == .zero)
         // PRD 5.1b: a zero total is an ordinary invoice and no guard may refuse it.
         #expect(!invoice.refusals.contains(.totalBelowZero))
         #expect(invoice.referralCredit?.hours == Hours(hundredths: 160))
@@ -127,7 +127,7 @@ struct InvoiceReferralCreditWriterTests {
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.referralCredit?.hours == Hours(hundredths: 333))
         #expect(invoice.referralCreditAmount == Money(cents: 9_990))
-        #expect(invoice.subtotal == Money(cents: 10))
+        #expect(invoice.subtotal.price == Money(cents: 10))
     }
 
     /// A draft whose one line names a shoot that is not among the invoice's own
@@ -174,7 +174,7 @@ struct InvoiceReferralCreditWriterTests {
         #expect(invoice.pricing.charged == Money(dollars: 200))
         #expect(invoice.referralCredit?.hours == Hours(whole: 2))
         #expect(invoice.referralCreditAmount == Money(dollars: 200))
-        #expect(invoice.subtotal == .zero)
+        #expect(invoice.subtotal.price == .zero)
         #expect(!invoice.refusals.contains(.totalBelowZero))
         #expect(try Self.balance(clientID, in: container) == Hours(whole: 8))
     }
@@ -324,7 +324,7 @@ struct InvoiceReferralCreditWriterTests {
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.referralCredit == nil)
-        #expect(invoice.subtotal == Money(dollars: 400))
+        #expect(invoice.subtotal.price == Money(dollars: 400))
         #expect(try Self.balance(clientID, in: container) == Hours(whole: 1))
     }
 

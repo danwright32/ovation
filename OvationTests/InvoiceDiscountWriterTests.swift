@@ -53,7 +53,7 @@ struct InvoiceDiscountWriterTests {
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.discount?.percentBasisPoints == 1_000)
-        #expect(invoice.discountAmount == Money(dollars: 40))
+        #expect(invoice.discountAmount.price == Money(dollars: 40))
     }
 
     @Test("an amount is recorded as an amount, with no share to report")
@@ -66,7 +66,7 @@ struct InvoiceDiscountWriterTests {
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.discount?.percentBasisPoints == nil)
-        #expect(invoice.discountAmount == Money(dollars: 50))
+        #expect(invoice.discountAmount.price == Money(dollars: 50))
     }
 
     /// NOTHING IS HOW A DISCOUNT IS REMOVED, which is the same write rather than
@@ -95,8 +95,8 @@ struct InvoiceDiscountWriterTests {
             .setDiscount(Discount(percentBasisPoints: 10_000), on: invoiceID)
 
         let invoice = try Self.read(invoiceID, in: container)
-        #expect(invoice.taxableAmount == .zero)
-        #expect(invoice.total == .zero)
+        #expect(invoice.taxableAmount.price == .zero)
+        #expect(invoice.total == .priced(.zero))
     }
 
     // MARK: what cannot be written

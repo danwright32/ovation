@@ -49,13 +49,13 @@ struct SentTaxStatusTests {
     func adraftFollowsItsClient() throws {
         let context = try Self.store()
         let draft = Self.invoice(context, client: .notExempt)
-        #expect(draft.tax == Money(cents: 8_875))
+        #expect(draft.tax.price == Money(cents: 8_875))
 
         Self.correct(draft, to: .exempt)
 
         #expect(draft.taxStatusWhenSent == nil)
         #expect(draft.taxStatusCharged == .exempt)
-        #expect(draft.tax == .zero)
+        #expect(draft.tax.price == .zero)
     }
 
     // MARK: a send records what it went out under
@@ -97,8 +97,8 @@ struct SentTaxStatusTests {
         Self.correct(invoice, to: .exempt)
 
         #expect(invoice.taxStatusCharged == .notExempt)
-        #expect(invoice.tax == Money(cents: 8_875))
-        #expect(invoice.total == Money(cents: 108_875))
+        #expect(invoice.tax.price == Money(cents: 8_875))
+        #expect(invoice.total == .priced(Money(cents: 108_875)))
     }
 
     @Test("and the other way: an invoice sent exempt stays untaxed when the client is corrected")
@@ -109,8 +109,8 @@ struct SentTaxStatusTests {
 
         Self.correct(invoice, to: .notExempt)
 
-        #expect(invoice.tax == .zero)
-        #expect(invoice.total == Money(dollars: 1_000))
+        #expect(invoice.tax.price == .zero)
+        #expect(invoice.total == .priced(Money(dollars: 1_000)))
     }
 
     @Test("settling an attempt as sent keeps the status recorded when it was attempted")
@@ -136,7 +136,7 @@ struct SentTaxStatusTests {
         Self.correct(invoice, to: .exempt)
 
         #expect(invoice.taxStatusWhenSent == nil)
-        #expect(invoice.tax == .zero)
+        #expect(invoice.tax.price == .zero)
     }
 
     // MARK: the invoices sent before version 6

@@ -285,7 +285,7 @@ struct InvoiceReviewerTests {
         context.insert(PaymentAllocation(payment: deposit, invoice: invoice, amount: Money(dollars: 50),
                                          allocatedOn: .stamping(Self.noon), source: .recordedWithThePayment))
         try context.save()
-        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
 
         let review = try await Self.reviewer(container, settings: try Self.settingsFile(Self.clients)).open(id).get()
 

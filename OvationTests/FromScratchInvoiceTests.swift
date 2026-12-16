@@ -124,7 +124,8 @@ struct FromScratchInvoiceTests {
         #expect(gmail.sent.count == 1)
         #expect(try Self.invoice(id, in: container)?.sentStatus.wasSent == true)
 
-        let total = try #require(try Self.invoice(id, in: container)).total
+        let sent = try #require(try Self.invoice(id, in: container))
+        let total = try #require(sent.total.price)
         let paid = try await PaymentAllocator(modelContainer: container)
             .record(total, method: .zelle, receivedOn: Self.madeOn, onto: id, press: UUID())
         #expect(paid.allocated == total)

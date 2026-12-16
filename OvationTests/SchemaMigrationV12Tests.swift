@@ -29,6 +29,9 @@ struct SchemaMigrationV12Tests {
                 let line = OvationSchemaV11.LineItem()
                 line.summary = "Concert photography"
                 line.unitAmount = Money(dollars: 450)
+                // HOURS OF ITS OWN, so the invoice has a price to carry across: an
+                // untimed shoot with no line giving it hours waits on its times.
+                line.hours = Hours(whole: 1)
                 line.shoot = shoot
                 line.invoice = sent
                 let message = OvationSchemaV11.SentMessage()
@@ -52,7 +55,7 @@ struct SchemaMigrationV12Tests {
             #expect(invoice.taxStatusWhenSent == .notExempt)
             #expect(invoice.lineItems.map(\.summary) == ["Concert photography"])
             #expect(invoice.shoots.map(\.name) == ["Autumn Evensong"])
-            #expect(invoice.subtotal == Money(dollars: 450), "the migrated invoice no longer prices as it did")
+            #expect(invoice.subtotal.price == Money(dollars: 450), "the migrated invoice no longer prices as it did")
             let message = try #require(invoice.sentMessages.first)
             #expect(message.document == reference, "version 11's kept PDF was lost on the way")
 

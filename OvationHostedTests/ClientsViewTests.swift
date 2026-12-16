@@ -66,7 +66,12 @@ struct ClientsViewTests {
                                   hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
             context.insert(invoice)
             invoice.number = Int64(number)
-            invoice.add(Shoot(name: shoot, when: nil, venue: nil))
+            // TIMED, so each invoice has a price: an untimed shoot with no line giving
+            // it hours waits on its times, and its total is then not a price.
+            let charged = Shoot(name: shoot, when: nil, venue: nil)
+            charged.shotFrom = ClockTime("19:00")
+            charged.shotUntil = ClockTime("20:00")
+            invoice.add(charged)
             invoice.add(LineItem.flat(Money(dollars: Int64(dollars)), describedAs: shoot))
             if !number.isEmpty { invoice.recordSendState(.sent(route: .ovationSentIt, at: noon)) }
             if number == "1126" { paid = invoice }
@@ -79,7 +84,7 @@ struct ClientsViewTests {
                            receivedOn: try day("2026-10-02"))
         context.insert(over)
         let settled = try #require(paid)
-        let allocation = PaymentAllocation(payment: over, invoice: settled, amount: settled.total,
+        let allocation = PaymentAllocation(payment: over, invoice: settled, amount: settled.total.fixturePrice,
                                            allocatedOn: over.receivedOn, source: .recordedWithThePayment)
         context.insert(allocation)
         over.allocations.append(allocation)

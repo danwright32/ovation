@@ -148,6 +148,10 @@ enum ReviewGate {
             return "One of this invoice's dates cannot be read, so no page can be made from it."
         case .dueBeforeInvoiceDate:
             return "The due date is before the invoice date."
+        // NOT REACHED THROUGH `refusal(for:)`, where the shoot's own missing time is
+        // said first, by name. Worded for the reason `.noNumber` is.
+        case .notPricedYet:
+            return "Waiting on a shoot's times, so this invoice has no price yet."
         }
     }
 

@@ -55,7 +55,7 @@ struct ClientsPresenter: Equatable {
         /// calls "Sent" (L629): an unsettled send is listed as "Send not settled".
         let isSent: Bool
         /// Whether it carries any sales tax at all, so "charged sales tax" is said
-        /// only of one that was.
+        /// only of one that was. One with no price has charged none yet.
         let chargedTax: Bool
     }
 
@@ -313,6 +313,14 @@ struct ClientsPresenter: Equatable {
             }
     }
 
+    /// What an invoice comes to, in the invoice list's words where it has no price.
+    private static func amount(of total: InvoiceAmount) -> String {
+        switch total {
+        case .priced(let total): return PDFText.amount(total)
+        case .notPricedYet: return "no price"
+        }
+    }
+
     /// The client's invoices, newest first, undated drafts at the top. A deleted
     /// draft is not one of them.
     private static func lines(of client: Client) -> [InvoiceLine] {
@@ -334,11 +342,11 @@ struct ClientsPresenter: Equatable {
                     shoot: invoice.orderedShoots.map(\.name)
                         .filter { !$0.isEmpty }.joined(separator: " and "),
                     date: invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "",
-                    amount: PDFText.amount(invoice.total),
+                    amount: Self.amount(of: invoice.total),
                     status: status(of: invoice),
                     sentUnder: invoice.taxStatusWhenSent,
                     isSent: invoice.sentStatus.wasSent,
-                    chargedTax: invoice.tax > .zero)
+                    chargedTax: invoice.pricing.prices.map { $0.tax > .zero } == true)
             }
     }
 

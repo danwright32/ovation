@@ -236,7 +236,7 @@ struct TaxExportReconciliationTests {
         #expect(reconciliation.isComplete, "held money is accounted for, not a finding")
         #expect(reconciliation.manifest.paymentsHeldForClients == 2)
         #expect(reconciliation.manifest.heldForClients == "85.00")
-        #expect(reconciliation.manifest.incomeTotal == (paidInFull.total + invoice.total).exportAmount,
+        #expect(reconciliation.manifest.incomeTotal == (try #require(paidInFull.total.price) + (try #require(invoice.total.price))).exportAmount,
                 "held money is not income")
     }
 
@@ -320,7 +320,7 @@ struct TaxExportReconciliationTests {
         let shootYear = check(2027)
         #expect(shootYear.isComplete)
         #expect(shootYear.manifest.incomeRows == 1)
-        #expect(shootYear.manifest.incomeTotal == draft.total.exportAmount)
+        #expect(shootYear.manifest.incomeTotal == (try #require(draft.total.price)).exportAmount)
         #expect(check(2026).manifest.incomeRows == 0,
                 "the deposit's own date never moves the invoice into its year")
     }
@@ -456,8 +456,8 @@ struct TaxExportReconciliationTests {
             everyPayment: [], everyRefund: []).manifest
 
         #expect(manifest.incomeRows == income.document.rowCount)
-        #expect(manifest.incomeTotal == income.total.exportAmount)
-        #expect(manifest.salesTax == income.salesTax.exportAmount)
+        #expect(manifest.incomeTotal == income.total?.exportAmount)
+        #expect(manifest.salesTax == income.salesTax?.exportAmount)
         #expect(manifest.expenseRows == expenseExport.document.rowCount)
         #expect(manifest.expenseTotal == expenseExport.total.exportAmount)
     }

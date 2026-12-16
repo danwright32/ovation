@@ -122,7 +122,7 @@ struct ReviewGateTests {
         let invoice = try Self.invoice(lineDollars: 100)
         invoice.add(LineItem.flat(Money(dollars: -500), describedAs: "Adjustment"))
 
-        #expect(invoice.total < .zero, "the fixture reaches the state, rather than merely nearing it")
+        #expect(try #require(invoice.total.price) < .zero, "the fixture reaches the state, rather than merely nearing it")
         #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == ReviewGate.sentence(for: .totalBelowZero))
     }
 
@@ -355,6 +355,13 @@ struct ReviewGateTests {
             invoice.dueDate = invoice.invoiceDate.map {
                 .stamping($0.instant.addingTimeInterval(-86_400))
             }
+        case .notPricedYet:
+            // A booking draft's shape: the shoot untimed and its line given no hours.
+            for shoot in invoice.shoots {
+                shoot.shotFrom = nil
+                shoot.shotUntil = nil
+            }
+            for item in invoice.lineItems where item.shoot != nil { item.hours = nil }
         }
         return invoice
     }

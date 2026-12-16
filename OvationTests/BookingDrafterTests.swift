@@ -182,6 +182,34 @@ struct BookingDrafterTests {
         #expect(says == "Waiting on the shoot's start and end times.", "it says \(says ?? "nothing")")
     }
 
+    /// Its photography line carries the hourly rate and no hours, so a sum of its
+    /// lines comes to the rate plus tax, which is not a price.
+    @Test("a booking draft with no times has a total that is not a price, and its times price it")
+    func aBookingDraftWithNoTimesHasNoPrice() async throws {
+        let container = try Self.store()
+        let record = try Self.record()
+        try Self.knownClient(in: container, downbeatID: record.client.id)
+
+        _ = try await BookingDrafter(modelContainer: container)
+            .draft(from: record, at: Pricing.standardHourlyRate, on: Self.draftedOn, launchDay: Self.launchedEarlier)
+
+        let invoice = try #require(try Self.invoices(in: container).first)
+        #expect(invoice.total == .notPricedYet)
+        #expect(invoice.pricing.total == .notPricedYet)
+        #expect(invoice.amountDue == .notPricedYet)
+        #expect(invoice.amountOutstanding == .notPricedYet)
+
+        let shoot = try #require(invoice.orderedShoots.first)
+        shoot.shotFrom = try #require(ClockTime("19:00"))
+        shoot.shotUntil = try #require(ClockTime("21:00"))
+        guard case .priced(let total) = invoice.total else {
+            Issue.record("a timed draft has a price, got \(invoice.total)")
+            return
+        }
+        #expect(total >= Money.charge(for: Hours(whole: 2), at: Pricing.standardHourlyRate))
+        #expect(invoice.amountDue == .priced(total))
+    }
+
     /// PRD 5.7. Fourteen days after the invoice date, and the invoice is dated
     /// from the SHOOT rather than from when the record was committed, which is
     /// the distinction an unconsumed record turning up months later depends on.

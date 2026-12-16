@@ -87,7 +87,7 @@ struct HeldMoneyTests {
         #expect(touched == [invoice.persistentModelID])
         let read = try world.read(invoice)
         #expect(read.amountPaid == Money(cents: 40_828))
-        #expect(read.amountOutstanding == .zero)
+        #expect(read.amountOutstanding == .priced(.zero))
         // PRD 14k and 5.14e: exactly the rest is held, never both driven to zero.
         #expect(try world.held() == Money(cents: 9_172))
         let allocation = try #require(try world.allocations().only)
@@ -106,7 +106,7 @@ struct HeldMoneyTests {
 
         let read = try world.read(invoice)
         #expect(read.amountPaid == Money(dollars: 200))
-        #expect(read.amountOutstanding == Money(cents: 20_828))
+        #expect(read.amountOutstanding == .priced(Money(cents: 20_828)))
         #expect(try world.held() == .zero)
     }
 
@@ -135,7 +135,7 @@ struct HeldMoneyTests {
         let byPayment = Dictionary(grouping: try world.allocations(), by: { $0.payment?.id })
         #expect(byPayment[older.id]?.only?.amount == Money(dollars: 100))
         #expect(byPayment[newer.id]?.only?.amount == Money(dollars: 150))
-        #expect(try world.read(invoice).amountOutstanding == .zero)
+        #expect(try world.read(invoice).amountOutstanding == .priced(.zero))
         #expect(try world.held() == Money(dollars: 150))
     }
 
@@ -394,11 +394,11 @@ struct HeldMoneyTests {
     /// What applying held money changes, read back whole, so Remove can be held
     /// to restoring every one of them rather than the one somebody thought of.
     private struct Reading: Equatable {
-        let subtotal: Money
-        let tax: Money
-        let total: Money
+        let subtotal: InvoiceAmount
+        let tax: InvoiceAmount
+        let total: InvoiceAmount
         let paid: Money
-        let outstanding: Money
+        let outstanding: InvoiceAmount
         let state: InvoicePaymentState
         let held: Money
         let unallocated: [Money]
@@ -435,7 +435,7 @@ struct HeldMoneyTests {
         let released = try await world.allocator.removeHeldMoney(from: invoice.persistentModelID,
                                                                  on: Self.today)
 
-        #expect(released == before.total)
+        #expect(InvoiceAmount.priced(released) == before.total)
         #expect(try Self.reading(world, invoice) == before)
         // RELEASED, NEVER DELETED (PRD 5.14d): the record of what was decided stays.
         let allocation = try #require(try world.allocations().only)
@@ -527,7 +527,7 @@ struct HeldMoneyTests {
         #expect(touched == [draft.persistentModelID])
         let read = try world.read(draft)
         #expect(read.amountPaid == Money(dollars: 100))
-        #expect(read.amountOutstanding == .zero, "never below zero")
+        #expect(read.amountOutstanding == .priced(.zero), "never below zero")
         #expect(try world.held() == Money(dollars: 400))
         #expect(try await world.allocator.placeHeldMoney(on: Self.tomorrow).isEmpty,
                 "and the repair is a fixed point")

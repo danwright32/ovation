@@ -89,7 +89,7 @@ struct InvoiceStandingTests {
         // is what PRD 5.1b protects. An invoice with nothing on it at all is a
         // different thing, and an unpriced draft is a third.
         invoice.add(LineItem.flat(.zero, describedAs: "Photography, comped"))
-        #expect(invoice.total == .zero)
+        #expect(invoice.total == .priced(.zero))
         #expect(!invoice.isUnpriced)
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
                                        couldSettleMoreThanOne: false)
@@ -106,18 +106,17 @@ struct InvoiceStandingTests {
         return invoice
     }
 
-    /// PAID NEEDS MONEY RECORDED, NOT A ZERO TOTAL. An unpriced draft comes to
-    /// 0.00 only because nothing has been charged yet, and reading that as paid
-    /// took it out of the held money count (PRD 14h, 14j) and would have put
-    /// money on it automatically the moment it was priced. PRD 5.1b's zero is the
-    /// comped invoice above, which IS priced, at nothing.
+    /// PAID NEEDS MONEY RECORDED AGAINST A PRICE. An unpriced draft has no total,
+    /// and reading it as paid would take it out of the held money count (PRD 14h,
+    /// 14j) and put money on it automatically the moment it was priced. PRD
+    /// 5.1b's zero is the comped invoice above, which IS priced, at nothing.
     @Test("a draft waiting on its shoot times is owed, never paid by coming to nothing")
     func anUnpricedDraftIsNotPaid() throws {
         let context = try Self.store()
         let invoice = Self.unpriced(context)
-        // The premise the defect needed: it is unpriced AND it totals zero.
+        // It has no total, so nothing can read it as coming to zero.
         #expect(invoice.isUnpriced)
-        #expect(invoice.total == .zero)
+        #expect(invoice.total == .notPricedYet)
 
         #expect(invoice.paymentState == .unpaid)
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
@@ -178,9 +177,12 @@ struct InvoiceStandingTests {
         invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: invoice.hourlyRate,
                                     describedAs: "Photography", for: priced))
         #expect(invoice.isUnpriced)
-        #expect(invoice.total > .zero)
-        Self.pay(invoice, in: context, method: .zelle, cleared: true)
-        #expect(invoice.amountPaid == invoice.total)
+        #expect(invoice.total == .notPricedYet)
+        // The priced part: the timed hour and its tax.
+        let pricedPart = invoice.hourlyRate + invoice.taxRate.tax(on: invoice.hourlyRate)
+        #expect(pricedPart > .zero)
+        Self.pay(invoice, in: context, method: .zelle, cleared: true, amount: pricedPart)
+        #expect(invoice.amountPaid == pricedPart)
 
         #expect(invoice.paymentState == .partlyPaid)
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
@@ -357,13 +359,17 @@ struct InvoiceStandingTests {
     /// Settles `invoice` in full, through the real models rather than by setting a
     /// flag, so what is asserted above is what the app's own arithmetic produces.
     private static func pay(_ invoice: Invoice, in context: ModelContext,
-                            method: PaymentMethod, cleared: Bool) {
-        let payment = Payment(client: invoice.client, amount: invoice.total,
+                            method: PaymentMethod, cleared: Bool, amount: Money? = nil) {
+        guard let total = amount ?? invoice.total.price else {
+            Issue.record("an invoice with no price cannot be settled in full")
+            return
+        }
+        let payment = Payment(client: invoice.client, amount: total,
                               method: method, receivedOn: dayAfter)
         context.insert(payment)
         if cleared { _ = payment.markCleared(on: dayAfter) }
         let allocation = PaymentAllocation(payment: payment, invoice: invoice,
-                                           amount: invoice.total, allocatedOn: dayAfter,
+                                           amount: total, allocatedOn: dayAfter,
                                            source: .recordedWithThePayment)
         context.insert(allocation)
         invoice.allocations.append(allocation)

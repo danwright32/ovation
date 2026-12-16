@@ -96,6 +96,10 @@ enum TaxExportFinding: Equatable, Hashable, Sendable {
     /// a row. A real defect in the allocator rather than a problem with this
     /// check (ovation#37, ovation#133).
     case issuedWithoutANumber(dayKey: String)
+    /// It belongs in the file and has no price, because a shoot charged by its
+    /// times has none. Its row leaves every figure blank and the year has no
+    /// total, rather than a total short by this invoice.
+    case issuedWithNoPrice(invoiceNumber: Int64?, dayKey: String)
     /// The count of expense rows and the count the store says there should be
     /// disagree. Expenses carry no number, so they are reconciled by count and
     /// by sum rather than by identity, and that is stated rather than implied.
@@ -188,6 +192,9 @@ struct TaxExportReconciliation: Sendable {
         let expected = TaxExport.included(from: everyInvoice, in: income.range)
         for invoice in expected {
             let dayKey = invoice.invoiceDate?.dayKey ?? ""
+            if invoice.total == .notPricedYet {
+                findings.append(.issuedWithNoPrice(invoiceNumber: invoice.number, dayKey: dayKey))
+            }
             guard let number = invoice.number else {
                 findings.append(.issuedWithoutANumber(dayKey: dayKey))
                 continue
@@ -271,8 +278,8 @@ struct TaxExportReconciliation: Sendable {
             lastDayKey: income.range.lastDayKey,
             dateRule: TaxExport.dateRuleInForce,
             incomeRows: income.document.rowCount,
-            incomeTotal: income.total.exportAmount,
-            salesTax: income.salesTax.exportAmount,
+            incomeTotal: income.total?.exportAmount ?? "",
+            salesTax: income.salesTax?.exportAmount ?? "",
             notIncluded: Dictionary(uniqueKeysWithValues:
                 income.notIncluded.map { ($0.key.rawValue, $0.value) }),
             expenseRows: expenses.document.rowCount,

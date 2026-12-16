@@ -221,7 +221,7 @@ struct ShootTimesTests {
         invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: invoice.hourlyRate,
                                     describedAs: "Photography"))
 
-        #expect(invoice.subtotal == Money(dollars: 500))
+        #expect(invoice.subtotal.price == Money(dollars: 500))
     }
 
     /// The other arm, stated so it is a decision rather than something nobody

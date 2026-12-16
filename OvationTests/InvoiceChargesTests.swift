@@ -33,15 +33,15 @@ struct InvoiceChargesTests {
 
         let pricing = invoice.charges.pricing
 
-        #expect(pricing.subtotal.cents == (try Self.cents(try #require(rows["Subtotal"]))))
+        #expect(pricing.subtotal.price?.cents == (try Self.cents(try #require(rows["Subtotal"]))))
         let taxRow = try #require(rows.first { $0.key.hasPrefix("Sales tax") }?.value)
-        #expect(pricing.tax.cents == (try Self.cents(taxRow)))
+        #expect(pricing.tax.price?.cents == (try Self.cents(taxRow)))
         let totalRow = try #require(rows["Total due"] ?? rows["Total"])
-        #expect(pricing.total.cents == (try Self.cents(totalRow)))
+        #expect(try #require(pricing.total.price).cents == (try Self.cents(totalRow)))
         if let discount = rows.first(where: { $0.key.hasPrefix("Discount") })?.value {
-            #expect(-pricing.discount.cents == (try Self.cents(discount)))
+            #expect(pricing.discount.price.map { -$0.cents } == (try Self.cents(discount)))
         } else {
-            #expect(pricing.discount == .zero)
+            #expect(pricing.discount.price == .zero)
         }
         if let credit = rows["Referral credit"] {
             #expect(-pricing.referralCredit.cents == (try Self.cents(credit)))
@@ -50,12 +50,12 @@ struct InvoiceChargesTests {
             #expect(pricing.charged.cents == (try Self.cents(services)))
         }
         if let taxable = rows["Taxable"] {
-            #expect(pricing.taxable.cents == (try Self.cents(taxable)))
+            #expect(pricing.taxable.price?.cents == (try Self.cents(taxable)))
         }
         // And the invoice's own figures, held to the design's rows: the invoice reads
         // them from this same pricing, so comparing the two could never fail.
-        #expect(invoice.subtotal.cents == (try Self.cents(try #require(rows["Subtotal"]))))
-        #expect(invoice.total.cents == (try Self.cents(totalRow)))
+        #expect(invoice.subtotal.price?.cents == (try Self.cents(try #require(rows["Subtotal"]))))
+        #expect(try #require(invoice.total.price).cents == (try Self.cents(totalRow)))
     }
 
     @Test("an edge case the design never drew prices as the invoice priced it before the value", arguments: InvoiceChargesEdge.allCases)
@@ -66,10 +66,11 @@ struct InvoiceChargesTests {
 
         let pricing = invoice.charges.pricing
 
-        #expect([pricing.subtotal.cents, pricing.discount.cents, pricing.tax.cents, pricing.total.cents]
+        let prices = try #require(pricing.prices)
+        #expect([prices.subtotal.cents, prices.discount.cents, prices.tax.cents, prices.total.cents]
                 == edge.figures)
-        #expect([invoice.subtotal.cents, invoice.discountAmount.cents, invoice.tax.cents, invoice.total.cents]
-                == edge.figures)
+        #expect([invoice.subtotal, invoice.discountAmount, invoice.tax, invoice.total]
+                == [prices.subtotal, prices.discount, prices.tax, prices.total].map(InvoiceAmount.priced))
     }
 
     @Test("a line's amount on the invoice is the value's amount for that line")

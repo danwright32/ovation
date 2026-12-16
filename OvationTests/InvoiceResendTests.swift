@@ -48,9 +48,9 @@ struct InvoiceResendTests {
         if sent { invoice.recordSendState(.sent(route: .ovationSentIt, at: firstSent)) }
         if paid {
             let day = BusinessDate.stamping(noon.addingTimeInterval(-86_400))
-            let payment = Payment(client: invoice.client, amount: invoice.total, method: .zelle, receivedOn: day)
+            let payment = Payment(client: invoice.client, amount: try #require(invoice.total.price), method: .zelle, receivedOn: day)
             context.insert(payment)
-            context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: invoice.total,
+            context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: try #require(invoice.total.price),
                                              allocatedOn: day, source: .recordedWithThePayment))
         }
         try context.save()
@@ -186,7 +186,7 @@ struct InvoiceResendTests {
             .first { $0.persistentModelID == id })
         invoice.referralCredit = ReferralCredit(hours: Hours(whole: 40), at: Money(dollars: 250),
                                                 earnedFrom: nil)
-        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
         try container.mainContext.save()
         let gmail = InvoiceSenderTests.FakeGmail()
 
@@ -198,6 +198,30 @@ struct InvoiceResendTests {
         }
         #expect(!sentence.lowercased().contains("paid in full"), "said: \(sentence)")
         #expect(gmail.sent.isEmpty)
+    }
+
+    /// An invoice with no price owes an amount nobody knows, which is not nothing,
+    /// however much money is on it.
+    @Test("a reminder about an invoice with no price is not refused as owing nothing")
+    func areminderForAnUnpricedInvoiceIsNotOwingNothing() throws {
+        let (container, id) = try Self.sent()
+        let context = container.mainContext
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        for shoot in invoice.shoots {
+            shoot.shotFrom = nil
+            shoot.shotUntil = nil
+        }
+        for line in invoice.lineItems where line.shoot != nil { line.hours = nil }
+        let day = try #require(invoice.invoiceDate)
+        let payment = Payment(client: invoice.client, amount: Money(dollars: 5_000), method: .zelle, receivedOn: day)
+        context.insert(payment)
+        context.insert(PaymentAllocation(payment: payment, invoice: invoice, amount: Money(dollars: 5_000),
+                                         allocatedOn: day, source: .recordedWithThePayment))
+        try context.save()
+        try #require(invoice.total == .notPricedYet)
+
+        #expect(InvoiceMailKind.reminder.refusal(for: invoice) == nil)
     }
 
     @Test("a reminder about an invoice paid in full is refused")
@@ -424,7 +448,7 @@ struct InvoiceResendTests {
         #expect(review.subject == told.subject)
         let recorded = try #require(try Self.messages(id, in: container).last)
         #expect(recorded.kind == SentMessageKind(kind))
-        #expect(recorded.figures?.total == toldTotal, "the message went out saying the correction's total")
+        #expect(recorded.figures.map { InvoiceAmount.priced($0.total) } == toldTotal, "the message went out saying the correction's total")
         #expect(try Self.invoice(id, in: container).total == toldTotal)
     }
 
@@ -759,10 +783,10 @@ struct InvoiceResendTests {
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == id })
         let day = BusinessDate.stamping(Self.noon)
-        let deposit = Payment(client: invoice.client, amount: invoice.total, method: .zelle,
+        let deposit = Payment(client: invoice.client, amount: try #require(invoice.total.price), method: .zelle,
                               receivedOn: BusinessDate.stamping(Self.firstSent))
         context.insert(deposit)
-        context.insert(PaymentAllocation(payment: deposit, invoice: invoice, amount: invoice.total,
+        context.insert(PaymentAllocation(payment: deposit, invoice: invoice, amount: try #require(invoice.total.price),
                                          allocatedOn: day, source: .heldMoney))
         try context.save()
 

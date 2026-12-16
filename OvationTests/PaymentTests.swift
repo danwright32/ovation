@@ -298,7 +298,7 @@ struct PaymentTests {
         let payment = Self.payment(context, for: client, Money(dollars: 5_000))
         try context.save()
         // $100 plus 8.875% is $108.88.
-        #expect(invoice.total == Money(cents: 10_888))
+        #expect(invoice.total == .priced(Money(cents: 10_888)))
 
         let allocator = PaymentAllocator(modelContainer: container)
         await #expect(throws: AllocationRefusal.wouldExceedWhatIsOwed(
@@ -426,7 +426,7 @@ struct PaymentTests {
         let read = try #require(try reader.fetch(FetchDescriptor<Invoice>())
             .first { $0.id == invoice.id })
         #expect(read.paymentState == .paid)
-        #expect(read.amountOutstanding == Money.zero)
+        #expect(read.amountOutstanding == .priced(Money.zero))
     }
 
     @Test("the ceiling reads through what ALREADY stands, not just the allocation being made")
@@ -493,7 +493,7 @@ struct PaymentTests {
         let invoice = Self.invoice(context, for: client)
         let payment = Self.payment(context, for: client, Money(dollars: 5_000))
         try context.save()
-        #expect(invoice.total == Money.zero)
+        #expect(invoice.total == .priced(Money.zero))
 
         let allocator = PaymentAllocator(modelContainer: container)
         await #expect(throws: AllocationRefusal.wouldExceedWhatIsOwed(
@@ -565,7 +565,7 @@ struct PaymentTests {
         let payment = Self.payment(context, for: client, Money(dollars: 1_088))
         try context.save()
         // $1,000 plus 8.875% is $1,088.75.
-        #expect(invoice.total == Money(cents: 108_875))
+        #expect(invoice.total == .priced(Money(cents: 108_875)))
 
         let allocator = PaymentAllocator(modelContainer: container)
         #expect(invoice.amountPaid == Money.zero)
@@ -578,7 +578,7 @@ struct PaymentTests {
             .first { $0.id == invoice.id })
         #expect(partly.amountPaid == Money(dollars: 500))
         #expect(partly.paymentState == .partlyPaid)
-        #expect(partly.amountOutstanding == Money(cents: 58_875))
+        #expect(partly.amountOutstanding == .priced(Money(cents: 58_875)))
     }
 
     @Test("a released allocation stops counting towards the invoice it was released from")
@@ -615,9 +615,9 @@ struct PaymentTests {
         let container = try Self.store()
         let context = ModelContext(container)
         let invoice = Self.invoice(context, for: Self.client(context))
-        #expect(invoice.total == Money.zero)
+        #expect(invoice.total == .priced(Money.zero))
         #expect(invoice.paymentState == .paid, "PRD 5.1b makes a zero total legitimate")
-        #expect(invoice.amountOutstanding == Money.zero)
+        #expect(invoice.amountOutstanding == .priced(Money.zero))
     }
 
     @Test("money held on a client is what arrived minus what is spoken for, derived and never stored")

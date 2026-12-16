@@ -134,21 +134,72 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
         let discountAmount = discount?.amount(on: subtotal) ?? .zero
         let taxable = subtotal - discountAmount
         let tax = (taxStatus?.isTaxed ?? true) ? taxRate.tax(on: taxable) : .zero
-        return InvoicePricing(charged: charged, referralCredit: credit, subtotal: subtotal,
-                              discount: discountAmount, taxable: taxable, tax: tax,
-                              total: taxable + tax)
+        return InvoicePricing(charged: charged, referralCredit: credit,
+                              prices: isUnpriced ? nil : InvoicePrices(
+                                subtotal: subtotal, discount: discountAmount,
+                                taxable: taxable, tax: tax, total: taxable + tax))
+    }
+}
+
+/// What an invoice comes to, or that it has no price yet (ovation#924).
+///
+/// NOT A NUMBER WHILE A SHOOT WAITS ON ITS TIMES. Such a draft's photography line
+/// carries the hourly rate and no hours, and arithmetic over it comes to the rate
+/// plus tax, a figure nobody priced. Zero is no answer either, because a comped
+/// invoice really does come to zero. So a reader gets no `Money` until it has said
+/// what it does with an invoice that has no price, and that is the compiler's to
+/// enforce: there is no property here handing back a number by default.
+enum InvoiceAmount: Equatable, Hashable, Sendable {
+    case priced(Money)
+    /// `InvoiceCharges.isUnpriced`: a shoot charged by its times has none yet.
+    case notPricedYet
+
+    /// This amount less `paid`, and still no price where there is none.
+    func less(_ paid: Money) -> InvoiceAmount {
+        switch self {
+        case .priced(let amount): return .priced(amount - paid)
+        case .notPricedYet: return .notPricedYet
+        }
+    }
+
+    /// This amount, never below $0.00, and still no price where there is none.
+    var neverBelowZero: InvoiceAmount {
+        switch self {
+        case .priced(let amount): return .priced(max(amount, .zero))
+        case .notPricedYet: return .notPricedYet
+        }
     }
 }
 
 /// What an invoice comes to, every figure from one `InvoiceCharges`.
+///
+/// The figures built on the lines' sum are no price while the total is none, for
+/// the same reason: each carries the rate of a line with no hours.
 struct InvoicePricing: Equatable, Hashable, Sendable {
     /// The lines added up, before the referral credit.
     let charged: Money
     let referralCredit: Money
+    /// Every figure of the price, or nil when the invoice has none yet.
+    let prices: InvoicePrices?
+
     /// The lines less the referral credit.
+    var subtotal: InvoiceAmount { amount(\.subtotal) }
+    var discount: InvoiceAmount { amount(\.discount) }
+    /// The subtotal after the discount, which the tax is charged on.
+    var taxable: InvoiceAmount { amount(\.taxable) }
+    var tax: InvoiceAmount { amount(\.tax) }
+    var total: InvoiceAmount { amount(\.total) }
+
+    private func amount(_ figure: KeyPath<InvoicePrices, Money>) -> InvoiceAmount {
+        prices.map { .priced($0[keyPath: figure]) } ?? .notPricedYet
+    }
+}
+
+/// The figures of a priced invoice, all at once, for a reader that needs several
+/// and has already said what it does when there is no price.
+struct InvoicePrices: Equatable, Hashable, Sendable {
     let subtotal: Money
     let discount: Money
-    /// The subtotal after the discount, which the tax is charged on.
     let taxable: Money
     let tax: Money
     let total: Money

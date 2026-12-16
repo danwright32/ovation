@@ -65,7 +65,7 @@ struct ShootTimesWriterTests {
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.isUnpriced == false, "both times are in and it still reads as unpriced")
-        #expect(invoice.total > .zero, "1.5 hours at $250 and the invoice comes to nothing")
+        #expect(try #require(invoice.total.price) > .zero, "1.5 hours at $250 and the invoice comes to nothing")
         #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == nil,
                 "the times were supplied and the draft still cannot be reviewed")
     }

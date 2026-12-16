@@ -162,8 +162,8 @@ struct InvoiceDocumentTests {
         let context = try Self.store()
         let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
         // A discount just short of the subtotal leaves less owed than was applied.
-        invoice.discount = Discount(dollars: invoice.subtotal - Money(dollars: 1))
-        try #require(invoice.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+        invoice.discount = Discount(dollars: (try #require(invoice.subtotal.price)) - Money(dollars: 1))
+        try #require(invoice.amountOutstanding.price.map { $0 < .zero } == true, "the fixture no longer owes less than nothing")
 
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
 
@@ -172,22 +172,20 @@ struct InvoiceDocumentTests {
     }
 
     /// A deposit larger than what is priced so far, on a draft with a shoot still
-    /// waiting on its times: the draft is not paid in full, so the head states an
-    /// amount due, and it must agree with the foot.
-    @Test("an invoice holding more money than it comes to says $0.00 due at the head and the foot alike")
-    func overpaidHeadAndFootAgree() throws {
+    /// waiting on its times. The draft has no total, so no page states an amount
+    /// due for it.
+    @Test("an invoice holding more money than is priced so far, with a shoot waiting on its times, is not drawn")
+    func overpaidUnpricedDraftIsNotDrawn() throws {
         let context = try Self.store()
         let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
-        invoice.discount = Discount(dollars: invoice.subtotal - Money(dollars: 1))
+        invoice.discount = Discount(dollars: (try #require(invoice.subtotal.price)) - Money(dollars: 1))
         invoice.add(Shoot(name: "Second set", when: nil, venue: nil))
         try #require(invoice.isUnpriced, "the fixture no longer waits on a shoot's times")
-        try #require(invoice.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
 
-        let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
-
-        #expect(document.amountDueLabel == "Amount due")
-        #expect(document.amountDue == "$0.00")
-        #expect(document.money.last == ["Balance due", "$0.00"])
+        #expect(invoice.amountDue == .notPricedYet)
+        #expect(throws: InvoiceDocument.Refusal.notPricedYet) {
+            try InvoiceDocument(invoice: invoice, footer: .fixed)
+        }
     }
 
     /// A referral credit larger than the charges takes the total below nothing.
@@ -199,7 +197,7 @@ struct InvoiceDocumentTests {
         let invoice = try Self.ordinary(context)
         invoice.referralCredit = ReferralCredit(hours: Hours(hundredths: 200), at: Money(dollars: 250),
                                                 earnedFrom: nil)
-        try #require(invoice.total < .zero, "the fixture no longer totals below nothing")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below nothing")
 
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
 
@@ -214,7 +212,7 @@ struct InvoiceDocumentTests {
         let invoice = try InvoiceFixtures.invoice("Deposit applied", in: context)
         invoice.referralCredit = ReferralCredit(hours: Hours(hundredths: 200), at: Money(dollars: 250),
                                                 earnedFrom: nil)
-        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
         try #require(invoice.amountPaid > .zero, "the fixture no longer has money applied")
 
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)

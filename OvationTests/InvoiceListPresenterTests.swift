@@ -556,7 +556,7 @@ struct InvoiceListPresenterTests {
         let over = Self.invoice(context, for: client, shoot: Self.day(-30), due: Self.day(-16),
                                 number: 1022, sent: true, amount: 1000)
         Self.settle(over, in: context, on: Self.day(-10), amount: Money(dollars: 1200))
-        try #require(over.amountOutstanding < .zero, "the fixture no longer owes less than nothing")
+        try #require(over.amountOutstanding.price.map { $0 < .zero } == true, "the fixture no longer owes less than nothing")
 
         let row = try #require(Self.present([over]).bands.flatMap(\.rows).first)
         #expect(!row.amount.hasPrefix("-"))
@@ -840,7 +840,10 @@ struct InvoiceListPresenterTests {
     private static func settle(_ invoice: Invoice, in context: ModelContext, on day: BusinessDate,
                                method: PaymentMethod = .zelle, cleared: Bool = true,
                                amount: Money? = nil) {
-        let paid = amount ?? invoice.total
+        guard let paid = amount ?? invoice.total.price else {
+            Issue.record("an invoice with no price cannot be settled in full")
+            return
+        }
         let payment = Payment(client: invoice.client, amount: paid, method: method,
                               receivedOn: day)
         context.insert(payment)

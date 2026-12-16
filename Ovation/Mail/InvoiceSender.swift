@@ -500,7 +500,9 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
         guard invoice.sentStatus.wasSent else {
             return "This invoice has not been sent, so there is no \(noun) to send. Nothing was sent."
         }
-        if self == .reminder, invoice.amountDue <= .zero {
+        // An invoice with no price owes an amount nobody knows, which is not
+        // nothing; its page refuses to be drawn.
+        if self == .reminder, case .priced(let due) = invoice.amountDue, due <= .zero {
             return invoice.isPaidInFull ? Self.reminderPaidInFull : Self.reminderOwesNothing
         }
         return nil

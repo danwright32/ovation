@@ -54,11 +54,11 @@ struct CorrectionScreenPresenterTests {
             made.recordSendState(.sent(route: .ovationSentIt, at: sent.instant))
             if paid {
                 let received = try CorrectionScreenPresenterTests.day("\(year)-09-26")
-                let payment = Payment(client: client, amount: made.total, method: .check,
+                let payment = Payment(client: client, amount: try #require(made.total.price), method: .check,
                                       receivedOn: received)
                 _ = payment.markCleared(on: try CorrectionScreenPresenterTests.day("\(year)-10-02"))
                 context.insert(payment)
-                let allocation = PaymentAllocation(payment: payment, invoice: made, amount: made.total,
+                let allocation = PaymentAllocation(payment: payment, invoice: made, amount: try #require(made.total.price),
                                                    allocatedOn: received, source: .recordedWithThePayment)
                 context.insert(allocation)
                 payment.allocations.append(allocation)
@@ -148,8 +148,8 @@ struct CorrectionScreenPresenterTests {
         #expect(screen.footAction == .correction)
         #expect(screen.paymentStarts == nil)
         let stored = try #require(try ModelContext(world.container).fetch(FetchDescriptor<Invoice>()).first)
-        #expect(PDFText.amount(stored.total) == "555.26")
-        #expect(stored.amountDue == .zero)
+        #expect(PDFText.amount(try #require(stored.total.price)) == "555.26")
+        #expect(stored.amountDue == .priced(.zero))
         #expect(stored.isPaidInFull)
     }
 
@@ -275,5 +275,60 @@ struct CorrectionScreenPresenterTests {
         #expect(screen.dueChoices.first { $0.isCurrent }?.lands == "19 Sep 2026")
         let stored = try #require(try ModelContext(world.container).fetch(FetchDescriptor<Invoice>()).first)
         #expect(stored.invoiceDate?.dayKey == "2026-08-29", "the sent invoice was redated")
+    }
+
+    // MARK: no price (ovation#924)
+
+    /// Takes the shoot's times and its line's hours off the sent invoice, so it has no
+    /// price. No writer does this to a sent invoice; the screen must still not draw a
+    /// figure for one that has none.
+    private static func unprice(_ invoice: Invoice, in context: ModelContext) throws {
+        for shoot in invoice.shoots {
+            shoot.shotFrom = nil
+            shoot.shotUntil = nil
+        }
+        for line in invoice.lineItems where line.shoot != nil { line.hours = nil }
+        try context.save()
+        try #require(invoice.total == .notPricedYet)
+    }
+
+    @Test("a correction with no price draws its Total blank and no Owed once sent beneath it")
+    func anUnpricedCorrectionOwesNoFigure() async throws {
+        let world = try World()
+        try await world.make(.open)
+        let context = ModelContext(world.container)
+        let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+        for shoot in correction.shoots {
+            shoot.shotFrom = nil
+            shoot.shotUntil = nil
+        }
+        for line in correction.lines where line.shootID != nil { line.hours = nil }
+        try context.save()
+        try #require(correction.charges.pricing.total == .notPricedYet)
+
+        let money = try world.screen().money
+        #expect(money.first { $0.label == "Total" }?.value == "")
+        #expect(!money.contains { $0.label == "Owed once sent" })
+    }
+
+    @Test("the band names no figure for a sent invoice with no price")
+    func theBandNamesNoFigureWithNoPrice() async throws {
+        let world = try World(paid: false)
+        try await world.make(.open)
+        try Self.unprice(world.invoice, in: world.context)
+
+        let band = try #require(try world.screen().correction?.band)
+        #expect(!band.contains(" for "), "the band said \(band)")
+        #expect(band.hasSuffix("."))
+    }
+
+    @Test("the discard consequence names no figure for a sent invoice with no price")
+    func theDiscardConsequenceNamesNoFigureWithNoPrice() async throws {
+        let world = try World(paid: false)
+        try await world.make(.open)
+        try Self.unprice(world.invoice, in: world.context)
+
+        #expect(try world.screen().correction?.discardConsequence
+                == "Invoice 1042 stays as the client has it.")
     }
 }

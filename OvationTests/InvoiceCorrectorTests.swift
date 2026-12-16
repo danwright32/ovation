@@ -27,7 +27,7 @@ struct InvoiceCorrectorTests {
         #expect(correction.charges == read.charges)
         #expect(correction.taxStatus == .notExempt, "it keeps the status the invoice was sent with, not the client's now")
         #expect(correction.charges.pricing.total == read.total)
-        #expect(correction.charges.pricing.tax > .zero)
+        #expect(correction.charges.pricing.tax.price.map { $0 > .zero } == true)
         #expect(correction.openedOn == World.today)
         #expect(correction.sentStatus == .notSent)
     }
@@ -173,7 +173,7 @@ struct InvoiceCorrectorTests {
         let read = try world.reread(invoice)
         #expect(read.charges == before, "the sent invoice moved")
         let held = try #require(read.correction).charges
-        #expect(held.pricing.subtotal == before.pricing.subtotal + Money(dollars: 100))
+        #expect(held.pricing.subtotal.price == (try #require(before.pricing.subtotal.price)) + Money(dollars: 100))
         #expect(try world.count(CorrectionLine.self) == 3)
     }
 
@@ -230,7 +230,7 @@ struct InvoiceCorrectorTests {
         let held = try #require(try world.reread(invoice).correction).charges
         #expect(held.shoots.map(\.name) == ["Side by Side concert"])
         #expect(held.lines.map(\.summary) == ["Concert photography", "Gallery prints"])
-        #expect(held.pricing.subtotal == before.pricing.subtotal - Money(dollars: 250))
+        #expect(held.pricing.subtotal.price == (try #require(before.pricing.subtotal.price)) - Money(dollars: 250))
         #expect(held.invoiceDate == before.invoiceDate)
         #expect(held.dueDate == before.dueDate)
         #expect(try world.count(CorrectionShoot.self) == 1)

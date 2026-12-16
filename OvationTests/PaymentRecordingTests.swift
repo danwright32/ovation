@@ -56,7 +56,7 @@ struct PaymentRecordingTests {
 
         let read = try Self.read(container, invoice.id)
         #expect(read.paymentState == .paid)
-        #expect(read.amountOutstanding == .zero)
+        #expect(read.amountOutstanding == .priced(.zero))
         let payment = try #require(try Self.payments(container).only)
         #expect(payment.amount == Money(cents: 40_828))
         #expect(payment.method == .zelle)
@@ -79,7 +79,7 @@ struct PaymentRecordingTests {
 
         let read = try Self.read(container, invoice.id)
         #expect(read.paymentState == .partlyPaid)
-        #expect(read.amountOutstanding == Money(cents: 20_828))
+        #expect(read.amountOutstanding == .priced(Money(cents: 20_828)))
     }
 
     @Test("more than is owed is recorded in full, and what the invoice cannot take is held on the client")
@@ -132,7 +132,7 @@ struct PaymentRecordingTests {
                     onto: draft.persistentModelID, press: UUID())
 
         #expect(recorded.allocated == Money(dollars: 60))
-        #expect(try Self.read(container, draft.id).amountOutstanding == Money(dollars: 40))
+        #expect(try Self.read(container, draft.id).amountOutstanding == .priced(Money(dollars: 40)))
     }
 
     @Test("an invoice whose total is below zero takes no payment, and is not called paid in full for it")
@@ -142,7 +142,7 @@ struct PaymentRecordingTests {
         let invoice = Self.invoice(context, owing: Money(dollars: 100))
         invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250),
                                                 earnedFrom: nil)
-        try #require(invoice.total < .zero, "the fixture no longer totals below zero")
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
         try context.save()
         let recorder = PaymentAllocator(modelContainer: container)
 
@@ -218,7 +218,7 @@ struct PaymentRecordingTests {
         #expect(outcomes.count == 2, "both arrivals are answered, neither refused")
         #expect(Set(outcomes.map(\.payment)).count == 1, "and both are answered with one payment")
         #expect(try Self.payments(container).count == 1)
-        #expect(try Self.read(container, invoice.id).amountOutstanding == Money(dollars: 250))
+        #expect(try Self.read(container, invoice.id).amountOutstanding == .priced(Money(dollars: 250)))
     }
 
     @Test("two DIFFERENT presses are two payments, because two checks can arrive")
@@ -234,7 +234,7 @@ struct PaymentRecordingTests {
                                       onto: invoice.persistentModelID, press: UUID())
         }
         #expect(try Self.payments(container).count == 2)
-        #expect(try Self.read(container, invoice.id).amountOutstanding == Money(dollars: 100))
+        #expect(try Self.read(container, invoice.id).amountOutstanding == .priced(Money(dollars: 100)))
     }
 
     @Test("every refusal says its own reason, in a sentence of its own")

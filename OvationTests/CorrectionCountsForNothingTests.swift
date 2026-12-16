@@ -16,18 +16,18 @@ struct CorrectionCountsForNothingTests {
     /// Every figure that counts for invoice 1042 and its client, read through a
     /// fresh context each time.
     struct Figures: Equatable {
-        let total: Money
-        let tax: Money
+        let total: InvoiceAmount
+        let tax: InvoiceAmount
         let paid: Money
-        let outstanding: Money
+        let outstanding: InvoiceAmount
         let paymentState: InvoicePaymentState
         let standing: InvoiceStanding
         let list: [InvoiceListPresenter.BandRows]
         let heldOnTheRail: String?
         let heldForTheClient: Money
         let export: CSVDocument
-        let exportTotal: Money
-        let exportSalesTax: Money
+        let exportTotal: Money?
+        let exportSalesTax: Money?
         let clients: ClientsPresenter
         /// The page a reminder or a copy is drawn from.
         let page: InvoiceDocument
@@ -122,7 +122,7 @@ struct CorrectionCountsForNothingTests {
         // THE CONTROL: the correction really would charge something else, on another
         // day, so figures that had read it could not have stayed equal.
         #expect(waiting.charges.pricing.total != before.total)
-        #expect(waiting.charges.pricing.total > before.paid, "the correction would not change what is owed")
+        #expect(try #require(waiting.charges.pricing.total.price) > before.paid, "the correction would not change what is owed")
         #expect(waiting.charges.invoiceDate?.dayKey == "2026-06-01")
         #expect(try Self.figures(in: container) == before, "a waiting correction moved a figure")
 
@@ -146,7 +146,7 @@ struct CorrectionCountsForNothingTests {
         }
 
         let waiting = try #require(try ModelContext(container).fetch(FetchDescriptor<InvoiceCorrection>()).first)
-        #expect(waiting.charges.pricing.total < before.paid)
+        #expect(try #require(waiting.charges.pricing.total.price) < before.paid)
         let after = try Self.figures(in: container)
         #expect(after == before)
         #expect(after.heldForTheClient == Money(dollars: 100), "money was held for a correction nobody has sent")

@@ -597,13 +597,14 @@ extension OvationSchemaV12 {
         /// negative one, and round 6 of ovation#111 took it out. The conclusion 5.4b
         /// draws is unchanged and its reason is not, so the subtotal composes two
         /// things rather than summing one.
-        var subtotal: Money { pricing.subtotal }
+        var subtotal: InvoiceAmount { pricing.subtotal }
 
-        /// What the discount takes off. Zero where there is none.
-        var discountAmount: Money { pricing.discount }
+        /// What the discount takes off. Zero where there is none, and no price
+        /// where the invoice has none.
+        var discountAmount: InvoiceAmount { pricing.discount }
 
         /// What the tax is charged on. PRD 5.4a: the subtotal AFTER the discount.
-        var taxableAmount: Money { pricing.taxable }
+        var taxableAmount: InvoiceAmount { pricing.taxable }
 
         /// The tax, or nothing at all for an exempt client.
         ///
@@ -622,7 +623,7 @@ extension OvationSchemaV12 {
         /// every invoice already issued, and PRD 51j1 is the correction it
         /// anticipated: a status can now be corrected, and what went out is what it
         /// says. See `taxStatusCharged`.
-        var tax: Money { pricing.tax }
+        var tax: InvoiceAmount { pricing.tax }
 
         /// The sales tax status this invoice is charged under: the one it was sent
         /// under once it has gone out, and its client's until then. Nil only where
@@ -667,7 +668,8 @@ extension OvationSchemaV12 {
             return client?.taxStatus
         }
 
-        var total: Money { pricing.total }
+        /// Not a number while `isUnpriced` (ovation#924): see `InvoiceAmount`.
+        var total: InvoiceAmount { pricing.total }
 
         // MARK: what has been paid against it
 
@@ -681,13 +683,13 @@ extension OvationSchemaV12 {
         /// The total less what is applied, which goes below nothing once more money
         /// is applied than the invoice comes to. That overpayment is real money, so
         /// arithmetic and the record read this; nothing shown to a person does.
-        var amountOutstanding: Money { total - amountPaid }
+        var amountOutstanding: InvoiceAmount { total.less(amountPaid) }
 
         /// What is still owed, never below $0.00: the one figure anything shown to a
         /// person states, so no two surfaces give two answers for one invoice.
         /// `check-forbidden-constructs.sh` refuses `amountOutstanding` outside
         /// Domain and Export.
-        var amountDue: Money { max(amountOutstanding, .zero) }
+        var amountDue: InvoiceAmount { amountOutstanding.neverBelowZero }
 
         /// The day the money that settled this invoice arrived, where it is
         /// settled by money at all.
@@ -756,15 +758,15 @@ extension OvationSchemaV12 {
         /// payment, so one check clears once however many invoices it settled, and an
         /// invoice can never be cleared on its own.
         ///
-        /// AN UNPRICED DRAFT IS NEVER PAID (ovation#582). It totals 0.00 only because
-        /// nothing has been charged yet, and `0 >= 0` read it as paid, which took it
-        /// out of PRD 14j's count of open invoices and let 14h put held money on the
-        /// other one by itself. Paid needs money recorded against a known amount;
-        /// PRD 5.1b's legitimate zero is a PRICED comp, which still reads as paid.
-        /// Money on an invoice whose price is not yet known is part of it, never all.
+        /// AN UNPRICED DRAFT IS NEVER PAID (ovation#582). Its total is no price at
+        /// all, so nothing paid against it can be all of it: reading it as paid would
+        /// take it out of PRD 14j's count of open invoices and let 14h put held money
+        /// on the other one by itself. Paid needs money recorded against a known
+        /// amount; PRD 5.1b's legitimate zero is a PRICED comp, which still reads as
+        /// paid. Money on an invoice whose price is not yet known is part of it.
         /// Asked here, where standing is derived, so every reader agrees (L16).
         var paymentState: InvoicePaymentState {
-            InvoicePaymentState.standing(paid: amountPaid, total: total, isUnpriced: isUnpriced)
+            InvoicePaymentState.standing(paid: amountPaid, total: total)
         }
 
         /// Whether money recorded against this invoice covers what it came to, which is
@@ -779,7 +781,10 @@ extension OvationSchemaV12 {
         /// covers such an invoice, and Paid in full would sit beside a negative figure.
         /// `paymentState` still reads it as paid, because it owes nothing and so must
         /// stay out of the open invoices held money is offered to.
-        var isPaidInFull: Bool { paymentState == .paid && amountPaid > .zero && total >= .zero }
+        var isPaidInFull: Bool {
+            guard paymentState == .paid, amountPaid > .zero, case .priced(let total) = total else { return false }
+            return total >= .zero
+        }
 
         // MARK: what it says about itself
 
@@ -810,7 +815,10 @@ extension OvationSchemaV12 {
             // whose reduction changes nothing (L111). Where the subtotal has not gone
             // below zero on its own, an oversized discount genuinely is what takes
             // the invoice under, and it keeps its own name.
-            if subtotal >= .zero, discount?.exceeds(subtotal) == true {
+            // With no price there is no subtotal to exceed, and the refusals for
+            // the missing times say what the invoice waits on.
+            if case .priced(let subtotal) = subtotal, subtotal >= .zero,
+               discount?.exceeds(subtotal) == true {
                 found.insert(.discountExceedsSubtotal)
             }
             if clientTaxStatus == .neverRecorded { found.insert(.taxStatusNeverRecorded) }
@@ -826,7 +834,9 @@ extension OvationSchemaV12 {
             if lineItems.isEmpty { found.insert(.nothingIsBeingCharged) }
             // PRD 5.4c. Below zero, never at it: a zero total is the comped invoice
             // PRD 5.1b says no guard may refuse.
-            if total < .zero { found.insert(.totalBelowZero) }
+            // An invoice with no price is not known to be below zero; the refusals
+            // for its missing times below say what it waits on.
+            if case .priced(let total) = total, total < .zero { found.insert(.totalBelowZero) }
             // PRD 3b. ASKED OF EVERY SHOOT, because PRD 5.1a puts more than one on
             // an invoice and a rule reading only the first would pass an invoice
             // whose second shoot is the mistyped one.

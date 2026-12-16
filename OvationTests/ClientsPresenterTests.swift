@@ -31,7 +31,12 @@ struct ClientsPresenterTests {
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
         context.insert(invoice)
         invoice.number = number
-        invoice.add(Shoot(name: shoot, when: nil, venue: nil))
+        // TIMED, so the invoice has a price: an untimed shoot with no line giving it
+        // hours waits on its times, and its total is then not a price (ovation#924).
+        let charged = Shoot(name: shoot, when: nil, venue: nil)
+        charged.shotFrom = ClockTime("19:00")
+        charged.shotUntil = ClockTime("20:00")
+        invoice.add(charged)
         invoice.add(LineItem.flat(amount, describedAs: shoot))
         return invoice
     }
@@ -357,6 +362,50 @@ struct ClientsPresenterTests {
         #expect(lines[1].shoot == "Autumn gala")
         #expect(lines[1].date == "14 Nov 2026")
         #expect(lines[1].amount == "1,088.75")
+    }
+
+    /// ovation#924. The rate on a booking draft's untimed line is not a price.
+    @Test("a draft waiting on its shoot's times says no price, in the invoice list's words")
+    func anunpricedDraftSaysNoPrice() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Calder Street Theatre")
+        let invoice = Invoice(client: client, kind: .fromABooking, invoiceDate: nil,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        context.insert(invoice)
+        let shoot = Shoot(name: "Winter matinee", when: nil, venue: nil)
+        invoice.add(shoot)
+        let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                   describedAs: "Photography", for: shoot)
+        line.hours = nil
+        invoice.add(line)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let lines = try #require(presenter.pages[client.id]).invoices
+        #expect(lines.map(\.amount) == ["no price"])
+    }
+
+    /// ovation#1000. Its tax is not a price either, so it is not counted as having
+    /// charged one.
+    @Test("a sent invoice with no price is not counted as one that charged tax")
+    func anunpricedInvoiceChargedNoTax() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Calder Street Theatre")
+        let invoice = Invoice(client: client, kind: .fromABooking, invoiceDate: nil,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        context.insert(invoice)
+        let shoot = Shoot(name: "Winter matinee", when: nil, venue: nil)
+        invoice.add(shoot)
+        let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                   describedAs: "Photography", for: shoot)
+        line.hours = nil
+        invoice.add(line)
+        invoice.number = 1_140
+        Self.sent(invoice)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let page = try #require(presenter.pages[client.id])
+        #expect(page.invoices.map(\.isSent) == [true])
+        #expect(page.sentCharged(under: .notExempt) == 0)
     }
 
     // MARK: correcting a tax status (ovation#482, PRD 51j1)

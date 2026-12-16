@@ -57,7 +57,7 @@ struct ReviewSessionTests {
     func therenderCarriesThePagesFigures() throws {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let invoice = try InvoiceFixtures.invoice("Every element", in: context)
-        let drawn = SentFigures(of: invoice)
+        let drawn = try #require(SentFigures(of: invoice))
         let session = ReviewSession(document: try InvoiceDocument(invoice: invoice, footer: .fixed),
                                     resources: try InvoicePDFResources.bundled())
 
@@ -70,9 +70,9 @@ struct ReviewSessionTests {
 
         let figures = try session.rendered().figures
         #expect(figures == drawn)
-        #expect(figures.total == invoice.total)
-        #expect(figures.owed == invoice.total - drawn.paid)
-        #expect(SentFigures(of: invoice).paid == drawn.paid + Money(dollars: 100),
+        #expect(InvoiceAmount.priced(figures.total) == invoice.total)
+        #expect(InvoiceAmount.priced(figures.owed) == invoice.total.less(drawn.paid))
+        #expect(try #require(SentFigures(of: invoice)).paid == drawn.paid + Money(dollars: 100),
                 "the payment did not land, so this case cannot tell the page from the invoice")
     }
 

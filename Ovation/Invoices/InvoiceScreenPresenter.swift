@@ -566,7 +566,7 @@ final class InvoiceScreenPresenter {
         self.keptPDFs = keptPDFs
         pdfLines = keptPDFs.lines(for: history, in: documentsRoot)
         paymentStarts = footAction == .recordPayment
-            ? PaymentStart(amount: PDFText.amount(invoice.amountDue),
+            ? PaymentStart(amount: Self.priceOrNil(invoice.amountDue) ?? "",
                            received: today, method: .zelle,
                            number: invoice.number.map(String.init) ?? "")
             : nil
@@ -767,7 +767,7 @@ final class InvoiceScreenPresenter {
     private static func correcting(_ correction: InvoiceCorrection, on invoice: Invoice,
                                    drawn: Drawn, sends: FootAction,
                                    today: BusinessDate) -> Correcting {
-        let told = PDFText.amount(invoice.total)
+        let told = Self.priceOrNil(invoice.total)
         let about = invoice.number.map { "invoice \($0)" } ?? "this invoice"
         // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap.
         var version = "The client has the version sent"
@@ -784,7 +784,7 @@ final class InvoiceScreenPresenter {
         }
         let mayChange = !correction.sendMayHaveGone
         return Correcting(
-            band: "Correction to \(about), not sent. \(version), for \(told).",
+            band: "Correction to \(about), not sent. \(version)" + (told.map { ", for \($0)." } ?? "."),
             bandSends: bandSends,
             mayChange: mayChange,
             shootDays: mayChange ? drawn.shoots.map { timed in
@@ -1006,9 +1006,9 @@ final class InvoiceScreenPresenter {
         // time its shoot ended drew `Subtotal 0.00`, `Sales tax 0.00`, `Total 0.00`,
         // which is the same page a comped invoice draws, and is ovation#458's
         // defect class arriving on the screen instead of in the gate.
-        let pending = charges.isUnpriced
         let pricing = charges.pricing
-        func figure(_ amount: Money) -> String { pending ? "" : PDFText.amount(amount) }
+        let prices = pricing.prices
+        func figure(_ amount: InvoiceAmount) -> String { priceOrNil(amount) ?? "" }
         var rows: [MoneyRow] = []
         // PRD 8, round 6: the credit is its OWN block between the lines and the
         // subtotal, never a line among the charges, and the lines are totalled as
@@ -1018,10 +1018,10 @@ final class InvoiceScreenPresenter {
         // `Services` row above an identical `Subtotal` states one fact twice (L605).
         if pricing.referralCredit > .zero {
             rows.append(MoneyRow(label: "Services",
-                                 value: figure(pricing.subtotal + pricing.referralCredit),
+                                 value: prices.map { PDFText.amount($0.subtotal + pricing.referralCredit) } ?? "",
                                  isTotal: false))
             rows.append(MoneyRow(label: "Referral credit",
-                                 value: pending ? "" : "-" + PDFText.amount(pricing.referralCredit),
+                                 value: prices == nil ? "" : "-" + PDFText.amount(pricing.referralCredit),
                                  isTotal: false))
         }
         rows.append(MoneyRow(label: "Subtotal", value: figure(pricing.subtotal), isTotal: false))
@@ -1030,7 +1030,7 @@ final class InvoiceScreenPresenter {
         if let discount = charges.discount {
             let share = discount.percentBasisPoints.map { ", \(percent($0))" } ?? ""
             rows.append(MoneyRow(label: "Discount" + share,
-                                 value: pending ? "" : "-" + PDFText.amount(pricing.discount),
+                                 value: prices.map { "-" + PDFText.amount($0.discount) } ?? "",
                                  isTotal: false, isDiscount: true))
             rows.append(MoneyRow(label: "Taxable", value: figure(pricing.taxable),
                                  isTotal: false))
@@ -1072,9 +1072,27 @@ final class InvoiceScreenPresenter {
         let rate = status.isTaxed ? charges.taxRate.description : "exempt"
         rows.append(MoneyRow(label: "Sales tax, \(rate)", value: figure(pricing.tax),
                              isTotal: false))
-        rows.append(MoneyRow(label: "Total", value: figure(pricing.total),
+        rows.append(MoneyRow(label: "Total", value: priceOrNil(pricing.total) ?? "",
                              isTotal: totalCarriesTheWeight))
         return rows
+    }
+
+    /// An amount as the screen writes it, or nil where it has no price yet, which
+    /// the screen draws blank (the design record's "Blank, never zero").
+    private static func priceOrNil(_ amount: InvoiceAmount) -> String? {
+        switch amount {
+        case .priced(let amount): return PDFText.amount(amount)
+        case .notPricedYet: return nil
+        }
+    }
+
+    /// Whether some of a priced amount is still owed. An amount with no price is
+    /// owed something nobody knows yet, which is not nothing.
+    private static func isOwed(_ amount: InvoiceAmount) -> Bool {
+        switch amount {
+        case .priced(let amount): return amount > .zero
+        case .notPricedYet: return true
+        }
     }
 
     /// Whether an invoice with no correction waiting draws Outstanding beneath its
@@ -1091,7 +1109,7 @@ final class InvoiceScreenPresenter {
         let standing = invoice.allocations.filter { $0.releasedOn == nil && $0.payment != nil }
         let payments = standing.filter { !$0.isHeldMoney }
         let heldIsOn = standing.contains(where: \.isHeldMoney)
-        return payments.isEmpty ? heldIsOn : invoice.amountDue > .zero
+        return payments.isEmpty ? heldIsOn : isOwed(invoice.amountDue)
     }
 
     /// Beneath a waiting correction's Total: the money already on the invoice, one
@@ -1106,7 +1124,7 @@ final class InvoiceScreenPresenter {
         let held = heldMoneyOn(invoice)
         if held > .zero { rows.append(heldAppliedRow(held, on: invoice)) }
         rows += standingPayments(on: invoice).compactMap(paymentLine)
-        rows.append(MoneyRow(label: "Owed once sent", value: PDFText.amount(correction.owedOnceSent),
+        rows.append(MoneyRow(label: "Owed once sent", value: priceOrNil(correction.owedOnceSent) ?? "",
                              isTotal: true))
         return rows
     }
@@ -1126,7 +1144,7 @@ final class InvoiceScreenPresenter {
         // payment that never arrived (L11), so the foot says nothing. Both are read
         // from `isPaidInFull`, the one predicate the page and the sheet read (L16).
         if invoice.isPaidInFull { return .paidInFull }
-        return invoice.amountDue > .zero ? .recordPayment : .none
+        return isOwed(invoice.amountDue) ? .recordPayment : .none
     }
 
     /// The payments under the Total (PRD 51n, 14k, 14m), oldest first.
@@ -1141,7 +1159,7 @@ final class InvoiceScreenPresenter {
         let standing = standingPayments(on: invoice)
         guard !standing.isEmpty else { return [] }
 
-        if invoice.amountDue <= .zero {
+        if !isOwed(invoice.amountDue) {
             return standing.compactMap { allocation in
                 guard let payment = allocation.payment, payment.isWaitingToClear else { return nil }
                 return MoneyRow(label: checkNotCleared, value: "", isTotal: false,
@@ -1150,7 +1168,7 @@ final class InvoiceScreenPresenter {
             }
         }
         var rows = standing.compactMap(paymentLine)
-        rows.append(MoneyRow(label: "Outstanding", value: PDFText.amount(invoice.amountDue),
+        rows.append(MoneyRow(label: "Outstanding", value: priceOrNil(invoice.amountDue) ?? "",
                              isTotal: true))
         return rows
     }
@@ -1226,7 +1244,7 @@ final class InvoiceScreenPresenter {
             // the figure is stated once (the design record's own rule).
             if payments.isEmpty {
                 rows.append(MoneyRow(label: "Outstanding",
-                                     value: PDFText.amount(invoice.amountDue),
+                                     value: priceOrNil(invoice.amountDue) ?? "",
                                      isTotal: true))
             }
             // WHAT IS LEFT IS SAID, never left as a subtraction (14k, 5.14e).

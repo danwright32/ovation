@@ -496,7 +496,8 @@ final class InvoiceListPresenter {
     /// A comped invoice really does come to nothing, and a surface inferring one
     /// from the other would draw two states that need opposite actions the same way.
     private static func amount(_ invoice: Invoice) -> String {
-        if invoice.isUnpriced { return "no price" }
+        guard case .priced(let total) = invoice.total,
+              case .priced(let due) = invoice.amountDue else { return "no price" }
         // A DRAFT WITH NO LINE HAS NO PRICE EITHER, and is not a comp. A comped
         // invoice carries a line priced at zero; this one comes to zero because
         // nothing was put on it yet, which File > New invoice leaves in the list
@@ -507,12 +508,11 @@ final class InvoiceListPresenter {
         // is an ordinary invoice that happens to total nothing, occasionally
         // drafted because a corporate client's accounts payable needs the
         // paperwork, and a bare 0.00 in a column of money reads as a fault.
-        if invoice.total == .zero { return "comped" }
+        if total == .zero { return "comped" }
         guard invoice.paymentState == .partlyPaid else {
-            return PDFText.amount(invoice.total)
+            return PDFText.amount(total)
         }
-        return PDFText.amount(invoice.amountDue)
-            + " owed of " + PDFText.amount(invoice.total)
+        return PDFText.amount(due) + " owed of " + PDFText.amount(total)
     }
 
     /// The exact thing to do about this row, or nil where the band means there is
