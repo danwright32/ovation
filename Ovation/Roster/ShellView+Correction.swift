@@ -9,16 +9,22 @@ extension ShellView {
     /// One change to the correction, written and then read back, so the band, the
     /// lines, the money block and the foot change together or not at all.
     ///
-    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's beside the due
-    /// date, a line's under the table, and anything else in the head.
+    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's in the panel it
+    /// was typed in while that is open, a line's under the table, and anything
+    /// else in the head.
     func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async {
         guard let write = writeCorrection else { return }
+        switch change {
+        case .dueDate, .shootDay: guard dateGoesOut(on: invoice) else { return }
+        case .open, .startTime, .endTime, .addLine, .line, .removeLine, .discard: break
+        }
         let refusal = await write(invoice, change)
         landed(on: invoice) { held in
             switch change {
-            case .dueDate: held.refusedDate = refusal
+            case .dueDate: held.dateAnswered(refusal)
+            case .shootDay: held.dateAnswered(refusal, fromTheHead: true)
             case .addLine, .line, .removeLine: held.refusedLine = refusal
-            case .open, .startTime, .endTime, .shootDay, .discard: held.refusedWrite = refusal
+            case .open, .startTime, .endTime, .discard: held.headAnswered(refusal)
             }
             // A waiting correction takes the payment sheet off the screen, so the
             // sheet is closed with it: one left flagged open would refuse a new
