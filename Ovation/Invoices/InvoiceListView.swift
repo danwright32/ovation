@@ -463,7 +463,7 @@ struct InvoiceListView: View {
     /// label: there is nothing to do about any of them today.
     static func isIdle(_ band: InvoiceBand) -> Bool {
         switch band {
-        case .draftShootAhead, .paidOrCleared, .cancelled: return true
+        case .draftShootAhead, .paidOrCleared: return true
         case .toPlace, .checkNotClearedAfterSevenDays, .draftShootToday, .overdue,
              .draftNeedsSending, .checkNotCleared, .sayWhetherItWasSent,
              .sentAwaitingPayment: return false

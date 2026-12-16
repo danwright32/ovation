@@ -218,7 +218,8 @@ final class InvoiceListPresenter {
                                            couldSettleMoreThanOne: moves)
             // TOTAL BY CONSTRUCTION. `InvoiceBandTests` proves that exactly one
             // band claims every drawn state, so `first` here is the only one, and
-            // a state claimed by nothing is a deleted invoice and nothing else.
+            // a state claimed by nothing is an invoice that ended, deleted or
+            // canceled, and nothing else (PRD 1b, 13b).
             guard let band = InvoiceBand.allCases.first(where: { $0.claims(standing) }) else {
                 continue
             }
@@ -539,7 +540,7 @@ final class InvoiceListPresenter {
         case .draftShootAhead: return blocker(of: invoice)
         // WAITING ON THEM, NOT ON DAN. Chasing is what the overdue band offers, and
         // offering it here would make every sent invoice a task the day it went.
-        case .sentAwaitingPayment, .paidOrCleared, .cancelled: return nil
+        case .sentAwaitingPayment, .paidOrCleared: return nil
         }
     }
 

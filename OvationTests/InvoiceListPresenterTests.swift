@@ -87,21 +87,63 @@ struct InvoiceListPresenterTests {
     func bandsComeBackInOrderAndOnlyWhenTheyHold() throws {
         let context = try Self.store()
         let client = Self.client(context, "Harbor Light Opera")
-        // One draft today, one overdue, one cancelled: three bands, and the five
+        // One draft today, one overdue, one draft ahead: three bands, and the ones
         // between and around them hold nothing.
         Self.invoice(context, for: client, shoot: Self.today)
         Self.invoice(context, for: client, shoot: Self.day(-30), due: Self.day(-16),
                      number: 1021, sent: true)
-        let cancelled = Self.invoice(context, for: client, shoot: Self.day(-40), number: 1019,
-                                     sent: true)
-        cancelled.closure = .cancelled(on: Self.day(-5), reason: "shoot did not happen")
+        let ahead = Self.invoice(context, for: client, shoot: Self.day(40))
 
-        let list = Self.present([cancelled] + context.registeredInvoices(excluding: cancelled))
-        #expect(list.bands.map(\.band) == [.draftShootToday, .overdue, .cancelled])
+        let list = Self.present([ahead] + context.registeredInvoices(excluding: ahead))
+        #expect(list.bands.map(\.band) == [.draftShootToday, .overdue, .draftShootAhead])
         // AN EMPTY BAND IS NOT DRAWN AT ALL. PRD 46 draws no headings, so an empty
         // band would be empty air in the middle of the list with nothing saying
         // what the gap is.
         #expect(list.bands.allSatisfy { !$0.rows.isEmpty })
+    }
+
+    // MARK: a canceled invoice is not on the list (PRD 13b)
+
+    @Test("a canceled invoice is in no band of the list, while the client's other invoices are")
+    func aCanceledInvoiceIsNotOnTheList() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harbor Light Opera")
+        let overdue = Self.invoice(context, for: client, shoot: Self.day(-30), due: Self.day(-16),
+                                   number: 1021, sent: true)
+        let canceled = Self.invoice(context, for: client, shoot: Self.day(-40), number: 1019,
+                                    sent: true)
+        canceled.closure = .cancelled(on: Self.day(-5), reason: "shoot did not happen")
+
+        let list = Self.present([canceled, overdue])
+        let drawn = list.bands.flatMap(\.rows).map(\.invoiceID)
+        #expect(drawn == [overdue.persistentModelID])
+        // Coming back from it, the list says the row is not here rather than
+        // arriving as though nothing had been open.
+        #expect(list.returning(to: canceled.persistentModelID) == .theRowHasGone)
+    }
+
+    @Test("a search does not reach a canceled invoice, by its client, its shoot or its number")
+    func aSearchDoesNotReachACanceledInvoice() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Harbor Light Opera")
+        let kept = Self.invoice(context, for: client, shoot: Self.day(-30), due: Self.day(-16),
+                                number: 1021, sent: true)
+        Self.shoot(kept, named: "Spring recital", on: Self.day(-30))
+        let canceled = Self.invoice(context, for: client, shoot: Self.day(-40), number: 1019,
+                                    sent: true)
+        Self.shoot(canceled, named: "Winter matinee", on: Self.day(-40))
+        canceled.closure = .cancelled(on: Self.day(-5), reason: "shoot did not happen")
+
+        let list = Self.present([canceled, kept])
+        for words in ["Harbor Light", "Winter matinee", "1019"] {
+            list.query = words
+            let found = list.shown.flatMap(\.rows).map(\.invoiceID)
+            #expect(!found.contains(canceled.persistentModelID),
+                    "searching \(words) reached the canceled invoice")
+        }
+        // The positive control: the same search still finds the invoice that bills.
+        list.query = "Harbor Light"
+        #expect(list.shown.flatMap(\.rows).map(\.invoiceID) == [kept.persistentModelID])
     }
 
     @Test("oldest first within each band, and the order does not depend on what the store returned")
