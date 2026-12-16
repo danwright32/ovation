@@ -166,8 +166,33 @@ struct ShellView: View {
         var refusedClearing: String?
         /// Why the last Use it here, Use it or Remove did nothing.
         var refusedHeldMoney: String?
-        /// Why the last due date was not saved, or nil.
+        /// Why the last date asked to be saved was not, or nil. One refusal whichever
+        /// control asked, so the panel that is open never says an older one.
         var refusedDate: String?
+        /// Dates saved, handed to the screen so the panel a date was typed in closes
+        /// on the answer and not on the press.
+        var datesSaved = 0
+        /// Whether a date is with its writer. One at a time, so an answer is always
+        /// the answer to the one date that was asked.
+        var dateIsOut = false
+
+        /// What writing a date came to. `fromTheHead` is a date asked for in the
+        /// head, whose answer is the head's last write as much as any other change
+        /// made there, so a refusal the head was saying gives way to it.
+        mutating func dateAnswered(_ refusal: String?, fromTheHead: Bool = false) {
+            dateIsOut = false
+            refusedDate = refusal
+            if fromTheHead { refusedWrite = nil }
+            if refusal == nil { datesSaved += 1 }
+        }
+
+        /// What a change made in the head came to. The head says its last write's
+        /// refusal and no older one, a date's among them.
+        mutating func headAnswered(_ refusal: String?) {
+            refusedWrite = refusal
+            refusedDate = nil
+        }
+
         /// Why the last write was refused, or nil. A refusal here is a race (the row
         /// went, or the invoice was sent from elsewhere), because the field is not
         /// offered at all on an invoice that may not be edited. It is still SAID: a
@@ -395,8 +420,24 @@ struct ShellView: View {
     /// the foot's refusal and the due date change together or not at all.
     private func changedFromScratch(_ change: FromScratchChange) async {
         guard let id = onScreen?.id else { return }
+        var isTheDate = false
+        if case .workDay = change { isTheDate = true }
+        if isTheDate, !dateGoesOut(on: id) { return }
         let refusal = await writeFromScratch?(id, change)
-        landed(on: id) { $0.refusedWrite = refusal }
+        landed(on: id) {
+            if isTheDate { $0.dateAnswered(refusal, fromTheHead: true) } else { $0.headAnswered(refusal) }
+        }
+    }
+
+    /// Marks a date as with its writer on the invoice on screen, or answers false
+    /// where one already is: that press is ignored, as a second Record is while a
+    /// payment is being recorded, so no date is written twice and no answer
+    /// arrives for a date other than the one being waited on.
+    private func dateGoesOut(on id: PersistentIdentifier) -> Bool {
+        guard var held = onScreen, held.id == id, !held.dateIsOut else { return false }
+        held.dateIsOut = true
+        onScreen = held
+        return true
     }
 
     // MARK: the review (ovation#42)
@@ -678,15 +719,15 @@ struct ShellView: View {
                        _ time: ClockTime?) async {
         let id = onScreen?.id
         let refusal = await writeTime?(shoot, edge, time)
-        landed(on: id) { $0.refusedWrite = refusal }
+        landed(on: id) { $0.headAnswered(refusal) }
     }
 
     /// The same shape for the due date: write, then re-read, so the foot and
     /// everything derived from the date change together or not at all (L14).
     private func dated(_ due: BusinessDate) async {
-        guard let id = onScreen?.id else { return }
+        guard let id = onScreen?.id, dateGoesOut(on: id) else { return }
         let refusal = await writeDueDate?(id, due)
-        landed(on: id) { $0.refusedDate = refusal }
+        landed(on: id) { $0.dateAnswered(refusal) }
     }
 
     /// ovation#510. The payment controls the invoice screen asks for, or nil where
@@ -964,16 +1005,22 @@ struct ShellView: View {
     /// One change to the correction, written and then read back, so the band, the
     /// lines, the money block and the foot change together or not at all.
     ///
-    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's beside the due
-    /// date, a line's under the table, and anything else in the head.
+    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's in the panel it
+    /// was typed in while that is open, a line's under the table, and anything
+    /// else in the head.
     private func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async {
         guard let write = writeCorrection else { return }
+        switch change {
+        case .dueDate, .shootDay: guard dateGoesOut(on: invoice) else { return }
+        case .open, .startTime, .endTime, .addLine, .line, .removeLine, .discard: break
+        }
         let refusal = await write(invoice, change)
         landed(on: invoice) { held in
             switch change {
-            case .dueDate: held.refusedDate = refusal
+            case .dueDate: held.dateAnswered(refusal)
+            case .shootDay: held.dateAnswered(refusal, fromTheHead: true)
             case .addLine, .line, .removeLine: held.refusedLine = refusal
-            case .open, .startTime, .endTime, .shootDay, .discard: held.refusedWrite = refusal
+            case .open, .startTime, .endTime, .discard: held.headAnswered(refusal)
             }
             // A waiting correction takes the payment sheet off the screen, so the
             // sheet is closed with it: one left flagged open would refuse a new
@@ -1145,6 +1192,9 @@ struct ShellView: View {
                         Task { await dated(due) }
                     },
                     refusedDate: held.refusedDate,
+                    datesSaved: held.datesSaved,
+                    dateIsOut: held.dateIsOut,
+                    forgetRefusedDate: { onScreen?.refusedDate = nil },
                     refused: held.refusedWrite,
                     changeFromScratch: writeFromScratch == nil ? nil : { change in
                         Task { await changedFromScratch(change) }
