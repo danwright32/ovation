@@ -16,11 +16,9 @@
 // `ClientsPresenter`, so the words in the picture are the ones the app derives and
 // not the fixture's copied across.
 //
-// THE DESIGN SETS ITS ROWS 16 POINTS APART AND THE APP SETS THEM TOGETHER. The
-// frame inherits the gap from the design record's page, and the Clients screen has
-// shipped without it since it was built. The settled design says the rows keep
-// their spacing (D5), so the app's is kept, and that difference is the score's to
-// report, not this suite's to draw away.
+// THE ROWS FILL THE SLOT: five of them, each 36 points with its rule and 16 points
+// apart, are the 244 points the settled frame gives them. `ClientHistoryTests`
+// holds those figures.
 //
 // TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so
 // the picture half of rows made of words cannot reach 100% however they are built.
@@ -96,7 +94,11 @@ struct ClientHistoryWorld {
             case "Sent, unpaid":
                 break
             case "Cancelled":
-                invoice.closure = .cancelled(on: day, reason: "the shoot was called off")
+                // CANCELED TWO DAYS AFTER IT IS DATED, so a reader of this world
+                // can tell the day an invoice was canceled from the day on it.
+                let canceledOn = try #require(BusinessCalendar.day(2, after: day),
+                                              "there is no day two days after \(row.d)")
+                invoice.closure = .cancelled(on: canceledOn, reason: "the shoot was called off")
             case "Paid":
                 let payment = Payment(client: client, amount: amount, method: .zelle, receivedOn: day)
                 context.insert(payment)

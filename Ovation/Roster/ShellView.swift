@@ -338,19 +338,15 @@ struct ShellView: View {
 
     /// Opens an invoice on the invoice screen from somewhere other than the list,
     /// whatever the window was showing: the draft New invoice has just made, or
-    /// one pressed in a client's history.
+    /// one pressed in a client's history (PRD 13c).
+    ///
+    /// THE LIST'S SELECTION IS LEFT AS IT WAS. It is the row Dan last chose on the
+    /// list, and an invoice opened elsewhere may not be on the list at all: a
+    /// canceled one is not (PRD 13b), and selecting it would have the list say a
+    /// row had left it on every visit until another row was chosen.
     private func openOnTheInvoiceScreen(_ id: PersistentIdentifier) {
         shell.go(to: .invoices)
         show(id)
-    }
-
-    /// Opens an invoice pressed in a client's history (PRD 13c), on the invoice
-    /// screen the list opens, by the list's own gesture: the invoice is selected
-    /// and shown. So Back to the list comes back to its row, or, for a canceled
-    /// invoice, which the list does not hold (PRD 13b), to the list saying so.
-    private func openFromAClientsPage(_ id: PersistentIdentifier) {
-        selectedInvoice = id
-        openOnTheInvoiceScreen(id)
     }
 
     /// Tells the writer the invoice on screen is being left, which removes a draft
@@ -1233,7 +1229,7 @@ struct ShellView: View {
                 ClientsView(presenter: clients, selected: $selectedClient,
                             writeTax: writeTaxStatus, writeTerm: writePaymentTerm,
                             acknowledgeShared: acknowledgeSharedAddress,
-                            open: openInvoice == nil ? nil : { id in openFromAClientsPage(id) })
+                            open: openInvoice == nil ? nil : { id in openOnTheInvoiceScreen(id) })
             } else {
                 clientsCouldNotBeRead
             }

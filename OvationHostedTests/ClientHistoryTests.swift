@@ -14,8 +14,15 @@ import ViewInspector
 ///
 /// What a row is called is `ClientsPresenterTests`, and that a canceled invoice is
 /// in no band of the list is `InvoiceBandTests`. This holds what a person meets:
-/// the row is a control, pressing it reaches the invoice screen, and the list it
-/// comes back to does not hold the canceled one.
+/// the row is a control, the rows stand as the design spaces them, pressing one
+/// reaches the invoice screen, and the list it comes back to does not hold the
+/// canceled one and still has selected whatever Dan last selected on it.
+///
+/// NOT HELD HERE: that Tab reaches a row and that it then wears one ring. A
+/// button takes the keyboard only with the Mac's Keyboard navigation setting on
+/// and in a key window, and a hosted window is not key on a Mac somebody is
+/// working on. Measured with the setting forced on inside the test process: the
+/// first responder never left the window, and Space opened nothing.
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
 struct ClientHistoryTests {
@@ -131,6 +138,43 @@ struct ClientHistoryTests {
         #expect(opening == plain, "rows that open stand \(opening) tall against \(plain) for the same rows without")
     }
 
+    // MARK: the rows stand as the settled design spaces them (D5)
+
+    @Test("beside its figures a row stands 36 points with its rule, and the rows fill the 244 points the settled design gives five of them")
+    func theWideRowsAreSpacedAsDrawn() throws {
+        let world = try Self.world()
+        try #require(world.lines.count == 5, "the settled design draws five invoices")
+        let one = Self.height(of: ClientInvoiceRows(lines: Array(world.lines.prefix(1)), shootUnderneath: false,
+                                                    open: { _ in }), width: 568)
+        let all = Self.height(of: ClientInvoiceRows(lines: world.lines, shootUnderneath: false,
+                                                    open: { _ in }), width: 568)
+        let row: CGFloat = 36
+        let slot: CGFloat = 5 * 36 + 4 * 16
+        #expect(one == row, "one row stands \(one) points tall")
+        #expect(all == slot, "five rows stand \(all) points tall, \(all - slot) from \(slot)")
+    }
+
+    @Test("with the shoot on a line of its own, the rows still stand 16 points apart")
+    func theHalfScreenRowsAreSpacedAsDrawn() throws {
+        let world = try Self.world()
+        try #require(world.lines.count == 5, "the settled design draws five invoices")
+        let one = Self.height(of: ClientInvoiceRows(lines: Array(world.lines.prefix(1)), shootUnderneath: true,
+                                                    open: { _ in }), width: 363)
+        let all = Self.height(of: ClientInvoiceRows(lines: world.lines, shootUnderneath: true,
+                                                    open: { _ in }), width: 363)
+        #expect(one > 36, "a row with the shoot on its own line measured \(one), no taller than a row without")
+        #expect(all == 5 * one + 4 * 16, "five rows of \(one) points stand \(all) points tall")
+    }
+
+    @Test("the first row stands 16 points under the Invoices heading, the gap between rows")
+    func theFirstRowStandsAGapUnderTheHeading() throws {
+        let world = try Self.world()
+        let view = ClientsView(presenter: world.presenter, selected: .constant(world.client.id),
+                               open: { _ in })
+        let heading = try view.inspect().find(text: "Invoices")
+        #expect(try heading.parent().vStack().spacing() == 16)
+    }
+
     // MARK: the route (13b, 13c)
 
     /// The window the app builds, on the Clients screen, reading each invoice from
@@ -156,11 +200,23 @@ struct ClientHistoryTests {
             clients: world.presenter)
     }
 
+    private static let notOnTheList = "The invoice you had open is not on this list any more."
+
     /// The hosted shell on the Clients screen, with the row for `line` pressed.
+    /// Where `earlier` is given, that row was selected on the invoice list first,
+    /// as it is once Dan has opened it there.
     private static func pressed(_ line: ClientsPresenter.InvoiceLine, in world: ClientHistoryWorld,
-                                shell presenter: ShellPresenter) async throws -> ShellView {
+                                shell presenter: ShellPresenter,
+                                afterSelecting earlier: PersistentIdentifier? = nil) async throws -> ShellView {
         let shell = try window(world, shell: presenter).inspect().find(ShellView.self).actualView()
         ViewHosting.host(view: shell)
+        if let earlier {
+            presenter.go(to: .invoices)
+            try await shell.inspection.inspect { view in
+                try view.find(InvoiceListView.self).actualView().selected = earlier
+            }
+            presenter.go(to: .clients)
+        }
         try await shell.inspection.inspect { view in
             let clients = try view.find(ClientsView.self).actualView()
             let open = try #require(clients.open, "the Clients screen was given no way to open an invoice")
@@ -182,50 +238,76 @@ struct ClientHistoryTests {
             let screen = try view.find(InvoiceScreenView.self)
             let open = try screen.actualView().presenter
             #expect(open.state == "Invoice 1128")
-            #expect(open.cancelledBand == "Cancelled 1 Nov 2026")
+            // The day it was canceled, two days after the 1 Nov it is dated.
+            #expect(open.cancelledBand == "Cancelled 3 Nov 2026")
             #expect(try screen.find(viewWithAccessibilityIdentifier: InvoiceScreenView.cancelledBandID)
-                .text().string() == "Cancelled 1 Nov 2026")
+                .text().string() == "Cancelled 3 Nov 2026")
         }
     }
 
-    @Test("back from a canceled invoice, the list holds no row for it and says the invoice is not on the list")
-    func backFromACanceledInvoiceTheListSaysItIsNotThere() async throws {
+    /// Closes the invoice the shell has open, which must be the one named, and
+    /// hands back what the invoice list then holds, has selected and draws.
+    private static func backToTheList(from state: String, in shell: ShellView) async throws
+        -> (rows: [PersistentIdentifier], selected: PersistentIdentifier?, drawn: [String]) {
+        try await shell.inspection.inspect { view in
+            let screen = try view.find(InvoiceScreenView.self).actualView()
+            #expect(screen.presenter.state == state)
+            screen.close()
+        }
+        var found: (rows: [PersistentIdentifier], selected: PersistentIdentifier?, drawn: [String]) = ([], nil, [])
+        try await shell.inspection.inspect { view in
+            let list = try view.find(InvoiceListView.self)
+            found = (try list.actualView().presenter.bands.flatMap(\.rows).map(\.invoiceID),
+                     try list.actualView().selected,
+                     list.findAll(ViewType.Text.self).compactMap { try? $0.string() })
+        }
+        return found
+    }
+
+    @Test("back from a canceled invoice opened from its client's page, the list keeps the row it had selected and says nothing of a missing one")
+    func backFromACanceledInvoiceTheListKeepsItsSelection() async throws {
+        let world = try Self.world()
+        let canceled = try #require(world.lines.first { $0.status == "Cancelled" })
+        let earlier = try #require(world.lines.first { $0.status == "Sent, unpaid" })
+        let shell = try await Self.pressed(canceled, in: world,
+                                           shell: ShellPresenter(selected: .clients, rosterHasWork: { true }),
+                                           afterSelecting: earlier.invoiceID)
+        defer { ViewHosting.expel() }
+
+        let list = try await Self.backToTheList(from: "Invoice 1128", in: shell)
+        #expect(list.rows.count == world.lines.count - 1, "the list holds \(list.rows.count) of the client's invoices")
+        #expect(!list.rows.contains(canceled.invoiceID), "the canceled invoice is on the list")
+        #expect(list.selected == earlier.invoiceID, "the list no longer has the row Dan selected on it")
+        #expect(!list.drawn.contains(Self.notOnTheList), "the list says an invoice it never held has left it")
+    }
+
+    @Test("back from a canceled invoice with no row selected before, the list selects nothing and says nothing of a missing one")
+    func backFromACanceledInvoiceWithNothingSelectedTheListSaysNothing() async throws {
         let world = try Self.world()
         let canceled = try #require(world.lines.first { $0.status == "Cancelled" })
         let shell = try await Self.pressed(canceled, in: world,
                                            shell: ShellPresenter(selected: .clients, rosterHasWork: { true }))
         defer { ViewHosting.expel() }
 
-        try await shell.inspection.inspect { view in
-            try view.find(InvoiceScreenView.self).actualView().close()
-        }
-        try await shell.inspection.inspect { view in
-            let list = try view.find(InvoiceListView.self)
-            let rows = try list.actualView().presenter.bands.flatMap(\.rows).map(\.invoiceID)
-            #expect(rows.count == world.lines.count - 1, "the list holds \(rows.count) of the client's invoices")
-            #expect(!rows.contains(canceled.invoiceID), "the canceled invoice is on the list")
-            let drawn = list.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-            #expect(drawn.contains("The invoice you had open is not on this list any more."))
-        }
+        let list = try await Self.backToTheList(from: "Invoice 1128", in: shell)
+        #expect(list.rows.count == world.lines.count - 1, "the list holds \(list.rows.count) of the client's invoices")
+        #expect(list.selected == nil, "the list has a row selected that Dan never selected on it")
+        #expect(!list.drawn.contains(Self.notOnTheList), "the list says an invoice it never held has left it")
     }
 
-    @Test("back from an invoice that still bills, opened from its client's page, the list has its row selected")
-    func backFromALiveInvoiceTheListSelectsItsRow() async throws {
+    @Test("back from an invoice that still bills, opened from its client's page, the list keeps the row it had selected")
+    func backFromALiveInvoiceTheListKeepsItsSelection() async throws {
         let world = try Self.world()
         let unpaid = try #require(world.lines.first { $0.status == "Sent, unpaid" })
+        let earlier = try #require(world.lines.first { $0.status == "Paid" })
         let shell = try await Self.pressed(unpaid, in: world,
-                                           shell: ShellPresenter(selected: .clients, rosterHasWork: { true }))
+                                           shell: ShellPresenter(selected: .clients, rosterHasWork: { true }),
+                                           afterSelecting: earlier.invoiceID)
         defer { ViewHosting.expel() }
 
-        try await shell.inspection.inspect { view in
-            #expect(try view.find(InvoiceScreenView.self).actualView().presenter.state == "Invoice 1131")
-            try view.find(InvoiceScreenView.self).actualView().close()
-        }
-        try await shell.inspection.inspect { view in
-            let list = try view.find(InvoiceListView.self)
-            #expect(try list.actualView().selected == unpaid.invoiceID)
-            let drawn = list.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-            #expect(!drawn.contains("The invoice you had open is not on this list any more."))
-        }
+        let list = try await Self.backToTheList(from: "Invoice 1131", in: shell)
+        #expect(list.rows.contains(unpaid.invoiceID), "the invoice that was open is not on the list")
+        #expect(list.selected == earlier.invoiceID, "the list no longer has the row Dan selected on it")
+        #expect(!list.drawn.contains(Self.notOnTheList))
     }
 }

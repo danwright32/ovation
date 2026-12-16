@@ -444,7 +444,7 @@ struct ClientsView: View {
     }
 
     private func invoices(_ page: ClientsPresenter.Page) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: ClientInvoiceRows.gap) {
             Text("Invoices")
                 .font(.system(size: 10.5, weight: .bold))
                 .textCase(.uppercase)
@@ -493,12 +493,23 @@ struct ClientInvoiceRows: View {
     /// which is 2 points of the accent just inside the row's edge.
     static let focusRingWidth: CGFloat = 2
 
+    /// How far apart the rows stand, and the first of them under its heading: the
+    /// settled design's `gap: 16px`.
+    static let gap: CGFloat = 16
+    /// The line a row's words stand centered in, the settled design's 20.92 point
+    /// line box on whole points. With 7 points over and under it and the rule's
+    /// one, a row is 36 points.
+    private static let lineHeight: CGFloat = 21
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: Self.gap) {
             ForEach(lines) { line in
                 if let open {
                     Button { open(line.invoiceID) } label: { row(line, opens: true) }
                         .buttonStyle(OpensItsInvoice())
+                        // ONE RING. The style draws the design's own inside the
+                        // row, and the system's would be a second around it.
+                        .focusEffectDisabled()
                         .accessibilityLabel(line.openLabel)
                         .accessibilityValue(line.openValue)
                 } else {
@@ -525,7 +536,11 @@ struct ClientInvoiceRows: View {
                 wideFigures(line, opens: opens)
             }
         }
+        .frame(minHeight: Self.lineHeight)
         .padding(.vertical, 7)
+        // THE RULE HAS A POINT OF ITS OWN under the padding, as the design's
+        // border has, where an overlay alone would draw it inside the padding.
+        .padding(.bottom, 1)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) { Rectangle().fill(OvationPalette.ruleSoft).frame(height: 1) }
     }
