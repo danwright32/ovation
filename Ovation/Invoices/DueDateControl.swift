@@ -132,7 +132,7 @@ struct DueDateControl: View {
 struct AnotherDatePanel: View {
     /// Which of an invoice's dates the panel is asking for. One panel for both, so
     /// a date is typed, read and refused the same way wherever it is asked.
-    enum Asks {
+    enum Asks: CaseIterable {
         case due
         /// The date of the work on a draft made from scratch (ovation#914).
         case workDay
@@ -172,8 +172,15 @@ struct AnotherDatePanel: View {
     let example: BusinessDate
     /// Why the last save did not happen, said rather than swallowed.
     let refused: String?
+    /// Asks for the date to be saved. Whoever hears the answer closes the panel
+    /// once the date is saved, and hands a refusal back as `refused`.
     let save: (BusinessDate) -> Void
+    /// What Cancel does.
     let close: () -> Void
+    /// Told each time the field's text changes. `refused` answers the date that
+    /// was in the field when Save was pressed, so whoever holds it drops it here
+    /// and the panel never says it beside a date it was not about.
+    let edited: () -> Void
 
     @State private var typed: String
     @State private var badlyTyped = false
@@ -181,13 +188,15 @@ struct AnotherDatePanel: View {
     let inspection = Inspection<Self>()
 
     init(asks: Asks = .due, due: String, example: BusinessDate, refused: String?,
-         save: @escaping (BusinessDate) -> Void, close: @escaping () -> Void) {
+         save: @escaping (BusinessDate) -> Void, close: @escaping () -> Void,
+         edited: @escaping () -> Void = {}) {
         self.asks = asks
         self.due = due
         self.example = example
         self.refused = refused
         self.save = save
         self.close = close
+        self.edited = edited
         _typed = State(initialValue: due)
     }
 
@@ -204,6 +213,7 @@ struct AnotherDatePanel: View {
                 .font(.system(size: 13))
                 .frame(width: 220)
                 .onSubmit(commit)
+                .onChange(of: typed) { _, _ in edited() }
                 .accessibilityLabel(asks.spoken)
             if badlyTyped {
                 // THE EXAMPLE IS THIS INVOICE'S OWN DATE, which is already on
@@ -213,8 +223,9 @@ struct AnotherDatePanel: View {
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 260, alignment: .leading)
-            }
-            if let refused {
+            } else if let refused {
+                // ONE SENTENCE AT A TIME. A date that could not be read is the one
+                // in the field now, so it is said over a refusal of the one before.
                 Text(refused)
                     .font(.system(size: 12))
                     .foregroundStyle(OvationPalette.quiet)
@@ -238,13 +249,16 @@ struct AnotherDatePanel: View {
     ///
     /// THE PANEL STAYS OPEN ON A REFUSAL, because closing it would throw away
     /// what was typed and leave nothing saying why (L628).
+    ///
+    /// AND IT NEVER CLOSES ITSELF ON A DATE IT COULD READ. A date that reads can
+    /// still be refused by whatever writes it, and that answer arrives after the
+    /// press, so a panel gone at the press would have nowhere to say it.
     func commit() {
         guard let read = PaymentTerms.read(typed) else {
             badlyTyped = true
             return
         }
         badlyTyped = false
-        close()
         save(read)
     }
 }

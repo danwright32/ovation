@@ -47,8 +47,21 @@ struct InvoiceScreenView: View {
     /// ovation#473. What saving a due date does, or nil where the caller has
     /// nowhere for it to go yet.
     var setDueDate: ((BusinessDate) -> Void)?
-    /// Why the last date was not saved, said rather than swallowed (L109).
+    /// Why the last date asked to be saved was not, said rather than swallowed
+    /// (L109). SAID ONCE: by the date panel that is open, and by the head where
+    /// none is, so it is never missing and never drawn twice.
     var refusedDate: String?
+    /// How many dates the shell has seen saved. The panel a date was typed in is
+    /// closed each time it moves and never on the press, because only the answer
+    /// says whether the date was saved.
+    var datesSaved = 0
+    /// Whether a date is with its writer. Until it answers nothing opens or closes
+    /// a date panel, so the answer is said in the panel that asked or, with none
+    /// open, in the head, and never in a panel opened since.
+    var dateIsOut = false
+    /// Drops `refusedDate`: it has been read, or a date is about to be asked for
+    /// again and it is not the answer to that one.
+    var forgetRefusedDate: (() -> Void)?
 
     /// Which empty time fields Dan has asked to fill in. Local to the screen and
     /// deliberately not stored: it is a state of this viewing, and reopening the
@@ -342,25 +355,28 @@ struct InvoiceScreenView: View {
                 Self.lineSheet(line, types: presenter.serviceTypes, change: change,
                                close: { lineBeingChanged = nil })
             } else if let day = shootDayBeingChanged, let change = changeTheCorrection {
-                Self.shootDaySheet(day, change: change, close: { shootDayBeingChanged = nil })
+                Self.shootDaySheet(day, refused: refusedDate, change: change, close: cancelTheDate,
+                                   edited: dropTheRefusedDate)
             } else if anotherDateIsOpen, presenter.mayEdit, let save = dueSetter,
                       let first = presenter.dueChoices.first {
-                FloatingSheet(below: 0, escape: { anotherDateIsOpen = false }) {
+                FloatingSheet(below: 0, escape: cancelTheDate) {
                     AnotherDatePanel(due: presenter.due, example: first.day, refused: refusedDate,
-                                     save: save, close: { anotherDateIsOpen = false })
+                                     save: save, close: cancelTheDate, edited: dropTheRefusedDate)
                 }
             } else if workDateIsOpen, let head = presenter.fromScratch,
                       let change = changeFromScratch {
-                // THE REFUSAL OF A WRITE IS SAID IN THE HEAD, under the word that was
-                // pressed, because the panel closes as it saves.
-                FloatingSheet(below: 0, escape: { workDateIsOpen = false }) {
+                FloatingSheet(below: 0, escape: cancelTheDate) {
                     AnotherDatePanel(asks: .workDay, due: head.workDay ?? "",
-                                     example: head.today, refused: nil,
+                                     example: head.today, refused: refusedDate,
                                      save: { change(.workDay($0)) },
-                                     close: { workDateIsOpen = false })
+                                     close: cancelTheDate, edited: dropTheRefusedDate)
                 }
             }
         }
+        // A DATE PANEL CLOSES ON THE ANSWER, never on the press: a date that was
+        // read can still be refused by whatever writes it, and the panel is where
+        // that is said.
+        .onChange(of: datesSaved) { _, _ in closeTheDatePanels() }
         .onChange(of: presenter.fromScratch == nil) { _, gone in
             if gone { workDateIsOpen = false }
         }
@@ -528,17 +544,68 @@ struct InvoiceScreenView: View {
     }
 
     /// The panel that changes the day of one shoot of a correction, as this screen
-    /// floats it. THE REFUSAL OF A WRITE IS SAID IN THE HEAD, because the panel
-    /// closes as it saves.
+    /// floats it.
     static func shootDaySheet(_ day: InvoiceScreenPresenter.Correcting.ShootDay,
+                              refused: String? = nil,
                               change: @escaping (CorrectionChange) -> Void,
-                              close: @escaping () -> Void) -> some View {
+                              close: @escaping () -> Void,
+                              edited: @escaping () -> Void = {}) -> some View {
         FloatingSheet(below: 0, escape: close) {
             AnotherDatePanel(asks: .shootDay, due: day.day, example: day.example,
-                             refused: nil,
+                             refused: refused,
                              save: { change(.shootDay(shoot: day.shoot, $0)) },
-                             close: close)
+                             close: close, edited: edited)
         }
+    }
+
+    // MARK: asking for a date
+
+    /// Whether a date panel is on screen. EACH FLAG WITH THE OVERLAY'S OWN
+    /// CONDITION FOR DRAWING IT, so a refusal that also takes the panel away is
+    /// said in the head in the same pass, not hidden behind a flag with no panel
+    /// under it.
+    private var aDatePanelIsOpen: Bool {
+        (anotherDateIsOpen && canAskAnotherDate)
+            || (workDateIsOpen && presenter.fromScratch != nil && changeFromScratch != nil)
+            || (shootDayBeingChanged != nil && changeTheCorrection != nil)
+    }
+
+    /// A date's refusal where no panel is open to say it: a term chosen from the
+    /// due date's list, which closes on the press, or a date whose panel went
+    /// because the invoice changed underneath the screen.
+    private var refusedDateAtRest: String? {
+        aDatePanelIsOpen ? nil : refusedDate
+    }
+
+    /// Drops the refusal being held, where one is: it has been read, or it is not
+    /// about the date now being asked for.
+    private func dropTheRefusedDate() {
+        if refusedDate != nil { forgetRefusedDate?() }
+    }
+
+    /// Opens a date panel with nothing said in it: a refusal of an earlier date is
+    /// not the answer to the one about to be typed. NOT WHILE A DATE IS WITH ITS
+    /// WRITER, or that date's answer would be said in this panel.
+    private func askForADate(_ open: () -> Void) {
+        guard !dateIsOut else { return }
+        dropTheRefusedDate()
+        open()
+    }
+
+    private func closeTheDatePanels() {
+        anotherDateIsOpen = false
+        workDateIsOpen = false
+        shootDayBeingChanged = nil
+    }
+
+    /// Cancel and Escape. A refusal read in the panel goes with it, or the head
+    /// would start saying it once the panel is gone. NOT WHILE A DATE IS WITH ITS
+    /// WRITER: the date may already be saved, and the answer to the press is what
+    /// closes the panel then.
+    private func cancelTheDate() {
+        guard !dateIsOut else { return }
+        closeTheDatePanels()
+        dropTheRefusedDate()
     }
 
     /// How a test finds the band.
@@ -760,22 +827,24 @@ struct InvoiceScreenView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
             }
-            if let refused {
-                // NEVER RED. A refused write is not something that went wrong
-                // with the invoice, it is a state that changed underneath the
-                // screen, and red belongs only where something genuinely is
-                // (PRD 5.45).
-                Text(refused)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(OvationPalette.soft)
-                    .padding(.top, 4)
-            }
+            if let refused { refusedInTheHead(refused) }
+            if let refusedDateAtRest { refusedInTheHead(refusedDateAtRest) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Column.sideMargin)
         .padding(.top, 14)
         .padding(.bottom, 12)
         .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
+    }
+
+    /// NEVER RED. A refused write is not something that went wrong with the
+    /// invoice, it is a state that changed underneath the screen, and red belongs
+    /// only where something genuinely is (PRD 5.45).
+    private func refusedInTheHead(_ says: String) -> some View {
+        Text(says)
+            .font(.system(size: 12.5))
+            .foregroundStyle(OvationPalette.soft)
+            .padding(.top, 4)
     }
 
     private var headingRow: some View {
@@ -785,7 +854,7 @@ struct InvoiceScreenView: View {
                 // is, because each word here is a control of its own and combining
                 // would swallow all three.
                 FromScratchHeading(client: presenter.client, head: head, change: change,
-                                   askForTheDate: { workDateIsOpen = true })
+                                   askForTheDate: { askForADate { workDateIsOpen = true } })
                     // OFFERED THE ROOM BEFORE THE REST OF THE ROW. Its second row
                     // never shrinks, so where that row is the wider one the head
                     // reads as a fixed width, the row offers it an even share, and
@@ -909,7 +978,7 @@ struct InvoiceScreenView: View {
     /// Change, beside the date it changes, in the held back treatment the settled
     /// design gives every such word.
     private func changeDay(_ day: InvoiceScreenPresenter.Correcting.ShootDay) -> some View {
-        ActionWord(word: "Change", size: 12, press: { shootDayBeingChanged = day },
+        ActionWord(word: "Change", size: 12, press: { askForADate { shootDayBeingChanged = day } },
                    spoken: "Change the date of \(day.name)", treatment: .heldBack)
             .fixedSize()
     }
@@ -1572,7 +1641,8 @@ struct InvoiceScreenView: View {
                            // ONLY WHERE THE PANEL CAN BE DRAWN, the overlay's own
                            // conditions, or the flag would stand with nothing on
                            // screen and the panel would open later, unasked.
-                           askAnotherDate: canAskAnotherDate ? { anotherDateIsOpen = true } : nil)
+                           askAnotherDate: canAskAnotherDate
+                               ? { askForADate { anotherDateIsOpen = true } } : nil)
             Spacer(minLength: 0)
             // THE FOOT DOES NOT REPEAT WHAT THE BODY IS ALREADY ANSWERING, which
             // the presenter decides, because a view deciding it could only be
