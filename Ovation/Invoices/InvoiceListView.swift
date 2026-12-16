@@ -186,9 +186,11 @@ struct InvoiceListView: View {
     }
 
     /// A POSITIVE STATEMENT ON THE HEALTHY DAY (L610). An empty list is the good
-    /// outcome here, not a screen that failed to load, so it says which.
+    /// outcome here, not a screen that failed to load, so it says which. Which
+    /// sentence is the presenter's, because a list emptied by canceled invoices
+    /// is not one where every invoice is paid.
     private var empty: some View {
-        Text("Nothing is waiting. Every invoice is sent, paid and cleared.")
+        Text(presenter.emptySentence)
             .font(.system(size: 13))
             .foregroundStyle(OvationPalette.soft)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

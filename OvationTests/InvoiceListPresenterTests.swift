@@ -122,6 +122,22 @@ struct InvoiceListPresenterTests {
         #expect(list.returning(to: canceled.persistentModelID) == .theRowHasGone)
     }
 
+    @Test("an empty list says every invoice is settled, and says where the canceled ones are when they are all there is")
+    func theEmptyListSaysWhyItIsEmpty() throws {
+        let none = Self.present([])
+        #expect(none.emptySentence == "Nothing is waiting. Every invoice is sent, paid and cleared.")
+
+        let context = try Self.store()
+        let client = Self.client(context, "Harbor Light Opera")
+        let canceled = Self.invoice(context, for: client, shoot: Self.day(-40), number: 1019,
+                                    sent: true)
+        canceled.closure = .cancelled(on: Self.day(-5), reason: "shoot did not happen")
+        let list = Self.present([canceled])
+        #expect(list.bands.isEmpty, "the list is not empty, so its empty sentence is never drawn")
+        #expect(list.emptySentence
+                == "No invoices are on this list, and the cancelled ones are on each client's page.")
+    }
+
     @Test("a search does not reach a canceled invoice, by its client, its shoot or its number")
     func aSearchDoesNotReachACanceledInvoice() throws {
         let context = try Self.store()
