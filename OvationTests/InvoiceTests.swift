@@ -484,9 +484,14 @@ struct InvoiceTests {
         invoice.discount = Discount(percentBasisPoints: 1_250)
         invoice.recordSendState(.sent(route: .foundInTheMailbox, at: Self.shootEnd))
         invoice.number = 1_123
-        invoice.add(Shoot(name: "Autumn concert",
+        // TIMED, so the invoice has a subtotal to read back: an untimed shoot with
+        // no line giving it hours waits on its times, and then has no price.
+        let shoot = Shoot(name: "Autumn concert",
                           when: ShootWhen(startsAt: Self.shootStart, endsAt: Self.shootEnd),
-                          venue: "A hall"))
+                          venue: "A hall")
+        shoot.shotFrom = ClockTime("19:00")
+        shoot.shotUntil = ClockTime("20:00")
+        invoice.add(shoot)
         invoice.add(LineItem.flat(Money(dollars: 625), describedAs: "Photography"))
         try context.save()
 
