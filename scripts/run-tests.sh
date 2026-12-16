@@ -321,14 +321,16 @@ count_lines() { printf '%s' "$1" | grep -c . || true; }
 # run is not stopped for it: the shell and pure suites open no windows, and
 # what they found stands.
 #
-# NOTHING IS READ, WOKEN OR HELD FOR A STAGED RUN THAT NAMES NO LOG. A run with
-# an injected hosted command opens no window, and the runner's own suite stages
-# hundreds of them: reading this Mac's real display there would fail that suite
-# whenever Dan's screen was asleep, and waking it would light his screen once a
-# case. OVATION_DISPLAY_LOG_COMMAND names a stand-in log, and
+# NOTHING IS READ, WOKEN OR HELD FOR A RUN WHOSE HOSTED COMMAND WAS INJECTED AND
+# THAT NAMES NO LOG. Such a run opens no window, and the runner's own suite
+# stages hundreds of them: reading this Mac's real display there would fail that
+# suite whenever Dan's screen was asleep, and waking it would light his screen
+# once a case. OVATION_DISPLAY_LOG_COMMAND names a stand-in log, and
 # OVATION_DISPLAY_WAKE_COMMAND and OVATION_DISPLAY_HOLD_COMMAND stand-ins for
 # the two caffeinate commands. A run that names a log and no wake or hold has
-# neither.
+# neither. A staged run that leaves the hosted command as it is gets the real
+# commands below, so a suite that stages one puts stand-ins for pmset and
+# caffeinate on its path.
 # ---------------------------------------------------------------------------
 DISPLAY_LOG_COMMAND="${OVATION_DISPLAY_LOG_COMMAND:-}"
 DISPLAY_WAKE_COMMAND="${OVATION_DISPLAY_WAKE_COMMAND:-}"

@@ -83,7 +83,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 426
+harness_begin "test runner lock tests" 428
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -2446,6 +2446,23 @@ printf '%s\n' "\$@" > "$ONLY/xcodebuild-args"
 echo "Test run with 3 tests in 1 suite passed"
 STUB
 chmod +x "$ONLY/bin/xcodebuild"
+# To the runner the stand in above is the real xcodebuild, so a case that uses
+# it leaves the hosted command as it is, and the runner then reads the power log
+# and holds the display by commands of its own (ovation#972). Stand-ins for
+# those two commands sit beside it and record what they were asked: a log whose
+# last display event is on, and a hold that waits to be ended as the real one
+# does. Without them each such case reads this Mac's display and holds it on.
+cat > "$ONLY/bin/pmset" <<STUB
+#!/bin/bash
+printf 'pmset %s\n' "\$*" >> "$ONLY/display-commands"
+echo '2001-01-01 00:00:00 -0500 Notification  Display is turned on'
+STUB
+cat > "$ONLY/bin/caffeinate" <<STUB
+#!/bin/bash
+printf 'caffeinate %s\n' "\$*" >> "$ONLY/display-commands"
+case "\$*" in -d*) exec sleep 300 ;; esac
+STUB
+chmod +x "$ONLY/bin/pmset" "$ONLY/bin/caffeinate"
 
 # A CHECKOUT WHOSE APP ONLY FILES ARE UNCHANGED, for every narrowed run that is
 # not about them (ovation#515). A narrowed pure run builds the app when a file the
@@ -2579,10 +2596,20 @@ check "a narrowed hosted run waits on Downbeat's lock and does not run past it" 
 
 # 321g. THE REAL HOSTED COMMAND LINE carries the filter IN PLACE of the whole
 #       hosted target, not beside it.
-rm -f "$ONLY/xcodebuild-args"
-OUT321L="$(ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" ONLY_HOSTED="" only_run --only OvationHostedTests/LaunchTests)"; ST321L=$?
+rm -f "$ONLY/xcodebuild-args" "$ONLY/display-commands"
+OUT321L="$(GITHUB_ACTIONS='' ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" ONLY_HOSTED="" only_run --only OvationHostedTests/LaunchTests)"; ST321L=$?
 check "the real hosted xcodebuild is narrowed to the filter in place of the whole hosted target" \
     "$ST321L:$(grep -cx -- '-only-testing:OvationHostedTests/LaunchTests' "$ONLY/xcodebuild-args" 2>/dev/null):$(grep -cx -- '-only-testing:OvationHostedTests' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1:0"
+# 972Y. THAT RUN READS AND HOLDS THE DISPLAY BY THE RUNNER'S OWN COMMAND LINES
+#       (ovation#972), since its hosted command was not injected: the power log
+#       before and after the suite, and one hold naming the runner's process id.
+#       The stand-ins beside the stand in xcodebuild answer both, so no case
+#       here reads, wakes or holds this Mac's display. GITHUB_ACTIONS is set to
+#       nothing because a GitHub runner holds nothing.
+check "a run with no injected command reads the power log twice and holds the display once, by the runner's own command lines" \
+    "$(grep -cx 'pmset -g log' "$ONLY/display-commands" 2>/dev/null):$(grep -cE '^caffeinate -d -w [0-9]+$' "$ONLY/display-commands" 2>/dev/null):$(grep -c '^caffeinate -u' "$ONLY/display-commands" 2>/dev/null)" "2:1:0"
+check "and the reading it prints is the stand-in's, never this Mac's" \
+    "$(count_of "$OUT321L" 'on at 2001-01-01 00:00:00 -0500\), before the hosted suite')" "1"
 
 # 321g2. A RUN WITH NO INJECTED COMMAND STILL RECORDS ITS WAIT (ovation#368). The
 #        rule that silences staged runs must leave real ones exactly as they were,
