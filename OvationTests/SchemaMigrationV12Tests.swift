@@ -29,6 +29,9 @@ struct SchemaMigrationV12Tests {
                 let line = OvationSchemaV11.LineItem()
                 line.summary = "Concert photography"
                 line.unitAmount = Money(dollars: 450)
+                // HOURS OF ITS OWN, so the invoice has a price to carry across: an
+                // untimed shoot with no line giving it hours waits on its times.
+                line.hours = Hours(whole: 1)
                 line.shoot = shoot
                 line.invoice = sent
                 let message = OvationSchemaV11.SentMessage()
