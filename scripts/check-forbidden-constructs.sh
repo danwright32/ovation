@@ -174,6 +174,36 @@ container built in memory, which reads as one on disk, so a file building one
 and deleting something else is refused until it carries an exemption with its
 reason. It reads the file, not what the folder holds.
 
+RULE TEN, BLOCKING WORK ON THE SHARED DISPATCH POOL (ovation#972). Dispatch's
+global queues share one pool of threads, and it stops growing at a ceiling:
+`kern.wq_max_constrained_threads`, 64 on the Mac this was measured on. Once
+that many threads are waiting, nothing else queued on a global queue runs. A
+thread that waits holds its place in that pool for as long as it waits, so the
+rule refuses what puts blocking work there and what makes a thread wait:
+`DispatchQueue.global`, the same queue written `.global(` where its type is
+inferred or sits on the line above, `concurrentPerform`, a `.wait(` that is not
+awaited (a semaphore's, a group's, a condition's), and `.sync` or
+`.asyncAndWait` onto a queue. Work that blocks goes through `BlockingWork`,
+which starts a thread for it.
+
+NO FILE IS EXEMPT BY BEING THE HELPER. `App/BlockingWork.swift` holds none of
+these, and it is read like every other file, so the pool cannot come back at
+the one place every blocking call goes through. Every line in
+`SHARED_POOL_RULE["shapes"]` is planted by the suite and must be refused, and
+every one in `["allowed"]` must pass.
+
+Its known gaps, stated rather than discovered: it reads NAMES, not types, so a
+method of the app's own called `wait` or `sync` is refused too unless the line
+awaits it; an `await` written on the line above its call reads as a wait that
+blocks; a wait that follows another awaited call on one line is missed, and so
+is a `sync` whose brace opens on the next line. A wait inside work that
+`BlockingWork` already gave a thread is refused as well, because a line cannot
+show where it runs, and takes an exemption with its reason. A method of the
+app's own called `global` and given arguments is refused like the queue. It
+does not look for a sleep, a child process waited on, a lock, a blocking read,
+an `OperationQueue`, a global queue reached through a name of the app's own, or
+a queue the app makes for itself.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -233,9 +263,10 @@ RULES = (
             "so work that BLOCKS a thread never gives it back and enough of them "
             "starve every other await in the app (L241, plan 1.9). Task.detached "
             "reads like 'run this somewhere else', and somewhere else is that same "
-            "fixed pool. Use a dispatch global queue, which grows. Ovation runs "
-            "Vision on every receipt and reads the keychain, which is exactly this "
-            "shape, so the rule is that the tree stays free of it."
+            "fixed pool. Run work that blocks through BlockingWork, which gives it a "
+            "thread of its own. Ovation runs Vision on every receipt and reads the "
+            "keychain, which is exactly this shape, so the rule is that the tree "
+            "stays free of it."
         ),
     },
     {
@@ -598,6 +629,64 @@ SCRATCH_STORE_RULE = {
     ),
 }
 
+# RULE TEN, BLOCKING WORK ON THE SHARED DISPATCH POOL (ovation#972). A pattern
+# over each line of code, in every app file, strings blanked. `shapes` are
+# refused and `allowed` pass, one line each as it would appear in code, and the
+# suite plants each; a shape the pattern learns belongs in one list or the
+# other, or it is judged by a check nothing exercises.
+SHARED_POOL_RULE = {
+    "name": "blocking work on the shared dispatch pool",
+    "shapes": (
+        "DispatchQueue.global().async { copy() }",
+        "DispatchQueue.global(qos: .userInitiated).async { copy() }",
+        "semaphore.wait()",
+        "_ = semaphore.wait(timeout: .now() + 5)",
+        "group.wait()",
+        "condition.wait(until: limit)",
+        "queue.sync { total += 1 }",
+        "DispatchQueue.main.sync { redraw() }",
+        "queue.sync(execute: work)",
+        "queue.sync(flags: .barrier) { total = 0 }",
+        "queue.asyncAndWait { total += 1 }",
+        "group.notify(queue: .global()) { copy() }",
+        "let pool: DispatchQueue = .global(qos: .userInitiated)",
+        ".global(qos: .utility).async { copy() }",
+        "DispatchQueue.concurrentPerform(iterations: 64) { index in copy(index) }",
+    ),
+    "allowed": (
+        "let outcome = await answer.wait()",
+        "guard await gate.wait() == .asked else { return }",
+        "try await gate.wait()",
+        "queue.async { copy() }",
+        "DispatchQueue.main.async { redraw() }",
+        "group.notify(queue: .main) { redraw() }",
+        "process.waitUntilExit()",
+        "defaults.synchronize()",
+        "await BlockingWork.untilItAnswers { copy() }",
+        "let frame = proxy.frame(in: .global)",
+    ),
+    "pattern": re.compile(
+        r"\b(DispatchQueue\s*\.\s*global)\b"
+        r"|\.\s*(wait)\s*\("
+        r"|\.\s*(sync|asyncAndWait)\s*[({]"
+        # Where the type is inferred, or sits on the line above. The paren keeps
+        # SwiftUI's `.global` coordinate space out of it.
+        r"|\.\s*(global)\s*\("
+        r"|\b(concurrentPerform)\b"
+    ),
+    "because": (
+        "Dispatch's global queues share one pool of threads that stops growing at "
+        "a ceiling (64 on the Mac this was measured on), and every block on a "
+        "global queue in the app waits behind it, AppKit's own included. Work that "
+        "blocks there, and a thread made to wait on a semaphore, a group or a sync "
+        "onto a queue, holds its place for as long as it waits, so enough of them "
+        "stop everything else with no error on screen (ovation#972). Run work that "
+        "blocks through BlockingWork, which gives it a thread of its own, and await "
+        "an answer where this waits for one."
+    ),
+}
+_AWAITED = re.compile(r"\bawait\b")
+
 VIEW_TYPE = re.compile(r"\b(?:struct|class|extension)\s+\w+[^{]*?:\s*[^{]*?\bView\b[^{]*\{")
 DRAWING_REGIONS = (
     re.compile(r"\bvar\s+\w+\s*:\s*some\s+View\s*\{"),
@@ -861,6 +950,33 @@ def scratch_store_findings(lines):
             for match in SCRATCH_STORE_RULE["pattern"].finditer(text)]
 
 
+def shared_pool_findings(lines):
+    """(line number, token) for every global queue, wait that blocks, and sync
+    onto a queue. A `.wait(` the same line awaits is async and holds no thread.
+
+    Strings are blanked as well as comments, because a sentence naming one of
+    these has made nothing wait.
+    """
+    findings = []
+    for number, text in strip_comments(lines):
+        code = blank_strings(text)
+        for match in SHARED_POOL_RULE["pattern"].finditer(code):
+            if match.group(1):
+                token = "DispatchQueue.global"
+            elif match.group(2):
+                if _AWAITED.search(code, 0, match.start()):
+                    continue
+                token = ".wait("
+            elif match.group(3):
+                token = "." + match.group(3)
+            elif match.group(4):
+                token = ".global("
+            else:
+                token = "concurrentPerform"
+            findings.append((number, token))
+    return findings
+
+
 def test_file_name(test_root, path):
     """A test file as a finding and an exemption name it: its folder of tests,
     then its path inside that folder."""
@@ -873,7 +989,7 @@ def rule_names():
     return ([rule["name"] for rule in RULES]
             + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"],
                RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"],
-               SCRATCH_STORE_RULE["name"]])
+               SCRATCH_STORE_RULE["name"], SHARED_POOL_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems, test_roots=()):
@@ -985,6 +1101,14 @@ def main(argv):
         for line in SCRATCH_STORE_RULE["deletions"]:
             print(line)
         return 0
+    if "--list-shared-pool" in argv:
+        for shape in SHARED_POOL_RULE["shapes"]:
+            print(shape)
+        return 0
+    if "--list-shared-pool-allowed" in argv:
+        for shape in SHARED_POOL_RULE["allowed"]:
+            print(shape)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -1044,9 +1168,10 @@ def main(argv):
                                 and not relative.replace(os.sep, "/").startswith(
                                     RAW_OWED_RULE["allowed_under"]))
             unordered_pick_applies = (relative, UNORDERED_PICK_RULE["name"]) not in allowed
+            shared_pool_applies = (relative, SHARED_POOL_RULE["name"]) not in allowed
             if (not applying and not drawing_applies and not view_store_applies
                     and not charged_sum_applies and not raw_owed_applies
-                    and not unordered_pick_applies):
+                    and not unordered_pick_applies and not shared_pool_applies):
                 continue
             scanned += 1
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -1072,6 +1197,9 @@ def main(argv):
             if unordered_pick_applies:
                 for number, token in unordered_pick_findings(lines):
                     findings.append((relative, number, token, UNORDERED_PICK_RULE["name"]))
+            if shared_pool_applies:
+                for number, token in shared_pool_findings(lines):
+                    findings.append((relative, number, token, SHARED_POOL_RULE["name"]))
 
     if scanned == 0:
         print(f"CANNOT SCAN: no Swift files under {root}.")
@@ -1122,7 +1250,7 @@ def main(argv):
         # (L11). A rule nobody tripped says nothing.
         fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE,
                                            RAW_OWED_RULE, UNORDERED_PICK_RULE,
-                                           SCRATCH_STORE_RULE)
+                                           SCRATCH_STORE_RULE, SHARED_POOL_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")

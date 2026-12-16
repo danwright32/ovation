@@ -112,8 +112,15 @@ echo "==> the built side: OvationHostedTests/${SUITE}"
 TEST_RUNNER_DESIGN_SCORE_CAPTURE="${CAPTURE}" \
 TEST_RUNNER_DESIGN_SCORE_COMMIT="${COMMIT}" \
 TEST_RUNNER_DESIGN_SCORE_DIRTY="${DIRTY}" \
-  bash "${REPO_ROOT}/scripts/run-tests.sh" --only "OvationHostedTests/${SUITE}" \
-  || no_score "the snapshot suite failed, so the built side was not drawn (above)"
+  bash "${REPO_ROOT}/scripts/run-tests.sh" --only "OvationHostedTests/${SUITE}"
+SNAPSHOT=$?
+# The runner's 8 is a run it could not measure because the display was off and
+# would not come on or stay on. Nothing failed, so it is not called a failure.
+if [ "${SNAPSHOT}" -eq 8 ]; then
+  no_score "the display was off and the test runner could not wake it or keep it on, so the snapshot suite was not measured and the built side was not drawn (above)"
+elif [ "${SNAPSHOT}" -ne 0 ]; then
+  no_score "the snapshot suite failed, so the built side was not drawn (above)"
+fi
 
 echo "==> the score"
 python3 "${TOOLS}/design_score.py" score "${CAPTURE}"

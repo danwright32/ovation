@@ -21,6 +21,12 @@
 //   would be three functions over a type that does not exist, and a clone copies
 //   a pattern AS FIRST WRITTEN including what it does not need (L501).
 //
+//   The work runs on a thread started for it, where the source sends it to a
+//   dispatch global queue. That pool stops growing at a ceiling every block on
+//   a global queue shares, and work abandoned at its deadline never hands its
+//   thread back while the call under it hangs (ovation#972). `untilItAnswers`
+//   is Ovation's too: the same thread with no deadline, for the year end export.
+//
 //   Everything else is taken whole, including the deadline, because both halves
 //   are load bearing and the reasoning for each is measured in the source rather
 //   than asserted.
@@ -105,24 +111,10 @@ nonisolated enum BlockingWork {
     ) async -> BlockingWorkOutcome<Value> {
         let answer = FirstAnswer<Value>()
 
-        // A DISPATCH queue, not `Task.detached`, and this is the load bearing part.
-        //
-        // Swift's cooperative pool has about one thread per core and does not grow: a
-        // task that BLOCKS one never gives it back, and blocking is the entire premise
-        // here, since `SecItemCopyMatching` is what this exists to survive. Measured
-        // 2026-08-22 with `Task.detached`, a suite whose fixtures blocked a handful of
-        // these killed the whole test process partway through, reporting 1835 failures
-        // that were really one starved runtime. In the app the same shape would take
-        // every other await down with it, which is a worse version of the hang #402
-        // was about.
-        //
-        // Dispatch's global queues DO grow their thread pool, so a parked thread costs
-        // one thread rather than a share of the only pool the app has.
-        //
         // Nothing here is cancellable and nothing pretends to be: a blocking C call
         // reads no cancellation flag, so the deadline abandons the wait rather than
-        // stopping the work.
-        DispatchQueue.global(qos: .userInitiated).async {
+        // stopping the work, and the thread it sits on is one no pool was counting on.
+        onAThreadOfItsOwn {
             do {
                 answer.offer(.answered(try body()))
             } catch {
@@ -161,6 +153,38 @@ nonisolated enum BlockingWork {
         // deadline and no longer, because a sleep of the deadline is all it is.
         await timer.value
         return outcome
+    }
+
+    /// Runs `body` off the calling thread and waits for it, however long it takes.
+    ///
+    /// For work whose caller already shows that it is running and has nothing
+    /// shorter to offer than its end. Anything that can hang on a volume or on
+    /// the keychain takes `run` and its deadline, because a wait with no deadline
+    /// cannot fail, it can only hang.
+    static func untilItAnswers<Value: Sendable>(
+        _ body: @escaping @Sendable () -> Value
+    ) async -> Value {
+        await withCheckedContinuation { continuation in
+            onAThreadOfItsOwn { continuation.resume(returning: body()) }
+        }
+    }
+
+    /// Starts `work` on a thread made for it, which ends when `work` returns.
+    ///
+    /// NEITHER SHARED POOL, and this is the load bearing part. Swift's
+    /// cooperative pool has about one thread per core and does not grow, so a
+    /// task that blocks one never gives it back. The pool behind dispatch's
+    /// global queues grows, but only to a ceiling (64 threads on the Mac this
+    /// was measured on), and every block on a global queue in the process waits
+    /// behind that ceiling, AppKit's own included. Work that is stuck past its
+    /// deadline holds its thread until the call under it returns, so on either
+    /// pool enough of it stops everything else that pool runs (ovation#972). On
+    /// a thread of its own it costs that thread and nothing else.
+    private static func onAThreadOfItsOwn(_ work: @escaping @Sendable () -> Void) {
+        let thread = Thread { autoreleasepool(invoking: work) }
+        thread.name = "Ovation blocking work"
+        thread.qualityOfService = .userInitiated
+        thread.start()
     }
 }
 

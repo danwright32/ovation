@@ -256,9 +256,11 @@ gate_check check-identity-leaks.sh "a real identity appears in the tree."
 
 # The constructs Ovation has ruled out: floating point money (plan 1.4), the
 # ambient calendar (plan 1.5), blocking work on the cooperative pool (plan 1.9),
-# and disk work in the code that draws a screen (ovation#255). One of its rules
-# reads the tests in place of the app: a test that opens a store on disk may not
-# delete by hand (ovation#973). The scanner's own output names which rule fired
+# disk work in the code that draws a screen (ovation#255), and blocking work on
+# the shared dispatch pool, a global queue or a thread made to wait
+# (ovation#972). One of its rules reads the tests in place of the app: a test
+# that opens a store on disk may not delete by hand (ovation#973). The scanner's
+# own output names which rule fired
 # and why, so this line does not repeat one of them as though it were the only
 # one. Fast: it walks Swift files and prints paths, line numbers and type names
 # only.
@@ -826,6 +828,18 @@ elif [ "${STATUS}" -eq 2 ]; then
     echo "pre-push: push contains something those suites judge. Push refused." >&2
     echo "pre-push: build both configurations first, which is what makes them" >&2
     echo "pre-push: measurable: bash scripts/build-products.sh" >&2
+    exit 1
+elif [ "${STATUS}" -eq 8 ]; then
+    # THE DISPLAY WAS OFF, SO THE HOSTED SUITE WAS NOT MEASURED (ovation#972).
+    # The runner wakes a display it finds off and holds it on for the suite, so
+    # this is the display that stayed off after the wake or went off although it
+    # was held. REFUSED, by the rule above: a suite that could not measure
+    # something this push contains is not a pass, and the hosted suite runs only
+    # for a push the Xcode phase reads. And never called red, because nothing
+    # failed.
+    echo "pre-push: the display was off, and the runner could not wake it or keep it on" >&2
+    echo "pre-push: (see above), so the hosted suite was not measured. That is neither a" >&2
+    echo "pre-push: red suite nor a green one. Push refused. Push again once the display is on." >&2
     exit 1
 elif [ "${STATUS}" -ne 0 ]; then
     echo "pre-push: the suite is RED. Push refused." >&2

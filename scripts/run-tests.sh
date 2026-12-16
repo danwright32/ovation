@@ -299,6 +299,60 @@ test_domains() {
 
 count_lines() { printf '%s' "$1" | grep -c . || true; }
 
+# ---------------------------------------------------------------------------
+# A HOSTED SUITE RUN WITH THE DISPLAY OFF IS UNMEASURED (ovation#972).
+#
+# A window opened while the display is off never finishes its animation, so the
+# hosted suite hangs or fails there for a reason that is not in the code. The
+# measurement, and how the display is read, are in lib/display-state.sh.
+#
+# THE DISPLAY IS READ TWICE: before the wait for the sibling locks, so a display
+# that cannot be brought on costs no wait and no hosted run, and again when the
+# suite ends, because in the hang this was written against the display went off
+# half an hour into the run.
+#
+# A DISPLAY FOUND OFF BEFORE THE SUITE IS WOKEN FOR THE RUN, and held on until
+# the suite has been read, because pushes are made overnight while the display
+# sleeps and a refusal there would stop every one of them. Only a display that
+# stayed off after the wake, or one that went off during the run although it was
+# held, makes the run UNMEASURED: exit 8, its own code, never a pass and never
+# the suite's own failure. What the suite did to this Mac is still judged, so a
+# deleted live store or a write to live data stays a refusal. The rest of the
+# run is not stopped for it: the shell and pure suites open no windows, and
+# what they found stands.
+#
+# NOTHING IS READ, WOKEN OR HELD FOR A RUN WHOSE HOSTED COMMAND WAS INJECTED AND
+# THAT NAMES NO LOG. Such a run opens no window, and the runner's own suite
+# stages many of them: reading this Mac's real display there would fail that
+# suite whenever Dan's screen was asleep, and waking it would light his screen
+# once a case. OVATION_DISPLAY_LOG_COMMAND names a stand-in log, and
+# OVATION_DISPLAY_WAKE_COMMAND and OVATION_DISPLAY_HOLD_COMMAND stand-ins for
+# the two caffeinate commands. A run that names a log and no wake or hold has
+# neither. A staged run that leaves the hosted command as it is gets the real
+# commands below, so a suite that stages one puts stand-ins for pmset and
+# caffeinate on its path.
+# ---------------------------------------------------------------------------
+DISPLAY_LOG_COMMAND="${OVATION_DISPLAY_LOG_COMMAND:-}"
+DISPLAY_WAKE_COMMAND="${OVATION_DISPLAY_WAKE_COMMAND:-}"
+DISPLAY_HOLD_COMMAND="${OVATION_DISPLAY_HOLD_COMMAND:-}"
+# Slept between two readings of the power log after the wake.
+DISPLAY_WAKE_POLL_SECONDS="${OVATION_DISPLAY_WAKE_POLL_SECONDS:-2}"
+if [ -z "${DISPLAY_LOG_COMMAND}" ] && [ -z "${HOSTED_TEST_COMMAND}" ]; then
+  DISPLAY_LOG_COMMAND="pmset -g log"
+  # `-u` declares user activity, which turns the display on. `-d -w` holds it on
+  # until the process named after it ends, and the runner's own id is added
+  # where the hold is started.
+  [ -n "${DISPLAY_WAKE_COMMAND}" ] || DISPLAY_WAKE_COMMAND="caffeinate -u -t 3"
+  [ -n "${DISPLAY_HOLD_COMMAND}" ] || DISPLAY_HOLD_COMMAND="caffeinate -d -w"
+fi
+# Empty while every reading said on or could not tell; `before` or `after` once
+# one said off and nothing brought it back.
+DISPLAY_OFF=""
+DISPLAY_OFF_SINCE=""
+DISPLAY_WAKE_TRIED=""
+DISPLAY_HELD=""
+DISPLAY_HOLD_PID=""
+
 # A STORE DELETED WHILE STILL OPEN FAILS THE RUN (ovation#632). SQLite prints
 # "vnode unlinked while in use" when a test removes a store that a container
 # still holds, and every case still passes, so the line scrolled by on every run
@@ -459,9 +513,22 @@ release_locks() {
 # foreground command exits normally after the shell got INT, bash takes that
 # command as having handled it and does not run this trap. Ctrl+C, and `kill`
 # (TERM) to this pid, both stop the run.
-trap release_locks EXIT
-trap 'release_locks; exit 130' INT
-trap 'release_locks; exit 143' TERM
+#
+# THE HOLD ON THE DISPLAY ENDS WITH THE RUN, NEVER WITH A LOCK (ovation#972).
+# release_locks is also called in the middle of the wait, each time this run
+# takes Downbeat's lock and finds Overture's busy, and a hold let go there left
+# the rest of the wait and the whole hosted suite unheld. So the hold is let go
+# only here, on the way out, and by lib/display-state.sh once the suite has been
+# read. DISPLAY_HOLD_PID is set only once that library has started one.
+release_on_the_way_out() {
+  release_locks
+  if [ -n "${DISPLAY_HOLD_PID:-}" ]; then
+    display_release
+  fi
+}
+trap release_on_the_way_out EXIT
+trap 'release_on_the_way_out; exit 130' INT
+trap 'release_on_the_way_out; exit 143' TERM
 
 # Ovation does not own flock, it inherits the dependency from Overture, so this
 # is the one that will be absent on a fresh machine. Say so BY NAME with the
@@ -1488,6 +1555,12 @@ else
   # exit 0, so a renamed target would silently stop running these while the gate
   # stayed green (L98, L288). The count is read back and a run that executed no
   # tests is refused.
+  # Sourced here and not at the top: what the push gate counts as read by the
+  # Xcode phase is derived from this region, and a change to how the display is
+  # read is a change to whether the hosted suite runs.
+  # shellcheck source=lib/display-state.sh
+  require_lib "${REPO_ROOT}/scripts/lib/display-state.sh"
+  . "${REPO_ROOT}/scripts/lib/display-state.sh"
   if [ "${STATUS}" -eq 0 ]; then
     if [ "${ONLY_TARGET}" = "OvationTests" ]; then
       # The filter is in the pure suite, so the hosted half has nothing to run and
@@ -1500,6 +1573,14 @@ else
       # with an injected command, so the real hosted run would be meaningless here.
       # No lock is taken for a suite that does not run.
       echo "==> Hosted suite skipped: the pure command was injected and no hosted one was."
+    elif display_is_off before; then
+      # Asked before the wait for the sibling locks, so neither is taken for a
+      # suite that will not run. A display found off has been woken by here, and
+      # this is the one that stayed off.
+      echo "==> UNMEASURED: the display is off (the power log's last display event: off at ${DISPLAY_OFF_SINCE}),"
+      echo "    so the hosted suite was NOT run and neither test lock was taken (ovation#972)."
+      echo "    A window opened while the display is off never finishes its animation, so the"
+      echo "    suite hangs or fails for a reason that is not in the code."
     else
       # WHO WENT AHEAD, AND A RECORD OF EVERY WAIT (ovation#236).
       #
@@ -1837,7 +1918,18 @@ else
       echo "==> ${SHOT_COUNT} screenshots captured into ${SHOT_DIR}."
     fi
 
-    if [ "${HOSTED_STATUS}" -ne 0 ]; then
+    if display_is_off after; then
+      # The suite's own verdict is set aside, passing or failing: neither was
+      # measured. What it did to this Mac is still judged.
+      echo "==> UNMEASURED: the display was off when the hosted suite ended (the power log's last"
+      echo "    display event: off at ${DISPLAY_OFF_SINCE}). What the suite reported, exit ${HOSTED_STATUS}, is not a"
+      echo "    measurement of the code: a window opened while the display is off never finishes"
+      echo "    its animation (ovation#972)."
+      if grep -qF "${VNODE_MARKER}" <<<"${HOSTED_OUTPUT}"; then
+        refuse_deleted_live_store <<<"${HOSTED_OUTPUT}"
+        STATUS=7
+      fi
+    elif [ "${HOSTED_STATUS}" -ne 0 ]; then
       STATUS="${HOSTED_STATUS}"
     # A HERE STRING, NOT A PIPE (ovation#241). This asked
     # `printf ... | grep -qE ...`, and under the `set -o pipefail` at the top of
@@ -1928,15 +2020,64 @@ if [ -n "${DOMAINS_BRACKETED}" ]; then
   fi
 fi
 
+# A DISPLAY THAT WAS OFF ENDS THE RUN UNMEASURED, with its own code (ovation#972).
+# It never overwrites a real failure: a red shell or pure suite, a leak into live
+# data and a preference domain left behind have each set their own code by here.
+#
+# THE CODE IS ONE THING AND WHAT THE END SAYS IS ANOTHER. The run ends with one
+# code, the first of a failure, the display's 8 and the shell suites' 2. Every
+# part that was not measured is still said here whichever of them that is, and
+# the display's lines claim that nothing else went wrong only when nothing did:
+# a reader of the end of a run takes what it does not mention as measured.
+FAILED_WITH="${STATUS}"
+if [ -n "${DISPLAY_OFF}" ]; then
+  if [ "${FAILED_WITH}" -eq 0 ]; then
+    DISPLAY_VERDICT="==> The run is UNMEASURED:"
+  else
+    DISPLAY_VERDICT="==> ALSO UNMEASURED:"
+  fi
+  if [ "${DISPLAY_OFF}" = before ] && [ -n "${DISPLAY_WAKE_TRIED}" ]; then
+    echo "${DISPLAY_VERDICT} the display was off and stayed off after the runner tried to wake it, so the hosted suite did not run." >&2
+  elif [ "${DISPLAY_OFF}" = before ]; then
+    echo "${DISPLAY_VERDICT} the display was off, so the hosted suite did not run." >&2
+  else
+    echo "${DISPLAY_VERDICT} the display was off by the time the hosted suite ended." >&2
+    if [ -n "${DISPLAY_HELD}" ]; then
+      echo "    The runner asked macOS to keep the display on for the run, and the power log says it went off all the same." >&2
+    fi
+  fi
+  if [ "${FAILED_WITH}" -ne 0 ]; then
+    echo "    The run had already failed with exit ${FAILED_WITH}, and that stands." >&2
+  else
+    if [ -n "${SHELL_UNMEASURED}" ]; then
+      echo "    That is not a pass and not a failure. Nothing in the run failed, and the shell suites could not all measure either (below)." >&2
+    else
+      echo "    That is not a pass and not a failure. Nothing else in the run failed." >&2
+    fi
+    echo "    Run this again once the display is on." >&2
+    STATUS=8
+  fi
+fi
+
 # A SHELL SUITE THAT COULD NOT MEASURE ENDS THE RUN NON-ZERO, at the END rather
 # than where it was found (ovation#139). It keeps its own code, 2, so a caller
 # can tell "something is broken" from "something went unchecked", which is the
 # distinction the suites themselves went to trouble to draw and which this
-# runner used to collapse (L11, L260). It never overwrites a real failure.
-if [ "${STATUS}" -eq 0 ] && [ -n "${SHELL_UNMEASURED}" ]; then
-  echo "==> The run is CANNOT MEASURE: every suite that could run passed, and at" >&2
-  echo "    least one could not measure. Nothing is known about what it covers." >&2
-  STATUS=2
+# runner used to collapse (L11, L260). It never overwrites a real failure, nor
+# the display's code, and it is said beside either.
+if [ -n "${SHELL_UNMEASURED}" ]; then
+  if [ "${STATUS}" -eq 0 ]; then
+    echo "==> The run is CANNOT MEASURE: every suite that could run passed, and at" >&2
+    echo "    least one could not measure. Nothing is known about what it covers." >&2
+    STATUS=2
+  elif [ "${FAILED_WITH}" -eq 0 ]; then
+    echo "==> AND CANNOT MEASURE: every shell suite that could run passed, and at least" >&2
+    echo "    one could not measure. Nothing is known about what it covers. The run" >&2
+    echo "    still ends with the display's code, ${STATUS}." >&2
+  else
+    echo "==> ALSO CANNOT MEASURE: at least one shell suite could not measure. Nothing" >&2
+    echo "    is known about what it covers. The run still ends with its failure, exit ${STATUS}." >&2
+  fi
 fi
 
 # Judge by the EXIT CODE, never by a line of output: a tool's final line is
