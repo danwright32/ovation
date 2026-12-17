@@ -2,7 +2,7 @@
 ''''exec python3 "$0" "$@" #'''
 # Started with bash, the line above runs this file under python3 instead (ovation#257).
 __doc__ = """Refuse a construct Ovation has ruled out, anywhere in its app sources,
-and one more in its tests (rule nine).
+and two more in its tests (rules nine and eleven).
 
 ovation#53 (plan 1.4) and ovation#54 (plan 1.5). ONE scanner, several rules.
 The rules share the walk, the comment stripping, the word boundary matching, the
@@ -149,8 +149,9 @@ without a dot inside its own model (`allocations.first` in `Payment`) is missed;
 so are a subscript (`[0]`), `prefix`, `dropFirst` and `randomElement`, and a
 `for` loop that breaks on its first member. The alternative is a Swift parser.
 
-RULE NINE, A SCRATCH STORE DELETED BY HAND (ovation#973). The one rule that
-reads the TEST sources, and no other rule does. A store's file closes late once
+RULE NINE, A SCRATCH STORE DELETED BY HAND (ovation#973). One of the two rules
+that read the TEST sources, rule eleven being the other, and no rule reading the
+app reads them. A store's file closes late once
 its container is released, so a test that removes its store's folder itself can
 remove it while SQLite still has the file open. SQLite reports that as "vnode
 unlinked while in use" and the test runner refuses the whole run, though every
@@ -204,6 +205,31 @@ does not look for a sleep, a child process waited on, a lock, a blocking read,
 an `OperationQueue`, a global queue reached through a name of the app's own, or
 a queue the app makes for itself.
 
+RULE ELEVEN, A CLICK WHOSE FAILURE IS DISCARDED (ovation#922). Read in the test
+sources, like rule nine. `RealClick.click` and `RealClick.sweep` throw
+`NotDelivered` when a click could not reach a key window or the screen is
+locked. A test that throws that away reads a click that never arrived as a
+click that pressed nothing, so a case expecting no press passes on a click
+nobody saw. The rule refuses a click under `try?` or `try!`: written directly
+before it, with `await` or a line break between, or anywhere earlier in its
+statement on that line (`#expect((try? RealClick.click(...)) != nil)`). It also
+refuses a click inside a `do` block that has a `catch`, whatever the catch
+holds, because a catch that records nothing passes the case and one that does
+record is a second way of saying what `#expect(throws:)` already says. In the
+file declaring `RealClick` a click is also read without the type's name, so the
+helper cannot discard its own clicks. Every line in `["shapes"]` is planted and
+must be refused, and every one in `["allowed"]` must pass (L1).
+
+Its known gaps, stated rather than discovered: a click made by another helper
+that itself discards it, unless that helper is written in the file declaring
+`RealClick`; a click passed on as a function value and called later; a click
+in a closure something else runs and whose error it drops (a `Task` nobody
+awaits, a `Result` built and never read, a `try?` before a closure that is not
+on the click's line); a `try?` cut off from its click by a `;` on the same line;
+and `#expect(throws: (any Error).self)`, which accepts the click not arriving as
+the outcome a case expects. A catch that rethrows or records the error is
+refused too, and takes an exemption with its reason.
+
 RULE TWELVE, A BARE SAVE (ovation#962, ovation#1013). Every write to the store
 goes through `ModelContainer.saveUndoingOnFailure`, in `Persistence/UndoingSave.swift`,
 which makes the write in a context of its own and drops that context when the
@@ -242,7 +268,7 @@ root exits 0 and reads as coverage, and Ovation's own tree was five files old
 when this was written.
 
 Seams: OVATION_CONSTRUCT_SCAN_ROOT, OVATION_CONSTRUCT_ALLOWLIST and
-OVATION_CONSTRUCT_TEST_ROOTS, the folders of tests rule nine reads, one to a
+OVATION_CONSTRUCT_TEST_ROOTS, the folders of tests rules nine and eleven read, one to a
 line. Under a seamed scan root the tests are read only where that seam names
 them, so a throwaway app root never brings the real tests with it.
 
@@ -608,15 +634,17 @@ def unordered_pick_findings(lines):
                 break
     return findings
 
+# The folders of tests rules nine and eleven read, and no other rule does.
+TEST_ROOTS = ("OvationTests", "OvationHostedTests")
+
 # RULE NINE, A SCRATCH STORE DELETED BY HAND (ovation#973). Read in the test
-# sources only, and the only rule read there. A file is under it once it names
+# sources only, as rule eleven is. A file is under it once it names
 # an opener, and every deleter in such a file is a finding. `opens` and
 # `deletions` are one line each, written as they would appear in a test, and the
 # suite plants each one; a token added to either pattern belongs in its list too,
 # or it is refused by a check nothing exercises (L217).
 SCRATCH_STORE_RULE = {
     "name": "a scratch store deleted by hand",
-    "roots": ("OvationTests", "OvationHostedTests"),
     "helper": "ScratchStore.swift",
     "openers": ("ModelContainer(", "container(at:", "sqlite3_open", "sqlite3_open_v2",
                 "sqlite3_open16", "EarlierVersionStore"),
@@ -703,6 +731,59 @@ SHARED_POOL_RULE = {
     ),
 }
 _AWAITED = re.compile(r"\bawait\b")
+
+# RULE ELEVEN, A CLICK WHOSE FAILURE IS DISCARDED (ovation#922). Read in the test
+# sources only, over each file's code with comments stripped and strings blanked.
+# `shapes` are refused and `allowed` pass, one line each as it would appear in a
+# test, and the suite plants each; a shape the patterns learn belongs in one list
+# or the other, or it is judged by a check nothing exercises.
+DISCARDED_CLICK_RULE = {
+    "name": "a click whose failure is discarded",
+    "shapes": (
+        "try? RealClick.click(at: point, in: window)",
+        "try! RealClick.click(at: point, in: window)",
+        "_ = try? RealClick.click(at: point, in: window)",
+        "try? await RealClick.click(at: point, in: window)",
+        "try? RealClick.sweep(x: x, in: window) {}",
+        "let sent = try? RealClick.sweep(x: x, in: window, step: 4) {}",
+        "_ = try! RealClick.sweep(x: x, in: window) {}",
+        "#expect((try? RealClick.click(at: point, in: window)) != nil)",
+        "_ = try? withoutFailing { try RealClick.click(at: point, in: window) }",
+        "do { try RealClick.click(at: point, in: window) } catch {}",
+        "do { try RealClick.sweep(x: x, in: window) {} } catch { print(error) }",
+        "do { try RealClick.click(at: point, in: window) } catch let error as RealClick.NotDelivered { print(error) }",
+    ),
+    "allowed": (
+        "try RealClick.click(at: point, in: window)",
+        "try await RealClick.click(at: point, in: window)",
+        "let sent = try RealClick.sweep(x: x, in: window, step: 4) {}",
+        "#expect(throws: RealClick.NotDelivered.self) { try RealClick.click(at: point, in: window) }",
+        "do { try RealClick.click(at: point, in: window) }",
+        "let window = try? RealClick.host(view, size: size)",
+        "let posted = try? RealClick.clicksPosted()",
+        "try? panel.click(at: point)",
+        "let data = try? Data(contentsOf: url); try RealClick.click(at: point, in: window)",
+    ),
+    "call": re.compile(r"\bRealClick\s*\.\s*(?:click|sweep)\b"),
+    # Inside the helper, `click(` and `Self.click(` reach the same function.
+    "call_in_helper": re.compile(
+        r"(?:\b(?:RealClick|Self|self)\s*\.\s*|(?<![.\w]))(?:click|sweep)\b(?=\s*\()"),
+    "declares": re.compile(r"\b(?:enum|struct|class|extension)\s+RealClick\b"),
+    "declared": re.compile(r"\bfunc\s+\Z"),
+    "forced_on_line": re.compile(r"\btry\s*([?!])"),
+    # A try? ending the line above, with an await between, still covers the call.
+    "forced_before": re.compile(r"\btry\s*([?!])(?:\s|\bawait\b)*\Z"),
+    "do_block": re.compile(r"\bdo\s*\{"),
+    "then_catch": re.compile(r"\s*catch\b"),
+    "because": (
+        "RealClick.click and RealClick.sweep throw NotDelivered when a click could "
+        "not reach a key window or the screen is locked. Under try?, try! or a "
+        "catch, a click that never arrived reads as one that pressed nothing, so "
+        "a case expecting no press passes on a click nobody saw (ovation#922). "
+        "Call it with a plain try, so the case fails naming why, or expect the "
+        "failure with #expect(throws: RealClick.NotDelivered.self)."
+    ),
+}
 
 # RULE TWELVE, A BARE SAVE (ovation#962, ovation#1013). A pattern over each line
 # of code, in every app file, strings blanked. `shapes` are refused and `allowed`
@@ -1051,6 +1132,45 @@ def shared_pool_findings(lines):
     return findings
 
 
+def discarded_click_findings(lines):
+    """(line number, how it is discarded) for every click under `try?`, `try!` or
+    a `do` block with a `catch`.
+
+    Strings are blanked as well as comments, because a sentence naming a
+    discarded click has discarded nothing.
+    """
+    rule = DISCARDED_CLICK_RULE
+    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    in_helper = rule["declares"].search(code) is not None
+    calls = rule["call_in_helper"] if in_helper else rule["call"]
+    caught = []
+    for match in rule["do_block"].finditer(code):
+        start = match.end() - 1
+        end = matching_brace(code, start)
+        if rule["then_catch"].match(code, end + 1):
+            caught.append((start, end))
+    findings = []
+    for call in calls.finditer(code):
+        start = call.start()
+        line_start = code.rfind("\n", 0, start) + 1
+        if in_helper and rule["declared"].search(code, line_start, start):
+            continue
+        statement = code[line_start:start]
+        statement = statement[statement.rfind(";") + 1:]
+        forced = rule["forced_on_line"].findall(statement)
+        if not forced:
+            before = rule["forced_before"].search(code, max(0, start - 300), start)
+            forced = [before.group(1)] if before else []
+        if forced:
+            token = "try" + forced[-1]
+        elif any(open_at < start < close_at for open_at, close_at in caught):
+            token = "catch"
+        else:
+            continue
+        findings.append((code.count("\n", 0, start) + 1, token))
+    return findings
+
+
 def bare_save_findings(lines):
     """(line number, token) for every save with no arguments, and every
     `ModelContext.save` named without being called.
@@ -1077,7 +1197,8 @@ def rule_names():
     return ([rule["name"] for rule in RULES]
             + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"],
                RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"],
-               SCRATCH_STORE_RULE["name"], SHARED_POOL_RULE["name"], BARE_SAVE_RULE["name"]])
+               SCRATCH_STORE_RULE["name"], SHARED_POOL_RULE["name"],
+               DISCARDED_CLICK_RULE["name"], BARE_SAVE_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems, test_roots=()):
@@ -1132,7 +1253,7 @@ def parse_allowlist(entries, root, problems, test_roots=()):
             continue
         # A rule never reads the other folder, so pairing a file with it there
         # exempts nothing while reading as an exemption, as an unknown rule does.
-        test_only = rule == SCRATCH_STORE_RULE["name"]
+        test_only = rule in (SCRATCH_STORE_RULE["name"], DISCARDED_CLICK_RULE["name"])
         if in_the_tests and not in_the_app and not test_only:
             problems.append(
                 f"the allowlist entry '{path}' exempts a test file from '{rule}', "
@@ -1197,6 +1318,14 @@ def main(argv):
         for shape in SHARED_POOL_RULE["allowed"]:
             print(shape)
         return 0
+    if "--list-discarded-click" in argv:
+        for shape in DISCARDED_CLICK_RULE["shapes"]:
+            print(shape)
+        return 0
+    if "--list-discarded-click-allowed" in argv:
+        for shape in DISCARDED_CLICK_RULE["allowed"]:
+            print(shape)
+        return 0
     if "--list-bare-save" in argv:
         for shape in BARE_SAVE_RULE["shapes"]:
             print(shape)
@@ -1224,7 +1353,7 @@ def main(argv):
     elif os.environ.get("OVATION_CONSTRUCT_SCAN_ROOT"):
         test_roots = []
     else:
-        test_roots = [os.path.join(repo_root, name) for name in SCRATCH_STORE_RULE["roots"]]
+        test_roots = [os.path.join(repo_root, name) for name in TEST_ROOTS]
     test_roots = [os.path.abspath(test_root) for test_root in test_roots]
     for test_root in test_roots:
         if not os.path.isdir(test_root):
@@ -1308,8 +1437,9 @@ def main(argv):
         print("             exactly what a clean tree does.")
         return 2
 
-    # The tests, under rule nine alone. A file exempt from it is not read and
-    # not counted, and neither is the helper, which is where the deletion lives.
+    # The tests, under rules nine and eleven alone. A file exempt from both is
+    # not read and not counted. The scratch store helper, where the deletion
+    # lives, is left out of rule nine only.
     tested = 0
     for test_root in test_roots:
         seen = 0
@@ -1320,17 +1450,23 @@ def main(argv):
                     continue
                 seen += 1
                 path = os.path.join(directory, filename)
-                if path == os.path.join(test_root, SCRATCH_STORE_RULE["helper"]):
-                    continue
                 name = test_file_name(test_root, path)
-                if (name, SCRATCH_STORE_RULE["name"]) in allowed:
+                scratch_store_applies = (
+                    path != os.path.join(test_root, SCRATCH_STORE_RULE["helper"])
+                    and (name, SCRATCH_STORE_RULE["name"]) not in allowed)
+                discarded_click_applies = (name, DISCARDED_CLICK_RULE["name"]) not in allowed
+                if not scratch_store_applies and not discarded_click_applies:
                     continue
                 tested += 1
                 read_here += 1
                 with open(path, "r", encoding="utf-8", errors="replace") as handle:
                     lines = handle.read().splitlines()
-                for number, token in scratch_store_findings(lines):
-                    findings.append((name, number, token, SCRATCH_STORE_RULE["name"]))
+                if scratch_store_applies:
+                    for number, token in scratch_store_findings(lines):
+                        findings.append((name, number, token, SCRATCH_STORE_RULE["name"]))
+                if discarded_click_applies:
+                    for number, token in discarded_click_findings(lines):
+                        findings.append((name, number, token, DISCARDED_CLICK_RULE["name"]))
         if seen == 0:
             print(f"CANNOT SCAN: no Swift files under {test_root}.")
             print("             That is not a pass: a scanner with nothing to read reports")
@@ -1338,8 +1474,8 @@ def main(argv):
             return 2
         if read_here == 0:
             print(f"CANNOT SCAN: no Swift file under {test_root} was read: each one is")
-            print("             the helper or exempt from the scratch store rule. That is")
-            print("             not a pass, for the same reason.")
+            print("             exempt from every rule reading the tests. That is not a")
+            print("             pass, for the same reason.")
             return 2
 
     if findings:
@@ -1351,7 +1487,8 @@ def main(argv):
         # (L11). A rule nobody tripped says nothing.
         fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE,
                                            RAW_OWED_RULE, UNORDERED_PICK_RULE,
-                                           SCRATCH_STORE_RULE, SHARED_POOL_RULE, BARE_SAVE_RULE)
+                                           SCRATCH_STORE_RULE, SHARED_POOL_RULE,
+                                           DISCARDED_CLICK_RULE, BARE_SAVE_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")
@@ -1365,7 +1502,7 @@ def main(argv):
               "no forbidden constructs.")
     else:
         print(f"OK: scanned {scanned} Swift file(s) under {root}, no forbidden constructs.")
-        print("    No test sources were named, so the scratch store rule read none.")
+        print("    No test sources were named, so the rules reading the tests read none.")
     return 0
 
 

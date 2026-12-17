@@ -64,6 +64,14 @@ POOLED_COUNT="$(printf '%s\n' "$POOLED" | grep -c .)"
 UNPOOLED="$([ -x "./$TARGET" ] && "./$TARGET" --list-shared-pool-allowed 2>/dev/null)"
 UNPOOLED_COUNT="$(printf '%s\n' "$UNPOOLED" | grep -c .)"
 
+# The discarded click rule's shapes are a TENTH and ELEVENTH list (ovation#922):
+# the clicks whose failure to arrive is thrown away, and the clicks and other
+# lines it must let through, one line each as it would be written in a test.
+DISCARDED="$([ -x "./$TARGET" ] && "./$TARGET" --list-discarded-click 2>/dev/null)"
+DISCARDED_COUNT="$(printf '%s\n' "$DISCARDED" | grep -c .)"
+CLICKS_KEPT="$([ -x "./$TARGET" ] && "./$TARGET" --list-discarded-click-allowed 2>/dev/null)"
+CLICKS_KEPT_COUNT="$(printf '%s\n' "$CLICKS_KEPT" | grep -c .)"
+
 # The bare save rule's shapes are a TWELFTH and THIRTEENTH list (ovation#962): the
 # saves it must refuse and the lines it must let through, one line each as it
 # would be written.
@@ -77,6 +85,7 @@ harness_begin "forbidden construct tests" \
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
+       + 18 + 2 * DISCARDED_COUNT + CLICKS_KEPT_COUNT
        + 11 + 2 * BARESAVES_COUNT + UNDOINGSAVES_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
@@ -447,13 +456,14 @@ check "and the exempted rule is not" \
 # is the state in which a scanner reports exactly what a clean tree does (L98).
 # With exemptions per rule, everything means every rule that reads the app for
 # every app file, so the entries are derived from the rules the script declares
-# rather than typed here. The one rule that reads only the tests is left out,
-# since an app file cannot be exempted from it.
+# rather than typed here. The rules that read only the tests are left out,
+# since an app file cannot be exempted from them.
 EVERYTHING="$WORK/everything-allowed"
 mkdir -p "$EVERYTHING"
 printf 'let progress: Double = 0\n' > "$EVERYTHING/Animation.swift"
 EVERY_RULE="$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null \
     | grep -v -x 'a scratch store deleted by hand' \
+    | grep -v -x 'a click whose failure is discarded' \
     | sed 's/^\(.*\)$/Animation.swift : \1 # the only file, and it is exempt from this rule/')"
 check_exit "an allowlist covering every rule for every file refuses rather than passing" \
     2 status_on "$EVERYTHING" "$EVERY_RULE"
@@ -935,10 +945,12 @@ check "and the refusal says that rule reads only the tests" \
 EXEMPTED="$WORK/store-all-exempt/OvationTests"
 mkdir -p "$EXEMPTED"
 printf 'struct QuietTests {\n    func aCase() {}\n}\n' > "$EXEMPTED/QuietTests.swift"
-check_exit "a folder of tests whose every file is exempt is not a pass" 2 \
-    tests_status_on "$EXEMPTED" "OvationTests/QuietTests.swift : a scratch store deleted by hand # the only file"
+EXEMPT_FROM_BOTH="OvationTests/QuietTests.swift : a scratch store deleted by hand # the only file
+OvationTests/QuietTests.swift : a click whose failure is discarded # the only file"
+check_exit "a folder of tests whose every file is exempt from every rule reading it is not a pass" 2 \
+    tests_status_on "$EXEMPTED" "$EXEMPT_FROM_BOTH"
 check "and it says nothing there was read" \
-    "$(tests_run_on "$EXEMPTED" "OvationTests/QuietTests.swift : a scratch store deleted by hand # the only file" \
+    "$(tests_run_on "$EXEMPTED" "$EXEMPT_FROM_BOTH" \
         | grep -c "^CANNOT SCAN: no Swift file under $EXEMPTED was read")" "1"
 
 APPSIDE="$WORK/store-app-side"
@@ -959,7 +971,7 @@ MONEYTEST="$WORK/store-other-rules/OvationTests"
 mkdir -p "$MONEYTEST"
 printf 'struct TimingTests {\n    let seconds: Double\n    let zone = TimeZone.current\n}\n' \
     > "$MONEYTEST/TimingTests.swift"
-check_exit "the app's rules are not applied to the tests, which this rule alone reads" \
+check_exit "the app's rules are not applied to the tests, which only the test rules read" \
     0 tests_status_on "$MONEYTEST"
 
 check_exit "a folder of tests that is not there is not a pass" \
@@ -1104,6 +1116,172 @@ check "and names the helper in its place" \
     "$(run_on "$WORK/bad-Task.detached" | grep -c '^blocking work on the cooperative pool: .*BlockingWork')" "1"
 check "the refusal for a wait names the wait, never the source line" \
     "$(run_on "$WAITING" | grep -c -F -x '  Worker.swift:3: .wait( (blocking work on the shared dispatch pool)')" "1"
+
+# ---------------------------------------------------------------------------
+# A CLICK WHOSE FAILURE IS DISCARDED (ovation#922).
+#
+# RealClick.click and RealClick.sweep throw NotDelivered when a click could not
+# reach a key window, so a test that throws that away reads a click that never
+# arrived as one that pressed nothing, and a case expecting no press passes.
+# Each refused shape and each allowed line is planted in a hosted test.
+# ---------------------------------------------------------------------------
+check "the discarded click rule names a click under try?" \
+    "$(printf '%s\n' "$DISCARDED" | grep -c -F -x 'try? RealClick.click(at: point, in: window)')" "1"
+check "and lets the plain try through" \
+    "$(printf '%s\n' "$CLICKS_KEPT" | grep -c -F -x 'try RealClick.click(at: point, in: window)')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    CLICKBAD="$WORK/click-discarded-$n/OvationHostedTests"
+    mkdir -p "$CLICKBAD"
+    printf 'struct ClickTests {\n    func aCase() async throws {\n        %s\n    }\n}\n' \
+        "$SHAPE" > "$CLICKBAD/ClickTests.swift"
+    check_exit "$SHAPE is refused" 1 tests_status_on "$CLICKBAD"
+    check "and it is the discarded click rule that refuses it" \
+        "$(tests_run_on "$CLICKBAD" | grep -c -F '(a click whose failure is discarded)')" "1"
+done <<< "$DISCARDED"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    CLICKOK="$WORK/click-kept-$n/OvationHostedTests"
+    mkdir -p "$CLICKOK"
+    printf 'struct ClickTests {\n    func aCase() async throws {\n        %s\n    }\n}\n' \
+        "$SHAPE" > "$CLICKOK/ClickTests.swift"
+    check_exit "$SHAPE passes" 0 tests_status_on "$CLICKOK"
+done <<< "$CLICKS_KEPT"
+
+CLICKED="$WORK/click-planted/OvationHostedTests"
+mkdir -p "$CLICKED"
+cat > "$CLICKED/WholeRowTests.swift" <<'SWIFT'
+struct WholeRowTests {
+    func theClearEndDoesNothing() throws {
+        let window = RealClick.host(button, size: CGSize(width: 240, height: 40))
+        try? RealClick.click(at: Self.atTheClearEnd, in: window)
+        #expect(pressed == 0)
+    }
+}
+SWIFT
+check "a planted copy is refused, naming its folder, the file, the line and the try" \
+    "$(tests_run_on "$CLICKED" | grep -c -F -x '  OvationHostedTests/WholeRowTests.swift:4: try? (a click whose failure is discarded)')" "1"
+check "and names the rule, with the reason a discarded click passes a case" \
+    "$(tests_run_on "$CLICKED" | grep -c '^a click whose failure is discarded: .*NotDelivered')" "1"
+check "and does not print the source line" \
+    "$(tests_run_on "$CLICKED" | grep -c 'atTheClearEnd')" "0"
+
+SPLIT="$WORK/click-split/OvationHostedTests"
+mkdir -p "$SPLIT"
+cat > "$SPLIT/ClickTests.swift" <<'SWIFT'
+struct ClickTests {
+    func aCase() async {
+        _ = try?
+            await RealClick.click(at: Self.onTheWords, in: window)
+    }
+}
+SWIFT
+check "a try? on the line above the click is refused, at the click's line" \
+    "$(tests_run_on "$SPLIT" | grep -c -F -x '  OvationHostedTests/ClickTests.swift:4: try? (a click whose failure is discarded)')" "1"
+
+CAUGHT="$WORK/click-caught/OvationHostedTests"
+mkdir -p "$CAUGHT"
+cat > "$CAUGHT/ClickTests.swift" <<'SWIFT'
+struct ClickTests {
+    func aCase() throws {
+        do {
+            try RealClick.click(at: Self.onTheWords, in: window)
+        } catch {
+        }
+    }
+}
+SWIFT
+check "a click inside a do block with a catch is refused, at the click's line" \
+    "$(tests_run_on "$CAUGHT" | grep -c -F -x '  OvationHostedTests/ClickTests.swift:4: catch (a click whose failure is discarded)')" "1"
+
+CLICKTALK="$WORK/click-comment/OvationHostedTests"
+mkdir -p "$CLICKTALK"
+cat > "$CLICKTALK/ClickTests.swift" <<'SWIFT'
+struct ClickTests {
+    // Never try? RealClick.click(at:in:) here: the click may not have arrived.
+    func aCase() throws { try RealClick.click(at: Self.onTheWords, in: window) }
+}
+SWIFT
+check_exit "a comment naming a discarded click is not a finding" 0 tests_status_on "$CLICKTALK"
+
+CLICKQUOTE="$WORK/click-string/OvationHostedTests"
+mkdir -p "$CLICKQUOTE"
+cat > "$CLICKQUOTE/ClickTests.swift" <<'SWIFT'
+struct ClickTests {
+    let hint = "try? RealClick.click(at: point, in: window) hides a click that never arrived"
+}
+SWIFT
+check_exit "a string naming a discarded click is not a finding" 0 tests_status_on "$CLICKQUOTE"
+
+# THE HELPER IS READ LIKE ANY OTHER FILE, and inside it a click is written
+# without its type's name.
+CLICKHELPER="$WORK/click-helper/OvationHostedTests"
+mkdir -p "$CLICKHELPER"
+cat > "$CLICKHELPER/RealClick.swift" <<'SWIFT'
+enum RealClick {
+    static func sweep(x: CGFloat, in window: NSWindow) throws {
+        for top in stride(from: 0, to: 100, by: 8) {
+            _ = try? click(at: NSPoint(x: x, y: top), in: window)
+        }
+    }
+}
+SWIFT
+check "a click the helper discards inside itself is refused" \
+    "$(tests_run_on "$CLICKHELPER" | grep -c -F -x '  OvationHostedTests/RealClick.swift:4: try? (a click whose failure is discarded)')" "1"
+
+CLICKHELPED="$WORK/click-helper-plain/OvationHostedTests"
+mkdir -p "$CLICKHELPED"
+cat > "$CLICKHELPED/RealClick.swift" <<'SWIFT'
+enum RealClick {
+    static func click(at point: NSPoint, in window: NSWindow) throws -> Bool { true }
+    static func sweep(x: CGFloat, in window: NSWindow) throws {
+        switch try click(at: NSPoint(x: x, y: 0), in: window) {
+        default: break
+        }
+        _ = try? Data(contentsOf: url)
+    }
+}
+SWIFT
+check_exit "the helper declaring the click and calling it with a plain try passes" \
+    0 tests_status_on "$CLICKHELPED"
+
+BARE="$WORK/click-bare/OvationHostedTests"
+mkdir -p "$BARE"
+printf 'struct PanelTests {\n    func aCase() {\n        try? click(at: point)\n    }\n}\n' > "$BARE/PanelTests.swift"
+check_exit "a click of a test's own, in a file that is not the helper, passes" \
+    0 tests_status_on "$BARE"
+
+check_exit "an exemption naming the file, the rule and a reason lifts it" 0 \
+    tests_status_on "$CLICKED" \
+    "OvationHostedTests/WholeRowTests.swift : a click whose failure is discarded # the case measures the window, not the click"
+check_exit "and an exemption from the other test rule does not lift this one" 1 \
+    tests_status_on "$CLICKED" \
+    "OvationHostedTests/WholeRowTests.swift : a scratch store deleted by hand # a reason for the store rule"
+check_exit "an app file exempted from the discarded click rule is refused" 3 \
+    tests_status_on "$CLICKED" "Clean.swift : a click whose failure is discarded # reads only the tests"
+
+# The scratch store helper is left out of the store rule only.
+STOREHELPER="$WORK/click-store-helper/OvationTests"
+mkdir -p "$STOREHELPER"
+printf 'enum ScratchStore {\n    static func poke() {\n        try? RealClick.click(at: point, in: window)\n    }\n}\n' \
+    > "$STOREHELPER/ScratchStore.swift"
+check "the scratch store helper is still read by the discarded click rule" \
+    "$(tests_run_on "$STOREHELPER" | grep -c -F -x '  OvationTests/ScratchStore.swift:3: try? (a click whose failure is discarded)')" "1"
+
+CLICKAPP="$WORK/click-app-side"
+mkdir -p "$CLICKAPP"
+printf 'struct Poke {\n    func poke() {\n        try? RealClick.click(at: point, in: window)\n    }\n}\n' > "$CLICKAPP/Poke.swift"
+check_exit "the app's own sources are not under the discarded click rule, which is about tests" \
+    0 status_on "$CLICKAPP"
+
+check "the discarded click rule can be named by an exemption" \
+    "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a click whose failure is discarded')" "1"
 
 # ---------------------------------------------------------------------------
 # A BARE SAVE (ovation#962, ovation#1013).
