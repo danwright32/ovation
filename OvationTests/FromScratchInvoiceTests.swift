@@ -48,7 +48,7 @@ struct FromScratchInvoiceTests {
         context.insert(type)
         try context.save()
         try await InvoiceLineWriter(modelContainer: container)
-            .addLine(ofType: type.persistentModelID, amount: amount, to: id)
+            .addLine(ofType: type.persistentModelID, amount: amount, to: id, on: .stamping(Self.noon))
     }
 
     // MARK: making one

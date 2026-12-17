@@ -1,0 +1,127 @@
+// Correcting a sent invoice from the invoice screen (ovation#951, ovation#952): the
+// changes to a waiting correction, its asking panel, Review, and Dan's two answers
+// about a send Gmail never answered.
+import SwiftData
+import SwiftUI
+
+extension ShellView {
+
+    /// One change to the correction, written and then read back, so the band, the
+    /// lines, the money block and the foot change together or not at all.
+    ///
+    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's in the panel it
+    /// was typed in while that is open, a line's under the table, and anything
+    /// else in the head.
+    func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async {
+        guard let write = writeCorrection else { return }
+        switch change {
+        case .dueDate, .shootDay: guard dateGoesOut(on: invoice) else { return }
+        case .open, .startTime, .endTime, .addLine, .line, .removeLine, .discard: break
+        }
+        let refusal = await write(invoice, change)
+        landed(on: invoice) { held in
+            switch change {
+            case .dueDate: held.dateAnswered(refusal)
+            case .shootDay: held.dateAnswered(refusal, fromTheHead: true)
+            case .addLine, .line, .removeLine: held.refusedLine = refusal
+            case .open, .startTime, .endTime, .discard: held.headAnswered(refusal)
+            }
+            // A waiting correction takes the payment sheet off the screen, so the
+            // sheet is closed with it: one left flagged open would refuse a new
+            // invoice with nothing to close, and come back when the correction
+            // is discarded.
+            if held.presenter?.correction != nil {
+                held.payingIsOpen = false
+                held.refusedPayment = nil
+            }
+        }
+    }
+
+    /// What the screen does with the correction waiting on the invoice it shows, or
+    /// nil where none waits or this launch cannot write one.
+    ///
+    /// EVERY PANEL IS BUILT FROM WHAT THE SCREEN IS SHOWING, so the question names
+    /// the figures Dan is looking at when he presses.
+    func correctionControls(for held: OnScreen) -> InvoiceScreenView.CorrectionControls? {
+        guard writeCorrection != nil, let facts = held.presenter?.correction else { return nil }
+        let invoice = held.id
+        var controls = InvoiceScreenView.CorrectionControls(
+            change: { change in Task { await corrected(invoice, change) } },
+            askToDiscard: {
+                // Opened on the refusal where the screen already knows the
+                // correction may not be discarded.
+                askAboutTheCorrection(.discard(invoice, question: facts.discardQuestion,
+                                               consequence: facts.discardConsequence,
+                                               refusal: facts.whyNotDiscarded))
+            })
+        guard reviewer != nil else { return controls }
+        controls.review = {
+            // WHY IT CANNOT BE SENT IS SAID UNDER THE QUESTION, with only Close,
+            // before any sheet opens over the correction.
+            review(invoice, correction: true) { refusal in
+                askAboutTheCorrection(.cannotBeSent(invoice, question: facts.sendQuestion, refusal: refusal))
+            }
+        }
+        if case .unsettled(let consequence) = facts.foot {
+            controls.askWentOut = {
+                askAboutTheCorrection(.wentOut(invoice, question: facts.wentOutQuestion,
+                                               consequence: consequence))
+            }
+            controls.askDidNotGoOut = { askAboutTheCorrection(.didNotGoOut(invoice)) }
+        }
+        return controls
+    }
+
+    /// Opens a correction's panel over the invoice it is about. The screen asks one
+    /// thing at a time, so nothing opens over the cancel panel or another invoice.
+    private func askAboutTheCorrection(_ asking: CorrectionAsking) {
+        guard let held = onScreen, held.id == asking.invoice, held.cancelAsking == nil else { return }
+        onScreen?.correctionAsking = asking
+    }
+
+    func pressedTheCorrectionPanel(_ press: CorrectionAsking.Press) {
+        guard var asking = onScreen?.correctionAsking else { return }
+        let effect = asking.press(press)
+        switch effect {
+        case .nothing:
+            onScreen?.correctionAsking = asking
+        case .close:
+            onScreen?.correctionAsking = nil
+        case .discard, .wentOut, .didNotGoOut:
+            onScreen?.correctionAsking = asking
+            Task { await answeredTheCorrectionPanel(of: asking.invoice, effect) }
+        }
+    }
+
+    /// Does what the panel's word asked, then re-reads the invoice, so the screen
+    /// shows what the answer left or stays on the panel saying why nothing changed.
+    private func answeredTheCorrectionPanel(of invoice: PersistentIdentifier,
+                                            _ effect: CorrectionAsking.Effect) async {
+        let refusal: String?
+        switch effect {
+        case .wentOut:
+            guard let reviewer else { return }
+            refusal = await reviewer.correctionWentOut(invoice)
+        case .didNotGoOut:
+            guard let reviewer else { return }
+            refusal = await reviewer.correctionDidNotGoOut(invoice)
+        case .discard:
+            guard let write = writeCorrection else { return }
+            refusal = await write(invoice, .discard)
+        case .nothing, .close:
+            return
+        }
+        guard var asking = onScreen?.correctionAsking, asking.invoice == invoice else {
+            // The panel is gone, so there is nowhere to say it; the screen still
+            // has to stop describing the invoice as it was.
+            landed(on: invoice) { $0.refusedWrite = refusal }
+            return
+        }
+        switch asking.finished(refusal: refusal) {
+        case .stay:
+            landed(on: invoice) { $0.correctionAsking = asking }
+        case .close:
+            landed(on: invoice) { $0.correctionAsking = nil }
+        }
+    }
+}

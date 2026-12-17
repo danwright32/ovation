@@ -503,6 +503,23 @@ final class InvoiceScreenPresenter {
         /// Why the correction is not discarded, in the writer's own sentence, or nil
         /// where Discard correction asks.
         let whyNotDiscarded: String?
+        /// The question a refusal to send it is said under.
+        let sendQuestion: String
+        /// What It went out asks.
+        let wentOutQuestion: String
+        /// What the foot offers of the correction itself (ovation#952).
+        let foot: Foot
+
+        enum Foot: Equatable {
+            /// Not sent: Discard correction, and Review.
+            case review
+            /// Its send was begun and Gmail never answered: It did not go out and
+            /// It went out (PRD 11h), with what counting it would change.
+            case unsettled(wentOutConsequence: String?)
+            /// Gmail accepted it and its charges are not on the invoice yet, which
+            /// the next launch finishes. Nothing to press.
+            case accepted
+        }
     }
 
     /// - Parameter serviceTypes: what a line may be added as, or nil where they could
@@ -780,21 +797,54 @@ final class InvoiceScreenPresenter {
         let told = Self.priceOrNil(invoice.total)
         let about = invoice.number.map { "invoice \($0)" } ?? "this invoice"
         // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap.
-        var version = "The client has the version sent"
+        var version = "the version sent"
         if case .sent(_, let at) = invoice.sentStatus,
            let day = BusinessCalendar.day(forKey: BusinessCalendar.dayKey(for: at)),
            let written = BusinessCalendar.dayAndMonth(day) {
             version += " \(written)"
         }
-        let bandSends: InvoiceMailKind?
-        switch sends {
-        case .recordPayment: bandSends = .reminder
-        case .paidInFull: bandSends = .copy
-        case .review, .none, .correction: bandSends = nil
+        version += told.map { ", for \($0)" } ?? ""
+        func on(_ moment: Date) -> String {
+            BusinessCalendar.day(forKey: BusinessCalendar.dayKey(for: moment))
+                .flatMap(BusinessCalendar.dayAndMonth).map { " on \($0)" } ?? ""
         }
         let mayChange = !correction.sendMayHaveGone
+        var bandSends: InvoiceMailKind?
+        let band: String
+        let foot: Correcting.Foot
+        // WHAT COUNTING IT WOULD CHANGE, from the settlement the apply writes, so
+        // the panel names the figures the invoice then carries.
+        func wentOutConsequence() -> String? {
+            let settlement = CorrectionSettlement(of: invoice)
+            return CorrectInvoice.wentOutConsequence(
+                total: settlement.map { PDFText.amount($0.prices.total) },
+                owed: settlement.flatMap { $0.owed > .zero ? PDFText.amount($0.owed) : nil },
+                held: settlement.flatMap { $0.held > .zero ? PDFText.amount($0.held) : nil })
+        }
+        let unsettled = "Ovation could not reach Gmail to see. Until it can, the client has either "
+            + "\(version), or this one."
+        switch correction.sentStatus {
+        case .notSent:
+            band = "Correction to \(about), not sent. The client has \(version)."
+            switch sends {
+            case .recordPayment: bandSends = .reminder
+            case .paidInFull: bandSends = .copy
+            case .review, .none, .correction: bandSends = nil
+            }
+            foot = .review
+        case .attempting, .couldNotDetermine:
+            // The day is the attempt's, which the correction keeps whatever its
+            // status has moved on to; one with no attempt kept names no day.
+            let began = correction.sendAttempt.map { on($0.startedAt) } ?? ""
+            band = "Correction to \(about) may have gone out\(began); \(unsettled)"
+            foot = .unsettled(wentOutConsequence: wentOutConsequence())
+        case .sent(_, let at):
+            band = "Correction to \(about) went out\(on(at)), and Ovation has not finished recording it. "
+                + "It finishes the next time Ovation opens."
+            foot = .accepted
+        }
         return Correcting(
-            band: "Correction to \(about), not sent. \(version)" + (told.map { ", for \($0)." } ?? "."),
+            band: band,
             bandSends: bandSends,
             mayChange: mayChange,
             shootDays: mayChange ? drawn.shoots.map { timed in
@@ -808,7 +858,10 @@ final class InvoiceScreenPresenter {
             discardConsequence: CorrectInvoice.discardConsequence(number: invoice.number, total: told),
             // THE WRITER'S OWN RULE AND SENTENCE, so Discard correction is answered
             // here exactly where `InvoiceCorrector.discard` would refuse it.
-            whyNotDiscarded: mayChange ? nil : CorrectionRefusal.sendMayHaveGone.sentence)
+            whyNotDiscarded: mayChange ? nil : CorrectionRefusal.sendMayHaveGone.sentence,
+            sendQuestion: CorrectInvoice.sendQuestion(number: invoice.number),
+            wentOutQuestion: CorrectInvoice.wentOutQuestion(number: invoice.number),
+            foot: foot)
     }
 
     /// THE ROUNDING IS NEVER SILENT, AND IT SAYS WHICH RULE MOVED THE FIGURE, which

@@ -32,9 +32,15 @@ import SwiftData
 actor InvoiceLineWriter {
 
     /// Adds one flat line of this service type, charged at this amount.
+    ///
+    /// A negative line can leave less charged than the referral credit covers,
+    /// and the hours that no longer fit go back to the client's bank in a ledger
+    /// entry dated `day`. Tests pass the day; the default is for the app's call,
+    /// which passes none (ovation#1006).
     func addLine(ofType typeID: PersistentIdentifier,
                  amount: Money,
-                 to invoiceID: PersistentIdentifier) async throws {
+                 to invoiceID: PersistentIdentifier,
+                 on day: BusinessDate = BusinessDate.stamping(Date())) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
@@ -64,6 +70,9 @@ actor InvoiceLineWriter {
         line.serviceType = type
         invoice.add(line)
         modelContext.insert(line)
+        // A NEW LINE IS NOT ONE `Invoice.write` PUTS BACK, since a line keeps the
+        // identity it was made with, so the rule it would ask is asked here.
+        try invoice.keepReferralCreditWithinCharges(in: modelContext, on: day)
         try modelContext.save()
     }
 
@@ -71,21 +80,21 @@ actor InvoiceLineWriter {
     /// (ovation#950). The rule is `InvoiceCharges.editingLine`'s, and its refusals
     /// reach the caller as `InvoiceChargesRefusal`.
     func editLine(_ lineID: PersistentIdentifier, summary: String, hours: Hours?,
-                  unitAmount: Money) async throws {
-        try await change(lineID) { charges, id in
+                  unitAmount: Money, on day: BusinessDate) async throws {
+        try await change(lineID, on: day) { charges, id in
             try charges.editingLine(id, summary: summary, hours: hours, unitAmount: unitAmount)
         }
     }
 
     /// Takes one line off its invoice and out of the store (ovation#950), by
     /// `InvoiceCharges.removingLine`'s rule.
-    func removeLine(_ lineID: PersistentIdentifier) async throws {
-        try await change(lineID) { charges, id in try charges.removingLine(id) }
+    func removeLine(_ lineID: PersistentIdentifier, on day: BusinessDate) async throws {
+        try await change(lineID, on: day) { charges, id in try charges.removingLine(id) }
     }
 
     /// Under the gate: finds the line and its invoice, refuses what may not change,
     /// asks the value for the change and writes it back in one save.
-    private func change(_ lineID: PersistentIdentifier,
+    private func change(_ lineID: PersistentIdentifier, on day: BusinessDate,
                         _ edit: (InvoiceCharges, UUID) throws -> InvoiceCharges) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
@@ -99,7 +108,7 @@ actor InvoiceLineWriter {
         try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
                                        unsettled: InvoiceLineRefusal.sendIsUnsettled)
 
-        try invoice.write(edit(invoice.charges, line.id), in: modelContext)
+        try invoice.write(edit(invoice.charges, line.id), in: modelContext, on: day)
         try modelContext.save()
     }
 }

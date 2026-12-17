@@ -200,7 +200,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV12 {
+extension OvationSchemaV13 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -807,55 +807,15 @@ extension OvationSchemaV12 {
         /// assertion, because it names WHICH refusal rather than that there was
         /// one (L140).
         var refusals: Set<InvoiceRefusal> {
-            var found: Set<InvoiceRefusal> = []
-            // THE DISCOUNT IS ONLY BLAMED WHERE IT IS THE CAUSE (ovation#136). Every
-            // positive dollar discount is larger than a NEGATIVE subtotal, so without
-            // this condition the discount refusal fires on every credit driven
-            // invoice that happens to carry one, and it sends Dan to reduce a number
-            // whose reduction changes nothing (L111). Where the subtotal has not gone
-            // below zero on its own, an oversized discount genuinely is what takes
-            // the invoice under, and it keeps its own name.
-            // With no price there is no subtotal to exceed, and the refusals for
-            // the missing times say what the invoice waits on.
-            if case .priced(let subtotal) = subtotal, subtotal >= .zero,
-               discount?.exceeds(subtotal) == true {
-                found.insert(.discountExceedsSubtotal)
-            }
+            // WHAT IT CHARGES IS ASKED OF ITS CHARGES, the rule a correction is asked
+            // too: the discount, an empty invoice, a total below zero and each
+            // shoot's times. What follows is about the invoice itself.
+            var found = charges.refusals
             if clientTaxStatus == .neverRecorded { found.insert(.taxStatusNeverRecorded) }
             // ovation#914. ASKED OF A DRAFT ONLY, so an imported invoice, whose kind
             // was never recorded and which is already sent, can still be reminded.
             if case .notSent = sentStatus, !kind.wasRecorded { found.insert(.kindNotChosen) }
             if invoiceDate == nil, shoots.isEmpty { found.insert(.workDateNotGiven) }
-            // ovation#458. ASKED OF THE LINES AND NEVER OF THE TOTAL, because PRD
-            // 5.1b protects a zero total and a comped invoice is exactly that: a
-            // line priced at zero. What cannot be sent is a document with nothing
-            // on it, which came to zero, rendered cleanly and passed every other
-            // refusal.
-            if lineItems.isEmpty { found.insert(.nothingIsBeingCharged) }
-            // PRD 5.4c. Below zero, never at it: a zero total is the comped invoice
-            // PRD 5.1b says no guard may refuse.
-            // An invoice with no price is not known to be below zero; the refusals
-            // for its missing times below say what it waits on.
-            if case .priced(let total) = total, total < .zero { found.insert(.totalBelowZero) }
-            // PRD 3b. ASKED OF EVERY SHOOT, because PRD 5.1a puts more than one on
-            // an invoice and a rule reading only the first would pass an invoice
-            // whose second shoot is the mistyped one.
-            if shoots.contains(where: \.isLongerThanAShoot) {
-                found.insert(.durationLongerThanAShoot)
-            }
-            // PRD 3c. EVERY SHOOT WITH NO HOURS IS ASKED, and each names what IT is
-            // waiting on, so an invoice covering two shoots can be waiting on two
-            // different things at once. ReviewGate's order decides which one a
-            // control says.
-            let waiting = Set(charges.shootsWithNoHours.map(\.id))
-            for shoot in shoots where waiting.contains(shoot.id) {
-                switch shoot.timesMissing {
-                case .both: found.insert(.shootTimesNotGiven)
-                case .end: found.insert(.shootEndTimeNotGiven)
-                case .start: found.insert(.shootStartTimeNotGiven)
-                case nil: break
-                }
-            }
             return found
         }
     }
@@ -867,6 +827,6 @@ extension OvationSchemaV12 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV12.Invoice
+typealias Invoice = OvationSchemaV13.Invoice
 
-extension OvationSchemaV12.Invoice: SentTaxStamping {}
+extension OvationSchemaV13.Invoice: SentTaxStamping {}

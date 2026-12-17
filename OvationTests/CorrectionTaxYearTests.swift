@@ -70,14 +70,33 @@ struct CorrectionTaxYearTests {
         #expect(corrected.pricing == invoice.charges.pricing, "the move changed the money, so it tests the total")
 
         #expect(CorrectionRefusal.refusingToSend(invoice, charging: corrected, now: Self.now)
-                == .changesAnEarlierTaxYear(year: 2025))
+                == .redatesAnEarlierTaxYear(year: 2025))
     }
 
-    @Test("a correction that moves an earlier year's invoice to another day of that year is refused")
+    /// ovation#952. The refusal stands, since the export row's date moves, and its
+    /// sentence claims only that: nothing about the income changed.
+    @Test("a correction that only moves an earlier year's invoice by a day is refused in a sentence about its date, not its income")
     func movingWithinAnEarlierYearIsRefused() throws {
         let invoice = try sentInvoice(dated: "2025-08-29", due: "2025-09-12")
         let shoot = try #require(invoice.charges.shoots.first)
         let corrected = try invoice.charges.movingShoot(shoot.id, to: try #require(BusinessCalendar.day(forKey: "2025-08-30")))
+
+        let refusal = CorrectionRefusal.refusingToSend(invoice, charging: corrected, now: Self.now)
+
+        #expect(refusal == .redatesAnEarlierTaxYear(year: 2025))
+        #expect(refusal?.sentence == "This invoice belongs to the 2025 tax year, and that year's income has "
+            + "already been reported. This correction changes the date it is listed under, so it cannot be sent. "
+            + "A change to the wording or the due date can be.")
+    }
+
+    @Test("a correction that moves an earlier year's invoice and changes its total is refused for its income")
+    func movingAndRepricingAnEarlierYearIsRefusedForItsIncome() throws {
+        let invoice = try sentInvoice(dated: "2025-08-29", due: "2025-09-12")
+        let shoot = try #require(invoice.charges.shoots.first)
+        let line = try Self.flatLine(of: invoice.charges)
+        let corrected = try invoice.charges
+            .movingShoot(shoot.id, to: try #require(BusinessCalendar.day(forKey: "2025-08-30")))
+            .editingLine(line.id, summary: line.summary, hours: nil, unitAmount: Money(dollars: 75))
 
         #expect(CorrectionRefusal.refusingToSend(invoice, charging: corrected, now: Self.now)
                 == .changesAnEarlierTaxYear(year: 2025))
