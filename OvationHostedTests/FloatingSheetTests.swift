@@ -220,8 +220,11 @@ struct FloatingSheetTests {
     #if DEBUG
     /// The Debug menu's review sheet samples float the review sheet with an escape
     /// of their own, so a real Escape closes a sample as its Close does.
+    /// The sample's sheet takes Escape only once it is drawn, and nothing here can
+    /// see it drawn, so the press is made again until it lands: a sample that never
+    /// takes Escape still fails, after the wait.
     @Test("a real Escape closes a review sheet sample")
-    func aRealEscapeClosesAReviewSample() throws {
+    func aRealEscapeClosesAReviewSample() async throws {
         let command = ReviewSamplesCommand()
         let window = RealClick.host(Color.clear.reviewSamples(command),
                                     size: CGSize(width: OvationWindow.minimumWidth,
@@ -229,11 +232,13 @@ struct FloatingSheetTests {
         defer { window.close() }
         command.press(.ordinary)
         try #require(command.showing == .ordinary, "the sample did not open, so Escape has nothing to close")
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
 
-        #expect(RealKey.escape(in: window) != .notSent)
+        let closed = await RealKey.eventually {
+            #expect(RealKey.escape(in: window) != .notSent)
+            return command.showing == nil
+        }
 
-        #expect(command.showing == nil, "a real Escape did not close the sample")
+        #expect(closed, "a real Escape did not close the sample")
     }
     #endif
 
