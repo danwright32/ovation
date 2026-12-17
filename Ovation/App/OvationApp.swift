@@ -436,6 +436,9 @@ struct OvationApp: App {
         if let container = openedStore.container {
             // ovation#362. Before any screen has the store, so no review is open yet.
             await AbandonedReviewNumbers.giveBack(over: container, problems: store, now: Date())
+            // ovation#952. Before any screen has the store and before held money is
+            // placed: a correction Gmail accepted is put on its invoice first.
+            await AcceptedCorrections.apply(over: container, problems: store, now: Date())
             // ovation#914. Before any screen has the store, for the same reason: a
             // draft from scratch a quit left with no client and nothing on it is open
             // on no screen.

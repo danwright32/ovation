@@ -17,6 +17,9 @@ enum CorrectionRefusal: Error, Equatable {
     /// The invoice is dated in a tax year before this one, and the correction
     /// changes its row in that year's income.
     case changesAnEarlierTaxYear(year: Int)
+    /// The invoice is dated in a tax year before this one, and the correction
+    /// changes nothing in that year's row but the date it is listed under.
+    case redatesAnEarlierTaxYear(year: Int)
     /// The correction dates the invoice in a tax year before this one, which would
     /// add its income to that year.
     case movesIntoAnEarlierTaxYear(year: Int)
@@ -58,7 +61,15 @@ enum CorrectionRefusal: Error, Equatable {
             day.flatMap { BusinessCalendar.year(forDayKey: $0.dayKey) }
         }
         if let reported = year(told.invoiceDate), reported < thisYear {
-            return .changesAnEarlierTaxYear(year: reported)
+            // A CHANGE OF DATE ALONE IS SAID AS ONE. Put back on the day the client
+            // was told, the corrected row either matches the reported one, so only
+            // its date moved, or still differs, so its income did.
+            var onTheDayTold = charges
+            onTheDayTold.invoiceDate = told.invoiceDate
+            let onlyTheDateMoved = TaxExport.incomeRow(invoice, charging: onTheDayTold)
+                == TaxExport.incomeRow(invoice, charging: told)
+            return onlyTheDateMoved ? .redatesAnEarlierTaxYear(year: reported)
+                                    : .changesAnEarlierTaxYear(year: reported)
         }
         if let moved = year(charges.invoiceDate), moved < thisYear {
             return .movesIntoAnEarlierTaxYear(year: moved)
@@ -88,6 +99,10 @@ enum CorrectionRefusal: Error, Equatable {
             return "This invoice belongs to the \(year) tax year, and that year's income has "
                 + "already been reported. This correction changes its income, so it cannot be "
                 + "sent. A change to the wording or the due date can be."
+        case .redatesAnEarlierTaxYear(let year):
+            return "This invoice belongs to the \(year) tax year, and that year's income has "
+                + "already been reported. This correction changes the date it is listed under, "
+                + "so it cannot be sent. A change to the wording or the due date can be."
         case .movesIntoAnEarlierTaxYear(let year):
             return "This correction dates the invoice in the \(year) tax year, and that year's "
                 + "income has already been reported. It would add to that income, so it cannot "

@@ -60,8 +60,8 @@ struct ShootTimesWriterTests {
         let (container, shoot, invoiceID) = try Self.draft()
         let writer = ShootTimesWriter(modelContainer: container)
 
-        try await writer.setStart(ClockTime("19:00"), on: shoot)
-        try await writer.setEnd(ClockTime("20:30"), on: shoot)
+        try await writer.setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))
+        try await writer.setEnd(ClockTime("20:30"), on: shoot, on: .stamping(Self.noon))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.isUnpriced == false, "both times are in and it still reads as unpriced")
@@ -77,7 +77,7 @@ struct ShootTimesWriterTests {
     func astartAloneIsWaitingOnTheEnd() async throws {
         let (container, shoot, invoiceID) = try Self.draft()
 
-        try await ShootTimesWriter(modelContainer: container).setStart(ClockTime("19:00"), on: shoot)
+        try await ShootTimesWriter(modelContainer: container).setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(ReviewGate.refusal(for: invoice, footer: .fixed, launch: .beforeAnyFixture) == "Waiting on the time the shoot ended.")
@@ -106,13 +106,13 @@ struct ShootTimesWriterTests {
         try setUp.save()
 
         let writer = ShootTimesWriter(modelContainer: container)
-        try await writer.setStart(ClockTime("19:00"), on: shoot)
-        try await writer.setEnd(ClockTime("20:30"), on: shoot)
+        try await writer.setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))
+        try await writer.setEnd(ClockTime("20:30"), on: shoot, on: .stamping(Self.noon))
         // While both times are in, the SHOOT decides the hours, so the stored two
         // are not what it prices from and the invoice is worth 1.5 hours.
         #expect(try Self.read(invoiceID, in: container).isUnpriced == false)
 
-        try await writer.setEnd(nil, on: shoot)
+        try await writer.setEnd(nil, on: shoot, on: .stamping(Self.noon))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.lineItems.allSatisfy { $0.hours == nil },
@@ -126,10 +126,10 @@ struct ShootTimesWriterTests {
     func clearingTheEndLeavesTheStart() async throws {
         let (container, shoot, invoiceID) = try Self.draft()
         let writer = ShootTimesWriter(modelContainer: container)
-        try await writer.setStart(ClockTime("19:00"), on: shoot)
-        try await writer.setEnd(ClockTime("20:30"), on: shoot)
+        try await writer.setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))
+        try await writer.setEnd(ClockTime("20:30"), on: shoot, on: .stamping(Self.noon))
 
-        try await writer.setEnd(nil, on: shoot)
+        try await writer.setEnd(nil, on: shoot, on: .stamping(Self.noon))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.orderedShoots.first?.shotFrom == ClockTime("19:00"))
@@ -166,8 +166,8 @@ struct ShootTimesWriterTests {
         #expect(before.lines.first?.amount == "Needs the times")
 
         let writer = ShootTimesWriter(modelContainer: container)
-        try await writer.setStart(ClockTime("19:00"), on: shoot)
-        try await writer.setEnd(ClockTime("20:30"), on: shoot)
+        try await writer.setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))
+        try await writer.setEnd(ClockTime("20:30"), on: shoot, on: .stamping(Self.noon))
 
         let after = try #require(source.screen(for: invoiceID, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
         #expect(after.lines.first?.amount == "375.00", "the line still says \(after.lines.first?.amount ?? "")")
@@ -192,7 +192,7 @@ struct ShootTimesWriterTests {
         try context.save()
 
         await #expect(throws: ShootTimesRefusal.noSuchShoot) {
-            try await ShootTimesWriter(modelContainer: container).setStart(ClockTime("19:00"), on: shoot)
+            try await ShootTimesWriter(modelContainer: container).setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))
         }
     }
 
@@ -204,8 +204,8 @@ struct ShootTimesWriterTests {
     func asentInvoicesTimesAreRefused() async throws {
         let (container, shoot, invoiceID) = try Self.draft()
         let writer = ShootTimesWriter(modelContainer: container)
-        try await writer.setStart(ClockTime("19:00"), on: shoot)
-        try await writer.setEnd(ClockTime("20:30"), on: shoot)
+        try await writer.setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))
+        try await writer.setEnd(ClockTime("20:30"), on: shoot, on: .stamping(Self.noon))
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == invoiceID })
@@ -214,7 +214,7 @@ struct ShootTimesWriterTests {
         try context.save()
 
         await #expect(throws: ShootTimesRefusal.invoiceWasSent) {
-            try await writer.setEnd(ClockTime("21:00"), on: shoot)
+            try await writer.setEnd(ClockTime("21:00"), on: shoot, on: .stamping(Self.noon))
         }
         #expect(try Self.read(invoiceID, in: container).orderedShoots.first?.shotUntil
                     == ClockTime("20:30"), "the sent invoice's time was changed anyway")

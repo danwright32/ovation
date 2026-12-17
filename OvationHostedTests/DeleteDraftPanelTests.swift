@@ -87,6 +87,30 @@ struct DeleteDraftPanelTests {
         #expect(asked.deleted.isEmpty)
     }
 
+    /// A real Escape in a real window is Keep it, and while the delete is being
+    /// written it is nothing, as Keep it is then (ovation#1011).
+    @Test("a real Escape closes the panel as Keep it does, and does nothing while the delete is written")
+    func aRealEscapeKeepsIt() throws {
+        let size = CGSize(width: 1064, height: 760)
+        let asked = Asked()
+        let window = RealClick.host(Self.panel(try Self.facts(), asked: asked), size: size)
+        defer { window.close() }
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        #expect(asked.closed == 1, "a real Escape did not close the panel")
+        #expect(asked.deleted.isEmpty)
+
+        let busy = Asked()
+        let deleting = RealClick.host(Self.panel(try Self.facts(), asked: busy, isDeleting: true), size: size)
+        defer { deleting.close() }
+
+        #expect(RealKey.escape(in: deleting) != .notSent)
+
+        #expect(busy.closed == 0, "a real Escape closed the panel while its delete was being written")
+        #expect(busy.deleted.isEmpty)
+    }
+
     // MARK: a draft holding a deposit
 
     @Test("a draft holding a deposit names it, offers keeping it first, and Delete does nothing until the question is answered")

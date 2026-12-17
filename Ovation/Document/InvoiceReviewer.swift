@@ -30,6 +30,7 @@ final class InvoiceReviewer {
     private let makeSender: @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>
     private let clock: @Sendable () -> Date
     private let saveRecord: InvoiceSender.RecordSave?
+    private let saveCorrection: CorrectionSender.SettleSave?
     private let documentsRoot: URL?
 
     /// - Parameters:
@@ -41,6 +42,8 @@ final class InvoiceReviewer {
     ///     day confirmed or changed while the sheet is open is the one the send is judged by.
     ///   - saveRecord: how a reminder's or a copy's record is saved, which only a test
     ///     replaces, to make that save fail (ovation#608).
+    ///   - saveCorrection: how a correction's acceptance and apply are saved, which
+    ///     only a test replaces, to make that save fail.
     ///   - documentsRoot: the folder every PDF sent is kept in before Gmail is asked, or nil in a
     ///     launch that may not touch anything real, which refuses at Send
     ///     (ovation#949). The app passes its live folder; a caller that leaves this out gets a
@@ -50,7 +53,9 @@ final class InvoiceReviewer {
          makeSender: @escaping @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>,
          documentsRoot: URL? = nil,
          clock: @escaping @Sendable () -> Date,
-         saveRecord: InvoiceSender.RecordSave? = nil) {
+         saveRecord: InvoiceSender.RecordSave? = nil,
+         saveCorrection: CorrectionSender.SettleSave? = nil) {
+        self.saveCorrection = saveCorrection
         self.container = container
         self.footer = footer
         self.launch = launch
@@ -155,6 +160,95 @@ final class InvoiceReviewer {
         }
     }
 
+    /// The review of the correction waiting on a sent invoice, its corrected page
+    /// rendered once, or why it cannot be sent (ovation#952, PRD 11g).
+    ///
+    /// EVERY RULE THE SEND AND THE APPLY HOLD IT TO IS ASKED HERE FIRST, so a
+    /// correction that cannot go is told so before a sheet opens over it. It takes
+    /// no number: a sent invoice has one, and the correction goes out under it.
+    func openCorrection(_ invoiceID: PersistentIdentifier) async -> Result<InvoiceReview, ReviewOpenRefusal> {
+        let context = container.mainContext
+        guard let invoice = Self.invoice(invoiceID, in: context) else { return .failure(.noSuchInvoice) }
+        let footer = footer()
+        let now = clock()
+        let types: [UUID: ServiceType]
+        do {
+            types = Dictionary(try context.fetch(FetchDescriptor<ServiceType>()).map { ($0.id, $0) },
+                               uniquingKeysWith: { first, _ in first })
+        } catch {
+            return .failure(.couldNotRender("its service types could not be read"))
+        }
+        if let refusal = CorrectionGate.refusal(for: invoice, footer: footer, launch: launch(), now: now,
+                                                serviceTypes: types) {
+            return .failure(.correctionCannotGo(refusal))
+        }
+        // Bound first rather than read as `invoice.client?.member` (ovation#497).
+        let billed = invoice.client
+        guard let settlement = CorrectionSettlement(of: invoice), let client = billed,
+              let number = invoice.number else {
+            return .failure(.correctionCannotGo(CorrectionRefusal.noCorrectionWaiting.sentence))
+        }
+        do {
+            let correctedOn = BusinessDate.stamping(now)
+            let document = try InvoiceDocument(correcting: invoice, settlement: settlement,
+                                               correctedOn: correctedOn, footer: footer)
+            let session = ReviewSession(document: document, resources: try InvoicePDFResources.bundled())
+            let presenter = ReviewSheetPresenter(
+                session: session, document: document, client: client,
+                dueDate: settlement.isPaidInFull ? nil : settlement.charges.dueDate, isCorrection: true)
+            let settings = settingsFile.map { SendingSettings.read(from: $0) }
+            let shoots = settlement.charges.shoots.map(\.name)
+            return .success(InvoiceReview(
+                invoiceID: invoiceID, number: number, numberTakenHere: nil, presenter: presenter,
+                subject: InvoiceMail.correctedSubject(number: number, shoots: shoots),
+                message: InvoiceMail.correctionMessage(
+                    replacing: invoice.versionHeldSentOn.flatMap(PDFText.date),
+                    total: PDFText.money(settlement.prices.total),
+                    amountDue: document.amountDue, dueLine: document.dueLine,
+                    paidInFull: settlement.isPaidInFull, alreadyPaid: settlement.paid > .zero,
+                    held: settlement.held > .zero ? PDFText.money(settlement.held) : nil,
+                    shoots: shoots, signedBy: (try? settings?.get())?.fromName),
+                destinationWarning: (try? settings?.get())?.destination.warning,
+                goingTo: (try? settings?.get())?.destination.recipients(forClient: presenter.recipients)
+                    ?? presenter.recipients,
+                send: { review in await self.send(review, footer: footer) },
+                // A correction's unsettled send is answered on the invoice, where
+                // both answers are, never from the sheet.
+                settle: { _ in nil },
+                correcting: .init(charges: settlement.charges, correctedOn: correctedOn)))
+        } catch {
+            return .failure(.couldNotRender(String(describing: error)))
+        }
+    }
+
+    /// Dan saying a correction Gmail never answered did not go out (PRD 11h): the
+    /// correction goes back to unsent and the invoice stays sent. Nil when done.
+    func correctionDidNotGoOut(_ invoiceID: PersistentIdentifier) async -> String? {
+        do {
+            try await CorrectionSender(modelContainer: container).itDidNotGoOut(invoiceID)
+            return nil
+        } catch {
+            return Self.notSettled(error)
+        }
+    }
+
+    /// Dan saying a correction Gmail never answered did go out (PRD 11h): it is
+    /// recorded on his word and becomes the invoice. Nil when done.
+    func correctionWentOut(_ invoiceID: PersistentIdentifier) async -> String? {
+        do {
+            try await CorrectionSender(modelContainer: container)
+                .itWentOut(invoiceID, now: clock(), save: saveCorrection)
+            return nil
+        } catch {
+            return Self.notSettled(error)
+        }
+    }
+
+    private static func notSettled(_ error: any Error) -> String {
+        if let refusal = error as? CorrectionSettleRefusal { return refusal.sentence }
+        return "\(CorrectionSender.sentence(for: error)) The correction is still unsettled, and nothing was changed."
+    }
+
     /// Puts an unsettled send back to a draft that keeps its number, or says why not
     /// (ovation#471). Nil when it was done.
     func markNotSent(_ invoiceID: PersistentIdentifier) async -> String? {
@@ -227,7 +321,13 @@ final class InvoiceReviewer {
         // THE LAUNCH DAY IS READ AT THE PRESS, like the settings above.
         let launch = self.launch()
         let outcome: InvoiceSendOutcome
-        if let kind = review.kind {
+        if let correcting = review.correcting {
+            outcome = await CorrectionSender(modelContainer: container).send(
+                review.invoiceID, render: render, charging: correcting.charges,
+                correctedOn: correcting.correctedOn, message: review.message, settings: settings,
+                footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
+                keepingIn: documentsRoot, clock: clock, saveSettled: saveCorrection)
+        } else if let kind = review.kind {
             outcome = await sender.resend(
                 review.invoiceID, as: kind, render: render, message: review.message, settings: settings,
                 footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
@@ -259,6 +359,16 @@ final class InvoiceReview: Identifiable {
     /// Nil for the first send, which issues the invoice; a reminder or a copy of one
     /// already sent otherwise (ovation#548), which writes nothing to the invoice.
     let kind: InvoiceMailKind?
+    /// Set where this is the review of a correction to a sent invoice
+    /// (ovation#952): what the correction charged and the day its page says, as
+    /// the sheet showed them, which the send holds the store to at the press.
+    let correcting: Correcting?
+
+    struct Correcting: Equatable {
+        let charges: InvoiceCharges
+        let correctedOn: BusinessDate
+    }
+
     /// The invoice's number, which the outcome names.
     let number: Int64
     /// The number this review took, which closing hands back while nothing went. Nil
@@ -285,9 +395,10 @@ final class InvoiceReview: Identifiable {
          subject: String, message: String, destinationWarning: String?, goingTo: [String],
          send: @escaping @MainActor (InvoiceReview) async -> Void,
          settle: @escaping @MainActor (InvoiceReview) async -> String?,
-         kind: InvoiceMailKind? = nil) {
+         kind: InvoiceMailKind? = nil, correcting: Correcting? = nil) {
         self.invoiceID = invoiceID
         self.kind = kind
+        self.correcting = correcting
         self.number = number
         self.numberTakenHere = numberTakenHere
         self.presenter = presenter
@@ -323,9 +434,26 @@ final class InvoiceReview: Identifiable {
     /// Whether Mark unsent is offered once Gmail never answered. Only on the FIRST
     /// send: it says the invoice was not issued, and a reminder or a copy that may not
     /// have gone says nothing about whether the invoice was (ovation#548).
+    /// Never for a correction, whose invoice stays sent whatever became of it
+    /// (Dan, 2026-12-15); its two answers are on the invoice.
     var offersMarkUnsent: Bool {
-        guard kind == nil, case .couldNotTell = state else { return false }
+        guard kind == nil, correcting == nil, case .couldNotTell = state else { return false }
         return true
+    }
+
+    /// What the sheet's outcome is headed once Gmail accepted.
+    var sentHeading: String {
+        correcting == nil ? (kind?.sentHeading ?? "Sent") : "Corrected invoice sent"
+    }
+
+    /// What the sheet says beneath that heading. A reminder or a copy names no
+    /// invoice number, because it issues nothing (ovation#548).
+    func sentLine(time: String, to recipients: [String]) -> String {
+        if correcting != nil {
+            return InvoiceMail.correctionSentLine(time: time, to: recipients, number: number)
+        }
+        return kind.map { $0.sentLine(time: time, to: recipients) }
+            ?? InvoiceMail.sentLine(time: time, to: recipients, number: number)
     }
 
     func markNotSent() async {
@@ -362,10 +490,13 @@ enum ReviewOpenRefusal: Error, Equatable {
     case couldNotRender(String)
     /// ovation#548. A reminder or a copy asked of an invoice that cannot be sent again.
     case cannotSendAgain(String)
+    /// ovation#952. The correction waiting on the invoice cannot be sent, in the
+    /// refusing rule's own sentence, which the screen says under the question.
+    case correctionCannotGo(String)
 
     var sentence: String {
         switch self {
-        case .cannotSendAgain(let sentence): return sentence
+        case .cannotSendAgain(let sentence), .correctionCannotGo(let sentence): return sentence
         case .noSuchInvoice: return "That invoice is no longer there."
         case .couldNotNumber(let detail): return "This invoice could not be given a number, so it cannot be reviewed: \(detail)"
         case .couldNotRender(let detail): return "This invoice could not be drawn, so there is nothing to review: \(detail)"

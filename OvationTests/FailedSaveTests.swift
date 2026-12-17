@@ -169,14 +169,14 @@ struct FailedSaveTests {
                 try await InvoiceLineWriter(modelContainer: container)
                     .addLine(ofType: world.serviceType, amount: Money(dollars: 150), to: world.draft)
             case .removeLine:
-                try await InvoiceLineWriter(modelContainer: container).removeLine(world.line)
+                try await InvoiceLineWriter(modelContainer: container).removeLine(world.line, on: .stamping(FailedSaveTests.noon))
             case .shootStart:
                 try await ShootTimesWriter(modelContainer: container).setStart(ClockTime("19:00"), on: world.shoot)
             case .shootEnd:
                 try await ShootTimesWriter(modelContainer: container).setEnd(ClockTime("21:00"), on: world.shoot)
             case .shootDay:
                 try await ShootTimesWriter(modelContainer: container)
-                    .moveShoot(world.shoot, to: try FailedSaveTests.day("2026-11-19"))
+                    .moveShoot(world.shoot, to: try FailedSaveTests.day("2026-11-19"), on: .stamping(FailedSaveTests.noon))
             case .paymentTerm:
                 try await ClientStandingWriter(modelContainer: container)
                     .setPaymentTerm(try #require(PaymentTerms.all.first), on: world.client)

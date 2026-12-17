@@ -133,17 +133,55 @@ struct FloatingSheetTests {
         #expect(short.height <= 520)
     }
 
-    @Test("Escape reaches the sheet's own escape, and only that")
-    func escapeCallsEscape() throws {
+    final class Pressed {
         var escaped = 0
         var outside = 0
-        let sheet = FloatingSheet(below: 0, outside: { outside += 1 },
-                                  escape: { escaped += 1 }) { Text("card") }
+    }
 
-        try sheet.inspect().zStack().callOnExitCommand()
+    private static let keyWindow = CGSize(width: 600, height: 400)
 
-        #expect(escaped == 1)
-        #expect(outside == 0)
+    /// A real Escape with nothing inside the sheet holding focus, which is where a
+    /// click on the button that opened it leaves things.
+    @Test("a real Escape with nothing focused reaches the sheet's own escape, and only that")
+    func aRealEscapeCallsEscape() throws {
+        let pressed = Pressed()
+        let sheet = FloatingSheet(below: 0, outside: { pressed.outside += 1 },
+                                  escape: { pressed.escaped += 1 }) { Text("card") }
+        let window = RealClick.host(sheet, size: Self.keyWindow)
+        defer { window.close() }
+
+        #expect(RealKey.escape(in: window) == .keyEquivalent)
+
+        #expect(pressed.escaped == 1)
+        #expect(pressed.outside == 0)
+    }
+
+    /// With a field inside the sheet holding focus, Escape still closes the sheet,
+    /// once, rather than being kept by the field.
+    @Test("a real Escape while a field in the sheet has focus reaches escape once")
+    func aRealEscapeFromAFieldCallsEscapeOnce() throws {
+        let pressed = Pressed()
+        let sheet = FloatingSheet(below: 0, escape: { pressed.escaped += 1 }) {
+            TextField("Name", text: .constant("typed")).frame(width: 200)
+        }
+        let window = RealClick.host(sheet, size: Self.keyWindow)
+        defer { window.close() }
+        let field = try #require(Self.textField(in: window.contentView), "no field was drawn in the sheet")
+        // The control: the field really holds focus, so the press starts from it.
+        #expect(window.makeFirstResponder(field))
+
+        _ = RealKey.escape(in: window)
+
+        #expect(pressed.escaped == 1)
+    }
+
+    private static func textField(in view: NSView?) -> NSTextField? {
+        guard let view else { return nil }
+        if let field = view as? NSTextField, field.isEditable { return field }
+        for child in view.subviews {
+            if let found = textField(in: child) { return found }
+        }
+        return nil
     }
 
     /// A click on the dimmed window around the sheet is swallowed, so nothing under
@@ -164,12 +202,45 @@ struct FloatingSheetTests {
         }
     }
 
-    /// With no escape, as while a send is in flight, Escape does nothing at all.
-    @Test("with no escape given, Escape does nothing")
+    /// With no escape, as while a send is in flight, a real Escape is not taken by
+    /// the sheet at all, so it closes nothing.
+    @Test("with no escape given, a real Escape is not taken by the sheet")
     func noEscapeDoesNothing() throws {
-        let sheet = FloatingSheet(below: 0, outside: nil, escape: nil) { Text("card") }
-        #expect(throws: Never.self) { try sheet.inspect().zStack().callOnExitCommand() }
+        let pressed = Pressed()
+        let sheet = FloatingSheet(below: 0, outside: { pressed.outside += 1 }, escape: nil) {
+            Text("card")
+        }
+        let window = RealClick.host(sheet, size: Self.keyWindow)
+        defer { window.close() }
+
+        #expect(RealKey.escape(in: window) == .firstResponder)
+        #expect(pressed.outside == 0)
     }
+
+    #if DEBUG
+    /// The Debug menu's review sheet samples float the review sheet with an escape
+    /// of their own, so a real Escape closes a sample as its Close does.
+    /// The sample's sheet takes Escape only once it is drawn, and nothing here can
+    /// see it drawn, so the press is made again until it lands: a sample that never
+    /// takes Escape still fails, after the wait.
+    @Test("a real Escape closes a review sheet sample")
+    func aRealEscapeClosesAReviewSample() async throws {
+        let command = ReviewSamplesCommand()
+        let window = RealClick.host(Color.clear.reviewSamples(command),
+                                    size: CGSize(width: OvationWindow.minimumWidth,
+                                                 height: OvationWindow.minimumHeight))
+        defer { window.close() }
+        command.press(.ordinary)
+        try #require(command.showing == .ordinary, "the sample did not open, so Escape has nothing to close")
+
+        let closed = await RealKey.eventually {
+            #expect(RealKey.escape(in: window) != .notSent)
+            return command.showing == nil
+        }
+
+        #expect(closed, "a real Escape did not close the sample")
+    }
+    #endif
 
     /// What a sheet floated over a screen's content was drawn as, in a window laid
     /// out as the shell lays it out: the rail at the left, the title bar over the

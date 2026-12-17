@@ -138,6 +138,53 @@ struct InvoicePaymentViewTests {
         #expect(count.edits >= 1)
     }
 
+    // MARK: a real Escape (ovation#1011)
+
+    final class Closed { var count = 0 }
+
+    private static func sheetInAWindow(_ closed: Closed) -> (PaymentSheet, NSWindow) {
+        let starts = InvoiceScreenPresenter.PaymentStart(amount: "408.28", received: Self.today,
+                                                         method: .zelle, number: "1123")
+        let sheet = PaymentSheet(number: "1123", starts: starts, refused: nil, isRecording: false,
+                                 record: { _ in }, close: { closed.count += 1 })
+        return (sheet, RealClick.host(sheet, size: CGSize(width: 900, height: 700)))
+    }
+
+    @Test("a real Escape closes a payment sheet nothing was typed in")
+    func aRealEscapeClosesAnUntouchedSheet() throws {
+        let closed = Closed()
+        let (_, window) = Self.sheetInAWindow(closed)
+        defer { window.close() }
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        #expect(closed.count == 1, "a real Escape did not close the payment sheet")
+    }
+
+    /// Typing is not thrown away by a key: with an amount typed, Escape asks
+    /// whether to close without recording, as a click outside does.
+    @Test("a real Escape on a payment sheet with typing in it asks first and closes nothing")
+    func aRealEscapeAsksBeforeDroppingTyping() async throws {
+        let closed = Closed()
+        let (sheet, window) = Self.sheetInAWindow(closed)
+        defer { window.close() }
+        try await sheet.inspection.inspect { view in
+            try view.find(ViewType.TextField.self).setInput("200")
+        }
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        final class Asking { var it = false }
+        let asking = Asking()
+        #expect(try await RealKey.eventually {
+            try await sheet.inspection.inspect { view in
+                asking.it = (try? view.find(text: "Close without recording this payment?")) != nil
+            }
+            return asking.it
+        }, "a real Escape on typing did not ask before closing")
+        #expect(closed.count == 0, "a real Escape threw the typed payment away")
+    }
+
     @Test("Mark cleared on a check that has not cleared hands back that check")
     func markClearedHandsBackTheCheck() throws {
         let context = try Self.context()

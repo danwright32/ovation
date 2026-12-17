@@ -47,7 +47,7 @@ struct ShootDateMoveTests {
     func theInvoiceDateFollows() async throws {
         let (container, invoiceID, shootID) = try Self.booked()
 
-        try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-11-19"))
+        try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-11-19"), on: .stamping(Self.noon))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.orderedShoots.first?.day?.dayKey == "2026-11-19")
@@ -60,7 +60,7 @@ struct ShootDateMoveTests {
     func theTermsStayAsPrinted() async throws {
         let (container, invoiceID, shootID) = try Self.booked()
 
-        try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
+        try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"), on: .stamping(Self.noon))
 
         let invoice = try Self.read(invoiceID, in: container)
         #expect(invoice.invoiceDate?.dayKey == "2026-12-03")
@@ -78,7 +78,7 @@ struct ShootDateMoveTests {
         try context.save()
 
         await #expect(throws: ShootDateRefusal.invoiceWasSent) {
-            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
+            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"), on: .stamping(Self.noon))
         }
         let after = try Self.read(invoiceID, in: container)
         #expect(after.invoiceDate?.dayKey == "2026-11-12")
@@ -96,7 +96,7 @@ struct ShootDateMoveTests {
         try context.save()
 
         await #expect(throws: ShootDateRefusal.sendIsUnsettled) {
-            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
+            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"), on: .stamping(Self.noon))
         }
         #expect(try Self.read(invoiceID, in: container).invoiceDate?.dayKey == "2026-11-12")
     }
@@ -109,7 +109,7 @@ struct ShootDateMoveTests {
         try context.save()
 
         await #expect(throws: ShootDateRefusal.noSuchShoot) {
-            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"))
+            try await ShootTimesWriter(modelContainer: container).moveShoot(shootID, to: try Self.day("2026-12-03"), on: .stamping(Self.noon))
         }
     }
 
