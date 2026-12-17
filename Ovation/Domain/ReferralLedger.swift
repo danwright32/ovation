@@ -225,7 +225,7 @@ actor ReferralLedger {
     /// the balance itself is summed: the log is the record and a single entry is
     /// only part of it.
     private func netSpent(onInvoice invoiceID: UUID) throws -> Hours {
-        try Self.netSpent(onInvoice: invoiceID, in: modelContext)
+        try Self.netSpent(onInvoice: invoiceID, in: ModelContext(modelContainer))
     }
 
     private static func netSpent(onInvoice invoiceID: UUID, in context: ModelContext) throws -> Hours {

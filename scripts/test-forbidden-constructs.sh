@@ -81,7 +81,7 @@ UNDOINGSAVES="$([ -x "./$TARGET" ] && "./$TARGET" --list-bare-save-allowed 2>/de
 UNDOINGSAVES_COUNT="$(printf '%s\n' "$UNDOINGSAVES" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
-    $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
+    $((40 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
@@ -308,6 +308,8 @@ check "the batched client read rule is still declared (ovation#497)" \
     "$(printf '%s\n' "$FORBIDDEN" | grep -c -F -x '.client?.')" "1"
 check "the memory address key rule is still declared (ovation#685)" \
     "$(printf '%s\n' "$FORBIDDEN" | grep -c -F -x 'ObjectIdentifier')" "1"
+check "the writer's own context rule is still declared (ovation#1013)" \
+    "$(printf '%s\n' "$FORBIDDEN" | grep -c -F -x 'modelContext')" "1"
 
 check_exit "a tree with no floating point types passes" 0 status_on "$CLEAN"
 check "and it says how many files it actually looked at" \
@@ -532,10 +534,13 @@ while IFS= read -r SNIPPET; do
     check_exit "$SNIPPET in a view's body is refused" 1 status_on "$VSBODY"
     check_exit "$SNIPPET in a Button's ACTION is refused too, where the drawing rule allows it" \
         1 status_on "$VSACTION"
-    # The bare save rule refuses a save in an actor for its own reason, so it is
-    # lifted here: this case measures the screen rule's scope.
-    check_exit "$SNIPPET in an actor, which is where it belongs, is allowed" \
-        0 status_on "$VSPLAIN" "Allocator.swift : a bare save # planted to measure the screen rule's scope"
+    # The bare save rule and the long lived context rule refuse these in an actor
+    # for their own reasons, so both are lifted here: this case measures the
+    # screen rule's scope.
+    check_exit "$SNIPPET in an actor is not this rule's business" \
+        0 status_on "$VSPLAIN" "$(printf '%s\n%s' \
+            "Allocator.swift : a bare save # planted to measure the screen rule's scope" \
+            "Allocator.swift : a long lived context beside the undoing save # planted to measure the screen rule's scope")"
 done <<< "$VIEWSTORE"
 
 # The shape ovation#133 is actually about, written out whole: a press that
@@ -583,7 +588,43 @@ actor InvoiceNumberAllocator {
 }
 SWIFT
 check_exit "an actor doing exactly this work is not refused, so the scope is real" \
-    0 status_on "$NOTAVIEW" "Allocator.swift : a bare save # planted to measure the screen rule's scope"
+    0 status_on "$NOTAVIEW" "$(printf '%s\n%s' \
+        "Allocator.swift : a bare save # planted to measure the screen rule's scope" \
+        "Allocator.swift : a long lived context beside the undoing save # planted to measure the screen rule's scope")"
+
+# A LONG LIVED CONTEXT BESIDE THE UNDOING SAVE (ovation#1013), in the shape it
+# took: a writer reading its refusal through its own context while the write
+# goes through a context of its own.
+STALEREAD="$WORK/long-lived-context"
+mkdir -p "$STALEREAD/Mail"
+cat > "$STALEREAD/Mail/InvoiceSender.swift" <<'SWIFT'
+import SwiftData
+@ModelActor
+actor InvoiceSender {
+    func send(_ id: PersistentIdentifier) throws {
+        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>()).first else { return }
+        guard invoice.sentStatus == .notSent else { return }
+        try modelContainer.saveUndoingOnFailure { context in return {} }
+    }
+}
+SWIFT
+check "a refusal read through the actor's own context is refused, naming the file and the line" \
+    "$(run_on "$STALEREAD" | grep -c -F -x '  Mail/InvoiceSender.swift:5: modelContext (a long lived context beside the undoing save)')" "1"
+FRESHREAD="$WORK/per-call-context"
+mkdir -p "$FRESHREAD/Mail"
+cat > "$FRESHREAD/Mail/InvoiceSender.swift" <<'SWIFT'
+import SwiftData
+@ModelActor
+actor InvoiceSender {
+    func send(_ id: PersistentIdentifier) throws {
+        let reading = ModelContext(modelContainer)
+        guard let invoice = try reading.fetch(FetchDescriptor<Invoice>()).first else { return }
+        guard invoice.sentStatus == .notSent else { return }
+        try modelContainer.saveUndoingOnFailure { context in return {} }
+    }
+}
+SWIFT
+check_exit "the same read through a context made for the call passes" 0 status_on "$FRESHREAD"
 
 # ---------------------------------------------------------------------------
 # A CHARGED AMOUNT ADDED UP ON ITS OWN (ovation#956).

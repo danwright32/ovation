@@ -406,6 +406,52 @@ struct InvoiceSenderTests {
         }
     }
 
+    // MARK: two presses at once
+
+    /// Holds every send at the moment Gmail is made ready until `expected` sends
+    /// have reached it, so each has made its refusals before any has written.
+    @MainActor
+    final class HeldReadiness: @unchecked Sendable {
+        let expected: Int
+        private(set) var arrived = 0
+        init(expected: Int) { self.expected = expected }
+        func route(_ gmail: FakeGmail) -> SendingRoute {
+            SendingRoute(sender: gmail, ready: {
+                self.arrived += 1
+                while self.arrived < self.expected { await Task.yield() }
+                return nil
+            })
+        }
+    }
+
+    @Test("two presses that both pass the refusals send once, on one sender or two: the attempt is written only over a draft",
+          arguments: ["one sender", "a sender each"])
+    func twoPressesSendOnce(senders: String) async throws {
+        let (container, id) = try Self.draft()
+        let gmail = FakeGmail()
+        let shared = InvoiceSender(modelContainer: container)
+        let held = HeldReadiness(expected: 2)
+        let render = Self.renderAsStored(id, in: container)
+        let answeredAt = Self.later
+        let route = held.route(gmail)
+        let presses = (1...2).map { _ in
+            let sender = senders == "one sender" ? shared : InvoiceSender(modelContainer: container)
+            return Task {
+                await sender.send(id, render: render, message: "Hello,\n\nThe invoice is attached.",
+                                  settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
+                                  approvedRecipients: ["booker@client.example"], through: route,
+                                  keepingIn: Self.sharedDocuments.root, clock: { answeredAt })
+            }
+        }
+        var outcomes: [InvoiceSendOutcome] = []
+        for press in presses { outcomes.append(await press.value) }
+
+        #expect(gmail.sent.count == 1, "the invoice went to the client \(gmail.sent.count) times: \(outcomes)")
+        #expect(outcomes.contains(.sent(at: answeredAt, to: ["booker@client.example"])))
+        #expect(outcomes.contains(.refused("A send for this invoice has not settled, so it was not sent again."))
+                || outcomes.contains(.refused("This invoice has already been sent, so it was not sent again.")))
+    }
+
     // MARK: refused before anything is written
 
     @Test("each refusal is said before anything is written or sent", arguments: [

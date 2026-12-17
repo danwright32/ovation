@@ -377,6 +377,19 @@ RULES = (
             "year boundary decided by it moves when Dan travels."
         ),
     },
+    {
+        "name": "a long lived context beside the undoing save",
+        "tokens": ("modelContext",),
+        "because": (
+            "ovation#1013: every write is made in a context of its own through "
+            "ModelContainer.saveUndoingOnFailure, so a @ModelActor's own modelContext, "
+            "and a view's environment one, is never written through. A refusal read "
+            "there is a read the write never sees, made before an await in which "
+            "another write can run. Ask what decides a write again inside the write, "
+            "against the context it is handed, and read anything else through a "
+            "ModelContext(modelContainer) made for the call."
+        ),
+    },
 )
 
 # RULE FOUR, which is scoped rather than tokenised (see the header). `readers` is
@@ -899,15 +912,6 @@ DEFAULT_ALLOWLIST = (
     "Mail/OvationGmail.swift : a second Gmail call site # this IS the one call site: "
     "it owns the approved scope list and the refusal of a disposable launch and of a "
     "Debug build, and the rule exists to keep every other construction out",
-    # A BACKUP CASE TAKES FILES AWAY ON PURPOSE. Each deletion in that file is the
-    # loss or damage a case is about: a store file, a document, a manifest or the
-    # backups folder gone before the service is asked about it. None of them is a
-    # cleanup, and no container opens a store there.
-    #
-    # THIS EXEMPTION IS WRONG THE MOMENT A CONTAINER OPENS A STORE IN THAT FILE,
-    # or a case there removes its own folder when it ends. Its stores are made
-    # up bytes, or real ones written and read through a sqlite3 handle closed
-    # before the function that opened it returns.
     # THE ONE SAVE, which is the rule rather than an exception to it: every other
     # write goes through the function in this file, and this file holds nothing
     # else. The parser refuses an entry naming a file that is not there, so this
@@ -926,6 +930,15 @@ DEFAULT_ALLOWLIST = (
     "Document/ReviewSampleWorld.swift : a bare save # builds an in memory store for one "
     "review sheet sample: a save that fails throws out of the builder and the store is "
     "dropped with it",
+    # A BACKUP CASE TAKES FILES AWAY ON PURPOSE. Each deletion in that file is the
+    # loss or damage a case is about: a store file, a document, a manifest or the
+    # backups folder gone before the service is asked about it. None of them is a
+    # cleanup, and no container opens a store there.
+    #
+    # THIS EXEMPTION IS WRONG THE MOMENT A CONTAINER OPENS A STORE IN THAT FILE,
+    # or a case there removes its own folder when it ends. Its stores are made
+    # up bytes, or real ones written and read through a sqlite3 handle closed
+    # before the function that opened it returns.
     "OvationTests/BackupTests.swift : a scratch store deleted by hand # each deletion is a "
     "file or folder a case takes away to model loss or damage, never a cleanup, and no "
     "container opens a store in this file",

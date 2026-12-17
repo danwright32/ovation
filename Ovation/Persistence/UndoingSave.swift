@@ -22,6 +22,9 @@ extension ModelContainer {
     /// included: its context is dropped, so no later save can store any of it.
     /// Every row `work` touches must be fetched through the context it is handed,
     /// since a row read through another context cannot be saved through this one.
+    /// A refusal that decides the write is asked in `work` too: one asked before
+    /// it can have been overtaken by another write while the caller awaited.
+    /// A write that changed nothing saves nothing.
     ///
     /// `save`, where given, stands in for the store's own save, for a caller whose
     /// suite needs a save to fail.
@@ -51,7 +54,10 @@ extension ModelContainer {
         return answer()
     }
 
+    /// A write that changed nothing is not saved, so a writer that runs after every
+    /// save, as the held money pass does, is not set off again by its own.
     private func commit(_ context: ModelContext, using save: ((ModelContext) throws -> Void)?) throws {
+        guard context.hasChanges else { return }
         if let save {
             try save(context)
         } else if let standIn = SaveStandIns.standIn(for: self) {

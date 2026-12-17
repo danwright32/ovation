@@ -437,9 +437,9 @@ struct InvoiceCorrectorTests {
 
     private struct DiskFull: Error {}
 
-    /// ovation#1013. The writer keeps one context across presses, so what a failed
-    /// save leaves in it is stored by whichever save that writer makes next, here
-    /// opening the correction to another invoice.
+    /// ovation#1013. Nothing a failed save tried may reach the store through any
+    /// later save, here the same writer's next one, opening the correction to
+    /// another invoice.
     @Test("a discard whose save fails keeps the correction, and the writer's next save does not remove it",
           arguments: [false, true])
     func afailedDiscardIsUndone(onDisk: Bool) async throws {
@@ -532,9 +532,10 @@ struct InvoiceCorrectorTests {
     }
 
     /// The shape that stopped the process when a failed save was undone by
-    /// `rollback()`: a delete that cascades to a correction's lines and shoots. No
-    /// writer deletes an invoice through the undoing save yet, so the save is asked
-    /// directly.
+    /// `rollback()`: a delete that cascades to a correction's lines and shoots. The
+    /// save is asked directly, with a correction in place, so the case does not
+    /// rest on which writers delete an invoice or what the invoices they delete
+    /// carry.
     @Test("an invoice carrying a correction, deleted by a write whose save fails, is all still there after the next save",
           arguments: [false, true])
     func afailedInvoiceDeleteIsUndone(onDisk: Bool) async throws {

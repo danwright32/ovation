@@ -159,15 +159,24 @@ actor InvoiceCorrector {
     /// to what a screen last read, so two changes made at once both land.
     func change(_ invoiceID: PersistentIdentifier,
                 _ change: @Sendable (InvoiceCharges) throws -> InvoiceCharges) async throws {
+        try await self.change(invoiceID, chargingAs: nil) { charges, _ in try change(charges) }
+    }
+
+    /// The same, with the service type a line is to be charged as read in the
+    /// write's own context, so a type retired since the press is refused.
+    private func change(_ invoiceID: PersistentIdentifier, chargingAs typeID: PersistentIdentifier?,
+                        _ change: (InvoiceCharges, (id: UUID, name: String)?) throws -> InvoiceCharges)
+    async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
         try modelContainer.saveUndoingOnFailure { context in
+            let type = try typeID.map { try Self.chargeable($0, in: context) }
             let invoice = try fetchInvoice(invoiceID, in: context)
             guard let correction = invoice.correction else { throw CorrectionRefusal.noCorrectionWaiting }
             guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
-            try correction.hold(try change(correction.charges), in: context)
+            try correction.hold(try change(correction.charges, type), in: context)
             return {}
         }
     }
@@ -215,14 +224,13 @@ actor InvoiceCorrector {
         case .dueDate(let due):
             try await self.change(invoiceID) { try $0.dueOn(due) }
         case .addLine(let typeID, let amount):
-            let type = try chargeable(typeID)
             let added = UUID()
-            try await self.change(invoiceID) {
-                try $0.addingLine(added, summary: type.name, unitAmount: amount, serviceTypeID: type.id)
+            try await self.change(invoiceID, chargingAs: typeID) { charges, type in
+                guard let type else { throw InvoiceLineRefusal.noSuchServiceType }
+                return try charges.addingLine(added, summary: type.name, unitAmount: amount, serviceTypeID: type.id)
             }
         case .line(let line, let typeID, let amount):
-            let type = try typeID.map(chargeable)
-            try await self.change(invoiceID) { charges in
+            try await self.change(invoiceID, chargingAs: typeID) { charges, type in
                 guard let was = charges.lines.first(where: { $0.id == line }) else {
                     throw InvoiceChargesRefusal.noSuchLine
                 }
@@ -238,8 +246,9 @@ actor InvoiceCorrector {
     /// The service type a line is to be charged as, by the id and the name a line
     /// carries, refused by `InvoiceLineWriter`'s own names where it is gone or
     /// retired, since a retired type names work no longer offered.
-    private func chargeable(_ typeID: PersistentIdentifier) throws -> (id: UUID, name: String) {
-        guard let type = try modelContext.fetch(FetchDescriptor<ServiceType>())
+    private static func chargeable(_ typeID: PersistentIdentifier,
+                                   in context: ModelContext) throws -> (id: UUID, name: String) {
+        guard let type = try context.fetch(FetchDescriptor<ServiceType>())
             .first(where: { $0.persistentModelID == typeID })
         else { throw InvoiceLineRefusal.noSuchServiceType }
         guard type.retiredOn == nil else { throw InvoiceLineRefusal.serviceTypeIsRetired }

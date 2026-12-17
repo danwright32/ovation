@@ -57,18 +57,14 @@ actor InvoiceSender {
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date) async -> InvoiceSendOutcome {
         let sender = route.sender
-        guard let invoice = try? modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID }) else {
+        let reading = ModelContext(modelContainer)
+        defer { withExtendedLifetime(reading) {} }
+        guard let invoice = try? Self.invoice(invoiceID, in: reading) else {
             return .refused("That invoice is no longer there, so nothing was sent.")
         }
 
         // 1. THE REFUSALS, every one before anything is written.
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: return .refused("This invoice has already been sent, so it was not sent again.")
-        case .attempting, .couldNotDetermine:
-            return .refused("A send for this invoice has not settled, so it was not sent again.")
-        }
+        if let underway = Self.alreadyUnderway(invoice.sentStatus) { return .refused(underway) }
         guard let number = invoice.number else {
             return .refused("This invoice has no number yet, so nothing was sent.")
         }
@@ -146,11 +142,18 @@ actor InvoiceSender {
         do {
             try modelContainer.saveUndoingOnFailure { context in
                 guard let written = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
+                // ASKED AGAIN IN THE WRITE: another press can have started a send
+                // while this one waited for Gmail to be ready.
+                if let underway = Self.alreadyUnderway(written.sentStatus) {
+                    throw RecordNotWritten.underway(underway)
+                }
                 written.recordSendState(.attempting(attempt))
                 return {}
             }
         } catch RecordNotWritten.removed {
             return .refused("That invoice is no longer there, so nothing was sent.")
+        } catch RecordNotWritten.underway(let sentence) {
+            return .refused(sentence)
         } catch {
             return .refused("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)")
         }
@@ -236,8 +239,9 @@ actor InvoiceSender {
                 saveRecord: RecordSave? = nil,
                 findTarget: RecordFind = InvoiceSender.findingRecordTarget) async -> InvoiceSendOutcome {
         let sender = route.sender
-        guard let invoice = try? modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID }) else {
+        let reading = ModelContext(modelContainer)
+        defer { withExtendedLifetime(reading) {} }
+        guard let invoice = try? Self.invoice(invoiceID, in: reading) else {
             return .refused("That invoice is no longer there, so nothing was sent.")
         }
         if let refusal = kind.refusal(for: invoice) { return .refused(refusal) }
@@ -384,6 +388,16 @@ actor InvoiceSender {
             return outcome
         } catch {
             return .couldNotTell("Gmail answered, and Ovation could not record the answer: \(error.localizedDescription). It will not be sent again until that is settled.")
+        }
+    }
+
+    /// Why a first send cannot start from this state, or nil from a draft.
+    private static func alreadyUnderway(_ status: SentStatus) -> String? {
+        switch status {
+        case .notSent: return nil
+        case .sent: return "This invoice has already been sent, so it was not sent again."
+        case .attempting, .couldNotDetermine:
+            return "A send for this invoice has not settled, so it was not sent again."
         }
     }
 
@@ -581,11 +595,14 @@ private enum RecordNotWritten: LocalizedError {
     case unreadable(Error)
     /// The invoice is no longer in the store.
     case removed
+    /// Another send of the invoice started first; the sentence says which state it left.
+    case underway(String)
 
     var errorDescription: String? {
         switch self {
         case .unreadable(let error): return error.localizedDescription
         case .removed: return "the invoice was removed while it was going"
+        case .underway(let sentence): return sentence
         }
     }
 }

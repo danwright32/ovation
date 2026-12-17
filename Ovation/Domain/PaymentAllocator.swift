@@ -439,8 +439,9 @@ actor PaymentAllocator {
     /// After one pass every client either holds nothing, or has no single open
     /// invoice still owed, or has set that invoice aside with `Remove`, so a
     /// second pass finds nothing to do and saves nothing. It saves only when it
-    /// changed something, because its own save is itself a write the app reacts
-    /// to, and a pass that always saved would never stop.
+    /// changed something, which the undoing save sees for itself, because its own
+    /// save is itself a write the app reacts to, and a pass that always saved
+    /// would never stop.
     ///
     /// UNDER THE ONE GATE every writer of money takes (ovation#175), so a pass and
     /// a payment being recorded, a cancellation, or a second pass cannot both find
