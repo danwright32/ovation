@@ -364,6 +364,51 @@ struct ClientsPresenterTests {
         #expect(lines[1].amount == "1,088.75")
     }
 
+    // MARK: client history opens each invoice (PRD 13b, 13c)
+
+    @Test("a canceled invoice stays in its client's history, marked Cancelled, carrying the id that opens it")
+    func aCanceledInvoiceStaysInTheHistory() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Drayton Wind Ensemble")
+        let kept = Self.invoice(context, for: client, number: 1_131, dayKey: "2026-11-14")
+        Self.sent(kept)
+        let canceled = Self.invoice(context, for: client, number: 1_128, dayKey: "2026-11-01",
+                                    shoot: "Holiday matinee")
+        Self.sent(canceled)
+        canceled.closure = .cancelled(on: try #require(BusinessCalendar.day(forKey: "2026-11-03")),
+                                      reason: "the shoot was called off")
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let lines = try #require(presenter.pages[client.id]).invoices
+        #expect(lines.map(\.number) == ["1131", "1128"])
+        #expect(lines.map(\.status) == ["Sent, unpaid", "Cancelled"])
+        #expect(lines.map(\.invoiceID) == [kept.persistentModelID, canceled.persistentModelID])
+    }
+
+    @Test("each line names what pressing it opens by number and shoot, and reads its figures as its value")
+    func eachLineSaysWhatItOpens() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Drayton Wind Ensemble")
+        Self.sent(Self.invoice(context, for: client, number: 1_131, dayKey: "2026-11-14"))
+        Self.sent(Self.invoice(context, for: client, number: 1_126, dayKey: "2026-10-02", shoot: ""))
+        Self.invoice(context, for: client, number: nil, dayKey: nil, shoot: "Spring showcase")
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let lines = try #require(presenter.pages[client.id]).invoices
+        #expect(lines.map(\.openLabel) == [
+            "Open invoice, Spring showcase",
+            "Open invoice 1131, Autumn gala",
+            "Open invoice 1126",
+        ])
+        // What the label leaves out is still read, each fact once, and a draft's
+        // missing date leaves no gap.
+        #expect(lines.map(\.openValue) == [
+            "1,088.75, Draft",
+            "14 Nov 2026, 1,088.75, Sent, unpaid",
+            "2 Oct 2026, 1,088.75, Sent, unpaid",
+        ])
+    }
+
     /// ovation#924. The rate on a booking draft's untimed line is not a price.
     @Test("a draft waiting on its shoot's times says no price, in the invoice list's words")
     func anunpricedDraftSaysNoPrice() throws {

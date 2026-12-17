@@ -440,6 +440,19 @@ struct InvoiceListViewTests {
         #expect(saysSo)
     }
 
+    @Test("a list empty because every invoice was canceled says where they are, never that each is paid")
+    func alistOfOnlyCanceledInvoicesSaysWhereTheyAre() throws {
+        let context = try Self.store()
+        let canceled = Self.aDraftReadyToSend(context)
+        canceled.closure = .cancelled(on: Self.day(-1), reason: "the shoot was called off")
+        let presenter = InvoiceListPresenter(invoices: [canceled], heldMoney: [:], today: Self.today)
+        let view = InvoiceListView(presenter: presenter, heldMoney: nil, selected: .constant(nil))
+
+        let drawn = try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
+        #expect(drawn.contains("No invoices are on this list, and the canceled ones are on each client's page."))
+        #expect(!drawn.contains { $0.contains("paid and cleared") })
+    }
+
     // MARK: searching (ovation#449)
 
     @Test("the list carries the platform's search field, and the healthy empty day does not")

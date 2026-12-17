@@ -1,0 +1,8 @@
+button.drow.opens { appearance: none; -webkit-appearance: none; background: none; border: 0; border-bottom: 1px solid var(--rule-soft); width: 100%; text-align: left; font: inherit; line-height: inherit; color: inherit; cursor: pointer; margin: 0; }
+button.drow.opens:hover { background: rgba(59, 43, 33, 0.05); }
+button.drow.opens:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.drow.mark-chevron { grid-template-columns: 44px minmax(0px, 1fr) 120px 92px 108px 14px; }
+.dgo { font-size: 16px; color: var(--faint); text-align: right; line-height: 1; }
+.linked { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+.dnum.linked { color: var(--ink); }
+.ivlist { display: flex; flex-direction: column; gap: 16px; }

@@ -1,9 +1,11 @@
 // ovation#49, PRD section 6, 46, 46a, 46d, 46f, 46g. The one list, and the proof
-// that it holds everything.
+// that it holds every invoice that has not ended.
 //
-// THE LIST IS THE ONLY WAY TO REACH AN INVOICE, so a state matching no band is not
-// merely awkward, it is invisible, and an invisible unbilled shoot stays unbilled
-// (L45). That is the whole reason this file is shaped the way it is.
+// THE LIST IS WHERE DAN LOOKS FOR WHAT NEEDS HIM, so a state matching no band is
+// not merely awkward, it is invisible there, and an invisible unbilled shoot stays
+// unbilled (L45). That is the whole reason this file is shaped the way it is. A
+// client's page lists that client's invoices as well (PRD 13c), which is the way
+// back to a canceled one and not where anybody looks for work.
 //
 // EACH BAND IS ITS OWN PREDICATE, and the classifier is checked AGAINST them
 // rather than being the only statement of what a band means. A first-match chain
@@ -24,10 +26,11 @@ import Foundation
 ///
 /// THE ORDER OF THE CASES IS THE ORDER ON SCREEN, and it is read as such by the
 /// list rather than restated beside it (L41). PRD section 6 numbers eight groups,
-/// and there are more cases here, uncounted so the count cannot drift: 46d put
-/// `To place` above all of them, ovation#45's sent triple earns its own band,
-/// which is the placement PRD section 6 records as the one still needing one, and
-/// 46h splits the late check out of group 4 to lead the list.
+/// and the cases here are not those eight, uncounted so the count cannot drift:
+/// 46d put `To place` above all of them, ovation#45's sent triple earns its own
+/// band, which is the placement PRD section 6 records as the one still needing
+/// one, 46h splits the late check out of group 4 to lead the list, and group 8,
+/// Cancelled, has no case because a canceled invoice is not on the list (13b).
 enum InvoiceBand: String, CaseIterable, Codable, Hashable, Sendable {
 
     /// PRD 46d. A client's held money could settle more than one of their open
@@ -86,10 +89,6 @@ enum InvoiceBand: String, CaseIterable, Codable, Hashable, Sendable {
 
     /// Group 7. Paid or cleared.
     case paidOrCleared
-
-    /// Group 8. Cancelled, which is where a refunded invoice is drawn too: a
-    /// refund only ever follows a cancellation (PRD section 6).
-    case cancelled
 }
 
 /// Everything the list needs to know about one invoice, and nothing else.
@@ -104,6 +103,8 @@ struct InvoiceStanding: Equatable, Hashable, Sendable {
 
     /// How the invoice ended, where it ended at all.
     enum Ending: Equatable, Hashable, Sendable, CaseIterable {
+        /// The shoot is not happening (PRD 13a). It leaves the list and stays in
+        /// its client's history, the way back to it (PRD 13b, 13c).
         case cancelled
         /// Dan deleted a draft he was never going to bill (PRD 1b, Dan 2026-09-20).
         /// It leaves the list entirely; the row survives only so the January
@@ -187,11 +188,15 @@ struct InvoiceStanding: Equatable, Hashable, Sendable {
 
     /// Whether this invoice is drawn in the list at all.
     ///
-    /// DELETED IS THE ONLY WAY OUT, and it is stated here once so that "absent from
-    /// the list" has exactly one cause. A band that returned nothing for a state it
-    /// could not place would make a defect and a deliberate deletion look alike on
-    /// the one screen where an invoice can be reached (L622).
-    var isDrawn: Bool { ending != .deleted }
+    /// AN ENDING IS THE ONLY WAY OUT, deleted or canceled (PRD 1b, 13b), and it is
+    /// stated here once so that "absent from the list" is always something Dan
+    /// did. A band that returned nothing for a state it could not place would make
+    /// a defect and a deliberate ending look alike on the list (L622).
+    ///
+    /// THE TWO ENDINGS LEAVE DIFFERENT THINGS BEHIND. A deleted draft is on no
+    /// screen at all. A canceled invoice stays in its client's history, which
+    /// reads the store and never asks this.
+    var isDrawn: Bool { ending == nil }
 
     /// Whether the invoice is still waiting on money.
     ///
@@ -261,9 +266,6 @@ extension InvoiceBand {
     func claims(_ it: InvoiceStanding) -> Bool {
         guard it.isDrawn else { return false }
         switch self {
-        case .cancelled:
-            return it.ending == .cancelled
-
         // 46d MOVES ITS ROWS. Every other band below therefore has to exclude it,
         // and that exclusion is the one piece of cross-band reasoning in this file.
         // It is written into each band rather than left to the classifier's order
@@ -360,8 +362,8 @@ extension InvoiceBand {
 
 private extension InvoiceStanding {
 
-    /// Still in the list and not ended.
-    var isLive: Bool { isDrawn && ending == nil && !couldSettleMoreThanOne }
+    /// On the list, and not moved into the held money band.
+    var isLive: Bool { isDrawn && !couldSettleMoreThanOne }
 
     /// Live, and the mailbox match has not raised a question about it.
     var isLiveAndAnswered: Bool { isLive && !sent.needsAPerson }
