@@ -64,7 +64,7 @@ POOLED_COUNT="$(printf '%s\n' "$POOLED" | grep -c .)"
 UNPOOLED="$([ -x "./$TARGET" ] && "./$TARGET" --list-shared-pool-allowed 2>/dev/null)"
 UNPOOLED_COUNT="$(printf '%s\n' "$UNPOOLED" | grep -c .)"
 
-# The bare save rule's shapes are a TENTH and ELEVENTH list (ovation#962): the
+# The bare save rule's shapes are a TWELFTH and THIRTEENTH list (ovation#962): the
 # saves it must refuse and the lines it must let through, one line each as it
 # would be written.
 BARESAVES="$([ -x "./$TARGET" ] && "./$TARGET" --list-bare-save 2>/dev/null)"

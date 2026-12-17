@@ -204,7 +204,7 @@ does not look for a sleep, a child process waited on, a lock, a blocking read,
 an `OperationQueue`, a global queue reached through a name of the app's own, or
 a queue the app makes for itself.
 
-RULE ELEVEN, A BARE SAVE (ovation#962, ovation#1013). Every write to the store
+RULE TWELVE, A BARE SAVE (ovation#962, ovation#1013). Every write to the store
 goes through `ModelContainer.saveUndoingOnFailure`, in `Persistence/UndoingSave.swift`,
 which makes the write in a context of its own and drops that context when the
 write throws or its save fails. A save written anywhere else saves a context the
@@ -704,7 +704,7 @@ SHARED_POOL_RULE = {
 }
 _AWAITED = re.compile(r"\bawait\b")
 
-# RULE ELEVEN, A BARE SAVE (ovation#962, ovation#1013). A pattern over each line
+# RULE TWELVE, A BARE SAVE (ovation#962, ovation#1013). A pattern over each line
 # of code, in every app file, strings blanked. `shapes` are refused and `allowed`
 # pass, one line each as it would appear in code, and the suite plants each; a
 # shape the pattern learns belongs in one list or the other.
@@ -845,13 +845,6 @@ DEFAULT_ALLOWLIST = (
     "Document/ReviewSampleWorld.swift : a bare save # builds an in memory store for one "
     "review sheet sample: a save that fails throws out of the builder and the store is "
     "dropped with it",
-    # THE LAUNCH'S CLIENT IMPORT. Its context is made for that one write and dropped
-    # when the save fails, so a failed save already leaves nothing behind; moving it
-    # onto the undoing save waits on Dan's answer to the design round guard for
-    # ovation#1013, which held the edit to this file.
-    "App/OvationApp.swift : a bare save # the launch's client import saves a context made "
-    "for that one write and dropped when its save fails; moving it onto the undoing save "
-    "waits on the design round guard for ovation#1013",
     "OvationTests/BackupTests.swift : a scratch store deleted by hand # each deletion is a "
     "file or folder a case takes away to model loss or damage, never a cleanup, and no "
     "container opens a store in this file",
