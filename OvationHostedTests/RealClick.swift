@@ -33,10 +33,9 @@
 // ever key and a click lands all the same, so the rule holds only where it is.
 //
 // EVERY CLICK RECORDS WHAT IT WAS MADE UNDER, and a case that counts presses
-// says it in its failure (L177). On the CI runner a click on a key window was
-// posted, dequeued and sent, and the button still counted 0 (run 49986435509),
-// which nothing on this Mac reproduces. So each click keeps the facts at the
-// moment of its press: how many clicks were in flight, whether the app was
+// says it in its failure. A press can be posted, dequeued and sent and still
+// count 0 on a runner that cannot be watched, so the failure has to carry the
+// facts at the moment of the press: how many clicks were in flight, whether the app was
 // active, which window was key, whether the press was this window's and reached
 // it, and what the hit test found at the point. `said` is what a case prints.
 //

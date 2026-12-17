@@ -51,7 +51,9 @@ click_suites() {
 
 # Reads the lock before the hosted suite. Succeeds only when a run narrowed to a
 # click suite is left with nothing to run, so the hosted suite is not run at all.
-# Every answer is printed.
+# A lock it could not read, and a locked screen that leaves clicks out, are
+# printed; an unlocked screen, and a locked one under a run narrowed to a suite
+# that sends no click, return quietly.
 screen_lock_leaves_nothing() {
   [ -n "${SCREEN_LOCK_COMMAND}" ] || return 1
   local reading suites suite narrowed_to_clicks=""
