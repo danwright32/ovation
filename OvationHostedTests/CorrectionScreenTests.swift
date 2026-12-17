@@ -254,13 +254,87 @@ struct CorrectionScreenTests {
                                          refusingShootDays: refusingShootDays,
                                          holdingDueDates: holdingDueDates))
         ViewHosting.host(view: shell)
+        try await startCorrecting(world, edits: edits, in: shell)
+        return shell
+    }
+
+    /// Opens the invoice in `shell`, hosted however the case hosts it, and presses
+    /// Edit and resend.
+    private static func startCorrecting(_ world: World, edits: InvoiceEditCommand,
+                                        in shell: ShellView) async throws {
         try await open(world, in: shell)
         #expect(InvoiceEditCommand.offersToEditAndResend(edits.open),
                 "the menu was not told a sent invoice is open, so it draws no Edit and resend")
         let ask = try #require(edits.editAndResend, "the menu was given nothing to run for Edit and resend")
         ask(world.id)
         _ = try await wait(in: shell) { $0.presenter?.correction != nil }
-        return shell
+    }
+
+    // MARK: a real Escape closes each panel (ovation#1011)
+
+    /// The window on screen in a real window, with the correction open, so a key
+    /// pressed in it reaches the panels the way Dan's does. The caller closes it.
+    private static func correctingInAWindow(_ world: World, heard: Heard) async throws -> (ShellView, NSWindow) {
+        let edits = InvoiceEditCommand()
+        let shell = try shell(of: window(world, heard: heard, edits: edits))
+        let window = RealClick.host(shell, size: CGSize(width: 1180, height: 820))
+        try await startCorrecting(world, edits: edits, in: shell)
+        return (shell, window)
+    }
+
+    @Test("a real Escape closes a line's panel as Cancel does, and changes nothing")
+    func aRealEscapeClosesTheLinePanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
+        defer { window.close() }
+        try await Self.press(spoken: "Change Gallery prints", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.linePanel != nil }
+        try #require(opened.linePanel != nil, "Change opened no panel, so Escape has nothing to close")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        let closed = try await Self.wait(in: shell) { $0.linePanel == nil }
+        #expect(closed.linePanel == nil, "a real Escape did not close the line's panel")
+        #expect(closed.presenter?.lines.map(\.amount) == ["375.00", "60.00", "75.00"])
+        #expect(heard.changes == [.open])
+    }
+
+    @Test("a real Escape closes When the shoot was as Cancel does, and moves nothing")
+    func aRealEscapeClosesTheShootDayPanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
+        defer { window.close() }
+        try await Self.press(spoken: "Change the date of Side by Side concert", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.datePanel != nil }
+        try #require(opened.datePanel != nil, "Change opened no panel, so Escape has nothing to close")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        let closed = try await Self.wait(in: shell) { $0.datePanel == nil }
+        #expect(closed.datePanel == nil, "a real Escape did not close When the shoot was")
+        #expect(closed.presenter?.shoot == "Side by Side concert, 29 Aug 2026")
+        #expect(heard.changes == [.open])
+    }
+
+    @Test("a real Escape on Discard the correction keeps editing, as Keep editing does")
+    func aRealEscapeKeepsTheCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
+        defer { window.close() }
+        try await Self.press("Discard correction", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+        try #require(asked.asking != nil, "Discard correction asked nothing, so Escape has nothing to close")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        let kept = try await Self.wait(in: shell) { $0.asking == nil }
+        #expect(kept.asking == nil, "a real Escape did not close the question")
+        #expect(kept.presenter?.correction != nil, "a real Escape discarded the correction")
+        #expect(try world.corrections().count == 1)
+        #expect(heard.changes == [.open])
     }
 
     // MARK: D2: Edit and resend
