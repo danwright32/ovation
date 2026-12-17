@@ -7,16 +7,17 @@ import Testing
 ///
 /// THE COMPONENT AND THE GUARD SHIP TOGETHER (L613). The payment sheet floated while
 /// the review sheet and two panels beside it went on hanging, because nothing said a
-/// fourth sheet written the easy way was wrong. This refuses the next `.sheet(` in the
-/// app's code, and names the file and line.
+/// fourth sheet written the easy way was wrong. This refuses the next `.sheet(`, or
+/// any other form in `refusedForms`, in the app's code, and names the file and line.
 ///
 /// AND EVERY FLOATING SHEET NAMES ITS ESCAPE (ovation#1011). `FloatingSheet` takes
 /// Escape for the window only where it is given an `escape:`, so a sheet written
 /// without one, or with a literal `nil`, would not close on Escape at all. One whose
 /// escape is nil only for a while, as the review sheet's is during a send, passes.
 ///
-/// NO EXEMPTIONS: none was found legitimate when it was written. One added later
-/// carries its reason, never only a file name (L362).
+/// NO EXEMPTIONS BY FILE. The system's own presentations are left out by form, in
+/// `systemForms`, with the reason. One added later carries its reason, never only a
+/// file name (L362).
 struct EverySheetFloatsTests {
 
     private static func repositoryRoot(_ file: StaticString = #filePath) -> URL {
@@ -25,8 +26,25 @@ struct EverySheetFloatsTests {
             .deletingLastPathComponent()   // the repository
     }
 
-    /// A system sheet presented in code: `.sheet(` with or without space, on a line
-    /// that is not a comment.
+    /// Every way of presenting a sheet or panel of the app's own other than
+    /// `FloatingSheet`, which would hang from the title bar and take Escape only
+    /// while something inside it held focus (ovation#1011).
+    static let refusedForms = [
+        #"\.sheet\s*\("#,
+        #"\.fullScreenCover\s*\("#,
+        #"\.inspector\s*\("#,
+        #"\bbeginSheet\s*\("#,
+        #"\bNSPanel\s*\("#,
+    ]
+
+    /// LEFT TO MACOS BY FORM, so not refused: each is drawn and closed by the system,
+    /// Escape included, and holds no content of the app's own. A popover is a
+    /// pointing list, `.confirmationDialog` and `.alert` a system question, and
+    /// `NSOpenPanel` the system's folder chooser (Dan, 2026-12-17, ovation#1011).
+    static let systemForms = [".popover(", ".confirmationDialog(", ".alert(", "NSOpenPanel("]
+
+    /// The lines presenting a sheet or panel in a refused form, on a line that is
+    /// not a comment.
     static func systemSheets(in text: String) -> [Int] {
         text.split(separator: "\n", omittingEmptySubsequences: false)
             .enumerated()
@@ -34,7 +52,9 @@ struct EverySheetFloatsTests {
                 let code = line.trimmingCharacters(in: .whitespaces)
                 guard !code.hasPrefix("//") else { return false }
                 let before = code.components(separatedBy: "//").first ?? code
-                return before.range(of: #"\.sheet\s*\("#, options: .regularExpression) != nil
+                return refusedForms.contains {
+                    before.range(of: $0, options: .regularExpression) != nil
+                }
             }
             .map { $0.offset + 1 }
     }
@@ -108,6 +128,24 @@ struct EverySheetFloatsTests {
         #expect(Self.systemSheets(in: "FloatingSheet(below: 0) { card }") == [])
     }
 
+    @Test("the scan refuses every other form a sheet or panel of the app's own can be presented in, and passes the system's")
+    func theScanFindsEveryRefusedForm() {
+        // Seen to fail (L1): one planted line for each refused form.
+        let planted = [".fullScreenCover(isPresented: $open) { panel }",
+                       ".inspector(isPresented: $open) { panel }",
+                       "window.beginSheet(other) { _ in }",
+                       "let panel = NSPanel(contentRect: .zero, styleMask: [], backing: .buffered, defer: false)",
+                       ".sheet(item: $x) { _ in }"]
+        #expect(planted.count == Self.refusedForms.count, "a refused form has no planted line")
+        for line in planted {
+            #expect(Self.systemSheets(in: "a\n" + line) == [2], "\(line) was not refused")
+        }
+        // The forms left to macOS pass, so the exemption is by form and visible.
+        for form in Self.systemForms {
+            #expect(Self.systemSheets(in: "x\(form)isPresented: $open) { list }") == [], "\(form) was refused")
+        }
+    }
+
     @Test("the scan finds a floating sheet with no escape, written any way, and passes one with")
     func theScanFindsASheetWithoutEscape() {
         // Seen to fail (L1): each way of writing a sheet with no Escape, and the
@@ -144,6 +182,6 @@ struct EverySheetFloatsTests {
             hanging += Self.systemSheets(in: source.text).map { "\(source.name):\($0)" }
         }
         #expect(hanging.isEmpty,
-                "a system sheet hangs from the title bar (PRD 48a); draw it with FloatingSheet: \(hanging)")
+                "a sheet or panel presented this way hangs from the title bar (PRD 48a) and closes on Escape only while something in it has focus (ovation#1011); draw it with FloatingSheet: \(hanging)")
     }
 }
