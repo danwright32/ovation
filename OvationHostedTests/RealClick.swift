@@ -32,20 +32,25 @@
 // the test app is not active, as on a Mac being worked on, none of its windows is
 // ever key and a click lands all the same, so the rule holds only where it is.
 //
-// A WINDOW THAT HAS NOT DRAWN DROPS A PRESS, so hosting waits for the first
-// draw, and each click waits again for its window to draw, never for a fixed
-// time (ovation#922). A press that reaches the hosting view before its first
-// draw runs no action, and a loaded runner can take longer than any fixed time
-// to draw. A dropped press is never answered later, so a case reads its answer
-// once, as soon as `click` returns. A window that has not drawn by the deadline
-// is reported as not delivered.
+// A WINDOW THAT IS NOT READY DROPS A PRESS, so hosting waits for its window to
+// be ready, and each click waits again, never for a fixed time (ovation#922).
+// Ready is two things. The window has drawn: a press that reaches the hosting
+// view before the first draw runs no action. And where it became key, it has
+// been key for `keySettle`: where the test app is active, the first press soon
+// after a window becomes key runs no action, while a second press straight
+// after it does, and a press made later is answered. That second rule rests on
+// the runner, the only place a window of the test app becomes key, so its
+// length is an estimate. A dropped press is never answered later, so a case
+// reads its answer once, as soon as `click` returns. A window not ready by the
+// deadline is reported as not delivered, saying which of the two it lacked.
 //
 // EVERY CLICK RECORDS WHAT IT WAS MADE UNDER, and a case that counts presses
 // says it in its failure. A press can be posted, dequeued and sent and still
 // count 0 on a runner that cannot be watched, so the failure has to carry the
 // facts at the moment of the press: how many clicks were in flight, whether the app was
-// active, which window was key, whether the press was this window's and reached
-// it, and what the hit test found at the point. `said` is what a case prints.
+// active, which window was key and for how long, whether the press was this
+// window's and reached the window and then the hosting view, and what the hit
+// test found at the point. `said` is what a case prints.
 //
 // NEVER ORDERED FRONT, for the reason `OffscreenShot` gives: these run inside an
 // ordinary test run while Dan is working. The window is ordered BACK, far outside
@@ -79,16 +84,27 @@ enum RealClick {
     /// to another window of the app.
     nonisolated static let keyDeadline: TimeInterval = 2
 
-    /// How long a click waits for its window to draw before it is reported as not
-    /// delivered. Many times the tenth of a second a fresh window was given to draw
-    /// in before its first click when the runner lost them.
-    nonisolated static let drawDeadline: TimeInterval = 2
+    /// How long a click waits for its window to be ready before it is reported as
+    /// not delivered. Many times the longest a window has been seen to need.
+    nonisolated static let readyDeadline: TimeInterval = 2
 
-    /// Whether `window`'s content has drawn since it last changed. A press made
+    /// How long a window must have been key before a press in it is taken as a
+    /// press. An estimate: on the runner, presses a tenth of a second or less after
+    /// a window became key were lost and presses a fifth of a second after were
+    /// answered.
+    nonisolated static let keySettle: TimeInterval = 0.3
+
+    /// Why `window` cannot take a click yet, or nil once it can. A press made
     /// while the hosting view still needs display can be dropped, and one made
-    /// after it has drawn is answered, so this is what a click waits on.
-    static func hasDrawn(_ window: NSWindow) -> Bool {
-        window.contentView.map { !$0.needsDisplay } ?? false
+    /// after it has drawn is answered.
+    static func notReady(_ window: NSWindow) -> String? {
+        if window.contentView.map({ $0.needsDisplay }) ?? true {
+            return "it had not drawn"
+        }
+        if let since = sinceKey(window), since < keySettle {
+            return String(format: "it had been key for only %.2f s", since)
+        }
+        return nil
     }
 
     /// A window holding `view` at `size`, laid out and able to take events. The
@@ -98,6 +114,11 @@ enum RealClick {
                                                    styleMask: [.titled, .closable],
                                                    backing: .buffered, defer: false),
              as: conditions)
+    }
+
+    /// A view that counts the presses handed to it.
+    @MainActor protocol CountsPresses: AnyObject {
+        var pressesSeen: Int { get }
     }
 
     /// A window that notes the presses AppKit hands it, so a click's
@@ -121,10 +142,12 @@ enum RealClick {
         // NOT RELEASED ON CLOSE: see `OffscreenShot`, where a second release at
         // teardown killed the test process and read as a pass.
         window.isReleasedWhenClosed = false
+        _ = watchingKey
+        becameKey[ObjectIdentifier(window)] = nil
         record = []
         hostedAt = ProcessInfo.processInfo.systemUptime
-        window.contentView = NSHostingView(rootView: view.frame(width: size.width,
-                                                                height: size.height))
+        window.contentView = RecordingHostingView(rootView: view.frame(width: size.width,
+                                                                       height: size.height))
         window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
         window.orderBack(nil)
         // THE KEY WINDOW OF THE TEST APP, so a click in it is a click and never only
@@ -134,9 +157,9 @@ enum RealClick {
         // click makes it key again, since it can lose key before then.
         window.makeKey()
         window.layoutIfNeeded()
-        // A window that never draws is not refused here, so a case that clicks
-        // nothing can still host; its first click waits again and refuses.
-        _ = waitUntilDrawn(window, as: conditions)
+        // A window that never becomes ready is not refused here, so a case that
+        // clicks nothing can still host; its first click waits again and refuses.
+        _ = waitUntilReady(window, as: conditions)
         return window
     }
 
@@ -195,15 +218,14 @@ enum RealClick {
                 """)
         }
         try waitUntilKey(window, as: conditions, at: at)
-        let drawStarted = ProcessInfo.processInfo.systemUptime
-        guard waitUntilDrawn(window, as: conditions) else {
+        let readyStarted = ProcessInfo.processInfo.systemUptime
+        if let why = waitUntilReady(window, as: conditions) {
             throw NotDelivered(description: """
-                the click at \(at) was not delivered: \(name(window)) had not drawn after waiting \
-                \(String(format: "%.2f", conditions.drawWithin)) s for it, and a window that has not \
-                drawn drops a press
+                the click at \(at) was not delivered: \(name(window)) was not ready after waiting \
+                \(String(format: "%.2f", conditions.readyWithin)) s, because \(why)
                 """)
         }
-        let waitedToDraw = ProcessInfo.processInfo.systemUptime - drawStarted
+        let waitedToBeReady = ProcessInfo.processInfo.systemUptime - readyStarted
         func event(_ type: NSEvent.EventType) -> NSEvent? {
             NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [],
@@ -236,7 +258,8 @@ enum RealClick {
                           pressForThisWindow: press.windowNumber == window.windowNumber,
                           hit: hitView(at: point, in: window),
                           sinceHosted: press.timestamp - hostedAt,
-                          waitedToDraw: waitedToDraw,
+                          waitedToBeReady: waitedToBeReady,
+                          sinceKey: sinceKey(window),
                           sincePrevious: previous.map { last in
                               String(format: "%.2f", press.timestamp - last.time)
                                   + " s after the click at \(last.at) in window \(last.window)"
@@ -244,10 +267,15 @@ enum RealClick {
         previous = (press.timestamp, at, window.windowNumber)
         let recording = window as? RecordingWindow
         let pressesBefore = recording?.pressesSeen
+        let view = window.contentView as? CountsPresses
+        let viewPressesBefore = view?.pressesSeen
         NSApp.sendEvent(press)
         if let recording, let pressesBefore {
             facts.pressReachedWindow = recording.pressesSeen > pressesBefore
             facts.keyWhenWindowGotPress = recording.keyAtLastPress
+        }
+        if let view, let viewPressesBefore {
+            facts.pressReachedView = view.pressesSeen > viewPressesBefore
         }
         let outcome: Outcome
         if let release = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast,
@@ -275,12 +303,18 @@ enum RealClick {
         /// Seconds from hosting the last window to this press, so a click lost
         /// because its window's views were not ready yet can be told apart.
         let sinceHosted: TimeInterval
-        /// Seconds this click waited for its window to draw before it pressed.
-        let waitedToDraw: TimeInterval
+        /// Seconds this click waited for its window to be ready before it pressed.
+        let waitedToBeReady: TimeInterval
+        /// Seconds from its window last becoming key to this click, nil where it
+        /// never became key.
+        let sinceKey: TimeInterval?
         let sincePrevious: String
         /// Nil where the window does not record what it is handed.
         var pressReachedWindow: Bool?
         var keyWhenWindowGotPress: Bool?
+        /// Whether the hosting view itself was handed the press, which the
+        /// window can keep from it. Nil where the view does not record it.
+        var pressReachedView: Bool?
         var releaseTaken = false
 
         var description: String {
@@ -288,10 +322,12 @@ enum RealClick {
             return """
                 click at \(at) in \(window): clicks in flight \(inFlight), app active \(appActive), \
                 window key \(windowKey), key window \(keyWindow), press addressed to this window \
-                \(pressForThisWindow), press reached the window \(said(pressReachedWindow)), window key \
-                when it got the press \(said(keyWhenWindowGotPress)), hit view \(hit), release taken \
-                \(releaseTaken), \(String(format: "%.2f", sinceHosted)) s after its window was hosted, \
-                waited \(String(format: "%.2f", waitedToDraw)) s for its window to draw, \(sincePrevious)
+                \(pressForThisWindow), press reached the window \(said(pressReachedWindow)), press reached \
+                the hosting view \(said(pressReachedView)), window key when it got the press \
+                \(said(keyWhenWindowGotPress)), hit view \(hit), release taken \(releaseTaken), \
+                \(String(format: "%.2f", sinceHosted)) s after its window was hosted, \
+                \(sinceKey.map { String(format: "%.2f s after it became key", $0) } ?? "its window never key"), \
+                waited \(String(format: "%.2f", waitedToBeReady)) s for its window to be ready, \(sincePrevious)
                 """
         }
     }
@@ -320,6 +356,7 @@ enum RealClick {
             \(count { !$0.appActive }) with the app not active, \(count { !$0.windowKey }) with the window \
             not key, \(count { !$0.pressForThisWindow }) with the press addressed elsewhere, \
             \(count { $0.pressReachedWindow == false }) whose press never reached the window, \
+            \(count { $0.pressReachedView == false }) whose press never reached the hosting view, \
             \(count { $0.releaseTaken }) whose release was taken; hit views \(hits). Each: \(each)
             """
     }
@@ -353,8 +390,8 @@ enum RealClick {
         var screenLocked: Bool
         var appActive: Bool
         var keyWithin: TimeInterval = keyDeadline
-        var drawWithin: TimeInterval = drawDeadline
-        var hasDrawn: @MainActor (NSWindow) -> Bool = RealClick.hasDrawn
+        var readyWithin: TimeInterval = readyDeadline
+        var notReady: @MainActor (NSWindow) -> String? = RealClick.notReady
 
         static func current() -> Conditions {
             Conditions(screenLocked: screenIsLocked(), appActive: NSApp.isActive)
@@ -408,15 +445,45 @@ enum RealClick {
         _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
     }
 
-    /// Spins the run loop until `window` has drawn, up to the deadline, and says
-    /// whether it did. A window draws on a pass of the run loop, so nothing draws
-    /// while it is not spun, and a loaded runner can need more passes than a fixed
-    /// time holds.
-    private static func waitUntilDrawn(_ window: NSWindow, as conditions: Conditions) -> Bool {
-        let giveUp = Date().addingTimeInterval(conditions.drawWithin)
-        while !conditions.hasDrawn(window) && Date() < giveUp {
+    /// Spins the run loop until `window` is ready, up to the deadline, and says
+    /// why it is not where it never became so. A window draws, and settles as key,
+    /// on passes of the run loop, so neither happens while it is not spun, and a
+    /// loaded runner can need more passes than a fixed time holds.
+    private static func waitUntilReady(_ window: NSWindow, as conditions: Conditions) -> String? {
+        let giveUp = Date().addingTimeInterval(conditions.readyWithin)
+        while conditions.notReady(window) != nil && Date() < giveUp {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
         }
-        return conditions.hasDrawn(window)
+        return conditions.notReady(window)
+    }
+
+    /// Seconds since `window` last became key, nil where it never did.
+    static func sinceKey(_ window: NSWindow) -> TimeInterval? {
+        becameKey[ObjectIdentifier(window)].map { ProcessInfo.processInfo.systemUptime - $0 }
+    }
+
+    /// When each window last became key, as AppKit announces it.
+    private static var becameKey: [ObjectIdentifier: TimeInterval] = [:]
+
+    /// Starts noting key changes once, before the first window is hosted, so a
+    /// window's own first key change is seen.
+    private static let watchingKey: Void = {
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil,
+                                               queue: nil) { note in
+            let at = ProcessInfo.processInfo.systemUptime
+            guard let window = note.object as? NSWindow else { return }
+            let id = ObjectIdentifier(window)
+            MainActor.assumeIsolated { becameKey[id] = at }
+        }
+    }()
+
+    /// A hosting view that notes the presses handed to it, so a click's facts can
+    /// say whether the window passed the press on or kept it.
+    final class RecordingHostingView<Content: View>: NSHostingView<Content>, CountsPresses {
+        private(set) var pressesSeen = 0
+        override func mouseDown(with event: NSEvent) {
+            pressesSeen += 1
+            super.mouseDown(with: event)
+        }
     }
 }

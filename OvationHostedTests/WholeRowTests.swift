@@ -117,9 +117,10 @@ struct WholeRowTests {
         #expect(facts.hit != "none", "the hit test found no view on the words: \(facts)")
         #expect(facts.sinceHosted > 0 && facts.sinceHosted < 60,
                 "the time since hosting was not measured from the hosting: \(facts)")
-        // Hosting has already waited for the first draw.
-        #expect(facts.waitedToDraw >= 0 && facts.waitedToDraw < RealClick.drawDeadline,
-                "the wait for the window to draw was not measured: \(facts)")
+        // Hosting has already waited for the window to be ready.
+        #expect(facts.waitedToBeReady >= 0 && facts.waitedToBeReady < RealClick.readyDeadline,
+                "the wait for the window to be ready was not measured: \(facts)")
+        #expect(facts.pressReachedView == true, "the press did not reach the hosting view: \(facts)")
         #expect(RealClick.inFlight == 0, "a finished click is still counted in flight")
         #expect(RealClick.said.contains("clicks in flight 1") && RealClick.said.contains("of 1 clicks posted"),
                 "what a case prints does not carry the facts: \(RealClick.said)")
@@ -266,58 +267,82 @@ struct WholeRowTests {
 
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
-    /// What a click is made under where its window draws only once `seconds` have
-    /// passed from now, however long the run loop is spun before then.
-    private static func drawing(after seconds: TimeInterval) -> RealClick.Conditions {
+    /// What a click is made under where its window is ready only once `seconds`
+    /// have passed from now, however long the run loop is spun before then.
+    private static func ready(after seconds: TimeInterval) -> RealClick.Conditions {
         let start = now
         return RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive,
-                                    hasDrawn: { _ in now - start >= seconds })
+                                    notReady: { _ in now - start >= seconds ? nil : "it was held back by the case" })
     }
 
-    /// A WINDOW THAT HAS NOT DRAWN DROPS A PRESS (ovation#922): the runner's lost
-    /// clicks all reached the hosting view, a tenth of a second after hosting, and
-    /// never ran the action. So hosting waits on the first draw, not on a time.
-    @Test("hosting waits for its window to draw, however long that takes")
-    func hostingWaitsForTheFirstDraw() {
+    /// A WINDOW THAT IS NOT READY DROPS A PRESS (ovation#922). So hosting waits on
+    /// the window being ready, never on a fixed time.
+    @Test("hosting waits for its window to be ready, however long that takes")
+    func hostingWaitsForTheWindowToBeReady() {
         let start = Self.now
-        let window = RealClick.host(Text("Invoices"), size: Self.rowFrame.size, as: Self.drawing(after: 0.3))
+        let window = RealClick.host(Text("Invoices"), size: Self.rowFrame.size, as: Self.ready(after: 0.3))
         defer { window.close() }
 
-        #expect(Self.now - start >= 0.3, "hosting returned before its window drew")
+        #expect(Self.now - start >= 0.3, "hosting returned before its window was ready")
     }
 
-    @Test("a click into a window that has not drawn yet waits for it, and is answered")
-    func aclickWaitsForItsWindowToDraw() throws {
+    @Test("a click into a window that is not ready yet waits for it, and is answered")
+    func aclickWaitsForItsWindowToBeReady() throws {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
         defer { window.close() }
         let start = Self.now
 
-        try RealClick.click(at: Self.onTheWords, in: window, as: Self.drawing(after: 0.2))
+        try RealClick.click(at: Self.onTheWords, in: window, as: Self.ready(after: 0.2))
 
-        #expect(Self.now - start >= 0.2, "the click was pressed before its window drew")
+        #expect(Self.now - start >= 0.2, "the click was pressed before its window was ready")
         #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+        let facts = try #require(RealClick.record.last, "the click recorded nothing")
+        #expect(facts.waitedToBeReady >= 0.2, "the wait for the window to be ready was not recorded: \(facts)")
     }
 
-    @Test("a click into a window that never draws is not posted, and is reported as not delivered")
-    func aclickIntoAWindowThatNeverDrawsIsNotDelivered() {
+    @Test("a click into a window that never becomes ready is not posted, and is reported as not delivered")
+    func aclickIntoAWindowThatNeverBecomesReadyIsNotDelivered() {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
         defer { window.close() }
-        let never = RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive,
-                                         drawWithin: 0.05, hasDrawn: { _ in false })
+        let never = RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive, readyWithin: 0.05,
+                                         notReady: { _ in "it was held back by the case" })
 
         let error = #expect(throws: RealClick.NotDelivered.self) {
             try RealClick.click(at: Self.onTheWords, in: window, as: never)
         }
 
         let said = error.map { "\($0)" } ?? ""
-        #expect(said.contains("was not delivered") && said.contains("had not drawn"),
-                "the report does not say the window had not drawn: \(said)")
+        #expect(said.contains("was not delivered") && said.contains("was not ready")
+                    && said.contains("it was held back by the case"),
+                "the report does not say what the window was not ready for: \(said)")
         #expect(pressed == 0, "a click reported as not delivered was answered")
         Self.expectNothingQueued()
+    }
+
+    /// A PRESS SOON AFTER A WINDOW BECOMES KEY IS TAKEN AS THE CLICK THAT MADE IT
+    /// KEY where the test app is active, and never reaches the button. A window
+    /// becomes key only where the app is active, so the case says it became key.
+    @Test("a click into a window that became key moments ago waits until it has been key long enough")
+    func aclickWaitsForItsWindowToSettleAsKey() throws {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        defer { window.close() }
+        let start = Self.now
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+
+        try RealClick.click(at: Self.onTheWords, in: window)
+
+        #expect(Self.now - start >= RealClick.keySettle,
+                "the click was pressed \(Self.now - start) s after its window became key")
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+        let facts = try #require(RealClick.record.last, "the click recorded nothing")
+        #expect(facts.sinceKey.map { $0 >= RealClick.keySettle } == true,
+                "the time since the window became key was not recorded: \(facts)")
     }
 
     // MARK: the component
