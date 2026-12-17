@@ -924,64 +924,150 @@ struct WritersReachTheScreenTests {
         #expect(screen.history != nil, "the shell holds the history pane")
     }
 
-    /// ovation#547, PRD 48a. Review opens the sheet FLOATING over the window, never
-    /// as a system sheet hanging from the title bar, and Escape closes it through the
-    /// reviewer, as Close does, so the number the review took is handed back.
-    @Test("Review floats the sheet over the window, and Escape closes it")
-    func reviewFloatsTheSheet() async throws {
-        let draft = try Self.draft()
-        let container = draft.context.container
-        let noon = Self.noon
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
-                                       documentsRoot: nil,
-                                       clock: { noon })
-        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
-                                                   spying: false, reviewer: reviewer))
-        ViewHosting.host(view: shell)
-        defer { ViewHosting.expel() }
-        let screen = try await Self.open(draft, in: shell)
-        let review = try #require(screen.review)
-        review()
-
-        let floating = Floating()
-        for _ in 0..<300 {
-            try await shell.inspection.inspect { view in
-                floating.found = (try? view.find(FloatingSheet<ReviewSheet>.self)) != nil
-            }
-            if floating.found { break }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        #expect(floating.found, "Review did not float the sheet over the window")
-        // The control: the review took a number, read from the store the allocator
-        // writes, since the draft's own object is not refreshed by another context.
-        let draftID = draft.invoice.persistentModelID
-        func storedNumber() throws -> Int64? {
-            let fresh = ModelContext(container)
-            return (fresh.model(for: draftID) as? Invoice)?.number
-        }
-        #expect(try storedNumber() != nil, "the review took no number, so its hand back proves nothing")
-
-        try await shell.inspection.inspect { view in
-            try view.find(FloatingSheet<ReviewSheet>.self).zStack().callOnExitCommand()
-        }
-        for _ in 0..<300 {
-            try await shell.inspection.inspect { view in
-                floating.found = (try? view.find(FloatingSheet<ReviewSheet>.self)) != nil
-            }
-            if !floating.found { break }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        #expect(!floating.found, "Escape did not close the review")
-        // Closed through the reviewer: the number the review took is given back.
-        for _ in 0..<300 where try storedNumber() != nil {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        #expect(try storedNumber() == nil, "the number the review took was not handed back")
-    }
-
     final class Floating {
         var found = false
+    }
+
+    // MARK: Escape on the review sheet, pressed as a key (ovation#1011)
+
+    /// A send that waits at Gmail until the case lets it answer, so the sheet can be
+    /// looked at while a send holds it open.
+    @MainActor
+    final class GmailGate {
+        private(set) var reached = false
+        private var opened = false
+        private var waiting: CheckedContinuation<Void, Never>?
+
+        func wait() async {
+            reached = true
+            if opened { return }
+            await withCheckedContinuation { waiting = $0 }
+        }
+
+        func open() {
+            opened = true
+            waiting?.resume()
+            waiting = nil
+        }
+    }
+
+    final class Held<Value> {
+        var value: Value?
+    }
+
+    private static let reviewWindow = CGSize(width: OvationWindow.minimumWidth,
+                                             height: OvationWindow.minimumHeight)
+
+    /// The draft's number as the store holds it, read from a fresh context because
+    /// the draft's own object is not refreshed by the allocator's.
+    private static func storedNumber(of draft: Draft) throws -> Int64? {
+        let fresh = ModelContext(draft.context.container)
+        return (fresh.model(for: draft.invoice.persistentModelID) as? Invoice)?.number
+    }
+
+    private static func reviewSheetIsOpen(in shell: ShellView) async throws -> Bool {
+        let floating = Floating()
+        try await shell.inspection.inspect { view in
+            floating.found = (try? view.find(FloatingSheet<ReviewSheet>.self)) != nil
+        }
+        return floating.found
+    }
+
+    /// Whether the review sheet came to be `open`, asked again until it is, for at
+    /// most three seconds.
+    private static func reviewSheet(becomes open: Bool, in shell: ShellView) async throws -> Bool {
+        for _ in 0..<300 {
+            if try await reviewSheetIsOpen(in: shell) == open { return true }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
+    /// Opens the draft from its row and presses Review, as Dan does, and returns the
+    /// review the sheet shows once it is on screen.
+    private static func pressReview(_ draft: Draft, in shell: ShellView) async throws -> InvoiceReview {
+        let screen = try await Self.open(draft, in: shell)
+        let review = try #require(screen.review, "the screen was given no Review")
+        review()
+        #expect(try await reviewSheet(becomes: true, in: shell), "Review did not float the sheet over the window")
+        let held = Held<InvoiceReview>()
+        try await shell.inspection.inspect { view in
+            held.value = try view.find(ReviewSheet.self).actualView().review
+        }
+        return try #require(held.value, "the sheet on screen shows no review")
+    }
+
+    /// ovation#547, PRD 48a. Review opens the sheet FLOATING over the window, and a
+    /// real Escape closes it through the reviewer, as Close does, so the number the
+    /// review took is handed back. Escape is PRESSED AS A KEY, never by calling the
+    /// sheet's exit command, which runs whether or not a real Escape would reach it.
+    @Test("a real Escape on a ready review sheet closes it and gives the number back, as Close does")
+    func escapeKeyClosesAReadyReview() async throws {
+        let draft = try Self.draft()
+        let noon = Self.noon
+        let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
+                                       launch: { .beforeAnyFixture }, settingsFile: nil,
+                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       documentsRoot: nil, clock: { noon })
+        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
+                                                   spying: false, reviewer: reviewer))
+        let window = RealClick.host(shell, size: Self.reviewWindow)
+        defer { window.close() }
+        _ = try await Self.pressReview(draft, in: shell)
+        // The control: the review took a number, so a hand back can be seen.
+        #expect(try Self.storedNumber(of: draft) != nil, "the review took no number, so its hand back proves nothing")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        #expect(try await Self.reviewSheet(becomes: false, in: shell), "a real Escape did not close the review")
+        for _ in 0..<300 where try Self.storedNumber(of: draft) != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(try Self.storedNumber(of: draft) == nil, "a real Escape did not hand back the number the review took")
+    }
+
+    /// While a send waits on Gmail, Close is disabled and Escape does nothing; once
+    /// Gmail has answered, the same press closes the sheet, which is what shows the
+    /// first press was really delivered and refused rather than lost.
+    @Test("a real Escape while a send holds the review sheet open does nothing")
+    func escapeKeyWhileSendingDoesNothing() async throws {
+        let draft = try Self.draft()
+        let noon = Self.noon
+        let settings = URL.temporaryDirectory.appending(path: "ovation-escape-sending-\(UUID().uuidString).json")
+        try Data(#"{"fromName":"Dan Wright","fromEmail":"dan@example.com","destination":"clients"}"#.utf8)
+            .write(to: settings)
+        defer { try? FileManager.default.removeItem(at: settings) }
+        let gate = GmailGate()
+        let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
+                                       launch: { .beforeAnyFixture }, settingsFile: settings,
+                                       makeSender: { _ in
+                                           await gate.wait()
+                                           return .failure(SenderUnavailable(sentence: "Gmail could not be reached."))
+                                       },
+                                       documentsRoot: nil, clock: { noon })
+        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
+                                                   spying: false, reviewer: reviewer))
+        let window = RealClick.host(shell, size: Self.reviewWindow)
+        defer { window.close() }
+        let review = try await Self.pressReview(draft, in: shell)
+
+        let sending = Task { await review.send() }
+        for _ in 0..<300 where !gate.reached {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        try #require(review.state.holdsTheSheetOpen, "the send never reached Gmail, so nothing held the sheet open: \(review.state)")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        gate.open()
+        await sending.value
+        #expect(!review.state.holdsTheSheetOpen, "Gmail answered and the send still holds the sheet")
+        #expect(try await Self.reviewSheetIsOpen(in: shell), "Escape during a send closed the sheet")
+        #expect(try Self.storedNumber(of: draft) != nil, "Escape during a send handed the number back")
+
+        // The control: the same press, now nothing holds the sheet, closes it.
+        #expect(RealKey.escape(in: window) != .notSent)
+        #expect(try await Self.reviewSheet(becomes: false, in: shell), "a real Escape did not close the sheet once the send had answered")
     }
 
     // MARK: what the shell holds about the invoice on screen (ovation#914)

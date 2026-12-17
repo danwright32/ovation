@@ -487,3 +487,79 @@ enum RealClick {
         }
     }
 }
+
+/// A real key press, delivered to a window as AppKit delivers one to its key window,
+/// for the question a view tree cannot answer: which control a key reaches.
+/// ovation#1011.
+///
+/// ViewInspector's `callOnExitCommand` calls an exit command directly, whether or not
+/// a real Escape would ever reach it, so it cannot see a sheet that only closes while
+/// a field inside it holds focus.
+///
+/// NOT THROUGH `NSApp.sendEvent`, which hands a key only to the application's key
+/// window. While the Mac is being worked on, the test app is not the active one and
+/// has no key window, so a press sent that way goes nowhere. So the press takes the
+/// route the application gives a key in its key window, step by step: offered to
+/// the window as a key equivalent, which is where a keyboard shortcut such as a
+/// button's `.cancelAction` is found; then to the main menu's key equivalents; and
+/// only if nothing took it, sent to the window, which hands it to the first
+/// responder, where `onExitCommand` and a field's own Escape live. Never ordered
+/// front or activated, for the reason `RealClick` gives.
+@MainActor
+enum RealKey {
+
+    /// Where one press went.
+    enum Outcome: Equatable {
+        /// A key equivalent in the window took it, a keyboard shortcut among them.
+        case keyEquivalent
+        /// A main menu item took it.
+        case menu
+        /// Nothing took it as a key equivalent, so it went to the first responder.
+        case firstResponder
+        /// AppKit made no event, so nothing was pressed. Recorded as an issue against
+        /// the case, by name.
+        case notSent
+    }
+
+    /// Whether `holds` comes to be true, asked again until it does for at most three
+    /// seconds, since what a press changes is drawn on a later pass.
+    static func eventually(_ holds: () async throws -> Bool) async rethrows -> Bool {
+        for _ in 0..<300 {
+            if try await holds() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
+    @discardableResult
+    static func escape(in window: NSWindow) -> Outcome {
+        press(keyCode: 53, characters: "\u{1b}", in: window)
+    }
+
+    /// One press and release of the key `keyCode`, which types `characters`.
+    @discardableResult
+    static func press(keyCode: UInt16, characters: String, in window: NSWindow) -> Outcome {
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                             timestamp: ProcessInfo.processInfo.systemUptime,
+                             windowNumber: window.windowNumber, context: nil,
+                             characters: characters, charactersIgnoringModifiers: characters,
+                             isARepeat: false, keyCode: keyCode)
+        }
+        guard let down = event(.keyDown), let up = event(.keyUp) else {
+            Issue.record("AppKit made no key event for key \(keyCode), so nothing was pressed")
+            return .notSent
+        }
+        let outcome: Outcome
+        if window.performKeyEquivalent(with: down) {
+            outcome = .keyEquivalent
+        } else if NSApp.mainMenu?.performKeyEquivalent(with: down) == true {
+            outcome = .menu
+        } else {
+            window.sendEvent(down)
+            outcome = .firstResponder
+        }
+        window.sendEvent(up)
+        return outcome
+    }
+}

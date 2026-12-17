@@ -185,11 +185,12 @@ struct CancelInvoicePanelTests {
     /// The window on screen with the invoice open and the menu's action pressed.
     private static func asked(_ world: World, heard: Heard, edits: InvoiceEditCommand,
                               writer: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?,
-                              newInvoice: NewInvoiceCommand? = nil
+                              newInvoice: NewInvoiceCommand? = nil,
+                              host: (ShellView) -> Void = { ViewHosting.host(view: $0) }
     ) async throws -> ShellView {
         let shell = try shell(of: window(world, heard: heard, edits: edits, writer: writer,
                                          newInvoice: newInvoice))
-        ViewHosting.host(view: shell)
+        host(shell)
         try await open(world, in: shell)
         #expect(InvoiceEditCommand.offersToCancel(edits.open),
                 "the menu was not told a sent invoice is open, so it draws no Cancel this invoice")
@@ -227,6 +228,31 @@ struct CancelInvoicePanelTests {
 
         let seen = try await Self.wait(in: shell) { $0.panel == nil }
         #expect(seen.panel == nil, "Keep it left the panel open")
+        #expect(heard.choices.isEmpty)
+        #expect(try world.stored(world.id)?.closure == nil)
+    }
+
+    final class Hosted { var window: NSWindow? }
+
+    /// A real Escape, pressed in a real window after the menu's action opened the
+    /// panel, closes it as Keep it does (ovation#1011).
+    @Test("a real Escape closes the cancel panel as Keep it does, and the writer is asked for nothing")
+    func aRealEscapeKeepsIt() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let hosted = Hosted()
+        let shell = try await Self.asked(world, heard: heard, edits: InvoiceEditCommand(),
+                                         writer: Self.realWriter(world, heard),
+                                         host: { hosted.window = RealClick.host($0, size: CGSize(width: 1180, height: 820)) })
+        let window = try #require(hosted.window)
+        defer { window.close() }
+        _ = try await Self.wait(in: shell) { $0.panel != nil }
+        try #require(try await Self.look(at: shell).panel != nil, "the menu's action opened no panel, so Escape has nothing to close")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        let seen = try await Self.wait(in: shell) { $0.panel == nil }
+        #expect(seen.panel == nil, "a real Escape left the panel open")
         #expect(heard.choices.isEmpty)
         #expect(try world.stored(world.id)?.closure == nil)
     }
