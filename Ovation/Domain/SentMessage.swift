@@ -45,11 +45,19 @@ enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case reminder
     case copy
     /// A corrected invoice sent in place of the version the client held
-    /// (ovation#46). Nothing sends one yet; ovation#952 builds the send.
+    /// (ovation#46). `CorrectionSender` is what sends one.
     case correction
 }
 
-extension OvationSchemaV12 {
+/// What a correction's message rests on: Gmail accepting it, or Dan saying it went
+/// after a send Ovation never heard the answer to. Kept apart so no reader takes
+/// his answer for a send Ovation saw. Its raw value is stored.
+enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
+    case gmailAccepted = "gmail-accepted"
+    case danSaidSo = "dan-said-so"
+}
+
+extension OvationSchemaV13 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -74,6 +82,20 @@ extension OvationSchemaV12 {
         var document: DocumentReference?
         /// The figures that PDF said, or nil for a message sent before version 11.
         var figures: SentFigures?
+
+        /// When the correction this message carried was written onto its invoice.
+        /// Nil on every other kind of message, and on a correction whose message is
+        /// recorded and whose charges are not on the invoice yet. The apply reads it
+        /// before it writes, so a correction is applied once however often it is
+        /// asked (schema version 13).
+        var appliedAt: Date?
+        /// What says this message went. Nil on every message from before version 13,
+        /// each of which Gmail accepted.
+        var establishedBy: SendEvidence?
+        /// What the version this correction replaced had told the client, where no
+        /// earlier message kept those figures: an invoice sent before version 11 or
+        /// billed in QuickBooks. Nil where an earlier message holds them.
+        var replacedFigures: SentFigures?
 
         /// `document` and `figures` HAVE NO DEFAULT, so a sender cannot forget them
         /// and record a message that silently kept nothing.
@@ -115,4 +137,4 @@ extension SentMessageKind {
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV12.SentMessage
+typealias SentMessage = OvationSchemaV13.SentMessage

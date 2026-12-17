@@ -26,13 +26,17 @@ final class ReviewSheetPresenter {
     /// Injected, because a warning computed from the clock at read time can never
     /// age and can never be tested (L74, L290).
     private let now: () -> Date
+    /// Whether the page is the correction to a sent invoice, which the sheet says
+    /// in front of the invoice's number.
+    private let isCorrection: Bool
 
     /// How large the page is drawn. It starts fitted: the page is taller than the
     /// sheet's visible area, and 47% is what fits (PRD 52b).
     private(set) var scale: InvoicePageScale = .fitted
 
     init(session: ReviewSession, document: InvoiceDocument, client: Client,
-         dueDate: BusinessDate?, now: @escaping () -> Date = Date.init) {
+         dueDate: BusinessDate?, isCorrection: Bool = false, now: @escaping () -> Date = Date.init) {
+        self.isCorrection = isCorrection
         self.session = session
         self.document = document
         self.client = client
@@ -48,7 +52,7 @@ final class ReviewSheetPresenter {
     var subtitle: String {
         let number = document.strip.first { $0.first == "Invoice" }?.last ?? ""
         let client = document.strip.first { $0.first == "Bill to" }?.last ?? ""
-        return "Invoice \(number), \(client)"
+        return (isCorrection ? "Corrected invoice" : "Invoice") + " \(number), \(client)"
     }
 
     // MARK: the page

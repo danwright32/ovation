@@ -254,13 +254,87 @@ struct CorrectionScreenTests {
                                          refusingShootDays: refusingShootDays,
                                          holdingDueDates: holdingDueDates))
         ViewHosting.host(view: shell)
+        try await startCorrecting(world, edits: edits, in: shell)
+        return shell
+    }
+
+    /// Opens the invoice in `shell`, hosted however the case hosts it, and presses
+    /// Edit and resend.
+    private static func startCorrecting(_ world: World, edits: InvoiceEditCommand,
+                                        in shell: ShellView) async throws {
         try await open(world, in: shell)
         #expect(InvoiceEditCommand.offersToEditAndResend(edits.open),
                 "the menu was not told a sent invoice is open, so it draws no Edit and resend")
         let ask = try #require(edits.editAndResend, "the menu was given nothing to run for Edit and resend")
         ask(world.id)
         _ = try await wait(in: shell) { $0.presenter?.correction != nil }
-        return shell
+    }
+
+    // MARK: a real Escape closes each panel (ovation#1011)
+
+    /// The window on screen in a real window, with the correction open, so a key
+    /// pressed in it reaches the panels the way Dan's does. The caller closes it.
+    private static func correctingInAWindow(_ world: World, heard: Heard) async throws -> (ShellView, NSWindow) {
+        let edits = InvoiceEditCommand()
+        let shell = try shell(of: window(world, heard: heard, edits: edits))
+        let window = RealClick.host(shell, size: CGSize(width: 1180, height: 820))
+        try await startCorrecting(world, edits: edits, in: shell)
+        return (shell, window)
+    }
+
+    @Test("a real Escape closes a line's panel as Cancel does, and changes nothing")
+    func aRealEscapeClosesTheLinePanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
+        defer { window.close() }
+        try await Self.press(spoken: "Change Gallery prints", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.linePanel != nil }
+        try #require(opened.linePanel != nil, "Change opened no panel, so Escape has nothing to close")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        let closed = try await Self.wait(in: shell) { $0.linePanel == nil }
+        #expect(closed.linePanel == nil, "a real Escape did not close the line's panel")
+        #expect(closed.presenter?.lines.map(\.amount) == ["375.00", "60.00", "75.00"])
+        #expect(heard.changes == [.open])
+    }
+
+    @Test("a real Escape closes When the shoot was as Cancel does, and moves nothing")
+    func aRealEscapeClosesTheShootDayPanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
+        defer { window.close() }
+        try await Self.press(spoken: "Change the date of Side by Side concert", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.datePanel != nil }
+        try #require(opened.datePanel != nil, "Change opened no panel, so Escape has nothing to close")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        let closed = try await Self.wait(in: shell) { $0.datePanel == nil }
+        #expect(closed.datePanel == nil, "a real Escape did not close When the shoot was")
+        #expect(closed.presenter?.shoot == "Side by Side concert, 29 Aug 2026")
+        #expect(heard.changes == [.open])
+    }
+
+    @Test("a real Escape on Discard the correction keeps editing, as Keep editing does")
+    func aRealEscapeKeepsTheCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
+        defer { window.close() }
+        try await Self.press("Discard correction", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+        try #require(asked.asking != nil, "Discard correction asked nothing, so Escape has nothing to close")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        let kept = try await Self.wait(in: shell) { $0.asking == nil }
+        #expect(kept.asking == nil, "a real Escape did not close the question")
+        #expect(kept.presenter?.correction != nil, "a real Escape discarded the correction")
+        #expect(try world.corrections().count == 1)
+        #expect(heard.changes == [.open])
     }
 
     // MARK: D2: Edit and resend
@@ -607,6 +681,30 @@ struct CorrectionScreenTests {
 
         #expect(timed.presenter?.shoots.first?.end == nine)
         #expect(Self.times(refusal, isSaidIn: timed) == 0, "the head still says a refusal older than its last write")
+    }
+
+    @Test("a shoot day the corrector accepts clears the refusal of a time the head was saying")
+    func anAcceptedShootDayClearsATimesRefusal() async throws {
+        let world = try Self.world()
+        let refusal = ShootTimesRefusal.noSuchShoot.sentence
+        let shell = try await Self.correcting(world, heard: Heard(), edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+        let before = try await Self.look(at: shell)
+        let change = try #require(before.correcting?.change)
+        let shoot = try #require(before.presenter?.correction?.shootDays.first?.shoot)
+
+        // A time for a shoot the correction does not hold, which the corrector refuses.
+        change(.endTime(shoot: UUID(), try #require(ClockTime("21:00"))))
+        let said = try await Self.wait(in: shell) { Self.times(refusal, isSaidIn: $0) == 1 }
+        try #require(Self.times(refusal, isSaidIn: said) == 1, "the refusal never reached the head")
+
+        change(.shootDay(shoot: shoot, try Self.day("2026-09-05")))
+        let moved = try await Self.wait(in: shell) {
+            $0.presenter?.shoot == "Side by Side concert, 5 Sep 2026" && Self.times(refusal, isSaidIn: $0) == 0
+        }
+
+        #expect(moved.presenter?.shoot == "Side by Side concert, 5 Sep 2026")
+        #expect(Self.times(refusal, isSaidIn: moved) == 0, "the head still says a refusal older than its last write")
     }
 
     /// The correction's own send starts underneath the screen, as a second window's
@@ -972,31 +1070,97 @@ struct CorrectionScreenTests {
         #expect(heard.changes == [.open, .discard])
     }
 
-    @Test("a correction whose send may have gone out is not asked about: Discard correction says why, with only Close")
-    func aSendThatMayHaveGoneIsNotDiscarded() async throws {
-        let world = try Self.world()
+    /// The words a correction's foot can hold, in the order the screen draws them.
+    private static func footWords(_ seen: Seen) -> [String] {
+        seen.buttons.filter { ["Discard correction", "Review", "It did not go out", "It went out"].contains($0) }
+    }
+
+    /// Invoice 1042 open on screen with a correction whose send began at noon and
+    /// was then looked for with Gmail out of reach: the attempt and its figures
+    /// written first, as the send writes them, then the state that says only when
+    /// Gmail could not be reached.
+    private static func unsettled(_ world: World, heard: Heard) async throws -> ShellView {
         try await world.make(.open)
         let context = ModelContext(world.container)
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
-        correction.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+        let invoice = try #require(correction.invoice)
+        let figures = try #require(CorrectionSettlement(of: invoice)?.figures)
+        correction.recordSendBegan(
+            SendAttempt(destination: ["office@cedarhillyo.example"], wasRedirected: false,
+                        renderSHA256: "abc123", startedAt: noon, document: nil),
+            carrying: figures)
+        correction.recordSendState(.couldNotDetermine(checkedAt: noon.addingTimeInterval(3_600)))
         try context.save()
-        let heard = Heard()
-        let shell = try Self.shell(of: Self.window(world, heard: heard, edits: InvoiceEditCommand()))
+        let shell = try shell(of: window(world, heard: heard, edits: InvoiceEditCommand(), reviews: true))
         ViewHosting.host(view: shell)
+        try await open(world, in: shell)
+        return shell
+    }
+
+    @Test("a correction whose send may have gone out offers only the two answers, and It did not go out puts it back to unsent")
+    func aSendThatMayHaveGoneIsAnsweredFromTheFoot() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.unsettled(world, heard: heard)
         defer { ViewHosting.expel() }
-        try await Self.open(world, in: shell)
 
         let seen = try await Self.look(at: shell)
         #expect(!seen.buttons.contains("Change"))
-        try await Self.press("Discard correction", in: shell)
-        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+        #expect(Self.footWords(seen) == ["It did not go out", "It went out"])
+        #expect(seen.band?.contains("may have gone out on ") == true,
+                "the band does not say when the send began: \(seen.band ?? "no band")")
 
+        try await Self.press("It did not go out", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
         #expect(asked.asking == AskingPanelContent(
-            title: "Discard the correction to invoice 1042?",
-            says: CorrectionRefusal.sendMayHaveGone.sentence,
-            actions: [.init(id: "close", word: "Close", look: .accent)]))
-        #expect(heard.changes.isEmpty)
+            title: "Put the correction back to unsent?",
+            says: "If it did reach the client, sending it again sends them a second copy.",
+            actions: [.init(id: "keep", word: "Cancel", look: .quiet),
+                      .init(id: "didNotGoOut", word: "It did not go out", look: .accent)]))
+        #expect(try world.corrections().first?.sendMayHaveGone == true, "asking alone put it back")
+
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "It did not go out").tap()
+        }
+        let back = try await Self.wait(in: shell) { $0.asking == nil && $0.buttons.contains("Review") }
+
+        #expect(Self.footWords(back) == ["Discard correction", "Review"])
         #expect(try world.corrections().count == 1)
+        #expect(try world.corrections().first?.sendMayHaveGone == false)
+        #expect(heard.changes.isEmpty)
+    }
+
+    @Test("It went out on a correction whose send may have gone out counts it, and the invoice carries it")
+    func aSendThatMayHaveGoneIsCountedFromTheFoot() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.unsettled(world, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.press("It went out", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+        #expect(asked.asking == AskingPanelContent(
+            title: "Count the correction to invoice 1042?",
+            says: "Its total becomes 555.26, with nothing outstanding.",
+            actions: [.init(id: "keep", word: "Cancel", look: .quiet),
+                      .init(id: "wentOut", word: "It went out", look: .accent)]))
+        #expect(try world.corrections().count == 1, "asking alone counted it")
+
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "It went out").tap()
+        }
+        let counted = try await Self.wait(in: shell) { $0.asking == nil && $0.presenter?.correction == nil }
+
+        #expect(counted.asking == nil, "the panel stayed: \(counted.asking?.says ?? "with nothing said")")
+        #expect(counted.band == nil)
+        #expect(Self.footWords(counted).isEmpty)
+        #expect(try world.corrections().isEmpty)
+        let stored = try world.stored()
+        #expect(stored.correctedOn?.dayKey == BusinessDate.stamping(Self.noon).dayKey)
+        let message = try #require(stored.orderedSentMessages.last { $0.kind == .correction })
+        #expect(message.establishedBy == .danSaidSo)
+        #expect(message.recipients == ["office@cedarhillyo.example"])
+        #expect(heard.changes.isEmpty)
     }
 
     // MARK: D10: the refusal

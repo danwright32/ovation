@@ -81,9 +81,8 @@ struct ReviewOutcome: View {
                 // nothing (ovation#548); it is kept in the invoice's history instead
                 // (ovation#596), and where that record failed, this says so.
                 let time = at.formatted(date: .omitted, time: .shortened)
-                big(review.kind?.sentHeading ?? "Sent")
-                Text(review.kind.map { $0.sentLine(time: time, to: to) }
-                     ?? InvoiceMail.sentLine(time: time, to: to, number: review.number))
+                big(review.sentHeading)
+                Text(review.sentLine(time: time, to: to))
                     .font(.system(size: 13))
                 if let notRecorded {
                     Text(notRecorded)

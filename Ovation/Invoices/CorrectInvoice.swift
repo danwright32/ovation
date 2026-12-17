@@ -54,11 +54,36 @@ enum CorrectInvoice {
         "\(number.map { "Invoice \($0)" } ?? "This invoice") stays as the client has it"
             + (total.map { ", for \($0)." } ?? ".")
     }
+
+    /// The question Review's refusal is said under (D11).
+    static func sendQuestion(number: Int64?) -> String {
+        number.map { "Send the correction to invoice \($0)?" } ?? "Send the correction to this invoice?"
+    }
+
+    /// What It went out asks, of a correction Gmail never answered about.
+    static func wentOutQuestion(number: Int64?) -> String {
+        number.map { "Count the correction to invoice \($0)?" } ?? "Count the correction to this invoice?"
+    }
+
+    /// What counting it changes, from what the correction comes to against the
+    /// money on the invoice. Nil where it has no price, and no figure is said.
+    static func wentOutConsequence(total: String?, owed: String?, held: String?) -> String? {
+        guard let total else { return nil }
+        if let held {
+            return "Its total becomes \(total), with nothing outstanding, "
+                + "and \(held) of what was paid becomes money held for the client."
+        }
+        return "Its total becomes \(total), with \(owed ?? "nothing") outstanding."
+    }
+
+    static let didNotGoOutQuestion = "Put the correction back to unsent?"
+    static let didNotGoOutConsequence = "If it did reach the client, sending it again sends them a second copy."
 }
 
 /// The asking panel for a correction, from the press that opens it to the panel
-/// closing: Discard correction's question, or why a correction is not discarded. A
-/// value the shell holds and a test can drive without a screen.
+/// closing: Discard correction's question, the two answers about a send Gmail
+/// never answered, or why a correction is not discarded or sent. A value the shell
+/// holds and a test can drive without a screen.
 ///
 /// A REFUSAL KEEPS THE QUESTION IT ANSWERS ABOVE IT, with only Close
 /// (`docs/design/settled/edit-and-resend.html` D10), so the sentence is read
@@ -79,6 +104,8 @@ struct CorrectionAsking: Equatable {
         case keep
         case discard
         case close
+        case wentOut
+        case didNotGoOut
     }
 
     /// What a press asks the shell to do.
@@ -86,6 +113,20 @@ struct CorrectionAsking: Equatable {
         case nothing
         case close
         case discard
+        case wentOut
+        case didNotGoOut
+    }
+
+    /// What the panel is asking about, which decides its two words and what the
+    /// second one does.
+    enum About: Equatable {
+        case discarding
+        /// Review of a correction that cannot be sent, which is only ever its refusal.
+        case sending
+        /// It went out, of a send Gmail never answered.
+        case countingItAsSent
+        /// It did not go out, of the same.
+        case puttingItBackToUnsent
     }
 
     /// What the shell does once the writer has answered.
@@ -100,6 +141,7 @@ struct CorrectionAsking: Equatable {
     let question: String
     /// What discarding leaves, said under the question while it is asked.
     let consequence: String?
+    var about = About.discarding
     private(set) var step: Step
 
     /// Discard correction, opened on the question, or on the refusal where the
@@ -111,15 +153,44 @@ struct CorrectionAsking: Equatable {
                          step: refusal.map(Step.refused) ?? .asking)
     }
 
+    /// Review of a correction that cannot be sent (D11): the refusing rule's
+    /// sentence under the question it answers, with only Close.
+    static func cannotBeSent(_ invoice: PersistentIdentifier, question: String, refusal: String) -> CorrectionAsking {
+        CorrectionAsking(invoice: invoice, question: question,
+                         consequence: nil, about: .sending, step: .refused(refusal))
+    }
+
+    /// It went out, asked before the correction is counted as the invoice.
+    static func wentOut(_ invoice: PersistentIdentifier, question: String, consequence: String?) -> CorrectionAsking {
+        CorrectionAsking(invoice: invoice, question: question,
+                         consequence: consequence, about: .countingItAsSent, step: .asking)
+    }
+
+    /// It did not go out, asked before the correction goes back to unsent.
+    static func didNotGoOut(_ invoice: PersistentIdentifier) -> CorrectionAsking {
+        CorrectionAsking(invoice: invoice, question: CorrectInvoice.didNotGoOutQuestion,
+                         consequence: CorrectInvoice.didNotGoOutConsequence,
+                         about: .puttingItBackToUnsent, step: .asking)
+    }
+
+    /// The word that goes ahead, where the panel has one.
+    private var goAhead: AskingPanelContent.Action? {
+        switch about {
+        case .discarding: return .init(id: Press.discard.rawValue, word: "Discard it", look: .destructive)
+        case .countingItAsSent: return .init(id: Press.wentOut.rawValue, word: "It went out", look: .accent)
+        case .puttingItBackToUnsent:
+            return .init(id: Press.didNotGoOut.rawValue, word: "It did not go out", look: .accent)
+        case .sending: return nil
+        }
+    }
+
     var panel: AskingPanelContent {
         switch step {
         case .asking, .working:
-            return AskingPanelContent(
-                title: question, says: consequence,
-                actions: [
-                    .init(id: Press.keep.rawValue, word: "Keep editing", look: .quiet),
-                    .init(id: Press.discard.rawValue, word: "Discard it", look: .destructive),
-                ])
+            let stay = AskingPanelContent.Action(
+                id: Press.keep.rawValue, word: about == .discarding ? "Keep editing" : "Cancel", look: .quiet)
+            return AskingPanelContent(title: question, says: consequence,
+                                      actions: [stay] + (goAhead.map { [$0] } ?? []))
         case .refused(let sentence):
             return AskingPanelContent(
                 title: question, says: sentence,
@@ -143,11 +214,17 @@ struct CorrectionAsking: Equatable {
         switch (step, press) {
         case (.asking, .keep), (.refused, .close):
             return .close
-        case (.asking, .discard):
+        case (.asking, .discard) where about == .discarding:
             step = .working
             return .discard
+        case (.asking, .wentOut) where about == .countingItAsSent:
+            step = .working
+            return .wentOut
+        case (.asking, .didNotGoOut) where about == .puttingItBackToUnsent:
+            step = .working
+            return .didNotGoOut
         // A word the panel is not showing, or any word while the writer works.
-        case (.asking, .close), (.refused, _), (.working, _):
+        case (.asking, _), (.refused, _), (.working, _):
             return .nothing
         }
     }

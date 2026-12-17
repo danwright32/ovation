@@ -40,6 +40,25 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
         var shotUntil: ClockTime?
 
         var billedHours: Hours? { ShootDuration.billedHours(from: shotFrom, until: shotUntil) }
+
+        /// What this shoot still needs before it can be priced, or nil when both
+        /// times are in. The stored shoot answers through this, so a draft and a
+        /// correction name a missing time by one rule.
+        var timesMissing: ShootTimesMissing? {
+            switch (shotFrom, shotUntil) {
+            case (nil, nil): return .both
+            case (.some, nil): return .end
+            case (nil, .some): return .start
+            case (.some, .some): return nil
+            }
+        }
+
+        /// Whether the two times given span longer than a shoot can be (PRD 3b).
+        var isLongerThanAShoot: Bool {
+            guard let shotFrom, let shotUntil else { return false }
+            if case .longerThanAShoot = ShootDuration.between(shotFrom, and: shotUntil) { return true }
+            return false
+        }
     }
 
     /// One line as it is charged.
@@ -141,6 +160,57 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
         if credit.amount <= charged { return credit }
         let fits = min(credit.hours, ReferralCredit.mostThatFits(in: charged, at: hourlyRate))
         return credit.cut(to: fits, at: hourlyRate)
+    }
+
+    /// Every reason WHAT IS CHARGED must not go out as it stands. An invoice's own
+    /// refusals start from these, and a correction is asked the same ones of what
+    /// it would charge, so a draft and a correction are held to one rule.
+    var refusals: Set<InvoiceRefusal> {
+        var found: Set<InvoiceRefusal> = []
+        let pricing = self.pricing
+        // THE DISCOUNT IS ONLY BLAMED WHERE IT IS THE CAUSE (ovation#136). Every
+        // positive dollar discount is larger than a NEGATIVE subtotal, so without
+        // this condition the discount refusal fires on every credit driven
+        // invoice that happens to carry one, and it sends Dan to reduce a number
+        // whose reduction changes nothing (L111). Where the subtotal has not gone
+        // below zero on its own, an oversized discount genuinely is what takes
+        // the invoice under, and it keeps its own name.
+        // With no price there is no subtotal to exceed, and the refusals for
+        // the missing times say what the invoice waits on.
+        if case .priced(let subtotal) = pricing.subtotal, subtotal >= .zero,
+           discount?.exceeds(subtotal) == true {
+            found.insert(.discountExceedsSubtotal)
+        }
+        // ovation#458. ASKED OF THE LINES AND NEVER OF THE TOTAL, because PRD
+        // 5.1b protects a zero total and a comped invoice is exactly that: a
+        // line priced at zero. What cannot be sent is a document with nothing
+        // on it, which came to zero, rendered cleanly and passed every other
+        // refusal.
+        if lines.isEmpty { found.insert(.nothingIsBeingCharged) }
+        // PRD 5.4c. Below zero, never at it: a zero total is the comped invoice
+        // PRD 5.1b says no guard may refuse.
+        // An invoice with no price is not known to be below zero; the refusals
+        // for its missing times below say what it waits on.
+        if case .priced(let total) = pricing.total, total < .zero { found.insert(.totalBelowZero) }
+        // PRD 3b. ASKED OF EVERY SHOOT, because PRD 5.1a puts more than one on
+        // an invoice and a rule reading only the first would pass an invoice
+        // whose second shoot is the mistyped one.
+        if shoots.contains(where: \.isLongerThanAShoot) {
+            found.insert(.durationLongerThanAShoot)
+        }
+        // PRD 3c. EVERY SHOOT WITH NO HOURS IS ASKED, and each names what IT is
+        // waiting on, so an invoice covering two shoots can be waiting on two
+        // different things at once. ReviewGate's order decides which one a
+        // control says.
+        for shoot in shootsWithNoHours {
+            switch shoot.timesMissing {
+            case .both: found.insert(.shootTimesNotGiven)
+            case .end: found.insert(.shootEndTimeNotGiven)
+            case .start: found.insert(.shootStartTimeNotGiven)
+            case nil: break
+            }
+        }
+        return found
     }
 
     var pricing: InvoicePricing {

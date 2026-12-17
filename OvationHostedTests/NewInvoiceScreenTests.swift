@@ -356,6 +356,41 @@ struct NewInvoiceScreenTests {
         #expect(heard.changes == [.workDay(workDay)])
     }
 
+    /// A real Escape closes the panel for the date of the work as its Cancel does,
+    /// with nothing written (ovation#1011).
+    @Test("a real Escape closes the panel for the date of the work, writing nothing")
+    func aRealEscapeClosesTheDateOfTheWork() async throws {
+        let (container, id) = try Self.draftFromScratch()
+        let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
+                                       now: { Self.noon })
+        defer { source.stop() }
+        let presenter = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
+        final class Heard { var changes: [FromScratchChange] = [] }
+        let heard = Heard()
+        let screen = InvoiceScreenView(presenter: presenter, close: {},
+                                       changeFromScratch: { heard.changes.append($0) })
+        let window = RealClick.host(screen, size: CGSize(width: 1064, height: 760))
+        defer { window.close() }
+        try await screen.inspection.inspect { view in
+            try view.find(button: "Set the date of the work").tap()
+        }
+        let found = Found()
+        func panelIsOpen() async throws -> Bool {
+            try await screen.inspection.inspect { view in
+                found.panel = try? view.find(AnotherDatePanel.self).actualView()
+            }
+            return found.panel != nil
+        }
+        #expect(try await RealKey.eventually { try await panelIsOpen() },
+                "Set the date of the work opened no panel, so Escape has nothing to close")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        #expect(try await RealKey.eventually { !(try await panelIsOpen()) },
+                "a real Escape did not close the panel for the date of the work")
+        #expect(heard.changes.isEmpty)
+    }
+
     // MARK: the date of the work and what the writer answers (ovation#994)
 
     /// The date panel as the hosted screen draws it now, and every sentence the
