@@ -54,75 +54,324 @@ struct WholeRowTests {
     // MARK: the harness can see the defect
 
     @Test("a plain button's words answer a real click, so the harness delivers one")
-    func aplainButtonsWordsAnswer() {
+    func aplainButtonsWordsAnswer() throws {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
         defer { window.close() }
 
-        RealClick.click(at: Self.onTheWords, in: window)
+        try RealClick.click(at: Self.onTheWords, in: window)
 
-        #expect(pressed == 1, "a click on the words did nothing, so no case below can be believed")
+        #expect(pressed == 1, "a click on the words did nothing, so no case below can be believed. \(RealClick.said)")
     }
 
     @Test("and its clear end does not, which is the defect this suite exists to catch")
-    func aplainButtonsClearEndDoesNotAnswer() {
+    func aplainButtonsClearEndDoesNotAnswer() throws {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
         defer { window.close() }
 
-        RealClick.click(at: Self.atTheClearEnd, in: window)
+        try RealClick.click(at: Self.atTheClearEnd, in: window)
 
-        #expect(pressed == 0, "the clear end answered, so this harness cannot see the defect")
+        #expect(pressed == 0, "the clear end answered, so this harness cannot see the defect. \(RealClick.said)")
+        // The words in the same window answer, so the 0 above was a click that arrived.
+        try RealClick.click(at: Self.onTheWords, in: window)
+        #expect(pressed == 1, "the words did not answer either, so the clear end's 0 measured nothing. \(RealClick.said)")
     }
 
     /// BOTH HALVES OF A CLICK ARE DISPATCHED, NEVER LEFT BEHIND. The click is posted
     /// to the event queue and the application dispatches it (review of #644), so a
     /// half left on the queue would reach whatever the next click lands on.
     @Test("a click leaves neither half of itself on the event queue")
-    func aclickLeavesNothingQueued() {
+    func aclickLeavesNothingQueued() throws {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
         defer { window.close() }
 
-        RealClick.click(at: Self.onTheWords, in: window)
-        RealClick.click(at: Self.atTheClearEnd, in: window)
+        try RealClick.click(at: Self.onTheWords, in: window)
+        try RealClick.click(at: Self.atTheClearEnd, in: window)
 
-        #expect(pressed == 1, "the click on the words was not answered, so nothing here was dispatched")
+        #expect(pressed == 1, "the click on the words was not answered, so nothing here was dispatched. \(RealClick.said)")
+        Self.expectNothingQueued()
+    }
+
+    /// A CLICK SAYS WHAT IT WAS MADE UNDER, since a press count of 0 on a runner
+    /// nobody can watch cannot otherwise say why.
+    @Test("a click records the facts at its press, and a case can print them")
+    func aclickRecordsItsFacts() throws {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        defer { window.close() }
+        #expect(RealClick.record.isEmpty, "hosting a window did not start a new record")
+
+        try RealClick.click(at: Self.onTheWords, in: window)
+
+        let facts = try #require(RealClick.record.last, "the click recorded nothing")
+        #expect(RealClick.record.count == 1)
+        #expect(facts.inFlight == 1, "one click alone counted \(facts.inFlight) in flight")
+        #expect(facts.pressForThisWindow, "the press was addressed to another window: \(facts)")
+        #expect(facts.pressReachedWindow == true, "the press did not reach the window: \(facts)")
+        #expect(facts.hit != "none", "the hit test found no view on the words: \(facts)")
+        #expect(facts.sinceHosted > 0 && facts.sinceHosted < 60,
+                "the time since hosting was not measured from the hosting: \(facts)")
+        // Hosting has already waited for the window to be ready.
+        #expect(facts.waitedToBeReady >= 0 && facts.waitedToBeReady < RealClick.readyDeadline,
+                "the wait for the window to be ready was not measured: \(facts)")
+        #expect(facts.pressReachedView == true, "the press did not reach the hosting view: \(facts)")
+        #expect(RealClick.inFlight == 0, "a finished click is still counted in flight")
+        #expect(RealClick.said.contains("clicks in flight 1") && RealClick.said.contains("of 1 clicks posted"),
+                "what a case prints does not carry the facts: \(RealClick.said)")
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+    }
+
+    private static func expectNothingQueued() {
         let left = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: .distantPast,
                                    inMode: .default, dequeue: false)
         #expect(left == nil, "a \(left.map { "\($0.type)" } ?? "") was left on the queue")
     }
 
+    /// The one row's window, for a case that needs a window AppKit treats differently.
+    private static let rowFrame = NSRect(x: 0, y: 0, width: 240, height: 40)
+
+    /// A PRESS ON A WINDOW THAT IS NOT KEY ONLY MAKES IT KEY, where the test app is
+    /// the active one, and the button under it never hears it. So a click that
+    /// cannot reach a key window is not posted at all, and says so by name: never
+    /// a press count of 0, and never a silent pass for a case expecting 0.
+    @Test("a click into a window that cannot be key is not posted, and is reported as not delivered")
+    func aclickIntoAWindowThatCannotBeKeyIsNotDelivered() {
+        var pressed = 0
+        // No borderless window can be key.
+        let window = RealClick.host(Button { pressed += 1 } label: { Self.row("Invoices") }.buttonStyle(.plain),
+                                    size: Self.rowFrame.size,
+                                    in: NSWindow(contentRect: Self.rowFrame, styleMask: [.borderless],
+                                                 backing: .buffered, defer: false))
+        defer { window.close() }
+
+        let error = #expect(throws: RealClick.NotDelivered.self) {
+            try RealClick.click(at: Self.onTheWords, in: window, as: Self.anActiveApp)
+        }
+
+        let said = error.map { "\($0)" } ?? ""
+        #expect(said.contains("was not delivered") && said.contains("was not key"),
+                "the report does not say the window was not key: \(said)")
+        #expect(said.contains("app active"), "the report does not say whether the app was active: \(said)")
+        #expect(pressed == 0, "a click reported as not delivered was answered")
+        Self.expectNothingQueued()
+    }
+
+    /// A window that says it can be key and never becomes it, so the wait runs to
+    /// its deadline.
+    private final class NeverKeyWindow: NSWindow {
+        override var canBecomeKey: Bool { true }
+        override func makeKey() {}
+        override func makeKeyAndOrderFront(_ sender: Any?) {}
+    }
+
+    @Test("a click into a window that never takes key waits out its deadline, and is reported as not delivered")
+    func aclickIntoAWindowThatNeverTakesKeyIsNotDelivered() {
+        var pressed = 0
+        let window = RealClick.host(Button { pressed += 1 } label: { Self.row("Invoices") }.buttonStyle(.plain),
+                                    size: Self.rowFrame.size,
+                                    in: NeverKeyWindow(contentRect: Self.rowFrame, styleMask: [.titled],
+                                                       backing: .buffered, defer: false))
+        defer { window.close() }
+        let briefly = RealClick.Conditions(screenLocked: false, appActive: true, keyWithin: 0.05)
+
+        let error = #expect(throws: RealClick.NotDelivered.self) {
+            try RealClick.click(at: Self.onTheWords, in: window, as: briefly)
+        }
+
+        let said = error.map { "\($0)" } ?? ""
+        #expect(said.contains("was not key after waiting"), "the report does not say it waited: \(said)")
+        #expect(pressed == 0, "a click reported as not delivered was answered")
+        Self.expectNothingQueued()
+    }
+
+    /// What a click is made under where the key rule must hold.
+    private static let anActiveApp = RealClick.Conditions(screenLocked: false, appActive: true)
+
+    /// A window whose key status lands a run loop pass after it is asked for, the
+    /// way AppKit hands key from one window of the app to another, and which
+    /// records whether it was key when a press reached it.
+    private final class LateKeyWindow: NSWindow {
+        var key = false
+        var keyAtPress: Bool?
+        override var canBecomeKey: Bool { true }
+        override var isKeyWindow: Bool { key }
+        // On the run loop and never the main queue: a case runs inside a block on
+        // the main queue, so a block queued behind it waits until the case ends.
+        override func makeKey() { RunLoop.main.perform { self.key = true } }
+        override func sendEvent(_ event: NSEvent) {
+            if event.type == .leftMouseDown { keyAtPress = key }
+            super.sendEvent(event)
+        }
+    }
+
+    /// The case on the runner: the window lost key once it was hosted, as when the
+    /// case before closes its own and AppKit hands key to another window.
+    @Test("a click into a window that lost key waits for its key to land before pressing")
+    func aclickWaitsForKeyToLand() throws {
+        var pressed = 0
+        let late = LateKeyWindow(contentRect: Self.rowFrame, styleMask: [.titled], backing: .buffered, defer: false)
+        let window = RealClick.host(Button { pressed += 1 } label: { Self.row("Invoices") }.buttonStyle(.plain),
+                                    size: Self.rowFrame.size, in: late)
+        defer { window.close() }
+        late.key = false
+
+        try RealClick.click(at: Self.onTheWords, in: late, as: Self.anActiveApp)
+
+        #expect(late.keyAtPress == true, "the press reached the window while it was not key")
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+    }
+
+    /// The same on real windows. Only where the test app is active does AppKit
+    /// make one of its windows key, so only there can key be asked after.
+    @Test("a click waits for its window to take key back from another window, and is answered")
+    func aclickWaitsForItsWindowToBeKey() throws {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        defer { window.close() }
+        let other = Self.hostRow(Text("Elsewhere"))
+        defer { other.close() }
+        #expect(!window.isKeyWindow, "the other window did not take key, so nothing here was waited for")
+
+        try RealClick.click(at: Self.onTheWords, in: window)
+
+        if NSApp.isActive {
+            #expect(window.isKeyWindow, "the click was posted to a window that was not key")
+        }
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+    }
+
+    @Test("a click on a locked screen is not posted, and is reported as not measured")
+    func aclickOnALockedScreenIsNotMeasured() {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        defer { window.close() }
+
+        let error = #expect(throws: RealClick.NotDelivered.self) {
+            try RealClick.click(at: Self.onTheWords, in: window, as: RealClick.Conditions(screenLocked: true, appActive: NSApp.isActive))
+        }
+
+        let said = error.map { "\($0)" } ?? ""
+        #expect(said.contains("the screen is locked") && said.contains("not measured"),
+                "the report does not say the screen was locked: \(said)")
+        #expect(pressed == 0, "a click on a locked screen was answered")
+        Self.expectNothingQueued()
+    }
+
+    private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    /// What a click is made under where its window is ready only once `seconds`
+    /// have passed from now, however long the run loop is spun before then.
+    private static func ready(after seconds: TimeInterval) -> RealClick.Conditions {
+        let start = now
+        return RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive,
+                                    notReady: { _ in now - start >= seconds ? nil : "it was held back by the case" })
+    }
+
+    /// A WINDOW THAT IS NOT READY DROPS A PRESS (ovation#922). So hosting waits on
+    /// the window being ready, never on a fixed time.
+    @Test("hosting waits for its window to be ready, however long that takes")
+    func hostingWaitsForTheWindowToBeReady() {
+        let start = Self.now
+        let window = RealClick.host(Text("Invoices"), size: Self.rowFrame.size, as: Self.ready(after: 0.3))
+        defer { window.close() }
+
+        #expect(Self.now - start >= 0.3, "hosting returned before its window was ready")
+    }
+
+    @Test("a click into a window that is not ready yet waits for it, and is answered")
+    func aclickWaitsForItsWindowToBeReady() throws {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        defer { window.close() }
+        let start = Self.now
+
+        try RealClick.click(at: Self.onTheWords, in: window, as: Self.ready(after: 0.2))
+
+        #expect(Self.now - start >= 0.2, "the click was pressed before its window was ready")
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+        let facts = try #require(RealClick.record.last, "the click recorded nothing")
+        #expect(facts.waitedToBeReady >= 0.2, "the wait for the window to be ready was not recorded: \(facts)")
+    }
+
+    @Test("a click into a window that never becomes ready is not posted, and is reported as not delivered")
+    func aclickIntoAWindowThatNeverBecomesReadyIsNotDelivered() {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        defer { window.close() }
+        let never = RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive, readyWithin: 0.05,
+                                         notReady: { _ in "it was held back by the case" })
+
+        let error = #expect(throws: RealClick.NotDelivered.self) {
+            try RealClick.click(at: Self.onTheWords, in: window, as: never)
+        }
+
+        let said = error.map { "\($0)" } ?? ""
+        #expect(said.contains("was not delivered") && said.contains("was not ready")
+                    && said.contains("it was held back by the case"),
+                "the report does not say what the window was not ready for: \(said)")
+        #expect(pressed == 0, "a click reported as not delivered was answered")
+        Self.expectNothingQueued()
+    }
+
+    /// A PRESS SOON AFTER A WINDOW BECOMES KEY IS TAKEN AS THE CLICK THAT MADE IT
+    /// KEY where the test app is active, and never reaches the button. A window
+    /// becomes key only where the app is active, so the case says it became key.
+    @Test("a click into a window that became key moments ago waits until it has been key long enough")
+    func aclickWaitsForItsWindowToSettleAsKey() throws {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        defer { window.close() }
+        let start = Self.now
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
+
+        try RealClick.click(at: Self.onTheWords, in: window)
+
+        #expect(Self.now - start >= RealClick.keySettle,
+                "the click was pressed \(Self.now - start) s after its window became key")
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+        let facts = try #require(RealClick.record.last, "the click recorded nothing")
+        #expect(facts.sinceKey.map { $0 >= RealClick.keySettle } == true,
+                "the time since the window became key was not recorded: \(facts)")
+    }
+
     // MARK: the component
 
     @Test("a button styled WholeTarget answers on its clear end")
-    func wholeTargetAnswersOnItsClearEnd() {
+    func wholeTargetAnswersOnItsClearEnd() throws {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5))))
         defer { window.close() }
 
-        RealClick.click(at: Self.atTheClearEnd, in: window)
+        try RealClick.click(at: Self.atTheClearEnd, in: window)
 
-        #expect(pressed == 1)
+        #expect(pressed == 1, "the clear end did not answer. \(RealClick.said)")
     }
 
     /// WHAT THE ROW ALLOWS IS UNCHANGED (ovation#615): a disabled row takes a click
     /// anywhere on it and does nothing, as it did on its words before.
     @Test("and a disabled one still does nothing, wherever it is pressed")
-    func aDisabledWholeTargetDoesNothing() {
+    func aDisabledWholeTargetDoesNothing() throws {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Expenses") }
             .buttonStyle(WholeTarget()).disabled(true))
         defer { window.close() }
 
-        RealClick.click(at: Self.atTheClearEnd, in: window)
-        RealClick.click(at: Self.onTheWords, in: window)
+        try RealClick.click(at: Self.atTheClearEnd, in: window)
+        try RealClick.click(at: Self.onTheWords, in: window)
 
-        #expect(pressed == 0)
+        #expect(pressed == 0, "a disabled row answered. \(RealClick.said)")
     }
 
     /// A word that draws its own disabled color, as the design records' grayed
@@ -137,10 +386,10 @@ struct WholeRowTests {
         let window = Self.hostRow(word)
         defer { window.close() }
 
-        RealClick.click(at: Self.atTheClearEnd, in: window)
-        RealClick.click(at: Self.onTheWords, in: window)
+        try RealClick.click(at: Self.atTheClearEnd, in: window)
+        try RealClick.click(at: Self.onTheWords, in: window)
 
-        #expect(pressed == 0)
+        #expect(pressed == 0, "a disabled row answered. \(RealClick.said)")
         #expect(try Self.darkest(word) < 0.2, "the disabled word was faded")
     }
 
@@ -181,7 +430,7 @@ struct WholeRowTests {
     private static let railRowEnd = OvationWindow.railWidth - RailFoot.railInset - 4
 
     /// Every destination the rail's rows reach from clicks down one line.
-    private static func railReached(atX x: CGFloat) -> Set<Destination> {
+    private static func railReached(atX x: CGFloat) throws -> Set<Destination> {
         let shell = ShellPresenter(selected: .roster, rosterHasWork: { true })
         let roster = RosterPresenter(clients: [Client(name: "Client 0", taxStatus: .neverRecorded)],
                                      write: { _, _ in })
@@ -192,24 +441,24 @@ struct WholeRowTests {
         var reached: Set<Destination> = []
         // The title bar, the card and the rows, and not the foot, whose words
         // are controls of their own.
-        RealClick.sweep(x: x, in: window, toTop: 360) { reached.insert(shell.selected) }
+        try RealClick.sweep(x: x, in: window, toTop: 360) { reached.insert(shell.selected) }
         return reached
     }
 
     /// The case Dan reported: a row that is not the current destination has a
     /// clear background, and it did not answer beside its title.
     @Test("the rail's rows answer a click at their far end")
-    func theRailRowsAnswerAtTheirFarEnd() {
-        let reached = Self.railReached(atX: Self.railRowEnd)
+    func theRailRowsAnswerAtTheirFarEnd() throws {
+        let reached = try Self.railReached(atX: Self.railRowEnd)
 
-        #expect(reached.isSuperset(of: [.invoices, .clients]), "reached only \(reached)")
+        #expect(reached.isSuperset(of: [.invoices, .clients]), "reached only \(reached). \(RealClick.said)")
     }
 
     @Test("and on their words, so the line the far end is swept on is the rows' line")
-    func theRailRowsAnswerOnTheirWords() {
-        let reached = Self.railReached(atX: Self.railWords)
+    func theRailRowsAnswerOnTheirWords() throws {
+        let reached = try Self.railReached(atX: Self.railWords)
 
-        #expect(reached.isSuperset(of: [.invoices, .clients]), "reached only \(reached)")
+        #expect(reached.isSuperset(of: [.invoices, .clients]), "reached only \(reached). \(RealClick.said)")
     }
 
     /// The names column's own scroll view: the one at the window's leading edge,
@@ -272,7 +521,7 @@ struct WholeRowTests {
                 "the sweep at x \(x) lands on the scroll bar at \(onTheScroller.count) points")
 
         var reached: Set<UUID> = []
-        let sent = RealClick.sweep(x: x, in: window, step: 4) {
+        let sent = try RealClick.sweep(x: x, in: window, step: 4) {
             if let id = chosen.value { reached.insert(id) }
         }
 
@@ -284,14 +533,14 @@ struct WholeRowTests {
             only \(reached.count) names answered at the far end at x \(x); \
             \(sent.releasesTaken) of \(sent.clicks) releases were taken before the click \
             could deliver them, in a content area of \(content.bounds.size), window key \
-            \(window.isKeyWindow), app active \(NSApp.isActive)
+            \(window.isKeyWindow), app active \(NSApp.isActive). \(RealClick.said)
             """)
     }
 
     /// The list is as wide as its widest entry or its minimum, and a short entry
     /// is a row of that list: a click to the right of its words is on it.
     @Test("a popup list's short entries answer a click at the list's far edge")
-    func apopupsEntriesAnswerAtTheListsEdge() {
+    func apopupsEntriesAnswerAtTheListsEdge() throws {
         var taken: Set<String> = []
         var asked = 0
         let list = PopupList(choices: [PopupList.Choice(id: "rush", says: "Rush")],
@@ -300,14 +549,14 @@ struct WholeRowTests {
         let window = RealClick.host(list, size: CGSize(width: 186, height: 120))
         defer { window.close() }
 
-        RealClick.sweep(x: 180, in: window, step: 2) {}
+        try RealClick.sweep(x: 180, in: window, step: 2) {}
 
-        #expect(taken == ["rush"], "the choice did not answer at the list's edge")
-        #expect(asked > 0, "the trailing entry did not answer at the list's edge")
+        #expect(taken == ["rush"], "the choice did not answer at the list's edge. \(RealClick.said)")
+        #expect(asked > 0, "the trailing entry did not answer at the list's edge. \(RealClick.said)")
     }
 
     @Test("and on their words, so the edge is swept across the entries")
-    func apopupsEntriesAnswerOnTheirWords() {
+    func apopupsEntriesAnswerOnTheirWords() throws {
         var taken: Set<String> = []
         var asked = 0
         let list = PopupList(choices: [PopupList.Choice(id: "rush", says: "Rush")],
@@ -316,9 +565,9 @@ struct WholeRowTests {
         let window = RealClick.host(list, size: CGSize(width: 186, height: 120))
         defer { window.close() }
 
-        RealClick.sweep(x: 22, in: window, step: 2) {}
+        try RealClick.sweep(x: 22, in: window, step: 2) {}
 
-        #expect(taken == ["rush"])
-        #expect(asked > 0)
+        #expect(taken == ["rush"], "the choice did not answer on its words. \(RealClick.said)")
+        #expect(asked > 0, "the trailing entry did not answer on its words. \(RealClick.said)")
     }
 }
