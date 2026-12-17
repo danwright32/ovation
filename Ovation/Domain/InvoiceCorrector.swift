@@ -122,6 +122,14 @@ enum CorrectionChange: Equatable, Sendable {
 @ModelActor
 actor InvoiceCorrector {
 
+    /// Used in place of the store's own save by nothing but the suite, so a save
+    /// that fails can be produced on purpose rather than waited for. Nil in the app.
+    var saveInstead: (@Sendable (ModelContext) throws -> Void)?
+
+    func setSaveInstead(_ save: (@Sendable (ModelContext) throws -> Void)?) {
+        saveInstead = save
+    }
+
     /// Opens the correction to a sent invoice, holding what the invoice charges
     /// under the tax status it first went out with, and answers with it. An
     /// invoice already being corrected answers with the correction it has.
@@ -135,22 +143,21 @@ actor InvoiceCorrector {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try fetchInvoice(invoiceID)
-        if let waiting = invoice.correction { return waiting.persistentModelID }
-        if let refusal = CorrectionRefusal.refusingToOpen(invoice) { throw refusal }
+        return try modelContainer.saveUndoingOnFailure(using: saveInstead) { context in
+            let invoice = try fetchInvoice(invoiceID, in: context)
+            if let waiting = invoice.correction {
+                let found = waiting.persistentModelID
+                return { found }
+            }
+            if let refusal = CorrectionRefusal.refusingToOpen(invoice) { throw refusal }
 
-        let charges = invoice.charges
-        let correction = InvoiceCorrection(openedOn: day, chargedUnder: charges.taxStatus)
-        modelContext.insert(correction)
-        do {
-            try correction.holdAsSent(charges, in: modelContext)
-        } catch {
-            modelContext.rollback()
-            throw error
+            let charges = invoice.charges
+            let correction = InvoiceCorrection(openedOn: day, chargedUnder: charges.taxStatus)
+            context.insert(correction)
+            try correction.holdAsSent(charges, in: context)
+            invoice.correction = correction
+            return { correction.persistentModelID }
         }
-        invoice.correction = correction
-        try modelContext.saveUndoingOnFailure()
-        return correction.persistentModelID
     }
 
     /// Changes what the waiting correction charges, by one of the changes
@@ -164,16 +171,13 @@ actor InvoiceCorrector {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try fetchInvoice(invoiceID)
-        guard let correction = invoice.correction else { throw CorrectionRefusal.noCorrectionWaiting }
-        guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
-        do {
-            try correction.hold(try change(correction.charges), in: modelContext)
-        } catch {
-            modelContext.rollback()
-            throw error
+        try modelContainer.saveUndoingOnFailure(using: saveInstead) { context in
+            let invoice = try fetchInvoice(invoiceID, in: context)
+            guard let correction = invoice.correction else { throw CorrectionRefusal.noCorrectionWaiting }
+            guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
+            try correction.hold(try change(correction.charges), in: context)
+            return {}
         }
-        try modelContext.saveUndoingOnFailure()
     }
 
     /// Discards the waiting correction and every row it holds. The invoice is
@@ -187,12 +191,14 @@ actor InvoiceCorrector {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try fetchInvoice(invoiceID)
-        guard let correction = invoice.correction else { return }
-        guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
-        invoice.correction = nil
-        modelContext.delete(correction)
-        try modelContext.saveUndoingOnFailure()
+        try modelContainer.saveUndoingOnFailure(using: saveInstead) { context in
+            let invoice = try fetchInvoice(invoiceID, in: context)
+            guard let correction = invoice.correction else { return {} }
+            guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
+            invoice.correction = nil
+            context.delete(correction)
+            return {}
+        }
     }
 
     /// Makes one change the invoice screen asks for, each by the rule
@@ -250,8 +256,8 @@ actor InvoiceCorrector {
 
     // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the invoice may have been removed
     // since the screen read it, and a subscript on a missing row traps.
-    private func fetchInvoice(_ invoiceID: PersistentIdentifier) throws -> Invoice {
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
+    private func fetchInvoice(_ invoiceID: PersistentIdentifier, in context: ModelContext) throws -> Invoice {
+        guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID }) else {
             throw CorrectionRefusal.noSuchInvoice
         }

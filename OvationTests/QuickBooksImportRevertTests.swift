@@ -310,7 +310,7 @@ struct QuickBooksImportRevertTests {
             "the save itself; each closing writer that calls it holds the gate, and those calls are sites of their own",
     ]
 
-    /// Every `.save()` and `.saveUndoingOnFailure(` in the app, as
+    /// Every `.save()` and `.saveUndoingOnFailure` in the app, as
     /// "path#declaration", with whether the declaration it sits in takes the gate
     /// before that save. Both spellings, because a writer saving through the
     /// undoing save is still a save.
@@ -326,7 +326,7 @@ struct QuickBooksImportRevertTests {
             let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
             let path = "Ovation/" + url.resolvingSymlinksInPath().path.dropFirst(root.count + 1)
             for (index, line) in lines.enumerated()
-            where line.contains(".save()") || line.contains(".saveUndoingOnFailure(") {
+            where line.contains(".save()") || line.contains(".saveUndoingOnFailure") {
                 guard !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
                 var start = index
                 var name = "(file)"
@@ -388,14 +388,19 @@ struct QuickBooksImportRevertTests {
             func ungatedUndoing() throws {
                 try modelContext.saveUndoingOnFailure()
             }
+
+            func ungatedUndoingByTrailingClosure() throws {
+                try modelContainer.saveUndoingOnFailure { _ in {} }
+            }
         }
         """.utf8).write(to: app.appending(path: "Writer.swift"))
 
         let sites = try Self.saveSites(in: app)
 
         #expect(sites.map(\.site) == ["Ovation/Writer.swift#gated", "Ovation/Writer.swift#ungated",
-                                      "Ovation/Writer.swift#gatedUndoing", "Ovation/Writer.swift#ungatedUndoing"])
-        #expect(sites.map(\.gated) == [true, false, true, false])
+                                      "Ovation/Writer.swift#gatedUndoing", "Ovation/Writer.swift#ungatedUndoing",
+                                      "Ovation/Writer.swift#ungatedUndoingByTrailingClosure"])
+        #expect(sites.map(\.gated) == [true, false, true, false, false])
     }
 
     private static func repository(_ file: StaticString = #filePath) -> URL {

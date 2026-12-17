@@ -433,6 +433,137 @@ struct InvoiceCorrectorTests {
         #expect(try world.count(InvoiceCorrection.self) == 1)
     }
 
+    // MARK: a save that fails
+
+    private struct DiskFull: Error {}
+
+    /// ovation#1013. The writer keeps one context across presses, so what a failed
+    /// save leaves in it is stored by whichever save that writer makes next, here
+    /// opening the correction to another invoice.
+    @Test("a discard whose save fails keeps the correction, and the writer's next save does not remove it",
+          arguments: [false, true])
+    func afailedDiscardIsUndone(onDisk: Bool) async throws {
+        let world = try World(onDisk: onDisk)
+        let invoice = world.sentInvoice()
+        let other = world.sentInvoice()
+        other.number = 1_043
+        try world.save()
+        let corrector = world.corrector()
+        try await corrector.open(invoice.persistentModelID, on: World.today)
+
+        await corrector.setSaveInstead { _ in throw DiskFull() }
+        await #expect(throws: DiskFull.self) {
+            try await corrector.discard(invoice.persistentModelID)
+        }
+        await corrector.setSaveInstead(nil)
+        try await corrector.open(other.persistentModelID, on: World.today)
+
+        #expect(try world.reread(invoice).correction != nil, "the failed discard was stored by the next save")
+        #expect(try world.count(InvoiceCorrection.self) == 2)
+        #expect(try world.count(CorrectionLine.self) == 6)
+        #expect(try world.count(CorrectionShoot.self) == 4)
+
+        // And a discard that saves still discards.
+        try await corrector.discard(invoice.persistentModelID)
+        #expect(try world.reread(invoice).correction == nil)
+        #expect(try world.count(InvoiceCorrection.self) == 1)
+    }
+
+    @Test("a line removal whose save fails keeps the line, and the writer's next save does not remove it",
+          arguments: [false, true])
+    func afailedLineRemovalIsUndone(onDisk: Bool) async throws {
+        let world = try World(onDisk: onDisk)
+        let invoice = world.sentInvoice()
+        let other = world.sentInvoice()
+        other.number = 1_043
+        try world.save()
+        let corrector = world.corrector()
+        try await corrector.open(invoice.persistentModelID, on: World.today)
+        let prints = try #require(try world.reread(invoice).correction?.charges.lines
+            .first { $0.summary == "Gallery prints" })
+
+        await corrector.setSaveInstead { _ in throw DiskFull() }
+        await #expect(throws: DiskFull.self) {
+            try await corrector.change(invoice.persistentModelID) { try $0.removingLine(prints.id) }
+        }
+        await corrector.setSaveInstead(nil)
+        try await corrector.open(other.persistentModelID, on: World.today)
+
+        let held = try #require(try world.reread(invoice).correction, "the correction went").charges
+        #expect(held.lines.map(\.summary) == ["Concert photography", "Rehearsal photography", "Gallery prints"],
+                "the failed removal was stored by the next save")
+        #expect(try world.count(CorrectionLine.self) == 6)
+
+        // And a removal that saves still removes.
+        try await corrector.change(invoice.persistentModelID) { try $0.removingLine(prints.id) }
+        #expect(try #require(try world.reread(invoice).correction).charges.lines.count == 2)
+    }
+
+    @Test("a shoot removal whose save fails keeps the shoot and its line, and the writer's next save does not remove them",
+          arguments: [false, true])
+    func afailedShootRemovalIsUndone(onDisk: Bool) async throws {
+        let world = try World(onDisk: onDisk)
+        let invoice = world.sentInvoice()
+        let other = world.sentInvoice()
+        other.number = 1_043
+        try world.save()
+        let corrector = world.corrector()
+        try await corrector.open(invoice.persistentModelID, on: World.today)
+        let rehearsal = try #require(try world.reread(invoice).correction?.charges.shoots
+            .first { $0.name == "Dress rehearsal" })
+
+        await corrector.setSaveInstead { _ in throw DiskFull() }
+        await #expect(throws: DiskFull.self) {
+            try await corrector.change(invoice.persistentModelID) { try $0.removingShoot(rehearsal.id) }
+        }
+        await corrector.setSaveInstead(nil)
+        try await corrector.open(other.persistentModelID, on: World.today)
+
+        let held = try #require(try world.reread(invoice).correction, "the correction went").charges
+        #expect(held.shoots.map(\.name) == ["Side by Side concert", "Dress rehearsal"],
+                "the failed removal was stored by the next save")
+        #expect(held.lines.count == 3)
+        #expect(try world.count(CorrectionShoot.self) == 4)
+        #expect(try world.count(CorrectionLine.self) == 6)
+
+        // And a removal that saves still removes.
+        try await corrector.change(invoice.persistentModelID) { try $0.removingShoot(rehearsal.id) }
+        #expect(try #require(try world.reread(invoice).correction).charges.shoots.count == 1)
+    }
+
+    /// The shape that stopped the process when a failed save was undone by
+    /// `rollback()`: a delete that cascades to a correction's lines and shoots. No
+    /// writer deletes an invoice through the undoing save yet, so the save is asked
+    /// directly.
+    @Test("an invoice carrying a correction, deleted by a write whose save fails, is all still there after the next save",
+          arguments: [false, true])
+    func afailedInvoiceDeleteIsUndone(onDisk: Bool) async throws {
+        let world = try World(onDisk: onDisk)
+        let invoice = world.sentInvoice()
+        try world.save()
+        try await world.corrector().open(invoice.persistentModelID, on: World.today)
+        let id = invoice.persistentModelID
+
+        #expect(throws: DiskFull.self) {
+            try world.container.saveUndoingOnFailure(using: { _ in throw DiskFull() }) { context in
+                let doomed = try #require(try context.fetch(FetchDescriptor<Invoice>())
+                    .first { $0.persistentModelID == id })
+                context.delete(doomed)
+                return {}
+            }
+        }
+        try world.container.saveUndoingOnFailure { context in
+            context.insert(Client(name: "A later client", taxStatus: .notExempt))
+            return {}
+        }
+
+        #expect(try world.count(Invoice.self) == 1, "the failed delete was stored by the next save")
+        #expect(try world.count(InvoiceCorrection.self) == 1)
+        #expect(try world.count(CorrectionLine.self) == 3)
+        #expect(try world.count(CorrectionShoot.self) == 2)
+        #expect(try world.count(Client.self) == 2, "the next save was not stored")
+    }
+
     // MARK: fixtures
 
     private final class World {
@@ -441,8 +572,18 @@ struct InvoiceCorrectorTests {
         let container: ModelContainer
         let context: ModelContext
 
-        init() throws {
-            container = try OvationSchema.container(inMemory: true)
+        /// On disk where a case needs the store's own behavior, which an in memory
+        /// store does not share in every respect. Left in the temporary folder,
+        /// because the writer can still hold the store open when the case ends.
+        init(onDisk: Bool = false) throws {
+            if onDisk {
+                let folder = FileManager.default.temporaryDirectory
+                    .appending(path: "corrector-\(UUID().uuidString)")
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                container = try OvationSchema.container(at: folder.appending(path: "Ovation.store"))
+            } else {
+                container = try OvationSchema.container(inMemory: true)
+            }
             context = ModelContext(container)
         }
 

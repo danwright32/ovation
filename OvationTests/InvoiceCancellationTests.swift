@@ -339,21 +339,24 @@ struct InvoiceCancellationTests {
         #expect(reason == "the first reason")
     }
 
-    @Test("a closing save that fails is undone in the context, so a retry is not refused as already closed")
-    func aFailedSaveIsUndoneInTheContext() throws {
+    @Test("a closing save that fails leaves nothing behind, so a retry is not refused as already closed")
+    func aFailedSaveIsUndone() throws {
         struct DiskFull: Error {}
         let world = try World()
         let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 11)
         try world.save()
-        invoice.closure = .cancelled(on: .stamping(World.now), reason: "never stored")
+        let id = invoice.persistentModelID
 
         #expect(throws: DiskFull.self) {
-            try world.context.saveUndoingOnFailure(using: { _ in throw DiskFull() })
+            try world.container.saveUndoingOnFailure(using: { _ in throw DiskFull() }) { context in
+                let held = try #require(context.model(for: id) as? Invoice)
+                held.closure = .cancelled(on: .stamping(World.now), reason: "never stored")
+                return {}
+            }
         }
+        try world.container.saveUndoingOnFailure { _ in {} }
 
-        #expect(!world.context.hasChanges, "the unsaved closure stayed in the context")
-        let held = try #require(try world.context.fetch(FetchDescriptor<Invoice>()).first)
-        #expect(held.closure == nil, "the context still answers with a closure that was never stored")
+        #expect(try world.reread(invoice).closure == nil, "a closure that failed to save was stored later")
     }
 
     @Test("every save the closing writers make undoes itself on failure")
@@ -364,7 +367,7 @@ struct InvoiceCancellationTests {
         // The one plain save allowed is the undoing save's own, inside it.
         #expect(source.components(separatedBy: ".save()").count - 1 == 1,
                 "a closing writer saves without undoing a failed save")
-        #expect(source.contains("saveUndoingOnFailure(using save: (ModelContext) throws -> Void = { try $0.save() })"),
+        #expect(source.contains("if let save { try save(context) } else { try context.save() }"),
                 "the one plain save is not the undoing save's own")
     }
 
@@ -372,8 +375,13 @@ struct InvoiceCancellationTests {
     func aSaveThatWorksIsKept() throws {
         let world = try World()
         let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 11)
-        invoice.closure = .cancelled(on: .stamping(World.now), reason: "stored")
-        try world.context.saveUndoingOnFailure()
+        try world.save()
+        let id = invoice.persistentModelID
+        try world.container.saveUndoingOnFailure { context in
+            let held = try #require(context.model(for: id) as? Invoice)
+            held.closure = .cancelled(on: .stamping(World.now), reason: "stored")
+            return {}
+        }
         #expect(try world.reread(invoice).closure != nil)
     }
 
