@@ -353,6 +353,28 @@ DISPLAY_WAKE_TRIED=""
 DISPLAY_HELD=""
 DISPLAY_HOLD_PID=""
 
+# ---------------------------------------------------------------------------
+# A LOCKED SCREEN LEAVES THE CLICK TESTS UNMEASURED (ovation#922).
+#
+# A locked screen takes no real click, so the screen lock is read before the
+# hosted suite, and while it is locked the suites that send real clicks are left
+# out, named, and end the run with exit 9: never a pass for them and never a
+# failure. Why, what is read and how those suites are found are in
+# lib/screen-lock.sh.
+#
+# NOTHING IS READ FOR A RUN WHOSE HOSTED COMMAND WAS INJECTED AND THAT NAMES NO
+# READING, for the reason given for the display above. OVATION_SCREEN_LOCK_COMMAND
+# names a stand-in reading and OVATION_HOSTED_TESTS_ROOT a stand-in tree, and an
+# injected hosted command sees what was left out in OVATION_HOSTED_SKIP_TESTING.
+# ---------------------------------------------------------------------------
+SCREEN_LOCK_COMMAND="${OVATION_SCREEN_LOCK_COMMAND:-}"
+if [ -z "${SCREEN_LOCK_COMMAND}" ] && [ -z "${HOSTED_TEST_COMMAND}" ]; then
+  SCREEN_LOCK_COMMAND="ioreg -n Root -d1"
+fi
+HOSTED_TESTS_ROOT="${OVATION_HOSTED_TESTS_ROOT:-${REPO_ROOT}}"
+HOSTED_SKIP_ARGS=""
+CLICKS_UNMEASURED=""
+
 # A STORE DELETED WHILE STILL OPEN FAILS THE RUN (ovation#632). SQLite prints
 # "vnode unlinked while in use" when a test removes a store that a container
 # still holds, and every case still passes, so the line scrolled by on every run
@@ -1561,6 +1583,9 @@ else
   # shellcheck source=lib/display-state.sh
   require_lib "${REPO_ROOT}/scripts/lib/display-state.sh"
   . "${REPO_ROOT}/scripts/lib/display-state.sh"
+  # shellcheck source=lib/screen-lock.sh
+  require_lib "${REPO_ROOT}/scripts/lib/screen-lock.sh"
+  . "${REPO_ROOT}/scripts/lib/screen-lock.sh"
   if [ "${STATUS}" -eq 0 ]; then
     if [ "${ONLY_TARGET}" = "OvationTests" ]; then
       # The filter is in the pure suite, so the hosted half has nothing to run and
@@ -1581,6 +1606,10 @@ else
       echo "    so the hosted suite was NOT run and neither test lock was taken (ovation#972)."
       echo "    A window opened while the display is off never finishes its animation, so the"
       echo "    suite hangs or fails for a reason that is not in the code."
+    elif screen_lock_leaves_nothing; then
+      # A run narrowed to a click suite on a locked screen, said by the reading,
+      # and asked before the wait for the sibling locks for the same reason.
+      :
     else
       # WHO WENT AHEAD, AND A RECORD OF EVERY WAIT (ovation#236).
       #
@@ -1903,9 +1932,12 @@ else
       # NARROWED IN PLACE OF THE WHOLE HOSTED TARGET, never beside it: two
       # -only-testing arguments are a union, so a filter added beside the target
       # would run the whole hosted suite while reading as one test (ovation#321).
+      # HOSTED_SKIP_ARGS is split into its words on purpose: each is one
+      # -skip-testing argument, and a suite name holds no space or glob.
+      # shellcheck disable=SC2086
       HOSTED_OUTPUT="$(xcodebuild -project "${XCODE_PROJECT}" -scheme Ovation \
         -destination 'platform=macOS' \
-        "-only-testing:${ONLY_TESTING:-OvationHostedTests}" test 2>&1 9>&-)"
+        "-only-testing:${ONLY_TESTING:-OvationHostedTests}" ${HOSTED_SKIP_ARGS} test 2>&1 9>&-)"
     fi
     HOSTED_STATUS=$?
     printf '%s\n' "${HOSTED_OUTPUT}"
@@ -2077,6 +2109,22 @@ if [ -n "${SHELL_UNMEASURED}" ]; then
   else
     echo "==> ALSO CANNOT MEASURE: at least one shell suite could not measure. Nothing" >&2
     echo "    is known about what it covers. The run still ends with its failure, exit ${STATUS}." >&2
+  fi
+fi
+
+# THE CLICK TESTS A LOCKED SCREEN LEFT OUT END THE RUN WITH 9 (ovation#922), the
+# last of the codes: a failure, the display's 8 and the shell suites' 2 each keep
+# theirs, since the push gate refuses on every one of them and lets some 9s
+# through. Said whichever code the run ends with.
+if [ -n "${CLICKS_UNMEASURED}" ]; then
+  if [ "${STATUS}" -eq 0 ]; then
+    echo "==> The click tests are NOT MEASURED: the screen was locked, so ${CLICKS_UNMEASURED} did not run." >&2
+    echo "    That is not a pass and not a failure. Everything else that ran passed." >&2
+    echo "    Run them again on an unlocked screen." >&2
+    STATUS=9
+  else
+    echo "==> ALSO NOT MEASURED: the click tests, ${CLICKS_UNMEASURED}, which did not run because the" >&2
+    echo "    screen was locked. The run still ends with exit ${STATUS}." >&2
   fi
 fi
 
