@@ -829,6 +829,43 @@ elif [ "${STATUS}" -eq 2 ]; then
     echo "pre-push: build both configurations first, which is what makes them" >&2
     echo "pre-push: measurable: bash scripts/build-products.sh" >&2
     exit 1
+elif [ "${STATUS}" -eq 9 ]; then
+    # THE SCREEN WAS LOCKED, SO THE CLICK TESTS WERE NOT MEASURED (ovation#922).
+    # Dan's decision (2026-12-14): everything else ran and gated, and the click
+    # tests are listed as not measured, never as failed; a push whose change can
+    # reach what they drive still waits for a run on an unlocked screen.
+    #
+    # WHAT CANNOT REACH THEM IS LISTED, and everything else the Xcode phase reads
+    # can, the fail closed shape of the Xcode phase decision above: the pure
+    # suite's sources, the scripts and the documents. The click tests drive the
+    # app's views through the click helper and are built from none of those,
+    # and the one pure suite file the hosted suite builds as well is still run
+    # there by every other hosted suite. A push this gate could not place
+    # reaches them.
+    CLICK_REACH=""
+    if [ -n "${RANGE_UNKNOWN}" ]; then
+        CLICK_REACH="what this push contains could not be worked out"
+    elif [ -n "${INPUTS_UNKNOWN}" ]; then
+        CLICK_REACH="what the Xcode phase reads could not be worked out"
+    else
+        while IFS= read -r one; do
+            [ -n "${one}" ] || continue
+            xcode_phase_reads "${one}" || continue
+            case "${one}" in
+                OvationTests/*|scripts/*|docs/*) ;;
+                *) CLICK_REACH="${one} is in this push"; break ;;
+            esac
+        done <<< "${PUSHED_PATHS}"
+    fi
+    echo "pre-push: the screen was locked, so the click tests were not measured (see above)." >&2
+    if [ -n "${CLICK_REACH}" ]; then
+        echo "pre-push: ${CLICK_REACH}, and the click tests may reach it. That is neither" >&2
+        echo "pre-push: a red suite nor a green one. Push refused. Push again once the screen is unlocked." >&2
+        exit 1
+    fi
+    echo "pre-push: everything else that ran passed, and nothing in this push can reach what" >&2
+    echo "pre-push: the click tests drive, so it is not refused for them." >&2
+    UNMEASURED="${UNMEASURED}the click tests (the screen was locked) "
 elif [ "${STATUS}" -eq 8 ]; then
     # THE DISPLAY WAS OFF, SO THE HOSTED SUITE WAS NOT MEASURED (ovation#972).
     # The runner wakes a display it finds off and holds it on for the suite, so
