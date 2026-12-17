@@ -32,6 +32,14 @@
 // the test app is not active, as on a Mac being worked on, none of its windows is
 // ever key and a click lands all the same, so the rule holds only where it is.
 //
+// EVERY CLICK RECORDS WHAT IT WAS MADE UNDER, and a case that counts presses
+// says it in its failure (L177). On the CI runner a click on a key window was
+// posted, dequeued and sent, and the button still counted 0 (run 49986435509),
+// which nothing on this Mac reproduces. So each click keeps the facts at the
+// moment of its press: how many clicks were in flight, whether the app was
+// active, which window was key, whether the press was this window's and reached
+// it, and what the hit test found at the point. `said` is what a case prints.
+//
 // NEVER ORDERED FRONT, for the reason `OffscreenShot` gives: these run inside an
 // ordinary test run while Dan is working. The window is ordered BACK, far outside
 // every display, which is enough for it to lay out and take events.
@@ -67,9 +75,24 @@ enum RealClick {
     /// A window holding `view` at `size`, laid out and able to take events. The
     /// caller closes it.
     static func host(_ view: some View, size: CGSize) -> NSWindow {
-        host(view, size: size, in: NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                                            styleMask: [.titled, .closable],
-                                            backing: .buffered, defer: false))
+        host(view, size: size, in: RecordingWindow(contentRect: NSRect(origin: .zero, size: size),
+                                                   styleMask: [.titled, .closable],
+                                                   backing: .buffered, defer: false))
+    }
+
+    /// A window that notes the presses AppKit hands it, so a click's
+    /// facts can say whether the press reached the window at all and whether the
+    /// window was key when it did.
+    final class RecordingWindow: NSWindow {
+        fileprivate var pressesSeen = 0
+        fileprivate var keyAtLastPress: Bool?
+        override func sendEvent(_ event: NSEvent) {
+            switch event.type {
+            case .leftMouseDown: pressesSeen += 1; keyAtLastPress = isKeyWindow
+            default: break
+            }
+            super.sendEvent(event)
+        }
     }
 
     /// The same, in a window the caller made.
@@ -77,6 +100,8 @@ enum RealClick {
         // NOT RELEASED ON CLOSE: see `OffscreenShot`, where a second release at
         // teardown killed the test process and read as a pass.
         window.isReleasedWhenClosed = false
+        record = []
+        hostedAt = ProcessInfo.processInfo.systemUptime
         window.contentView = NSHostingView(rootView: view.frame(width: size.width,
                                                                 height: size.height))
         window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
@@ -137,6 +162,8 @@ enum RealClick {
     @discardableResult
     static func click(at point: NSPoint, in window: NSWindow,
                       as conditions: Conditions = .current()) throws -> Outcome {
+        inFlight += 1
+        defer { inFlight -= 1 }
         let at = "(\(Int(point.x)), \(Int(point.y)))"
         if conditions.screenLocked {
             throw NotDelivered(description: """
@@ -171,13 +198,107 @@ enum RealClick {
                 \(elsewhere())
                 """)
         }
+        var facts = Facts(at: at, inFlight: inFlight, appActive: NSApp.isActive,
+                          window: name(window), windowKey: window.isKeyWindow,
+                          keyWindow: NSApp.keyWindow.map(name) ?? "none",
+                          pressForThisWindow: press.windowNumber == window.windowNumber,
+                          hit: hitView(at: point, in: window),
+                          sinceHosted: press.timestamp - hostedAt,
+                          sincePrevious: previous.map { last in
+                              String(format: "%.2f", press.timestamp - last.time)
+                                  + " s after the click at \(last.at) in window \(last.window)"
+                          } ?? "the first click of the run")
+        previous = (press.timestamp, at, window.windowNumber)
+        let recording = window as? RecordingWindow
+        let pressesBefore = recording?.pressesSeen
         NSApp.sendEvent(press)
+        if let recording, let pressesBefore {
+            facts.pressReachedWindow = recording.pressesSeen > pressesBefore
+            facts.keyWhenWindowGotPress = recording.keyAtLastPress
+        }
+        let outcome: Outcome
         if let release = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast,
                                          inMode: .default, dequeue: true) {
             NSApp.sendEvent(release)
-            return .delivered
+            outcome = .delivered
+        } else {
+            outcome = .releaseTaken
         }
-        return .releaseTaken
+        facts.releaseTaken = outcome == .releaseTaken
+        record.append(facts)
+        return outcome
+    }
+
+    /// The facts at the moment one posted click was pressed.
+    struct Facts: CustomStringConvertible {
+        let at: String
+        let inFlight: Int
+        let appActive: Bool
+        let window: String
+        let windowKey: Bool
+        let keyWindow: String
+        let pressForThisWindow: Bool
+        let hit: String
+        /// Seconds from hosting the last window to this press, so a click lost
+        /// because its window's views were not ready yet can be told apart.
+        let sinceHosted: TimeInterval
+        let sincePrevious: String
+        /// Nil where the window does not record what it is handed.
+        var pressReachedWindow: Bool?
+        var keyWhenWindowGotPress: Bool?
+        var releaseTaken = false
+
+        var description: String {
+            func said(_ value: Bool?) -> String { value.map { "\($0)" } ?? "not recorded" }
+            return """
+                click at \(at) in \(window): clicks in flight \(inFlight), app active \(appActive), \
+                window key \(windowKey), key window \(keyWindow), press addressed to this window \
+                \(pressForThisWindow), press reached the window \(said(pressReachedWindow)), window key \
+                when it got the press \(said(keyWhenWindowGotPress)), hit view \(hit), release taken \
+                \(releaseTaken), \(String(format: "%.2f", sinceHosted)) s after its window was hosted, \
+                \(sincePrevious)
+                """
+        }
+    }
+
+    /// How many clicks are between entering and leaving `click`. More than one
+    /// means one click ran inside another's spin of the run loop.
+    private(set) static var inFlight = 0
+
+    /// Every click posted since the last window was hosted.
+    private(set) static var record: [Facts] = []
+
+    private static var previous: (time: TimeInterval, at: String, window: Int)?
+    private static var hostedAt: TimeInterval = 0
+
+    /// What the clicks since the last window was hosted were made under: a
+    /// tally of every fact that could keep a press from counting, then each
+    /// click's own facts, or only the last one's after a sweep. A case that
+    /// counts presses prints it in its failure.
+    static var said: String {
+        guard let last = record.last else { return "no click was posted since the window was hosted" }
+        let each = record.count <= 3 ? record.map { "\($0)" }.joined(separator: "; ") : "last, \(last)"
+        func count(_ test: (Facts) -> Bool) -> Int { record.filter(test).count }
+        let hits = Set(record.map(\.hit)).sorted().joined(separator: ", ")
+        return """
+            of \(record.count) clicks posted: \(count { $0.inFlight > 1 }) with another click in flight, \
+            \(count { !$0.appActive }) with the app not active, \(count { !$0.windowKey }) with the window \
+            not key, \(count { !$0.pressForThisWindow }) with the press addressed elsewhere, \
+            \(count { $0.pressReachedWindow == false }) whose press never reached the window, \
+            \(count { $0.releaseTaken }) whose release was taken; hit views \(hits). Each: \(each)
+            """
+    }
+
+    /// The class of the view the window's hit test finds at `point`, in window
+    /// coordinates, which is the view AppKit hands the press to.
+    private static func hitView(at point: NSPoint, in window: NSWindow) -> String {
+        guard let content = window.contentView else { return "none, the window has no content" }
+        let inFrame = content.superview?.convert(point, from: nil) ?? point
+        // Only the class, never its generic arguments: a hosting view's type
+        // spells out the whole view tree it hosts.
+        return content.hitTest(inFrame).map { view in
+            String(String(describing: type(of: view)).prefix { $0 != "<" })
+        } ?? "none"
     }
 
     /// Whether this Mac's screen is locked, from the login session's own record,

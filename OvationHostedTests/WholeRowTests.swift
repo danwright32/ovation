@@ -62,7 +62,7 @@ struct WholeRowTests {
 
         try RealClick.click(at: Self.onTheWords, in: window)
 
-        #expect(pressed == 1, "a click on the words did nothing, so no case below can be believed")
+        #expect(pressed == 1, "a click on the words did nothing, so no case below can be believed. \(RealClick.said)")
     }
 
     @Test("and its clear end does not, which is the defect this suite exists to catch")
@@ -74,10 +74,10 @@ struct WholeRowTests {
 
         try RealClick.click(at: Self.atTheClearEnd, in: window)
 
-        #expect(pressed == 0, "the clear end answered, so this harness cannot see the defect")
+        #expect(pressed == 0, "the clear end answered, so this harness cannot see the defect. \(RealClick.said)")
         // The words in the same window answer, so the 0 above was a click that arrived.
         try RealClick.click(at: Self.onTheWords, in: window)
-        #expect(pressed == 1, "the words did not answer either, so the clear end's 0 measured nothing")
+        #expect(pressed == 1, "the words did not answer either, so the clear end's 0 measured nothing. \(RealClick.said)")
     }
 
     /// BOTH HALVES OF A CLICK ARE DISPATCHED, NEVER LEFT BEHIND. The click is posted
@@ -93,8 +93,35 @@ struct WholeRowTests {
         try RealClick.click(at: Self.onTheWords, in: window)
         try RealClick.click(at: Self.atTheClearEnd, in: window)
 
-        #expect(pressed == 1, "the click on the words was not answered, so nothing here was dispatched")
+        #expect(pressed == 1, "the click on the words was not answered, so nothing here was dispatched. \(RealClick.said)")
         Self.expectNothingQueued()
+    }
+
+    /// A CLICK SAYS WHAT IT WAS MADE UNDER, since a press count of 0 on the runner
+    /// cannot otherwise say why (run 49986435509).
+    @Test("a click records the facts at its press, and a case can print them")
+    func aclickRecordsItsFacts() throws {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        defer { window.close() }
+        #expect(RealClick.record.isEmpty, "hosting a window did not start a new record")
+
+        try RealClick.click(at: Self.onTheWords, in: window)
+
+        let facts = try #require(RealClick.record.last, "the click recorded nothing")
+        #expect(RealClick.record.count == 1)
+        #expect(facts.inFlight == 1, "one click alone counted \(facts.inFlight) in flight")
+        #expect(facts.pressForThisWindow, "the press was addressed to another window: \(facts)")
+        #expect(facts.pressReachedWindow == true, "the press did not reach the window: \(facts)")
+        #expect(facts.hit != "none", "the hit test found no view on the words: \(facts)")
+        // Hosting settles the window for a tenth of a second before it returns.
+        #expect(facts.sinceHosted >= 0.1 && facts.sinceHosted < 60,
+                "the time since hosting was not measured from the hosting: \(facts)")
+        #expect(RealClick.inFlight == 0, "a finished click is still counted in flight")
+        #expect(RealClick.said.contains("clicks in flight 1") && RealClick.said.contains("of 1 clicks posted"),
+                "what a case prints does not carry the facts: \(RealClick.said)")
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
     }
 
     private static func expectNothingQueued() {
@@ -194,7 +221,7 @@ struct WholeRowTests {
         try RealClick.click(at: Self.onTheWords, in: late, as: Self.anActiveApp)
 
         #expect(late.keyAtPress == true, "the press reached the window while it was not key")
-        #expect(pressed == 1, "the click was not answered")
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
     }
 
     /// The same on real windows. Only where the test app is active does AppKit
@@ -214,7 +241,7 @@ struct WholeRowTests {
         if NSApp.isActive {
             #expect(window.isKeyWindow, "the click was posted to a window that was not key")
         }
-        #expect(pressed == 1, "the click was not answered")
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
     }
 
     @Test("a click on a locked screen is not posted, and is reported as not measured")
@@ -246,7 +273,7 @@ struct WholeRowTests {
 
         try RealClick.click(at: Self.atTheClearEnd, in: window)
 
-        #expect(pressed == 1)
+        #expect(pressed == 1, "the clear end did not answer. \(RealClick.said)")
     }
 
     /// WHAT THE ROW ALLOWS IS UNCHANGED (ovation#615): a disabled row takes a click
@@ -261,7 +288,7 @@ struct WholeRowTests {
         try RealClick.click(at: Self.atTheClearEnd, in: window)
         try RealClick.click(at: Self.onTheWords, in: window)
 
-        #expect(pressed == 0)
+        #expect(pressed == 0, "a disabled row answered. \(RealClick.said)")
     }
 
     /// A word that draws its own disabled color, as the design records' grayed
@@ -279,7 +306,7 @@ struct WholeRowTests {
         try RealClick.click(at: Self.atTheClearEnd, in: window)
         try RealClick.click(at: Self.onTheWords, in: window)
 
-        #expect(pressed == 0)
+        #expect(pressed == 0, "a disabled row answered. \(RealClick.said)")
         #expect(try Self.darkest(word) < 0.2, "the disabled word was faded")
     }
 
@@ -341,14 +368,14 @@ struct WholeRowTests {
     func theRailRowsAnswerAtTheirFarEnd() throws {
         let reached = try Self.railReached(atX: Self.railRowEnd)
 
-        #expect(reached.isSuperset(of: [.invoices, .clients]), "reached only \(reached)")
+        #expect(reached.isSuperset(of: [.invoices, .clients]), "reached only \(reached). \(RealClick.said)")
     }
 
     @Test("and on their words, so the line the far end is swept on is the rows' line")
     func theRailRowsAnswerOnTheirWords() throws {
         let reached = try Self.railReached(atX: Self.railWords)
 
-        #expect(reached.isSuperset(of: [.invoices, .clients]), "reached only \(reached)")
+        #expect(reached.isSuperset(of: [.invoices, .clients]), "reached only \(reached). \(RealClick.said)")
     }
 
     /// The names column's own scroll view: the one at the window's leading edge,
@@ -423,7 +450,7 @@ struct WholeRowTests {
             only \(reached.count) names answered at the far end at x \(x); \
             \(sent.releasesTaken) of \(sent.clicks) releases were taken before the click \
             could deliver them, in a content area of \(content.bounds.size), window key \
-            \(window.isKeyWindow), app active \(NSApp.isActive)
+            \(window.isKeyWindow), app active \(NSApp.isActive). \(RealClick.said)
             """)
     }
 
@@ -441,8 +468,8 @@ struct WholeRowTests {
 
         try RealClick.sweep(x: 180, in: window, step: 2) {}
 
-        #expect(taken == ["rush"], "the choice did not answer at the list's edge")
-        #expect(asked > 0, "the trailing entry did not answer at the list's edge")
+        #expect(taken == ["rush"], "the choice did not answer at the list's edge. \(RealClick.said)")
+        #expect(asked > 0, "the trailing entry did not answer at the list's edge. \(RealClick.said)")
     }
 
     @Test("and on their words, so the edge is swept across the entries")
@@ -457,7 +484,7 @@ struct WholeRowTests {
 
         try RealClick.sweep(x: 22, in: window, step: 2) {}
 
-        #expect(taken == ["rush"])
-        #expect(asked > 0)
+        #expect(taken == ["rush"], "the choice did not answer on its words. \(RealClick.said)")
+        #expect(asked > 0, "the trailing entry did not answer on its words. \(RealClick.said)")
     }
 }
