@@ -16,7 +16,11 @@
 // they replace never did.
 //
 // ESCAPE IS `escape`, or nothing when it is nil, which is how a send in flight is
-// held open (ReviewSendState.holdsTheSheetOpen).
+// held open (ReviewSendState.holdsTheSheetOpen). It is the window's cancel key
+// equivalent, never an exit command: an exit command reaches the sheet only while
+// a view inside it holds focus, and a click on the button that opened it leaves
+// none there (ovation#1011). `EverySheetFloatsTests` refuses a sheet written
+// without an `escape:`.
 import SwiftUI
 
 struct FloatingSheet<Content: View>: View {
@@ -156,7 +160,17 @@ struct FloatingSheet<Content: View>: View {
                 .padding(place.insets)
                 .padding(.top, below)
         }
-        .onExitCommand { escape?() }
+        .background { escapeKey }
+    }
+
+    /// Takes Escape for the sheet wherever focus is in the window. Disabled when
+    /// there is no escape, so the key is not taken at all and closes nothing.
+    private var escapeKey: some View {
+        Button("") { escape?() }
+            .keyboardShortcut(.cancelAction)
+            .disabled(escape == nil)
+            .hidden()
+            .accessibilityHidden(true)
     }
 
     /// THE SHADOW IS CAST BY THE CARD'S OUTLINE, a shape of its own behind it, and

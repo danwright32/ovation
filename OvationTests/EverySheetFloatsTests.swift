@@ -10,6 +10,11 @@ import Testing
 /// fourth sheet written the easy way was wrong. This refuses the next `.sheet(` in the
 /// app's code, and names the file and line.
 ///
+/// AND EVERY FLOATING SHEET NAMES ITS ESCAPE (ovation#1011). `FloatingSheet` takes
+/// Escape for the window only where it is given an `escape:`, so a sheet written
+/// without one, or with a literal `nil`, would not close on Escape at all. One whose
+/// escape is nil only for a while, as the review sheet's is during a send, passes.
+///
 /// NO EXEMPTIONS: none was found legitimate when it was written. One added later
 /// carries its reason, never only a file name (L362).
 struct EverySheetFloatsTests {
@@ -32,6 +37,43 @@ struct EverySheetFloatsTests {
                 return before.range(of: #"\.sheet\s*\("#, options: .regularExpression) != nil
             }
             .map { $0.offset + 1 }
+    }
+
+    /// The lines where a `FloatingSheet(` call is written without an `escape:`
+    /// argument, or with `escape: nil`. Comments are read as blank, and a call's
+    /// arguments run to the parenthesis that closes it, across lines.
+    static func sheetsWithoutEscape(in text: String) -> [Int] {
+        let code = text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { line -> String in
+                let written = String(line)
+                if written.trimmingCharacters(in: .whitespaces).hasPrefix("//") { return "" }
+                return written.components(separatedBy: "//").first ?? written
+            }
+            .joined(separator: "\n")
+        var refused: [Int] = []
+        var rest = code.startIndex..<code.endIndex
+        while let call = code.range(of: #"\bFloatingSheet\s*\("#, options: .regularExpression, range: rest) {
+            var depth = 0
+            var close = code.endIndex
+            var index = code.index(before: call.upperBound)
+            while index < code.endIndex {
+                if code[index] == "(" {
+                    depth += 1
+                } else if code[index] == ")" {
+                    depth -= 1
+                    if depth == 0 { close = index; break }
+                }
+                index = code.index(after: index)
+            }
+            let arguments = String(code[call.upperBound..<close])
+            let named = arguments.range(of: #"\bescape\s*:"#, options: .regularExpression) != nil
+            let none = arguments.range(of: #"\bescape\s*:\s*nil\b"#, options: .regularExpression) != nil
+            if !named || none {
+                refused.append(code[..<call.lowerBound].filter { $0 == "\n" }.count + 1)
+            }
+            rest = call.upperBound..<code.endIndex
+        }
+        return refused
     }
 
     /// Every Swift file the app is built from, with its text.
@@ -64,6 +106,35 @@ struct EverySheetFloatsTests {
         #expect(Self.systemSheets(in: "    // a .sheet(isPresented:) hangs") == [])
         #expect(Self.systemSheets(in: "view // not a .sheet( call") == [])
         #expect(Self.systemSheets(in: "FloatingSheet(below: 0) { card }") == [])
+    }
+
+    @Test("the scan finds a floating sheet with no escape, written any way, and passes one with")
+    func theScanFindsASheetWithoutEscape() {
+        // Seen to fail (L1): each way of writing a sheet with no Escape, and the
+        // sheets with one it must pass.
+        #expect(Self.sheetsWithoutEscape(in: "a\nFloatingSheet(below: 0) { card }") == [2])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet(below: 0,\n  dim: .deep)\n{ Text(\"escape: no\") }") == [1])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet(below: 0, escape: nil) { card }") == [1])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet(below: 0, // escape: close\n) { card }") == [1])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet(below: 0,\n  escape: close) { card }") == [])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet(below: f(1), escape: busy ? nil : { close() }) { x }") == [])
+        #expect(Self.sheetsWithoutEscape(in: "// FloatingSheet(below: 0) { card }") == [])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet<EmptyView>.margin") == [])
+    }
+
+    @Test("every floating sheet in the app names what Escape does")
+    func everySheetHasAnEscape() throws {
+        var refused: [String] = []
+        var sheets = 0
+        for source in try Self.appSources() where source.name != "Roster/FloatingSheet.swift" {
+            sheets += source.text.components(separatedBy: "FloatingSheet(").count - 1
+            refused += Self.sheetsWithoutEscape(in: source.text).map { "\(source.name):\($0)" }
+        }
+        // The control (L98): the scan met the app's sheets, so an empty list of
+        // refusals is a reading and not a scan that matched nothing.
+        #expect(sheets >= 10, "the scan met \(sheets) floating sheets")
+        #expect(refused.isEmpty,
+                "a floating sheet with no escape does not close on Escape; give it one, as its Close does: \(refused)")
     }
 
     @Test("no sheet in the app is a system sheet hanging from the title bar")
