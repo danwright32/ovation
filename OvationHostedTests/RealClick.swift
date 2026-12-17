@@ -32,6 +32,16 @@
 // the test app is not active, as on a Mac being worked on, none of its windows is
 // ever key and a click lands all the same, so the rule holds only where it is.
 //
+// A WINDOW THAT HAS NOT DRAWN DROPS A PRESS, so hosting waits for the first
+// draw, and each click waits again for its window to draw, never for a fixed
+// time (ovation#922). On the runner, presses that reached the hosting view of a
+// key window a tenth of a second after hosting ran no action, and a press made
+// here before a fresh window's first draw is lost the same way, while not one
+// made after it has been. A lost press is never answered later: spinning the run
+// loop or freeing the main actor for a second after it ran nothing, so a case
+// reads its answer once, as soon as `click` returns. A window that has not drawn
+// by the deadline is reported as not delivered.
+//
 // EVERY CLICK RECORDS WHAT IT WAS MADE UNDER, and a case that counts presses
 // says it in its failure. A press can be posted, dequeued and sent and still
 // count 0 on a runner that cannot be watched, so the failure has to carry the
@@ -71,12 +81,26 @@ enum RealClick {
     /// to another window of the app.
     nonisolated static let keyDeadline: TimeInterval = 2
 
+    /// How long a click waits for its window to draw before it is reported as not
+    /// delivered. Many times the tenth of a second a fresh window was given to draw
+    /// in before its first click when the runner lost them.
+    nonisolated static let drawDeadline: TimeInterval = 2
+
+    /// Whether `window`'s content has drawn since it last changed. Measured with
+    /// no wait after hosting: of 91 clicks made while the hosting view still
+    /// needed display, 35 were never answered, and of 159 made once it did not,
+    /// every one was.
+    static func hasDrawn(_ window: NSWindow) -> Bool {
+        window.contentView.map { !$0.needsDisplay } ?? false
+    }
+
     /// A window holding `view` at `size`, laid out and able to take events. The
     /// caller closes it.
-    static func host(_ view: some View, size: CGSize) -> NSWindow {
+    static func host(_ view: some View, size: CGSize, as conditions: Conditions = .current()) -> NSWindow {
         host(view, size: size, in: RecordingWindow(contentRect: NSRect(origin: .zero, size: size),
                                                    styleMask: [.titled, .closable],
-                                                   backing: .buffered, defer: false))
+                                                   backing: .buffered, defer: false),
+             as: conditions)
     }
 
     /// A window that notes the presses AppKit hands it, so a click's
@@ -95,7 +119,8 @@ enum RealClick {
     }
 
     /// The same, in a window the caller made.
-    static func host(_ view: some View, size: CGSize, in window: NSWindow) -> NSWindow {
+    static func host(_ view: some View, size: CGSize, in window: NSWindow,
+                     as conditions: Conditions = .current()) -> NSWindow {
         // NOT RELEASED ON CLOSE: see `OffscreenShot`, where a second release at
         // teardown killed the test process and read as a pass.
         window.isReleasedWhenClosed = false
@@ -112,7 +137,9 @@ enum RealClick {
         // click makes it key again, since it can lose key before then.
         window.makeKey()
         window.layoutIfNeeded()
-        settle()
+        // A window that never draws is not refused here, so a case that clicks
+        // nothing can still host; its first click waits again and refuses.
+        _ = waitUntilDrawn(window, as: conditions)
         return window
     }
 
@@ -171,6 +198,15 @@ enum RealClick {
                 """)
         }
         try waitUntilKey(window, as: conditions, at: at)
+        let drawStarted = ProcessInfo.processInfo.systemUptime
+        guard waitUntilDrawn(window, as: conditions) else {
+            throw NotDelivered(description: """
+                the click at \(at) was not delivered: \(name(window)) had not drawn after waiting \
+                \(String(format: "%.2f", conditions.drawWithin)) s for it, and a window that has not \
+                drawn drops a press
+                """)
+        }
+        let waitedToDraw = ProcessInfo.processInfo.systemUptime - drawStarted
         func event(_ type: NSEvent.EventType) -> NSEvent? {
             NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [],
@@ -203,6 +239,7 @@ enum RealClick {
                           pressForThisWindow: press.windowNumber == window.windowNumber,
                           hit: hitView(at: point, in: window),
                           sinceHosted: press.timestamp - hostedAt,
+                          waitedToDraw: waitedToDraw,
                           sincePrevious: previous.map { last in
                               String(format: "%.2f", press.timestamp - last.time)
                                   + " s after the click at \(last.at) in window \(last.window)"
@@ -241,6 +278,8 @@ enum RealClick {
         /// Seconds from hosting the last window to this press, so a click lost
         /// because its window's views were not ready yet can be told apart.
         let sinceHosted: TimeInterval
+        /// Seconds this click waited for its window to draw before it pressed.
+        let waitedToDraw: TimeInterval
         let sincePrevious: String
         /// Nil where the window does not record what it is handed.
         var pressReachedWindow: Bool?
@@ -255,7 +294,7 @@ enum RealClick {
                 \(pressForThisWindow), press reached the window \(said(pressReachedWindow)), window key \
                 when it got the press \(said(keyWhenWindowGotPress)), hit view \(hit), release taken \
                 \(releaseTaken), \(String(format: "%.2f", sinceHosted)) s after its window was hosted, \
-                \(sincePrevious)
+                waited \(String(format: "%.2f", waitedToDraw)) s for its window to draw, \(sincePrevious)
                 """
         }
     }
@@ -317,6 +356,8 @@ enum RealClick {
         var screenLocked: Bool
         var appActive: Bool
         var keyWithin: TimeInterval = keyDeadline
+        var drawWithin: TimeInterval = drawDeadline
+        var hasDrawn: @MainActor (NSWindow) -> Bool = RealClick.hasDrawn
 
         static func current() -> Conditions {
             Conditions(screenLocked: screenIsLocked(), appActive: NSApp.isActive)
@@ -370,9 +411,15 @@ enum RealClick {
         _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
     }
 
-    /// One pass of the run loop, so a view that finishes its layout
-    /// asynchronously has done so before the first click.
-    private static func settle() {
-        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    /// Spins the run loop until `window` has drawn, up to the deadline, and says
+    /// whether it did. A window draws on a pass of the run loop, so nothing draws
+    /// while it is not spun, and a loaded runner can need more passes than a fixed
+    /// time holds.
+    private static func waitUntilDrawn(_ window: NSWindow, as conditions: Conditions) -> Bool {
+        let giveUp = Date().addingTimeInterval(conditions.drawWithin)
+        while !conditions.hasDrawn(window) && Date() < giveUp {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        return conditions.hasDrawn(window)
     }
 }
