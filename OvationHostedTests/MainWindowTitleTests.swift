@@ -28,7 +28,7 @@ import Testing
 /// else this case measures: the height, style mask and missing toolbar still hold,
 /// and the cases below hold the title bar's appearance and what shows through it.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct MainWindowTitleTests {
 
     /// The one window, waited for on the condition rather than the clock (L290),
@@ -93,12 +93,10 @@ struct MainWindowTitleTests {
                               styleMask: [.titled, .closable, .miniaturizable, .resizable,
                                           .fullSizeContentView],
                               backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.contentView = NSHostingView(rootView: view)
-        window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
-        window.orderBack(nil)
+        HostedWindows.offscreen(window)
         defer { window.close() }
         RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         window.layoutIfNeeded()

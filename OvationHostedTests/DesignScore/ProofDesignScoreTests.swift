@@ -50,7 +50,7 @@ struct ProofBandsView: View {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct ProofDesignScoreTests {
 
     static let specPath = "OvationHostedTests/DesignScore/Proof/settled.json"

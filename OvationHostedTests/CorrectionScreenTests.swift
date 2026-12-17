@@ -19,7 +19,7 @@ import ViewInspector
 /// `OvationTests/CorrectionScreenPresenterTests.swift`; this holds that the values
 /// reach the screen and that pressing its words does what they say.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct CorrectionScreenTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_791_302_400)  // 6 Oct 2026
@@ -273,7 +273,7 @@ struct CorrectionScreenTests {
     // MARK: a real Escape closes each panel (ovation#1011)
 
     /// The window on screen in a real window, with the correction open, so a key
-    /// pressed in it reaches the panels the way Dan's does. The caller closes it.
+    /// pressed in it reaches the panels the way Dan's does. Closed when the case ends.
     private static func correctingInAWindow(_ world: World, heard: Heard) async throws -> (ShellView, NSWindow) {
         let edits = InvoiceEditCommand()
         let shell = try shell(of: window(world, heard: heard, edits: edits))
@@ -287,7 +287,6 @@ struct CorrectionScreenTests {
         let world = try Self.world()
         let heard = Heard()
         let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
-        defer { window.close() }
         try await Self.press(spoken: "Change Gallery prints", in: shell)
         let opened = try await Self.wait(in: shell) { $0.linePanel != nil }
         try #require(opened.linePanel != nil, "Change opened no panel, so Escape has nothing to close")
@@ -305,7 +304,6 @@ struct CorrectionScreenTests {
         let world = try Self.world()
         let heard = Heard()
         let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
-        defer { window.close() }
         try await Self.press(spoken: "Change the date of Side by Side concert", in: shell)
         let opened = try await Self.wait(in: shell) { $0.datePanel != nil }
         try #require(opened.datePanel != nil, "Change opened no panel, so Escape has nothing to close")
@@ -323,7 +321,6 @@ struct CorrectionScreenTests {
         let world = try Self.world()
         let heard = Heard()
         let (shell, window) = try await Self.correctingInAWindow(world, heard: heard)
-        defer { window.close() }
         try await Self.press("Discard correction", in: shell)
         let asked = try await Self.wait(in: shell) { $0.asking != nil }
         try #require(asked.asking != nil, "Discard correction asked nothing, so Escape has nothing to close")

@@ -14,7 +14,7 @@ import Testing
 @testable import Ovation
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct RailFootShotTests {
 
     private static var outputDirectory: URL? {
