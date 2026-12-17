@@ -4,9 +4,7 @@
 #
 # WHY THE RUNNER ASKS. A locked screen takes no real click, so a hosted suite
 # that sends one (RealClick.click or RealClick.sweep) fails there for a reason
-# that is not in the code, and a case expecting no answer passes. On 2026-12-13
-# six cases failed that way while `ioreg -n Root -d1` read
-# "CGSSessionScreenIsLocked"=Yes.
+# that is not in the code, and a case expecting no answer passes.
 #
 # DAN'S DECISION (2026-12-14, on the issue): on a locked screen every other test
 # runs and gates, and the click tests are listed as not measured, never as
@@ -85,8 +83,11 @@ screen_lock_leaves_nothing() {
     return 0
   fi
   # A run narrowed to another suite never held the click tests, so none of it
-  # goes unmeasured.
-  [ -z "${ONLY_TESTING}" ] || return 1
+  # goes unmeasured. A run narrowed to the whole hosted target holds them all.
+  case "${ONLY_TESTING}" in
+    ""|OvationHostedTests) ;;
+    *) return 1 ;;
+  esac
   CLICKS_UNMEASURED="${suites}"
   echo "==> NOT MEASURED: the screen is locked, so the suites that send real clicks are left out of the"
   echo "    hosted suite: ${suites}. Everything else runs (ovation#922)."
