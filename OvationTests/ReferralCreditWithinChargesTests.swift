@@ -291,6 +291,84 @@ struct ReferralCreditWithinChargesTests {
         #expect(try Self.balance(draft.client, in: draft.container) == Hours(hundredths: 680))
     }
 
+    // MARK: a return never gives back hours nobody spent
+
+    /// Asks `ReferralLedger.recordReturn` for `hours` back on the draft, under the
+    /// money gate as its callers hold it, and saves only if it was taken.
+    private static func recordReturn(_ hours: Hours, on draft: Draft) async throws {
+        let gate = MoneyWriteGates.gate(for: draft.container)
+        await gate.lock()
+        defer { gate.unlock() }
+        let context = ModelContext(draft.container)
+        let invoiceID = try uuid(of: draft.invoice, as: Invoice.self, in: context, \.id)
+        try ReferralLedger.recordReturn(hours, onInvoice: invoiceID, on: day(),
+                                        note: "Returned by the test", in: context)
+        try context.save()
+    }
+
+    @Test("a return of more than stands spent on the invoice is refused, and banks nothing")
+    func aReturnOfMoreThanWasSpentIsRefused() async throws {
+        let draft = try await Self.draft()
+        let invoiceID = try Self.uuid(of: draft.invoice, as: Invoice.self,
+                                      in: ModelContext(draft.container), \.id)
+
+        await #expect(throws: ReferralRefusal.noSpendOnInvoice(id: invoiceID)) {
+            try await Self.recordReturn(Hours(hundredths: 421), on: draft)
+        }
+        #expect(try Self.balance(draft.client, in: draft.container) == Self.bankedAfterApplying)
+
+        // The control: exactly what stands spent is taken.
+        try await Self.recordReturn(Self.creditApplied, on: draft)
+        #expect(try Self.balance(draft.client, in: draft.container) == Hours(whole: 10))
+    }
+
+    @Test("a return of no hours is refused, and banks nothing")
+    func aReturnOfNoHoursIsRefused() async throws {
+        let draft = try await Self.draft()
+
+        await #expect(throws: ReferralRefusal.hoursAreNotPositive(asked: .zero)) {
+            try await Self.recordReturn(.zero, on: draft)
+        }
+        #expect(try Self.balance(draft.client, in: draft.container) == Self.bankedAfterApplying)
+    }
+
+    @Test("a return on an invoice nothing was spent on is refused")
+    func aReturnWithNoSpendIsRefused() async throws {
+        let draft = try await Self.draft()
+        try await InvoiceReferralCreditWriter(modelContainer: draft.container)
+            .removeReferralCredit(on: draft.invoice, on: Self.day())
+        let invoiceID = try Self.uuid(of: draft.invoice, as: Invoice.self,
+                                      in: ModelContext(draft.container), \.id)
+
+        await #expect(throws: ReferralRefusal.noSpendOnInvoice(id: invoiceID)) {
+            try await Self.recordReturn(Hours(hundredths: 1), on: draft)
+        }
+        #expect(try Self.balance(draft.client, in: draft.container) == Hours(whole: 10))
+    }
+
+    /// AN IMPORT CAN RECORD A CREDIT WITH NO SPEND BEHIND IT. The credit is still
+    /// cut to the charges, and nothing goes back, since returning it would invent
+    /// hours the client never spent.
+    @Test("a credit with no spend behind it is cut to the charges, and gives nothing back")
+    func aCreditWithNoSpendIsCutWithNothingReturned() async throws {
+        let draft = try await Self.draft()
+        let context = ModelContext(draft.container)
+        let invoiceID = try Self.uuid(of: draft.invoice, as: Invoice.self, in: context, \.id)
+        let spends = try context.fetch(FetchDescriptor<ReferralLedgerEntry>())
+            .filter { $0.spentOnInvoiceID == invoiceID }
+        try #require(!spends.isEmpty, "the fixture spent nothing, so there is no spend to take away")
+        spends.forEach(context.delete)
+        try context.save()
+        let banked = try Self.balance(draft.client, in: draft.container)
+
+        try await Change.settingEnd.make(on: draft)
+
+        #expect(try Self.read(draft.invoice, in: draft.container).referralCredit?.hours == Hours(hundredths: 320))
+        #expect(try Self.balance(draft.client, in: draft.container) == banked)
+        #expect(try ModelContext(draft.container).fetch(FetchDescriptor<ReferralLedgerEntry>())
+            .filter { $0.spentOnInvoiceID == invoiceID }.isEmpty)
+    }
+
     // MARK: no change is left out
 
     private static func source(_ file: StaticString = #filePath) throws -> String {

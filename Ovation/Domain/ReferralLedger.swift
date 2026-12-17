@@ -46,7 +46,8 @@
 // original rather than refusing the duplicate. So `@ModelActor`, and the
 // guarantee is proved by holding two callers at the decision point at once.
 // `recordSpend` is the same spend for a writer that must store it in its own
-// save. A caller of either must hold the money write gate, which neither takes.
+// save, and `recordReturn` gives spent hours back the same way. A caller of any
+// of them must hold the money write gate, which none takes.
 //
 // NOTHING IS GIVEN BACK WHEN AN INVOICE CLOSES (ovation#923). Entries keyed to a
 // cancelled or deleted invoice stop counting where the balance is read, in

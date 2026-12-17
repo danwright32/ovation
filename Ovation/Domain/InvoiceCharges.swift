@@ -17,7 +17,7 @@
 //
 // THE CHANGES ARE PURE FUNCTIONS OF THE VALUE. Each returns a changed value or
 // refuses by name, and the actor that owns the save reads the invoice's value, asks
-// the function and puts the answer back with `Invoice.write(_:in:)`, so a draft and
+// the function and puts the answer back with `Invoice.write(_:in:on:)`, so a draft and
 // a correction are changed by the same rules.
 import Foundation
 import SwiftData
