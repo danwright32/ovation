@@ -437,9 +437,11 @@ struct ClientsShotTests {
         let presenter = ClientsPresenter(clients: clients)
         #expect(presenter.count == 31, "the population is \(presenter.count), not the real 31")
         let harborlight = try ClientsViewTests.id(of: "Harborlight Ballet", in: clients)
+        // Given a way to open an invoice, as the app gives it, so each invoice row is
+        // pictured as the control it ships as (PRD 13c).
         let view = ClientsView(presenter: presenter, selected: .constant(harborlight),
                                writeTax: { _, _ in nil }, writeTerm: { _, _ in nil },
-                               acknowledgeShared: { _ in nil })
+                               acknowledgeShared: { _ in nil }, open: { _ in })
 
         let file = directory.appending(path: "clients.png")
         try OffscreenShot.capture(view, size: Self.full, scheme: .light, to: file)
@@ -457,14 +459,14 @@ struct ClientsShotTests {
         _ = asking.pressAnswer(.exempt, on: try #require(presenter.pages[harborlight]))
         let question = ClientsView(presenter: presenter, selected: .constant(harborlight),
                                    writeTax: { _, _ in nil }, writeTerm: { _, _ in nil },
-                                   acknowledgeShared: { _ in nil }, interaction: asking)
+                                   acknowledgeShared: { _ in nil }, open: { _ in }, interaction: asking)
         try OffscreenShot.capture(question, size: Self.full, scheme: .light,
                                   to: directory.appending(path: "clients-tax-correction.png"))
         var open = ClientPageInteraction()
         open.pressTaxValue()
         let chips = ClientsView(presenter: presenter, selected: .constant(harborlight),
                                 writeTax: { _, _ in nil }, writeTerm: { _, _ in nil },
-                                acknowledgeShared: { _ in nil }, interaction: open)
+                                acknowledgeShared: { _ in nil }, open: { _ in }, interaction: open)
         try OffscreenShot.capture(chips, size: Self.full, scheme: .light,
                                   to: directory.appending(path: "clients-tax-open.png"))
         let drayton = ClientsView(presenter: presenter,

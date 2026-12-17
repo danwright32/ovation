@@ -325,7 +325,7 @@ struct ShellView: View {
         // ovation#914. EVERY PRESS OF NEW INVOICE MAKES A NEW DRAFT, so every press
         // changes what is asked for and the shell opens it.
         .onChange(of: newInvoice?.asked) { _, asked in
-            if let asked { openTheNewDraft(asked) }
+            if let asked { openOnTheInvoiceScreen(asked) }
         }
         .onChange(of: whyNoNewInvoiceNow, initial: true) { _, why in
             newInvoice?.whyTheScreenIsBusy = why
@@ -361,9 +361,15 @@ struct ShellView: View {
         return nil
     }
 
-    /// Opens the draft New invoice has just made, on the invoice screen, whatever
-    /// the window was showing.
-    private func openTheNewDraft(_ id: PersistentIdentifier) {
+    /// Opens an invoice on the invoice screen from somewhere other than the list,
+    /// whatever the window was showing: the draft New invoice has just made, or
+    /// one pressed in a client's history (PRD 13c).
+    ///
+    /// THE LIST'S SELECTION IS LEFT AS IT WAS. It is the row Dan last chose on the
+    /// list, and an invoice opened elsewhere may not be on the list at all: a
+    /// canceled one is not (PRD 13b), and selecting it would have the list say a
+    /// row had left it on every visit until another row was chosen.
+    private func openOnTheInvoiceScreen(_ id: PersistentIdentifier) {
         shell.go(to: .invoices)
         show(id)
     }
@@ -1187,7 +1193,8 @@ struct ShellView: View {
             if let clients {
                 ClientsView(presenter: clients, selected: $selectedClient,
                             writeTax: writeTaxStatus, writeTerm: writePaymentTerm,
-                            acknowledgeShared: acknowledgeSharedAddress)
+                            acknowledgeShared: acknowledgeSharedAddress,
+                            open: openInvoice == nil ? nil : { id in openOnTheInvoiceScreen(id) })
             } else {
                 clientsCouldNotBeRead
             }
