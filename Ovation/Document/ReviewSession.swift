@@ -121,7 +121,9 @@ final class ReviewSession {
         let parts = [
             [document.amountDueLabel, document.amountDue, document.dueLine].joined(separator: unit),
             rows(document.strip),
-            document.title,
+            // The corrected line joins the title only where there is one, so a page
+            // without it fingerprints as it always has.
+            ([document.title] + (document.correctedLine.map { [$0] } ?? [])).joined(separator: unit),
             document.columns.joined(separator: unit),
             rows(document.items),
             rows(document.money),

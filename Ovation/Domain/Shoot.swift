@@ -28,7 +28,7 @@ enum ShootTimesMissing: String, CaseIterable, Hashable, Sendable {
     case start
 }
 
-extension OvationSchemaV12 {
+extension OvationSchemaV13 {
     @Model
     final class Shoot {
         var id: UUID = UUID()
@@ -109,14 +109,7 @@ extension OvationSchemaV12 {
         /// written to stop: the screen drew "Needs the times" over a draft with a
         /// start time plainly on it, and a start with no end is the ORDINARY state
         /// of every draft rather than an edge case (PRD 51b, Dan 2026-09-08).
-        var timesMissing: ShootTimesMissing? {
-            switch (shotFrom, shotUntil) {
-            case (nil, nil): return .both
-            case (.some, nil): return .end
-            case (nil, .some): return .start
-            case (.some, .some): return nil
-            }
-        }
+        var timesMissing: ShootTimesMissing? { asCharged.timesMissing }
 
         /// PRD 3b. The two times given span longer than a shoot can be, so this one
         /// prices nothing and the invoice carrying it may not go out.
@@ -125,10 +118,7 @@ extension OvationSchemaV12 {
         /// site, because the pattern for it reaches through an optional and a copy
         /// of that at every reader is where one of them comes to mean "no times
         /// yet" instead (L263).
-        var isLongerThanAShoot: Bool {
-            if case .some(.longerThanAShoot) = duration { return true }
-            return false
-        }
+        var isLongerThanAShoot: Bool { asCharged.isLongerThanAShoot }
     }
 }
 
@@ -138,4 +128,4 @@ extension OvationSchemaV12 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Shoot = OvationSchemaV12.Shoot
+typealias Shoot = OvationSchemaV13.Shoot
