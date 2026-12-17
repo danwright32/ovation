@@ -21,6 +21,17 @@
 // a plain button's clear end did nothing, which is the defect reproduced. How
 // the release reaches a control that tracks the press is in `click`.
 //
+// A CLICK IS POSTED ONLY TO THE KEY WINDOW, and one that cannot be is never posted
+// (ovation#922). Where the test app is the active one, as on the CI runner, a
+// press on a window that is not key only makes it key and the button under it
+// never hears it, so a case counted 0 presses and failed, or passed if it
+// expected 0. Closing a case's window hands key back to another window of the
+// app, so each click makes its window key, waits on AppKit saying it is, and
+// asks again as the press is sent. A click that still cannot reach a key window,
+// or one made while the screen is locked, throws `NotDelivered` naming why. Where
+// the test app is not active, as on a Mac being worked on, none of its windows is
+// ever key and a click lands all the same, so the rule holds only where it is.
+//
 // NEVER ORDERED FRONT, for the reason `OffscreenShot` gives: these run inside an
 // ordinary test run while Dan is working. The window is ordered BACK, far outside
 // every display, which is enough for it to lay out and take events.
@@ -32,24 +43,37 @@ import Testing
 @MainActor
 enum RealClick {
 
-    /// What became of one click.
+    /// What became of one click that was posted.
     enum Outcome: Equatable {
         /// Both halves were dispatched here.
         case delivered
         /// Something else, a loop tracking the press, took the release first.
         case releaseTaken
-        /// AppKit made no event or never queued it, so nothing was clicked. Recorded
-        /// as an issue against the case, by name, never a crash of the whole run
-        /// (L470).
-        case notSent
     }
+
+    /// A click that was never posted, and why. Thrown rather than returned, so a
+    /// case cannot read a click that never arrived as a press count of 0, and the
+    /// compiler makes every caller handle it: a case that lets it escape records it
+    /// as an issue in these words and stops before its own expectations.
+    struct NotDelivered: Error, CustomStringConvertible {
+        let description: String
+    }
+
+    /// How long a click waits for its window to become key before it is reported
+    /// as not delivered. Well past the run loop pass in which AppKit hands key back
+    /// to another window of the app.
+    nonisolated static let keyDeadline: TimeInterval = 2
 
     /// A window holding `view` at `size`, laid out and able to take events. The
     /// caller closes it.
     static func host(_ view: some View, size: CGSize) -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.titled, .closable],
-                              backing: .buffered, defer: false)
+        host(view, size: size, in: NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                                            styleMask: [.titled, .closable],
+                                            backing: .buffered, defer: false))
+    }
+
+    /// The same, in a window the caller made.
+    static func host(_ view: some View, size: CGSize, in window: NSWindow) -> NSWindow {
         // NOT RELEASED ON CLOSE: see `OffscreenShot`, where a second release at
         // teardown killed the test process and read as a pass.
         window.isReleasedWhenClosed = false
@@ -60,7 +84,8 @@ enum RealClick {
         // THE KEY WINDOW OF THE TEST APP, so a click in it is a click and never only
         // the first click that brings a window forward. This does not activate the
         // app or take the front window from anyone: on a Mac being worked on the
-        // test app is not the active one, and its key window stays behind.
+        // test app is not the active one, and its key window stays behind. Each
+        // click makes it key again, since it can lose key before then.
         window.makeKey()
         window.layoutIfNeeded()
         settle()
@@ -72,19 +97,18 @@ enum RealClick {
     /// `after` once each click has been answered. Returns how many clicks it sent
     /// and how many of their releases something else took off the queue (see
     /// `click`), so a case that fails can say which of the two happened. A click
-    /// that was never sent is not counted as sent.
+    /// that could not be delivered ends the sweep with `NotDelivered`.
     @discardableResult
     static func sweep(x: CGFloat, in window: NSWindow, fromTop: CGFloat = 0, toTop: CGFloat? = nil,
-                      step: CGFloat = 3, after: () -> Void) -> (clicks: Int, releasesTaken: Int) {
+                      step: CGFloat = 3, after: () -> Void) throws -> (clicks: Int, releasesTaken: Int) {
         let height = window.contentView?.bounds.height ?? 0
         let bottom = min(toTop ?? height, height)
         var clicks = 0
         var taken = 0
         for fromTheTop in stride(from: fromTop + 1, to: bottom, by: step) {
-            switch click(at: NSPoint(x: x, y: height - fromTheTop), in: window) {
+            switch try click(at: NSPoint(x: x, y: height - fromTheTop), in: window) {
             case .delivered: clicks += 1
             case .releaseTaken: clicks += 1; taken += 1
-            case .notSent: break
             }
             after()
         }
@@ -111,7 +135,16 @@ enum RealClick {
     /// on the runner it was the names column's scroll bar (`NSScroller trackKnob:`,
     /// run 37028281459), which a sweep now keeps clear of.
     @discardableResult
-    static func click(at point: NSPoint, in window: NSWindow) -> Outcome {
+    static func click(at point: NSPoint, in window: NSWindow,
+                      as conditions: Conditions = .current()) throws -> Outcome {
+        let at = "(\(Int(point.x)), \(Int(point.y)))"
+        if conditions.screenLocked {
+            throw NotDelivered(description: """
+                the click at \(at) was not delivered, so it is not measured: the screen is locked, \
+                and a locked screen takes no real click
+                """)
+        }
+        try waitUntilKey(window, as: conditions, at: at)
         func event(_ type: NSEvent.EventType) -> NSEvent? {
             NSEvent.mouseEvent(
                 with: type, location: point, modifierFlags: [],
@@ -120,15 +153,23 @@ enum RealClick {
                 eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
         }
         guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else {
-            Issue.record("AppKit made no mouse event for \(point), so nothing was clicked")
-            return .notSent
+            throw NotDelivered(description: "the click at \(at) was not delivered: AppKit made no mouse event for it")
         }
         NSApp.postEvent(down, atStart: false)
         NSApp.postEvent(up, atStart: false)
         guard let press = NSApp.nextEvent(matching: .leftMouseDown, until: .distantPast,
                                           inMode: .default, dequeue: true) else {
-            Issue.record("the press posted for \(point) never reached the queue, so nothing was clicked")
-            return .notSent
+            drainRelease()
+            throw NotDelivered(description: "the click at \(at) was not delivered: the press posted for it never reached the queue")
+        }
+        // Taking the press off the queue can run the work that hands key to
+        // another window, so key is asked again at the last moment.
+        guard !conditions.needsKey || window.isKeyWindow else {
+            drainRelease()
+            throw NotDelivered(description: """
+                the click at \(at) was not delivered: \(name(window)) was not key as it was pressed; \
+                \(elsewhere())
+                """)
         }
         NSApp.sendEvent(press)
         if let release = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast,
@@ -137,6 +178,76 @@ enum RealClick {
             return .delivered
         }
         return .releaseTaken
+    }
+
+    /// Whether this Mac's screen is locked, from the login session's own record,
+    /// which the test runner does not read: the runner asks `ioreg`, so a click is
+    /// refused here even when the runner could not tell. A session that cannot be
+    /// read is taken as unlocked, and the click then answers for itself.
+    static func screenIsLocked() -> Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (session["CGSSessionScreenIsLocked"] as? Bool) == true
+    }
+
+    /// What a click is made under. A case that must exercise the key rule on a Mac
+    /// where the test app is not active says the app is, since activating it would
+    /// take the front from whoever is working on the Mac.
+    @MainActor
+    struct Conditions {
+        var screenLocked: Bool
+        var appActive: Bool
+        var keyWithin: TimeInterval = keyDeadline
+
+        static func current() -> Conditions {
+            Conditions(screenLocked: screenIsLocked(), appActive: NSApp.isActive)
+        }
+
+        /// WHETHER THE WINDOW MUST BE KEY, which is only where the app is active.
+        /// Measured on a Mac where the test app is not active: no window of it is
+        /// ever key, `makeKey` changes nothing, and a click on a window that is not
+        /// key is answered all the same. Asked live as well, since the app can
+        /// become active while a case runs.
+        var needsKey: Bool { appActive || NSApp.isActive }
+    }
+
+    /// Makes `window` key and waits, up to the deadline, for AppKit to say it is.
+    /// Each pass of the run loop is where a key change still pending lands, the
+    /// one that hands key back to another window of the app above all.
+    private static func waitUntilKey(_ window: NSWindow, as conditions: Conditions, at: String) throws {
+        RunLoop.current.run(mode: .default, before: .distantPast)
+        guard conditions.needsKey, !window.isKeyWindow else { return }
+        guard window.canBecomeKey else {
+            throw NotDelivered(description: """
+                the click at \(at) was not delivered: \(name(window)) was not key and cannot become key; \
+                \(elsewhere())
+                """)
+        }
+        window.makeKey()
+        let giveUp = Date().addingTimeInterval(conditions.keyWithin)
+        while !window.isKeyWindow && Date() < giveUp {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        guard window.isKeyWindow else {
+            throw NotDelivered(description: """
+                the click at \(at) was not delivered: \(name(window)) was not key after waiting \
+                \(String(format: "%.2f", conditions.keyWithin)) s for it; \(elsewhere())
+                """)
+        }
+    }
+
+    private static func name(_ window: NSWindow) -> String {
+        window.title.isEmpty ? "window \(window.windowNumber)" : "window \(window.windowNumber) \"\(window.title)\""
+    }
+
+    /// Which window was key instead, and whether the app was active.
+    private static func elsewhere() -> String {
+        "the key window was \(NSApp.keyWindow.map(name) ?? "none"), app active: \(NSApp.isActive)"
+    }
+
+    /// Takes a posted release off the queue once its press will not be sent, so
+    /// nothing is left for the next click to land on.
+    private static func drainRelease() {
+        _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
     }
 
     /// One pass of the run loop, so a view that finishes its layout
