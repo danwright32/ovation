@@ -354,7 +354,8 @@ struct QuickBooksImportRevertTests {
             "called only by InvoiceReferralCreditWriter, which holds the gate while it calls",
         "Ovation/Domain/ServiceTypeSeed.swift#seedIfEmpty": "writes service types only",
         "Ovation/Domain/ServiceTypeWriter.swift#create": "writes service types only",
-        "Ovation/App/OvationApp.swift#startLaunch": "saves only the client import at launch, before any screen",
+        "Ovation/Domain/ClientImportRunner.swift#importAtLaunch":
+            "the client import at launch, before any screen; writes clients only",
         "Ovation/Document/ReviewSampleWorld.swift#presenter": "an in memory sample world, never the store",
         "Ovation/Persistence/OvationSchema.swift#run": "a migration stage, before the store opens",
         "Ovation/Persistence/UndoingSave.swift#commit":

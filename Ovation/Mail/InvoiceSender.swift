@@ -51,11 +51,15 @@ actor InvoiceSender {
         try context.fetch(FetchDescriptor<Invoice>()).contains { $0.persistentModelID == id }
     }
 
+    /// `beforeSavingAttempt` runs inside the attempt write, after the invoice was
+    /// read and before it is saved, for a suite that holds two sends there.
+    /// Nothing in the app passes it.
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
               approvedRecipients: [String],
               through route: SendingRoute, keepingIn documentsRoot: URL?,
-              clock: @Sendable () -> Date) async -> InvoiceSendOutcome {
+              clock: @Sendable () -> Date,
+              beforeSavingAttempt: (@Sendable () async -> Void)? = nil) async -> InvoiceSendOutcome {
         let sender = route.sender
         let reading = ModelContext(modelContainer)
         defer { withExtendedLifetime(reading) {} }
@@ -139,8 +143,14 @@ actor InvoiceSender {
                                   wasRedirected: settings.destination.isRedirected,
                                   renderSHA256: render.sha256,
                                   startedAt: clock(), document: kept)
+        // UNDER THE GATE EVERY WRITER OF AN INVOICE'S ROWS TAKES, so two senders
+        // cannot both read the invoice as a draft before either saves its attempt.
+        // Released before Gmail is called.
         do {
-            try modelContainer.saveUndoingOnFailure { context in
+            let gate = MoneyWriteGates.gate(for: modelContainer)
+            await gate.lock()
+            defer { gate.unlock() }
+            try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
                 guard let written = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
                 // ASKED AGAIN IN THE WRITE: another press can have started a send
                 // while this one waited for Gmail to be ready.
@@ -148,6 +158,7 @@ actor InvoiceSender {
                     throw RecordNotWritten.underway(underway)
                 }
                 written.recordSendState(.attempting(attempt))
+                if let beforeSavingAttempt { await beforeSavingAttempt() }
                 return {}
             }
         } catch RecordNotWritten.removed {

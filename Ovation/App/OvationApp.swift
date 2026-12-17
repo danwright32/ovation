@@ -394,48 +394,10 @@ struct OvationApp: App {
                 importClients: { container in
                     let support = FileManager.default.urls(
                         for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                    let url = ClientImportRunner.productionURL(
-                        applicationSupportDirectory: support)
-                    // A READ THAT FAILED AND A SAVE THAT FAILED ARE TWO NOTICES, so the
-                    // read's failure is kept apart from whatever the write throws.
-                    var unreadable: Error?
-                    do {
-                        return try container.saveUndoingOnFailure { context in
-                            var held: [Client]
-                            do {
-                                held = try context.fetch(FetchDescriptor<Client>())
-                            } catch {
-                                unreadable = error
-                                throw error
-                            }
-
-                            let result = ClientImportRunner.run(file: url, held: &held) {
-                                try Data(contentsOf: $0)
-                            }
-
-                            // SAVE ON WHAT IT DID, NEVER ON WHAT IT SAID. A run whose only
-                            // effect was a rename raises no notice, deliberately, and has
-                            // still changed the store: deciding from the notices applied
-                            // every rename in memory and dropped it when this context went,
-                            // on every launch, with no symptom at all (L11).
-                            guard result.summary.changedSomething else { return { result.notices } }
-                            for client in result.created { context.insert(client) }
-                            return { result.notices }
-                        }
-                    } catch {
-                        if let unreadable {
-                            return [.couldNotRead(
-                                file: url.lastPathComponent,
-                                refusal: .notReadable(
-                                    detail: "Ovation could not read its own client list: "
-                                        + unreadable.localizedDescription))]
-                        }
-                        return [.couldNotRead(
-                            file: url.lastPathComponent,
-                            refusal: .notReadable(
-                                detail: "the clients could not be saved: "
-                                    + error.localizedDescription))]
-                    }
+                    return ClientImportRunner.importAtLaunch(
+                        into: container,
+                        file: ClientImportRunner.productionURL(applicationSupportDirectory: support),
+                        contentsOf: { try Data(contentsOf: $0) })
                 }
             )
             sequence.onOpened = { openedStore.container = $0 }
