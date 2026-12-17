@@ -84,7 +84,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 446
+harness_begin "test runner lock tests" 445
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -3504,12 +3504,6 @@ OUT922H="$(OVATION_SCREEN_LOCK_COMMAND="cat '$LOCK922/locked.txt'" OVATION_HOSTE
     only_run --only OvationHostedTests/HostingOnlyTests)"; ST922H=$?
 check "a run narrowed to a suite that sends no click runs and passes on a locked screen" \
     "$ST922H:$(count_of "$OUT922H" 'HOSTED-922H-RAN'):$(count_of "$OUT922H" 'NOT MEASURED')" "0:1:0"
-
-OUT922K="$(OVATION_SCREEN_LOCK_COMMAND="cat '$LOCK922/locked.txt'" OVATION_HOSTED_TESTS_ROOT="$LOCK922" \
-    ONLY_HOSTED='echo HOSTED-922K-RAN; echo "Test run with 1 test in 1 suite passed"' \
-    only_run --only OvationHostedTests)"; ST922K=$?
-check "a run narrowed to the whole hosted target on a locked screen leaves the click suites out and ends not measured" \
-    "$ST922K:$(count_of "$OUT922K" 'HOSTED-922K-RAN'):$(count_of "$OUT922K" '^==> The click tests are NOT MEASURED')" "9:1:1"
 
 # The shell suites' 2 is a refusal at the push gate wherever the Xcode phase
 # ran, and the lock's 9 is not always one, so a run with both ends with the 2.

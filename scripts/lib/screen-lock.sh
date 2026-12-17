@@ -83,11 +83,9 @@ screen_lock_leaves_nothing() {
     return 0
   fi
   # A run narrowed to another suite never held the click tests, so none of it
-  # goes unmeasured. A run narrowed to the whole hosted target holds them all.
-  case "${ONLY_TESTING}" in
-    ""|OvationHostedTests) ;;
-    *) return 1 ;;
-  esac
+  # goes unmeasured. The runner refuses a filter naming no suite, so a narrowed
+  # run never holds the whole hosted target.
+  [ -z "${ONLY_TESTING}" ] || return 1
   CLICKS_UNMEASURED="${suites}"
   echo "==> NOT MEASURED: the screen is locked, so the suites that send real clicks are left out of the"
   echo "    hosted suite: ${suites}. Everything else runs (ovation#922)."
