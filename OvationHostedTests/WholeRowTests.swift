@@ -97,8 +97,8 @@ struct WholeRowTests {
         Self.expectNothingQueued()
     }
 
-    /// A CLICK SAYS WHAT IT WAS MADE UNDER, since a press count of 0 on the runner
-    /// cannot otherwise say why (run 49986435509).
+    /// A CLICK SAYS WHAT IT WAS MADE UNDER, since a press count of 0 on a runner
+    /// nobody can watch cannot otherwise say why.
     @Test("a click records the facts at its press, and a case can print them")
     func aclickRecordsItsFacts() throws {
         var pressed = 0

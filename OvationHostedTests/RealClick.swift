@@ -34,13 +34,11 @@
 //
 // A WINDOW THAT HAS NOT DRAWN DROPS A PRESS, so hosting waits for the first
 // draw, and each click waits again for its window to draw, never for a fixed
-// time (ovation#922). On the runner, presses that reached the hosting view of a
-// key window a tenth of a second after hosting ran no action, and a press made
-// here before a fresh window's first draw is lost the same way, while not one
-// made after it has been. A lost press is never answered later: spinning the run
-// loop or freeing the main actor for a second after it ran nothing, so a case
-// reads its answer once, as soon as `click` returns. A window that has not drawn
-// by the deadline is reported as not delivered.
+// time (ovation#922). A press that reaches the hosting view before its first
+// draw runs no action, and a loaded runner can take longer than any fixed time
+// to draw. A dropped press is never answered later, so a case reads its answer
+// once, as soon as `click` returns. A window that has not drawn by the deadline
+// is reported as not delivered.
 //
 // EVERY CLICK RECORDS WHAT IT WAS MADE UNDER, and a case that counts presses
 // says it in its failure. A press can be posted, dequeued and sent and still
@@ -86,10 +84,9 @@ enum RealClick {
     /// in before its first click when the runner lost them.
     nonisolated static let drawDeadline: TimeInterval = 2
 
-    /// Whether `window`'s content has drawn since it last changed. Measured with
-    /// no wait after hosting: of 91 clicks made while the hosting view still
-    /// needed display, 35 were never answered, and of 159 made once it did not,
-    /// every one was.
+    /// Whether `window`'s content has drawn since it last changed. A press made
+    /// while the hosting view still needs display can be dropped, and one made
+    /// after it has drawn is answered, so this is what a click waits on.
     static func hasDrawn(_ window: NSWindow) -> Bool {
         window.contentView.map { !$0.needsDisplay } ?? false
     }
