@@ -10,12 +10,14 @@
 // cannot be left out of this list silently.
 //
 // THE REFERRAL CREDIT IS CARRIED AS IT WAS APPLIED, its hours and the amount they
-// came to. Spending or returning it moves the client's ledger, which only
-// `InvoiceReferralCreditWriter` does, so nothing here changes it.
+// came to, and no change below touches it. Applying or removing one is
+// `InvoiceReferralCreditWriter`'s. The one cut made here is
+// `Invoice.keepReferralCreditWithinCharges`, which every save of a draft's charges
+// asks, so a credit never holds more than the charges it sits inside.
 //
 // THE CHANGES ARE PURE FUNCTIONS OF THE VALUE. Each returns a changed value or
 // refuses by name, and the actor that owns the save reads the invoice's value, asks
-// the function and puts the answer back with `Invoice.write(_:in:)`, so a draft and
+// the function and puts the answer back with `Invoice.write(_:in:on:)`, so a draft and
 // a correction are changed by the same rules.
 import Foundation
 import SwiftData
@@ -141,6 +143,24 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
     /// Whether a shoot here is charged by its times and has no hours yet. Its
     /// total is then not a price, so nothing paid against it settles it.
     var isUnpriced: Bool { !shootsWithNoHours.isEmpty }
+
+    /// THE ONE RULE FOR A REFERRAL CREDIT AGAINST THE CHARGES IT SITS INSIDE
+    /// (ovation#1006): the credit as it is where its amount fits within what is
+    /// charged, otherwise cut to the most hours that fit at the invoice's rate,
+    /// and nil where none do. Applying a credit caps it the same way
+    /// (`ReferralCredit.mostThatFits`); this asks again after the charges change.
+    ///
+    /// AN UNPRICED INVOICE KEEPS ITS CREDIT. A shoot waiting on a time charges its
+    /// line's rate alone, a figure nobody priced, and cutting to it would hand
+    /// back hours whenever a time is cleared to be typed again. The next write
+    /// that prices the invoice asks this again.
+    var referralCreditThatFits: ReferralCredit? {
+        guard let credit = referralCredit, !isUnpriced else { return referralCredit }
+        let charged = pricing.charged
+        if credit.amount <= charged { return credit }
+        let fits = min(credit.hours, ReferralCredit.mostThatFits(in: charged, at: hourlyRate))
+        return credit.cut(to: fits, at: hourlyRate)
+    }
 
     /// Every reason WHAT IS CHARGED must not go out as it stands. An invoice's own
     /// refusals start from these, and a correction is asked the same ones of what
@@ -445,17 +465,17 @@ extension InvoiceCharges {
         return changed
     }
 
-    /// When one shoot started. The line it prices follows, since a shoot's line is
-    /// charged by the shoot's times.
-    func settingStart(_ time: ClockTime, ofShoot id: UUID) throws -> InvoiceCharges {
+    /// When one shoot started, or no start at all. The line it prices follows,
+    /// since a shoot's line is charged by the shoot's times.
+    func settingStart(_ time: ClockTime?, ofShoot id: UUID) throws -> InvoiceCharges {
         guard let index = shoots.firstIndex(where: { $0.id == id }) else { throw ShootTimesRefusal.noSuchShoot }
         var changed = self
         changed.shoots[index].shotFrom = time
         return changed
     }
 
-    /// When one shoot ended.
-    func settingEnd(_ time: ClockTime, ofShoot id: UUID) throws -> InvoiceCharges {
+    /// When one shoot ended, or no end at all.
+    func settingEnd(_ time: ClockTime?, ofShoot id: UUID) throws -> InvoiceCharges {
         guard let index = shoots.firstIndex(where: { $0.id == id }) else { throw ShootTimesRefusal.noSuchShoot }
         var changed = self
         changed.shoots[index].shotUntil = time
@@ -593,7 +613,10 @@ extension Invoice {
     /// IT REFUSES ON ITS OWN, WHOEVER CALLS IT: a sent or unsettled invoice, a due
     /// date before the invoice date and a value naming a row twice are refused here
     /// as well as by any writer that checks first, so a new caller cannot skip them.
-    func write(_ charges: InvoiceCharges, in context: ModelContext) throws {
+    ///
+    /// IT KEEPS THE REFERRAL CREDIT WITHIN THE NEW CHARGES, whoever calls it, by
+    /// `keepReferralCreditWithinCharges`, and `day` dates any hours that gives back.
+    func write(_ charges: InvoiceCharges, in context: ModelContext, on day: BusinessDate) throws {
         try refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
                                unsettled: InvoiceLineRefusal.sendIsUnsettled)
         if InvoiceCharges.isDue(charges.dueDate, before: charges.invoiceDate) {
@@ -642,6 +665,37 @@ extension Invoice {
         for row in lineItems where !kept.contains(row.id) {
             lineItems.removeAll { $0.id == row.id }
             context.delete(row)
+        }
+        try keepReferralCreditWithinCharges(in: context, on: day)
+    }
+
+    /// Cuts this invoice's referral credit to what its charges hold now, by
+    /// `InvoiceCharges.referralCreditThatFits`, and gives the hours cut back to
+    /// the client's bank in `context`, so both land in the caller's one save.
+    ///
+    /// ovation#1006, Dan's decision of 2026-12-16: the change to the charges is
+    /// kept and the excess goes back, as a canceled invoice's hours do.
+    ///
+    /// IT GIVES BACK NO MORE THAN STANDS SPENT on this invoice. A credit recorded
+    /// with no spend behind it, which an import can produce, is cut with nothing
+    /// returned, since returning hours nobody spent would invent them. Asked
+    /// again, it finds the credit already fits and writes nothing.
+    ///
+    /// The caller must hold the money write gate, as `ReferralLedger.recordReturn`
+    /// says.
+    func keepReferralCreditWithinCharges(in context: ModelContext, on day: BusinessDate) throws {
+        guard let credit = referralCredit else { return }
+        let fitting = charges.referralCreditThatFits
+        guard fitting != credit else { return }
+
+        let cut = credit.hours.hundredths - (fitting?.hours.hundredths ?? 0)
+        let spent = -(try ReferralLedger.spendStanding(onInvoice: id, in: context)).hundredths
+        let returning = Hours(hundredths: min(cut, spent))
+        referralCredit = fitting
+        if returning > .zero {
+            try ReferralLedger.recordReturn(
+                returning, onInvoice: id, on: day,
+                note: "Returned: the invoice's charges no longer hold the whole credit", in: context)
         }
     }
 

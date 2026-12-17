@@ -74,4 +74,21 @@ struct ReferralCredit: Equatable, Hashable, Codable, Sendable {
         self.earnedFromClientID = client?.id
         self.earnedFromClientName = client?.name
     }
+
+    /// This credit lowered to `hours` at `rate`, still naming who it was earned
+    /// on, or nil where no hours are left. Asked by
+    /// `InvoiceCharges.referralCreditThatFits`, never to raise a credit.
+    func cut(to hours: Hours, at rate: Money) -> ReferralCredit? {
+        guard hours > .zero else { return nil }
+        return ReferralCredit(hours: hours, amount: Money.charge(for: hours, at: rate),
+                              earnedFromClientID: earnedFromClientID,
+                              earnedFromClientName: earnedFromClientName)
+    }
+
+    private init(hours: Hours, amount: Money, earnedFromClientID: UUID?, earnedFromClientName: String?) {
+        self.hours = hours
+        self.amount = amount
+        self.earnedFromClientID = earnedFromClientID
+        self.earnedFromClientName = earnedFromClientName
+    }
 }

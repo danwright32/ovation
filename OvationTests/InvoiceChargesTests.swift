@@ -14,6 +14,9 @@ import Testing
 @MainActor
 struct InvoiceChargesTests {
 
+    /// The day a write that returns referral credit records it on.
+    private static let today = BusinessDate.stamping(Date(timeIntervalSince1970: 1_794_531_600))
+
     private static func cents(_ written: String) throws -> Int64 {
         let digits = written.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")
         let negative = digits.hasPrefix("-")
@@ -96,13 +99,13 @@ struct InvoiceChargesTests {
         let invoice = try InvoiceChargesEdge.timedShoot.build(in: context)
         let before = invoice.charges
 
-        try invoice.write(before, in: context)
+        try invoice.write(before, in: context, on: Self.today)
         #expect(invoice.charges == before)
 
         var changed = before
         changed.lines[1].summary = "Rush turnaround, 24 hours"
         changed.shoots[0].venue = "Fictive Annex"
-        try invoice.write(changed, in: context)
+        try invoice.write(changed, in: context, on: Self.today)
         #expect(invoice.charges == changed)
     }
 
@@ -126,7 +129,7 @@ struct InvoiceChargesTests {
         default: changed.lines[0].shootID = nil
         }
 
-        #expect(throws: InvoiceChargesRefusal.notWrittenHere) { try invoice.write(changed, in: context) }
+        #expect(throws: InvoiceChargesRefusal.notWrittenHere) { try invoice.write(changed, in: context, on: Self.today) }
         #expect(invoice.charges == before)
     }
 
@@ -147,7 +150,7 @@ struct InvoiceChargesTests {
 
         let expected: InvoiceLineRefusal
         if case .sent = status { expected = .invoiceWasSent } else { expected = .sendIsUnsettled }
-        #expect(throws: expected) { try invoice.write(changed, in: context) }
+        #expect(throws: expected) { try invoice.write(changed, in: context, on: Self.today) }
         #expect(invoice.charges == before)
     }
 
@@ -159,7 +162,7 @@ struct InvoiceChargesTests {
         var changed = before
         changed.dueDate = BusinessCalendar.day(forKey: "2026-11-11")
 
-        #expect(throws: InvoiceDueDateRefusal.beforeTheInvoiceDate) { try invoice.write(changed, in: context) }
+        #expect(throws: InvoiceDueDateRefusal.beforeTheInvoiceDate) { try invoice.write(changed, in: context, on: Self.today) }
         #expect(invoice.charges == before)
     }
 
@@ -175,7 +178,7 @@ struct InvoiceChargesTests {
             changed.shoots.append(changed.shoots[0])
         }
 
-        #expect(throws: InvoiceChargesRefusal.namesARowTwice) { try invoice.write(changed, in: context) }
+        #expect(throws: InvoiceChargesRefusal.namesARowTwice) { try invoice.write(changed, in: context, on: Self.today) }
         #expect(invoice.charges == before)
     }
 
