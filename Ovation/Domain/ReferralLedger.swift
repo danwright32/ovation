@@ -159,17 +159,45 @@ actor ReferralLedger {
     func returnSpend(onInvoice invoiceID: UUID, on day: BusinessDate) throws -> Hours {
         let standing = try netSpent(onInvoice: invoiceID)
         guard standing < .zero else { throw ReferralRefusal.noSpendOnInvoice(id: invoiceID) }
-        guard let client = try entries(onInvoice: invoiceID).first?.client else {
-            throw ReferralRefusal.noSuchClient
-        }
 
         let giving = Hours(hundredths: -standing.hundredths)
-        modelContext.insert(ReferralLedgerEntry(
-            client: client, hours: giving, occurredOn: day,
-            earnedFromBookingKey: nil, spentOnInvoiceID: invoiceID,
-            note: "Returned: the credit was taken off the invoice"))
+        try Self.recordReturn(giving, onInvoice: invoiceID, on: day,
+                              note: "Returned: the credit was taken off the invoice", in: modelContext)
         try modelContext.save()
         return giving
+    }
+
+    /// Writes an entry giving `hours` of what was spent on one invoice back to the
+    /// client who spent them, into the caller's context, and leaves the save to
+    /// the caller. Every return goes through this, whole or in part.
+    ///
+    /// ovation#1006. A draft whose charges shrink below its credit gives the
+    /// excess back in the same save as the cut credit, so the two are never
+    /// stored apart.
+    ///
+    /// IT REFUSES MORE THAN STANDS SPENT, so a return can never invent hours the
+    /// client did not spend there. THE CALLER MUST HOLD THE MONEY WRITE GATE, as
+    /// `recordSpend`'s must.
+    static func recordReturn(_ hours: Hours, onInvoice invoiceID: UUID, on day: BusinessDate,
+                             note: String, in context: ModelContext) throws {
+        guard hours > .zero else { throw ReferralRefusal.hoursAreNotPositive(asked: hours) }
+        let entries = try context.fetch(FetchDescriptor<ReferralLedgerEntry>())
+            .filter { $0.spentOnInvoiceID == invoiceID }
+        let standing = entries.reduce(Hours.zero) { $0 + $1.hours }
+        guard hours.hundredths <= -standing.hundredths else {
+            throw ReferralRefusal.noSpendOnInvoice(id: invoiceID)
+        }
+        guard let client = entries.first?.client else { throw ReferralRefusal.noSuchClient }
+
+        context.insert(ReferralLedgerEntry(
+            client: client, hours: hours, occurredOn: day,
+            earnedFromBookingKey: nil, spentOnInvoiceID: invoiceID, note: note))
+    }
+
+    /// What stands spent on one invoice, as a NEGATIVE number of hours, read from
+    /// the caller's context.
+    static func spendStanding(onInvoice invoiceID: UUID, in context: ModelContext) throws -> Hours {
+        try netSpent(onInvoice: invoiceID, in: context)
     }
 
     /// Reverses an earning by appending its opposite, with the reason.
@@ -205,11 +233,6 @@ actor ReferralLedger {
     /// the invoice with it, which are the same thing to every other reader.
     func spendStanding(onInvoice invoiceID: UUID) throws -> Hours {
         try netSpent(onInvoice: invoiceID)
-    }
-
-    /// Every entry keyed on one invoice, the spend and anything returning it.
-    private func entries(onInvoice invoiceID: UUID) throws -> [ReferralLedgerEntry] {
-        try allEntries().filter { $0.spentOnInvoiceID == invoiceID }
     }
 
     /// What stands spent on one invoice, as a NEGATIVE number of hours, or zero

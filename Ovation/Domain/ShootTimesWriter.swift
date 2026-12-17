@@ -72,13 +72,19 @@ enum ShootTimesRefusal: Error, Equatable {
 actor ShootTimesWriter {
 
     /// Records when the shoot started, or clears it.
-    func setStart(_ time: ClockTime?, on shootID: PersistentIdentifier) throws {
-        try write(shootID) { $0.shotFrom = time }
+    ///
+    /// A shorter shoot can return referral credit hours to the client's bank, and
+    /// that return is a ledger entry dated `day`. Tests pass the day; the default
+    /// is for the app's call, which passes none (ovation#1006).
+    func setStart(_ time: ClockTime?, on shootID: PersistentIdentifier,
+                  on day: BusinessDate = BusinessDate.stamping(Date())) async throws {
+        try await write(shootID, on: day) { charges, id in try charges.settingStart(time, ofShoot: id) }
     }
 
     /// Records when the shoot ended, or clears it.
-    func setEnd(_ time: ClockTime?, on shootID: PersistentIdentifier) throws {
-        try write(shootID) { $0.shotUntil = time }
+    func setEnd(_ time: ClockTime?, on shootID: PersistentIdentifier,
+                on day: BusinessDate = BusinessDate.stamping(Date())) async throws {
+        try await write(shootID, on: day) { charges, id in try charges.settingEnd(time, ofShoot: id) }
     }
 
     /// Moves the shoot to `day`, and the invoice's dates with it (ovation#950).
@@ -87,12 +93,8 @@ actor ShootTimesWriter {
     /// shoot, dates the invoice from its shoots and moves the due date by the same
     /// days, so the printed terms stay. This refuses what may not change, asks it, and
     /// writes the answer back in one save.
-    ///
-    /// IT TAKES THE MONEY GATE, which the times do not. A day changes no figure an
-    /// allocation is measured against, but every save that is not gated has to be
-    /// argued unable to reach a row the import revert is deleting, and holding the
-    /// gate here is cheaper than keeping that argument true.
-    func moveShoot(_ shootID: PersistentIdentifier, to day: BusinessDate) async throws {
+    func moveShoot(_ shootID: PersistentIdentifier, to day: BusinessDate,
+                   on today: BusinessDate) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
@@ -104,18 +106,27 @@ actor ShootTimesWriter {
 
         try invoice.refuseUnlessUnsent(sent: ShootDateRefusal.invoiceWasSent,
                                        unsettled: ShootDateRefusal.sendIsUnsettled)
-        try invoice.write(invoice.charges.movingShoot(shoot.id, to: day), in: modelContext)
+        try invoice.write(invoice.charges.movingShoot(shoot.id, to: day), in: modelContext, on: today)
         try modelContext.save()
     }
 
     /// Finds the shoot, refuses what may not change, applies the edit, and settles
-    /// the hours beside it, all in one save.
-    private func write(_ shootID: PersistentIdentifier, _ edit: (Shoot) -> Void) throws {
+    /// the hours beside it, all in one save through `Invoice.write(_:in:on:)`.
+    ///
+    /// IT TAKES THE MONEY GATE: a time changes what the shoot's line charges, so
+    /// it moves the invoice's total and can return referral credit to the bank.
+    private func write(_ shootID: PersistentIdentifier, on day: BusinessDate,
+                       _ edit: (InvoiceCharges, UUID) throws -> InvoiceCharges) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
         // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
         // on a row deleted since the caller read it, and the screen is a photograph
         // taken at the last write, so the shoot Dan is typing into can be gone.
         guard let shoot = try modelContext.fetch(FetchDescriptor<Shoot>())
-            .first(where: { $0.persistentModelID == shootID })
+            .first(where: { $0.persistentModelID == shootID }),
+            let invoice = shoot.invoice
         else { throw ShootTimesRefusal.noSuchShoot }
 
         // A SENT INVOICE'S TIMES PRICED A DOCUMENT A CLIENT ALREADY HOLDS. Changing
@@ -125,20 +136,22 @@ actor ShootTimesWriter {
         // AN UNSETTLED SEND IS REFUSED TOO, for ovation#460's reason: the message
         // may already be with the client, so the render it would change is not
         // Ovation's to rewrite until the send is resolved.
-        try shoot.invoice?.refuseUnlessUnsent(sent: ShootTimesRefusal.invoiceWasSent,
-                                              unsettled: ShootTimesRefusal.sendIsUnsettled)
+        try invoice.refuseUnlessUnsent(sent: ShootTimesRefusal.invoiceWasSent,
+                                       unsettled: ShootTimesRefusal.sendIsUnsettled)
 
-        edit(shoot)
+        var changed = try edit(invoice.charges, shoot.id)
 
         // A SHOOT MISSING EITHER TIME HAS NO DURATION, so the line beside it must
         // have no stored hours to fall back to. Clearing only when BOTH are gone
         // would leave a shoot with a start and no end pricing from a figure no
         // screen shows.
-        if shoot.shotFrom == nil || shoot.shotUntil == nil {
-            for line in shoot.invoice?.lineItems ?? [] where line.shoot?.id == shoot.id {
-                line.hours = nil
+        if let timed = changed.shoots.first(where: { $0.id == shoot.id }),
+           timed.shotFrom == nil || timed.shotUntil == nil {
+            for index in changed.lines.indices where changed.lines[index].shootID == shoot.id {
+                changed.lines[index].hours = nil
             }
         }
+        try invoice.write(changed, in: modelContext, on: day)
         try modelContext.save()
     }
 }

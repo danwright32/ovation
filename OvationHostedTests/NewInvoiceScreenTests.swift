@@ -641,7 +641,7 @@ struct NewInvoiceScreenTests {
         context.insert(type)
         try context.save()
         try await InvoiceLineWriter(modelContainer: container)
-            .addLine(ofType: type.persistentModelID, amount: amount, to: id)
+            .addLine(ofType: type.persistentModelID, amount: amount, to: id, on: .stamping(Self.noon))
     }
 
     @Test("Back to the list on a new draft with no client and a line on it keeps the draft and its line")
