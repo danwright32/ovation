@@ -145,26 +145,26 @@ extension InvoiceNumberAllocator {
 
         // ASKED AGAIN, IMMEDIATELY BEFORE THE DELETE, through a fresh context and
         // still under the gate: a decision formed before the backup and acted on
-        // after it is the race this issue is about (L157).
-        let context = ModelContext(modelContainer)
-        let now = try BatchRows(batch, in: context)
-        let late = try now.blockers(in: context)
-        guard late.isEmpty else { return .refused(late) }
-        if let beforeDeletingImport { await beforeDeletingImport() }
+        // after it is the race this issue is about (L157). A delete whose save
+        // fails is dropped with its context, so no later save removes these rows.
+        let (late, invoices, payments) = try await modelContainer.saveUndoingOnFailureAcrossAwaits {
+            context -> () -> ([ImportRevertBlocker], Int, Int) in
+            let now = try BatchRows(batch, in: context)
+            let late = try now.blockers(in: context)
+            guard late.isEmpty else { return { (late, 0, 0) } }
+            if let beforeDeletingImport { await beforeDeletingImport() }
 
-        // Allocations first, by name, rather than trusting the payment's cascade to
-        // reach rows the invoice's nullify would otherwise orphan.
-        for payment in now.payments {
-            for allocation in payment.allocations { context.delete(allocation) }
-            context.delete(payment)
+            // Allocations first, by name, rather than trusting the payment's cascade to
+            // reach rows the invoice's nullify would otherwise orphan.
+            for payment in now.payments {
+                for allocation in payment.allocations { context.delete(allocation) }
+                context.delete(payment)
+            }
+            for invoice in now.invoices { context.delete(invoice) }
+            let counts = (now.invoices.count, now.payments.count)
+            return { ([], counts.0, counts.1) }
         }
-        for invoice in now.invoices { context.delete(invoice) }
-        do {
-            try context.save()
-        } catch {
-            context.rollback()
-            throw error
-        }
+        guard late.isEmpty else { return .refused(late) }
 
         // READ BACK (L127), through yet another fresh context: a revert that reports
         // success over rows still there would let the re-import refuse every number
@@ -172,7 +172,7 @@ extension InvoiceNumberAllocator {
         let survivors = try BatchRows(batch, in: ModelContext(modelContainer))
         let left = survivors.invoices.count + survivors.payments.count
         guard left == 0 else { throw ImportRevertFailure.rowsSurvived(count: left) }
-        return .reverted(invoices: now.invoices.count, payments: now.payments.count, backup: backup)
+        return .reverted(invoices: invoices, payments: payments, backup: backup)
     }
 }
 

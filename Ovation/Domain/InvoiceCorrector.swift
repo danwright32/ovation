@@ -122,14 +122,6 @@ enum CorrectionChange: Equatable, Sendable {
 @ModelActor
 actor InvoiceCorrector {
 
-    /// Used in place of the store's own save by nothing but the suite, so a save
-    /// that fails can be produced on purpose rather than waited for. Nil in the app.
-    var saveInstead: (@Sendable (ModelContext) throws -> Void)?
-
-    func setSaveInstead(_ save: (@Sendable (ModelContext) throws -> Void)?) {
-        saveInstead = save
-    }
-
     /// Opens the correction to a sent invoice, holding what the invoice charges
     /// under the tax status it first went out with, and answers with it. An
     /// invoice already being corrected answers with the correction it has.
@@ -143,7 +135,7 @@ actor InvoiceCorrector {
         await gate.lock()
         defer { gate.unlock() }
 
-        return try modelContainer.saveUndoingOnFailure(using: saveInstead) { context in
+        return try modelContainer.saveUndoingOnFailure { context in
             let invoice = try fetchInvoice(invoiceID, in: context)
             if let waiting = invoice.correction {
                 let found = waiting.persistentModelID
@@ -171,7 +163,7 @@ actor InvoiceCorrector {
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure(using: saveInstead) { context in
+        try modelContainer.saveUndoingOnFailure { context in
             let invoice = try fetchInvoice(invoiceID, in: context)
             guard let correction = invoice.correction else { throw CorrectionRefusal.noCorrectionWaiting }
             guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
@@ -191,7 +183,7 @@ actor InvoiceCorrector {
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure(using: saveInstead) { context in
+        try modelContainer.saveUndoingOnFailure { context in
             let invoice = try fetchInvoice(invoiceID, in: context)
             guard let correction = invoice.correction else { return {} }
             guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }

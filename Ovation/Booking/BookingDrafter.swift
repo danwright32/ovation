@@ -144,91 +144,92 @@ actor BookingDrafter {
         let shootDay = BusinessCalendar.day(forKey: record.booking.startDate)
         let whoBills = shootDay.map { launchDay.whoBills(shootOn: $0) }
 
-        // ALREADY DRAFTED IS ASKED FIRST, of the shoots, which is where the key
-        // lives. Both this booking's id and the one it reruns, because a rerun
-        // arrives with a new id for a shoot that already has an invoice.
-        var keys = [record.booking.id.uuidString]
-        if let rerun = record.booking.isRerunOf { keys.append(rerun.uuidString) }
-        let drafted = try modelContext.fetch(FetchDescriptor<Shoot>())
-        if let already = drafted.first(where: { shoot in
-            guard let key = shoot.bookingKey else { return false }
-            return keys.contains(key)
-        }) {
-            let key = already.bookingKey ?? keys[0]
+        return try modelContainer.saveUndoingOnFailure { context in
+            // ALREADY DRAFTED IS ASKED FIRST, of the shoots, which is where the key
+            // lives. Both this booking's id and the one it reruns, because a rerun
+            // arrives with a new id for a shoot that already has an invoice.
+            var keys = [record.booking.id.uuidString]
+            if let rerun = record.booking.isRerunOf { keys.append(rerun.uuidString) }
+            let drafted = try context.fetch(FetchDescriptor<Shoot>())
+            if let already = drafted.first(where: { shoot in
+                guard let key = shoot.bookingKey else { return false }
+                return keys.contains(key)
+            }) {
+                let key = already.bookingKey ?? keys[0]
+                if case .quickBooks(let shootOn) = whoBills {
+                    return { .draftedThoughBilledInQuickBooks(bookingKey: key, shootOn: shootOn) }
+                }
+                return { .alreadyDrafted(bookingKey: key) }
+            }
+
+            // BEFORE ANY CLIENT IS MATCHED OR CREATED. A booking QuickBooks billed is
+            // not Ovation's, so the roster must not grow from it either, and neither
+            // may it from one whose biller cannot be told.
+            guard let whoBills, let shootDay else {
+                return { .refused(.shootDayUnreadable(stated: record.booking.startDate)) }
+            }
             if case .quickBooks(let shootOn) = whoBills {
-                return .draftedThoughBilledInQuickBooks(bookingKey: key, shootOn: shootOn)
+                return { .billedInQuickBooks(shootOn: shootOn) }
             }
-            return .alreadyDrafted(bookingKey: key)
-        }
 
-        // BEFORE ANY CLIENT IS MATCHED OR CREATED. A booking QuickBooks billed is
-        // not Ovation's, so the roster must not grow from it either, and neither
-        // may it from one whose biller cannot be told.
-        guard let whoBills, let shootDay else {
-            return .refused(.shootDayUnreadable(stated: record.booking.startDate))
-        }
-        if case .quickBooks(let shootOn) = whoBills {
-            return .billedInQuickBooks(shootOn: shootOn)
-        }
+            var held = try context.fetch(FetchDescriptor<Client>())
+            let match = BookingClientMatcher.match(
+                downbeatClientID: record.booking.clientID,
+                displayName: record.booking.clientDisplayName,
+                emails: [record.client.email, record.client.contractEmail],
+                against: held)
 
-        var held = try modelContext.fetch(FetchDescriptor<Client>())
-        let match = BookingClientMatcher.match(
-            downbeatClientID: record.booking.clientID,
-            displayName: record.booking.clientDisplayName,
-            emails: [record.client.email, record.client.contractEmail],
-            against: held)
-
-        let client: Client
-        switch match {
-        case .matched(let clientID, _) where match.linksWithoutAsking:
-            guard let found = held.first(where: { $0.id == clientID }) else {
-                // The matcher answered with an id this context does not hold,
-                // which cannot happen from the fetch above and is refused rather
-                // than recovered from, because the recovery is a second client.
-                return .refused(.ovationCouldNotResolveTheClient)
+            let client: Client
+            switch match {
+            case .matched(let clientID, _) where match.linksWithoutAsking:
+                guard let found = held.first(where: { $0.id == clientID }) else {
+                    // The matcher answered with an id this context does not hold,
+                    // which cannot happen from the fetch above and is refused rather
+                    // than recovered from, because the recovery is a second client.
+                    return { .refused(.ovationCouldNotResolveTheClient) }
+                }
+                client = found
+            case .matched:
+                return { .refused(.clientNeedsConfirming(named: record.booking.clientDisplayName)) }
+            case .ambiguous(let clientIDs, _):
+                return { .refused(.clientIsAmbiguous(count: clientIDs.count)) }
+            case .noMatch:
+                let created = ClientImport.apply([.create(Self.row(from: record.client))], to: &held)
+                guard let made = created.first else {
+                    return { .refused(.ovationCouldNotResolveTheClient) }
+                }
+                context.insert(made)
+                client = made
             }
-            client = found
-        case .matched:
-            return .refused(.clientNeedsConfirming(named: record.booking.clientDisplayName))
-        case .ambiguous(let clientIDs, _):
-            return .refused(.clientIsAmbiguous(count: clientIDs.count))
-        case .noMatch:
-            let created = ClientImport.apply([.create(Self.row(from: record.client))], to: &held)
-            guard let made = created.first else {
-                return .refused(.ovationCouldNotResolveTheClient)
-            }
-            modelContext.insert(made)
-            client = made
+
+            // THE INVOICE IS DATED FROM THE SHOOT, never from `committedAt`, which is
+            // the distinction an unconsumed record turning up months later depends
+            // on. A booking whose day cannot be read was refused above.
+            // The due date comes from the client's standing terms, through the one
+            // constructor an invoice made from scratch uses too.
+            let invoice = Invoice.draft(for: client, kind: .fromABooking, workDay: shootDay,
+                                        at: rate, createdOn: day)
+            context.insert(invoice)
+
+            let shoot = Shoot(name: record.booking.shootName,
+                              when: ShootWhen.dayOnly(shootDay),
+                              venue: record.booking.venueName)
+            shoot.bookingKey = record.booking.id.uuidString
+            invoice.add(shoot)
+
+            // THE LINE IS THERE WITH NO HOURS. `ReviewGate` refuses an invoice with
+            // nothing on it (ovation#458), so a draft carrying a shoot and no line
+            // would be refused for the wrong reason: it would name an empty invoice
+            // when the truth is that it is waiting on a time. This is also the shape
+            // `Invoice.clearTimes(of:)` leaves, so a draft and a draft whose times
+            // were taken back are one state rather than two (L11).
+            let line = LineItem.hourly(hours: Hours(whole: 1), at: rate,
+                                       describedAs: "Photography", for: shoot)
+            line.hours = nil
+            invoice.add(line)
+
+            return { .drafted(invoice: invoice.persistentModelID) }
         }
-
-        // THE INVOICE IS DATED FROM THE SHOOT, never from `committedAt`, which is
-        // the distinction an unconsumed record turning up months later depends
-        // on. A booking whose day cannot be read was refused above.
-        // The due date comes from the client's standing terms, through the one
-        // constructor an invoice made from scratch uses too.
-        let invoice = Invoice.draft(for: client, kind: .fromABooking, workDay: shootDay,
-                                    at: rate, createdOn: day)
-        modelContext.insert(invoice)
-
-        let shoot = Shoot(name: record.booking.shootName,
-                          when: ShootWhen.dayOnly(shootDay),
-                          venue: record.booking.venueName)
-        shoot.bookingKey = record.booking.id.uuidString
-        invoice.add(shoot)
-
-        // THE LINE IS THERE WITH NO HOURS. `ReviewGate` refuses an invoice with
-        // nothing on it (ovation#458), so a draft carrying a shoot and no line
-        // would be refused for the wrong reason: it would name an empty invoice
-        // when the truth is that it is waiting on a time. This is also the shape
-        // `Invoice.clearTimes(of:)` leaves, so a draft and a draft whose times
-        // were taken back are one state rather than two (L11).
-        let line = LineItem.hourly(hours: Hours(whole: 1), at: rate,
-                                   describedAs: "Photography", for: shoot)
-        line.hours = nil
-        invoice.add(line)
-
-        try modelContext.save()
-        return .drafted(invoice: invoice.persistentModelID)
     }
 
     /// The frozen client, in the shape `ClientImport` creates from. Every field

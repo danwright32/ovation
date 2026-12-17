@@ -100,6 +100,60 @@ struct DepositTests {
         return try condition()
     }
 
+    // MARK: a failed save
+
+    /// The money a failed write could move, read back from the store.
+    private static func money(in world: World, _ first: UUID, _ second: UUID) throws -> [String] {
+        try [world.invoice(first).amountPaid, world.invoice(second).amountPaid, world.held()].map { "\($0)" }
+            + world.payments().map { "payment \($0.amount) cleared \(String(describing: $0.clearedOn))" }
+    }
+
+    /// Two priced drafts, $500 and $250. Every case but the two that record money
+    /// first records $600 by check onto the first, which takes $500 and holds $100,
+    /// and `removeHeld` then puts the $100 on the second.
+    @Test("money recorded, placed, applied, cleared or released by a failed save is not stored by the next save",
+          arguments: ["record", "deposit", "clear", "allocate", "apply", "place", "release", "removeHeld"])
+    func afailedMoneyWriteIsNotLeftBehind(write: String) async throws {
+        let world = try Self.world()
+        let first = try Self.draft(world, from: "19:00", until: "21:00")
+        let second = try Self.draft(world, from: "19:00", until: "20:00")
+        let allocator = world.allocator
+        var payment: PersistentIdentifier?
+        if !["record", "deposit"].contains(write) {
+            payment = try await allocator.record(Money(dollars: 600), method: .check, receivedOn: Self.today,
+                                                 onto: first.invoiceID, press: UUID()).payment
+        }
+        if write == "removeHeld" { _ = try await allocator.applyHeldMoney(to: second.invoiceID, on: Self.today) }
+        let before = try Self.money(in: world, first.invoice, second.invoice)
+
+        await FailingSaves.failing(world.container) {
+            switch write {
+            case "record":
+                _ = try await allocator.record(Money(dollars: 600), method: .check, receivedOn: Self.today,
+                                               onto: first.invoiceID, press: UUID())
+            case "deposit":
+                _ = try await allocator.recordDeposit(Money(dollars: 300), method: .check, receivedOn: Self.today,
+                                                      for: world.client.persistentModelID, press: UUID())
+            case "clear":
+                try await allocator.markCleared(try #require(payment), on: Self.today)
+            case "allocate":
+                try await allocator.allocate(Money(dollars: 50), from: try #require(payment),
+                                             to: second.invoiceID, on: Self.today)
+            case "apply":
+                _ = try await allocator.applyHeldMoney(to: second.invoiceID, on: Self.today)
+            case "place":
+                _ = try await allocator.placeHeldMoney(on: Self.today)
+            case "release":
+                try await allocator.releaseAllAllocations(of: first.invoiceID, on: Self.today)
+            default:
+                _ = try await allocator.removeHeldMoney(from: second.invoiceID, on: Self.today)
+            }
+        }
+        try FailingSaves.saveSomethingElse(in: world.container)
+
+        #expect(try Self.money(in: world, first.invoice, second.invoice) == before)
+    }
+
     // MARK: a payment on a draft (part 1)
 
     @Test("a payment on a priced draft goes on the draft up to what it owes, and the rest is held")

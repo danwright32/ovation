@@ -71,6 +71,31 @@ struct InvoiceReferralCreditWriterTests {
             .first { $0.persistentModelID == id }).referralBalance
     }
 
+    // MARK: a failed save
+
+    @Test("a credit applied or removed by a failed save moves neither the invoice nor the balance, after the next save too",
+          arguments: ["apply", "remove"])
+    func afailedCreditIsNotLeftBehind(write: String) async throws {
+        let (container, invoiceID, clientID) = try await Self.draft(
+            earning: Hours(whole: 1), charging: Money(dollars: 400), at: Money(dollars: 250))
+        let writer = InvoiceReferralCreditWriter(modelContainer: container)
+        if write == "remove" { try await writer.applyReferralCredit(on: invoiceID, on: Self.day()) }
+        let credit = try Self.read(invoiceID, in: container).referralCredit?.hours
+        let balance = try Self.balance(clientID, in: container)
+
+        await FailingSaves.failing(container) {
+            if write == "apply" {
+                try await writer.applyReferralCredit(on: invoiceID, on: Self.day())
+            } else {
+                try await writer.removeReferralCredit(on: invoiceID, on: Self.day())
+            }
+        }
+        try FailingSaves.saveSomethingElse(in: container)
+
+        #expect(try Self.read(invoiceID, in: container).referralCredit?.hours == credit)
+        #expect(try Self.balance(clientID, in: container) == balance)
+    }
+
     // MARK: what it spends
 
     /// The ordinary shape, and the only one that has ever appeared in the real

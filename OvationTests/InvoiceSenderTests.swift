@@ -298,6 +298,65 @@ struct InvoiceSenderTests {
         #expect(try Self.stored(id, in: container).taxStatusWhenSent == nil)
     }
 
+    // MARK: a failed save
+
+    /// The store's own save for the first `left` saves, and a full disk after that.
+    private final class SavesBeforeFailing: @unchecked Sendable {
+        private let lock = NSLock()
+        private var left: Int
+        init(_ left: Int) { self.left = left }
+        func save(_ context: ModelContext) throws {
+            let allowed = lock.withLock { () -> Bool in
+                defer { left -= 1 }
+                return left > 0
+            }
+            guard allowed else { throw FailingSaves.DiskFull() }
+            try context.save()
+        }
+    }
+
+    @Test("a send whose start could not be recorded sends nothing, and the next save does not record it")
+    func afailedStartIsNotLeftBehind() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = FakeGmail()
+
+        SaveStandIns.set({ _ in throw FailingSaves.DiskFull() }, for: container)
+        let refused = await Self.send(id, in: container, gmail: gmail)
+        SaveStandIns.set(nil, for: container)
+        try FailingSaves.saveSomethingElse(in: container)
+
+        guard case .refused = refused else {
+            Issue.record("a send whose start was never recorded was not refused: \(refused)")
+            return
+        }
+        #expect(gmail.sent.isEmpty)
+        #expect(try Self.status(id, in: container) == .notSent)
+    }
+
+    @Test("a send whose answer could not be recorded says so and stays attempting, after the next save too")
+    func afailedAnswerIsNotLeftBehind() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = FakeGmail()
+
+        let saves = SavesBeforeFailing(1)
+        SaveStandIns.set({ try saves.save($0) }, for: container)
+        let unrecorded = await Self.send(id, in: container, gmail: gmail)
+        SaveStandIns.set(nil, for: container)
+        try FailingSaves.saveSomethingElse(in: container)
+
+        guard case .couldNotTell = unrecorded else {
+            Issue.record("a send whose answer was never recorded did not say so: \(unrecorded)")
+            return
+        }
+        #expect(gmail.sent.count == 1)
+        let status = try Self.status(id, in: container)
+        guard case .attempting = status else {
+            Issue.record("the unrecorded answer was stored by the next save: \(status)")
+            return
+        }
+        #expect(try Self.messages(id, in: container).isEmpty)
+    }
+
     // MARK: Gmail said no, so nothing went
 
     @Test("a send Gmail refused leaves a draft, and says so")

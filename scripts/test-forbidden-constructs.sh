@@ -64,11 +64,20 @@ POOLED_COUNT="$(printf '%s\n' "$POOLED" | grep -c .)"
 UNPOOLED="$([ -x "./$TARGET" ] && "./$TARGET" --list-shared-pool-allowed 2>/dev/null)"
 UNPOOLED_COUNT="$(printf '%s\n' "$UNPOOLED" | grep -c .)"
 
+# The bare save rule's shapes are a TENTH and ELEVENTH list (ovation#962): the
+# saves it must refuse and the lines it must let through, one line each as it
+# would be written.
+BARESAVES="$([ -x "./$TARGET" ] && "./$TARGET" --list-bare-save 2>/dev/null)"
+BARESAVES_COUNT="$(printf '%s\n' "$BARESAVES" | grep -c .)"
+UNDOINGSAVES="$([ -x "./$TARGET" ] && "./$TARGET" --list-bare-save-allowed 2>/dev/null)"
+UNDOINGSAVES_COUNT="$(printf '%s\n' "$UNDOINGSAVES" | grep -c .)"
+
 harness_begin "forbidden construct tests" \
     $((37 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
-       + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT))
+       + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
+       + 11 + 2 * BARESAVES_COUNT + UNDOINGSAVES_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -513,8 +522,10 @@ while IFS= read -r SNIPPET; do
     check_exit "$SNIPPET in a view's body is refused" 1 status_on "$VSBODY"
     check_exit "$SNIPPET in a Button's ACTION is refused too, where the drawing rule allows it" \
         1 status_on "$VSACTION"
+    # The bare save rule refuses a save in an actor for its own reason, so it is
+    # lifted here: this case measures the screen rule's scope.
     check_exit "$SNIPPET in an actor, which is where it belongs, is allowed" \
-        0 status_on "$VSPLAIN"
+        0 status_on "$VSPLAIN" "Allocator.swift : a bare save # planted to measure the screen rule's scope"
 done <<< "$VIEWSTORE"
 
 # The shape ovation#133 is actually about, written out whole: a press that
@@ -562,7 +573,7 @@ actor InvoiceNumberAllocator {
 }
 SWIFT
 check_exit "an actor doing exactly this work is not refused, so the scope is real" \
-    0 status_on "$NOTAVIEW"
+    0 status_on "$NOTAVIEW" "Allocator.swift : a bare save # planted to measure the screen rule's scope"
 
 # ---------------------------------------------------------------------------
 # A CHARGED AMOUNT ADDED UP ON ITS OWN (ovation#956).
@@ -1093,6 +1104,96 @@ check "and names the helper in its place" \
     "$(run_on "$WORK/bad-Task.detached" | grep -c '^blocking work on the cooperative pool: .*BlockingWork')" "1"
 check "the refusal for a wait names the wait, never the source line" \
     "$(run_on "$WAITING" | grep -c -F -x '  Worker.swift:3: .wait( (blocking work on the shared dispatch pool)')" "1"
+
+# ---------------------------------------------------------------------------
+# A BARE SAVE (ovation#962, ovation#1013).
+#
+# A save of a context its caller keeps leaves a failed save's change in that
+# context for the caller's next save to store, a delete included. Every write
+# goes through the undoing save instead. Each refused shape and each allowed
+# line is planted in a plain type.
+# ---------------------------------------------------------------------------
+check "the bare save rule names a context's save" \
+    "$(printf '%s\n' "$BARESAVES" | grep -c -F -x 'try context.save()')" "1"
+check "and a save made through a closure's argument" \
+    "$(printf '%s\n' "$BARESAVES" | grep -c -F -x 'static let savingRecord: RecordSave = { try $0.save() }')" "1"
+check "and a save with no receiver written" \
+    "$(printf '%s\n' "$BARESAVES" | grep -c -F -x 'try save()')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    SAVEBAD="$WORK/bare-save-$n"
+    mkdir -p "$SAVEBAD"
+    printf 'actor Writer {\n    func write() throws {\n        %s\n    }\n}\n' \
+        "$SHAPE" > "$SAVEBAD/Writer.swift"
+    check_exit "$SHAPE is refused" 1 status_on "$SAVEBAD"
+    # By THIS rule: a shape some other rule refused would exit 1 just the same.
+    check "and it is the bare save rule that refuses it" \
+        "$(run_on "$SAVEBAD" | grep -c -F '(a bare save)')" "1"
+done <<< "$BARESAVES"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    SAVEOK="$WORK/bare-save-allowed-$n"
+    mkdir -p "$SAVEOK"
+    printf 'actor Writer {\n    func write() throws {\n        %s\n    }\n}\n' \
+        "$SHAPE" > "$SAVEOK/Writer.swift"
+    check_exit "$SHAPE passes" 0 status_on "$SAVEOK"
+done <<< "$UNDOINGSAVES"
+
+SAVED="$WORK/bare-save-planted"
+mkdir -p "$SAVED/Domain"
+cat > "$SAVED/Domain/DueDateWriter.swift" <<'SWIFT'
+actor DueDateWriter {
+    func setDueDate(_ due: BusinessDate, on invoice: Invoice) throws {
+        invoice.dueDate = due
+        try modelContext.save()
+    }
+}
+SWIFT
+check "a writer's own save is refused, naming the file and the line" \
+    "$(run_on "$SAVED" | grep -c -F -x '  Domain/DueDateWriter.swift:4: save() (a bare save)')" "1"
+check "and names the rule, with the save to use in its place" \
+    "$(run_on "$SAVED" | grep -c '^a bare save: .*saveUndoingOnFailure')" "1"
+
+# THE HELPER IS EXEMPT BY NAME, and only by name: its one save is the rule.
+UNDOING="$WORK/bare-save-helper"
+mkdir -p "$UNDOING/Persistence"
+printf 'extension ModelContainer {\n    func commit(_ context: ModelContext) throws {\n        try context.save()\n    }\n}\n' \
+    > "$UNDOING/Persistence/UndoingSave.swift"
+check_exit "the helper's save is refused when nothing exempts it" 1 status_on "$UNDOING"
+check_exit "and passes when its file is exempted by name, with a reason" \
+    0 status_on "$UNDOING" \
+    "Persistence/UndoingSave.swift : a bare save # this IS the undoing save"
+check_exit "and an exemption from another rule does not lift this one" \
+    1 status_on "$UNDOING" \
+    "Persistence/UndoingSave.swift : blocking work on the shared dispatch pool # a reason for the other rule"
+
+SAVETALK="$WORK/bare-save-comment"
+mkdir -p "$SAVETALK"
+cat > "$SAVETALK/Writer.swift" <<'SWIFT'
+actor Writer {
+    // Never try modelContext.save() here: the undoing save drops a failed write.
+    func write() throws { try modelContainer.saveUndoingOnFailure { _ in {} } }
+}
+SWIFT
+check_exit "a comment naming a save is not a finding" 0 status_on "$SAVETALK"
+
+SAVEQUOTE="$WORK/bare-save-string"
+mkdir -p "$SAVEQUOTE"
+cat > "$SAVEQUOTE/Writer.swift" <<'SWIFT'
+struct Writer {
+    let hint = "context.save() keeps a failed write for the next one"
+}
+SWIFT
+check_exit "a string naming a save is not a finding" 0 status_on "$SAVEQUOTE"
+
+check "the bare save rule can be named by an exemption" \
+    "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a bare save')" "1"
 
 # ---------------------------------------------------------------------------
 # The real roots, once, so the seam is not the only thing ever measured (L246).

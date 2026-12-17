@@ -512,27 +512,3 @@ actor InvoiceCloser {
         }
     }
 }
-
-extension ModelContainer {
-    /// Makes one write in a context of its own and saves it, then answers with
-    /// what `work` hands back, read after the save because a row inserted by the
-    /// write has only a temporary identifier until then.
-    ///
-    /// A WRITE THAT THROWS OR FAILS TO SAVE LEAVES NOTHING BEHIND, deletes
-    /// included: its context is dropped, so no later save can store any of it.
-    /// `rollback()` cannot be the undo, because after a delete that cascades it
-    /// stops the process (ovation#1013, measured in `InvoiceCorrectorTests`).
-    ///
-    /// `save`, where given, stands in for the store's own save, for a suite that
-    /// needs a save to fail.
-    func saveUndoingOnFailure<Answer>(
-        using save: ((ModelContext) throws -> Void)? = nil,
-        _ work: (ModelContext) throws -> () -> Answer
-    ) throws -> Answer {
-        let context = ModelContext(self)
-        context.autosaveEnabled = false
-        let answer = try work(context)
-        if let save { try save(context) } else { try context.save() }
-        return answer()
-    }
-}

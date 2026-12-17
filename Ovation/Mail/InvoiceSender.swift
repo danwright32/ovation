@@ -37,10 +37,9 @@ actor InvoiceSender {
     ///
     /// A SEAM SO THAT SAVE CAN BE MADE TO FAIL (ovation#608). An in-memory store never
     /// refuses a save, so without it the path that says a reminder went but could not
-    /// be recorded had a tested sentence and had never once run (L1, L151). Every
-    /// caller but a test takes `savingRecord`.
+    /// be recorded had a tested sentence and had never once run (L1, L151). Nil, the
+    /// store's own save, for every caller but a test.
     typealias RecordSave = @Sendable (ModelContext) throws -> Void
-    static let savingRecord: RecordSave = { try $0.save() }
 
     /// Whether the invoice a reminder or copy is about is still in the store once
     /// Gmail has accepted it (ovation#70). A SEAM FOR THE SAME REASON `RecordSave` is
@@ -140,14 +139,19 @@ actor InvoiceSender {
         // RECORDED THROUGH THE INVOICE, so the attempt also records the tax status
         // the render was taken under (ovation#482, PRD 51j1): what went out is what
         // it says, whatever the client's page later corrects.
-        invoice.recordSendState(.attempting(SendAttempt(destination: recipients,
-                                                        wasRedirected: settings.destination.isRedirected,
-                                                        renderSHA256: render.sha256,
-                                                        startedAt: clock(), document: kept)))
+        let attempt = SendAttempt(destination: recipients,
+                                  wasRedirected: settings.destination.isRedirected,
+                                  renderSHA256: render.sha256,
+                                  startedAt: clock(), document: kept)
         do {
-            try modelContext.save()
+            try modelContainer.saveUndoingOnFailure { context in
+                guard let written = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
+                written.recordSendState(.attempting(attempt))
+                return {}
+            }
+        } catch RecordNotWritten.removed {
+            return .refused("That invoice is no longer there, so nothing was sent.")
         } catch {
-            invoice.recordSendState(.notSent)
             return .refused("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)")
         }
 
@@ -156,9 +160,9 @@ actor InvoiceSender {
         do {
             receipt = try await sender.send(mail)
         } catch let refusal as GmailSendError {
-            return settle(invoice, as: .notSent, then: .refused(Self.sentence(for: refusal)))
+            return settle(invoiceID, as: .notSent, then: .refused(Self.sentence(for: refusal)))
         } catch let refusal as MailSenderError {
-            return settle(invoice, as: .notSent,
+            return settle(invoiceID, as: .notSent,
                           then: .refused("\(refusal.localizedDescription) Nothing was sent, and this is still a draft."))
         } catch {
             // NO ANSWER. Left attempting, deliberately: the message may have gone.
@@ -169,7 +173,7 @@ actor InvoiceSender {
         // THE MESSAGE IS RECORDED IN THE SAME SAVE AS THE SENT STATE (ovation#596), so
         // an invoice cannot be recorded as sent without who it went to, or the other
         // way round; a save that fails loses both, and says so.
-        return settle(invoice, as: .sent(route: .ovationSentIt, at: sentAt),
+        return settle(invoiceID, as: .sent(route: .ovationSentIt, at: sentAt),
                       recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
                                               receipt: receipt, kept: kept, figures: render.figures),
                       then: .sent(at: sentAt, to: recipients))
@@ -229,7 +233,7 @@ actor InvoiceSender {
                 approvedRecipients: [String], through route: SendingRoute,
                 keepingIn documentsRoot: URL?,
                 clock: @Sendable () -> Date,
-                saveRecord: RecordSave = InvoiceSender.savingRecord,
+                saveRecord: RecordSave? = nil,
                 findTarget: RecordFind = InvoiceSender.findingRecordTarget) async -> InvoiceSendOutcome {
         let sender = route.sender
         guard let invoice = try? modelContext.fetch(FetchDescriptor<Invoice>())
@@ -315,29 +319,33 @@ actor InvoiceSender {
         defer { gate.unlock() }
         // TWO OUTCOMES, NEVER ONE (L11): a read that failed says it failed and why,
         // and only a read that worked and found nothing says the invoice is gone.
-        let stillThere: Bool
         do {
-            stillThere = try findTarget(modelContext, invoiceID)
-        } catch {
+            try modelContainer.saveUndoingOnFailure(using: saveRecord) { context in
+                let stillThere: Bool
+                do {
+                    stillThere = try findTarget(context, invoiceID)
+                } catch {
+                    throw RecordNotWritten.unreadable(error)
+                }
+                guard stillThere, let written = try Self.invoice(invoiceID, in: context) else {
+                    throw RecordNotWritten.removed
+                }
+                let record = Self.message(SentMessageKind(kind), to: recipients, at: sentAt, subject: mail.subject,
+                                          receipt: receipt, kept: kept, figures: render.figures)
+                context.insert(record)
+                record.invoice = written
+                return {}
+            }
+        } catch RecordNotWritten.unreadable(let error) {
             return .sent(at: sentAt, to: recipients,
                          notRecorded: InvoiceMail.notRecorded(
                             kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)"))
-        }
-        guard stillThere else {
+        } catch RecordNotWritten.removed {
             return .sent(at: sentAt, to: recipients,
                          notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
-        }
-        let record = Self.message(SentMessageKind(kind), to: recipients, at: sentAt, subject: mail.subject,
-                                  receipt: receipt, kept: kept, figures: render.figures)
-        modelContext.insert(record)
-        record.invoice = invoice
-        do {
-            try saveRecord(modelContext)
         } catch {
             // IT WENT, and that is said first; what failed is only the record of it
-            // (L12). Rolled back so a half written record is not saved by the next
-            // write.
-            modelContext.rollback()
+            // (L12).
             return .sent(at: sentAt, to: recipients,
                          notRecorded: InvoiceMail.notRecorded(kind.noun, error.localizedDescription))
         }
@@ -360,20 +368,28 @@ actor InvoiceSender {
     /// Records how the attempt ended. A save that fails AFTER Gmail accepted leaves the
     /// invoice attempting, which is the honest state: it went, and Ovation could not write
     /// that down, so it needs a person rather than a guess (L12).
-    private func settle(_ invoice: Invoice, as status: SentStatus, recording message: SentMessage? = nil,
+    private func settle(_ invoiceID: PersistentIdentifier, as status: SentStatus,
+                        recording message: SentMessage? = nil,
                         then outcome: InvoiceSendOutcome) -> InvoiceSendOutcome {
-        invoice.recordSendState(status)
-        if let message {
-            modelContext.insert(message)
-            message.invoice = invoice
-        }
         do {
-            try modelContext.save()
+            try modelContainer.saveUndoingOnFailure { context in
+                guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
+                invoice.recordSendState(status)
+                if let message {
+                    context.insert(message)
+                    message.invoice = invoice
+                }
+                return {}
+            }
             return outcome
         } catch {
-            modelContext.rollback()
             return .couldNotTell("Gmail answered, and Ovation could not record the answer: \(error.localizedDescription). It will not be sent again until that is settled.")
         }
+    }
+
+    /// FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since it was read.
+    private static func invoice(_ id: PersistentIdentifier, in context: ModelContext) throws -> Invoice? {
+        try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id }
     }
 
     private static func sentence(for refusal: GmailSendError) -> String {
@@ -556,5 +572,20 @@ enum InvoiceMail {
         default: reason = error.localizedDescription
         }
         return "Ovation could not keep a copy of this PDF (\(reason)), so nothing was sent."
+    }
+}
+
+/// Why the record of a send was not written, where that is not the save failing.
+private enum RecordNotWritten: LocalizedError {
+    /// The invoice could not be read back.
+    case unreadable(Error)
+    /// The invoice is no longer in the store.
+    case removed
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadable(let error): return error.localizedDescription
+        case .removed: return "the invoice was removed while it was going"
+        }
     }
 }

@@ -364,11 +364,11 @@ struct InvoiceCancellationTests {
         let source = try String(contentsOf: URL(fileURLWithPath: "\(#filePath)")
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Ovation/Domain/InvoiceCloser.swift"), encoding: .utf8)
-        // The one plain save allowed is the undoing save's own, inside it.
-        #expect(source.components(separatedBy: ".save()").count - 1 == 1,
+        // The undoing save lives in Persistence/UndoingSave.swift, so no plain save is
+        // left here; scripts/check-forbidden-constructs.sh holds the same rule app wide.
+        #expect(source.components(separatedBy: ".save()").count - 1 == 0,
                 "a closing writer saves without undoing a failed save")
-        #expect(source.contains("if let save { try save(context) } else { try context.save() }"),
-                "the one plain save is not the undoing save's own")
+        #expect(source.contains("saveUndoingOnFailure"), "the closing writers no longer save through the undoing save")
     }
 
     @Test("a closing save that works is kept")

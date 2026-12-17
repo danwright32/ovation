@@ -451,11 +451,11 @@ struct InvoiceCorrectorTests {
         let corrector = world.corrector()
         try await corrector.open(invoice.persistentModelID, on: World.today)
 
-        await corrector.setSaveInstead { _ in throw DiskFull() }
+        SaveStandIns.set({ _ in throw DiskFull() }, for: world.container)
         await #expect(throws: DiskFull.self) {
             try await corrector.discard(invoice.persistentModelID)
         }
-        await corrector.setSaveInstead(nil)
+        SaveStandIns.set(nil, for: world.container)
         try await corrector.open(other.persistentModelID, on: World.today)
 
         #expect(try world.reread(invoice).correction != nil, "the failed discard was stored by the next save")
@@ -482,11 +482,11 @@ struct InvoiceCorrectorTests {
         let prints = try #require(try world.reread(invoice).correction?.charges.lines
             .first { $0.summary == "Gallery prints" })
 
-        await corrector.setSaveInstead { _ in throw DiskFull() }
+        SaveStandIns.set({ _ in throw DiskFull() }, for: world.container)
         await #expect(throws: DiskFull.self) {
             try await corrector.change(invoice.persistentModelID) { try $0.removingLine(prints.id) }
         }
-        await corrector.setSaveInstead(nil)
+        SaveStandIns.set(nil, for: world.container)
         try await corrector.open(other.persistentModelID, on: World.today)
 
         let held = try #require(try world.reread(invoice).correction, "the correction went").charges
@@ -512,11 +512,11 @@ struct InvoiceCorrectorTests {
         let rehearsal = try #require(try world.reread(invoice).correction?.charges.shoots
             .first { $0.name == "Dress rehearsal" })
 
-        await corrector.setSaveInstead { _ in throw DiskFull() }
+        SaveStandIns.set({ _ in throw DiskFull() }, for: world.container)
         await #expect(throws: DiskFull.self) {
             try await corrector.change(invoice.persistentModelID) { try $0.removingShoot(rehearsal.id) }
         }
-        await corrector.setSaveInstead(nil)
+        SaveStandIns.set(nil, for: world.container)
         try await corrector.open(other.persistentModelID, on: World.today)
 
         let held = try #require(try world.reread(invoice).correction, "the correction went").charges

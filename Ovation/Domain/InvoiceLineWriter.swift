@@ -39,32 +39,34 @@ actor InvoiceLineWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
-        // on a row deleted since the caller read it, and the screen is a
-        // photograph taken at the last write.
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID })
-        else { throw InvoiceLineRefusal.noSuchInvoice }
+        try modelContainer.saveUndoingOnFailure { context in
+            // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
+            // on a row deleted since the caller read it, and the screen is a
+            // photograph taken at the last write.
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                .first(where: { $0.persistentModelID == invoiceID })
+            else { throw InvoiceLineRefusal.noSuchInvoice }
 
-        try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
-                                       unsettled: InvoiceLineRefusal.sendIsUnsettled)
+            try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                                           unsettled: InvoiceLineRefusal.sendIsUnsettled)
 
-        guard let type = try modelContext.fetch(FetchDescriptor<ServiceType>())
-            .first(where: { $0.persistentModelID == typeID })
-        else { throw InvoiceLineRefusal.noSuchServiceType }
+            guard let type = try context.fetch(FetchDescriptor<ServiceType>())
+                .first(where: { $0.persistentModelID == typeID })
+            else { throw InvoiceLineRefusal.noSuchServiceType }
 
-        // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still
-        // there to be asked for and is refused BY NAME rather than reported
-        // missing: the two are different facts and a person reading "no such
-        // type" about one they can see in their own history is being told
-        // something untrue (L11).
-        guard type.retiredOn == nil else { throw InvoiceLineRefusal.serviceTypeIsRetired }
+            // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still
+            // there to be asked for and is refused BY NAME rather than reported
+            // missing: the two are different facts and a person reading "no such
+            // type" about one they can see in their own history is being told
+            // something untrue (L11).
+            guard type.retiredOn == nil else { throw InvoiceLineRefusal.serviceTypeIsRetired }
 
-        let line = LineItem.flat(amount, describedAs: type.name)
-        line.serviceType = type
-        invoice.add(line)
-        modelContext.insert(line)
-        try modelContext.save()
+            let line = LineItem.flat(amount, describedAs: type.name)
+            line.serviceType = type
+            invoice.add(line)
+            context.insert(line)
+            return {}
+        }
     }
 
     /// One line's words, hours and amount, as a person saving it gives them
@@ -91,16 +93,18 @@ actor InvoiceLineWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let line = try modelContext.fetch(FetchDescriptor<LineItem>())
-            .first(where: { $0.persistentModelID == lineID }),
-            let invoice = line.invoice
-        else { throw InvoiceLineRefusal.noSuchLine }
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let line = try context.fetch(FetchDescriptor<LineItem>())
+                .first(where: { $0.persistentModelID == lineID }),
+                let invoice = line.invoice
+            else { throw InvoiceLineRefusal.noSuchLine }
 
-        try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
-                                       unsettled: InvoiceLineRefusal.sendIsUnsettled)
+            try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                                           unsettled: InvoiceLineRefusal.sendIsUnsettled)
 
-        try invoice.write(edit(invoice.charges, line.id), in: modelContext)
-        try modelContext.save()
+            try invoice.write(edit(invoice.charges, line.id), in: context)
+            return {}
+        }
     }
 }
 

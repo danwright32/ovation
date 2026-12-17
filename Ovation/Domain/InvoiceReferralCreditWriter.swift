@@ -46,7 +46,10 @@ actor InvoiceReferralCreditWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try open(invoiceID)
+        // READ THROUGH A CONTEXT OF ITS OWN, so the decision sees what the store
+        // holds now, the ledger's own writes included.
+        let reading = ModelContext(modelContainer)
+        let invoice = try Self.open(invoiceID, in: reading)
         guard let client = invoice.client else {
             throw InvoiceReferralCreditRefusal.noSuchClient
         }
@@ -102,8 +105,10 @@ actor InvoiceReferralCreditWriter {
                                    onInvoice: invoice.id, on: day)
         }
 
-        invoice.referralCredit = credit
-        try modelContext.save()
+        try modelContainer.saveUndoingOnFailure { context in
+            try Self.open(invoiceID, in: context).referralCredit = credit
+            return {}
+        }
     }
 
     /// Takes the referral credit off an invoice and gives the hours back.
@@ -124,7 +129,10 @@ actor InvoiceReferralCreditWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try open(invoiceID)
+        // READ THROUGH A CONTEXT OF ITS OWN, so the decision sees what the store
+        // holds now, the ledger's own writes included.
+        let reading = ModelContext(modelContainer)
+        let invoice = try Self.open(invoiceID, in: reading)
         let ledger = ReferralLedger(modelContainer: modelContainer)
         let standing = try await ledger.spendStanding(onInvoice: invoice.id)
         guard invoice.referralCredit != nil || standing < .zero else {
@@ -132,8 +140,10 @@ actor InvoiceReferralCreditWriter {
         }
 
         if invoice.referralCredit != nil {
-            invoice.referralCredit = nil
-            try modelContext.save()
+            try modelContainer.saveUndoingOnFailure { context in
+                try Self.open(invoiceID, in: context).referralCredit = nil
+                return {}
+            }
         }
         if standing < .zero {
             try await ledger.returnSpend(onInvoice: invoice.id, on: day)
@@ -150,8 +160,8 @@ actor InvoiceReferralCreditWriter {
     /// moves the total exactly as a discount does, so a sent invoice's credit is
     /// what the client was told, and an unsettled send may already be in an inbox
     /// (`Invoice.refuseUnlessUnsent` holds the rule).
-    private func open(_ invoiceID: PersistentIdentifier) throws -> Invoice {
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
+    private static func open(_ invoiceID: PersistentIdentifier, in context: ModelContext) throws -> Invoice {
+        guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw InvoiceReferralCreditRefusal.noSuchInvoice }
 
