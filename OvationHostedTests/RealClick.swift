@@ -179,6 +179,16 @@ enum RealKey {
         case notSent
     }
 
+    /// Whether `holds` comes to be true, asked again until it does for at most three
+    /// seconds, since what a press changes is drawn on a later pass.
+    static func eventually(_ holds: () async throws -> Bool) async rethrows -> Bool {
+        for _ in 0..<300 {
+            if try await holds() { return true }
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
     @discardableResult
     static func escape(in window: NSWindow) -> Outcome {
         press(keyCode: 53, characters: "\u{1b}", in: window)

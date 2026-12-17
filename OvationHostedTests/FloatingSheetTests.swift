@@ -217,6 +217,26 @@ struct FloatingSheetTests {
         #expect(pressed.outside == 0)
     }
 
+    #if DEBUG
+    /// The Debug menu's review sheet samples float the review sheet with an escape
+    /// of their own, so a real Escape closes a sample as its Close does.
+    @Test("a real Escape closes a review sheet sample")
+    func aRealEscapeClosesAReviewSample() throws {
+        let command = ReviewSamplesCommand()
+        let window = RealClick.host(Color.clear.reviewSamples(command),
+                                    size: CGSize(width: OvationWindow.minimumWidth,
+                                                 height: OvationWindow.minimumHeight))
+        defer { window.close() }
+        command.press(.ordinary)
+        try #require(command.showing == .ordinary, "the sample did not open, so Escape has nothing to close")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        #expect(command.showing == nil, "a real Escape did not close the sample")
+    }
+    #endif
+
     /// What a sheet floated over a screen's content was drawn as, in a window laid
     /// out as the shell lays it out: the rail at the left, the title bar over the
     /// content, and the window's space named as `ShellView` names it.

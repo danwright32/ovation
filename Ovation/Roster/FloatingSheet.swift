@@ -16,11 +16,13 @@
 // they replace never did.
 //
 // ESCAPE IS `escape`, or nothing when it is nil, which is how a send in flight is
-// held open (ReviewSendState.holdsTheSheetOpen). It is the window's cancel key
-// equivalent, never an exit command: an exit command reaches the sheet only while
-// a view inside it holds focus, and a click on the button that opened it leaves
-// none there (ovation#1011). `EverySheetFloatsTests` refuses a sheet written
-// without an `escape:`.
+// held open (ReviewSendState.holdsTheSheetOpen). It is taken as a key equivalent
+// of the window, never as an exit command: an exit command reaches the sheet only
+// while a view inside it holds focus, and a click on the button that opened it
+// leaves none there (ovation#1011). It is an AppKit view rather than a hidden
+// SwiftUI button, so the sheet's view tree holds only the buttons a person sees.
+// `EverySheetFloatsTests` refuses a sheet written without an `escape:`.
+import AppKit
 import SwiftUI
 
 struct FloatingSheet<Content: View>: View {
@@ -160,17 +162,7 @@ struct FloatingSheet<Content: View>: View {
                 .padding(place.insets)
                 .padding(.top, below)
         }
-        .background { escapeKey }
-    }
-
-    /// Takes Escape for the sheet wherever focus is in the window. Disabled when
-    /// there is no escape, so the key is not taken at all and closes nothing.
-    private var escapeKey: some View {
-        Button("") { escape?() }
-            .keyboardShortcut(.cancelAction)
-            .disabled(escape == nil)
-            .hidden()
-            .accessibilityHidden(true)
+        .background { FloatingSheetEscapeKey(escape: escape) }
     }
 
     /// THE SHADOW IS CAST BY THE CARD'S OUTLINE, a shape of its own behind it, and
@@ -189,6 +181,34 @@ struct FloatingSheet<Content: View>: View {
                     }
                 }
             }
+    }
+}
+
+/// Takes an unmodified Escape for its sheet wherever focus is in the window, as a
+/// key equivalent, which the window offers every view before the focused one sees
+/// the key. With no escape it takes nothing, so the key closes nothing.
+private struct FloatingSheetEscapeKey: NSViewRepresentable {
+    let escape: (() -> Void)?
+
+    func makeNSView(context: Context) -> KeyView { KeyView() }
+
+    func updateNSView(_ view: KeyView, context: Context) {
+        view.escape = escape
+    }
+
+    final class KeyView: NSView {
+        /// Escape's key code on every Mac keyboard layout.
+        private static let escapeKey: UInt16 = 53
+
+        var escape: (() -> Void)?
+
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+            guard event.type == .keyDown, event.keyCode == Self.escapeKey, modifiers.isEmpty,
+                  let escape else { return false }
+            escape()
+            return true
+        }
     }
 }
 
