@@ -46,7 +46,8 @@ unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_PURE_TESTS_ROOT OVATION_TEST_LOCK_PRIORITY \
       OVATION_SYMBOL_ARCHIVE_LOG OVATION_SYMBOL_ARCHIVE_RECORD_STAGED \
       OVATION_DISPLAY_LOG_COMMAND OVATION_DISPLAY_WAKE_COMMAND \
-      OVATION_DISPLAY_HOLD_COMMAND OVATION_DISPLAY_WAKE_POLL_SECONDS
+      OVATION_DISPLAY_HOLD_COMMAND OVATION_DISPLAY_WAKE_POLL_SECONDS \
+      OVATION_SCREEN_LOCK_COMMAND OVATION_HOSTED_TESTS_ROOT OVATION_HOSTED_SKIP_TESTING
 
 # THE TOOL THIS WHOLE SUITE NEEDS, ASKED FOR ONCE (L41), AND ITS ABSENCE IS NOT A
 # FAILURE (L411).
@@ -83,7 +84,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 428
+harness_begin "test runner lock tests" 445
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -2463,6 +2464,18 @@ printf 'caffeinate %s\n' "\$*" >> "$ONLY/display-commands"
 case "\$*" in -d*) exec sleep 300 ;; esac
 STUB
 chmod +x "$ONLY/bin/pmset" "$ONLY/bin/caffeinate"
+# The same for the screen lock reading (ovation#922): unlocked, unless a case
+# leaves the file below for it, and every reading recorded.
+cat > "$ONLY/bin/ioreg" <<STUB
+#!/bin/bash
+printf 'ioreg %s\n' "\$*" >> "$ONLY/lock-commands"
+if [ -e "$ONLY/screen-locked" ]; then
+    echo '    | "IOConsoleUsers" = ({"kCGSSessionOnConsoleKey"=Yes,"CGSSessionScreenIsLocked"=Yes})'
+else
+    echo '    | "IOConsoleUsers" = ({"kCGSSessionOnConsoleKey"=Yes})'
+fi
+STUB
+chmod +x "$ONLY/bin/ioreg"
 
 # A CHECKOUT WHOSE APP ONLY FILES ARE UNCHANGED, for every narrowed run that is
 # not about them (ovation#515). A narrowed pure run builds the app when a file the
@@ -2610,6 +2623,16 @@ check "a run with no injected command reads the power log twice and holds the di
     "$(grep -cx 'pmset -g log' "$ONLY/display-commands" 2>/dev/null):$(grep -cE '^caffeinate -d -w [0-9]+$' "$ONLY/display-commands" 2>/dev/null):$(grep -c '^caffeinate -u' "$ONLY/display-commands" 2>/dev/null)" "2:1:0"
 check "and the reading it prints is the stand-in's, never this Mac's" \
     "$(count_of "$OUT321L" 'on at 2001-01-01 00:00:00 -0500\), before the hosted suite')" "1"
+check "and it reads the screen lock once, by the runner's own command line, and skips nothing while unlocked" \
+    "$(grep -cx 'ioreg -n Root -d1' "$ONLY/lock-commands" 2>/dev/null):$(grep -c -- '-skip-testing' "$ONLY/xcodebuild-args" 2>/dev/null)" "1:0"
+
+# 922J. ON A LOCKED SCREEN THE REAL HOSTED COMMAND LINE leaves out the suites
+#       that send real clicks, found in this tree, beside the filter (ovation#922).
+rm -f "$ONLY/xcodebuild-args" "$ONLY/lock-commands"; : > "$ONLY/screen-locked"
+OUT922J="$(GITHUB_ACTIONS='' ONLY_PATH="$ONLY/bin:$PATH" ONLY_PURE="" ONLY_HOSTED="" only_run --only OvationHostedTests/LaunchTests)"; ST922J=$?
+rm -f "$ONLY/screen-locked"
+check "on a locked screen the real hosted xcodebuild skips this tree's click suites by name, and a run of other suites passes" \
+    "$ST922J:$(grep -cx -- '-skip-testing:OvationHostedTests/WholeRowTests' "$ONLY/xcodebuild-args" 2>/dev/null):$(grep -cx -- '-only-testing:OvationHostedTests/LaunchTests' "$ONLY/xcodebuild-args" 2>/dev/null)" "0:1:1"
 
 # 321g2. A RUN WITH NO INJECTED COMMAND STILL RECORDS ITS WAIT (ovation#368). The
 #        rule that silences staged runs must leave real ones exactly as they were,
@@ -3402,6 +3425,95 @@ went_off_during
 OUT972X="$(run_display "'$WORK/display-goes-off.sh'" "$HOSTED_PASSES; ${VNODE_LINE}")"; ST972X=$?
 check "a run that deleted a live store while the display went off keeps that failure's code, and the end still says the display" \
     "$ST972X:$(printf '%s\n' "$OUT972X" | tail -n 4 | grep -c '^==> ALSO UNMEASURED: the display was off by the time the hosted suite ended')" "7:1"
+
+# ---------------------------------------------------------------------------
+# THE CLICK TESTS ARE NOT MEASURED ON A LOCKED SCREEN (ovation#922).
+#
+# A locked screen takes no real click, so the runner reads the lock before the
+# hosted suite and, while it is locked, runs that suite without the suites that
+# send real clicks, names them, and ends with its own code: never a pass for
+# them (R1) and never a failure for a test that could not be measured (R2).
+#
+# THE READINGS ARE THIS MAC'S OWN SHAPE, from `ioreg -n Root -d1`: the console
+# users line, which carries the lock key only while the screen is locked.
+# ---------------------------------------------------------------------------
+LOCK922="$WORK/lock922"; rm -rf "$LOCK922"; mkdir -p "$LOCK922/OvationHostedTests/More"
+printf '%s\n' '    | "IOConsoleUsers" = ({"kCGSSessionOnConsoleKey"=Yes,"CGSSessionScreenIsLocked"=Yes})' > "$LOCK922/locked.txt"
+printf '%s\n' '    | "IOConsoleUsers" = ({"kCGSSessionOnConsoleKey"=Yes})' > "$LOCK922/unlocked.txt"
+printf '%s\n' '+-o Root  <class IORegistryEntry, id 0x100000100>' > "$LOCK922/no-console.txt"
+# Three hosted files: one clicks, one sweeps from an extension in a folder of
+# its own, and one only hosts a window, which sends no click.
+printf '%s\n' 'import Testing' '@MainActor' '@Suite(.timeLimit(.minutes(1)))' 'struct ClickingTests {' \
+    '    @Test func one() throws { try RealClick.click(at: .zero, in: window) }' '}' \
+    > "$LOCK922/OvationHostedTests/ClickingTests.swift"
+printf '%s\n' 'extension SweepingTests {' \
+    '    @Test func two() throws { _ = try RealClick.sweep(x: 1, in: window) {} }' '}' \
+    > "$LOCK922/OvationHostedTests/More/SweepingTests.swift"
+printf '%s\n' 'struct HostingOnlyTests {' \
+    '    @Test func three() { let window = RealClick.host(Text(""), size: .zero) }' '}' \
+    > "$LOCK922/OvationHostedTests/HostingOnlyTests.swift"
+HOSTED_SAYS_SKIPS='echo "HOSTED-RAN SKIPPING=${OVATION_HOSTED_SKIP_TESTING:-none}"'
+
+run_lock() {
+    OVATION_SCREEN_LOCK_COMMAND="$1" OVATION_HOSTED_TESTS_ROOT="$LOCK922" \
+        run_runner "${2:-$HOSTED_SAYS_SKIPS; $HOSTED_PASSES}"
+}
+
+OUT922A="$(run_lock "cat '$LOCK922/locked.txt'")"; ST922A=$?
+check "a locked screen ends a passing run with its own code, neither a pass nor a failure" "$ST922A" "9"
+check "and says in one line, before the suite, that the click tests are not measured" \
+    "$(count_of "$OUT922A" '^==> NOT MEASURED: the screen is locked')" "1"
+check "and the hosted suite still runs, without the suites that send real clicks" \
+    "$(count_of "$OUT922A" '^HOSTED-RAN SKIPPING=OvationHostedTests/ClickingTests OvationHostedTests/SweepingTests$')" "1"
+check "and a suite that only hosts a window is not among them" \
+    "$(count_of "$OUT922A" 'HostingOnlyTests')" "0"
+check "and the end names them as not measured" \
+    "$(printf '%s\n' "$OUT922A" | tail -n 4 | grep -c '^==> The click tests are NOT MEASURED: .*OvationHostedTests/ClickingTests')" "1"
+
+OUT922B="$(run_lock "cat '$LOCK922/locked.txt'" "$HOSTED_SAYS_SKIPS; exit 65")"; ST922B=$?
+check "a real failure in the rest of the hosted suite still fails a locked run, with the suite's own code" "$ST922B" "65"
+check "and the end still says the click tests were not measured" \
+    "$(printf '%s\n' "$OUT922B" | tail -n 4 | grep -c '^==> ALSO NOT MEASURED: the click tests')" "1"
+
+OUT922C="$(run_lock "cat '$LOCK922/unlocked.txt'")"; ST922C=$?
+check "an unlocked screen runs every hosted suite, and the run passes" \
+    "$ST922C:$(count_of "$OUT922C" '^HOSTED-RAN SKIPPING=none$'):$(count_of "$OUT922C" 'NOT MEASURED')" "0:1:0"
+
+OUT922D="$(run_lock "exit 1")"; ST922D=$?
+check "a lock reading that fails says so, and every hosted suite runs, each click refusing for itself on a locked screen" \
+    "$ST922D:$(count_of "$OUT922D" '^==> NOTE: could not tell whether the screen is locked'):$(count_of "$OUT922D" '^HOSTED-RAN SKIPPING=none$')" "0:1:1"
+
+OUT922E="$(run_lock "cat '$LOCK922/no-console.txt'")"; ST922E=$?
+check "a reading with no console user is said to be unreadable too, never taken as unlocked" \
+    "$ST922E:$(count_of "$OUT922E" '^==> NOTE: could not tell whether the screen is locked')" "0:1"
+
+OUT922F="$(OVATION_HOSTED_TESTS_ROOT="$LOCK922" run_runner "$HOSTED_SAYS_SKIPS; $HOSTED_PASSES")"; ST922F=$?
+check "a staged run that names no lock reading reads none" \
+    "$ST922F:$(count_of "$OUT922F" 'screen is locked|whether the screen')" "0:0"
+
+OUT922G="$(OVATION_SCREEN_LOCK_COMMAND="cat '$LOCK922/locked.txt'" OVATION_HOSTED_TESTS_ROOT="$LOCK922" \
+    ONLY_HOSTED='echo HOSTED-922G-RAN; echo "Test run with 1 test in 1 suite passed"' \
+    only_run --only OvationHostedTests/ClickingTests/one)"; ST922G=$?
+check "a run narrowed to a click suite on a locked screen runs no hosted suite, and ends not measured" \
+    "$ST922G:$(count_of "$OUT922G" 'HOSTED-922G-RAN'):$(count_of "$OUT922G" '^==> NOT MEASURED: the screen is locked')" "9:0:1"
+check "and takes neither test lock for it" \
+    "$(count_of "$OUT922G" 'Holding both locks')" "0"
+
+OUT922H="$(OVATION_SCREEN_LOCK_COMMAND="cat '$LOCK922/locked.txt'" OVATION_HOSTED_TESTS_ROOT="$LOCK922" \
+    ONLY_HOSTED='echo HOSTED-922H-RAN; echo "Test run with 1 test in 1 suite passed"' \
+    only_run --only OvationHostedTests/HostingOnlyTests)"; ST922H=$?
+check "a run narrowed to a suite that sends no click runs and passes on a locked screen" \
+    "$ST922H:$(count_of "$OUT922H" 'HOSTED-922H-RAN'):$(count_of "$OUT922H" 'NOT MEASURED')" "0:1:0"
+
+# The shell suites' 2 is a refusal at the push gate wherever the Xcode phase
+# ran, and the lock's 9 is not always one, so a run with both ends with the 2.
+clear_suites
+stage_suite "a-cannot" 2
+OUT922I="$(OVATION_SCREEN_LOCK_COMMAND="cat '$LOCK922/locked.txt'" OVATION_HOSTED_TESTS_ROOT="$LOCK922" \
+    shell_run)"; ST922I=$?
+clear_suites
+check "a shell suite that could not measure keeps its 2 on a locked screen, and the end says both" \
+    "$ST922I:$(printf '%s\n' "$OUT922I" | tail -n 8 | grep -c 'NOT MEASURED: the click tests')" "2:1"
 
 
 # EVERY INVOCATION OF THE REAL RUNNER SETS BOTH MACHINE SEAMS (ovation#152).

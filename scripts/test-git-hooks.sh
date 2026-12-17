@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 110
+harness_begin "git hooks tests" 115
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -161,6 +161,15 @@ check "and says the display was off, that the runner could not wake it or keep i
     "$(printf '%s' "$OUT7B" | grep -c 'pre-push: the display was off'):$(printf '%s' "$OUT7B" | grep -c 'the runner could not wake it or keep it on'):$(printf '%s' "$OUT7B" | grep -c 'Push again once the display is on')" "1:1:1"
 check "and never calls it a red suite" \
     "$(printf '%s' "$OUT7B" | grep -c 'the suite is RED')" "0"
+
+# 7c. A run whose click tests a locked screen left out (its exit 9, ovation#922)
+#     refuses a push it cannot place: a push whose change can reach what those
+#     tests drive waits for an unlocked screen, and one nobody can place might.
+OUT7C="$(hook "exit 9")"; ST7C=$?
+check "a run whose click tests a locked screen left unmeasured refuses a push it cannot place" \
+    "$([ "$ST7C" -ne 0 ] && echo nonzero || echo zero):$(printf '%s' "$OUT7C" | grep -c 'Push refused')" "nonzero:1"
+check "and says the screen was locked and when to push again, never that the suite was red" \
+    "$(printf '%s' "$OUT7C" | grep -c 'the screen was locked, so the click tests were not measured'):$(printf '%s' "$OUT7C" | grep -c 'Push again once the screen is unlocked'):$(printf '%s' "$OUT7C" | grep -c 'the suite is RED')" "1:1:0"
 
 # 8. The documented escape hatch works, and SAYS it was used. An override that
 #    can happen quietly is one that happens by accident.
@@ -560,6 +569,22 @@ check "and it names the remedy, which is a thing this machine can actually do" \
 OUT135F="$( cd "$G4" && env -u SKIP_TEST_RUN bash "$G4/scripts/git-hooks/pre-push" < /dev/null 2>&1 )"; ST135F=$?
 check "and a push it cannot read refuses rather than being waved through" \
     "$([ "$ST135F" -ne 0 ] && echo refused || echo allowed)" "refused"
+
+# ovation#922. CLICK TESTS A LOCKED SCREEN LEFT OUT. Dan's decision (2026-12-14):
+# everything else ran and gated, and the click tests are listed as not measured;
+# a push whose change can reach what they drive waits for an unlocked screen.
+G922="$(stage_tree gate922 9)"
+B922="$(commit_file "$G922" "docs/one.md")"
+P922="$(commit_file "$G922" "OvationTests/PureThing.swift")"
+OUT922A="$(hook_with_range "$G922" "refs/heads/main $P922 refs/heads/main $B922")"; ST922A=$?
+check "a push the click tests cannot reach is allowed with them unmeasured on a locked screen" \
+    "$ST922A:$(printf '%s' "$OUT922A" | grep -c 'unmeasured on this machine: the click tests (the screen was locked)')" "0:1"
+check "and the gate does not call that run green" \
+    "$(printf '%s' "$OUT922A" | grep -ci 'suite is green')" "0"
+V922="$(commit_file "$G922" "Ovation/Views/Row.swift")"
+OUT922B="$(hook_with_range "$G922" "refs/heads/main $V922 refs/heads/main $P922")"; ST922B=$?
+check "a push that changes what the click tests drive is refused on a locked screen, naming the path" \
+    "$([ "$ST922B" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT922B" | grep -c 'Ovation/Views/Row.swift is in this push, and the click tests may reach it')" "refused:1"
 
 # SEEN TO FAIL (L1). The refusal above is the whole reason the stub staging is
 # derived from the hook, so it has to be shown firing rather than assumed.
