@@ -16,15 +16,15 @@ extension ShellView {
         guard let write = writeCorrection else { return }
         switch change {
         case .dueDate, .shootDay: guard dateGoesOut(on: invoice) else { return }
-        case .open, .startTime, .endTime, .addLine, .line, .removeLine, .discard: break
+        case .open, .startTime, .endTime, .addLine, .line, .hourlyLine, .removeLine, .removeShoot, .discard: break
         }
         let refusal = await write(invoice, change)
         landed(on: invoice) { held in
             switch change {
             case .dueDate: held.dateAnswered(refusal)
             case .shootDay: held.dateAnswered(refusal, fromTheHead: true)
-            case .addLine, .line, .removeLine: held.refusedLine = refusal
-            case .open, .startTime, .endTime, .discard: held.headAnswered(refusal)
+            case .addLine, .line, .hourlyLine, .removeLine: held.refusedLine = refusal
+            case .open, .startTime, .endTime, .removeShoot, .discard: held.headAnswered(refusal)
             }
             // A waiting correction takes the payment sheet off the screen, so the
             // sheet is closed with it: one left flagged open would refuse a new
@@ -53,6 +53,11 @@ extension ShellView {
                 askAboutTheCorrection(.discard(invoice, question: facts.discardQuestion,
                                                consequence: facts.discardConsequence,
                                                refusal: facts.whyNotDiscarded))
+            },
+            askToRemoveShoot: { day in
+                guard let removal = day.removal else { return }
+                askAboutTheCorrection(.removeShoot(invoice, shoot: day.shoot, question: removal.question,
+                                                   consequence: removal.consequence))
             })
         guard reviewer != nil else { return controls }
         controls.review = {
@@ -89,7 +94,7 @@ extension ShellView {
             onScreen?.correctionAsking = asking
         case .close:
             onScreen?.correctionAsking = nil
-        case .discard, .wentOut, .didNotGoOut:
+        case .discard, .wentOut, .didNotGoOut, .removeShoot:
             onScreen?.correctionAsking = asking
             Task { await answeredTheCorrectionPanel(of: asking.invoice, effect) }
         }
@@ -110,6 +115,9 @@ extension ShellView {
         case .discard:
             guard let write = writeCorrection else { return }
             refusal = await write(invoice, .discard)
+        case .removeShoot(let shoot):
+            guard let write = writeCorrection else { return }
+            refusal = await write(invoice, .removeShoot(shoot))
         case .nothing, .close:
             return
         }

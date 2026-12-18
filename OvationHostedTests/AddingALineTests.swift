@@ -19,7 +19,7 @@ import ViewInspector
 /// the platform reports; and Escape is the platform's exit command, driven as
 /// that command. Both reach exactly the handlers the platform calls.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct AddingALineTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
@@ -123,7 +123,6 @@ struct AddingALineTests {
     func newTypeFloats() async throws {
         let screen = screen(Written())
         let window = RealClick.host(screen, size: Self.window)
-        defer { window.close() }
         try await Self.step(screen) { view in
             try view.find(button: "Add a line").tap()
         }
@@ -155,7 +154,6 @@ struct AddingALineTests {
     func anotherDateClosesOnEscape() async throws {
         let screen = InvoiceScreenView(presenter: presenter, close: {}, setDueDate: { _ in })
         let window = RealClick.host(screen, size: Self.window)
-        defer { window.close() }
         try await Self.step(screen) { view in
             let ask = try #require(try view.find(DueDateControl.self).actualView().askAnotherDate,
                                    "the screen offers no Another date")

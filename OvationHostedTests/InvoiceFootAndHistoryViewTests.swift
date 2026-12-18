@@ -9,7 +9,7 @@ import ViewInspector
 /// ovation#548 and ovation#556. The invoice screen's second foot word and its history
 /// pane, pressed the way Dan presses them and asserted by what each hands back (L442).
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct InvoiceFootAndHistoryViewTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
@@ -133,10 +133,8 @@ struct InvoiceFootAndHistoryViewTests {
             .onPreferenceChange(InvoiceScreenView.InvoiceBodyWidth.self) { seen.width = $0 }
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 560),
                               styleMask: [.titled], backing: .buffered, defer: false)
-        window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: measured)
-        window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
-        window.orderBack(nil)
+        HostedWindows.offscreen(window)
         window.layoutIfNeeded()
         window.displayIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))

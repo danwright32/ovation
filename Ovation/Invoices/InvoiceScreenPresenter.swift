@@ -45,9 +45,8 @@ final class InvoiceScreenPresenter {
         /// waiting, not something that has gone wrong (PRD 5.45).
         let amountIsAWord: Bool
         /// What Change on this line starts from, or nil where the line carries no
-        /// Change: every line of an invoice with no correction waiting, the shoot's
-        /// own line, and a line charged by hours of its own, since the panel asks
-        /// for one amount (ovation#951, PRD 11d).
+        /// Change: every line of an invoice with no correction waiting, and the
+        /// shoot's own line, whose times price it (ovation#951, PRD 11c).
         var changes: LineChange?
     }
 
@@ -57,8 +56,34 @@ final class InvoiceScreenPresenter {
         let line: UUID
         /// What the line is charged as now, which the panel's title and chooser say.
         let name: String
-        /// Its amount as a person would type it.
+        /// Its amount as a person would type it, or as its hours and rate work it
+        /// out where it is charged by its own hours.
         let amount: String
+        /// Its hours and rate where it is charged by its own hours, which its panel
+        /// changes in place of the amount (ovation#995, PRD 11k). Nil on a flat line.
+        let hourly: Hourly?
+
+        init(line: UUID, name: String, amount: String, hourly: Hourly? = nil) {
+            self.line = line
+            self.name = name
+            self.amount = amount
+            self.hourly = hourly
+        }
+
+        struct Hourly: Equatable {
+            let hours: String
+            let rate: String
+
+            /// What `hours` at `rate` comes to, by the rule every hourly line is
+            /// priced by, or nil where either cannot be read or the hours are not
+            /// above zero: that is a line the corrector refuses, and the panel says
+            /// no figure for it rather than one it would not save.
+            static func workedOut(hours: String, rate: String) -> Money? {
+                guard let typed = Hundredths.read(hours), typed > 0,
+                      let rate = Money.read(rate) else { return nil }
+                return InvoiceCharges.Line.amount(billedHours: Hours(hundredths: typed), unitAmount: rate)
+            }
+        }
     }
 
     /// One row of the money block, label and figure.
@@ -491,6 +516,17 @@ final class InvoiceScreenPresenter {
             /// The day a refused typed date shows as its example: the shoot's own,
             /// or the day the screen was read on where it has none.
             let example: BusinessDate
+            /// What Remove at the end of its row asks, or nil where the shoot is
+            /// the correction's only one, which stays (ovation#992, PRD 11l).
+            var removal: ShootRemoval?
+        }
+
+        /// The question Remove asks before a shoot comes off, and what it changes.
+        struct ShootRemoval: Equatable {
+            let question: String
+            /// The lines that come off with it and the total that is left, worked
+            /// out from what the correction holds now.
+            let consequence: String
         }
 
         /// Above the client's name: that this is a correction and is not sent, and
@@ -569,12 +605,16 @@ final class InvoiceScreenPresenter {
         let mayChange = waiting.map { !$0.sendMayHaveGone } ?? false
         shoot = Self.shootLine(drawn)
         lines = Self.rows(of: drawn) { line in
-            guard mayChange, line.isFlat else { return nil }
+            guard mayChange, line.shootID == nil else { return nil }
             // The figure's formatter writes no sign, and a field that dropped one
             // would turn an amount taken off into a charge on Save.
+            func typed(_ money: Money) -> String { (money < .zero ? "-" : "") + PDFText.amount(money) }
+            guard let hours = line.hours else {
+                return LineChange(line: line.id, name: line.summary, amount: typed(line.unitAmount))
+            }
             return LineChange(line: line.id, name: line.summary,
-                              amount: (line.unitAmount < .zero ? "-" : "")
-                                  + PDFText.amount(line.unitAmount))
+                              amount: typed(drawn.charges.amount(of: line)),
+                              hourly: .init(hours: PDFText.hoursSaid(hours), rate: typed(line.unitAmount)))
         }
         // WHAT THE CLIENT HAS, asked of the invoice whether or not a correction
         // waits, because the band's action sends that version.
@@ -870,7 +910,8 @@ final class InvoiceScreenPresenter {
                 return Correcting.ShootDay(
                     shoot: timed.shoot.id, name: timed.shoot.name,
                     day: day.flatMap(BusinessCalendar.shortDate) ?? "",
-                    example: day ?? today)
+                    example: day ?? today,
+                    removal: removal(of: timed.shoot, from: drawn.charges))
             } : [],
             discardQuestion: CorrectInvoice.discardQuestion(number: invoice.number),
             discardConsequence: CorrectInvoice.discardConsequence(number: invoice.number, total: told),
@@ -880,6 +921,34 @@ final class InvoiceScreenPresenter {
             sendQuestion: CorrectInvoice.sendQuestion(number: invoice.number),
             wentOutQuestion: CorrectInvoice.wentOutQuestion(number: invoice.number),
             foot: foot)
+    }
+
+    /// What Remove asks of one shoot (D24): the shoot and its date, every line that
+    /// comes off with it, and the total left. Nil where the rule keeps the shoot.
+    ///
+    /// ASKED OF THE SAME RULE THE CORRECTOR RUNS, `InvoiceCharges.removingShoot`,
+    /// so the lines named and the total said are the ones Remove the shoot leaves.
+    private static func removal(of shoot: InvoiceCharges.Shoot,
+                                from charges: InvoiceCharges) -> Correcting.ShootRemoval? {
+        guard let left = try? charges.removingShoot(shoot.id) else { return nil }
+        let date = shoot.when.flatMap { BusinessCalendar.shortDate($0.day) }
+        let going = charges.lines.filter { $0.shootID == shoot.id }.map { line -> String in
+            guard let hours = charges.billedHours(of: line) else { return line.summary }
+            let unit = hours == Hours(whole: 1) ? "hour" : "hours"
+            return "\(PDFText.hoursSaid(hours)) \(unit) for \(PDFText.amount(charges.amount(of: line)))"
+        }
+        let lines: String
+        switch going.count {
+        case 0: lines = "Nothing it prices comes off the correction"
+        case 1: lines = "Its line, \(going[0]), comes off the correction"
+        default:
+            lines = "Its lines, \(going.dropLast().joined(separator: ", ")) and \(going.last ?? ""), "
+                + "come off the correction"
+        }
+        let total = priceOrNil(left.pricing.total).map { ", and the total becomes \($0)." }
+            ?? ", and its total is worked out once every shoot left has its times."
+        return Correcting.ShootRemoval(question: "Remove \(shoot.name)\(date.map { ", \($0)" } ?? "")?",
+                                       consequence: lines + total)
     }
 
     /// THE ROUNDING IS NEVER SILENT, AND IT SAYS WHICH RULE MOVED THE FIGURE, which
@@ -951,15 +1020,14 @@ final class InvoiceScreenPresenter {
             return "No shoot on this invoice"
         }
         var parts = [first.name]
-        if shoots.count > 1 {
-            // PRD 5.1a puts more than one shoot on a combined invoice, and the head
-            // names the first with a count rather than a list that would not fit.
-            parts.append("and \(shoots.count - 1) more")
-        }
         if let day = first.when?.day, let written = BusinessCalendar.shortDate(day) {
             parts.append(written)
         }
-        return parts.joined(separator: ", ")
+        // PRD 5.1a puts more than one shoot on a combined invoice, and the head
+        // names the first and its date, then a count rather than a list that would
+        // not fit (D26).
+        let more = shoots.count > 1 ? " and \(shoots.count - 1) more" : ""
+        return parts.joined(separator: ", ") + more
     }
 
     /// Every row the table draws.

@@ -28,7 +28,10 @@ struct CorrectionScreenPresenterTests {
 
         /// - Parameter year: the year the invoice is dated, sent and paid in.
         /// - Parameter paid: whether the check for the whole of it was recorded.
-        init(year: Int = 2026, paid: Bool = true, today: String = "2026-10-06") throws {
+        /// - Parameter matinee: whether the invoice also covers the next day's
+        ///   matinee, 2:00 to 4:00 PM, as the design's two shoot frames draw.
+        init(year: Int = 2026, paid: Bool = true, today: String = "2026-10-06",
+             matinee: Bool = false) throws {
             container = try OvationSchema.container(inMemory: true)
             context = ModelContext(container)
             self.today = try CorrectionScreenPresenterTests.day(today)
@@ -48,6 +51,16 @@ struct CorrectionScreenPresenterTests {
             made.add(shoot)
             made.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
                                      describedAs: "Concert photography", for: shoot))
+            if matinee {
+                let next = Shoot(name: "Side by Side matinee",
+                                 when: .dayOnly(try CorrectionScreenPresenterTests.day("\(year)-08-30")),
+                                 venue: "Cedar Hill Arts Center")
+                next.shotFrom = ClockTime("14:00")
+                next.shotUntil = ClockTime("16:00")
+                made.add(next)
+                made.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 250),
+                                         describedAs: "Matinee photography", for: next))
+            }
             made.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
             made.add(LineItem.flat(Money(dollars: 75), describedAs: "Album design"))
             let sent = try CorrectionScreenPresenterTests.day("\(year)-09-12")
@@ -199,18 +212,86 @@ struct CorrectionScreenPresenterTests {
         #expect(correcting.shootDays.map(\.shoot) == screen.shoots.map(\.charged))
     }
 
-    @Test("a line charged by hours of its own carries no Change, since its panel asks for one amount")
-    func alineByItsOwnHoursCarriesNoChange() async throws {
+    @Test("a line charged by hours of its own carries Change, starting from its hours, its rate and the amount they make")
+    func alineByItsOwnHoursCarriesChange() async throws {
         let world = try World()
-        world.invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 100),
+        world.invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 75),
+                                          describedAs: "Editing", for: nil))
+        world.invoice.add(LineItem.hourly(hours: Hours(quarters: 5), at: Money(dollars: 80),
                                           describedAs: "Retouching", for: nil))
         try world.context.save()
         try await world.make(.open)
 
-        let retouching = try #require(try world.screen().lines.first { $0.describes == "Retouching" })
+        let lines = try world.screen().lines
+        let editing = try #require(lines.first { $0.describes == "Editing" }?.changes)
+        let retouching = try #require(lines.first { $0.describes == "Retouching" }?.changes)
 
-        #expect(retouching.changes == nil)
-        #expect(retouching.amount == "200.00")
+        #expect(editing.name == "Editing")
+        #expect(editing.amount == "150.00")
+        #expect(editing.hourly == .init(hours: "2", rate: "75.00"))
+        #expect(retouching.hourly == .init(hours: "1.25", rate: "80.00"))
+        #expect(retouching.amount == "100.00")
+        #expect(lines.first { $0.describes == "Gallery prints" }?.changes?.hourly == nil,
+                "a flat line was given hours to change")
+    }
+
+    @Test("the hourly panel works its amount out from the hours and the rate typed, and from nothing it cannot read",
+          arguments: [("2", "75.00", "150.00"), ("1.5", "80", "120.00"), ("1.25", "$80.00", "100.00"),
+                      ("0", "75.00", nil), ("-2", "75.00", nil), ("", "75.00", nil), ("2", "", nil),
+                      ("two", "75.00", nil)] as [(String, String, String?)])
+    func theAmountIsWorkedOut(hours: String, rate: String, amount: String?) {
+        #expect(InvoiceScreenPresenter.LineChange.Hourly.workedOut(hours: hours, rate: rate)
+                    .map(PDFText.amount) == amount)
+    }
+
+    // MARK: D23 to D26: an invoice with several shoots
+
+    @Test("with several shoots the head names the first shoot and its date, then how many more")
+    func theHeadCountsTheOtherShoots() async throws {
+        let world = try World(matinee: true)
+        try await world.openAndEndAtNine()
+
+        #expect(try world.screen().shoot == "Side by Side concert, 29 Aug 2026 and 1 more")
+    }
+
+    @Test("each shoot of a correction with several asks before it comes off, naming its date, its line and the total it becomes")
+    func eachShootAsksBeforeItComesOff() async throws {
+        let world = try World(matinee: true)
+        try await world.openAndEndAtNine()
+
+        let days = try #require(try world.screen().correction).shootDays
+        #expect(days.map(\.name) == ["Side by Side concert", "Side by Side matinee"])
+        #expect(days.last?.removal == .init(
+            question: "Remove Side by Side matinee, 30 Aug 2026?",
+            consequence: "Its line, 2 hours for 500.00, comes off the correction, and the total becomes 691.36."))
+        #expect(days.first?.removal?.question == "Remove Side by Side concert, 29 Aug 2026?")
+    }
+
+    @Test("the question names every line a shoot prices, from what the correction holds now")
+    func theQuestionNamesEveryLine() async throws {
+        let world = try World(matinee: true)
+        let matinee = try #require(world.invoice.shoots.first { $0.name == "Side by Side matinee" })
+        world.invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 100),
+                                          describedAs: "Matinee travel", for: matinee))
+        try world.context.save()
+        try await world.openAndEndAtNine()
+        let shoot = try #require(try world.screen().shoots.last)
+        try await world.make(.endTime(shoot: shoot.charged, try #require(ClockTime("17:00"))))
+
+        let removal = try #require(try world.screen().correction?.shootDays.last?.removal)
+        #expect(removal.consequence == "Its lines, 3 hours for 750.00 and 3 hours for 300.00, come off the "
+                    + "correction, and the total becomes 691.36.")
+    }
+
+    @Test("a correction with one shoot offers no way to remove it, since the last shoot stays")
+    func theOnlyShootOffersNoRemove() async throws {
+        let world = try World()
+        try await world.openAndEndAtNine()
+
+        let days = try #require(try world.screen().correction).shootDays
+        #expect(days.count == 1)
+        #expect(days.first?.removal == nil)
+        #expect(try world.screen().shoot == "Side by Side concert, 29 Aug 2026")
     }
 
     @Test("a correction whose send may have gone out is drawn with nothing to change, and Discard is answered before it is asked")

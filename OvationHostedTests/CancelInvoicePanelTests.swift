@@ -19,7 +19,7 @@ import ViewInspector
 /// `OvationTests/CancelInvoiceTests.swift`. This holds that the value reaches the
 /// screen, in order, and that pressing its words does what they say.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct CancelInvoicePanelTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)  // 12 Nov 2026
@@ -245,7 +245,6 @@ struct CancelInvoicePanelTests {
                                          writer: Self.realWriter(world, heard),
                                          host: { hosted.window = RealClick.host($0, size: CGSize(width: 1180, height: 820)) })
         let window = try #require(hosted.window)
-        defer { window.close() }
         _ = try await Self.wait(in: shell) { $0.panel != nil }
         try #require(try await Self.look(at: shell).panel != nil, "the menu's action opened no panel, so Escape has nothing to close")
 

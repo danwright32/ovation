@@ -26,7 +26,7 @@ import Testing
 @testable import Ovation
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct InvoiceSettingsShotTests {
 
     private static var outputDirectory: URL? {

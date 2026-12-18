@@ -250,6 +250,75 @@ struct InvoiceCorrectorTests {
         #expect(InvoiceChargesRefusal.onlyShoot.sentence.contains("cancel the invoice"))
     }
 
+    @Test("Remove shoot from the screen takes the shoot and its line off the correction, and never the only shoot")
+    func theScreenRemovesAShoot() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        try world.save()
+        let id = invoice.persistentModelID
+        try await world.corrector().make(.open, on: id, day: World.today)
+        let sent = try world.reread(invoice).charges
+        let concert = try #require(sent.shoots.first)
+        let rehearsal = try #require(sent.shoots.last)
+
+        try await world.corrector().make(.removeShoot(rehearsal.id), on: id, day: World.today)
+
+        let held = try #require(try world.reread(invoice).correction).charges
+        #expect(held.shoots.map(\.id) == [concert.id])
+        #expect(held.lines.map(\.summary) == ["Concert photography", "Gallery prints"])
+        await #expect(throws: InvoiceChargesRefusal.onlyShoot) {
+            try await world.corrector().make(.removeShoot(concert.id), on: id, day: World.today)
+        }
+        #expect(try #require(try world.reread(invoice).correction).charges == held)
+        #expect(try world.reread(invoice).charges == sent, "the sent invoice moved")
+    }
+
+    @Test("a written line priced by its own hours is changed by its hours and rate, keeping its hours as hours")
+    func theScreenChangesAnHourlyLine() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 75), describedAs: "Editing"))
+        let album = world.serviceType("Album design", usually: 75)
+        try world.save()
+        let id = invoice.persistentModelID
+        try await world.corrector().make(.open, on: id, day: World.today)
+        let sent = try world.reread(invoice).charges
+        let editing = try #require(sent.lines.last)
+        #expect(editing.hours == Hours(whole: 2))
+
+        try await world.corrector().make(.hourlyLine(editing.id, type: nil, hours: Hours(quarters: 13),
+                                                     rate: Money(dollars: 80)),
+                                         on: id, day: World.today)
+        var held = try #require(try world.reread(invoice).correction).charges
+        var line = try #require(held.lines.first { $0.id == editing.id })
+        #expect(line.hours == Hours(quarters: 13))
+        #expect(line.unitAmount == Money(dollars: 80))
+        #expect(line.summary == "Editing")
+        #expect(held.amount(of: line) == Money(dollars: 260))
+
+        try await world.corrector().make(.hourlyLine(editing.id, type: album.persistentModelID,
+                                                     hours: Hours(whole: 1), rate: Money(dollars: 90)),
+                                         on: id, day: World.today)
+        held = try #require(try world.reread(invoice).correction).charges
+        line = try #require(held.lines.first { $0.id == editing.id })
+        #expect(line.summary == "Album design")
+        #expect(line.serviceTypeID == album.id)
+        #expect(line.hours == Hours(whole: 1))
+
+        await #expect(throws: InvoiceChargesRefusal.hoursNotAboveZero) {
+            try await world.corrector().make(.hourlyLine(editing.id, type: nil, hours: .zero, rate: Money(dollars: 90)),
+                                             on: id, day: World.today)
+        }
+        let gallery = try #require(sent.lines.first { $0.summary == "Gallery prints" })
+        await #expect(throws: InvoiceChargesRefusal.flatChargeTakesNoHours) {
+            try await world.corrector().make(.hourlyLine(gallery.id, type: nil, hours: Hours(whole: 1),
+                                                         rate: Money(dollars: 60)),
+                                             on: id, day: World.today)
+        }
+        #expect(try #require(try world.reread(invoice).correction).charges == held)
+        #expect(try world.reread(invoice).charges == sent, "the sent invoice moved")
+    }
+
     // MARK: discarding
 
     @Test("discarding removes the correction and its rows, and the invoice stays as the client has it")

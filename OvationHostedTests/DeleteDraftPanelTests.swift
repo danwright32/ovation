@@ -13,7 +13,7 @@ import ViewInspector
 /// the panel draws them, that its controls move the form they were drawn from, and
 /// that the invoice screen opens it over a real draft.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct DeleteDraftPanelTests {
 
     private static func day(_ written: String) throws -> BusinessDate {
@@ -94,7 +94,6 @@ struct DeleteDraftPanelTests {
         let size = CGSize(width: 1064, height: 760)
         let asked = Asked()
         let window = RealClick.host(Self.panel(try Self.facts(), asked: asked), size: size)
-        defer { window.close() }
 
         #expect(RealKey.escape(in: window) != .notSent)
 
@@ -103,7 +102,6 @@ struct DeleteDraftPanelTests {
 
         let busy = Asked()
         let deleting = RealClick.host(Self.panel(try Self.facts(), asked: busy, isDeleting: true), size: size)
-        defer { deleting.close() }
 
         #expect(RealKey.escape(in: deleting) != .notSent)
 

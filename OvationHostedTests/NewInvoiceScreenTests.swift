@@ -16,7 +16,7 @@ import ViewInspector
 /// entry's own press, declared on the app's scene; the last case reads that entry
 /// off the real menu bar.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct NewInvoiceScreenTests {
 
     /// Noon in New York on 2026-11-12.
@@ -370,7 +370,6 @@ struct NewInvoiceScreenTests {
         let screen = InvoiceScreenView(presenter: presenter, close: {},
                                        changeFromScratch: { heard.changes.append($0) })
         let window = RealClick.host(screen, size: CGSize(width: 1064, height: 760))
-        defer { window.close() }
         try await screen.inspection.inspect { view in
             try view.find(button: "Set the date of the work").tap()
         }

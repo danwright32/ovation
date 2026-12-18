@@ -14,7 +14,7 @@ import ViewInspector
 /// (L442). So the floating sheet is drawn in a window of the sizes the design checks
 /// measure, and the card is found by its colour and measured.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct FloatingSheetTests {
 
     /// A colour the palette uses nowhere, so the card is found by it alone.
@@ -148,7 +148,6 @@ struct FloatingSheetTests {
         let sheet = FloatingSheet(below: 0, outside: { pressed.outside += 1 },
                                   escape: { pressed.escaped += 1 }) { Text("card") }
         let window = RealClick.host(sheet, size: Self.keyWindow)
-        defer { window.close() }
 
         #expect(RealKey.escape(in: window) == .keyEquivalent)
 
@@ -165,7 +164,6 @@ struct FloatingSheetTests {
             TextField("Name", text: .constant("typed")).frame(width: 200)
         }
         let window = RealClick.host(sheet, size: Self.keyWindow)
-        defer { window.close() }
         let field = try #require(Self.textField(in: window.contentView), "no field was drawn in the sheet")
         // The control: the field really holds focus, so the press starts from it.
         #expect(window.makeFirstResponder(field))
@@ -211,7 +209,6 @@ struct FloatingSheetTests {
             Text("card")
         }
         let window = RealClick.host(sheet, size: Self.keyWindow)
-        defer { window.close() }
 
         #expect(RealKey.escape(in: window) == .firstResponder)
         #expect(pressed.outside == 0)
@@ -229,7 +226,6 @@ struct FloatingSheetTests {
         let window = RealClick.host(Color.clear.reviewSamples(command),
                                     size: CGSize(width: OvationWindow.minimumWidth,
                                                  height: OvationWindow.minimumHeight))
-        defer { window.close() }
         command.press(.ordinary)
         try #require(command.showing == .ordinary, "the sample did not open, so Escape has nothing to close")
 

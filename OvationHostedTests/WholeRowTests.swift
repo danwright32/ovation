@@ -24,7 +24,7 @@ import Testing
 /// One minute is the smallest limit Swift Testing allows, and every case here
 /// takes well under a second.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct WholeRowTests {
 
     /// A value a binding can write into and a test can read back.
@@ -58,7 +58,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
 
         try RealClick.click(at: Self.onTheWords, in: window)
 
@@ -70,7 +69,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
 
         try RealClick.click(at: Self.atTheClearEnd, in: window)
 
@@ -88,7 +86,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
 
         try RealClick.click(at: Self.onTheWords, in: window)
         try RealClick.click(at: Self.atTheClearEnd, in: window)
@@ -104,7 +101,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
         #expect(RealClick.record.isEmpty, "hosting a window did not start a new record")
 
         try RealClick.click(at: Self.onTheWords, in: window)
@@ -148,7 +144,6 @@ struct WholeRowTests {
                                     size: Self.rowFrame.size,
                                     in: NSWindow(contentRect: Self.rowFrame, styleMask: [.borderless],
                                                  backing: .buffered, defer: false))
-        defer { window.close() }
 
         let error = #expect(throws: RealClick.NotDelivered.self) {
             try RealClick.click(at: Self.onTheWords, in: window, as: Self.anActiveApp)
@@ -177,7 +172,6 @@ struct WholeRowTests {
                                     size: Self.rowFrame.size,
                                     in: NeverKeyWindow(contentRect: Self.rowFrame, styleMask: [.titled],
                                                        backing: .buffered, defer: false))
-        defer { window.close() }
         let briefly = RealClick.Conditions(screenLocked: false, appActive: true, keyWithin: 0.05)
 
         let error = #expect(throws: RealClick.NotDelivered.self) {
@@ -203,7 +197,15 @@ struct WholeRowTests {
         override var isKeyWindow: Bool { key }
         // On the run loop and never the main queue: a case runs inside a block on
         // the main queue, so a block queued behind it waits until the case ends.
-        override func makeKey() { RunLoop.main.perform { self.key = true } }
+        // AppKit is handed key for real before the window says it is key, or
+        // another window stays AppKit's key window and a press here only makes
+        // this one key (ovation#1050).
+        override func makeKey() {
+            RunLoop.main.perform {
+                super.makeKey()
+                self.key = true
+            }
+        }
         override func sendEvent(_ event: NSEvent) {
             if event.type == .leftMouseDown { keyAtPress = key }
             super.sendEvent(event)
@@ -211,19 +213,28 @@ struct WholeRowTests {
     }
 
     /// The case on the runner: the window lost key once it was hosted, as when the
-    /// case before closes its own and AppKit hands key to another window.
+    /// case before closes its own and AppKit hands key to another window. That
+    /// other window is a real one here, made key after this one was hosted, so
+    /// the click is answered only where the window takes key from AppKit for real
+    /// (ovation#1050).
     @Test("a click into a window that lost key waits for its key to land before pressing")
     func aclickWaitsForKeyToLand() throws {
         var pressed = 0
         let late = LateKeyWindow(contentRect: Self.rowFrame, styleMask: [.titled], backing: .buffered, defer: false)
-        let window = RealClick.host(Button { pressed += 1 } label: { Self.row("Invoices") }.buttonStyle(.plain),
-                                    size: Self.rowFrame.size, in: late)
-        defer { window.close() }
+        _ = RealClick.host(Button { pressed += 1 } label: { Self.row("Invoices") }.buttonStyle(.plain),
+                           size: Self.rowFrame.size, in: late)
+        let other = Self.hostRow(Text("Elsewhere"))
         late.key = false
+        if NSApp.isActive {
+            #expect(NSApp.keyWindow === other, "the other window did not take key, so nothing here was taken from it")
+        }
 
         try RealClick.click(at: Self.onTheWords, in: late, as: Self.anActiveApp)
 
         #expect(late.keyAtPress == true, "the press reached the window while it was not key")
+        if NSApp.isActive {
+            #expect(NSApp.keyWindow === late, "the window said it was key while AppKit's key window was another")
+        }
         #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
     }
 
@@ -234,9 +245,7 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
-        let other = Self.hostRow(Text("Elsewhere"))
-        defer { other.close() }
+        _ = Self.hostRow(Text("Elsewhere"))
         #expect(!window.isKeyWindow, "the other window did not take key, so nothing here was waited for")
 
         try RealClick.click(at: Self.onTheWords, in: window)
@@ -252,7 +261,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
 
         let error = #expect(throws: RealClick.NotDelivered.self) {
             try RealClick.click(at: Self.onTheWords, in: window, as: RealClick.Conditions(screenLocked: true, appActive: NSApp.isActive))
@@ -280,8 +288,7 @@ struct WholeRowTests {
     @Test("hosting waits for its window to be ready, however long that takes")
     func hostingWaitsForTheWindowToBeReady() {
         let start = Self.now
-        let window = RealClick.host(Text("Invoices"), size: Self.rowFrame.size, as: Self.ready(after: 0.3))
-        defer { window.close() }
+        _ = RealClick.host(Text("Invoices"), size: Self.rowFrame.size, as: Self.ready(after: 0.3))
 
         #expect(Self.now - start >= 0.3, "hosting returned before its window was ready")
     }
@@ -291,7 +298,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
         let start = Self.now
 
         try RealClick.click(at: Self.onTheWords, in: window, as: Self.ready(after: 0.2))
@@ -307,7 +313,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
         let never = RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive, readyWithin: 0.05,
                                          notReady: { _ in "it was held back by the case" })
 
@@ -331,7 +336,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        defer { window.close() }
         let start = Self.now
         NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
 
@@ -352,7 +356,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5))))
-        defer { window.close() }
 
         try RealClick.click(at: Self.atTheClearEnd, in: window)
 
@@ -366,7 +369,6 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Expenses") }
             .buttonStyle(WholeTarget()).disabled(true))
-        defer { window.close() }
 
         try RealClick.click(at: Self.atTheClearEnd, in: window)
         try RealClick.click(at: Self.onTheWords, in: window)
@@ -384,7 +386,6 @@ struct WholeRowTests {
             .foregroundStyle(Color.black)
             .disabled(true)
         let window = Self.hostRow(word)
-        defer { window.close() }
 
         try RealClick.click(at: Self.atTheClearEnd, in: window)
         try RealClick.click(at: Self.onTheWords, in: window)
@@ -437,7 +438,6 @@ struct WholeRowTests {
         let view = ShellView(shell: shell, roster: roster,
                              problems: ProblemsStore(journal: InMemoryProblemsJournal()))
         let window = RealClick.host(view, size: CGSize(width: 1100, height: 720))
-        defer { window.close() }
         var reached: Set<Destination> = []
         // The title bar, the card and the rows, and not the foot, whose words
         // are controls of their own.
@@ -500,7 +500,6 @@ struct WholeRowTests {
         let view = ClientsView(presenter: ClientsPresenter(clients: clients),
                                selected: chosen.binding)
         let window = RealClick.host(view, size: CGSize(width: 1100, height: 1000))
-        defer { window.close() }
         let scroll = try #require(namesScrollView(in: window),
                                   "no scroll view at the names column, so the scroll bar it draws is unknown")
         scroll.scrollerStyle = style
@@ -547,7 +546,6 @@ struct WholeRowTests {
                              asks: "New type...", ask: { asked += 1 },
                              choose: { taken.insert($0.id) })
         let window = RealClick.host(list, size: CGSize(width: 186, height: 120))
-        defer { window.close() }
 
         try RealClick.sweep(x: 180, in: window, step: 2) {}
 
@@ -563,7 +561,6 @@ struct WholeRowTests {
                              asks: "New type...", ask: { asked += 1 },
                              choose: { taken.insert($0.id) })
         let window = RealClick.host(list, size: CGSize(width: 186, height: 120))
-        defer { window.close() }
 
         try RealClick.sweep(x: 22, in: window, step: 2) {}
 

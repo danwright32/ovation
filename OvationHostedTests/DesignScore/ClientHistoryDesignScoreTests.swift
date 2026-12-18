@@ -142,7 +142,7 @@ struct ClientHistoryWorld {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct ClientHistoryDesignScoreTests {
 
     static let specPath = "OvationHostedTests/DesignScore/ClientHistory/built.json"
