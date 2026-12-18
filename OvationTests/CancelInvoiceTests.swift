@@ -385,6 +385,61 @@ struct CancelInvoiceTests {
         InvoiceEditCommand.offersToEditAndResend(InvoiceEditCommand.Open(invoice))
     }
 
+    // MARK: the sent invoice's foot (ovation#1015, PRD 13d and 13e)
+
+    @Test("the Edit menu's entries are, in its order, Add a discount, the referral credit, Delete this draft, Edit and resend and Cancel this invoice, each drawn by its own rule")
+    func theMenuEntriesInOrder() throws {
+        let world = try World()
+        let titles = InvoiceEditCommand.Entry.allCases.map { InvoiceEditCommand.title($0, nil) }
+        #expect(titles == ["Add a discount", "Apply a referral credit", "Delete this draft",
+                           "Edit and resend", "Cancel this invoice"])
+        let cancelled = world.sentInvoice(number: 1_043)
+        cancelled.closure = .cancelled(on: World.today, reason: CancelInvoice.reason)
+        for invoice in [world.sentInvoice(number: 1_042), cancelled,
+                        world.sentInvoice(number: nil, sent: false),
+                        world.sentInvoice(number: 1_045, sent: false)] {
+            let open = InvoiceEditCommand.Open(invoice)
+            let drawn = InvoiceEditCommand.Entry.allCases.map { InvoiceEditCommand.draws($0, open) }
+            let ownRules = [InvoiceEditCommand.offersToAddADiscount(open), true,
+                            InvoiceEditCommand.offersToDeleteTheDraft(open),
+                            InvoiceEditCommand.offersToEditAndResend(open),
+                            InvoiceEditCommand.offersToCancel(open)]
+            #expect(drawn == ownRules)
+        }
+    }
+
+    @Test("a sent invoice's foot offers Edit and resend then Cancel this invoice exactly where the Edit menu offers each, on owed, paid and correction waiting invoices, and none on a cancelled invoice or a draft")
+    func theFootOffersWhatTheMenuOffers() throws {
+        let world = try World()
+        let owed = world.sentInvoice(number: 1_042)
+        let paid = world.sentInvoice(number: 1_043)
+        world.pay(paid, try #require(paid.total.price))
+        let beingCorrected = world.sentInvoice(number: 1_044)
+        beingCorrected.correction = InvoiceCorrection(openedOn: World.today,
+                                                      chargedUnder: beingCorrected.charges.taxStatus)
+        let cancelled = world.sentInvoice(number: 1_046)
+        cancelled.closure = .cancelled(on: World.today, reason: CancelInvoice.reason)
+        let draft = world.sentInvoice(number: nil, sent: false)
+
+        for invoice in [owed, paid, beingCorrected] {
+            let screen = world.screen(invoice)
+            #expect(screen.footMenuEntries == [.editAndResend, .cancel],
+                    "invoice \(invoice.number ?? 0)'s foot offers \(screen.footMenuEntries)")
+        }
+        #expect(world.screen(paid).footAction == .paidInFull, "the paid fixture is not paid, so it tests nothing")
+        #expect(world.screen(beingCorrected).footAction == .correction,
+                "the correction fixture has no correction waiting, so it tests nothing")
+        for invoice in [owed, paid, beingCorrected, cancelled] {
+            let screen = world.screen(invoice)
+            let open = screen.editMenuFacts
+            #expect(screen.footMenuEntries.contains(.cancel) == InvoiceEditCommand.offersToCancel(open))
+            #expect(screen.footMenuEntries.contains(.editAndResend)
+                        == InvoiceEditCommand.offersToEditAndResend(open))
+        }
+        #expect(world.screen(cancelled).footMenuEntries.isEmpty)
+        #expect(world.screen(draft).footMenuEntries.isEmpty)
+    }
+
     // MARK: the world
 
     @MainActor

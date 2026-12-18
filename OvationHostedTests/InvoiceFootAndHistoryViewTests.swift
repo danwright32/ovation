@@ -20,7 +20,8 @@ struct InvoiceFootAndHistoryViewTests {
     }
 
     /// A sent invoice for 375.00 plus tax, numbered 1123, created and sent.
-    private static func sent(_ context: ModelContext, paid: Bool = false) -> Invoice {
+    private static func sent(_ context: ModelContext, paid: Bool = false,
+                             charging: Money = Money(dollars: 375)) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
         client.email = "booker@example.com"
         context.insert(client)
@@ -28,7 +29,7 @@ struct InvoiceFootAndHistoryViewTests {
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity,
                               createdOn: .stamping(noon.addingTimeInterval(-10 * 86_400)))
         context.insert(invoice)
-        invoice.add(LineItem.flat(Money(dollars: 375), describedAs: "Photography"))
+        invoice.add(LineItem.flat(charging, describedAs: "Photography"))
         invoice.number = 1_123
         invoice.recordSendState(.sent(route: .ovationSentIt, at: noon.addingTimeInterval(-5 * 86_400)))
         if paid {
@@ -59,6 +60,8 @@ struct InvoiceFootAndHistoryViewTests {
         var toggled = 0
         /// The entries Open PDF was pressed on, by id, in order.
         var opened: [String] = []
+        /// The Edit menu's actions pressed in the foot, in order.
+        var menu: [InvoiceEditCommand.Entry] = []
     }
 
     // MARK: the foot (ovation#548)
@@ -110,6 +113,74 @@ struct InvoiceFootAndHistoryViewTests {
         let said = try Self.text(in: view)
         #expect(!said.contains("Remind"))
         #expect(!said.contains("Send a copy"))
+    }
+
+    // MARK: the Edit menu's actions in the foot (ovation#1015, PRD 13d and 13e)
+
+    /// The words drawn on the screen, in the order they are drawn, of the ones this
+    /// case names. Read as text rather than as buttons, because Record a payment is
+    /// an `ActionWord`, whose label is not a plain text.
+    private static func words(_ wanted: [String], in view: some View) throws -> [String] {
+        try text(in: view).filter(wanted.contains)
+    }
+
+    @Test("a sent invoice's foot reads Edit and resend, Cancel this invoice, Remind, Record a payment, in that order, and each of the first two runs what the Edit menu's entry runs")
+    func theFootCarriesTheMenuActionsInOrder() throws {
+        let asked = Asked()
+        let view = InvoiceScreenView(presenter: Self.present(Self.sent(try Self.context())), close: {},
+                                     resend: { _ in },
+                                     menuActions: [.editAndResend: { asked.menu.append(.editAndResend) },
+                                                   .cancel: { asked.menu.append(.cancel) }])
+        let order = ["Edit and resend", "Cancel this invoice", "Remind", "Record a payment"]
+        #expect(try Self.words(order, in: view) == order)
+
+        try Self.button("Edit and resend", in: view).tap()
+        try Self.button("Cancel this invoice", in: view).tap()
+        #expect(asked.menu == [.editAndResend, .cancel])
+    }
+
+    @Test("where the Edit menu's entry would run nothing, the foot's word is drawn and cannot be pressed, as Remind's is")
+    func nothingToRunDrawsTheWordUnpressable() throws {
+        let view = InvoiceScreenView(presenter: Self.present(Self.sent(try Self.context())), close: {})
+        #expect(try Self.button("Edit and resend", in: view).isDisabled())
+        #expect(try Self.button("Cancel this invoice", in: view).isDisabled())
+        #expect(try Self.button("Remind", in: view).isDisabled())
+    }
+
+    /// A sent invoice with a correction waiting on it, opened by the real corrector.
+    private static func beingCorrected() async throws -> Invoice {
+        let context = try Self.context()
+        let invoice = Self.sent(context)
+        try context.save()
+        try await InvoiceCorrector(modelContainer: context.container)
+            .make(.open, on: invoice.persistentModelID, day: today)
+        let wanted = invoice.persistentModelID
+        return try #require(try ModelContext(context.container).fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == wanted })
+    }
+
+    @Test("every action the Edit menu offers a sent invoice is a word in its foot: owed, paid, comped, and with a correction waiting")
+    func everyMenuActionIsInTheFoot() async throws {
+        let comped = Self.sent(try Self.context(), charging: Money(dollars: 0))
+        #expect(Self.present(comped).footAction == .none, "the comped invoice owes or is paid, so it tests nothing")
+        let invoices = [("owed", Self.sent(try Self.context())),
+                        ("paid", Self.sent(try Self.context(), paid: true)),
+                        ("comped", comped),
+                        ("correction waiting", try await Self.beingCorrected())]
+        for (name, invoice) in invoices {
+            let presenter = Self.present(invoice)
+            let open = presenter.editMenuFacts
+            #expect(open.sentStatus.wasSent, "the \(name) invoice is not sent, so it tests nothing")
+            // WHAT THE MENU OFFERS, read off the menu's own entries and rules rather
+            // than listed here, so an entry added to the menu is judged here too.
+            let offered = InvoiceEditCommand.Entry.allCases
+                .filter { InvoiceEditCommand.offers($0, open) }
+                .map { InvoiceEditCommand.title($0, open) }
+            #expect(!offered.isEmpty, "the menu offers the \(name) invoice nothing, so nothing was judged")
+            let view = InvoiceScreenView(presenter: presenter, close: {})
+            let drawn = try Self.words(offered, in: view)
+            #expect(drawn == offered, "the \(name) invoice's foot draws \(drawn) of what the menu offers, \(offered)")
+        }
     }
 
     // MARK: the history (ovation#556)
