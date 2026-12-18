@@ -106,6 +106,10 @@ struct InvoiceDocument: Equatable, Sendable {
     /// Label and value pairs: Bill to, Invoice, Issued.
     let strip: [[String]]
     let title: String
+    /// "Corrected October 6, 2026", the quiet line under the title on a page that
+    /// replaces one the client already had, or nil on a page that replaces none
+    /// (ovation#952).
+    let correctedLine: String?
     let columns: [String]
     /// One row per line item, in the invoice's order: description, the line
     /// beneath it, hours, rate, amount. An empty string is an empty cell.
@@ -166,12 +170,36 @@ struct InvoiceDocument: Equatable, Sendable {
     /// `refusalToRender` can ask about everything BELOW the number.
     private static let numberStandingInForOneNotYetIssued: Int64 = 1
 
+    /// Everything a page is drawn from, whichever record holds it: an invoice's own
+    /// rows, or a correction's charges with the money on the invoice it corrects.
+    /// One list, so the two pages cannot come to differ in what they read.
+    private struct Source {
+        let number: Int64
+        let clientName: String
+        let charges: InvoiceCharges
+        let lines: [PageLine]
+        let figures: SentFigures
+        let prices: InvoicePrices
+        let isPaidInFull: Bool
+        let settledOn: BusinessDate?
+        /// The day the correction this page carries went out, or goes out.
+        let correctedOn: BusinessDate?
+    }
+
+    /// One line of the page with the shoot printed beneath it, where it has one.
+    private struct PageLine {
+        let charge: InvoiceCharges.Line
+        let shootName: String?
+        let venue: String?
+        let day: BusinessDate?
+    }
+
     /// - Parameter numberIfUnissued: used in place of the invoice's own number, and
     ///   supplied only by `refusalToRender`. Nil everywhere else, so a real render
     ///   of an unnumbered invoice is still refused by name.
     init(invoice: Invoice, footer: InvoiceFooter, numberIfUnissued: Int64? = nil) throws {
         guard let number = invoice.number ?? numberIfUnissued else { throw Refusal.noNumber }
-        guard let invoiceDate = invoice.invoiceDate else { throw Refusal.noInvoiceDate }
+        guard invoice.invoiceDate != nil else { throw Refusal.noInvoiceDate }
         // THE CLIENT IS ASKED FOR BEFORE THE DUE DATE, because the due date is
         // counted from the client's standing terms, on a booked draft as on one
         // made from scratch (`Invoice.standingDueDate`). An invoice with neither is
@@ -182,15 +210,59 @@ struct InvoiceDocument: Equatable, Sendable {
         // for the compiler fault that depends on how files are batched (ovation#497).
         let billed = invoice.client
         guard let client = billed else { throw Refusal.noClient }
-        guard let dueDate = invoice.dueDate else { throw Refusal.noDueDate }
-        chargedUnder = invoice.taxStatusCharged
+        guard invoice.dueDate != nil else { throw Refusal.noDueDate }
         guard let figures = SentFigures(of: invoice), let prices = invoice.pricing.prices else {
             throw Refusal.notPricedYet
         }
+        let lines = invoice.orderedLineItems.map { item -> PageLine in
+            let shoot = item.shoot
+            return PageLine(charge: InvoiceCharges.Line.reading(item), shootName: shoot?.name,
+                            venue: shoot?.venue, day: shoot?.day)
+        }
+        try self.init(Source(number: number, clientName: client.name, charges: invoice.charges,
+                             lines: lines, figures: figures, prices: prices,
+                             isPaidInFull: invoice.isPaidInFull, settledOn: invoice.settledOn,
+                             correctedOn: invoice.correctedOn),
+                      footer: footer)
+    }
+
+    /// The page of the correction waiting on `invoice`: what the correction charges,
+    /// with the invoice's number, client and money as they stand once it is applied.
+    ///
+    /// DRAWN FROM THE SETTLEMENT THE APPLY WRITES, so once the correction is applied
+    /// a page drawn from the invoice says the same figures (ovation#952).
+    ///
+    /// - Parameter correctedOn: the day the correction goes out, printed under the
+    ///   title.
+    init(correcting invoice: Invoice, settlement: CorrectionSettlement, correctedOn: BusinessDate,
+         footer: InvoiceFooter) throws {
+        guard let number = invoice.number else { throw Refusal.noNumber }
+        let billed = invoice.client
+        guard let client = billed else { throw Refusal.noClient }
+        let charges = settlement.charges
+        guard charges.invoiceDate != nil else { throw Refusal.noInvoiceDate }
+        guard charges.dueDate != nil else { throw Refusal.noDueDate }
+        let lines = charges.lines.map { line -> PageLine in
+            let shoot = charges.shoot(of: line)
+            return PageLine(charge: line, shootName: shoot?.name, venue: shoot?.venue, day: shoot?.when?.day)
+        }
+        try self.init(Source(number: number, clientName: client.name, charges: charges, lines: lines,
+                             figures: settlement.figures, prices: settlement.prices,
+                             isPaidInFull: settlement.isPaidInFull, settledOn: settlement.settledOn,
+                             correctedOn: correctedOn),
+                      footer: footer)
+    }
+
+    private init(_ source: Source, footer: InvoiceFooter) throws {
+        let charges = source.charges
+        guard let invoiceDate = charges.invoiceDate else { throw Refusal.noInvoiceDate }
+        guard let dueDate = charges.dueDate else { throw Refusal.noDueDate }
+        chargedUnder = charges.taxStatus
+        let figures = source.figures
         self.figures = figures
-        // The invoice's own predicate, so the page and the send cannot disagree
+        // The charges' own predicate, so the page and the send cannot disagree
         // about what an oversized discount is (L16).
-        if invoice.refusals.contains(.discountExceedsSubtotal) { throw Refusal.discountExceedsSubtotal }
+        if charges.refusals.contains(.discountExceedsSubtotal) { throw Refusal.discountExceedsSubtotal }
         // The terms are the signed day count, so a due date before the invoice date
         // is refused below rather than read as due on receipt.
         guard let issued = PDFText.date(invoiceDate), let due = PDFText.date(dueDate),
@@ -214,11 +286,11 @@ struct InvoiceDocument: Equatable, Sendable {
         // The two are equal only when the deposit matches the bill exactly, and
         // a larger one would otherwise state this invoice is for an amount it is
         // not.
-        if invoice.isPaidInFull {
+        if source.isPaidInFull {
             // A RECEIPT WITHOUT THE DAY THE MONEY ARRIVED IS NOT DRAWN. The
             // placeholder for a missing required value is a detection, so it
             // refuses rather than printing a blank where a date belongs (L67).
-            guard let settledOn = invoice.settledOn,
+            guard let settledOn = source.settledOn,
                   let paidWritten = PDFText.date(settledOn)
             else { throw Refusal.unreadableDate }
             amountDueLabel = "Paid in full"
@@ -231,13 +303,20 @@ struct InvoiceDocument: Equatable, Sendable {
             amountDue = PDFText.money(figures.owed)
             dueLine = "by " + due
         }
-        strip = [["Bill to", client.name], ["Invoice", String(number)], ["Issued", issued]]
+        strip = [["Bill to", source.clientName], ["Invoice", String(source.number)], ["Issued", issued]]
         title = "Invoice"
+        // THE STRIP KEEPS ITS THREE PAIRS on a corrected page (Dan, 2026-12-14): the
+        // correction is said once, in a line read with the title.
+        if let correctedOn = source.correctedOn {
+            guard let written = PDFText.date(correctedOn) else { throw Refusal.unreadableDate }
+            correctedLine = "Corrected " + written
+        } else {
+            correctedLine = nil
+        }
         columns = ["Description", "Hours", "Rate", "Amount"]
-        let charges = invoice.charges
-        items = try invoice.orderedLineItems.map { try Self.row($0, pricedBy: charges) }
-        money = Self.moneyRows(invoice, prices: prices, figures: figures,
-                               taxed: invoice.taxStatusCharged?.isTaxed ?? true)
+        items = try source.lines.map { try Self.row($0, pricedBy: charges) }
+        money = Self.moneyRows(charges, prices: source.prices, figures: figures,
+                               taxed: charges.taxStatus?.isTaxed ?? true)
         // A BLOCK WITH NOTHING TO SAY IS LEFT OFF, rather than drawn as a heading
         // over a gap (ovation#319). The page is still BUILT when a required line is
         // missing, and that is deliberate: Dan reviews this page before sending,
@@ -262,25 +341,23 @@ struct InvoiceDocument: Equatable, Sendable {
     ///
     /// PRICED BY THE INVOICE'S CHARGES, the value its total is summed from, so a row
     /// and the total it adds into find the line's shoot the same way.
-    private static func row(_ item: LineItem, pricedBy charges: InvoiceCharges) throws -> [String] {
-        let charge = InvoiceCharges.Line.reading(item)
+    private static func row(_ line: PageLine, pricedBy charges: InvoiceCharges) throws -> [String] {
+        let charge = line.charge
         let billedHours = charges.billedHours(of: charge)
         var beneath: [String] = []
-        if let shoot = item.shoot {
-            if let venue = shoot.venue, !venue.isEmpty { beneath.append(venue) }
-            if let day = shoot.day {
-                guard let written = PDFText.date(day) else { throw Refusal.unreadableDate }
-                beneath.append(written)
-            }
+        if let venue = line.venue, !venue.isEmpty { beneath.append(venue) }
+        if let day = line.day {
+            guard let written = PDFText.date(day) else { throw Refusal.unreadableDate }
+            beneath.append(written)
         }
         return [
-            item.shoot?.name ?? item.summary,
+            line.shootName ?? charge.summary,
             beneath.joined(separator: ", "),
             // THE HOURS THE LINE ACTUALLY CHARGES (ovation#43). A shoot that has
             // been timed decides them, so the figure the client reads and the times
             // Dan typed are one fact rather than two that can be made to disagree.
             billedHours.map(PDFText.hours) ?? "",
-            billedHours == nil ? "" : PDFText.money(item.unitAmount),
+            billedHours == nil ? "" : PDFText.money(charge.unitAmount),
             PDFText.money(charges.amount(of: charge)),
         ]
     }
@@ -289,27 +366,28 @@ struct InvoiceDocument: Equatable, Sendable {
     /// lines totalled as Services above it (Dan, 2026-09-14, ovation#131 and
     /// ovation#167); with no credit the two are one number and it is written once.
     /// A discount sits below the subtotal and the tax is charged on what is left.
-    private static func moneyRows(_ invoice: Invoice, prices: InvoicePrices, figures: SentFigures,
+    private static func moneyRows(_ charges: InvoiceCharges, prices: InvoicePrices, figures: SentFigures,
                                   taxed: Bool) -> [[String]] {
         var rows: [[String]] = []
-        if invoice.referralCreditAmount > .zero {
-            rows.append(["Services", PDFText.money(prices.subtotal + invoice.referralCreditAmount)])
-            rows.append(["Referral credit", PDFText.money(-invoice.referralCreditAmount)])
+        let credit = charges.referralCredit?.amount ?? .zero
+        if credit > .zero {
+            rows.append(["Services", PDFText.money(prices.subtotal + credit)])
+            rows.append(["Referral credit", PDFText.money(-credit)])
         }
         rows.append(["Subtotal", PDFText.money(prices.subtotal)])
-        if let discount = invoice.discount {
+        if let discount = charges.discount {
             let share = discount.percentBasisPoints.map { " (\(percent($0)))" } ?? ""
             rows.append(["Discount" + share, PDFText.money(-prices.discount)])
             rows.append(["Taxable", PDFText.money(prices.taxable)])
         }
-        let rate = taxed ? invoice.taxRate.description : "exempt"
+        let rate = taxed ? charges.taxRate.description : "exempt"
         rows.append(["Sales tax (\(rate))", PDFText.money(prices.tax)])
         // Money already applied sits BELOW the total (PRD 14k), and the page then
         // ends on what is still owed: Total, Payments received, Balance due (Dan,
         // 2026-09-14, ovation#167, chosen by looking at four wordings).
-        if invoice.amountPaid > .zero {
+        if figures.paid > .zero {
             rows.append(["Total", PDFText.money(figures.total)])
-            rows.append(["Payments received", PDFText.money(-invoice.amountPaid)])
+            rows.append(["Payments received", PDFText.money(-figures.paid)])
             // STILL `Balance due` when nothing is left owed (Dan, 2026-09-20,
             // ovation#326), chosen against repeating `Paid in full` from the
             // head, against `Nothing outstanding`, and against ending on

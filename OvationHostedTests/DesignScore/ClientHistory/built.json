@@ -1,0 +1,20 @@
+{
+  "chrome": {
+    "captured": "chrome.png",
+    "from": "frame f1 of docs/design/settled/client-history.html, drawn by chrome-picture.mjs at 1168 wide with the round's invoice rows hidden",
+    "slot": [
+      524,
+      425,
+      568,
+      244
+    ],
+    "slotMeasured": [
+      524,
+      424.90625,
+      568,
+      243.609375
+    ],
+    "width": 1168
+  },
+  "fixture": "fixture.json"
+}

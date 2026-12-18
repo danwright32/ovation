@@ -87,6 +87,7 @@ struct WritersReachTheScreenTests {
     /// optional so a case can hand over an explicit nil.
     private static func window(
         _ draft: Draft, heard: Heard, edits: InvoiceEditCommand, spying: Bool,
+        writeDueDate: ((PersistentIdentifier, BusinessDate) async -> String?)?? = nil,
         writePayment: ((PersistentIdentifier, PaymentEntry) async -> String?)?? = nil,
         writeCleared: ((PersistentIdentifier) async -> String?)?? = nil,
         writeDiscount: ((PersistentIdentifier, Discount?) async -> String?)?? = nil,
@@ -110,7 +111,8 @@ struct WritersReachTheScreenTests {
                                               serviceTypes: [draft.type], documentsRoot: documents)
             },
             writeTime: spying ? { _, _, _ in heard.record("writeTime"); return nil } : nil,
-            writeDueDate: spying ? { _, _ in heard.record("writeDueDate"); return nil } : nil,
+            writeDueDate: writeDueDate
+                ?? (spying ? { _, _ in heard.record("writeDueDate"); return nil } : nil),
             writeTaxStatus: spying ? { _, _ in heard.record("writeTaxStatus"); return nil } : nil,
             writeLine: spying ? { _, _, _ in heard.record("writeLine"); return nil } : nil,
             writeServiceType: spying ? { _, _ in heard.record("writeServiceType"); return nil } : nil,
@@ -501,6 +503,325 @@ struct WritersReachTheScreenTests {
         #expect(try await Self.current(in: shell)?.refusedLine == refusal)
     }
 
+    // MARK: a date and what the writer answers (ovation#994)
+
+    /// What the Another date panel says now, or nil where it is not on screen. Read
+    /// through the screen's own inspection, because the shell's tree builds the
+    /// screen again from nothing and a panel the screen opened is never in it.
+    private static func anotherDatePanel(in shell: ShellView) async throws -> [String]? {
+        final class Seen { var words: [String]? }
+        let seen = Seen()
+        try await shell.screenInspection.inspect { view in
+            seen.words = (try? view.find(FloatingSheet<AnotherDatePanel>.self))?
+                .findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+        return seen.words
+    }
+
+    /// Every sentence the invoice screen is drawing now, a panel floating over it
+    /// included.
+    private static func words(on shell: ShellView) async throws -> [String] {
+        final class Seen { var words: [String] = [] }
+        let seen = Seen()
+        try await shell.screenInspection.inspect { view in
+            seen.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+        return seen.words
+    }
+
+    /// Waits, bounded, for the screen to be drawing what `holds` asks, and hands back
+    /// what it drew last.
+    private static func words(on shell: ShellView,
+                              until holds: ([String]) -> Bool) async throws -> [String] {
+        var words = try await words(on: shell)
+        for _ in 0..<200 where !holds(words) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            words = try await Self.words(on: shell)
+        }
+        return words
+    }
+
+    /// Chooses Another date from the due date's list, as the list's last entry does.
+    private static func askAnotherDate(in shell: ShellView) async throws {
+        try await shell.screenInspection.inspect { view in
+            let ask = try #require(try view.find(DueDateControl.self).actualView().askAnotherDate,
+                                   "the screen offers no Another date")
+            ask()
+        }
+    }
+
+    /// Opens Another date from the foot and presses its Save, which reads the date
+    /// the field opens holding.
+    private static func saveAnotherDate(in shell: ShellView) async throws {
+        try await askAnotherDate(in: shell)
+        try await shell.screenInspection.inspect { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
+    }
+
+    /// Presses Cancel where the panel is on screen, and says whether it was.
+    private static func cancelAnotherDate(in shell: ShellView) async throws -> Bool {
+        final class Seen { var pressed = false }
+        let seen = Seen()
+        try await shell.screenInspection.inspect { view in
+            guard let panel = try? view.find(FloatingSheet<AnotherDatePanel>.self) else { return }
+            try panel.find(button: "Cancel").tap()
+            seen.pressed = true
+        }
+        return seen.pressed
+    }
+
+    /// Chooses a term from the due date's list, as a press on its row does.
+    private static func chooseATerm(_ day: BusinessDate, in shell: ShellView) async throws {
+        try await shell.screenInspection.inspect { view in
+            let save = try #require(try view.find(DueDateControl.self).actualView().save,
+                                    "the due date is not a control on this draft")
+            save(day)
+        }
+    }
+
+    /// Waits, bounded, for the panel to say what `holds` asks, and hands back what
+    /// it said last.
+    private static func anotherDatePanel(in shell: ShellView,
+                                         until holds: ([String]?) -> Bool) async throws -> [String]? {
+        var words = try await anotherDatePanel(in: shell)
+        for _ in 0..<200 where !holds(words) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            words = try await anotherDatePanel(in: shell)
+        }
+        return words
+    }
+
+    /// A draft on screen whose due date writer is held until the case answers it.
+    private static func heldDueDates(_ draft: Draft, heard: Heard) async throws
+        -> (shell: ShellView, dates: HeldAnswers) {
+        let dates = HeldAnswers()
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: heard, edits: InvoiceEditCommand(), spying: false,
+            writeDueDate: .some({ _, due in heard.record(due.dayKey); return await dates.hold() })))
+        ViewHosting.host(view: shell)
+        do {
+            _ = try await Self.open(draft, in: shell)
+        } catch {
+            ViewHosting.expel()
+            throw error
+        }
+        return (shell, dates)
+    }
+
+    /// THE REFUSAL IS READ WHERE THE DATE WAS TYPED, at the moment the writer gives
+    /// it, with no second press to open the panel again.
+    @Test("a due date the writer refuses leaves Another date open, with the refusal said in it")
+    func arefusedDueDateStaysInThePanel() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        dates.answer(refusal)
+        try #require(try await Self.eventually(in: shell) { $0?.refusedDate == refusal },
+                     "the refusal never reached the screen, so nothing below is judged")
+        let words = try await Self.anotherDatePanel(in: shell) { $0?.contains(refusal) == true }
+
+        #expect(heard.names == ["2026-11-26"])
+        #expect(words != nil, "a refused date closed the panel as though it was saved")
+        #expect(words?.contains(refusal) == true, "the refusal is not said in the panel the date was typed in")
+        #expect(try await Self.words(on: shell).filter { $0 == refusal }.count == 1,
+                "the refusal is said twice, in the panel and behind it")
+    }
+
+    /// AND AN ACCEPTED DATE STILL CLOSES IT, or the test above is satisfied by a
+    /// panel that never closes. The writer is held unanswered first, so the panel is
+    /// seen open while nothing has yet said the date was saved.
+    @Test("Another date stays open while its save is out, and closes once the writer accepts the date")
+    func anotherDateClosesOnceItsDateIsAccepted() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        #expect(try await Self.anotherDatePanel(in: shell) != nil,
+                "the panel closed before the writer had answered")
+
+        dates.answer()
+        let words = try await Self.anotherDatePanel(in: shell) { $0 == nil }
+
+        #expect(heard.names == ["2026-11-26"])
+        #expect(words == nil, "an accepted date left the panel open")
+    }
+
+    /// A TERM IS CHOSEN FROM A LIST THAT CLOSES ON THE PRESS, so no panel is open to
+    /// say why it was not saved, and the screen says it where it says every other
+    /// write a change underneath it refused.
+    @Test("a term chosen from the due date's list that the writer refuses is said on the screen, and Another date opened afterwards does not say it again")
+    func arefusedTermIsSaid() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.sendIsUnsettled.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+        #expect(!(try await Self.words(on: shell).contains(refusal)))
+
+        try await Self.chooseATerm(Self.today, in: shell)
+        await dates.arrived()
+        dates.answer(refusal)
+        let said = try await Self.words(on: shell) { $0.contains(refusal) }
+
+        #expect(heard.names == [Self.today.dayKey])
+        #expect(said.filter { $0 == refusal }.count == 1, "a refused term is said nowhere on the screen")
+        #expect(try await Self.anotherDatePanel(in: shell) == nil)
+
+        try await Self.askAnotherDate(in: shell)
+        let reopened = try await Self.words(on: shell) { !$0.contains(refusal) }
+        #expect(try await Self.anotherDatePanel(in: shell) != nil, "Another date did not open")
+        #expect(!reopened.contains(refusal), "the panel opened saying a refusal of an earlier date")
+    }
+
+    @Test("a refusal read in Another date is not said again once the panel is cancelled, nor when it is opened again")
+    func anOldRefusalIsNotSaidAgain() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        dates.answer(refusal)
+        try #require(try await Self.eventually(in: shell) { $0?.refusedDate == refusal },
+                     "the refusal never reached the screen, so nothing below is judged")
+        _ = try await Self.cancelAnotherDate(in: shell)
+        let cancelled = try await Self.words(on: shell) { !$0.contains(refusal) }
+        #expect(try await Self.anotherDatePanel(in: shell) == nil)
+        #expect(!cancelled.contains(refusal), "a refusal already read and cancelled is still said on the screen")
+
+        try await Self.askAnotherDate(in: shell)
+        let reopened = try await Self.anotherDatePanel(in: shell) { $0 != nil }
+        #expect(reopened != nil, "Another date did not open again")
+        #expect(reopened?.contains(refusal) == false, "the panel opened saying the refusal of an earlier date")
+    }
+
+    // ONE DATE AT A TIME. While a date is with its writer nothing starts another
+    // or opens or closes a date panel, so the answer is always the answer to the
+    // panel on screen, or to no panel at all.
+
+    @Test("a second Save while the first date is with the writer writes nothing more, and the panel waits for the one answer")
+    func asecondSaveWhileADateIsOutIsIgnored() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        #expect(try await Self.current(in: shell)?.dateIsOut == true)
+        try await shell.screenInspection.inspect { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
+        }
+        #expect(try await Self.anotherDatePanel(in: shell) != nil)
+        #expect(heard.names == ["2026-11-26"], "a second press wrote the date again")
+
+        dates.answer()
+        let words = try await Self.anotherDatePanel(in: shell) { $0 == nil }
+        #expect(words == nil, "the one answer did not close the panel")
+        #expect(heard.names == ["2026-11-26"], "a second press wrote the date again")
+        #expect(try await Self.current(in: shell)?.dateIsOut == false)
+    }
+
+    @Test("Cancel while a date is with the writer leaves the panel, and the writer's refusal is said in it")
+    func cancelWhileADateIsOutIsIgnored() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        #expect(try await Self.cancelAnotherDate(in: shell), "the panel was gone before Cancel could be pressed")
+        #expect(try await Self.anotherDatePanel(in: shell) != nil,
+                "Cancel closed a panel whose date was still with the writer")
+
+        dates.answer(refusal)
+        let words = try await Self.anotherDatePanel(in: shell) { $0?.contains(refusal) == true }
+        #expect(words?.contains(refusal) == true, "the refusal was not said in the panel that asked")
+    }
+
+    @Test("Another date does not open while a term is with the writer, so the term's refusal is said on the screen and in no panel")
+    func noDatePanelOpensWhileADateIsOut() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.sendIsUnsettled.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.chooseATerm(Self.today, in: shell)
+        await dates.arrived()
+        try await Self.askAnotherDate(in: shell)
+        #expect(try await Self.anotherDatePanel(in: shell) == nil,
+                "a date panel opened while another date was still with the writer")
+
+        dates.answer(refusal)
+        let said = try await Self.words(on: shell) { $0.contains(refusal) }
+        #expect(said.filter { $0 == refusal }.count == 1)
+        #expect(try await Self.anotherDatePanel(in: shell) == nil)
+    }
+
+    @Test("an edit to the field drops the refusal of the date that was in it, from the panel and from the screen")
+    func anEditDropsTheRefusal() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.beforeTheInvoiceDate.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        dates.answer(refusal)
+        let refused = try await Self.anotherDatePanel(in: shell) { $0?.contains(refusal) == true }
+        try #require(refused?.contains(refusal) == true, "the refusal never reached the panel, so nothing below is judged")
+
+        // As the field does when it is typed in (DueDateControlTests holds that).
+        try await shell.screenInspection.inspect { view in
+            try view.find(FloatingSheet<AnotherDatePanel>.self).find(AnotherDatePanel.self).actualView().edited()
+        }
+        let edited = try await Self.words(on: shell) { !$0.contains(refusal) }
+        #expect(try await Self.anotherDatePanel(in: shell) != nil, "an edit closed the panel")
+        #expect(!edited.contains(refusal), "the refusal of a date no longer in the field is still said")
+    }
+
+    /// A REFUSAL USUALLY MEANS THE INVOICE CHANGED UNDERNEATH THE SCREEN, and an
+    /// invoice that was sent offers no due date to change, so the panel the date was
+    /// typed in cannot be drawn to say so.
+    @Test("a due date refused because the invoice was sent meanwhile is said on the screen, where the panel it was typed in can no longer be drawn")
+    func arefusalThatTakesThePanelAwayIsSaid() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = InvoiceDueDateRefusal.invoiceWasSent.sentence
+        let (shell, dates) = try await Self.heldDueDates(draft, heard: heard)
+        defer { ViewHosting.expel() }
+
+        try await Self.saveAnotherDate(in: shell)
+        await dates.arrived()
+        draft.invoice.number = 1_042
+        draft.invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.noon))
+        try draft.context.save()
+        dates.answer(refusal)
+        try #require(try await Self.eventually(in: shell) { $0?.presenter.mayEdit == false },
+                     "the screen never read the sent invoice, so nothing below is judged")
+        let said = try await Self.words(on: shell) { $0.contains(refusal) }
+
+        #expect(try await Self.anotherDatePanel(in: shell) == nil,
+                "a sent invoice still offers a panel to change its due date")
+        #expect(said.filter { $0 == refusal }.count == 1,
+                "the refusal went unsaid when the panel it was typed in closed")
+    }
+
     /// ovation#185. A write the screen did not make still changes the invoice on
     /// it: the held money pass puts money on a draft the moment its times price
     /// it, after the screen has already read it back. So the open invoice is read
@@ -603,64 +924,150 @@ struct WritersReachTheScreenTests {
         #expect(screen.history != nil, "the shell holds the history pane")
     }
 
-    /// ovation#547, PRD 48a. Review opens the sheet FLOATING over the window, never
-    /// as a system sheet hanging from the title bar, and Escape closes it through the
-    /// reviewer, as Close does, so the number the review took is handed back.
-    @Test("Review floats the sheet over the window, and Escape closes it")
-    func reviewFloatsTheSheet() async throws {
-        let draft = try Self.draft()
-        let container = draft.context.container
-        let noon = Self.noon
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
-                                       documentsRoot: nil,
-                                       clock: { noon })
-        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
-                                                   spying: false, reviewer: reviewer))
-        ViewHosting.host(view: shell)
-        defer { ViewHosting.expel() }
-        let screen = try await Self.open(draft, in: shell)
-        let review = try #require(screen.review)
-        review()
-
-        let floating = Floating()
-        for _ in 0..<300 {
-            try await shell.inspection.inspect { view in
-                floating.found = (try? view.find(FloatingSheet<ReviewSheet>.self)) != nil
-            }
-            if floating.found { break }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        #expect(floating.found, "Review did not float the sheet over the window")
-        // The control: the review took a number, read from the store the allocator
-        // writes, since the draft's own object is not refreshed by another context.
-        let draftID = draft.invoice.persistentModelID
-        func storedNumber() throws -> Int64? {
-            let fresh = ModelContext(container)
-            return (fresh.model(for: draftID) as? Invoice)?.number
-        }
-        #expect(try storedNumber() != nil, "the review took no number, so its hand back proves nothing")
-
-        try await shell.inspection.inspect { view in
-            try view.find(FloatingSheet<ReviewSheet>.self).zStack().callOnExitCommand()
-        }
-        for _ in 0..<300 {
-            try await shell.inspection.inspect { view in
-                floating.found = (try? view.find(FloatingSheet<ReviewSheet>.self)) != nil
-            }
-            if !floating.found { break }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        #expect(!floating.found, "Escape did not close the review")
-        // Closed through the reviewer: the number the review took is given back.
-        for _ in 0..<300 where try storedNumber() != nil {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        #expect(try storedNumber() == nil, "the number the review took was not handed back")
-    }
-
     final class Floating {
         var found = false
+    }
+
+    // MARK: Escape on the review sheet, pressed as a key (ovation#1011)
+
+    /// A send that waits at Gmail until the case lets it answer, so the sheet can be
+    /// looked at while a send holds it open.
+    @MainActor
+    final class GmailGate {
+        private(set) var reached = false
+        private var opened = false
+        private var waiting: CheckedContinuation<Void, Never>?
+
+        func wait() async {
+            reached = true
+            if opened { return }
+            await withCheckedContinuation { waiting = $0 }
+        }
+
+        func open() {
+            opened = true
+            waiting?.resume()
+            waiting = nil
+        }
+    }
+
+    final class Held<Value> {
+        var value: Value?
+    }
+
+    private static let reviewWindow = CGSize(width: OvationWindow.minimumWidth,
+                                             height: OvationWindow.minimumHeight)
+
+    /// The draft's number as the store holds it, read from a fresh context because
+    /// the draft's own object is not refreshed by the allocator's.
+    private static func storedNumber(of draft: Draft) throws -> Int64? {
+        let fresh = ModelContext(draft.context.container)
+        return (fresh.model(for: draft.invoice.persistentModelID) as? Invoice)?.number
+    }
+
+    private static func reviewSheetIsOpen(in shell: ShellView) async throws -> Bool {
+        let floating = Floating()
+        try await shell.inspection.inspect { view in
+            floating.found = (try? view.find(FloatingSheet<ReviewSheet>.self)) != nil
+        }
+        return floating.found
+    }
+
+    /// Whether the review sheet came to be `open`, asked again until it is, for at
+    /// most three seconds.
+    private static func reviewSheet(becomes open: Bool, in shell: ShellView) async throws -> Bool {
+        for _ in 0..<300 {
+            if try await reviewSheetIsOpen(in: shell) == open { return true }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        return false
+    }
+
+    /// Opens the draft from its row and presses Review, as Dan does, and returns the
+    /// review the sheet shows once it is on screen.
+    private static func pressReview(_ draft: Draft, in shell: ShellView) async throws -> InvoiceReview {
+        let screen = try await Self.open(draft, in: shell)
+        let review = try #require(screen.review, "the screen was given no Review")
+        review()
+        #expect(try await reviewSheet(becomes: true, in: shell), "Review did not float the sheet over the window")
+        let held = Held<InvoiceReview>()
+        try await shell.inspection.inspect { view in
+            held.value = try view.find(ReviewSheet.self).actualView().review
+        }
+        return try #require(held.value, "the sheet on screen shows no review")
+    }
+
+    /// ovation#547, PRD 48a. Review opens the sheet FLOATING over the window, and a
+    /// real Escape closes it through the reviewer, as Close does, so the number the
+    /// review took is handed back. Escape is PRESSED AS A KEY, never by calling the
+    /// sheet's exit command, which runs whether or not a real Escape would reach it.
+    @Test("a real Escape on a ready review sheet closes it and gives the number back, as Close does")
+    func escapeKeyClosesAReadyReview() async throws {
+        let draft = try Self.draft()
+        let noon = Self.noon
+        let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
+                                       launch: { .beforeAnyFixture }, settingsFile: nil,
+                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       documentsRoot: nil, clock: { noon })
+        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
+                                                   spying: false, reviewer: reviewer))
+        let window = RealClick.host(shell, size: Self.reviewWindow)
+        defer { window.close() }
+        _ = try await Self.pressReview(draft, in: shell)
+        // The control: the review took a number, so a hand back can be seen.
+        #expect(try Self.storedNumber(of: draft) != nil, "the review took no number, so its hand back proves nothing")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        #expect(try await Self.reviewSheet(becomes: false, in: shell), "a real Escape did not close the review")
+        for _ in 0..<300 where try Self.storedNumber(of: draft) != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(try Self.storedNumber(of: draft) == nil, "a real Escape did not hand back the number the review took")
+    }
+
+    /// While a send waits on Gmail, Close is disabled and Escape does nothing; once
+    /// Gmail has answered, the same press closes the sheet, which is what shows the
+    /// first press was really delivered and refused rather than lost.
+    @Test("a real Escape while a send holds the review sheet open does nothing")
+    func escapeKeyWhileSendingDoesNothing() async throws {
+        let draft = try Self.draft()
+        let noon = Self.noon
+        let settings = URL.temporaryDirectory.appending(path: "ovation-escape-sending-\(UUID().uuidString).json")
+        try Data(#"{"fromName":"Dan Wright","fromEmail":"dan@example.com","destination":"clients"}"#.utf8)
+            .write(to: settings)
+        defer { try? FileManager.default.removeItem(at: settings) }
+        let gate = GmailGate()
+        let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
+                                       launch: { .beforeAnyFixture }, settingsFile: settings,
+                                       makeSender: { _ in
+                                           await gate.wait()
+                                           return .failure(SenderUnavailable(sentence: "Gmail could not be reached."))
+                                       },
+                                       documentsRoot: nil, clock: { noon })
+        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
+                                                   spying: false, reviewer: reviewer))
+        let window = RealClick.host(shell, size: Self.reviewWindow)
+        defer { window.close() }
+        let review = try await Self.pressReview(draft, in: shell)
+
+        let sending = Task { await review.send() }
+        for _ in 0..<300 where !gate.reached {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        try #require(review.state.holdsTheSheetOpen, "the send never reached Gmail, so nothing held the sheet open: \(review.state)")
+
+        #expect(RealKey.escape(in: window) != .notSent)
+
+        gate.open()
+        await sending.value
+        #expect(!review.state.holdsTheSheetOpen, "Gmail answered and the send still holds the sheet")
+        #expect(try await Self.reviewSheetIsOpen(in: shell), "Escape during a send closed the sheet")
+        #expect(try Self.storedNumber(of: draft) != nil, "Escape during a send handed the number back")
+
+        // The control: the same press, now nothing holds the sheet, closes it.
+        #expect(RealKey.escape(in: window) != .notSent)
+        #expect(try await Self.reviewSheet(becomes: false, in: shell), "a real Escape did not close the sheet once the send had answered")
     }
 
     // MARK: what the shell holds about the invoice on screen (ovation#914)
@@ -754,6 +1161,10 @@ struct WritersReachTheScreenTests {
         // was written.
         let setTime = try #require(screen.setTime)
         setTime(draft.shoot.persistentModelID, .start, ClockTime("20:00"))
+        // The time is answered before the date is pressed: the head's answer drops
+        // a date's refusal, so the two are held together only in this order.
+        try #require(try await Self.eventually(in: shell) { $0?.refused != nil },
+                     "the time's refusal never reached the head")
         let setDueDate = try #require(screen.setDueDate)
         setDueDate(today)
         let answerTax = try #require(screen.answerTax)
@@ -890,29 +1301,47 @@ struct WritersReachTheScreenTests {
     final class OpenedFiles {
         var files: [URL] = []
         var bytes: [Data?] = []
-        private let handed: AsyncStream<Void>
-        private let hand: AsyncStream<Void>.Continuation
-        private var held: CheckedContinuation<String?, Never>?
-
-        init() {
-            (handed, hand) = AsyncStream.makeStream(of: Void.self)
-        }
+        private let presses = HeldAnswers()
 
         func open(_ file: URL) async -> String? {
             files.append(file)
             bytes.append(try? Data(contentsOf: file))
-            hand.yield()
-            return await withCheckedContinuation { held = $0 }
+            return await presses.hold()
         }
 
         /// Returns once the opener has been handed a file, on the hand over itself.
-        /// A press that never reaches the opener is ended by the suite's time limit.
-        func handedAFile() async {
-            var arrivals = handed.makeAsyncIterator()
+        func handedAFile() async { await presses.arrived() }
+
+        /// Answers the press being held: nil where the file opened.
+        func answer(_ refusal: String? = nil) { presses.answer(refusal) }
+    }
+
+    /// Something the shell awaits, with each ask HELD UNANSWERED until the case
+    /// answers it, so the case sees the screen while the ask is still out and never
+    /// waits on a clock for the hand over.
+    @MainActor
+    final class HeldAnswers {
+        private let asked: AsyncStream<Void>
+        private let ask: AsyncStream<Void>.Continuation
+        private var held: CheckedContinuation<String?, Never>?
+
+        init() {
+            (asked, ask) = AsyncStream.makeStream(of: Void.self)
+        }
+
+        func hold() async -> String? {
+            ask.yield()
+            return await withCheckedContinuation { held = $0 }
+        }
+
+        /// Returns once something has been asked, on the ask itself. An ask that
+        /// never arrives is ended by the suite's time limit.
+        func arrived() async {
+            var arrivals = asked.makeAsyncIterator()
             await arrivals.next()
         }
 
-        /// Answers the press being held: nil where the file opened.
+        /// Answers the ask being held: nil where it is accepted.
         func answer(_ refusal: String? = nil) {
             held?.resume(returning: refusal)
             held = nil

@@ -14,6 +14,9 @@ import Testing
 @MainActor
 struct InvoiceChargesSchemaTests {
 
+    /// The day a write that returns referral credit records it on.
+    private static let today = BusinessDate.stamping(Date(timeIntervalSince1970: 1_794_531_600))
+
     enum Place {
         /// Carried by the value, at the place named.
         case charges(String)
@@ -229,20 +232,20 @@ struct InvoiceChargesSchemaTests {
 
             switch Self.writeRefuses[attribute]?.leg {
             case nil:
-                try invoice.write(before, in: context)
+                try invoice.write(before, in: context, on: Self.today)
                 #expect(invoice.charges == before, "\(attribute): writing the earlier charges did not restore them")
-                try invoice.write(changed, in: context)
+                try invoice.write(changed, in: context, on: Self.today)
                 #expect(invoice.charges == changed, "\(attribute): writing the changed charges did not carry the change")
             case .restoring:
                 #expect(throws: InvoiceChargesRefusal.notWrittenHere, "\(attribute): putting the earlier charges back was not refused") {
-                    try invoice.write(before, in: context)
+                    try invoice.write(before, in: context, on: Self.today)
                 }
                 #expect(invoice.charges == changed, "\(attribute): a refused write still changed the invoice")
             case .changing:
-                try invoice.write(before, in: context)
+                try invoice.write(before, in: context, on: Self.today)
                 #expect(invoice.charges == before, "\(attribute): writing the earlier charges did not restore them")
                 #expect(throws: InvoiceChargesRefusal.notWrittenHere, "\(attribute): writing the change was not refused") {
-                    try invoice.write(changed, in: context)
+                    try invoice.write(changed, in: context, on: Self.today)
                 }
                 #expect(invoice.charges == before, "\(attribute): a refused write still changed the invoice")
             }

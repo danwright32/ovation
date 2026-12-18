@@ -276,8 +276,8 @@ struct DepositTests {
         #expect(try world.held() == Money(dollars: 500))
 
         let times = ShootTimesWriter(modelContainer: world.container)
-        try await times.setStart(ClockTime("19:00"), on: draft.shoot)
-        try await times.setEnd(ClockTime("20:30"), on: draft.shoot)
+        try await times.setStart(ClockTime("19:00"), on: draft.shoot, on: .stamping(Self.noon))
+        try await times.setEnd(ClockTime("20:30"), on: draft.shoot, on: .stamping(Self.noon))
 
         #expect(try await Self.eventually {
             try world.invoice(draft.invoice).amountPaid == Money(dollars: 375)
@@ -316,8 +316,8 @@ struct DepositTests {
         let shoot = try #require(drafted.shoots.only).persistentModelID
 
         let times = ShootTimesWriter(modelContainer: world.container)
-        try await times.setStart(ClockTime("19:00"), on: shoot)
-        try await times.setEnd(ClockTime("21:00"), on: shoot)
+        try await times.setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))
+        try await times.setEnd(ClockTime("21:00"), on: shoot, on: .stamping(Self.noon))
 
         #expect(try await Self.eventually {
             try world.invoice(drafted.id).amountPaid == Money(dollars: 500)
@@ -341,7 +341,7 @@ struct DepositTests {
         #expect(try world.invoice(draft.invoice).amountPaid == Money(dollars: 500))
 
         try await ShootTimesWriter(modelContainer: world.container)
-            .setEnd(ClockTime("20:00"), on: draft.shoot)
+            .setEnd(ClockTime("20:00"), on: draft.shoot, on: .stamping(Self.noon))
 
         #expect(try await Self.eventually {
             try world.invoice(draft.invoice).amountPaid == Money(dollars: 250)

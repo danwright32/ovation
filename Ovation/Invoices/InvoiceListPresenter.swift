@@ -111,6 +111,20 @@ final class InvoiceListPresenter {
     /// Whether a search is narrowing the list. Spaces alone are not a search.
     var isSearching: Bool { !Self.trimmed(query).isEmpty }
 
+    /// Whether the store holds a canceled invoice, which is on no band (PRD 13b).
+    private let holdsACancelledInvoice: Bool
+
+    /// What the list says where it holds no invoice at all.
+    ///
+    /// A LIST EMPTIED BY CANCELED INVOICES IS NOT THE HEALTHY DAY'S. Those
+    /// invoices were never paid, so it says where they are and makes no claim
+    /// about payment.
+    var emptySentence: String {
+        holdsACancelledInvoice
+            ? "No invoices are on this list, and the canceled ones are on each client's page."
+            : "Nothing is waiting. Every invoice is sent, paid and cleared."
+    }
+
     /// The bands as drawn: every band while nothing is being searched, and each
     /// narrowed to its matches while something is (ovation#449).
     ///
@@ -194,6 +208,7 @@ final class InvoiceListPresenter {
                                                     couldSettleMoreThanOne: false))
         }
         let waiting = Self.clientsWhoseMoneyCouldSettleMoreThanOne(first, heldMoney: heldMoney)
+        holdsACancelledInvoice = first.contains { $0.standing.ending == .cancelled }
 
         var byBand: [InvoiceBand: [(Row, sortKey: Int)]] = [:]
         for (invoice, read) in first {
@@ -218,7 +233,8 @@ final class InvoiceListPresenter {
                                            couldSettleMoreThanOne: moves)
             // TOTAL BY CONSTRUCTION. `InvoiceBandTests` proves that exactly one
             // band claims every drawn state, so `first` here is the only one, and
-            // a state claimed by nothing is a deleted invoice and nothing else.
+            // a state claimed by nothing is an invoice that ended, deleted or
+            // canceled, and nothing else (PRD 1b, 13b).
             guard let band = InvoiceBand.allCases.first(where: { $0.claims(standing) }) else {
                 continue
             }
@@ -428,9 +444,9 @@ final class InvoiceListPresenter {
 
     /// Where the list goes when it comes back, given the row that was open.
     ///
-    /// AN EMPTY LIST IS NOT A ROW THAT LEFT. The empty state already says the
-    /// healthy thing, and a notice beside it would state one fact twice and
-    /// contradict itself (L605, L10).
+    /// AN EMPTY LIST IS NOT A ROW THAT LEFT. The empty state already says why no
+    /// invoice is here (`emptySentence`), and a notice beside it would state one
+    /// fact twice and contradict itself (L605, L10).
     func returning(to row: PersistentIdentifier?) -> ReturningToTheList {
         guard let row, !bands.isEmpty else { return .nothingInParticular }
         let here = bands.contains { $0.rows.contains { $0.invoiceID == row } }
@@ -539,7 +555,7 @@ final class InvoiceListPresenter {
         case .draftShootAhead: return blocker(of: invoice)
         // WAITING ON THEM, NOT ON DAN. Chasing is what the overdue band offers, and
         // offering it here would make every sent invoice a task the day it went.
-        case .sentAwaitingPayment, .paidOrCleared, .cancelled: return nil
+        case .sentAwaitingPayment, .paidOrCleared: return nil
         }
     }
 

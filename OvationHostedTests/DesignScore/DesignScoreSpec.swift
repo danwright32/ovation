@@ -116,7 +116,10 @@ struct DesignScoreSpec {
     func framed(_ view: some View) -> AnyView {
         AnyView(
             ZStack(alignment: .topLeading) {
+                // Where the Mac draws two pixels a point, a smoothed chrome blends each pixel into
+                // its neighbours, and the capture's mean of each point's pixels no longer gives it back.
                 Image(decorative: chrome, scale: 1)
+                    .interpolation(.none)
                 view
                     .frame(width: slot.width, height: slot.height, alignment: .topLeading)
                     .padding(.leading, slot.minX - window.minX)

@@ -57,6 +57,20 @@ struct ClientsPresenter: Equatable {
         /// Whether it carries any sales tax at all, so "charged sales tax" is said
         /// only of one that was. One with no price has charged none yet.
         let chargedTax: Bool
+
+        /// What the row is called as the control that opens its invoice (PRD 13c):
+        /// the number and the shoot, each where there is one, since a draft has
+        /// no number yet and an invoice made from scratch may name no shoot.
+        var openLabel: String {
+            let named = number.isEmpty ? "Open invoice" : "Open invoice \(number)"
+            return shoot.isEmpty ? named : "\(named), \(shoot)"
+        }
+
+        /// The rest of the row, read as the control's value, so naming the row
+        /// for what it opens takes none of its facts away from a screen reader.
+        var openValue: String {
+            [date, amount, status].filter { !$0.isEmpty }.joined(separator: ", ")
+        }
     }
 
     /// What pressing one of the two tax answers on a client's page does (PRD 51j1).
