@@ -414,7 +414,7 @@ struct CancelInvoicePanelTests {
 
     // MARK: a launch with no store
 
-    @Test("the asking panel dims the screen behind it at the .14 its design record draws, lighter than a sheet's dim")
+    @Test("the asking panel dims the window behind it at the .14 its design record draws, lighter than a sheet's dim")
     func theAskingDimIsTheRecords() throws {
         let panel = AskingPanelContent(title: "Cancel invoice 1042?", says: nil, actions: [])
         let sheet = InvoiceScreenView.askingSheet(.init(panel: panel, press: { _ in }, escape: nil))

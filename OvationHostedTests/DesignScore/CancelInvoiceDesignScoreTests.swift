@@ -11,10 +11,9 @@
 // unchanged; the first test below holds the two to the same fixture and width.
 //
 // WHAT IS DRAWN IN THE SLOT IS THE SCREEN'S OWN COMPOSITION, `InvoiceScreenView.
-// askingSheet`, where the app puts it: over the invoice screen, which is the window
-// below its title bar and beside the rail. The design's frame dims the whole window
-// and centers the panel in it, and that difference is the score's to report, not
-// this suite's to draw away.
+// askingSheet`, put where the app puts the invoice screen: in the window below its
+// title bar and beside the rail. From there it reaches the whole window, as the
+// design's frame does, dimming it all and centering the panel across it.
 //
 // TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so
 // the picture half of a panel made of words cannot reach 100% however it is built.
@@ -47,8 +46,8 @@ struct CancelInvoiceDesignScoreTests {
                                    refusal: nil).panel
     }
 
-    /// The asking panel as the invoice screen floats it, placed in the window the
-    /// chrome pictures: below the title bar and beside the rail.
+    /// The asking panel as the invoice screen floats it, from where that screen sits
+    /// in the window the chrome pictures: below the title bar and beside the rail.
     private static func built(_ panel: AskingPanelContent, in spec: DesignScoreSpec) -> AnyView {
         spec.framed(
             InvoiceScreenView.askingSheet(.init(panel: panel, press: { _ in }, escape: nil))
