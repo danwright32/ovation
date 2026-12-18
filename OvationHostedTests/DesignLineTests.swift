@@ -6,7 +6,7 @@ import Testing
 /// Text given a design record's line height is as tall as the browser draws it:
 /// every line the multiple of its size, the first and the last included.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct DesignLineTests {
 
     private static func height(_ text: String, size: CGFloat, multiple: CGFloat,

@@ -54,7 +54,8 @@
 //
 // NEVER ORDERED FRONT, for the reason `OffscreenShot` gives: these run inside an
 // ordinary test run while Dan is working. The window is ordered BACK, far outside
-// every display, which is enough for it to lay out and take events.
+// every display, which is enough for it to lay out and take events, and it is
+// closed when the case ends, however it ends (`HostedWindows`).
 import AppKit
 import SwiftUI
 import Testing
@@ -107,8 +108,8 @@ enum RealClick {
         return nil
     }
 
-    /// A window holding `view` at `size`, laid out and able to take events. The
-    /// caller closes it.
+    /// A window holding `view` at `size`, laid out and able to take events, closed
+    /// when the case ends (`HostedWindows`).
     static func host(_ view: some View, size: CGSize, as conditions: Conditions = .current()) -> NSWindow {
         host(view, size: size, in: RecordingWindow(contentRect: NSRect(origin: .zero, size: size),
                                                    styleMask: [.titled, .closable],
@@ -139,17 +140,13 @@ enum RealClick {
     /// The same, in a window the caller made.
     static func host(_ view: some View, size: CGSize, in window: NSWindow,
                      as conditions: Conditions = .current()) -> NSWindow {
-        // NOT RELEASED ON CLOSE: see `OffscreenShot`, where a second release at
-        // teardown killed the test process and read as a pass.
-        window.isReleasedWhenClosed = false
         _ = watchingKey
         becameKey[ObjectIdentifier(window)] = nil
         record = []
         hostedAt = ProcessInfo.processInfo.systemUptime
         window.contentView = RecordingHostingView(rootView: view.frame(width: size.width,
                                                                        height: size.height))
-        window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
-        window.orderBack(nil)
+        HostedWindows.offscreen(window)
         // THE KEY WINDOW OF THE TEST APP, so a click in it is a click and never only
         // the first click that brings a window forward. This does not activate the
         // app or take the front window from anyone: on a Mac being worked on the

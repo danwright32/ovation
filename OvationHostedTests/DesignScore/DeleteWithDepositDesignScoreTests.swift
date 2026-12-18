@@ -43,7 +43,7 @@ struct DeleteWithDepositFixture: Decodable {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct DeleteWithDepositDesignScoreTests {
 
     static let builtPath = "OvationHostedTests/DesignScore/DeleteWithDeposit/built.json"
