@@ -998,12 +998,27 @@ struct ShellView: View {
             held.deletingIsOpen = true
             onScreen = held
         }
-        edits?.cancelInvoice = writeCancellation == nil ? nil : { invoice in
-            askToCancel(invoice)
-        }
-        edits?.editAndResend = writeCorrection == nil ? nil : { invoice in
-            Task { await corrected(invoice, .open) }
-        }
+        edits?.cancelInvoice = askingToCancel
+        edits?.editAndResend = openingTheCorrection
+    }
+
+    /// What Cancel this invoice and Edit and resend run, in the Edit menu and in a
+    /// sent invoice's foot alike (ovation#1015). ONE DEFINITION FOR BOTH, so the two
+    /// cannot open different things or be pressable at different times.
+    private var askingToCancel: ((PersistentIdentifier) -> Void)? {
+        writeCancellation == nil ? nil : { invoice in askToCancel(invoice) }
+    }
+
+    private var openingTheCorrection: ((PersistentIdentifier) -> Void)? {
+        writeCorrection == nil ? nil : { invoice in Task { await corrected(invoice, .open) } }
+    }
+
+    /// The foot's copies of the menu's entries, aimed at the invoice on screen.
+    private func menuActions(for invoice: PersistentIdentifier) -> [InvoiceEditCommand.Entry: () -> Void] {
+        var actions: [InvoiceEditCommand.Entry: () -> Void] = [:]
+        if let ask = askingToCancel { actions[.cancel] = { ask(invoice) } }
+        if let open = openingTheCorrection { actions[.editAndResend] = { open(invoice) } }
+        return actions
     }
 
     // MARK: cancelling (ovation#47)
@@ -1142,6 +1157,7 @@ struct ShellView: View {
                     refusedReview: held.refusedReview,
                     resend: reviewer == nil ? nil : { kind in startResend(kind) },
                     refusedResend: held.refusedResend,
+                    menuActions: menuActions(for: held.id),
                     history: historyControls(for: held),
                     asking: askingControls(for: held),
                     correcting: correctionControls(for: held),
