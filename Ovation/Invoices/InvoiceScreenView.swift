@@ -227,6 +227,11 @@ struct InvoiceScreenView: View {
     /// Why the last Remind or Send a copy did not open the sheet, said beside it (L109).
     var refusedResend: String?
 
+    /// ovation#1015, PRD 13d. What the Edit menu runs for each of its entries the
+    /// foot also draws, the same closures the menu is given. AN ENTRY MISSING HERE
+    /// DRAWS ITS WORD UNPRESSABLE, where the menu greys it for the same reason.
+    var menuActions: [InvoiceEditCommand.Entry: () -> Void] = [:]
+
     /// ovation#556, PRD 51d and 51o. The history pane's state and its one control, or
     /// nil where the caller holds no pane, in which case no History word is drawn.
     var history: HistoryControls?
@@ -1654,6 +1659,9 @@ struct InvoiceScreenView: View {
                            askAnotherDate: canAskAnotherDate
                                ? { askForADate { anotherDateIsOpen = true } } : nil)
             Spacer(minLength: 0)
+            // ovation#1015, PRD 13d. FIRST OF THE ACTIONS, whatever the foot's own.
+            FootMenuWords(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                          actions: menuActions)
             // THE FOOT DOES NOT REPEAT WHAT THE BODY IS ALREADY ANSWERING, which
             // the presenter decides, because a view deciding it could only be
             // checked by rendering (L605).
@@ -1723,11 +1731,7 @@ struct InvoiceScreenView: View {
     @ViewBuilder
     private var secondWord: some View {
         if let kind = presenter.footSecond {
-            Button(kind.footWord) { resend?(kind) }
-                .buttonStyle(WholeTarget())
-                .font(.system(size: 13))
-                .foregroundStyle(resend == nil ? OvationPalette.faint : OvationPalette.quiet)
-                .disabled(resend == nil)
+            QuietFootWord(word: kind.footWord, press: resend.map { resend in { resend(kind) } })
         }
     }
 

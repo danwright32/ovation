@@ -391,6 +391,10 @@ final class InvoiceScreenPresenter {
     /// and is done in the one place that already does it (PRD 51l).
     let editMenuFacts: InvoiceEditCommand.Open
 
+    /// The Edit menu's entries a sent invoice's foot also offers, in the menu's
+    /// order, ahead of the foot's own words. ovation#1015, PRD 13d and 13e.
+    let footMenuEntries: [InvoiceEditCommand.Entry]
+
     /// What the Delete this draft panel says and asks about this invoice, or nil
     /// where it is not a draft that can be deleted (PRD 1b, 14o).
     ///
@@ -670,6 +674,20 @@ final class InvoiceScreenPresenter {
         discountBeingEdited = invoice.sentStatus == .notSent
             ? Self.discountEdit(invoice.discount) : nil
         editMenuFacts = InvoiceEditCommand.Open(invoice)
+        // THE MENU'S OWN RULE, ASKED OF THE SAME FACTS, so each word is drawn exactly
+        // where its menu entry is offered. A SENT INVOICE ONLY: what a draft's foot
+        // offers from the menu is ovation#1072's. WHILE A CORRECTION WAITS THE FOOT
+        // HOLDS BACK EDIT AND RESEND AND CANCEL, though the menu still offers both:
+        // Cancel there opens only its refusal and Edit and resend reopens the
+        // correction already on screen, and a control that cannot be used is not
+        // shown.
+        let menuFacts = editMenuFacts
+        let heldBack: Set<InvoiceEditCommand.Entry> = waiting == nil ? [] : [.editAndResend, .cancel]
+        footMenuEntries = menuFacts.sentStatus.wasSent
+            ? InvoiceEditCommand.Entry.allCases.filter {
+                InvoiceEditCommand.offers($0, menuFacts) && !heldBack.contains($0)
+            }
+            : []
         deletion = invoice.whyItIsNotADraftToDelete == nil
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil
         let asking = Self.taxQuestion(for: invoice)

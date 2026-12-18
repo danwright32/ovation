@@ -224,6 +224,9 @@ struct WritersReachTheScreenTests {
         // the corrector's changes do on a sent invoice is `CorrectionScreenTests`.
         presses.append(("Edit menu: Edit and resend", "writeCorrection",
                         edits.editAndResend.map { correct in { correct(invoice) } }))
+        // ovation#1015. The foot's Edit and resend, which the shell hands the same
+        // corrector as the menu's entry.
+        presses.append(("foot: Edit and resend", "writeCorrection", screen.menuActions[.editAndResend]))
         // ovation#96 and ovation#692. The Delete this draft panel's own button.
         // LAST, because a delete that lands leaves the invoice for the list.
         presses.append(("Delete this draft panel: Delete it", "writeDeletion",

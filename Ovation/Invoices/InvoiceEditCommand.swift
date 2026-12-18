@@ -316,6 +316,68 @@ final class InvoiceEditCommand {
         Self.whyNothingWouldRun(writerIsThere: editAndResend != nil, container: container)
     }
 
+    // MARK: every entry, in the menu's order (ovation#1015)
+
+    /// Each entry the menu draws about the invoice on screen, in the order it draws
+    /// them.
+    ///
+    /// THE MENU IS DRAWN FROM THIS LIST, so an entry cannot be added to the menu
+    /// without being added here, and the test holding a sent invoice's foot to the
+    /// menu (PRD 13e) reads this list rather than one of its own.
+    enum Entry: CaseIterable, Hashable {
+        case addDiscount, referralCredit, deleteDraft, editAndResend, cancel
+    }
+
+    /// What the entry says.
+    static func title(_ entry: Entry, _ open: Open?) -> String {
+        switch entry {
+        case .addDiscount: addDiscountTitle
+        case .referralCredit: referralCreditTitle(open)
+        case .deleteDraft: deleteDraftTitle
+        case .editAndResend: editAndResendTitle
+        case .cancel: cancelInvoiceTitle
+        }
+    }
+
+    /// Whether the menu draws the entry at all, by each entry's own rule above.
+    static func draws(_ entry: Entry, _ open: Open?) -> Bool {
+        switch entry {
+        case .addDiscount: offersToAddADiscount(open)
+        // ONE ENTRY WHOSE WORD CHANGES, drawn always: it is the credit's whole
+        // interface, so where it is not drawn it cannot be done at all.
+        case .referralCredit: true
+        case .deleteDraft: offersToDeleteTheDraft(open)
+        case .editAndResend: offersToEditAndResend(open)
+        case .cancel: offersToCancel(open)
+        }
+    }
+
+    /// Whether the menu offers the entry for what the invoice is: drawn, and not
+    /// greyed for the invoice's own state. Whether this launch can run it is the
+    /// other half of being greyed, and is not about the invoice.
+    static func offers(_ entry: Entry, _ open: Open?) -> Bool {
+        guard draws(entry, open) else { return false }
+        switch entry {
+        case .addDiscount: return whyADiscountCannotBeAdded(open) == nil
+        case .referralCredit: return whyTheReferralCreditCannotChange(open) == nil
+        case .deleteDraft: return whyTheDraftCannotBeDeleted(open) == nil
+        // AN INVOICE THAT WILL BE REFUSED STILL OFFERS THESE: the panel or the
+        // correction says why after the press, never a greyed entry.
+        case .editAndResend, .cancel: return true
+        }
+    }
+
+    /// Why pressing the entry would do nothing right now, or nil when a press runs.
+    func whyTheEntryIsDisabled(_ entry: Entry, container: ModelContainer?) -> String? {
+        switch entry {
+        case .addDiscount: whyTheDiscountEntryIsDisabled(container: container)
+        case .referralCredit: whyTheReferralCreditEntryIsDisabled(container: container)
+        case .deleteDraft: whyTheDeleteEntryIsDisabled(container: container)
+        case .editAndResend: whyTheEditAndResendEntryIsDisabled(container: container)
+        case .cancel: whyTheCancelEntryIsDisabled(container: container)
+        }
+    }
+
     // MARK: what the menu draws (ovation#657)
 
     /// What an entry says when a store IS open and the invoice's screen has not

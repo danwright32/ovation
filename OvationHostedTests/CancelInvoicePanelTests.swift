@@ -424,6 +424,47 @@ struct CancelInvoicePanelTests {
         #expect(faint == OvationPalette.ink.opacity(0.14))
     }
 
+    // MARK: the foot (ovation#1015, PRD 13d)
+
+    @Test("Cancel this invoice in the foot opens the same panel the Edit menu's entry opens, and writes nothing")
+    func theFootOpensTheMenusPanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(world, heard: heard, edits: edits,
+                                                   writer: Self.realWriter(world, heard)))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+        #expect(try await Self.look(at: shell).state == "Invoice 1042", "the invoice did not open, so nothing was judged")
+
+        try await shell.inspection.inspect { view in
+            try view.find(InvoiceScreenView.self).find(button: "Cancel this invoice").tap()
+        }
+        let seen = try await Self.wait(in: shell) { $0.panel != nil }
+
+        #expect(seen.texts == ["Cancel invoice 1042?", "Keep it", "Cancel it", "Cancel and redraft"])
+        #expect(heard.choices.isEmpty)
+        #expect(try world.stored(world.id)?.closure == nil, "asking wrote something")
+    }
+
+    @Test("with no cancellation writer the foot's Cancel this invoice is drawn and cannot be pressed, as the menu's entry is greyed")
+    func noWriterTheFootsWordIsUnpressable() async throws {
+        let world = try Self.world()
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(world, heard: Heard(), edits: edits, writer: nil))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+
+        var disabled: Bool?
+        try await shell.inspection.inspect { view in
+            disabled = try view.find(InvoiceScreenView.self).find(button: "Cancel this invoice").isDisabled()
+        }
+        #expect(disabled == true)
+        #expect(edits.cancelInvoice == nil)
+    }
+
     @Test("with no cancellation writer the menu is given no action, and pressing nothing opens no panel")
     func noWriterNoAction() async throws {
         let world = try Self.world()
