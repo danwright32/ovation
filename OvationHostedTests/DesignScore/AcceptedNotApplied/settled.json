@@ -1,0 +1,29 @@
+{
+  "title": "A sent correction whose charges did not save",
+  "intro": "The invoice screen when Gmail accepted a correction and Ovation could not put its charges on the invoice (ovation#1018). Settled by Dan on 2026-12-18 over four rounds: the band's sentence, the money block's last line, how far to go, and the band while a try runs.",
+  "requirements": [
+    {"number": "11m", "text": "When Gmail accepted a correction and its charges could not be put on the invoice, opening the invoice tries again by itself; if that fails the band reads \"Correction to invoice <number> went out on <day>. Ovation could not put its charges on the invoice: <why>. Last tried <time>.\" followed by Try again, and the foot offers nothing else (ovation#1018)."},
+    {"number": "11n", "text": "While a try runs, the band reads \"Putting the charges of the correction to invoice <number> on the invoice.\" with no button; a try that fails brings back the sentence of 11m with its new reason and time, and one that succeeds draws the invoice as sent (ovation#1018)."},
+    {"number": "11o", "text": "Once a correction has gone out, the money block's last line reads Outstanding, never Owed once sent (ovation#1018)."}
+  ],
+  "chrome": {"captured": "invoice-chrome.html", "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the edit and resend design's own capture)", "slot": "#mainslot", "width": 1112},
+  "builder": "builder.js",
+  "styles": "screen.css",
+  "fixture": "fixture.json",
+  "howFar": {"offer": "toolu_01Q31RuZ1wELdPdx4hvrXrjR", "chose": "ambitious"},
+  "frames": [
+    {"id": "f1", "title": "The charges could not be put on", "width": 1112, "variant": {"state": "failed"}},
+    {"id": "f2", "title": "Trying again", "width": 1112, "variant": {"state": "trying"}},
+    {"id": "f3", "title": "The charges are on", "width": 1112, "variant": {"state": "applied"}}
+  ],
+  "decisions": [
+    {"id": "D1", "decision": "The band says the correction went out and Ovation could not put its charges on the invoice", "why": "Round 1, 2026-12-18: Dan chose it over saying the charges are not on it yet or that recording is unfinished, since it is what Try again answers.", "requirement": "11m", "check": "The band starts Correction to invoice 1042 went out on 6 Oct. Ovation could not put its charges on the invoice", "frames": ["f1"]},
+    {"id": "D2", "decision": "The band names why the save failed and when Ovation last tried, then Try again", "why": "Round 3, 2026-12-18: Dan picked the ambitious direction, so he can tell whether pressing again can help.", "requirement": "11m", "check": "The band reads there was no room left on the disk. Last tried 3:42 PM. and ends with a Try again button", "frames": ["f1"]},
+    {"id": "D3", "decision": "Opening the invoice tries again by itself before the band shows", "why": "Round 3, 2026-12-18: a passing fault such as a full disk clears without Dan doing anything.", "requirement": "11m", "verify": "elsewhere", "provenBy": "A hosted test that opens an invoice with an accepted correction not applied and finds its charges applied"},
+    {"id": "D4", "decision": "While a try runs the band says what Ovation is doing, with no button", "why": "Round 4, 2026-12-18: Dan chose it over keeping the failure with a greyed button.", "requirement": "11n", "check": "The band reads Putting the charges of the correction to invoice 1042 on the invoice. and holds no button", "frames": ["f2"]},
+    {"id": "D5", "decision": "The money block's last line reads Outstanding once the correction has gone out", "why": "Round 2, 2026-12-18: the correction went out, so Owed once sent was no longer true.", "requirement": "11o", "check": "The money block's last line reads Outstanding 136.10", "frames": ["f1", "f2", "f3"]},
+    {"id": "D6", "decision": "The foot offers nothing while the charges are not on", "why": "Try again in the band is the one thing to press.", "requirement": "11m", "check": "The foot holds the dates and no action", "frames": ["f1", "f2"]},
+    {"id": "D7", "decision": "No loading state of its own", "why": "The invoice screen draws at once from the store; the one wait is a try, drawn as f2.", "noCode": "Nothing loads before this screen draws", "verify": "picture"}
+  ],
+  "exceptions": []
+}

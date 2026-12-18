@@ -406,7 +406,7 @@ struct InvoiceScreenView: View {
     private func correctionBand(_ correcting: InvoiceScreenPresenter.Correcting) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(correcting.band)
+                Text(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
                     .font(.system(size: 13))
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -414,6 +414,7 @@ struct InvoiceScreenView: View {
                     ActionWord(word: word, size: 13, press: { resend(kind) }, treatment: .heldBack)
                         .fixedSize()
                 }
+                CorrectionTryAgain(correcting: correcting, controls: self.correcting)
             }
             if let refusedResend {
                 Text(refusedResend)

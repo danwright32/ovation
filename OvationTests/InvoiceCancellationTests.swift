@@ -442,6 +442,42 @@ struct InvoiceCancellationTests {
                     + "correction first, then cancel it. Nothing has been changed.")
     }
 
+    /// ovation#1018. Discard is refused once a correction's send may have gone, so
+    /// the refusal names the way out that state has instead.
+    @Test("a correction whose send may have gone, or went, refuses cancelling without naming Discard")
+    func acorrectionPastDiscardNamesItsOwnWayOut() async throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 12)
+        let correction = InvoiceCorrection(openedOn: .stamping(World.now))
+        world.context.insert(correction)
+        invoice.correction = correction
+        correction.recordSendBegan(
+            SendAttempt(destination: ["a@b.example"], wasRedirected: false, renderSHA256: "",
+                        startedAt: World.now, document: nil),
+            carrying: SentFigures(total: Money(dollars: 100), tax: .zero, discount: .zero, paid: .zero,
+                                  owed: Money(dollars: 100), chargedUnder: .notExempt, taxRate: .newYorkCity))
+        try world.save()
+
+        let attempting = CancellationRefusal.refusing(try world.reread(invoice), now: World.now)
+        #expect(attempting == .correctionMayHaveGone)
+        #expect(attempting?.sentence == "A correction to this invoice may have gone out, so it is not canceled. "
+            + "Say on the invoice whether it went out first. Nothing has been changed.")
+
+        correction.recordSendState(.sent(route: .ovationSentIt, at: World.now))
+        try world.save()
+        let accepted = CancellationRefusal.refusing(try world.reread(invoice), now: World.now)
+        #expect(accepted == .correctionWentOut)
+        #expect(accepted?.sentence == "A correction to this invoice went out and its charges are not on it yet, "
+            + "so it is not canceled until they are. Nothing has been changed.")
+        for refusal in [attempting, accepted] {
+            #expect(refusal?.sentence.contains("Discard") == false)
+        }
+        await #expect(throws: CancellationRefusal.correctionWentOut) {
+            try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
+                                            on: .stamping(World.now), now: World.now)
+        }
+    }
+
     @Test("every refusal can say what happened, in a sentence that is not a case name")
     func everyRefusalHasASentence() {
         let refusals: [CancellationRefusal] = [
