@@ -200,6 +200,14 @@ struct DeleteTestInvoiceTests {
                 "the save had landed before the read back failed, so nothing changed would be false")
     }
 
+    @Test("a delete that fails for any other reason says why in parentheses, then that nothing changed, as two sentences")
+    func afailedDeleteSaysWhyThenNothingChanged() {
+        struct StoreFault: Error, CustomStringConvertible { var description: String { "the disk is full" } }
+
+        #expect(DeleteTestInvoice.failed(StoreFault())
+            == .refused("That invoice could not be deleted (the disk is full). Nothing has been changed."))
+    }
+
     @Test("a delete the store does not bear out is said as that, in the writer's sentence")
     func adeleteTheStoreDoesNotBearOut() async throws {
         let container = try OvationSchema.container(inMemory: true)

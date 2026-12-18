@@ -60,8 +60,13 @@ enum DeleteTestInvoice {
             // NOTHING CHANGED IS TRUE OF EVERY ERROR THAT REACHES HERE: the writer
             // throws one only from its write, before the save lands or as the save
             // fails, and answers with what the delete came to for anything after.
-            return .refused("That invoice could not be deleted: \(error) Nothing has been changed.")
+            return failed(error)
         }
+    }
+
+    /// What the panel says when the writer threw anything but a refusal.
+    static func failed(_ error: Error) -> Outcome {
+        .refused("That invoice could not be deleted (\(error)). Nothing has been changed.")
     }
 }
 

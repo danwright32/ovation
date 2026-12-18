@@ -100,14 +100,28 @@ struct TestInvoiceDeleterTests {
         #expect(invoice.whyItIsNotDeletedAsATest == nil)
     }
 
-    @Test("a client with no address on record cannot have been sent to, so a send to anybody makes a test invoice")
-    func aclientWithNoAddress() throws {
+    @Test("a client that never had an address cannot have been sent to, so a send to anybody makes a test invoice")
+    func aclientThatNeverHadAnAddress() throws {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
-        let invoice = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
-        invoice.client?.setEmail("")
-        invoice.client?.setContractEmail(nil)
+        let invoice = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]],
+                                   clientHasAddresses: false)
 
+        #expect(invoice.client?.ownAddresses.own.isEmpty == true)
         #expect(invoice.isATestInvoice)
+    }
+
+    @Test("a client whose addresses were cleared keeps them as its own, so only a send to none of them makes a test invoice")
+    func aclientWhoseAddressesWereCleared() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let toDan = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
+        let toTheBooker = Self.invoice(in: context, number: 1_124, sentTo: [["booker@client.example"]])
+        for client in [toDan.client, toTheBooker.client] {
+            client?.setEmail("")
+            client?.setContractEmail(nil)
+        }
+
+        #expect(toDan.isATestInvoice)
+        #expect(!toTheBooker.isATestInvoice)
     }
 
     @Test("a correction whose own send may have gone stops the invoice counting as a test")
@@ -621,10 +635,13 @@ struct TestInvoiceDeleterTests {
     /// reminders, each keeping the PDF at its place in `keeping` where there is one.
     @discardableResult
     private static func invoice(in context: ModelContext, number: Int64?, sentTo sends: [[String]],
-                                keeping documents: [DocumentReference] = []) -> Invoice {
+                                keeping documents: [DocumentReference] = [],
+                                clientHasAddresses: Bool = true) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.setEmail("booker@client.example")
-        client.setContractEmail("accounts@client.example")
+        if clientHasAddresses {
+            client.setEmail("booker@client.example")
+            client.setContractEmail("accounts@client.example")
+        }
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: .stamping(noon),
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
