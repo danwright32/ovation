@@ -88,8 +88,8 @@ enum PaymentTerms {
     /// Which month a written name is, or nil.
     ///
     /// MATCHED ON THE FIRST THREE LETTERS, so "Nov" and "November" are one
-    /// answer: the screen writes the short form and a person may well type the
-    /// long one, and refusing the long one would be a rule nothing states (L99).
+    /// answer: the screen writes the short form, and refusing the long one would
+    /// be a rule nothing states.
     private static func month(named written: String) -> Int? {
         let wanted = written.lowercased().prefix(3)
         guard wanted.count == 3 else { return nil }

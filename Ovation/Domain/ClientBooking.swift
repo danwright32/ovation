@@ -31,11 +31,12 @@ struct ClientBooking: Equatable, Identifiable, Sendable {
             .compactMap { shoot -> (booking: ClientBooking, starts: Date)? in
                 guard let key = shoot.bookingKey, let when = shoot.when else { return nil }
                 var times: String?
+                var starts = when.day.instant
                 if case .timed(let startsAt, let endsAt) = when {
                     times = BusinessCalendar.clockSpan(from: startsAt.instant, to: endsAt)
+                    starts = startsAt.instant
                 }
-                return (ClientBooking(id: key, day: when.day, name: shoot.name, times: times),
-                        when.day.instant)
+                return (ClientBooking(id: key, day: when.day, name: shoot.name, times: times), starts)
             }
             .sorted {
                 ($0.booking.day.dayKey, $0.starts, $0.booking.id)

@@ -38,7 +38,7 @@ struct PaymentTermsWritingTests {
         #expect(landing == ["29 Aug 2026", "5 Sep 2026", "12 Sep 2026", "28 Sep 2026"])
     }
 
-    // MARK: reading a date somebody typed
+    // MARK: reading a date back
 
     @Test("a date written the way the screen writes it is read back", arguments: [
         ("12 Nov 2026", "2026-11-12"),
@@ -50,19 +50,18 @@ struct PaymentTermsWritingTests {
         #expect(PaymentTerms.read(typed)?.dayKey == key, "\(typed) read as \(PaymentTerms.read(typed)?.dayKey ?? "nothing")")
     }
 
-    /// TYPED BY A PERSON, so it is forgiving about the things a person varies and
-    /// about nothing else: the case of the month and the spaces around it.
-    @Test("it forgives case and spacing, because a person is typing", arguments: [
+    /// It takes the case of the month and the spaces around it as they come, and
+    /// nothing else.
+    @Test("it reads a date whatever the case of its month and the spaces around it", arguments: [
         "12 nov 2026", "12 NOV 2026", "  12 Nov 2026  ", "12  Nov  2026", "12 November 2026",
     ])
     func itforgivesWhatAPersonVaries(typed: String) {
         #expect(PaymentTerms.read(typed)?.dayKey == "2026-11-12", "\(typed) was refused")
     }
 
-    /// A DAY THE MONTH DOES NOT HAVE IS REFUSED, never rolled forward. This is
-    /// the case the design record's own note singles out: date arithmetic rolls
-    /// 31 September into 1 October, so a date nobody typed would be accepted and
-    /// then shown back as a different day (L50).
+    /// A DAY THE MONTH DOES NOT HAVE IS REFUSED, never rolled forward: date
+    /// arithmetic rolls 31 September into 1 October, so the date would be
+    /// accepted and then shown back as a different day.
     @Test("a day its month does not have is refused rather than rolled forward", arguments: [
         "31 Sep 2026", "30 Feb 2026", "29 Feb 2027", "32 Jan 2026", "0 Jan 2026",
     ])

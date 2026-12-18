@@ -1,7 +1,6 @@
-// Draws Edit and resend for invoice 1042 (ovation#46, settled on #948), one frame per
-// state, in the settled invoice window's own classes, or on the settled PDF page for the
-// corrected PDF. Invoice 1042 was sent on 12 Sep for 555.26 and paid in full; the
-// correction ends the shoot half an hour later, at 9:00 PM, taking it to 691.36.
+// Draws the date panel (ovation#1010) open over invoice 1042's Edit and resend screen,
+// in the settled invoice window's own classes: the numbers only field, the calendar
+// beside it with the client's booked days marked, and what is booked on the picked day.
 function el(tag, cls, text) {
   var e = document.createElement(tag);
   if (cls) e.className = cls;
