@@ -102,6 +102,8 @@ struct InvoiceDocument: Equatable, Sendable {
 
     let amountDueLabel: String
     let amountDue: String
+    /// "by June 3, 2026", "paid May 25, 2026", or empty where nothing is owed and
+    /// nothing was paid, and the page draws no line.
     let dueLine: String
     /// Label and value pairs: Bill to, Invoice, Issued.
     let strip: [[String]]
@@ -301,7 +303,10 @@ struct InvoiceDocument: Equatable, Sendable {
             // What is still owed, which is the total unless money is already
             // applied (Dan, 2026-09-14, ovation#167).
             amountDue = PDFText.money(figures.owed)
-            dueLine = "by " + due
+            // NOTHING OWED AND NOTHING PAID IS NOT A DEMAND (Dan, 2026-12-18, PRD
+            // 11t): the head stops at $0.00, as the message says nothing is due. The
+            // empty line is what every message builder reads as no date.
+            dueLine = figures.owed == .zero && figures.paid == .zero ? "" : "by " + due
         }
         strip = [["Bill to", source.clientName], ["Invoice", String(source.number)], ["Issued", issued]]
         title = "Invoice"

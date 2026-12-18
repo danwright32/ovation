@@ -222,6 +222,39 @@ struct InvoiceDocumentTests {
         #expect(document.money.last == ["Balance due", "$0.00"])
     }
 
+    /// PRD 11t (ovation#1059). A date is a demand, and nothing is being demanded, so
+    /// the head says Amount due $0.00 and stops, as the message says nothing is due.
+    @Test("an invoice that comes to $0.00 with nothing paid reads Amount due $0.00 with no date under it")
+    func nothingDueHasNoDate() throws {
+        let context = try Self.store()
+        let comped = try InvoiceFixtures.invoice("Comped, zero", in: context)
+        // ovation#1019's case: a referral credit covering every charge, nothing paid.
+        let covered = try InvoiceFixtures.invoice("Tax exempt", in: context)
+        covered.referralCredit = ReferralCredit(hours: Hours(hundredths: 100), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        try #require(covered.total.price == Money.zero, "the fixture no longer comes to exactly nothing")
+
+        for invoice in [comped, covered] {
+            try #require(invoice.amountPaid == .zero, "the fixture has money on it")
+            let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
+            #expect(document.amountDueLabel == "Amount due")
+            #expect(document.amountDue == "$0.00")
+            #expect(document.dueLine == "")
+        }
+    }
+
+    @Test("an invoice with money owed keeps its due date, and one paid in full keeps the day it was paid")
+    func owedAndPaidKeepTheirLine() throws {
+        let context = try Self.store()
+        let owed = try InvoiceDocument(invoice: try Self.ordinary(context), footer: .fixed)
+        let paid = try InvoiceDocument(invoice: try InvoiceFixtures.invoice("Paid in full", in: context),
+                                       footer: .fixed)
+
+        #expect(owed.dueLine == "by November 8, 2026")
+        #expect(paid.amountDueLabel == "Paid in full")
+        #expect(paid.dueLine == "paid February 12, 2027")
+    }
+
     @Test("an invoice with money still owed states what is owed as its amount due at the head and the foot")
     func stillOwedReadsTheSame() throws {
         let context = try Self.store()
