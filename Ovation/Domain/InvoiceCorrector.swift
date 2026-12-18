@@ -260,8 +260,7 @@ actor InvoiceCorrector {
                                                 unitAmount: amount)
             }
         case .hourlyLine(let line, let typeID, let hours, let rate):
-            let type = try typeID.map(chargeable)
-            try await self.change(invoiceID) { charges in
+            try await self.change(invoiceID, chargingAs: typeID) { charges, type in
                 guard let was = charges.lines.first(where: { $0.id == line }) else {
                     throw InvoiceChargesRefusal.noSuchLine
                 }
