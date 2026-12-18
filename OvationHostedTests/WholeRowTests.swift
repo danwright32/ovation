@@ -245,7 +245,7 @@ struct WholeRowTests {
         var pressed = 0
         let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
             .buttonStyle(.plain))
-        let other = Self.hostRow(Text("Elsewhere"))
+        _ = Self.hostRow(Text("Elsewhere"))
         #expect(!window.isKeyWindow, "the other window did not take key, so nothing here was waited for")
 
         try RealClick.click(at: Self.onTheWords, in: window)
@@ -288,7 +288,7 @@ struct WholeRowTests {
     @Test("hosting waits for its window to be ready, however long that takes")
     func hostingWaitsForTheWindowToBeReady() {
         let start = Self.now
-        let window = RealClick.host(Text("Invoices"), size: Self.rowFrame.size, as: Self.ready(after: 0.3))
+        _ = RealClick.host(Text("Invoices"), size: Self.rowFrame.size, as: Self.ready(after: 0.3))
 
         #expect(Self.now - start >= 0.3, "hosting returned before its window was ready")
     }

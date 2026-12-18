@@ -70,6 +70,19 @@ struct HostedWindowsTests {
         #expect(earlier.isVisible, "the guard closed a window the case never opened")
     }
 
+    /// The test host launches the app, and its main window can first come up while
+    /// a case is running. It is the app's, not the case's: the case is not failed
+    /// for it, and it is left where it is, or the next look for it finds nothing.
+    @Test("the app's main window coming up during a case is not that case's, and stays up")
+    func theAppsMainWindowIsNotTheCases() async throws {
+        let main = try #require(HostedWindows.appMainWindow(),
+                                "the app's main window never appeared in the test host")
+        main.orderOut(nil)
+        defer { if !main.isVisible { main.orderBack(nil) } }
+        try await HostedWindows.run("the planted case") { main.orderBack(nil) }
+        #expect(main.isVisible, "the guard took the app's main window off screen")
+    }
+
     /// The inspection library makes its window the first time any case inspects a
     /// view and keeps it for the run, so the case that happens to be first must not
     /// be failed for it. Its controller's type is private to the library, which a

@@ -335,8 +335,8 @@ struct SharedAddressNoticeLayoutTests {
         #expect(page.sharesAddressWith.map(\.name) == Self.longNames)
         let placed = WholeRowTests.Box<[SharedAddressNoticePart: CGRect]>([:])
         let width = Self.halfScreenWidth
-        let window = RealClick.host(Self.notice(page) { placed.value[$0] = $1 },
-                                    size: CGSize(width: width, height: 240))
+        _ = RealClick.host(Self.notice(page) { placed.value[$0] = $1 },
+                           size: CGSize(width: width, height: 240))
 
         for sharer in page.sharesAddressWith {
             let name = sharer.name
@@ -374,8 +374,8 @@ struct SharedAddressNoticeLayoutTests {
         #expect(page.sharesAddressWith.count == 2, "both namesakes share the address")
 
         let placed = WholeRowTests.Box<[SharedAddressNoticePart: CGRect]>([:])
-        let window = RealClick.host(Self.notice(page) { placed.value[$0] = $1 },
-                                    size: CGSize(width: Self.halfScreenWidth, height: 240))
+        _ = RealClick.host(Self.notice(page) { placed.value[$0] = $1 },
+                           size: CGSize(width: Self.halfScreenWidth, height: 240))
 
         #expect(placed.value.count == 3, "two names and the answer, each placed on its own")
     }

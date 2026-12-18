@@ -18,14 +18,16 @@
 // which every hosted suite carries, notes the windows open as a case starts, and
 // once its own have been closed records an issue against the case for each
 // window still open that was not open before, then orders it out, so the case
-// after starts clean. A window made without `offscreen`, or opened by the app's own
-// code, is caught that way. Where another case was running beside this one the
-// issue names both, because either could have opened it.
+// after starts clean. A window made without `offscreen` is caught that way. Where
+// another case was running beside this one the issue names both, because either
+// could have opened it.
 //
-// ONE WINDOW IS NOT A CASE'S: the one the view inspection library keeps for the
-// whole run and hosts every inspected view in. It is made by the first case that
-// inspects a view and never closed, by design, so it is passed over by its
-// content's type.
+// TWO KINDS OF WINDOW ARE NOT A CASE'S, and are neither counted nor touched. The
+// app's own scene windows: the test host launches the app, whose main window can
+// first come up while a case is running, and ordering it out made the next look
+// for it find nothing. And the one window the view inspection library keeps for
+// the whole run and hosts every inspected view in, made by the first case that
+// inspects a view and never closed, by design.
 import AppKit
 import Testing
 @testable import Ovation
@@ -100,11 +102,36 @@ enum HostedWindows {
         settle(scope, before: before, at: location)
     }
 
+    /// The app's own main window, which the test host launches, waited for on the
+    /// condition rather than the clock (L290), with a deadline so a window that
+    /// never comes fails rather than hangs (L110).
+    @MainActor
+    static func appMainWindow() -> NSWindow? {
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            if let window = NSApp.windows.first(where: {
+                $0.identifier?.rawValue == OvationBuild.mainWindowID && $0.isVisible
+            }) {
+                return window
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        return nil
+    }
+
     /// The windows on screen or ordered back off it, which is every window a case
     /// can leave behind to take key.
     @MainActor
     static func openWindows() -> [NSWindow] {
-        NSApp.windows.filter { $0.isVisible && !isInspectionWindow($0) }
+        NSApp.windows.filter { $0.isVisible && !isInspectionWindow($0) && !isAppSceneWindow($0) }
+    }
+
+    /// A window SwiftUI made for one of the app's scenes, such as its main window.
+    /// SwiftUI gives such a window its scene's identifier; no window a case makes
+    /// in code carries one.
+    @MainActor
+    static func isAppSceneWindow(_ window: NSWindow) -> Bool {
+        window.identifier != nil && String(reflecting: type(of: window)).hasPrefix("SwiftUI.")
     }
 
     /// The cases running now, so a window one of them put up is never laid at
