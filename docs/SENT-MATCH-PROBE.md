@@ -17,7 +17,8 @@ measures the feature rather than a neighbor of it:
 2. Fetch each candidate in a format that returns `labelIds`, restricted by Gmail's own
    `fields` parameter to the message id, `labelIds`, `internalDate` and its To, Cc and Bcc
    headers, so no subject, snippet or body ever reaches the probe. The recipient headers
-   are the app's to compare with a client's addresses (below); the probe never reads them.
+   are the app's to compare with a client's addresses (below); the probe reads only whether
+   a sent message carried an address in them, and keeps and prints none.
 3. Judge each candidate with backstage's shared `GmailSentStatus.wasSentByUser`: `SENT`
    present and `DRAFT` absent, refusing when `labelIds` is missing.
 
@@ -29,14 +30,20 @@ probe with the match and covered by `OvationTests/SentFolderMatchTests.swift`. T
 given numbers and reads no store, so it knows no client and asks about nobody: a number it
 reports as sent is one the app records as sent only where that message went to the client.
 So a test send, which went to an address of Dan's own, is found by the probe and ignored
-by the app. That Gmail returns the recipient headers on the real mailbox is not yet measured
-by any run.
+by the app.
+
+**What it measures in its place: that Gmail returns the recipients.** The app can only
+compare what Gmail hands back, and a sent message with no recipient it can read is one the
+app records nothing from. So the probe reads each sent message's To, Cc and Bcc headers as
+the app does, and the Recipients present mark is missed where any sent message carried no
+address in them. A pass recorded before this mark existed did not measure it.
 
 It prints first the commit it was built from, or that the probe has uncommitted changes and
-so names none. Then, per number: the count of candidates and what the app's hourly check
-would record from that reading, and per candidate its message id and four booleans (labelIds
-present, SENT present, DRAFT present, accepted as sent). Then the totals, each mark met,
-missed or UNMEASURED, the two lines reported and not judged (below), a result line, and on
+so names none. Then, per number: the count of candidates and what the reading came to with
+the addressee not judged, and per candidate its message id and four booleans (labelIds
+present, SENT present, DRAFT present, accepted as sent), then whether its recipients were
+read, which a message not accepted as sent is never asked. Then the totals, each mark met,
+missed or UNMEASURED, the lines reported and not judged (below), a result line, and on
 every mark met a line saying the pass was recorded (below). It prints no subject, address,
 snippet or body. Scope `gmail.readonly` only, and no mode returns message content
 (docs/PRIVACY-FLOOR.md; `scripts/test-output-privacy.sh` covers it).
@@ -75,6 +82,7 @@ Each mark is decided from the totals the probe prints.
 | Drafts refused | candidates carrying DRAFT that were accepted as sent | zero |
 | Drafts seen | candidates carrying DRAFT, over all numbers | at least one, or the run is UNMEASURED |
 | Labels present | candidate responses with no `labelIds` field | zero (each one is reported by id) |
+| Recipients present | candidates accepted as sent whose To, Cc and Bcc headers carried no address that could be read | zero (each one is reported by id) |
 | Enough cases | numbers given in each list, counted apart | at least 3 SENT FROM OUTSIDE OVATION, at least 2 SENT BY OVATION, at least 3 KNOWN NOT SENT, or UNMEASURED |
 
 No count of Ovation's own sends makes up for too few sent from outside it: the control
@@ -82,7 +90,8 @@ and the outside lists are never added together.
 
 Reported and not judged: numbers with more than one candidate accepted as sent (replies and
 reminders carry the same subject; the app takes the earliest), and numbers whose search
-returned more candidates than the app reads in one pass.
+returned more candidates than the app reads in one pass. A third line says, as words and
+not a count, that who each sent message was addressed to is the app's to judge.
 
 ## The pass the app waits for
 
@@ -129,7 +138,9 @@ must cover). Each list is invoice numbers separated by commas, or `""` for none:
 
     bash scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
 
-What the app would record beside each number is reported and not judged. One code per
+What the reading came to beside each number is reported and not judged. It is the reading
+with the addressee not judged, so it is not what the app would record: the app also ignores a
+sent message that did not go to the invoice's client. One code per
 outcome (L11):
 
 | Exit | Meaning |

@@ -12,6 +12,8 @@ struct TestInvoiceDeleterTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_506_400)
     private static let dansOwn = "dan.own@icloud.example"
+    private static let attempt = SendAttempt(destination: ["booker@client.example"], wasRedirected: false,
+                                             renderSHA256: "0f", startedAt: noon, document: nil)
 
     // MARK: which invoice is a test invoice
 
@@ -118,6 +120,38 @@ struct TestInvoiceDeleterTests {
         correction.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
 
         #expect(invoice.whyItIsNotATestInvoice == .correctionMayHaveGone)
+    }
+
+    @Test("an invoice whose own send is under way, could not be determined, or was established outside Ovation is not a test invoice, each by name")
+    func itsOwnSendMayHaveReachedTheClient() throws {
+        let states: [(SentStatus, TestInvoiceRefusal)] = [
+            (.attempting(Self.attempt), .ownSendUnderWay),
+            (.couldNotDetermine(checkedAt: Self.noon), .ownSendUndetermined),
+            (.sent(route: .foundInTheMailbox, at: Self.noon), .sentOutsideOvation(.foundInTheMailbox)),
+            (.sent(route: .billedInQuickBooks, at: Self.noon), .sentOutsideOvation(.billedInQuickBooks)),
+        ]
+        for (state, refusal) in states {
+            let context = ModelContext(try OvationSchema.container(inMemory: true))
+            let invoice = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
+            #expect(invoice.isATestInvoice, "sent by Ovation, to an address that is not the client's")
+
+            invoice.recordSendState(state)
+
+            #expect(invoice.whyItIsNotATestInvoice == refusal)
+            #expect(invoice.whyItIsNotDeletedAsATest == refusal)
+        }
+    }
+
+    @Test("a send to the client is said before the invoice's own unsettled send, and a draft with a test send on record is still a test invoice")
+    func whatItsOwnSendStateDoesNotChange() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let real = Self.invoice(in: context, number: 1_123, sentTo: [["booker@client.example"]])
+        real.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+        let draftAgain = Self.invoice(in: context, number: 1_124, sentTo: [[Self.dansOwn]])
+        draftAgain.recordSendState(.notSent)
+
+        #expect(real.whyItIsNotATestInvoice == .reachedTheClient)
+        #expect(draftAgain.isATestInvoice)
     }
 
     // MARK: what the delete removes
@@ -267,6 +301,37 @@ struct TestInvoiceDeleterTests {
         #expect(try Self.rows(in: container) == before)
     }
 
+    @Test("a test send beside the invoice's own send that may have gone is refused by name, and nothing is removed")
+    func anInvoiceWhoseOwnSendMayHaveGoneIsRefused() async throws {
+        try await ScratchStore.with("delete-test-own-send") { url in
+            let documents = Self.documents(beside: url)
+            let container = try OvationSchema.container(inMemory: true)
+            let context = ModelContext(container)
+            let kept = try documents.store(Data("a test of it".utf8), extension: "pdf")
+            let underWay = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]], keeping: [kept])
+            underWay.recordSendState(.attempting(Self.attempt))
+            let unsure = Self.invoice(in: context, number: 1_124, sentTo: [[Self.dansOwn]])
+            unsure.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+            let found = Self.invoice(in: context, number: 1_125, sentTo: [[Self.dansOwn]])
+            found.recordSendState(.sent(route: .foundInTheMailbox, at: Self.noon))
+            try context.save()
+            let before = try Self.rows(in: container)
+
+            await #expect(throws: TestInvoiceRefusal.ownSendUnderWay) {
+                try await Self.delete(underWay, in: container, documents: documents)
+            }
+            await #expect(throws: TestInvoiceRefusal.ownSendUndetermined) {
+                try await Self.delete(unsure, in: container, documents: documents)
+            }
+            await #expect(throws: TestInvoiceRefusal.sentOutsideOvation(.foundInTheMailbox)) {
+                try await Self.delete(found, in: container, documents: documents)
+            }
+
+            #expect(try Self.rows(in: container) == before)
+            #expect(documents.verify(kept) == .verified)
+        }
+    }
+
     @Test("a test invoice with a payment put against it is refused, and the payment and the invoice both stand")
     func moneyIsRefused() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -344,9 +409,15 @@ struct TestInvoiceDeleterTests {
         }
 
         let all: [TestInvoiceRefusal] = [.neverSent, .sendNamesNoRecipient, .reachedTheClient,
+                                         .ownSendUnderWay, .ownSendUndetermined,
                                          .correctionMayHaveGone, .carriesMoney, .answersForABooking,
                                          .spentAReferralCredit, .noSuchInvoice, .stillThere]
+            + SentRoute.allCases.map(TestInvoiceRefusal.sentOutsideOvation)
         #expect(Set(all.map(\.sentence)).count == all.count)
+        // What a refusal made before the save says of the store has to be true of
+        // every one of them, and of neither made once the invoice is gone or kept.
+        let writesNothing = all.filter { $0 != .noSuchInvoice && $0 != .stillThere }
+        #expect(writesNothing.allSatisfy { $0.sentence.hasSuffix("Nothing has been changed.") })
     }
 
     // MARK: a save that fails
@@ -404,6 +475,65 @@ struct TestInvoiceDeleterTests {
         }
     }
 
+    // MARK: a read back that fails, or finds it
+
+    private struct TheStoreWillNotRead: Error {}
+
+    @Test("a read back that fails after the save answers that the delete was saved and not confirmed, and removes no file")
+    func areadBackThatFails() async throws {
+        try await ScratchStore.with("delete-test-read-back") { url in
+            let documents = Self.documents(beside: url)
+            let container = try OvationSchema.container(inMemory: true)
+            let context = ModelContext(container)
+            let kept = try documents.store(Data("the test invoice".utf8), extension: "pdf")
+            let test = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]], keeping: [kept])
+            try context.save()
+
+            let done = try await TestInvoiceDeleter(modelContainer: container).delete(
+                test.persistentModelID, documentsRoot: documents.root,
+                stillReferenced: { Issue.record("a delete nothing confirmed must not reach the files"); return [] },
+                readingBack: { _, _ in throw TheStoreWillNotRead() })
+
+            #expect(done == TestInvoiceDeletion(
+                number: 1_123, filesRemoved: 0,
+                filesLeft: [kept.relativePath: .couldNotCheck("TheStoreWillNotRead()")],
+                notConfirmed: "TheStoreWillNotRead()"))
+            #expect(done.sentence
+                == "Ovation saved the delete of test invoice 1123, and then could not read the store again "
+                + "to confirm it is gone (TheStoreWillNotRead()). Its kept PDF is still in Ovation's "
+                + "documents folder.")
+            #expect(try ModelContext(container).fetch(FetchDescriptor<Invoice>()).isEmpty,
+                    "the save had landed before the read back failed")
+            #expect(documents.verify(kept) == .verified)
+        }
+    }
+
+    @Test("a delete that saved while the store still holds the invoice is refused as that, and no file is touched")
+    func theStoreStillHoldsIt() async throws {
+        try await ScratchStore.with("delete-test-still-there") { url in
+            let documents = Self.documents(beside: url)
+            let container = try OvationSchema.container(inMemory: true)
+            let context = ModelContext(container)
+            let kept = try documents.store(Data("the test invoice".utf8), extension: "pdf")
+            let test = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]], keeping: [kept])
+            try context.save()
+            let itsID = test.id
+            let itsRow = test.persistentModelID
+
+            await #expect(throws: TestInvoiceRefusal.stillThere) {
+                try await TestInvoiceDeleter(modelContainer: container).delete(
+                    itsRow, documentsRoot: documents.root,
+                    stillReferenced: { Issue.record("an invoice still in the store keeps its files"); return [] },
+                    readingBack: { _, id in
+                        #expect(id == itsID, "the read back was asked about another invoice")
+                        return true
+                    })
+            }
+
+            #expect(documents.verify(kept) == .verified)
+        }
+    }
+
     // MARK: the number comes back
 
     @Test("after the newest invoice is deleted as a test, the next number issued is the one it carried",
@@ -437,6 +567,17 @@ struct TestInvoiceDeleterTests {
             == "Test invoice 1123 deleted.")
         #expect(TestInvoiceDeletion(number: nil, filesRemoved: 0, filesLeft: [:]).sentence
             == "Test invoice deleted.")
+        #expect(TestInvoiceDeletion(number: nil, filesRemoved: 0, filesLeft: [:],
+                                    notConfirmed: "the disk went away").sentence
+            == "Ovation saved the delete of the test invoice, and then could not read the store again to "
+            + "confirm it is gone (the disk went away).")
+        #expect(TestInvoiceDeletion(number: 1_123, filesRemoved: 0,
+                                    filesLeft: ["aa/one.pdf": .couldNotCheck("the disk went away"),
+                                                "bb/two.pdf": .couldNotCheck("the disk went away")],
+                                    notConfirmed: "the disk went away").sentence
+            == "Ovation saved the delete of test invoice 1123, and then could not read the store again to "
+            + "confirm it is gone (the disk went away). Its 2 kept PDFs are still in Ovation's "
+            + "documents folder.")
         #expect(TestInvoiceDeletion(number: 1_123, filesRemoved: 0,
                                     filesLeft: ["aa/one.pdf": .noDocumentsFolder,
                                                 "bb/two.pdf": .noDocumentsFolder]).sentence

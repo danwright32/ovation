@@ -3,9 +3,16 @@
 //
 // A TEST INVOICE IS ONE WHOSE EVERY SEND WENT SOMEWHERE OTHER THAN ITS CLIENT. It
 // has at least one sent record, and no send on record was addressed to the
-// client's email or contract email (`ClientAddresses.areAmong`). One send that
-// reached the client, among others that did not, makes it real. An invoice never
-// sent is not one: Delete this draft is the word for that.
+// client's email, their contract email, or an address either of those has been
+// before (`Client.ownAddresses`, judged by `ClientAddresses.areAmong`). One send
+// that reached the client, among others that did not, makes it real. An invoice
+// never sent is not one: Delete this draft is the word for that.
+//
+// A SEND WITH NO SENT RECORD COUNTS AGAINST IT TOO. The invoice's own send state
+// can say it went, or may have gone, where no record says who to: a send Gmail
+// never answered, a send that could not be determined, an invoice found in
+// Gmail's Sent folder or billed in QuickBooks. A test email on record beside one
+// of those is not every send, so each is refused by name.
 //
 // THE ROW IS REMOVED, NOT KEPT AS DELETED, and that is safe for exactly this
 // invoice. A deleted draft keeps its row for one reader, the January reconcile,
@@ -48,6 +55,13 @@ enum TestInvoiceRefusal: Error, Equatable {
     case sendNamesNoRecipient
     /// A send on record was addressed to the client.
     case reachedTheClient
+    /// Ovation began sending the invoice itself and never heard whether it went.
+    case ownSendUnderWay
+    /// Whether the invoice itself was sent could not be determined.
+    case ownSendUndetermined
+    /// The invoice itself is on record as sent by a route that keeps no record of
+    /// who it went to.
+    case sentOutsideOvation(SentRoute)
     /// A correction to it may have gone out.
     case correctionMayHaveGone
     /// A payment was put against it, or a refund recorded against it.
@@ -72,6 +86,21 @@ enum TestInvoiceRefusal: Error, Equatable {
         case .reachedTheClient:
             return "An email on record for this invoice went to its client's own address, so it is "
                 + "not a test invoice and is not deleted. Cancel it instead. Nothing has been changed."
+        case .ownSendUnderWay:
+            return "Ovation began sending this invoice itself and never heard whether it went, so it "
+                + "may have reached its client and it is not deleted. Nothing has been changed."
+        case .ownSendUndetermined:
+            return "Ovation could not tell whether this invoice itself went out, so it may have reached "
+                + "its client and it is not deleted. Nothing has been changed."
+        case .sentOutsideOvation(let route):
+            let how: String
+            switch route {
+            case .foundInTheMailbox: how = "was found in Gmail's Sent folder, sent from outside Ovation"
+            case .billedInQuickBooks: how = "was billed in QuickBooks"
+            case .ovationSentIt: how = "is on record as sent"
+            }
+            return "This invoice itself \(how), and Ovation holds no record of who that went to, so "
+                + "it is not deleted. Cancel it instead. Nothing has been changed."
         case .correctionMayHaveGone:
             return "A correction to this invoice may have gone to its client, so it is not deleted. "
                 + "Nothing has been changed."
@@ -96,8 +125,8 @@ enum TestInvoiceRefusal: Error, Equatable {
 }
 
 extension Invoice {
-    /// Why this is not a test invoice, or nil where it is one: read off its sends
-    /// alone.
+    /// Why this is not a test invoice, or nil where it is one: read off its sent
+    /// records, its own send state and its correction's.
     ///
     /// ONE ANSWER, read by the writer and by the Edit menu's entry, so the entry is
     /// drawn exactly where the writer would find a test invoice.
@@ -106,8 +135,15 @@ extension Invoice {
     /// the invoice counting as a test rather than letting it: the delete cannot be
     /// undone, and the doubt is resolved toward keeping.
     ///
-    /// WHO IT WENT TO IS COMPARED WITH THE CLIENT AS THEY STAND NOW. A send keeps
-    /// the addresses it left for, and the client's can be corrected afterwards.
+    /// WHO IT WENT TO IS COMPARED WITH EVERY ADDRESS THE CLIENT HAS HAD. A send
+    /// keeps the addresses it left for, and `Client.ownAddresses` holds the
+    /// client's email and contract email with each address either has been
+    /// before, so a send to one they have since left still reached them.
+    ///
+    /// THE INVOICE'S OWN SEND STATE IS ASKED AFTER ITS SENT RECORDS, because a
+    /// record naming the client is the plainer reason. Only a draft, or a send
+    /// Ovation made and so recorded who it went to, leaves the records as the
+    /// whole account of where the invoice went.
     var whyItIsNotATestInvoice: TestInvoiceRefusal? {
         guard !sentMessages.isEmpty else { return .neverSent }
         // Bound first rather than read as `client?.member`: that form trips a
@@ -117,6 +153,14 @@ extension Invoice {
         for message in sentMessages {
             if message.recipients.isEmpty { return .sendNamesNoRecipient }
             if own.areAmong(message.recipients) { return .reachedTheClient }
+        }
+        switch sentStatus {
+        case .notSent, .sent(route: .ovationSentIt, at: _): break
+        case .attempting: return .ownSendUnderWay
+        case .couldNotDetermine: return .ownSendUndetermined
+        // Any other route, one added later included: none of them writes a sent
+        // record, so who it went to is not on record.
+        case .sent(let route, _): return .sentOutsideOvation(route)
         }
         if correction?.sendMayHaveGone == true { return .correctionMayHaveGone }
         return nil
@@ -146,17 +190,12 @@ extension Invoice {
         return nil
     }
 
-    /// Every PDF kept for a send of this invoice: with each sent record, and on a
-    /// send still under way, the invoice's or its correction's.
+    /// Every PDF kept for a send of this invoice, one with each sent record. A send
+    /// under way keeps one too, the invoice's or its correction's, and an invoice
+    /// with either is refused before this is read.
     fileprivate var keptDocuments: [DocumentReference] {
-        var found = sentMessages.compactMap(\.document)
-        for status in [sentStatus, correction?.sentStatus].compactMap({ $0 }) {
-            if case .attempting(let attempt) = status, let kept = attempt.document {
-                found.append(kept)
-            }
-        }
         var seen = Set<String>()
-        return found.filter { seen.insert($0.relativePath).inserted }
+        return sentMessages.compactMap(\.document).filter { seen.insert($0.relativePath).inserted }
     }
 }
 
@@ -181,10 +220,27 @@ struct TestInvoiceDeletion: Equatable, Sendable {
     /// The kept PDFs left where they were, by path, each with why. A file another
     /// record still points at is not here: it was never this invoice's alone.
     let filesLeft: [String: Left]
+    /// What the store said when it could not be read again after the save, or nil
+    /// where that read confirmed the invoice gone.
+    var notConfirmed: String?
 
-    /// What Dan is told. The delete itself always happened by the time this exists;
-    /// a file left behind is said after it, with the reason the system gave.
+    /// What Dan is told. The delete was saved by the time this exists; a file left
+    /// behind is said after it, with the reason the system gave.
+    ///
+    /// A DELETE THE STORE WAS NOT READ BACK FOR IS NOT SAID AS DELETED, only as
+    /// saved, which is all that was seen.
     var sentence: String {
+        if let notConfirmed {
+            let which = number.map { "test invoice \($0)" } ?? "the test invoice"
+            let saved = "Ovation saved the delete of \(which), and then could not read the store again "
+                + "to confirm it is gone (\(notConfirmed))."
+            switch filesLeft.count {
+            case 0: return saved
+            case 1: return "\(saved) Its kept PDF is still in Ovation's documents folder."
+            default:
+                return "\(saved) Its \(filesLeft.count) kept PDFs are still in Ovation's documents folder."
+            }
+        }
         let deleted = number.map { "Test invoice \($0) deleted." } ?? "Test invoice deleted."
         guard !filesLeft.isEmpty else { return deleted }
         let count = filesLeft.count
@@ -208,6 +264,12 @@ actor TestInvoiceDeleter {
 
     /// What the store still points at, read after the save.
     typealias StillReferenced = @Sendable () throws -> [ReferencedDocument]
+    /// Whether the invoice with this id is in the store a context reads.
+    typealias ReadBack = @Sendable (ModelContext, UUID) throws -> Bool
+
+    private static let isInTheStore: ReadBack = { context, id in
+        try context.fetch(FetchDescriptor<Invoice>()).contains { $0.id == id }
+    }
 
     /// Deletes one test invoice with everything attached to it: its lines, its
     /// shoots, its sent records, any correction waiting on it, and then the PDFs
@@ -221,9 +283,16 @@ actor TestInvoiceDeleter {
     ///     columns rather than a list of models.
     ///   - save: how the context is saved in place of its own save, a seam so the
     ///     failing save can be tested. Nil in the app.
+    ///   - readingBack: how the store is asked whether the invoice is still in it
+    ///     once the save has landed, a seam so a read back that fails, or finds
+    ///     it, can be tested. Nil in the app.
+    /// - Throws: a `TestInvoiceRefusal`, or whatever the write threw. Every error
+    ///   but `stillThere` is thrown before the save lands or by the save itself,
+    ///   so the store is as it was.
     func delete(_ invoiceID: PersistentIdentifier, documentsRoot: URL?,
                 stillReferenced: StillReferenced,
-                saving save: (@Sendable (ModelContext) throws -> Void)? = nil)
+                saving save: (@Sendable (ModelContext) throws -> Void)? = nil,
+                readingBack: ReadBack? = nil)
         async throws -> TestInvoiceDeletion {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
@@ -255,8 +324,22 @@ actor TestInvoiceDeleter {
 
         // READ BACK, in a context that never held the delete: the save is a request
         // until the store says the invoice is gone, and no file is touched before.
-        let isStillThere = try modelContainer.reading { context in
-            try context.fetch(FetchDescriptor<Invoice>()).contains { $0.id == gone.stableID }
+        //
+        // NOTHING BELOW THROWS ANYTHING BUT `stillThere`. The save has landed, so
+        // an error from here on would be read by the caller as nothing changed. A
+        // read back that fails is part of what the delete came to instead.
+        let isStillThere: Bool
+        do {
+            isStillThere = try modelContainer.reading { context in
+                try (readingBack ?? Self.isInTheStore)(context, gone.stableID)
+            }
+        } catch {
+            let said = String(describing: error)
+            return TestInvoiceDeletion(
+                number: gone.number, filesRemoved: 0,
+                filesLeft: Dictionary(gone.kept.map { ($0.relativePath, .couldNotCheck(said)) },
+                                      uniquingKeysWith: { first, _ in first }),
+                notConfirmed: said)
         }
         guard !isStillThere else { throw TestInvoiceRefusal.stillThere }
 

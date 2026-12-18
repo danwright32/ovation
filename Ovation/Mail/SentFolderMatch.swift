@@ -20,7 +20,8 @@
 // what the probe measures against the real mailbox is what the app runs. That is
 // why it imports nothing of Ovation's own but `ClientAddresses`, which the probe
 // compiles beside it. THE PROBE READS NO STORE AND SO KNOWS NO CLIENT: it asks with
-// `.notJudged`, and what it measures is the search and the draft judgment.
+// `.notJudged`, and what it measures is the search, the draft judgment, and that
+// Gmail returns a sent message's recipients, which are read whoever is asked about.
 //
 // NO SUBJECT, SNIPPET OR BODY EVER ARRIVES. Each message is asked for with Gmail's
 // `fields` parameter restricted to its id, `labelIds`, `internalDate` and its To, Cc
@@ -45,7 +46,8 @@ enum SentFolderAddressee: Equatable, Sendable {
     /// ignored. What the app always asks with.
     case client(ClientAddresses)
     /// Nobody in particular. The sent match probe's only, which is given numbers
-    /// and reads no store.
+    /// and reads no store. A sent message still has to carry a recipient that can
+    /// be read to count; which recipient is the one thing left unasked.
     case notJudged
 }
 
@@ -75,6 +77,9 @@ struct SentFolderCandidate: Equatable, Sendable {
     let carriesDraft: Bool
     /// `GmailSentStatus.wasSentByUser`, the shared predicate.
     let acceptedAsSent: Bool
+    /// Whether its To, Cc and Bcc headers carried an address that could be read.
+    /// Nil where the message is not one the mailbox sent, which is never asked.
+    let recipientsRead: Bool?
     /// Whether one of its recipients is the client's own address. Nil where that was
     /// not judged: the message is not one the mailbox sent, the reading asked about
     /// nobody, or its recipients could not be read.
@@ -130,8 +135,8 @@ enum SentFolderMatch {
     }
 
     /// Reads Gmail for one invoice number. A message counts as the invoice's send
-    /// only where the mailbox really sent it and, for `.client`, it was addressed to
-    /// that client.
+    /// only where the mailbox really sent it, it carries a recipient that can be
+    /// read and, for `.client`, one of them is that client.
     static func read(number: Int64, addressedTo addressee: SentFolderAddressee,
                      from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         func ending(_ candidates: [SentFolderCandidate], _ verdict: SentFolderVerdict) -> SentFolderReading {
@@ -163,13 +168,21 @@ enum SentFolderMatch {
             let accepted = GmailSentStatus.wasSentByUser(message)
             // ASKED ONLY OF A MESSAGE THE MAILBOX SENT. A draft is refused already,
             // and one abandoned before anybody was typed in has no recipient to read.
+            //
+            // READ WHOEVER IS ASKED ABOUT, so the probe's reading, which judges
+            // nobody, still finds out whether Gmail hands the recipients back.
+            var recipientsRead: Bool?
             var addressed: Bool?
             var counts = accepted
-            if accepted, case .client(let client) = addressee {
+            if accepted {
                 if let recipients = recipients(of: message) {
-                    addressed = client.areAmong(recipients)
-                    counts = addressed == true
+                    recipientsRead = true
+                    if case .client(let client) = addressee {
+                        addressed = client.areAmong(recipients)
+                        counts = addressed == true
+                    }
                 } else {
+                    recipientsRead = false
                     counts = false
                     if firstWithoutRecipients == nil { firstWithoutRecipients = id }
                 }
@@ -178,6 +191,7 @@ enum SentFolderMatch {
                                                   carriesSent: labels?.contains("SENT") ?? false,
                                                   carriesDraft: labels?.contains("DRAFT") ?? false,
                                                   acceptedAsSent: accepted,
+                                                  recipientsRead: recipientsRead,
                                                   addressedToTheClient: addressed))
             if counts { sent.append((id, moment(of: message))) }
             if labels == nil, firstUnlabelled == nil { firstUnlabelled = id }

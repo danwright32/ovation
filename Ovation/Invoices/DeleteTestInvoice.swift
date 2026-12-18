@@ -29,10 +29,11 @@ enum DeleteTestInvoice {
     }
 
     enum Outcome: Equatable, Sendable {
-        /// It is gone, and this is what the list says about it: that it was
-        /// deleted, and any kept PDF that stayed behind with why.
+        /// The delete was saved, and this is what the list says about it: that it
+        /// was deleted, or saved with the store not read again to confirm it, and
+        /// any kept PDF that stayed behind with why.
         case deleted(String)
-        /// Nothing was written, and this is why.
+        /// This press deleted nothing, and this is why.
         case refused(String)
     }
 
@@ -40,17 +41,25 @@ enum DeleteTestInvoice {
     ///
     /// A REFUSAL IS AN ANSWER, in the writer's own sentence, and so is a save that
     /// failed: the panel has to be able to say either, so nothing is thrown past it.
+    ///
+    /// - Parameter readingBack: the writer's seam for its read back after the
+    ///   save. Nil in the app.
     static func run(on invoice: PersistentIdentifier, container: ModelContainer,
-                    documentsRoot: URL?) async -> Outcome {
+                    documentsRoot: URL?,
+                    readingBack: TestInvoiceDeleter.ReadBack? = nil) async -> Outcome {
         let deleter = TestInvoiceDeleter(modelContainer: container)
         do {
             let done = try await deleter.delete(
                 invoice, documentsRoot: documentsRoot,
-                stillReferenced: { try TestInvoiceDeleter.storeReferences(of: container) })
+                stillReferenced: { try TestInvoiceDeleter.storeReferences(of: container) },
+                readingBack: readingBack)
             return .deleted(done.sentence)
         } catch let refusal as TestInvoiceRefusal {
             return .refused(refusal.sentence)
         } catch {
+            // NOTHING CHANGED IS TRUE OF EVERY ERROR THAT REACHES HERE: the writer
+            // throws one only from its write, before the save lands or as the save
+            // fails, and answers with what the delete came to for anything after.
             return .refused("That invoice could not be deleted: \(error) Nothing has been changed.")
         }
     }

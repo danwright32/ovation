@@ -180,6 +180,39 @@ struct DeleteTestInvoiceTests {
         #expect(try ModelContext(container).fetch(FetchDescriptor<Invoice>()).map(\.number) == [1_044])
     }
 
+    private struct TheStoreWillNotRead: Error {}
+
+    @Test("a read back that fails after the save is answered as a delete that was saved and not confirmed, never as nothing changed")
+    func areadBackThatFailsIsNotARefusal() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        let test = Self.invoice(in: context, number: 1_042, sentTo: [Self.dansOwn])
+        try context.save()
+
+        let answer = await DeleteTestInvoice.run(on: test.persistentModelID, container: container,
+                                                 documentsRoot: nil,
+                                                 readingBack: { _, _ in throw TheStoreWillNotRead() })
+
+        #expect(answer == .deleted(
+            "Ovation saved the delete of test invoice 1042, and then could not read the store again to "
+            + "confirm it is gone (TheStoreWillNotRead())."))
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Invoice>()).isEmpty,
+                "the save had landed before the read back failed, so nothing changed would be false")
+    }
+
+    @Test("a delete the store does not bear out is said as that, in the writer's sentence")
+    func adeleteTheStoreDoesNotBearOut() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        let test = Self.invoice(in: context, number: 1_042, sentTo: [Self.dansOwn])
+        try context.save()
+
+        let answer = await DeleteTestInvoice.run(on: test.persistentModelID, container: container,
+                                                 documentsRoot: nil, readingBack: { _, _ in true })
+
+        #expect(answer == .refused(TestInvoiceRefusal.stillThere.sentence))
+    }
+
     // MARK: fixtures
 
     private static func asking(number: Int64) throws -> DeleteTestInvoiceAsking {

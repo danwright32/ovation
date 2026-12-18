@@ -85,6 +85,7 @@ struct SentFolderMatchTests {
 
         #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_506_400)))
         #expect(reading.candidates.map(\.addressedToTheClient) == [true])
+        #expect(reading.candidates.map(\.recipientsRead) == [true])
     }
 
     @Test("a header other than To, Cc and Bcc naming the client does not make the message addressed to them")
@@ -112,6 +113,33 @@ struct SentFolderMatchTests {
 
         #expect(reading.verdict == .couldNotDetermine(.recipientsMissing(messageID: "m1")))
         #expect(reading.candidates.map(\.addressedToTheClient) == [nil])
+        #expect(reading.candidates.map(\.recipientsRead) == [false])
+    }
+
+    // MARK: asked about nobody, as the probe asks (ovation#41)
+
+    @Test("with the addressee not judged a sent message's recipients are still read, and a draft's never are")
+    func recipientsAreReadWhoeverIsAskedAbout() async {
+        let mailbox = FakeMailbox(ids: ["m1", "m2", "d1"], messages: [
+            "m1": Self.message("m1", labels: ["SENT"], at: Self.later),
+            "m2": Self.message("m2", labels: ["SENT"], headers: nil),
+            "d1": Self.message("d1", labels: ["DRAFT"], headers: nil),
+        ])
+
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, from: mailbox)
+
+        #expect(reading.candidates.map(\.recipientsRead) == [true, false, nil])
+        #expect(reading.candidates.map(\.addressedToTheClient) == [nil, nil, nil])
+        #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_592_800)),
+                "the earlier message has no recipient that can be read, so it is not the send")
+    }
+
+    @Test("with the addressee not judged a sent message with no recipient that can be read is refused by name, as it is for a client")
+    func unreadableRecipientsAreRefusedWhoeverIsAskedAbout() async {
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: nil)])
+
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, from: mailbox).verdict
+            == .couldNotDetermine(.recipientsMissing(messageID: "m1")))
     }
 
     @Test("a send to the client beside one whose recipients cannot be read still establishes the send")
@@ -163,7 +191,7 @@ struct SentFolderMatchTests {
         #expect(reading.verdict == .noSentMessage)
         #expect(reading.candidates == [SentFolderCandidate(messageID: "d1", hasLabelIds: true, carriesSent: false,
                                                            carriesDraft: true, acceptedAsSent: false,
-                                                           addressedToTheClient: nil)])
+                                                           recipientsRead: nil, addressedToTheClient: nil)])
     }
 
     @Test("a message carrying both SENT and DRAFT is not accepted")
@@ -325,7 +353,7 @@ struct SentFolderMatchTests {
         #expect(!printed.contains("zzyzxfictional"))
         #expect(Mirror(reflecting: try #require(reading.candidates.first)).children.compactMap(\.label)
             == ["messageID", "hasLabelIds", "carriesSent", "carriesDraft", "acceptedAsSent",
-                "addressedToTheClient"])
+                "recipientsRead", "addressedToTheClient"])
     }
 }
 
