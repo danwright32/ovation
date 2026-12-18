@@ -781,6 +781,15 @@ struct OvationApp: App {
                                                       container: container, now: Date())
                          }
                      },
+                     // ovation#1018, PRD 11m. Putting on an accepted correction's
+                     // charges when its invoice opens and at Try again. The clock
+                     // read here is the time the band says it last tried.
+                     applyAccepted: opened.map { container in
+                         { invoice in
+                             await AcceptedCorrections.apply(invoice, over: container,
+                                                             problems: store, now: Date())
+                         }
+                     },
                      // ovation#568. The Clients screen, from the same read as the
                      // list, and the two facts its pages record besides the tax
                      // status, each through the actor that owns the write (PRD 51l).

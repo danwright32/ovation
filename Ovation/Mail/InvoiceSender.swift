@@ -129,11 +129,17 @@ actor InvoiceSender {
             // whatever happens to the record after Gmail answers (ovation#949). The
             // attempt names it, so a send Gmail never answers still points at the page
             // the client may hold.
-            let kept: DocumentReference
+            let documents = DocumentStore(root: documentsRoot)
+            let keptNoting: DocumentStore.Kept
             do {
-                kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
+                keptNoting = try documents.storeNoting(render.bytes, extension: "pdf")
             } catch {
                 return .refused(InvoiceMail.notKept(error))
+            }
+            let kept = keptNoting.reference
+            // THE PDF GOES WITH AN ATTEMPT THAT WAS NEVER SAVED: nothing names it then.
+            func refusedTakingBack(_ sentence: String) -> InvoiceSendOutcome {
+                Self.refused(sentence, takingBack: keptNoting, from: documents)
             }
             // RECORDED THROUGH THE INVOICE, so the attempt also records the tax status
             // the render was taken under (ovation#482, PRD 51j1): what went out is what
@@ -161,11 +167,12 @@ actor InvoiceSender {
                     return {}
                 }
             } catch RecordNotWritten.removed {
-                return .refused("That invoice is no longer there, so nothing was sent.")
+                return refusedTakingBack("That invoice is no longer there, so nothing was sent.")
             } catch RecordNotWritten.underway(let sentence) {
+                // Left: the send under way kept the same page, so its attempt can name this file.
                 return .refused(sentence)
             } catch {
-                return .refused("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)")
+                return refusedTakingBack("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)")
             }
 
             // 3. GMAIL, and the answer by its class.
@@ -190,6 +197,18 @@ actor InvoiceSender {
                           recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
                                                   receipt: receipt, kept: kept, figures: render.figures),
                           then: .sent(at: sentAt, to: recipients))
+        }
+    }
+
+    /// A refusal that also takes back the PDF kept for a send nothing will record,
+    /// or says the copy is left where it could not be taken back.
+    private static func refused(_ sentence: String, takingBack kept: DocumentStore.Kept,
+                                from documents: DocumentStore) -> InvoiceSendOutcome {
+        do {
+            try documents.takeBack(kept)
+            return .refused(sentence)
+        } catch {
+            return .refused(sentence + " The copy of its PDF is left in Ovation's documents folder.")
         }
     }
 
@@ -304,19 +323,25 @@ actor InvoiceSender {
             if let unavailable = await route.ready() {
                 return .refused(unavailable.sentence)
             }
-            let kept: DocumentReference
+            let documents = DocumentStore(root: documentsRoot)
+            let keptNoting: DocumentStore.Kept
             do {
-                kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
+                keptNoting = try documents.storeNoting(render.bytes, extension: "pdf")
             } catch {
                 return .refused(InvoiceMail.notKept(error))
+            }
+            let kept = keptNoting.reference
+            // GMAIL SAID NO, so nothing went and no record will name the PDF.
+            func refusedTakingBack(_ sentence: String) -> InvoiceSendOutcome {
+                Self.refused(sentence, takingBack: keptNoting, from: documents)
             }
             let receipt: SentReceipt
             do {
                 receipt = try await sender.send(mail)
             } catch let refusal as GmailSendError {
-                return .refused(Self.resentSentence(for: refusal))
+                return refusedTakingBack(Self.resentSentence(for: refusal))
             } catch let refusal as MailSenderError {
-                return .refused("\(refusal.localizedDescription) Nothing was sent.")
+                return refusedTakingBack("\(refusal.localizedDescription) Nothing was sent.")
             } catch {
                 return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether the \(kind.noun) went. Look in Gmail's Sent folder before sending it again.")
             }
