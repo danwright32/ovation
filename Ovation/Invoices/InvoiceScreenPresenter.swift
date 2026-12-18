@@ -391,6 +391,10 @@ final class InvoiceScreenPresenter {
     /// and is done in the one place that already does it (PRD 51l).
     let editMenuFacts: InvoiceEditCommand.Open
 
+    /// The Edit menu's entries a sent invoice's foot also offers, in the menu's
+    /// order, ahead of the foot's own words. ovation#1015, PRD 13d and 13e.
+    let footMenuEntries: [InvoiceEditCommand.Entry]
+
     /// What the Delete this draft panel says and asks about this invoice, or nil
     /// where it is not a draft that can be deleted (PRD 1b, 14o).
     ///
@@ -545,6 +549,9 @@ final class InvoiceScreenPresenter {
         let wentOutQuestion: String
         /// What the foot offers of the correction itself (ovation#952).
         let foot: Foot
+        /// Where Gmail accepted it and its charges are not on the invoice, what the
+        /// band says of putting them on; nil in every other state.
+        var accepted: Accepted? = nil
 
         enum Foot: Equatable {
             /// Not sent: Discard correction, and Review.
@@ -552,9 +559,33 @@ final class InvoiceScreenPresenter {
             /// Its send was begun and Gmail never answered: It did not go out and
             /// It went out (PRD 11h), with what counting it would change.
             case unsettled(wentOutConsequence: String?)
-            /// Gmail accepted it and its charges are not on the invoice yet, which
-            /// the next launch finishes. Nothing to press.
+            /// Gmail accepted it and its charges are not on the invoice yet. The
+            /// foot offers nothing; Try again is in the band (PRD 11m, D6).
             case accepted
+        }
+
+        /// The band of a correction Gmail accepted whose charges are not on the
+        /// invoice (ovation#1018, PRD 11m and 11n).
+        struct Accepted: Equatable {
+            /// "invoice 1042", as the sentence names it.
+            let about: String
+            /// " on 6 Oct", or nothing where the day cannot be read.
+            let wentOut: String
+
+            /// What the band says while a try runs, after one failed, or, before the
+            /// screen has tried at all, that the launch could not put them on.
+            func band(_ applying: AcceptedApplyState?) -> String {
+                let couldNot = "Correction to \(about) went out\(wentOut). Ovation could not put its charges on "
+                    + "the invoice"
+                switch applying {
+                case nil:
+                    return couldNot + "."
+                case .trying?:
+                    return "Putting the charges of the correction to \(about) on the invoice."
+                case .failed(let why, let at)?:
+                    return couldNot + ": \(why.why). Last tried \(BusinessCalendar.timeOfDay(for: at))."
+                }
+            }
         }
     }
 
@@ -656,6 +687,20 @@ final class InvoiceScreenPresenter {
         discountBeingEdited = invoice.sentStatus == .notSent
             ? Self.discountEdit(invoice.discount) : nil
         editMenuFacts = InvoiceEditCommand.Open(invoice)
+        // THE MENU'S OWN RULE, ASKED OF THE SAME FACTS, so each word is drawn exactly
+        // where its menu entry is offered. A SENT INVOICE ONLY: what a draft's foot
+        // offers from the menu is ovation#1072's. WHILE A CORRECTION WAITS THE FOOT
+        // HOLDS BACK EDIT AND RESEND AND CANCEL, though the menu still offers both:
+        // Cancel there opens only its refusal and Edit and resend reopens the
+        // correction already on screen, and a control that cannot be used is not
+        // shown.
+        let menuFacts = editMenuFacts
+        let heldBack: Set<InvoiceEditCommand.Entry> = waiting == nil ? [] : [.editAndResend, .cancel]
+        footMenuEntries = menuFacts.sentStatus.wasSent
+            ? InvoiceEditCommand.Entry.allCases.filter {
+                InvoiceEditCommand.offers($0, menuFacts) && !heldBack.contains($0)
+            }
+            : []
         deletion = invoice.whyItIsNotADraftToDelete == nil
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil
         let asking = Self.taxQuestion(for: invoice)
@@ -697,7 +742,9 @@ final class InvoiceScreenPresenter {
         let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant)
         cancelling = InvoiceEditCommand.offersToCancel(editMenuFacts)
             ? Cancelling(number: invoice.number, refusal: whyNotCancelled?.sentence,
-                         refusalKeepsTheQuestion: whyNotCancelled == .correctionIsWaiting)
+                         refusalKeepsTheQuestion: whyNotCancelled.map {
+                             [.correctionIsWaiting, .correctionMayHaveGone, .correctionWentOut].contains($0)
+                         } ?? false)
             : nil
         if case .cancelled(let on, _) = invoice.closure {
             cancelledBand = ["Cancelled", BusinessCalendar.shortDate(on)]
@@ -852,6 +899,7 @@ final class InvoiceScreenPresenter {
         var bandSends: InvoiceMailKind?
         let band: String
         let foot: Correcting.Foot
+        var accepted: Correcting.Accepted?
         // WHAT COUNTING IT WOULD CHANGE, from the settlement the apply writes, so
         // the panel names the figures the invoice then carries.
         func wentOutConsequence() -> String? {
@@ -879,8 +927,9 @@ final class InvoiceScreenPresenter {
             band = "Correction to \(about) may have gone out\(began); \(unsettled)"
             foot = .unsettled(wentOutConsequence: wentOutConsequence())
         case .sent(_, let at):
-            band = "Correction to \(about) went out\(on(at)), and Ovation has not finished recording it. "
-                + "It finishes the next time Ovation opens."
+            let made = Correcting.Accepted(about: about, wentOut: on(at))
+            accepted = made
+            band = made.band(nil)
             foot = .accepted
         }
         return Correcting(
@@ -902,7 +951,8 @@ final class InvoiceScreenPresenter {
             whyNotDiscarded: mayChange ? nil : CorrectionRefusal.sendMayHaveGone.sentence,
             sendQuestion: CorrectInvoice.sendQuestion(number: invoice.number),
             wentOutQuestion: CorrectInvoice.wentOutQuestion(number: invoice.number),
-            foot: foot)
+            foot: foot,
+            accepted: accepted)
     }
 
     /// What Remove asks of one shoot (D24): the shoot and its date, every line that
@@ -1247,16 +1297,19 @@ final class InvoiceScreenPresenter {
     /// line for each payment, and what the client would owe once the correction is
     /// sent (ovation#951, PRD 11c).
     ///
-    /// NEVER Outstanding, which is what an invoice is owed now. Nothing here is
-    /// owed until the correction is sent, and the row says so in its own words.
+    /// NOT Outstanding UNTIL IT HAS GONE OUT, since Outstanding is what an invoice
+    /// is owed now and nothing here is owed until then. Once Gmail accepted it the
+    /// client was told this figure, so it is Outstanding (ovation#1018, PRD 11o).
     private static func paidAndOwedOnceSent(_ correction: InvoiceCorrection,
                                             on invoice: Invoice) -> [MoneyRow] {
         var rows: [MoneyRow] = []
         let held = heldMoneyOn(invoice)
         if held > .zero { rows.append(heldAppliedRow(held, on: invoice)) }
         rows += standingPayments(on: invoice).compactMap(paymentLine)
-        rows.append(MoneyRow(label: "Owed once sent", value: priceOrNil(correction.owedOnceSent) ?? "",
-                             isTotal: true))
+        var wentOut = false
+        if case .sent = correction.sentStatus { wentOut = true }
+        rows.append(MoneyRow(label: wentOut ? "Outstanding" : "Owed once sent",
+                             value: priceOrNil(correction.owedOnceSent) ?? "", isTotal: true))
         return rows
     }
 

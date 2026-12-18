@@ -442,20 +442,87 @@ struct InvoiceCancellationTests {
                     + "correction first, then cancel it. Nothing has been changed.")
     }
 
+    /// ovation#1018. Discard is refused once a correction's send may have gone, so
+    /// the refusal names the way out that state has instead.
+    @Test("a correction whose send may have gone, or went, refuses cancelling without naming Discard")
+    func acorrectionPastDiscardNamesItsOwnWayOut() async throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 12)
+        let correction = InvoiceCorrection(openedOn: .stamping(World.now))
+        world.context.insert(correction)
+        invoice.correction = correction
+        correction.recordSendBegan(
+            SendAttempt(destination: ["a@b.example"], wasRedirected: false, renderSHA256: "",
+                        startedAt: World.now, document: nil),
+            carrying: SentFigures(total: Money(dollars: 100), tax: .zero, discount: .zero, paid: .zero,
+                                  owed: Money(dollars: 100), chargedUnder: .notExempt, taxRate: .newYorkCity))
+        try world.save()
+
+        let attempting = CancellationRefusal.refusing(try world.reread(invoice), now: World.now)
+        #expect(attempting == .correctionMayHaveGone)
+        #expect(attempting?.sentence == "A correction to this invoice may have gone out, so it is not canceled. "
+            + "Say on the invoice whether it went out first. Nothing has been changed.")
+
+        correction.recordSendState(.sent(route: .ovationSentIt, at: World.now))
+        try world.save()
+        let accepted = CancellationRefusal.refusing(try world.reread(invoice), now: World.now)
+        #expect(accepted == .correctionWentOut)
+        #expect(accepted?.sentence == "A correction to this invoice went out and its charges are not on it yet, "
+            + "so it is not canceled until they are. Nothing has been changed.")
+        for refusal in [attempting, accepted] {
+            #expect(refusal?.sentence.contains("Discard") == false)
+        }
+        await #expect(throws: CancellationRefusal.correctionWentOut) {
+            try await world.closer().cancel(invoice.persistentModelID, reason: "called off",
+                                            on: .stamping(World.now), now: World.now)
+        }
+    }
+
     @Test("every refusal can say what happened, in a sentence that is not a case name")
     func everyRefusalHasASentence() {
-        let refusals: [CancellationRefusal] = [
-            .correctionIsWaiting,
-            .fromAPriorTaxYear(year: 2025),
-            .paidAgainst(amount: Money(dollars: 100)),
-            .neverIssued,
-            .sendIsUnsettled,
-            .alreadyClosed(on: "2026-06-01"),
-            .noSuchInvoice
-        ]
+        let refusals = RefusalKind.allCases.map(\.example)
+        #expect(refusals.map(RefusalKind.init) == RefusalKind.allCases)
+        #expect(refusals.contains(.correctionMayHaveGone))
+        #expect(refusals.contains(.correctionWentOut))
         for refusal in refusals {
             #expect(refusal.sentence.count > 40,
                     Comment(rawValue: "\(refusal) says too little"))
+        }
+    }
+
+    /// Each kind of refusal, so the list above is every refusal there is: `init`
+    /// switches over the refusals with no default, so a refusal added to
+    /// `CancellationRefusal` does not compile here until it has a kind and an example.
+    private enum RefusalKind: CaseIterable {
+        case fromAPriorTaxYear, paidAgainst, neverIssued, sendIsUnsettled, alreadyClosed
+        case correctionIsWaiting, correctionMayHaveGone, correctionWentOut, noSuchInvoice
+
+        init(_ refusal: CancellationRefusal) {
+            switch refusal {
+            case .fromAPriorTaxYear: self = .fromAPriorTaxYear
+            case .paidAgainst: self = .paidAgainst
+            case .neverIssued: self = .neverIssued
+            case .sendIsUnsettled: self = .sendIsUnsettled
+            case .alreadyClosed: self = .alreadyClosed
+            case .correctionIsWaiting: self = .correctionIsWaiting
+            case .correctionMayHaveGone: self = .correctionMayHaveGone
+            case .correctionWentOut: self = .correctionWentOut
+            case .noSuchInvoice: self = .noSuchInvoice
+            }
+        }
+
+        var example: CancellationRefusal {
+            switch self {
+            case .fromAPriorTaxYear: return .fromAPriorTaxYear(year: 2025)
+            case .paidAgainst: return .paidAgainst(amount: Money(dollars: 100))
+            case .neverIssued: return .neverIssued
+            case .sendIsUnsettled: return .sendIsUnsettled
+            case .alreadyClosed: return .alreadyClosed(on: "2026-06-01")
+            case .correctionIsWaiting: return .correctionIsWaiting
+            case .correctionMayHaveGone: return .correctionMayHaveGone
+            case .correctionWentOut: return .correctionWentOut
+            case .noSuchInvoice: return .noSuchInvoice
+            }
         }
     }
 
