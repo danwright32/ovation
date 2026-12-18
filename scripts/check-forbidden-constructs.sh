@@ -2,7 +2,7 @@
 ''''exec python3 "$0" "$@" #'''
 # Started with bash, the line above runs this file under python3 instead (ovation#257).
 __doc__ = """Refuse a construct Ovation has ruled out, anywhere in its app sources,
-and two more in its tests (rules nine and eleven).
+and three more in its tests (rules nine, eleven and fourteen).
 
 ovation#53 (plan 1.4) and ovation#54 (plan 1.5). ONE scanner, several rules.
 The rules share the walk, the comment stripping, the word boundary matching, the
@@ -257,6 +257,23 @@ anywhere else is one more place that has to remember both, and the rule refuses
 name. A context SwiftData itself hands the app, as a migration stage's is, is
 never made with the call and so is not refused.
 
+RULE FOURTEEN, A HOSTED SUITE WITHOUT THE WINDOW GUARD (ovation#1050). Read in the
+hosted tests only, the folder whose cases put up real windows. A window a case
+leaves open is handed key by AppKit where the test app is active, so a later
+case's click only makes its own window key and is never answered: a case fails
+for what an earlier one left (ovation#1050). `.leavesNoWindow` closes every
+window a case put up however it ends and fails a case that leaves any other
+window open, but only in a suite carrying it, so a suite without it is exempt
+from the guard meant to catch it (L96). The rule refuses an `@Suite` whose traits
+do not include `.leavesNoWindow`, and a file holding an `@Test` and no `@Suite`
+at all. Every line in `["shapes"]` is planted as a file and must be refused, and
+every one in `["allowed"]` must pass (L1).
+
+Its known gaps, stated rather than discovered: a type holding an `@Test` with no
+`@Suite` of its own, in a file where another type carries one, is not seen; and
+a nested `@Suite` is refused without the trait, though it would inherit its
+enclosing suite's.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -278,7 +295,7 @@ root exits 0 and reads as coverage, and Ovation's own tree was five files old
 when this was written.
 
 Seams: OVATION_CONSTRUCT_SCAN_ROOT, OVATION_CONSTRUCT_ALLOWLIST and
-OVATION_CONSTRUCT_TEST_ROOTS, the folders of tests rules nine and eleven read, one to a
+OVATION_CONSTRUCT_TEST_ROOTS, the folders of tests rules nine, eleven and fourteen read, one to a
 line. Under a seamed scan root the tests are read only where that seam names
 them, so a throwaway app root never brings the real tests with it.
 
@@ -667,7 +684,7 @@ def unordered_pick_findings(lines):
                 break
     return findings
 
-# The folders of tests rules nine and eleven read, and no other rule does.
+# The folders of tests rules nine, eleven and fourteen read, and no other rule does.
 TEST_ROOTS = ("OvationTests", "OvationHostedTests")
 
 # RULE NINE, A SCRATCH STORE DELETED BY HAND (ovation#973). Read in the test
@@ -854,6 +871,44 @@ BARE_SAVE_RULE = {
         "delete included, which rollback() cannot undo (ovation#962, ovation#1013). "
         "Write through modelContainer.saveUndoingOnFailure, which makes the write in "
         "a context of its own and drops it when the write throws or its save fails."
+    ),
+}
+
+# RULE FOURTEEN, A HOSTED SUITE WITHOUT THE WINDOW GUARD (ovation#1050). Read in the
+# hosted tests only, over each file's code with comments stripped and strings
+# blanked. Its shapes are refused and its allowed lines pass, one file each, and the
+# suite plants each; a shape the patterns learn belongs in one list or the other, or it
+# is judged by a check nothing exercises.
+UNGUARDED_SUITE_RULE = {
+    "name": "a hosted suite without the window guard",
+    "folder": "OvationHostedTests",
+    "shapes": (
+        "@Suite struct PaneTests { @Test func drawn() {} }",
+        "@Suite(.timeLimit(.minutes(1))) struct PaneTests { @Test func drawn() {} }",
+        "@Suite(\"the pane\") struct PaneTests { @Test func drawn() {} }",
+        "@Suite(.timeLimit(.minutes(1))) /* .leavesNoWindow */ struct PaneTests { @Test func drawn() {} }",
+        "@Suite(.serialized, .leavesNoWindowLater) struct PaneTests { @Test func drawn() {} }",
+        "struct PaneTests { @Test func drawn() {} }",
+        "@Test func drawn() {}",
+        "@Suite(.leavesNoWindow) struct PaneTests { @Suite struct Inner { @Test func drawn() {} } }",
+    ),
+    "allowed": (
+        "@Suite(.timeLimit(.minutes(1)), .leavesNoWindow) struct PaneTests { @Test func drawn() {} }",
+        "@Suite(.leavesNoWindow) struct PaneTests { @Test func drawn() {} }",
+        "@Suite(\"the pane\", .leavesNoWindow) struct PaneTests { @Test func drawn() {} }",
+        "enum Fixture { static let size = 40 }",
+        "let hint = \"@Suite @Test\"",
+    ),
+    "suite": re.compile(r"@Suite\b"),
+    "test": re.compile(r"@Test\b"),
+    "guard": re.compile(r"\.leavesNoWindow\b"),
+    "because": (
+        "A window a hosted case leaves open is handed key where the test app is "
+        "active, so a later case's click is swallowed and that case fails for what "
+        "this one left (ovation#1050). .leavesNoWindow closes every window a case "
+        "put up however it ends and fails a case that leaves another open, but only "
+        "in a suite that carries it. Add .leavesNoWindow to the suite's @Suite "
+        "traits, and give a file of tests an @Suite."
     ),
 }
 
@@ -1219,6 +1274,29 @@ def bare_save_findings(lines):
     return findings
 
 
+def unguarded_suite_findings(lines):
+    """(line number, what is unguarded) for every @Suite without the window
+    guard among its traits, and for the first @Test of a file with no @Suite."""
+    rule = UNGUARDED_SUITE_RULE
+    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    findings = []
+    suites = list(rule["suite"].finditer(code))
+    for suite in suites:
+        after = suite.end()
+        while after < len(code) and code[after] in " \t\n":
+            after += 1
+        traits = ""
+        if code[after:after + 1] == "(":
+            traits = code[after:_closing(code, after, "(", ")") + 1]
+        if not rule["guard"].search(traits):
+            findings.append((code.count("\n", 0, suite.start()) + 1, "@Suite"))
+    if not suites:
+        test = rule["test"].search(code)
+        if test:
+            findings.append((code.count("\n", 0, test.start()) + 1, "@Test"))
+    return findings
+
+
 def test_file_name(test_root, path):
     """A test file as a finding and an exemption name it: its folder of tests,
     then its path inside that folder."""
@@ -1232,7 +1310,8 @@ def rule_names():
             + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"],
                RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"],
                SCRATCH_STORE_RULE["name"], SHARED_POOL_RULE["name"],
-               DISCARDED_CLICK_RULE["name"], BARE_SAVE_RULE["name"]])
+               DISCARDED_CLICK_RULE["name"], BARE_SAVE_RULE["name"],
+               UNGUARDED_SUITE_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems, test_roots=()):
@@ -1287,7 +1366,8 @@ def parse_allowlist(entries, root, problems, test_roots=()):
             continue
         # A rule never reads the other folder, so pairing a file with it there
         # exempts nothing while reading as an exemption, as an unknown rule does.
-        test_only = rule in (SCRATCH_STORE_RULE["name"], DISCARDED_CLICK_RULE["name"])
+        test_only = rule in (SCRATCH_STORE_RULE["name"], DISCARDED_CLICK_RULE["name"],
+                             UNGUARDED_SUITE_RULE["name"])
         if in_the_tests and not in_the_app and not test_only:
             problems.append(
                 f"the allowlist entry '{path}' exempts a test file from '{rule}', "
@@ -1366,6 +1446,14 @@ def main(argv):
         return 0
     if "--list-bare-save-allowed" in argv:
         for shape in BARE_SAVE_RULE["allowed"]:
+            print(shape)
+        return 0
+    if "--list-unguarded-suite" in argv:
+        for shape in UNGUARDED_SUITE_RULE["shapes"]:
+            print(shape)
+        return 0
+    if "--list-unguarded-suite-allowed" in argv:
+        for shape in UNGUARDED_SUITE_RULE["allowed"]:
             print(shape)
         return 0
     if "--list-rules" in argv:
@@ -1471,9 +1559,10 @@ def main(argv):
         print("             exactly what a clean tree does.")
         return 2
 
-    # The tests, under rules nine and eleven alone. A file exempt from both is
-    # not read and not counted. The scratch store helper, where the deletion
-    # lives, is left out of rule nine only.
+    # The tests, under rules nine, eleven and fourteen alone. A file exempt from
+    # every one of them is not read and not counted. The scratch store helper,
+    # where the deletion lives, is left out of rule nine only, and rule fourteen
+    # reads the hosted tests' folder only.
     tested = 0
     for test_root in test_roots:
         seen = 0
@@ -1489,7 +1578,11 @@ def main(argv):
                     path != os.path.join(test_root, SCRATCH_STORE_RULE["helper"])
                     and (name, SCRATCH_STORE_RULE["name"]) not in allowed)
                 discarded_click_applies = (name, DISCARDED_CLICK_RULE["name"]) not in allowed
-                if not scratch_store_applies and not discarded_click_applies:
+                unguarded_suite_applies = (
+                    os.path.basename(test_root) == UNGUARDED_SUITE_RULE["folder"]
+                    and (name, UNGUARDED_SUITE_RULE["name"]) not in allowed)
+                if (not scratch_store_applies and not discarded_click_applies
+                        and not unguarded_suite_applies):
                     continue
                 tested += 1
                 read_here += 1
@@ -1501,6 +1594,9 @@ def main(argv):
                 if discarded_click_applies:
                     for number, token in discarded_click_findings(lines):
                         findings.append((name, number, token, DISCARDED_CLICK_RULE["name"]))
+                if unguarded_suite_applies:
+                    for number, token in unguarded_suite_findings(lines):
+                        findings.append((name, number, token, UNGUARDED_SUITE_RULE["name"]))
         if seen == 0:
             print(f"CANNOT SCAN: no Swift files under {test_root}.")
             print("             That is not a pass: a scanner with nothing to read reports")
@@ -1522,7 +1618,8 @@ def main(argv):
         fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE,
                                            RAW_OWED_RULE, UNORDERED_PICK_RULE,
                                            SCRATCH_STORE_RULE, SHARED_POOL_RULE,
-                                           DISCARDED_CLICK_RULE, BARE_SAVE_RULE)
+                                           DISCARDED_CLICK_RULE, BARE_SAVE_RULE,
+                                           UNGUARDED_SUITE_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")

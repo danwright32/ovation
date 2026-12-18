@@ -9,7 +9,7 @@ import ViewInspector
 /// them: the foot, the sheet's Record, and Mark cleared, each asserted by what it
 /// hands back rather than by what it draws alone (L442).
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct InvoicePaymentViewTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
@@ -154,7 +154,6 @@ struct InvoicePaymentViewTests {
     func aRealEscapeClosesAnUntouchedSheet() throws {
         let closed = Closed()
         let (_, window) = Self.sheetInAWindow(closed)
-        defer { window.close() }
 
         #expect(RealKey.escape(in: window) != .notSent)
 
@@ -167,7 +166,6 @@ struct InvoicePaymentViewTests {
     func aRealEscapeAsksBeforeDroppingTyping() async throws {
         let closed = Closed()
         let (sheet, window) = Self.sheetInAWindow(closed)
-        defer { window.close() }
         try await sheet.inspection.inspect { view in
             try view.find(ViewType.TextField.self).setInput("200")
         }

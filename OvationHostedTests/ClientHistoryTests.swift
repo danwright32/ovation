@@ -24,7 +24,7 @@ import ViewInspector
 /// working on. Measured with the setting forced on inside the test process: the
 /// first responder never left the window, and Space opened nothing.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct ClientHistoryTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)  // 12 Nov 2026

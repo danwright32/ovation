@@ -50,7 +50,7 @@ struct EditAndResendFixture: Decodable {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct EditAndResendDesignScoreTests {
 
     static let specPath = "OvationHostedTests/DesignScore/EditAndResend/built.json"

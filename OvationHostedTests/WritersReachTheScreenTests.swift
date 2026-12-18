@@ -36,7 +36,7 @@ import ViewInspector
 extension Inspection: InspectionEmissary {}
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct WritersReachTheScreenTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
@@ -1012,7 +1012,6 @@ struct WritersReachTheScreenTests {
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
                                                    spying: false, reviewer: reviewer))
         let window = RealClick.host(shell, size: Self.reviewWindow)
-        defer { window.close() }
         _ = try await Self.pressReview(draft, in: shell)
         // The control: the review took a number, so a hand back can be seen.
         #expect(try Self.storedNumber(of: draft) != nil, "the review took no number, so its hand back proves nothing")
@@ -1038,6 +1037,9 @@ struct WritersReachTheScreenTests {
             .write(to: settings)
         defer { try? FileManager.default.removeItem(at: settings) }
         let gate = GmailGate()
+        // Opened however the case ends, or a step that throws leaves the held send
+        // waiting on Gmail for the rest of the run (ovation#1043).
+        defer { gate.open() }
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
                                        launch: { .beforeAnyFixture }, settingsFile: settings,
                                        makeSender: { _ in
@@ -1048,7 +1050,6 @@ struct WritersReachTheScreenTests {
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
                                                    spying: false, reviewer: reviewer))
         let window = RealClick.host(shell, size: Self.reviewWindow)
-        defer { window.close() }
         let review = try await Self.pressReview(draft, in: shell)
 
         let sending = Task { await review.send() }
