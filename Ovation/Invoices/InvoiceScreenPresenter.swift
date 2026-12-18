@@ -755,7 +755,10 @@ final class InvoiceScreenPresenter {
         }
 
         init(_ correction: InvoiceCorrection, on invoice: Invoice) {
-            let charges = correction.charges
+            // PRICED AS THE SHEET, THE PAGE AND THE APPLY PRICE IT, with the referral
+            // credit kept within what the correction charges, so the figures here
+            // are the ones the client is sent.
+            let charges = correction.charges(onceAppliedTo: invoice)
             self.charges = charges
             let shootRows = Dictionary(correction.shoots.map { ($0.id, $0.persistentModelID) },
                                        uniquingKeysWith: { first, _ in first })
@@ -1187,8 +1190,8 @@ final class InvoiceScreenPresenter {
         let held = heldMoneyOn(invoice)
         if held > .zero { rows.append(heldAppliedRow(held, on: invoice)) }
         rows += standingPayments(on: invoice).compactMap(paymentLine)
-        rows.append(MoneyRow(label: "Owed once sent", value: priceOrNil(correction.owedOnceSent) ?? "",
-                             isTotal: true))
+        rows.append(MoneyRow(label: "Owed once sent",
+                             value: priceOrNil(correction.owed(onceAppliedTo: invoice)) ?? "", isTotal: true))
         return rows
     }
 

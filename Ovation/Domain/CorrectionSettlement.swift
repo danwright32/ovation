@@ -112,11 +112,48 @@ extension Invoice {
     }
 }
 
+extension InvoiceCorrection {
+
+    /// What `invoice` charges once this correction is applied to it.
+    ///
+    /// THE ONE RULE FOR A WAITING CORRECTION AGAINST A REFERRAL CREDIT
+    /// (ovation#1019). The credit is the invoice's, since the client's ledger
+    /// holds its hours spent against this invoice, so a correction never sets it
+    /// and the copy a correction carries is not read here. What the correction
+    /// charges is read under the credit standing on the invoice, kept within those
+    /// charges by the draft's `InvoiceCharges.referralCreditThatFits`, which cuts a
+    /// credit and never raises one.
+    ///
+    /// The screen, the send gate and the settlement, and so the page and the
+    /// message, all price a waiting correction as this, and `writeCorrected`
+    /// leaves the invoice charging it.
+    func charges(onceAppliedTo invoice: Invoice) -> InvoiceCharges {
+        var applied = charges
+        applied.referralCredit = invoice.referralCredit
+        return applied.withReferralCreditThatFits
+    }
+
+    /// What the client would owe once this is sent: what it comes to less the
+    /// money already on `invoice`, never below nothing. Nothing is owed on it
+    /// until then. A correction waiting on a shoot's times has no price, so
+    /// neither is this.
+    func owed(onceAppliedTo invoice: Invoice) -> InvoiceAmount {
+        charges(onceAppliedTo: invoice).pricing.total.less(invoice.amountPaid).neverBelowZero
+    }
+}
+
+extension Invoice {
+
+    /// What this invoice charges once its waiting correction is applied, or nil
+    /// where none waits.
+    var chargesOnceCorrected: InvoiceCharges? { correction?.charges(onceAppliedTo: self) }
+}
+
 /// What a correction comes to, against the money standing on its invoice.
 struct CorrectionSettlement: Equatable, Sendable {
-    /// What the invoice charges once the correction is applied: the correction's
-    /// charges with the referral credit cut to what they hold, by the draft's rule
-    /// (ovation#1019). The approval and the write use the correction's own charges.
+    /// What the invoice charges once the correction is applied:
+    /// `Invoice.chargesOnceCorrected`. The approval compares the correction's own
+    /// charges, which is what Dan changed.
     let charges: InvoiceCharges
     let prices: InvoicePrices
     /// The money that comes off the invoice once the correction is applied, where
@@ -149,8 +186,8 @@ struct CorrectionSettlement: Equatable, Sendable {
     /// What `invoice`'s waiting correction comes to, or nil where it has none or
     /// the correction has no price yet.
     init?(of invoice: Invoice) {
-        guard let correction = invoice.correction else { return nil }
-        self.init(charging: correction.charges, against: invoice.sharesThatCanGoBack)
+        guard let charges = invoice.chargesOnceCorrected else { return nil }
+        self.init(charging: charges, against: invoice.sharesThatCanGoBack)
     }
 
     /// The payments that become the client's held money once applied.
@@ -182,10 +219,6 @@ enum CorrectedWriteRefusal: Error, Equatable {
     /// A line already on the invoice would be priced by another shoot, or a new
     /// line by a shoot the correction does not carry.
     case lineNamesAnotherShoot(line: String)
-    /// The correction would set the referral credit itself, which only the
-    /// credit's own writer does, with the client's ledger. Trimming it to the
-    /// corrected charges is the write's own, and is not this.
-    case changesTheReferralCredit
     /// A shoot the correction charges by its times has none yet, so it has no
     /// total to write.
     case notPricedYet
@@ -200,9 +233,6 @@ enum CorrectedWriteRefusal: Error, Equatable {
         case .lineNamesAnotherShoot(let line):
             return "The line \(line) is priced by a shoot this correction does not hold, so it "
                 + "cannot be sent. Remove the line and add it again."
-        case .changesTheReferralCredit:
-            return "This correction changes the invoice's referral credit, which a correction "
-                + "cannot do, so it cannot be sent."
         case .notPricedYet:
             return "This correction waits on a shoot's times, so it has no price yet and cannot be sent."
         }
@@ -219,7 +249,6 @@ extension Invoice {
         guard Set(charges.lines.map(\.id)).count == charges.lines.count,
               Set(charges.shoots.map(\.id)).count == charges.shoots.count
         else { return .namesARowTwice }
-        guard charges.referralCredit == referralCredit else { return .changesTheReferralCredit }
         let carried = Set(charges.shoots.map(\.id))
         let rows = Dictionary(lineItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for line in charges.lines {
@@ -255,11 +284,12 @@ extension Invoice {
     /// went out under, so an invoice sent before that was recorded stops following
     /// its client from here on and its figures stay the ones on the corrected page.
     ///
-    /// THE REFERRAL CREDIT IS KEPT WITHIN THE CORRECTED CHARGES by the draft's own
-    /// `keepReferralCreditWithinCharges`, and `day` dates the hours that gives back
-    /// (ovation#1019). `charges` still carries the credit as it stands, so a
-    /// correction that would set the credit itself is refused. The caller must hold
-    /// the money write gate.
+    /// THE REFERRAL CREDIT IS NEVER WRITTEN FROM `charges`. The credit standing on
+    /// the invoice is kept within the corrected charges by the draft's own
+    /// `keepReferralCreditWithinCharges`, in the caller's one save, and `day` dates
+    /// the hours that gives back (ovation#1019). That leaves the invoice charging
+    /// `chargesOnceCorrected`, which the page the client was sent was drawn from.
+    /// The caller must hold the money write gate.
     func writeCorrected(_ charges: InvoiceCharges, serviceTypes: [UUID: ServiceType],
                         in context: ModelContext, on day: BusinessDate) throws {
         if let refusal = refusalToWriteCorrected(charges, serviceTypes: serviceTypes) { throw refusal }

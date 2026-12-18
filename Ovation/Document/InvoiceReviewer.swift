@@ -212,6 +212,7 @@ final class InvoiceReviewer {
                     total: PDFText.money(settlement.prices.total),
                     amountDue: document.amountDue, dueLine: document.dueLine,
                     paidInFull: settlement.isPaidInFull, alreadyPaid: settlement.paid > .zero,
+                    comesToNothing: settlement.prices.total == .zero,
                     held: settlement.held > .zero ? PDFText.money(settlement.held) : nil,
                     creditBack: creditBack, shoots: shoots, signedBy: (try? settings?.get())?.fromName),
                 destinationWarning: (try? settings?.get())?.destination.warning,

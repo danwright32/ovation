@@ -32,7 +32,12 @@ enum CorrectionGate {
     nonisolated static func refusal(for invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff,
                                     now: Date, serviceTypes: [UUID: ServiceType]) -> String? {
         if let notCorrected = CorrectionRefusal.refusingToOpen(invoice) { return notCorrected.sentence }
-        guard let correction = invoice.correction else {
+        // WHAT IS CHARGED IS JUDGED AS THE APPLY LEAVES IT, under the referral credit
+        // standing on the invoice kept within the corrected charges (ovation#1019),
+        // so no correction is refused for a credit: one larger than the corrected
+        // charges is never read as a discount or a total below zero it will not
+        // produce.
+        guard let correction = invoice.correction, let charges = invoice.chargesOnceCorrected else {
             return CorrectionRefusal.noCorrectionWaiting.sentence
         }
         switch correction.sentStatus {
@@ -41,11 +46,6 @@ enum CorrectionGate {
         case .sent: return alreadyAccepted
         }
 
-        // WHAT IS CHARGED IS JUDGED AS THE APPLY LEAVES IT, with a referral credit
-        // larger than the corrected charges trimmed to them (ovation#1019, Dan's
-        // decision of 2026-12-17), so that credit is never refused as a discount
-        // or a total below zero it will not produce.
-        let charges = correction.charges.withReferralCreditThatFits
         let refusals = charges.refusals.union(footer.refusals).union(launch.refusals(for: invoice))
         for refusal in ReviewGate.order where refusals.contains(refusal) {
             return ReviewGate.sentence(for: refusal)

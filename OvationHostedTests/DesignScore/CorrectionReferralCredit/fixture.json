@@ -1,0 +1,79 @@
+{
+  "from": "OvationTests/CorrectionFixtures.swift (ovation#1019), the case CreditedCorrection.chargesLess: invoice 1042 of CorrectionWorld, dated 2026-05-20, three referral hours spent on it as a 750.00 credit and sent that day for 65.33 (60.00 left after the credit, plus 5.33 of tax), corrected on 2026-05-28 by taking the Dress rehearsal off. The 560.00 left charged holds 2.24 hours, so 0.76 go back, and it comes to 0.00 with nothing paid. The sheet's keys are rounds 1 and 2's fixture and the invoice screen's are round 3's, each as its round left them.",
+  "invoice": {
+    "number": "1042",
+    "client": "Cedar Hill Youth Orchestra",
+    "issued": "May 20, 2026",
+    "due": "June 3, 2026",
+    "firstSentOn": "May 20, 2026",
+    "correctedOn": "May 28, 2026",
+    "shoot": "Side by Side concert",
+    "venue": "Cedar Hill Arts Center",
+    "shootDate": "May 20, 2026",
+    "hours": 2.0,
+    "extra": { "kind": "Gallery prints", "amount": 60 },
+    "creditAmount": 560
+  },
+  "credit": { "hoursBefore": "3.0", "amountBefore": "$750.00", "hoursNow": "2.24", "hoursBack": "0.76" },
+  "page": {
+    "amountDue": "$0.00",
+    "dueLine": "by June 3, 2026",
+    "correctedLine": "Corrected May 28, 2026",
+    "services": "$560.00",
+    "referralCredit": "-$560.00",
+    "subtotal": "$0.00",
+    "tax": "$0.00",
+    "total": "$0.00"
+  },
+  "sheet": {
+    "title": "Review and send",
+    "sub": "Corrected invoice 1042, Cedar Hill Youth Orchestra",
+    "to": ["office@cedarhillyo.example"],
+    "subject": "Corrected invoice 1042, Side by Side concert",
+    "openHint": "Press the page to read it at full size",
+    "frameTitle": "The invoice that will be sent"
+  },
+  "message": {
+    "opening": "Hello,\n\nA corrected invoice for Side by Side concert is attached. It replaces the one sent on May 20, 2026.",
+    "figure": {
+      "built": "It now comes to $0.00 and is due by June 3, 2026.",
+      "nothingDue": "It now comes to $0.00, so nothing is due.",
+      "noFigure": "Nothing is due on it now."
+    },
+    "credit": "The referral credit on it is now 2.24 hours, and the other 0.76 hours are back in your referral balance.",
+    "closing": "\n\nThank you,\nDan"
+  },
+  "band": "Its referral credit is cut to 2.24 hours, and 0.76 hours go back to the client's balance once this is sent.",
+  "pageNote": "2.24 hours used here. The other 0.76 hours are back in your referral balance.",
+  "number": "1042",
+  "client": "Cedar Hill Youth Orchestra",
+  "shootName": "Side by Side concert",
+  "shootDate": "20 May 2026",
+  "dated": "20 May 2026",
+  "due": "3 Jun 2026",
+  "sentOn": "20 May",
+  "sentTotal": "65.33",
+  "attemptOn": "28 May",
+  "correctedOn": "May 28, 2026",
+  "taxYear": "2026",
+  "rate": "250.00",
+  "taxLabel": "Sales tax, 8.875%",
+  "corrected": {
+    "endHour": "9",
+    "endMin": "00",
+    "duration": "2h",
+    "hours": "2",
+    "amount": "500.00",
+    "services": "560.00",
+    "credit": "560.00",
+    "subtotal": "0.00",
+    "tax": "0.00",
+    "total": "0.00"
+  },
+  "extra": { "name": "Gallery prints", "amount": "60.00" },
+  "owedOnceSent": "0.00",
+  "wentOut": {
+    "settled": "Its total becomes 0.00, with nothing outstanding.",
+    "hoursBack": "Its total becomes 0.00, with nothing outstanding, and 0.76 hours of its referral credit go back to the client's referral balance."
+  }
+}

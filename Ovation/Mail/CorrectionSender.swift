@@ -574,6 +574,9 @@ extension InvoiceMail {
     ///   - dueLine: the page's own line beside it, "by June 3, 2026" or
     ///     "paid May 25, 2026".
     ///   - alreadyPaid: whether money already on the invoice counts toward it.
+    ///   - comesToNothing: whether the corrected invoice comes to $0.00. With no
+    ///     money counted toward it, nothing is due, so the message gives no due
+    ///     date.
     ///   - held: the payment beyond the corrected total, which is held for the
     ///     client, or nil where there is none.
     ///   - creditBack: where the corrected charges no longer hold the whole referral
@@ -581,7 +584,7 @@ extension InvoiceMail {
     ///     now, nil where none of it stays, and the hours going back, each as a
     ///     figure (ovation#1019). Nil where no hours go back.
     static func correctionMessage(replacing: String?, total: String, amountDue: String, dueLine: String,
-                                  paidInFull: Bool, alreadyPaid: Bool, held: String?,
+                                  paidInFull: Bool, alreadyPaid: Bool, comesToNothing: Bool, held: String?,
                                   creditBack: (now: String?, back: String)? = nil,
                                   shoots: [String], signedBy: String?) -> String {
         let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
@@ -592,6 +595,8 @@ extension InvoiceMail {
             figure = "It now comes to \(total) and was \(dueLine)."
         } else if alreadyPaid {
             figure = "It now comes to \(total), and \(amountDue) is still outstanding, due \(dueLine)."
+        } else if comesToNothing {
+            figure = "It now comes to \(total), so nothing is due."
         } else {
             figure = "It now comes to \(total) and is due \(dueLine)."
         }

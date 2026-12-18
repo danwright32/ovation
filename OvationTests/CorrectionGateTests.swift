@@ -90,15 +90,30 @@ struct CorrectionGateTests {
         } == nil)
     }
 
-    @Test("a correction that would change the referral credit is refused before the send")
-    func achangedCreditIsRefused() async throws {
+    @Test("no correction is refused for its referral credit", arguments: CreditedCorrection.allCases)
+    func noCorrectionIsRefusedForItsCredit(correction: CreditedCorrection) async throws {
+        let (world, invoice) = try await correction.waiting()
+
+        #expect(try Self.refusal(invoice, in: world) == nil)
+    }
+
+    @Test("a correction carrying a referral credit where the invoice has none is not refused, and charges none")
+    func acreditOnlyTheCorrectionCarriesIsLeftOut() async throws {
         let world = try CorrectionWorld()
         let invoice = try world.sentInvoice()
         try await world.correctByRemovingTheRehearsal(invoice)
 
-        #expect(try Self.refusal(invoice, in: world) { _, correction in
-            correction?.referralCredit = ReferralCredit(hours: Hours(whole: 1), at: Money(dollars: 250), earnedFrom: nil)
-        } == CorrectedWriteRefusal.changesTheReferralCredit.sentence)
+        let context = ModelContext(world.container)
+        let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        read.correction?.referralCredit = ReferralCredit(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                                         earnedFrom: nil)
+
+        #expect(CorrectionGate.refusal(for: read, footer: .fixed, launch: .beforeAnyFixture,
+                                       now: CorrectionWorld.now,
+                                       serviceTypes: try world.serviceTypes(in: context)) == nil)
+        let settlement = try #require(CorrectionSettlement(of: read))
+        #expect(settlement.charges.referralCredit == nil)
+        #expect(settlement.prices.total == CorrectionWorld.totalWithoutTheRehearsal)
     }
 
     @Test("a correction to an invoice of an earlier tax year is refused where it changes that year's income")

@@ -89,14 +89,16 @@ struct CorrectionReviewTests {
     func theMessageSaysWhatIsOwed() {
         let partly = InvoiceMail.correctionMessage(
             replacing: "May 20, 2026", total: "$609.70", amountDue: "$409.70", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: true, held: nil, shoots: ["Side by Side concert"], signedBy: nil)
+            paidInFull: false, alreadyPaid: true, comesToNothing: false, held: nil,
+            shoots: ["Side by Side concert"], signedBy: nil)
         #expect(partly == "Hello,\n\nA corrected invoice for Side by Side concert is attached. It replaces the "
             + "one sent on May 20, 2026. It now comes to $609.70, and $409.70 is still outstanding, due by "
             + "June 3, 2026.\n\nThank you")
 
         let unpaid = InvoiceMail.correctionMessage(
             replacing: nil, total: "$609.70", amountDue: "$609.70", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: false, held: nil, shoots: [], signedBy: "Dan Wright")
+            paidInFull: false, alreadyPaid: false, comesToNothing: false, held: nil, shoots: [],
+            signedBy: "Dan Wright")
         #expect(unpaid == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. "
             + "It now comes to $609.70 and is due by June 3, 2026.\n\nThank you,\nDan")
     }
@@ -164,53 +166,105 @@ struct CorrectionReviewTests {
         #expect(try world.reread(invoice).sentStatus == .sent(route: .ovationSentIt, at: CorrectionWorld.firstSentAt))
     }
 
-    // MARK: a correction under the referral credit, ovation#1019
-
-    /// 1042 with three referral hours spent on it as a $750 credit, corrected to
-    /// take the rehearsal off: the $560 left holds 2.24 hours, so 0.76 go back.
-    private static func creditedAndCorrected() async throws -> (CorrectionWorld, Invoice) {
-        let world = try CorrectionWorld()
-        let invoice = try await world.sentInvoice(spendingReferralHours: Hours(whole: 3))
-        try await world.correctByRemovingTheRehearsal(invoice)
-        return (world, invoice)
-    }
+    // MARK: a correction to an invoice carrying a referral credit, ovation#1019
 
     private static let hoursBackSentence = "The referral credit on it is now 2.24 hours, and the other "
         + "0.76 hours are back in your referral balance."
 
-    @Test("Review of a correction under the referral credit shows the trimmed credit and the hours going back")
-    func reviewShowsTheTrimmedCreditAndTheHoursBack() async throws {
-        let (world, invoice) = try await Self.creditedAndCorrected()
+    /// What the message says of the figure and the credit, after saying which
+    /// version it replaces.
+    private static func said(of correction: CreditedCorrection) -> String {
+        switch correction {
+        case .chargesLess, .carriesAnotherCredit:
+            return "It now comes to $0.00, so nothing is due. " + hoursBackSentence + "\n\n"
+        case .chargesNothing:
+            return "It now comes to $0.00, so nothing is due. The referral credit no longer applies to it, "
+                + "and its 3.0 hours are back in your referral balance.\n\n"
+        case .chargesTheSameAgain:
+            return "It now comes to $65.33 and is due by June 3, 2026.\n\n"
+        case .chargesMoreAfterATrim:
+            return "It now comes to $326.63 and is due by June 3, 2026.\n\n"
+        }
+    }
+
+    @Test("the screen, the sheet's page and its message price a waiting correction under one credit",
+          arguments: CreditedCorrection.allCases)
+    func theScreenAndTheSheetPriceTheCorrectionAlike(correction: CreditedCorrection) async throws {
+        let (world, invoice) = try await correction.waiting()
+        let total = PDFText.amount(correction.totalAfter)
+        let credit = correction.creditAfter.map { "-" + PDFText.amount(Money.charge(for: $0, at: Money(dollars: 250))) }
+
+        let screen = try Self.screen(invoice, in: world)
+        func row(_ label: String) -> String? { screen.money.first { $0.label == label }?.value }
+        #expect(row("Referral credit") == credit)
+        #expect(row("Total") == total)
+        #expect(row("Owed once sent") == total)
+
+        let review = try await Self.reviewer(world).openCorrection(invoice.persistentModelID).get()
+        #expect(review.message.contains(". " + Self.said(of: correction) + "Thank you"), "\(review.message)")
+        #expect(try review.presenter.rendered().figures.total == correction.totalAfter)
+        #expect(try world.referralBalance() == correction.bankedBefore, "opening the review moved the bank")
+    }
+
+    @Test("Review of a correction that comes to nothing opens with the settled message")
+    func reviewOpensWithTheSettledMessage() async throws {
+        let (world, invoice) = try await CreditedCorrection.chargesLess.waiting()
 
         let review = try await Self.reviewer(world).openCorrection(invoice.persistentModelID).get()
 
-        #expect(review.message.contains(Self.hoursBackSentence), "\(review.message)")
-        let page = try review.presenter.rendered()
-        #expect(page.figures.total == .zero)
-        #expect(try world.reread(invoice).referralCredit?.hours == Hours(whole: 3), "opening the review changed the credit")
-        #expect(try world.referralBalance() == .zero)
+        #expect(review.message == """
+            Hello,
+
+            A corrected invoice for Side by Side concert is attached. It replaces the one sent on \
+            May 20, 2026. It now comes to $0.00, so nothing is due. The referral credit on it is now \
+            2.24 hours, and the other 0.76 hours are back in your referral balance.
+
+            Thank you,
+            Dan
+            """)
+        #expect(try world.reread(invoice).referralCredit?.hours == Hours(whole: 3),
+                "opening the review changed the credit")
+    }
+
+    @Test("a correction that comes to $0.00 says so nothing is due, with no due date")
+    func theMessageSaysNothingIsDue() {
+        let nothing = InvoiceMail.correctionMessage(
+            replacing: "May 20, 2026", total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
+            paidInFull: false, alreadyPaid: false, comesToNothing: true, held: nil,
+            shoots: ["Side by Side concert"], signedBy: "Dan Wright")
+        #expect(nothing == "Hello,\n\nA corrected invoice for Side by Side concert is attached. It replaces the "
+            + "one sent on May 20, 2026. It now comes to $0.00, so nothing is due.\n\nThank you,\nDan")
+
+        let held = InvoiceMail.correctionMessage(
+            replacing: nil, total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
+            paidInFull: false, alreadyPaid: false, comesToNothing: true, held: "$200.00",
+            shoots: [], signedBy: nil)
+        #expect(held == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. It now comes "
+            + "to $0.00, so nothing is due. The $200.00 paid beyond that is being held for you.\n\nThank you")
     }
 
     @Test("the message says the referral hours going back, and where none of the credit stays, says so")
     func theMessageSaysTheHoursGoingBack() {
         let trimmed = InvoiceMail.correctionMessage(
-            replacing: nil, total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: false, held: nil, creditBack: (now: "2.24", back: "0.76"),
-            shoots: [], signedBy: nil)
-        #expect(trimmed.contains(Self.hoursBackSentence))
+            replacing: nil, total: "$49.70", amountDue: "$49.70", dueLine: "by June 3, 2026",
+            paidInFull: false, alreadyPaid: false, comesToNothing: false, held: nil,
+            creditBack: (now: "2.24", back: "0.76"), shoots: [], signedBy: nil)
+        #expect(trimmed == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. It now comes "
+            + "to $49.70 and is due by June 3, 2026. " + Self.hoursBackSentence + "\n\nThank you")
 
         let gone = InvoiceMail.correctionMessage(
             replacing: nil, total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
-            paidInFull: false, alreadyPaid: false, held: nil, creditBack: (now: nil, back: "3.0"),
-            shoots: [], signedBy: nil)
+            paidInFull: false, alreadyPaid: false, comesToNothing: true, held: nil,
+            creditBack: (now: nil, back: "3.0"), shoots: [], signedBy: nil)
         #expect(gone == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. It now comes "
-            + "to $0.00 and is due by June 3, 2026. The referral credit no longer applies to it, and its 3.0 "
+            + "to $0.00, so nothing is due. The referral credit no longer applies to it, and its 3.0 "
             + "hours are back in your referral balance.\n\nThank you")
     }
 
-    @Test("Send from the sheet gives the hours back once, and a second press gives nothing more")
-    func sendingGivesTheHoursBackOnce() async throws {
-        let (world, invoice) = try await Self.creditedAndCorrected()
+    @Test("Send from the sheet moves the bank once, and a second press moves nothing more",
+          arguments: CreditedCorrection.allCases)
+    func sendingMovesTheBankOnce(correction: CreditedCorrection) async throws {
+        let (world, invoice) = try await correction.waiting()
         let gmail = FakeGmail()
         let review = try await Self.reviewer(world, gmail: gmail).openCorrection(invoice.persistentModelID).get()
 
@@ -219,13 +273,15 @@ struct CorrectionReviewTests {
         await review.send()
 
         #expect(gmail.sent.count == 1)
-        #expect(try world.reread(invoice).referralCredit?.hours == Hours(hundredths: 224))
-        #expect(try world.referralBalance() == Hours(hundredths: 76))
+        #expect(try world.reread(invoice).referralCredit?.hours == correction.creditAfter)
+        #expect(try world.referralBalance() == correction.bankedAfter)
+        #expect(try world.referralHoursSpent(on: invoice) == correction.creditAfter ?? .zero)
     }
 
-    @Test("a correction's unsettled send answered It went out twice gives the hours back once")
-    func anUnsettledSendGivesTheHoursBackOnce() async throws {
-        let (world, invoice) = try await Self.creditedAndCorrected()
+    @Test("a correction's unsettled send answered It went out twice moves the bank once",
+          arguments: CreditedCorrection.allCases)
+    func anUnsettledSendMovesTheBankOnce(correction: CreditedCorrection) async throws {
+        let (world, invoice) = try await correction.waiting()
         let gmail = FakeGmail()
         gmail.answer = .neverAnswers(URLError(.timedOut))
         let reviewer = try Self.reviewer(world, gmail: gmail)
@@ -235,14 +291,21 @@ struct CorrectionReviewTests {
             Issue.record("expected could not tell, got \(review.state)")
             return
         }
-        #expect(try world.referralBalance() == .zero, "an unsettled send gave the hours back")
+        #expect(try world.referralBalance() == correction.bankedBefore, "an unsettled send moved the bank")
+        // It went out asks first with the total and what is outstanding, and says
+        // nothing of the referral credit.
+        let asking = try #require(try Self.screen(invoice, in: world).correction)
+        let total = PDFText.amount(correction.totalAfter)
+        #expect(asking.foot == .unsettled(wentOutConsequence: "Its total becomes \(total), with "
+            + "\(correction.totalAfter > .zero ? total : "nothing") outstanding."))
 
         #expect(await reviewer.correctionWentOut(invoice.persistentModelID) == nil)
         // A second answer finds the invoice already corrected, and is done with nothing written.
         #expect(await reviewer.correctionWentOut(invoice.persistentModelID) == nil)
 
-        #expect(try world.reread(invoice).referralCredit?.hours == Hours(hundredths: 224))
-        #expect(try world.referralBalance() == Hours(hundredths: 76))
+        #expect(try world.reread(invoice).referralCredit?.hours == correction.creditAfter)
+        #expect(try world.referralBalance() == correction.bankedAfter)
+        #expect(try world.referralHoursSpent(on: invoice) == correction.creditAfter ?? .zero)
     }
 
     // MARK: the screen
