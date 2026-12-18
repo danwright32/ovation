@@ -955,60 +955,23 @@ struct OvationApp: App {
             // this menu's never hidden rule above, and it is his. Where there is
             // no discount and one still cannot be added, the rule above holds:
             // disabled, with its reason said out loud.
+            //
+            // DRAWN FROM `InvoiceEditCommand.Entry`, in its order, each where its
+            // own rule there says (ovation#1015): a sent invoice's foot is held to
+            // that same list (PRD 13e), so an entry added here outside it would be
+            // one the test cannot see. Each is greyed by the command's own answer,
+            // which also asks whether the screen registered anything to run, so an
+            // entry that would do nothing says why rather than pressing silently
+            // (ovation#657).
             CommandGroup(after: .pasteboard) {
-                if InvoiceEditCommand.offersToAddADiscount(edits.open) {
-                    // ovation#657. THE COMMAND'S OWN ANSWER, which also asks
-                    // whether the screen registered anything to run, so an entry
-                    // that would do nothing is greyed with its reason rather than
-                    // pressable and silent (L109).
-                    Button(InvoiceEditCommand.addDiscountTitle) { addADiscount() }
-                        .disabled(edits.whyTheDiscountEntryIsDisabled(container: opened) != nil)
-                    if let why = edits.whyTheDiscountEntryIsDisabled(container: opened) {
-                        Text(why).font(.footnote)
-                    }
-                }
-                // ovation#457, PRD 5.8 and 5.51e. ONE ENTRY WHOSE WORD CHANGES,
-                // which is the design record's round 5 and is the whole of this
-                // credit's interface: unlike the discount it has no controls of
-                // its own anywhere on the invoice, so if it is not here it cannot
-                // be done at all.
-                Button(InvoiceEditCommand.referralCreditTitle(edits.open)) {
-                    changeTheReferralCredit()
-                }
-                .disabled(edits.whyTheReferralCreditEntryIsDisabled(container: opened) != nil)
-                if let why = edits.whyTheReferralCreditEntryIsDisabled(container: opened) {
-                    Text(why).font(.footnote)
-                }
-                // ovation#96 and ovation#692, PRD 1b and 14o. DRAWN FOR A DRAFT
-                // ONLY, as the design record draws it: a sent invoice is cancelled,
-                // never deleted. Where it is drawn and cannot run it is disabled
-                // with its reason said, the menu's rule for every entry.
-                if InvoiceEditCommand.offersToDeleteTheDraft(edits.open) {
-                    Button(InvoiceEditCommand.deleteDraftTitle) { askToDeleteTheDraft() }
-                        .disabled(edits.whyTheDeleteEntryIsDisabled(container: opened) != nil)
-                    if let why = edits.whyTheDeleteEntryIsDisabled(container: opened) {
-                        Text(why).font(.footnote)
-                    }
-                }
-                // ovation#951, PRD 11a. DRAWN WHERE `offersToEditAndResend` SAYS: an
-                // open invoice the client holds. It opens the correction on the
-                // invoice's own screen, and a second press opens the same one.
-                if InvoiceEditCommand.offersToEditAndResend(edits.open) {
-                    Button(InvoiceEditCommand.editAndResendTitle) { editAndResend() }
-                        .disabled(edits.whyTheEditAndResendEntryIsDisabled(container: opened) != nil)
-                    if let why = edits.whyTheEditAndResendEntryIsDisabled(container: opened) {
-                        Text(why).font(.footnote)
-                    }
-                }
-                // ovation#47, PRD 13 and 13a. DRAWN WHERE `offersToCancel` SAYS: a
-                // sent invoice, or a numbered one never sent, and it writes nothing: the
-                // press opens the screen's asking panel. An invoice that will be
-                // refused looks like any other here and is told why in that panel.
-                if InvoiceEditCommand.offersToCancel(edits.open) {
-                    Button(InvoiceEditCommand.cancelInvoiceTitle) { cancelTheInvoice() }
-                        .disabled(edits.whyTheCancelEntryIsDisabled(container: opened) != nil)
-                    if let why = edits.whyTheCancelEntryIsDisabled(container: opened) {
-                        Text(why).font(.footnote)
+                ForEach(InvoiceEditCommand.Entry.allCases, id: \.self) { entry in
+                    if InvoiceEditCommand.draws(entry, edits.open) {
+                        let why = edits.whyTheEntryIsDisabled(entry, container: opened)
+                        Button(InvoiceEditCommand.title(entry, edits.open)) { press(entry) }
+                            .disabled(why != nil)
+                        if let why {
+                            Text(why).font(.footnote)
+                        }
                     }
                 }
             }
@@ -1019,6 +982,17 @@ struct OvationApp: App {
                 }
             }
             #endif
+        }
+    }
+
+    /// Runs the Edit menu entry pressed.
+    private func press(_ entry: InvoiceEditCommand.Entry) {
+        switch entry {
+        case .addDiscount: addADiscount()
+        case .referralCredit: changeTheReferralCredit()
+        case .deleteDraft: askToDeleteTheDraft()
+        case .editAndResend: editAndResend()
+        case .cancel: cancelTheInvoice()
         }
     }
 
