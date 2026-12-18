@@ -191,10 +191,10 @@ struct ReviewSheetShotTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = container.mainContext
         let client = Client(name: "A Client", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         // A GENUINE OVERRIDE, where a caller asks for one, which is what makes the rail
         // name who booked it (FixedSurfaceHeightTests, ovation#393).
-        client.contractEmail = overrideAddress
+        client.setContractEmail(overrideAddress)
         context.insert(client)
         let issued = BusinessDate.stamping(day)
         let invoice = Invoice(client: client, kind: .fromABooking, invoiceDate: issued,

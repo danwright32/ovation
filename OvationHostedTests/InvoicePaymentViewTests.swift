@@ -18,7 +18,7 @@ struct InvoicePaymentViewTests {
     /// A sent invoice owing 408.28, numbered 1123, and the context holding it.
     private static func sent(_ context: ModelContext) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)

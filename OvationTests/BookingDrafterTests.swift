@@ -88,7 +88,7 @@ struct BookingDrafterTests {
         let context = ModelContext(container)
         let client = Client(name: "Ashgrove Chamber Players", taxStatus: .notExempt)
         client.downbeatClientID = downbeatID
-        client.email = "booking@ashgrove.example"
+        client.setEmail("booking@ashgrove.example")
         context.insert(client)
         try context.save()
         return client
@@ -553,7 +553,7 @@ struct BookingDrafterTests {
         let context = ModelContext(container)
         // Same display name, no Downbeat identifier, a different address.
         let namesake = Client(name: record.client.displayName, taxStatus: .notExempt)
-        namesake.email = "someone@elsewhere.example"
+        namesake.setEmail("someone@elsewhere.example")
         context.insert(namesake)
         try context.save()
 

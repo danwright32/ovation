@@ -306,7 +306,7 @@ struct DeleteDraftPanelTests {
     /// A draft priced at $500.00, with a $500.00 Zelle deposit standing against it.
     private static func draftHoldingADeposit(_ context: ModelContext) throws -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .exempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let shot = try day("29 Aug 2026")
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,

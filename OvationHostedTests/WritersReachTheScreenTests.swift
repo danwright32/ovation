@@ -61,7 +61,7 @@ struct WritersReachTheScreenTests {
     private static func draft() throws -> Draft {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let type = ServiceType(name: "Rush turnaround", role: .ordinary,
                                defaultUnitAmount: Money(dollars: 150))
@@ -98,7 +98,7 @@ struct WritersReachTheScreenTests {
     ) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let roster = RosterPresenter(clients: [blocking], write: { _, _ in })
         return RootView(
             presenter: LaunchPresenter(store: store), store: store,
@@ -1126,7 +1126,7 @@ struct WritersReachTheScreenTests {
         let command = NewInvoiceCommand()
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let root = RootView(
             presenter: LaunchPresenter(store: store), store: store,
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),

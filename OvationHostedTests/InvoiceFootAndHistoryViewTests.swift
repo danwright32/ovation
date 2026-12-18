@@ -22,7 +22,7 @@ struct InvoiceFootAndHistoryViewTests {
     /// A sent invoice for 375.00 plus tax, numbered 1123, created and sent.
     private static func sent(_ context: ModelContext, paid: Bool = false) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity,

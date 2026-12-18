@@ -29,7 +29,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV13 {
+extension OvationSchemaV14 {
     @Model
     final class Client {
         var id: UUID = UUID()
@@ -41,7 +41,10 @@ extension OvationSchemaV13 {
 
         /// The address of whoever booked the work. This is where an invoice goes
         /// unless the client asked for somewhere else.
-        var email: String = ""
+        ///
+        /// WRITTEN ONLY THROUGH `setEmail`, so no change to it can lose the address
+        /// it replaces (ovation#1017).
+        private(set) var email: String = ""
 
         /// WHERE INVOICES GO INSTEAD, for the handful of clients who want them sent
         /// somewhere other than to the person who booked. ABSENT IS THE ORDINARY
@@ -50,7 +53,25 @@ extension OvationSchemaV13 {
         /// Empty and whitespace are treated as absent, not as a value, because the
         /// export's own field is a non-optional String and the one client without an
         /// override carries an empty string rather than a missing key (L257).
-        var contractEmail: String?
+        ///
+        /// WRITTEN ONLY THROUGH `setContractEmail`, for the reason `email` is.
+        private(set) var contractEmail: String?
+
+        /// Every address this client used to be reached at and no longer is, as
+        /// addresses are compared: trimmed and in lower case (schema version 14).
+        ///
+        /// KEPT SO A SEND STAYS THE CLIENT'S AFTER THE CLIENT MOVES. Whether an
+        /// invoice went to its client is asked long after it was sent, of the
+        /// addresses on record at the time of asking. Without these, changing a
+        /// client's address would make every invoice sent to the old one read as
+        /// sent to a stranger: a test invoice, deletable, and a message in Gmail's
+        /// Sent folder that no longer counts.
+        ///
+        /// NIL SAYS NONE ARE KNOWN, which is every client from before version 14
+        /// and every client whose addresses never changed. Nothing here is ever
+        /// taken out: an address the client once had stays one a past send may
+        /// have gone to.
+        private(set) var pastAddresses: [String]?
 
         /// That a shared address was looked at and found correct, recorded against
         /// the ADDRESS it was given for.
@@ -218,11 +239,44 @@ extension OvationSchemaV13 {
             ClientAddresses.parts(of: value)
         }
 
-        /// Every address that is this client's own: whoever booked, and where their
-        /// invoices go instead where that differs. What a send is compared with to
-        /// say whether it was addressed to the client (ovation#1017).
+        /// Every address that is this client's own: whoever booked, where their
+        /// invoices go instead where that differs, and every address either of those
+        /// used to be. What a send is compared with to say whether it was addressed
+        /// to the client (ovation#1017).
         var ownAddresses: ClientAddresses {
-            ClientAddresses(fields: [email, contractEmail])
+            ClientAddresses(fields: [email, contractEmail] + (pastAddresses ?? []))
+        }
+
+        // MARK: changing where the client is reached
+
+        /// Records a new address for whoever booked, keeping the one it replaces.
+        func setEmail(_ value: String) {
+            keep(whatIsLeftOf: email, by: value)
+            email = value
+        }
+
+        /// Records where invoices go instead, or nil for nowhere else, keeping the
+        /// address it replaces.
+        func setContractEmail(_ value: String?) {
+            keep(whatIsLeftOf: contractEmail, by: value)
+            contractEmail = value
+        }
+
+        /// Adds to `pastAddresses` each address the old value of a field held and
+        /// the new one does not, once, in the order they were left.
+        ///
+        /// COMPARED AS ADDRESSES ARE COMPARED, so writing the same address again in
+        /// another case leaves nothing. An address the other field still holds is
+        /// kept all the same: it is true that this field left it, and that field
+        /// may leave it next.
+        private func keep(whatIsLeftOf old: String?, by new: String?) {
+            let stillHeld = ClientAddresses(fields: [new]).own
+            var kept = pastAddresses ?? []
+            for address in ClientAddresses.parts(of: old ?? "").map(ClientAddresses.normalized)
+            where !address.isEmpty && !stillHeld.contains(address) && !kept.contains(address) {
+                kept.append(address)
+            }
+            if kept != (pastAddresses ?? []) { pastAddresses = kept }
         }
 
         /// Nil where the value is fine, otherwise what is wrong with it.
@@ -301,4 +355,4 @@ extension OvationSchemaV13 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Client = OvationSchemaV13.Client
+typealias Client = OvationSchemaV14.Client

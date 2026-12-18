@@ -26,8 +26,8 @@ struct SentFolderRecorderTests {
                             email: String = "", contractEmail: String? = nil) throws -> PersistentIdentifier {
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = email
-        client.contractEmail = contractEmail
+        client.setEmail(email)
+        client.setContractEmail(contractEmail)
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography,
                               invoiceDate: BusinessCalendar.day(forKey: "2026-11-12"),
@@ -218,6 +218,27 @@ struct SentFolderRecorderTests {
         ])
         #expect(toCheck[0].client.areAmong(["ACCOUNTS@client.example"]))
         #expect(!toCheck[1].client.areAmong(["one@client.example"]))
+    }
+
+    /// A message Gmail holds from before the client moved was still sent to the
+    /// client, so the address it went to travels with the number too.
+    @Test("a number to check carries an address its client has since left, read back from the store")
+    func anumberToCheckCarriesAnAddressTheClientLeft() async throws {
+        let container = try Self.container()
+        try Self.add(.notSent, number: 1_130, to: container, email: "booker@client.example")
+        do {
+            let context = ModelContext(container)
+            let client = try #require(try context.fetch(FetchDescriptor<Client>()).first)
+            client.setEmail("new.booker@client.example")
+            try context.save()
+        }
+
+        let toCheck = try await SentFolderRecorder(modelContainer: container).numbersToCheck()
+
+        #expect(toCheck == [
+            InvoiceToCheck(number: 1_130, sharesItsNumber: false,
+                           client: ClientAddresses(fields: ["new.booker@client.example", "booker@client.example"])),
+        ])
     }
 
     @Test("what is stuck is every invoice could not determine, with the moment it became so")

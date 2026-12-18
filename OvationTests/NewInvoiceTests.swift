@@ -29,7 +29,7 @@ struct NewInvoiceTests {
         var made: [Client] = []
         for name in names {
             let client = Client(name: name, taxStatus: .notExempt)
-            client.email = "accounts@\(name.lowercased().filter(\.isLetter)).example"
+            client.setEmail("accounts@\(name.lowercased().filter(\.isLetter)).example")
             context.insert(client)
             made.append(client)
         }

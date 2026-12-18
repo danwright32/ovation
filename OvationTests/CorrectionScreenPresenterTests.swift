@@ -33,7 +33,7 @@ struct CorrectionScreenPresenterTests {
             context = ModelContext(container)
             self.today = try CorrectionScreenPresenterTests.day(today)
             let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-            client.email = "office@cedarhillyo.example"
+            client.setEmail("office@cedarhillyo.example")
             context.insert(client)
             let shot = try CorrectionScreenPresenterTests.day("\(year)-08-29")
             let made = Invoice(client: client, kind: .photography, invoiceDate: shot,

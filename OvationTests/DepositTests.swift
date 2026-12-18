@@ -51,7 +51,7 @@ struct DepositTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: name, taxStatus: .exempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         try context.save()
         return World(container: container, client: client)

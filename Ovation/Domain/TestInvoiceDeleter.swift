@@ -50,7 +50,7 @@ enum TestInvoiceRefusal: Error, Equatable {
     case sendNamesNoRecipient
     /// A send on record was addressed to the client.
     case reachedTheClient
-    /// A correction to it may have gone out, and that send records no recipient yet.
+    /// A correction to it may have gone out.
     case correctionMayHaveGone
     /// A payment was put against it, or a refund recorded against it.
     case carriesMoney
@@ -232,6 +232,9 @@ actor TestInvoiceDeleter {
         defer { gate.unlock() }
 
         let context = ModelContext(modelContainer)
+        // A failed save is undone by dropping this context, which only holds while
+        // it never saves by itself.
+        context.autosaveEnabled = false
         guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID }) else {
             throw TestInvoiceRefusal.noSuchInvoice

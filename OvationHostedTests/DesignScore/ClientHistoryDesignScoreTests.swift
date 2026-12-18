@@ -74,7 +74,7 @@ struct ClientHistoryWorld {
         // EXEMPT, so each invoice's total is the amount the fixture draws and no
         // rate has to be worked backwards out of it.
         client = Client(name: Self.clientName, taxStatus: .exempt)
-        client.email = "office@draytonarts.example"
+        client.setEmail("office@draytonarts.example")
         context.insert(client)
         for row in fixture.invoices {
             let day = try Self.day(row.d)

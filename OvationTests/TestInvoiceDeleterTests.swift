@@ -47,6 +47,30 @@ struct TestInvoiceDeleterTests {
         #expect(later.whyItIsNotATestInvoice == .reachedTheClient)
     }
 
+    @Test("an invoice sent to an address its client has since left is still a real invoice",
+          arguments: ["email", "contract email"])
+    func asendToAnAddressTheClientLeftStaysReal(changed: String) throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let toTheBooker = Self.invoice(in: context, number: 1_123, sentTo: [["booker@client.example"]])
+        let toAccounts = Self.invoice(in: context, number: 1_124, sentTo: [["accounts@client.example"]])
+        let toDan = Self.invoice(in: context, number: 1_125, sentTo: [[Self.dansOwn]])
+
+        for invoice in [toTheBooker, toAccounts, toDan] {
+            let client = try #require(invoice.client)
+            if changed == "email" {
+                client.setEmail("new.booker@client.example")
+            } else {
+                client.setContractEmail(nil)
+            }
+        }
+
+        let sentToTheOneThatChanged = changed == "email" ? toTheBooker : toAccounts
+        #expect(sentToTheOneThatChanged.whyItIsNotATestInvoice == .reachedTheClient,
+                "changing the client's \(changed) made a real invoice read as a test invoice")
+        #expect(!sentToTheOneThatChanged.isATestInvoice)
+        #expect(toDan.isATestInvoice, "a send to somebody else became the client's when the client moved")
+    }
+
     @Test("an invoice never sent is not a test invoice")
     func neverSentIsNotOne() throws {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
@@ -78,8 +102,8 @@ struct TestInvoiceDeleterTests {
     func aclientWithNoAddress() throws {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let invoice = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
-        invoice.client?.email = ""
-        invoice.client?.contractEmail = nil
+        invoice.client?.setEmail("")
+        invoice.client?.setContractEmail(nil)
 
         #expect(invoice.isATestInvoice)
     }
@@ -354,6 +378,8 @@ struct TestInvoiceDeleterTests {
                     saving: { context in
                         #expect(context.deletedModelsArray.count >= 5,
                                 "the save failed before the deletes were in it, so this proves nothing")
+                        #expect(!context.autosaveEnabled,
+                                "a context dropped after a failed save could still save its deletes by itself")
                         throw TheDiskIsFull()
                     })
             }
@@ -456,8 +482,8 @@ struct TestInvoiceDeleterTests {
     private static func invoice(in context: ModelContext, number: Int64?, sentTo sends: [[String]],
                                 keeping documents: [DocumentReference] = []) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@client.example"
-        client.contractEmail = "accounts@client.example"
+        client.setEmail("booker@client.example")
+        client.setContractEmail("accounts@client.example")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: .stamping(noon),
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)

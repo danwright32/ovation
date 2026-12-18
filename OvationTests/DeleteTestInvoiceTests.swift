@@ -197,7 +197,7 @@ struct DeleteTestInvoiceTests {
     @discardableResult
     private static func invoice(in context: ModelContext, number: Int64?, sentTo recipients: [String]) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@client.example"
+        client.setEmail("booker@client.example")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)

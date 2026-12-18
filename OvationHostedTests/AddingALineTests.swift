@@ -45,7 +45,7 @@ struct AddingALineTests {
             store.insert(type)
         }
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         store.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: Self.today,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)

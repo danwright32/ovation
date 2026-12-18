@@ -182,7 +182,7 @@ struct ClientHistoryTests {
     private static func window(_ world: ClientHistoryWorld, shell: ShellPresenter) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let roster = RosterPresenter(clients: [blocking], write: { _, _ in })
         let container = world.container
         return RootView(

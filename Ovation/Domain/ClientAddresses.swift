@@ -8,8 +8,10 @@
 // Both ask `areAmong`, so the two cannot come to mean different things by it.
 //
 // THE CLIENT'S OWN ADDRESSES ARE THE EMAIL AND THE CONTRACT EMAIL, every address in
-// either field, whichever of the two invoices currently go to. An invoice sent to
-// the booker before an override was recorded still went to the client.
+// either field, whichever of the two invoices currently go to, AND EVERY ADDRESS
+// EITHER USED TO HOLD (PRD 1h). An invoice sent to the booker before an override
+// was recorded, or to an address the client has since left, still went to the
+// client. `Client.ownAddresses` is what gathers them.
 //
 // IT IMPORTS NOTHING OF OVATION'S OWN, because the sent match probe compiles this
 // file beside `SentFolderMatch.swift` (scripts/measure-sent-match).

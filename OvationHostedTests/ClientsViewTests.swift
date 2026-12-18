@@ -39,7 +39,7 @@ struct ClientsViewTests {
         var byName: [String: Client] = [:]
         for name in names {
             let client = Client(name: name, taxStatus: .exempt)
-            client.email = name.lowercased().filter(\.isLetter).prefix(18) + "@client.example"
+            client.setEmail(name.lowercased().filter(\.isLetter).prefix(18) + "@client.example")
             context.insert(client)
             byName[name] = client
         }
@@ -47,15 +47,15 @@ struct ClientsViewTests {
 
         let harborlight = try #require(byName["Harborlight Ballet"])
         harborlight.taxStatus = .notExempt
-        harborlight.email = "studio@harborlightballet.example"
-        harborlight.contractEmail = "treasurer@harborlightballet.example"
+        harborlight.setEmail("studio@harborlightballet.example")
+        harborlight.setContractEmail("treasurer@harborlightballet.example")
         byName["Calder Street Theatre"]?.taxStatus = .notExempt
         byName["Zephyr Hall Concerts"]?.taxStatus = .notExempt
         byName["Bellweather Dance Collective"]?.taxStatus = .neverRecorded
-        byName["Pennywhistle Folk Circle"]?.email = "ask at the box office"
-        byName["Thistledown Puppet Theatre"]?.email = "puppets@thistledownpt.example, admin@thistledownpt.example"
-        byName["Drayton Wind Ensemble"]?.email = "office@draytonarts.example"
-        byName["Eastvale Opera Workshop"]?.email = "office@draytonarts.example"
+        byName["Pennywhistle Folk Circle"]?.setEmail("ask at the box office")
+        byName["Thistledown Puppet Theatre"]?.setEmail("puppets@thistledownpt.example, admin@thistledownpt.example")
+        byName["Drayton Wind Ensemble"]?.setEmail("office@draytonarts.example")
+        byName["Eastvale Opera Workshop"]?.setEmail("office@draytonarts.example")
 
         // Four invoices for Harborlight, three sent under Not exempt and a draft.
         let shoots = [("1131", "Autumn gala", "2026-11-14", 1_000), ("1126", "Studio portraits", "2026-10-02", 750),
@@ -286,7 +286,7 @@ struct SharedAddressNoticeLayoutTests {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         for name in ["Drayton Wind Ensemble"] + longNames {
             let client = Client(name: name, taxStatus: .exempt)
-            client.email = "office@draytonarts.example"
+            client.setEmail("office@draytonarts.example")
             context.insert(client)
         }
         let clients = try context.fetch(FetchDescriptor<Client>())
@@ -366,7 +366,7 @@ struct SharedAddressNoticeLayoutTests {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         for name in ["Drayton Wind Ensemble", "Brackenridge Youth Orchestra", "Brackenridge Youth Orchestra"] {
             let client = Client(name: name, taxStatus: .exempt)
-            client.email = "office@draytonarts.example"
+            client.setEmail("office@draytonarts.example")
             context.insert(client)
         }
         let clients = try context.fetch(FetchDescriptor<Client>())

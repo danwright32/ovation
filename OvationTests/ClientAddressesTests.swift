@@ -54,11 +54,86 @@ struct ClientAddressesTests {
     @Test("a client's own addresses are its email and its contract email, both")
     func aclientsOwnAddresses() {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "Booker@client.example"
-        client.contractEmail = "accounts@client.example; office@client.example"
+        client.setEmail("Booker@client.example")
+        client.setContractEmail("accounts@client.example; office@client.example")
 
         #expect(client.ownAddresses
             == ClientAddresses(fields: ["booker@client.example", "accounts@client.example",
                                         "office@client.example"]))
+    }
+
+    // MARK: the addresses a client has left
+
+    private static func client(email: String, contractEmail: String? = nil) -> Client {
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        client.setEmail(email)
+        client.setContractEmail(contractEmail)
+        return client
+    }
+
+    @Test("a client first given its addresses has left none")
+    func nothingIsLeftByTheFirstAddresses() {
+        let client = Self.client(email: "booker@client.example", contractEmail: "accounts@client.example")
+
+        #expect(client.pastAddresses == nil)
+    }
+
+    @Test("an email that changes stays one of the client's own addresses, beside the new one")
+    func anemailTheClientLeftIsStillItsOwn() {
+        let client = Self.client(email: "Booker@Client.example", contractEmail: "accounts@client.example")
+
+        client.setEmail("new.booker@client.example")
+
+        #expect(client.email == "new.booker@client.example")
+        #expect(client.pastAddresses == ["booker@client.example"])
+        #expect(client.ownAddresses
+            == ClientAddresses(fields: ["new.booker@client.example", "accounts@client.example",
+                                        "booker@client.example"]))
+        #expect(client.ownAddresses.areAmong(["BOOKER@client.example"]))
+    }
+
+    @Test("a contract email that changes or is taken away stays one of the client's own addresses",
+          arguments: [String?.none, "treasurer@client.example", ""])
+    func acontractEmailTheClientLeftIsStillItsOwn(next: String?) {
+        let client = Self.client(email: "booker@client.example", contractEmail: "accounts@client.example")
+
+        client.setContractEmail(next)
+
+        #expect(client.contractEmail == next)
+        #expect(client.pastAddresses == ["accounts@client.example"])
+        #expect(client.ownAddresses.areAmong(["accounts@client.example"]))
+    }
+
+    @Test("a field that held several addresses leaves each one it no longer holds, and not the one it kept")
+    func eachAddressOfAFieldIsKept() {
+        let client = Self.client(email: "one@client.example, two@client.example; three@client.example")
+
+        client.setEmail("two@client.example")
+
+        #expect(client.pastAddresses == ["one@client.example", "three@client.example"])
+    }
+
+    @Test("the same address written again, in another case or with space around it, leaves nothing behind")
+    func thesameAddressAgainLeavesNothing() {
+        let client = Self.client(email: "booker@client.example", contractEmail: "accounts@client.example")
+
+        client.setEmail("  Booker@Client.Example ")
+        client.setContractEmail("accounts@client.example")
+
+        #expect(client.pastAddresses == nil)
+    }
+
+    @Test("an address left more than once is kept once, in the order the client left them")
+    func anaddressIsKeptOnce() {
+        let client = Self.client(email: "first@client.example")
+
+        client.setEmail("second@client.example")
+        client.setEmail("first@client.example")
+        client.setEmail("third@client.example")
+
+        #expect(client.pastAddresses == ["first@client.example", "second@client.example"])
+        #expect(client.ownAddresses
+            == ClientAddresses(fields: ["first@client.example", "second@client.example",
+                                        "third@client.example"]))
     }
 }
