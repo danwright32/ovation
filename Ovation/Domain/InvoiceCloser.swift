@@ -250,9 +250,11 @@ actor InvoiceCloser {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try fetchInvoice(invoiceID)
-        try closeAsCancelled(invoice, reason: reason, on: day, now: now)
-        try modelContext.saveUndoingOnFailure()
+        try modelContainer.saveUndoingOnFailure { context in
+            let invoice = try fetchInvoice(invoiceID, in: context)
+            try closeAsCancelled(invoice, reason: reason, on: day, now: now)
+            return {}
+        }
     }
 
     /// Cancels one issued invoice and makes the draft that replaces it, for the
@@ -284,23 +286,19 @@ actor InvoiceCloser {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try fetchInvoice(invoiceID)
-        if case .cancelled = invoice.closure, let draft = invoice.replacedBy, draft.closure == nil {
-            return draft.persistentModelID
+        return try modelContainer.saveUndoingOnFailure { context in
+            let invoice = try fetchInvoice(invoiceID, in: context)
+            if case .cancelled = invoice.closure, let draft = invoice.replacedBy, draft.closure == nil {
+                let found = draft.persistentModelID
+                return { found }
+            }
+            try closeAsCancelled(invoice, reason: reason, on: day, now: now)
+            let draft = redraft(of: invoice, on: day, in: context)
+            // The carry can refuse after the closure and the draft are written, and
+            // the throw drops both with the context they were written in.
+            try carryReferralCredit(from: invoice, to: draft, on: day, in: context)
+            return { draft.persistentModelID }
         }
-        try closeAsCancelled(invoice, reason: reason, on: day, now: now)
-        let draft = redraft(of: invoice, on: day)
-        // THE CARRY CAN REFUSE after the closure and the draft are in the context,
-        // and this context outlives the press: left there, the next press would find
-        // the invoice cancelled and answer with a draft that was never stored.
-        do {
-            try carryReferralCredit(from: invoice, to: draft, on: day)
-        } catch {
-            modelContext.rollback()
-            throw error
-        }
-        try modelContext.saveUndoingOnFailure()
-        return draft.persistentModelID
     }
 
     /// Puts the cancelled invoice's referral credit on its draft and spends the
@@ -317,11 +315,11 @@ actor InvoiceCloser {
     /// about what was spent on it. The cancelled invoice keeps its credit, because
     /// it records what the client was sent.
     private func carryReferralCredit(from invoice: Invoice, to draft: Invoice,
-                                     on day: BusinessDate) throws {
+                                     on day: BusinessDate, in context: ModelContext) throws {
         guard let credit = invoice.referralCredit, let client = invoice.client else { return }
         draft.referralCredit = credit
         try ReferralLedger.recordSpend(credit.hours, by: client, onInvoice: draft.id,
-                                       on: day, in: modelContext)
+                                       on: day, in: context)
     }
 
     /// FETCHED RATHER THAN SUBSCRIPTED, and this is measured rather than
@@ -330,8 +328,8 @@ actor InvoiceCloser {
     /// process down instead of refusing. `PaymentAllocator` already learned it
     /// (ovation#108), and the test that catches it here crashed the test runner,
     /// which then reported the remaining test as a passing run.
-    private func fetchInvoice(_ invoiceID: PersistentIdentifier) throws -> Invoice {
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
+    private func fetchInvoice(_ invoiceID: PersistentIdentifier, in context: ModelContext) throws -> Invoice {
+        guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID }) else {
             throw CancellationRefusal.noSuchInvoice
         }
@@ -366,7 +364,7 @@ actor InvoiceCloser {
     /// carries reaches the draft without a second list of them here. The referral
     /// credit is left off: putting it on the draft also spends it in the ledger, and
     /// that is `carryReferralCredit`'s, in the same save.
-    private func redraft(of invoice: Invoice, on day: BusinessDate) -> Invoice {
+    private func redraft(of invoice: Invoice, on day: BusinessDate, in context: ModelContext) -> Invoice {
         let charges = invoice.charges
         let draft = Invoice(client: invoice.client, kind: charges.kind,
                             invoiceDate: day, hourlyRate: charges.hourlyRate,
@@ -374,7 +372,7 @@ actor InvoiceCloser {
         draft.dueDate = Self.dueDate(redrafting: invoice, on: day)
         draft.discount = charges.discount
         draft.bookingKey = invoice.bookingKey
-        modelContext.insert(draft)
+        context.insert(draft)
 
         let types = Dictionary(invoice.lineItems.compactMap(\.serviceType).map { ($0.id, $0) },
                                uniquingKeysWith: { first, _ in first })
@@ -430,31 +428,33 @@ actor InvoiceCloser {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID }) else {
-            throw DraftDeletionRefusal.noSuchInvoice
-        }
-        if let refusal = invoice.whyItIsNotADraftToDelete { throw refusal }
-
-        let paid = invoice.amountPaid
-        if paid > .zero {
-            guard let money else { throw DraftDeletionRefusal.moneyIsNotAccountedFor(paid: paid) }
-            if case .refunded(let amount, _, _) = money, amount > paid {
-                throw DraftDeletionRefusal.refundExceedsWhatWasPaid(paid: paid, asked: amount)
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                .first(where: { $0.persistentModelID == invoiceID }) else {
+                throw DraftDeletionRefusal.noSuchInvoice
             }
-        }
+            if let refusal = invoice.whyItIsNotADraftToDelete { throw refusal }
 
-        recordRefund(of: money, paid: paid, against: invoice)
-        invoice.releaseActiveAllocations(on: day)
-        invoice.closure = .deleted(on: day, reason: reason)
-        try modelContext.saveUndoingOnFailure()
+            let paid = invoice.amountPaid
+            if paid > .zero {
+                guard let money else { throw DraftDeletionRefusal.moneyIsNotAccountedFor(paid: paid) }
+                if case .refunded(let amount, _, _) = money, amount > paid {
+                    throw DraftDeletionRefusal.refundExceedsWhatWasPaid(paid: paid, asked: amount)
+                }
+            }
+
+            recordRefund(of: money, paid: paid, against: invoice, in: context)
+            invoice.releaseActiveAllocations(on: day)
+            invoice.closure = .deleted(on: day, reason: reason)
+            return {}
+        }
     }
 
     /// Writes the refund rows for money that went back, where it did. Nothing where
     /// nothing was paid or the money was kept. The caller has already refused a
     /// refund larger than what was paid, and saves.
     private func recordRefund(of money: CancelledInvoiceMoney?, paid: Money,
-                              against invoice: Invoice) {
+                              against invoice: Invoice, in context: ModelContext) {
         // ONE REFUND ROW PER PAYMENT IT ACTUALLY LEFT (ovation#174). It used to be
         // one row carrying `payment: nil`, and the consequence was not the missing
         // link, it was the money: nothing reduced what the payment still held, so
@@ -492,7 +492,7 @@ actor InvoiceCloser {
                 let fromThisOne = min(left, allocation.amount)
                 let refund = Refund(invoice: invoice, payment: payment, amount: fromThisOne,
                                     refundedOn: refundedOn, method: method)
-                modelContext.insert(refund)
+                context.insert(refund)
                 invoice.refunds.append(refund)
                 payment.refunds.append(refund)
                 left = left - fromThisOne
@@ -506,24 +506,9 @@ actor InvoiceCloser {
             if left > .zero {
                 let refund = Refund(invoice: invoice, payment: nil, amount: left,
                                     refundedOn: refundedOn, method: method)
-                modelContext.insert(refund)
+                context.insert(refund)
                 invoice.refunds.append(refund)
             }
-        }
-    }
-}
-
-extension ModelContext {
-    /// Saves, and on failure discards every unsaved change before rethrowing.
-    /// A closing writer keeps one context across presses, so a closure left in
-    /// it after a failed save would answer the next press as already closed, or
-    /// with a draft that was never stored.
-    func saveUndoingOnFailure(using save: (ModelContext) throws -> Void = { try $0.save() }) throws {
-        do {
-            try save(self)
-        } catch {
-            rollback()
-            throw error
         }
     }
 }

@@ -31,15 +31,17 @@ actor ClientTaxStatusWriter {
         // call must give one answer, whatever else is true of the store (L11).
         guard status != .neverRecorded else { throw ClientTaxStatusRefusal.notAnAnswer }
 
-        // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
-        // on a row deleted since the caller read it, and the screen is a
-        // photograph taken at the last write.
-        guard let client = try modelContext.fetch(FetchDescriptor<Client>())
-            .first(where: { $0.persistentModelID == clientID })
-        else { throw ClientTaxStatusRefusal.noSuchClient }
+        try modelContainer.saveUndoingOnFailure { context in
+            // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
+            // on a row deleted since the caller read it, and the screen is a
+            // photograph taken at the last write.
+            guard let client = try context.fetch(FetchDescriptor<Client>())
+                .first(where: { $0.persistentModelID == clientID })
+            else { throw ClientTaxStatusRefusal.noSuchClient }
 
-        client.taxStatus = status
-        try modelContext.save()
+            client.taxStatus = status
+            return {}
+        }
     }
 }
 

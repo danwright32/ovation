@@ -33,6 +33,46 @@ struct ReferralLedgerWriterTests {
             .first { $0.id == id }).referralBalance
     }
 
+    // MARK: a failed save
+
+    /// Each case first makes the entries its write needs, then makes that write fail.
+    @Test("an entry whose save failed moves no balance, after the next save too",
+          arguments: ["earn", "spend", "withdraw", "return"])
+    func afailedEntryIsNotLeftBehind(write: String) async throws {
+        let container = try Self.store()
+        let context = ModelContext(container)
+        let client = Self.client(context, "Northmoor Ensemble")
+        try context.save()
+        let ledger = ReferralLedger(modelContainer: container)
+        let invoice = UUID()
+        if write != "earn" {
+            try await ledger.earn(Hours(whole: 2), for: client.persistentModelID,
+                                  fromBooking: "booking-a", on: Self.day)
+        }
+        if write == "return" {
+            try await ledger.spend(Hours(whole: 1), for: client.persistentModelID, onInvoice: invoice, on: Self.later)
+        }
+        let before = try Self.balance(container, client.id)
+
+        await FailingSaves.failing(container) {
+            switch write {
+            case "earn":
+                try await ledger.earn(Hours(whole: 2), for: client.persistentModelID,
+                                      fromBooking: "booking-a", on: Self.day)
+            case "spend":
+                try await ledger.spend(Hours(whole: 1), for: client.persistentModelID,
+                                       onInvoice: invoice, on: Self.later)
+            case "withdraw":
+                try await ledger.withdrawEarning(fromBooking: "booking-a", because: "canceled", on: Self.later)
+            default:
+                _ = try await ledger.returnSpend(onInvoice: invoice, on: Self.later)
+            }
+        }
+        try FailingSaves.saveSomethingElse(in: container)
+
+        #expect(try Self.balance(container, client.id) == before)
+    }
+
     // MARK: earning, once
 
     @Test("a credit is earned against the booking it came from")

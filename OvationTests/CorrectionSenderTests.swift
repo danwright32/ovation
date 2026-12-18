@@ -58,8 +58,8 @@ struct CorrectionSenderTests {
                              correctedOn: BusinessDate = .stamping(later),
                              documents: URL? = InvoiceSenderTests.sharedDocuments.root,
                              clock: (@Sendable () -> Date)? = nil,
-                             begun: @escaping CorrectionSender.SettleSave = CorrectionSender.saving,
-                             save: @escaping CorrectionSender.SettleSave = CorrectionSender.saving)
+                             begun: CorrectionSender.SettleSave? = nil,
+                             save: CorrectionSender.SettleSave? = nil)
     async throws -> InvoiceSendOutcome {
         let sheet = try given ?? reviewed(invoice, in: world)
         let answeredAt = later
@@ -461,20 +461,6 @@ struct CorrectionSenderTests {
         #expect(answered.autosaveSeen == [false])
     }
 
-    @Test("the sender makes every context in one place, and that place turns autosave off")
-    func theSenderMakesItsContextsInOnePlace() throws {
-        let file = URL(fileURLWithPath: "\(#filePath)").deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "Ovation/Mail/CorrectionSender.swift")
-        let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
-        let made = lines.indices.filter {
-            lines[$0].contains("ModelContext(") && !lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix("//")
-        }
-
-        #expect(made.count == 1, "contexts are made on lines \(made.map { $0 + 1 }), so one can miss the setting")
-        let next = made.first.map { lines[$0 + 1] } ?? ""
-        #expect(next.contains("autosaveEnabled = false"), "the line after the one that makes a context: \(next)")
-    }
-
     // MARK: Dan's two answers
 
     /// A correction whose send Gmail never answered.
@@ -618,6 +604,53 @@ struct CorrectionSenderTests {
         #expect(try Self.corrections(on: invoice, in: world).isEmpty)
 
         try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now)
+        #expect(try world.reread(invoice).charges == sheet.charges)
+    }
+
+    @Test("It did not go out with a failed save leaves the correction as it was, and It went out still applies it")
+    func afailedDidNotGoOutLeavesNothingBehind() async throws {
+        let (world, invoice, sheet) = try await Self.unsettled()
+        let waiting = try #require(try world.reread(invoice).correction).sentStatus
+        let sender = CorrectionSender(modelContainer: world.container)
+
+        SaveStandIns.set({ _ in throw FailingSave.Failed() }, for: world.container)
+        await #expect(throws: FailingSave.Failed.self) {
+            try await sender.itDidNotGoOut(invoice.persistentModelID)
+        }
+        SaveStandIns.set(nil, for: world.container)
+        #expect(try #require(try world.reread(invoice).correction).sentStatus == waiting)
+
+        try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now)
+        #expect(try world.reread(invoice).charges == sheet.charges)
+        #expect(try Self.corrections(on: invoice, in: world).count == 1)
+    }
+
+    @Test("a Gmail refusal that cannot be recorded says so, leaves the attempt standing, and It went out still works")
+    func afailedRefusalSaveLeavesTheAttempt() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try Self.reviewed(invoice, in: world)
+        let gmail = FakeGmail()
+        gmail.answer = .refuses(GmailSendError.api("quota"))
+
+        SaveStandIns.set({ _ in throw FailingSave.Failed() }, for: world.container)
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet,
+                                          begun: { try $0.save() })
+        SaveStandIns.set(nil, for: world.container)
+
+        guard case .couldNotTell(let sentence) = outcome else {
+            Issue.record("expected the refusal to be unrecorded, got \(outcome)")
+            return
+        }
+        #expect(sentence.contains("could not record that"))
+        guard case .attempting = try #require(try world.reread(invoice).correction).sentStatus else {
+            Issue.record("expected the attempt to stand")
+            return
+        }
+
+        try await CorrectionSender(modelContainer: world.container)
+            .itWentOut(invoice.persistentModelID, now: CorrectionWorld.now)
         #expect(try world.reread(invoice).charges == sheet.charges)
     }
 

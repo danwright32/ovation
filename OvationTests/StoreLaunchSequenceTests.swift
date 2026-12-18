@@ -1574,7 +1574,7 @@ struct StoreLaunchSequenceTests {
                 seed: { container in
                     recorder.record("seed")
                     if let seed { return try seed(container) }
-                    return try ServiceTypeSeed.seedIfEmpty(ModelContext(container))
+                    return try ServiceTypeSeed.seedIfEmpty(container)
                 },
                 recordVersion: { url in
                     recorder.record("version")

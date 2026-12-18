@@ -31,18 +31,20 @@ actor InvoiceDiscountWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript
-        // traps on a row deleted since the caller read it, and the screen is a
-        // photograph taken at the last write.
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID })
-        else { throw InvoiceDiscountRefusal.noSuchInvoice }
+        try modelContainer.saveUndoingOnFailure { context in
+            // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript
+            // traps on a row deleted since the caller read it, and the screen is a
+            // photograph taken at the last write.
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                .first(where: { $0.persistentModelID == invoiceID })
+            else { throw InvoiceDiscountRefusal.noSuchInvoice }
 
-        try invoice.refuseUnlessUnsent(sent: InvoiceDiscountRefusal.invoiceWasSent,
-                                       unsettled: InvoiceDiscountRefusal.sendIsUnsettled)
+            try invoice.refuseUnlessUnsent(sent: InvoiceDiscountRefusal.invoiceWasSent,
+                                           unsettled: InvoiceDiscountRefusal.sendIsUnsettled)
 
-        invoice.discount = discount
-        try modelContext.save()
+            invoice.discount = discount
+            return {}
+        }
     }
 }
 

@@ -43,14 +43,15 @@ actor ServiceTypeWriter {
         // deletes precisely so that invoices already sent still read correctly,
         // and reusing the name would put two types with one name into the
         // history every report reads.
-        let taken = try modelContext.fetch(FetchDescriptor<ServiceType>())
-            .contains { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }
-        guard !taken else { throw ServiceTypeRefusal.nameIsAlreadyUsed }
+        return try modelContainer.saveUndoingOnFailure { context in
+            let taken = try context.fetch(FetchDescriptor<ServiceType>())
+                .contains { $0.name.caseInsensitiveCompare(wanted) == .orderedSame }
+            guard !taken else { throw ServiceTypeRefusal.nameIsAlreadyUsed }
 
-        let type = ServiceType(name: wanted, role: .ordinary, defaultUnitAmount: usualAmount)
-        modelContext.insert(type)
-        try modelContext.save()
-        return type.persistentModelID
+            let type = ServiceType(name: wanted, role: .ordinary, defaultUnitAmount: usualAmount)
+            context.insert(type)
+            return { type.persistentModelID }
+        }
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 
 /// ovation#64. The durable record of every export run, and the two notices
@@ -230,6 +231,51 @@ struct ExportRunLogTests {
         if case .presentSometimes = expectation { } else {
             Issue.record("export-runs.jsonl is \(String(describing: expectation))")
         }
+    }
+
+    // MARK: whether the store has anything to export, read from a real store
+
+    /// A store holding what `fill` inserts, saved through a write of its own.
+    private static func store(_ fill: (ModelContext) throws -> Void) throws -> ModelContainer {
+        let container = try OvationSchema.container(inMemory: true)
+        try container.saveUndoingOnFailure { context in
+            try fill(context)
+            return {}
+        }
+        return container
+    }
+
+    private static func draft(in context: ModelContext, number: Int64?) throws {
+        let client = Client(name: "A fictional ensemble", taxStatus: .notExempt)
+        context.insert(client)
+        let invoice = Invoice(client: client, kind: .photography,
+                              invoiceDate: try #require(BusinessCalendar.day(forKey: "2026-03-01")),
+                              hourlyRate: Money(dollars: 100), taxRate: .newYorkCity, createdOn: nil)
+        context.insert(invoice)
+        invoice.number = number
+    }
+
+    @Test("a store holding nothing, or only a draft with no number, has nothing to export")
+    func anemptyStoreHasNothingToExport() throws {
+        #expect(ExportRunLog.storeHasSomethingToExport(try Self.store { _ in }) == false)
+        let draftOnly = try Self.store { try Self.draft(in: $0, number: nil) }
+        #expect(ExportRunLog.storeHasSomethingToExport(draftOnly) == false)
+    }
+
+    @Test("one issued invoice is something to export")
+    func anissuedInvoiceIsSomethingToExport() throws {
+        let issued = try Self.store { try Self.draft(in: $0, number: 1) }
+        #expect(ExportRunLog.storeHasSomethingToExport(issued))
+    }
+
+    @Test("an expense alone is something to export")
+    func anexpenseAloneIsSomethingToExport() throws {
+        let expenseOnly = try Self.store { context in
+            let instant = try #require(BusinessCalendar.startOfDay(forDayKey: "2026-04-01"))
+            context.insert(Expense(amount: Money(dollars: 20), incurredOn: .stamping(instant),
+                                   receipt: .noneRecorded))
+        }
+        #expect(ExportRunLog.storeHasSomethingToExport(expenseOnly))
     }
 
     // MARK: fixtures

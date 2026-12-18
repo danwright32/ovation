@@ -18,24 +18,26 @@ actor InvoiceDueDateWriter {
 
     /// Records the day this invoice falls due.
     func setDueDate(_ due: BusinessDate, on invoiceID: PersistentIdentifier) throws {
-        // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
-        // on a row deleted since the caller read it, and the screen is a
-        // photograph taken at the last write.
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID })
-        else { throw InvoiceDueDateRefusal.noSuchInvoice }
+        try modelContainer.saveUndoingOnFailure { context in
+            // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
+            // on a row deleted since the caller read it, and the screen is a
+            // photograph taken at the last write.
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                .first(where: { $0.persistentModelID == invoiceID })
+            else { throw InvoiceDueDateRefusal.noSuchInvoice }
 
-        try invoice.refuseUnlessUnsent(sent: InvoiceDueDateRefusal.invoiceWasSent,
-                                       unsettled: InvoiceDueDateRefusal.sendIsUnsettled)
+            try invoice.refuseUnlessUnsent(sent: InvoiceDueDateRefusal.invoiceWasSent,
+                                           unsettled: InvoiceDueDateRefusal.sendIsUnsettled)
 
-        // A DUE DATE BEFORE THE INVOICE DATE IS REFUSED rather than saved and
-        // rendered, by the one rule moving a shoot's date also keeps.
-        if InvoiceCharges.isDue(due, before: invoice.invoiceDate) {
-            throw InvoiceDueDateRefusal.beforeTheInvoiceDate
+            // A DUE DATE BEFORE THE INVOICE DATE IS REFUSED rather than saved and
+            // rendered, by the one rule moving a shoot's date also keeps.
+            if InvoiceCharges.isDue(due, before: invoice.invoiceDate) {
+                throw InvoiceDueDateRefusal.beforeTheInvoiceDate
+            }
+
+            invoice.dueDate = due
+            return {}
         }
-
-        invoice.dueDate = due
-        try modelContext.save()
     }
 }
 
