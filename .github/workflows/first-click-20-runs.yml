@@ -8,6 +8,11 @@ name: First click, 20 runs
 on:
   pull_request:
 
+# It only reads, so a later push cancelling the set it supersedes loses nothing.
+concurrency:
+  group: first-click-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   first-click:
     name: Clicking suites, run ${{ matrix.run }}
@@ -49,9 +54,13 @@ jobs:
       - name: Run each clicking suite in a process of its own
         run: |
           failed=0
-          for suite in WholeRowTests AddingALineTests CancelInvoicePanelTests ClientsViewTests \
-                       CorrectionScreenTests DeleteDraftPanelTests FloatingSheetTests \
-                       InvoicePaymentViewTests NewInvoiceScreenTests WritersReachTheScreenTests; do
+          suites=$(grep -l "RealClick\.host" OvationHostedTests/*Tests.swift | sed 's|.*/||; s|\.swift$||')
+          if [ -z "${suites}" ]; then
+            echo "::error::No hosted suite calls RealClick.host, so there is nothing to measure."
+            exit 1
+          fi
+          echo "==> Suites that host through RealClick: $(echo ${suites})"
+          for suite in ${suites}; do
             set +e
             bash scripts/run-tests.sh --only "OvationHostedTests/${suite}" > "${RUNNER_TEMP}/${suite}.log" 2>&1
             status=$?
