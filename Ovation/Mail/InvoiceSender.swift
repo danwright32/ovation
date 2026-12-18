@@ -582,6 +582,13 @@ enum InvoiceMail {
     /// The design record's one sentence for an empty message (Dan, 2026-09-09).
     static let emptyMessage = "The message is empty. Nothing is sent without one."
 
+    /// What the sheet says in the signature's place, and why Send is greyed, when the
+    /// signature Gmail holds could not be had (PRD 52k). Dan's wording, 2026-12-18.
+    static let signatureDidNotLoad = "Your signature didn't load from Gmail."
+
+    /// Why Send is greyed while the signature is being asked of Gmail (PRD 52j).
+    static let waitingOnSignature = "Waiting on your signature."
+
     /// Said where this run has no documents folder, a disposable launch, so the PDF
     /// the client would get could not be kept (ovation#949).
     static let noDocumentsFolder = "This copy of Ovation has nowhere to keep the PDF it sends, so nothing was sent."

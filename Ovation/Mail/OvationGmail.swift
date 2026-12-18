@@ -106,9 +106,14 @@ enum OvationGmail {
     /// other refusal, so an ordinary refusal never opens a browser (L667). Every way
     /// this can end short of sending says which one (L11): a build that may not reach
     /// Gmail, a connection that could not be set up, and a sign in that did not finish.
+    ///
+    /// THE SIGNATURE IS ASKED FOR, NEVER DEFAULTED (PRD 52i): every email Ovation sends
+    /// carries the one the review sheet showed, so there is no sender without one.
+    /// `fetch` is how Gmail is reached, which only a test replaces.
     @MainActor
-    static func sender(for settings: SendingSettings,
-                       connection make: @MainActor () throws -> (any GmailSignIn)?)
+    static func sender(for settings: SendingSettings, signature: MessageSignature,
+                       connection make: @MainActor () throws -> (any GmailSignIn)?,
+                       fetch: Fetch? = nil)
         -> Result<SendingRoute, SenderUnavailable> {
         let gmail: any GmailSignIn
         do {
@@ -120,7 +125,9 @@ enum OvationGmail {
             return .failure(SenderUnavailable(sentence: "Gmail could not be set up (\(error.localizedDescription)), so nothing was sent."))
         }
         let sender = GmailSender(fromName: settings.fromName, fromEmail: settings.fromEmail,
+                                 signature: signature,
                                  token: { try await gmail.validAccessToken() },
+                                 fetch: fetch,
                                  onAuthExpired: { try? await gmail.signalAuthExpired() })
         return .success(SendingRoute(sender: sender, ready: {
             guard !gmail.isConnected else { return nil }
