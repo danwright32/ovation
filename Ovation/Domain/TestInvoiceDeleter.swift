@@ -19,13 +19,11 @@
 // or a referral credit spent on it is a fact about a client that outlives a test,
 // so each is refused by name and nothing is written.
 //
-// THE ROWS GO IN ONE SAVE, IN A CONTEXT MADE FOR THE CALL AND NEVER USED AGAIN. A
-// failed save cannot be undone in place: rolling a context back does not take its
-// deletes back, and rolling one back with a correction's rows deleted in it stops
-// the process (ovation#1013). So one kept across presses would remove the invoice
-// on the next good save after a failed one. This one is saved once or not at all:
-// nothing else uses it and it does not save by itself, so after a failed save its
-// deletes never reach the store.
+// THE ROWS GO IN ONE SAVE, THROUGH `saveUndoingOnFailure`, whose context is made
+// for the call and dropped with it. A context kept across presses would remove the
+// invoice on the next good save after a failed one, because a failed save does not
+// take its deletes back. The refusals are asked inside that write, of the rows it
+// is about to delete.
 //
 // THE FILES GO AFTER THE SAVE, NEVER BEFORE. A crash between the two leaves kept
 // PDFs nothing points at, which is harmless and which the backup names; the other
@@ -231,43 +229,47 @@ actor TestInvoiceDeleter {
         await gate.lock()
         defer { gate.unlock() }
 
-        let context = ModelContext(modelContainer)
-        // A failed save is undone by dropping this context, which only holds while
-        // it never saves by itself.
-        context.autosaveEnabled = false
-        guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID }) else {
-            throw TestInvoiceRefusal.noSuchInvoice
-        }
-        if let refusal = invoice.whyItIsNotDeletedAsATest { throw refusal }
+        let gone = try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> Gone in
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                .first(where: { $0.persistentModelID == invoiceID }) else {
+                throw TestInvoiceRefusal.noSuchInvoice
+            }
+            if let refusal = invoice.whyItIsNotDeletedAsATest { throw refusal }
 
-        let number = invoice.number
-        let stableID = invoice.id
-        let kept = invoice.keptDocuments
+            let gone = Gone(number: invoice.number, stableID: invoice.id, kept: invoice.keptDocuments)
 
-        // EVERY ROW IS DELETED BY NAME, not left to the relationships' cascade, so
-        // what goes is what this lists and a rule changed on the model cannot
-        // quietly leave rows behind or take more.
-        if let correction = invoice.correction {
-            correction.lines.forEach { context.delete($0) }
-            correction.shoots.forEach { context.delete($0) }
-            context.delete(correction)
+            // EVERY ROW IS DELETED BY NAME, not left to the relationships' cascade,
+            // so what goes is what this lists and a rule changed on the model
+            // cannot quietly leave rows behind or take more.
+            if let correction = invoice.correction {
+                correction.lines.forEach { context.delete($0) }
+                correction.shoots.forEach { context.delete($0) }
+                context.delete(correction)
+            }
+            invoice.sentMessages.forEach { context.delete($0) }
+            invoice.lineItems.forEach { context.delete($0) }
+            invoice.shoots.forEach { context.delete($0) }
+            context.delete(invoice)
+            return { gone }
         }
-        invoice.sentMessages.forEach { context.delete($0) }
-        invoice.lineItems.forEach { context.delete($0) }
-        invoice.shoots.forEach { context.delete($0) }
-        context.delete(invoice)
-        if let save { try save(context) } else { try context.save() }
 
         // READ BACK, in a context that never held the delete: the save is a request
         // until the store says the invoice is gone, and no file is touched before.
-        let after = ModelContext(modelContainer)
-        guard try after.fetch(FetchDescriptor<Invoice>()).allSatisfy({ $0.id != stableID }) else {
-            throw TestInvoiceRefusal.stillThere
+        let isStillThere = try modelContainer.reading { context in
+            try context.fetch(FetchDescriptor<Invoice>()).contains { $0.id == gone.stableID }
         }
+        guard !isStillThere else { throw TestInvoiceRefusal.stillThere }
 
-        return removeFiles(kept, number: number, documentsRoot: documentsRoot,
+        return removeFiles(gone.kept, number: gone.number, documentsRoot: documentsRoot,
                            stillReferenced: stillReferenced)
+    }
+
+    /// What is read off the invoice before its row goes: what to say was deleted,
+    /// what to look for in the store afterwards, and the files to remove.
+    private struct Gone {
+        let number: Int64?
+        let stableID: UUID
+        let kept: [DocumentReference]
     }
 
     /// Removes each kept PDF the store no longer points at, and says which stayed.
