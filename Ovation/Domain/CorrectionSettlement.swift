@@ -114,6 +114,9 @@ extension Invoice {
 
 /// What a correction comes to, against the money standing on its invoice.
 struct CorrectionSettlement: Equatable, Sendable {
+    /// What the invoice charges once the correction is applied: the correction's
+    /// charges with the referral credit cut to what they hold, by the draft's rule
+    /// (ovation#1019). The approval and the write use the correction's own charges.
     let charges: InvoiceCharges
     let prices: InvoicePrices
     /// The money that comes off the invoice once the correction is applied, where
@@ -125,7 +128,8 @@ struct CorrectionSettlement: Equatable, Sendable {
     let settledOn: BusinessDate?
 
     /// Nil where the correction has no price yet, which no page states.
-    init?(charging charges: InvoiceCharges, against standing: [MoneyGivenBack.Share]) {
+    init?(charging asked: InvoiceCharges, against standing: [MoneyGivenBack.Share]) {
+        let charges = asked.withReferralCreditThatFits
         guard let prices = charges.pricing.prices else { return nil }
         self.charges = charges
         self.prices = prices
@@ -178,8 +182,9 @@ enum CorrectedWriteRefusal: Error, Equatable {
     /// A line already on the invoice would be priced by another shoot, or a new
     /// line by a shoot the correction does not carry.
     case lineNamesAnotherShoot(line: String)
-    /// The correction would change the referral credit, which only the credit's
-    /// own writer moves, with the client's ledger.
+    /// The correction would set the referral credit itself, which only the
+    /// credit's own writer does, with the client's ledger. Trimming it to the
+    /// corrected charges is the write's own, and is not this.
     case changesTheReferralCredit
     /// A shoot the correction charges by its times has none yet, so it has no
     /// total to write.
@@ -249,8 +254,14 @@ extension Invoice {
     /// THE TAX STATUS BECOMES THE CORRECTION'S, which is the one the invoice first
     /// went out under, so an invoice sent before that was recorded stops following
     /// its client from here on and its figures stay the ones on the corrected page.
+    ///
+    /// THE REFERRAL CREDIT IS KEPT WITHIN THE CORRECTED CHARGES by the draft's own
+    /// `keepReferralCreditWithinCharges`, and `day` dates the hours that gives back
+    /// (ovation#1019). `charges` still carries the credit as it stands, so a
+    /// correction that would set the credit itself is refused. The caller must hold
+    /// the money write gate.
     func writeCorrected(_ charges: InvoiceCharges, serviceTypes: [UUID: ServiceType],
-                        in context: ModelContext) throws {
+                        in context: ModelContext, on day: BusinessDate) throws {
         if let refusal = refusalToWriteCorrected(charges, serviceTypes: serviceTypes) { throw refusal }
 
         kind = charges.kind
@@ -310,6 +321,7 @@ extension Invoice {
             shoots.removeAll { $0.id == row.id }
             context.delete(row)
         }
+        try keepReferralCreditWithinCharges(in: context, on: day)
     }
 
     /// The day the correction this invoice now carries went out, or nil where it
@@ -368,7 +380,7 @@ enum CorrectionApply {
         }
         if earlier?.figures == nil { message.replacedFigures = SentFigures(of: invoice) }
 
-        try invoice.writeCorrected(settlement.charges, serviceTypes: types, in: context)
+        try invoice.writeCorrected(correction.charges, serviceTypes: types, in: context, on: .stamping(now))
         invoice.giveBack(settlement.moneyBack, on: .stamping(now), in: context)
         invoice.correction = nil
         context.delete(correction)

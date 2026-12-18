@@ -164,6 +164,87 @@ struct CorrectionReviewTests {
         #expect(try world.reread(invoice).sentStatus == .sent(route: .ovationSentIt, at: CorrectionWorld.firstSentAt))
     }
 
+    // MARK: a correction under the referral credit, ovation#1019
+
+    /// 1042 with three referral hours spent on it as a $750 credit, corrected to
+    /// take the rehearsal off: the $560 left holds 2.24 hours, so 0.76 go back.
+    private static func creditedAndCorrected() async throws -> (CorrectionWorld, Invoice) {
+        let world = try CorrectionWorld()
+        let invoice = try await world.sentInvoice(spendingReferralHours: Hours(whole: 3))
+        try await world.correctByRemovingTheRehearsal(invoice)
+        return (world, invoice)
+    }
+
+    private static let hoursBackSentence = "The referral credit on it is now 2.24 hours, and the other "
+        + "0.76 hours are back in your referral balance."
+
+    @Test("Review of a correction under the referral credit shows the trimmed credit and the hours going back")
+    func reviewShowsTheTrimmedCreditAndTheHoursBack() async throws {
+        let (world, invoice) = try await Self.creditedAndCorrected()
+
+        let review = try await Self.reviewer(world).openCorrection(invoice.persistentModelID).get()
+
+        #expect(review.message.contains(Self.hoursBackSentence), "\(review.message)")
+        let page = try review.presenter.rendered()
+        #expect(page.figures.total == .zero)
+        #expect(try world.reread(invoice).referralCredit?.hours == Hours(whole: 3), "opening the review changed the credit")
+        #expect(try world.referralBalance() == .zero)
+    }
+
+    @Test("the message says the referral hours going back, and where none of the credit stays, says so")
+    func theMessageSaysTheHoursGoingBack() {
+        let trimmed = InvoiceMail.correctionMessage(
+            replacing: nil, total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
+            paidInFull: false, alreadyPaid: false, held: nil, creditBack: (now: "2.24", back: "0.76"),
+            shoots: [], signedBy: nil)
+        #expect(trimmed.contains(Self.hoursBackSentence))
+
+        let gone = InvoiceMail.correctionMessage(
+            replacing: nil, total: "$0.00", amountDue: "$0.00", dueLine: "by June 3, 2026",
+            paidInFull: false, alreadyPaid: false, held: nil, creditBack: (now: nil, back: "3.0"),
+            shoots: [], signedBy: nil)
+        #expect(gone == "Hello,\n\nA corrected invoice is attached. It replaces the one you have. It now comes "
+            + "to $0.00 and is due by June 3, 2026. The referral credit no longer applies to it, and its 3.0 "
+            + "hours are back in your referral balance.\n\nThank you")
+    }
+
+    @Test("Send from the sheet gives the hours back once, and a second press gives nothing more")
+    func sendingGivesTheHoursBackOnce() async throws {
+        let (world, invoice) = try await Self.creditedAndCorrected()
+        let gmail = FakeGmail()
+        let review = try await Self.reviewer(world, gmail: gmail).openCorrection(invoice.persistentModelID).get()
+
+        await review.send()
+        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"]))
+        await review.send()
+
+        #expect(gmail.sent.count == 1)
+        #expect(try world.reread(invoice).referralCredit?.hours == Hours(hundredths: 224))
+        #expect(try world.referralBalance() == Hours(hundredths: 76))
+    }
+
+    @Test("a correction's unsettled send answered It went out twice gives the hours back once")
+    func anUnsettledSendGivesTheHoursBackOnce() async throws {
+        let (world, invoice) = try await Self.creditedAndCorrected()
+        let gmail = FakeGmail()
+        gmail.answer = .neverAnswers(URLError(.timedOut))
+        let reviewer = try Self.reviewer(world, gmail: gmail)
+        let review = try await reviewer.openCorrection(invoice.persistentModelID).get()
+        await review.send()
+        guard case .couldNotTell = review.state else {
+            Issue.record("expected could not tell, got \(review.state)")
+            return
+        }
+        #expect(try world.referralBalance() == .zero, "an unsettled send gave the hours back")
+
+        #expect(await reviewer.correctionWentOut(invoice.persistentModelID) == nil)
+        // A second answer finds the invoice already corrected, and is done with nothing written.
+        #expect(await reviewer.correctionWentOut(invoice.persistentModelID) == nil)
+
+        #expect(try world.reread(invoice).referralCredit?.hours == Hours(hundredths: 224))
+        #expect(try world.referralBalance() == Hours(hundredths: 76))
+    }
+
     // MARK: the screen
 
     @Test("a correction not sent offers Discard correction and Review at its foot")

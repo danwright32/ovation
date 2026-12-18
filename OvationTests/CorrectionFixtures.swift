@@ -19,6 +19,8 @@ final class CorrectionWorld {
 
     let container: ModelContainer
     let context: ModelContext
+    /// Contexts holding an invoice handed out, kept alive as long as the world is.
+    private var contexts: [ModelContext] = []
 
     init() throws {
         container = try OvationSchema.container(inMemory: true)
@@ -42,6 +44,36 @@ final class CorrectionWorld {
     /// Invoice 1042, sent to a taxed client with an address, and the message that
     /// issued it with the figures its page said.
     func sentInvoice(recordingFirstSend: Bool = true) throws -> Invoice {
+        let invoice = try unsentInvoice()
+        try send(invoice, recordingFirstSend: recordingFirstSend)
+        return invoice
+    }
+
+    /// Invoice 1042 with a referral credit spent on it before it went out: its
+    /// client earned `earned` hours and the credit writer spent the most that fit
+    /// in the 810.00 charged. Sent through a fresh context, so the page figures
+    /// kept with the first send include the credit the writer's context saved.
+    func sentInvoice(spendingReferralHours earned: Hours) async throws -> Invoice {
+        let unsent = try unsentInvoice()
+        let client = try #require(unsent.client)
+        try await ReferralLedger(modelContainer: container)
+            .earn(earned, for: client.persistentModelID, fromBooking: "cedar-hill-2026-04-02", on: Self.today)
+        try await InvoiceReferralCreditWriter(modelContainer: container)
+            .applyReferralCredit(on: unsent.persistentModelID, on: Self.today)
+        let context = ModelContext(container)
+        contexts.append(context)
+        let id = unsent.persistentModelID
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        try send(invoice, recordingFirstSend: true)
+        return invoice
+    }
+
+    /// The client's referral hours still banked, read through a fresh context.
+    func referralBalance() throws -> Hours {
+        try #require(try ModelContext(container).fetch(FetchDescriptor<Client>()).first).referralBalance
+    }
+
+    private func unsentInvoice() throws -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
         client.email = "booker@client.example"
         context.insert(client)
@@ -64,6 +96,13 @@ final class CorrectionWorld {
                                         describedAs: summary, for: shoot))
         }
         invoice.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
+        try context.save()
+        return invoice
+    }
+
+    /// Records `invoice` as sent, in the context that holds it.
+    private func send(_ invoice: Invoice, recordingFirstSend: Bool) throws {
+        let context = try #require(invoice.modelContext)
         invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.firstSentAt))
         if recordingFirstSend {
             let issued = SentMessage(kind: .invoice, recipients: ["booker@client.example"],
@@ -74,7 +113,6 @@ final class CorrectionWorld {
             issued.invoice = invoice
         }
         try context.save()
-        return invoice
     }
 
     /// Opens the correction to `invoice` and takes the rehearsal off it, which

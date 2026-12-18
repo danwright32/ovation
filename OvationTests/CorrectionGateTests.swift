@@ -73,8 +73,10 @@ struct CorrectionGateTests {
         } == ReviewGate.sentence(for: .shootEndTimeNotGiven))
     }
 
-    @Test("a referral credit larger than the correction's charges is refused by name before the send")
-    func acreditLargerThanTheChargesIsRefusedByName() async throws {
+    /// ovation#1019, Dan's decision of 2026-12-17: the credit is trimmed to what the
+    /// corrected charges hold, as a draft's is, rather than the correction refused.
+    @Test("a referral credit larger than the correction's charges is not refused, since the apply trims it")
+    func acreditLargerThanTheChargesGoes() async throws {
         let world = try CorrectionWorld()
         let invoice = try world.sentInvoice()
         try await world.correctByRemovingTheRehearsal(invoice)
@@ -85,7 +87,7 @@ struct CorrectionGateTests {
             // never changes it.
             read.referralCredit = credit
             correction?.referralCredit = credit
-        } == CorrectionGate.creditLargerThanCharges)
+        } == nil)
     }
 
     @Test("a correction that would change the referral credit is refused before the send")

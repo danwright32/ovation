@@ -576,8 +576,13 @@ extension InvoiceMail {
     ///   - alreadyPaid: whether money already on the invoice counts toward it.
     ///   - held: the payment beyond the corrected total, which is held for the
     ///     client, or nil where there is none.
+    ///   - creditBack: where the corrected charges no longer hold the whole referral
+    ///     credit and hours go back to the client's bank, the hours the credit is
+    ///     now, nil where none of it stays, and the hours going back, each as a
+    ///     figure (ovation#1019). Nil where no hours go back.
     static func correctionMessage(replacing: String?, total: String, amountDue: String, dueLine: String,
                                   paidInFull: Bool, alreadyPaid: Bool, held: String?,
+                                  creditBack: (now: String?, back: String)? = nil,
                                   shoots: [String], signedBy: String?) -> String {
         let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let what = named.isEmpty ? "A corrected invoice" : "A corrected invoice for " + named.joined(separator: " and ")
@@ -591,7 +596,13 @@ extension InvoiceMail {
             figure = "It now comes to \(total) and is due \(dueLine)."
         }
         let kept = held.map { " The \($0) paid beyond that is being held for you." } ?? ""
-        return "Hello,\n\n\(what) is attached. \(replaces) \(figure)\(kept)\n\nThank you"
+        let credit = creditBack.map { credit in
+            credit.now.map { " The referral credit on it is now \($0) hours, and the other \(credit.back) hours "
+                + "are back in your referral balance." }
+                ?? " The referral credit no longer applies to it, and its \(credit.back) hours are back in "
+                + "your referral balance."
+        } ?? ""
+        return "Hello,\n\n\(what) is attached. \(replaces) \(figure)\(kept)\(credit)\n\nThank you"
             + (signedBy?.split(separator: " ").first.map { ",\n\($0)" } ?? "")
     }
 }
