@@ -196,7 +196,10 @@ struct InvoiceChargesSchemaTests {
     static let writeRefuses: [String: (leg: Leg, reason: String)] = [
         "Invoice.referralCredit": (.restoring, "a referral credit is applied and taken back by the referral ledger"),
         "Invoice.taxStatusWhenSent": (.restoring, "the status the tax is charged under is fixed when the invoice is sent"),
-        "Invoice.shoots": (.restoring, "a shoot is added or removed with its booking, never by editing charges"),
+        // Writing the earlier charges removes the added shoot, which has no booking
+        // and which write may take off (ovation#1053); writing the changed charges
+        // would add it, which it may not.
+        "Invoice.shoots": (.changing, "a shoot is added with its booking, never by editing charges"),
         // Writing the earlier charges removes the added line, which write may do;
         // writing the changed charges would add it, which it may not.
         "Invoice.lineItems": (.changing, "a line is added through the line writer, which picks its service type"),

@@ -779,6 +779,15 @@ struct OvationApp: App {
                                                       container: container, now: Date())
                          }
                      },
+                     // ovation#1053, PRD 11r and 11s. A draft's lines and shoots,
+                     // changed by the correction's rules through the draft's own
+                     // writer. The clock is read here and nowhere deeper.
+                     writeDraft: opened.map { container in
+                         { invoice, change in
+                             await DraftChargesWriter.run(change, on: invoice,
+                                                          container: container, now: Date())
+                         }
+                     },
                      // ovation#568. The Clients screen, from the same read as the
                      // list, and the two facts its pages record besides the tax
                      // status, each through the actor that owns the write (PRD 51l).

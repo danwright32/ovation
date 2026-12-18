@@ -396,8 +396,8 @@ extension InvoiceCharges {
     /// THE DATES STAY AS THEY ARE, the invoice date and the due date both: a shoot
     /// that did not happen does not change when the invoice was issued.
     ///
-    /// A correction's Remove offers it (ovation#992). A draft never saves it:
-    /// `Invoice.write` refuses a value missing one of the invoice's shoots.
+    /// A correction's Remove offers it (ovation#992), and a draft's (ovation#1053),
+    /// where `Invoice.write` refuses it for a shoot that came from a booking.
     func removingShoot(_ id: UUID) throws -> InvoiceCharges {
         guard shoots.contains(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchShootToRemove }
         guard shoots.count > 1 else { throw InvoiceChargesRefusal.onlyShoot }
@@ -526,6 +526,9 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
     case noSuchShootToRemove
     /// The invoice's only shoot would be taken off.
     case onlyShoot
+    /// A shoot that came from a booking would come off a draft with its booking
+    /// undecided.
+    case shootCameFromABooking
     /// The line would print with no words.
     case summaryIsBlank
     /// Hours of zero or less charge for no time.
@@ -563,6 +566,8 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
             return "That shoot is no longer on this invoice, so nothing was removed."
         case .onlyShoot:
             return "This is the invoice's only shoot, so it stays. If the shoot did not happen, discard the correction and cancel the invoice."
+        case .shootCameFromABooking:
+            return "That shoot came from a booking, so it comes off only once you say what happens to its booking. Nothing was removed."
         case .summaryIsBlank:
             return "A line needs words, or it prints with nothing to say what it charges for."
         case .hoursNotAboveZero:
@@ -616,7 +621,13 @@ extension Invoice {
     ///
     /// IT KEEPS THE REFERRAL CREDIT WITHIN THE NEW CHARGES, whoever calls it, by
     /// `keepReferralCreditWithinCharges`, and `day` dates any hours that gives back.
-    func write(_ charges: InvoiceCharges, in context: ModelContext, on day: BusinessDate) throws {
+    ///
+    /// A SHOOT LEFT OUT IS DELETED with its lines, unless it came from a booking:
+    /// that one comes off only by `DraftChargesWriter`'s answer about its booking,
+    /// so a booked shoot is never billed nowhere by a plain write. A line charged as
+    /// another service type takes it from `serviceTypes`, by its id.
+    func write(_ charges: InvoiceCharges, in context: ModelContext, on day: BusinessDate,
+               serviceTypes: [UUID: ServiceType] = [:]) throws {
         try refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
                                unsettled: InvoiceLineRefusal.sendIsUnsettled)
         if InvoiceCharges.isDue(charges.dueDate, before: charges.invoiceDate) {
@@ -629,14 +640,20 @@ extension Invoice {
         let shootRows = Dictionary(shoots.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let lineRows = Dictionary(lineItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let currentLines = Dictionary(current.lines.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let carried = Set(charges.shoots.map(\.id))
         guard charges.referralCredit == current.referralCredit,
               charges.taxStatus == current.taxStatus,
-              Set(charges.shoots.map(\.id)) == Set(shootRows.keys),
+              carried.isSubset(of: shootRows.keys),
               charges.lines.allSatisfy({ line in
                   guard let was = currentLines[line.id] else { return false }
-                  return was.shootID == line.shootID && was.serviceTypeID == line.serviceTypeID
+                  return was.shootID == line.shootID
+                      && line.shootID.map(carried.contains) != false
+                      && (was.serviceTypeID == line.serviceTypeID
+                          || line.serviceTypeID.flatMap { serviceTypes[$0] } != nil)
               })
         else { throw InvoiceChargesRefusal.notWrittenHere }
+        let leaving = shoots.filter { !carried.contains($0.id) }
+        guard leaving.allSatisfy({ $0.bookingKey == nil }) else { throw InvoiceChargesRefusal.shootCameFromABooking }
 
         kind = charges.kind
         invoiceDate = charges.invoiceDate
@@ -660,10 +677,17 @@ extension Invoice {
             row.summary = line.summary
             row.hours = line.hours
             row.unitAmount = line.unitAmount
+            if row.serviceType?.id != line.serviceTypeID {
+                row.serviceType = line.serviceTypeID.flatMap { serviceTypes[$0] }
+            }
             row.sortIndex = position
         }
         for row in lineItems where !kept.contains(row.id) {
             lineItems.removeAll { $0.id == row.id }
+            context.delete(row)
+        }
+        for row in leaving {
+            shoots.removeAll { $0.id == row.id }
             context.delete(row)
         }
         try keepReferralCreditWithinCharges(in: context, on: day)

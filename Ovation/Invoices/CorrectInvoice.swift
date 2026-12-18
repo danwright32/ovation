@@ -27,15 +27,16 @@ enum CorrectInvoice {
 
     /// What the screen says for a change that was not made: the refusing rule's own
     /// sentence, whichever rule it was, since a correction is changed by the rules
-    /// a draft's lines, times and dates are.
-    static func sentence(for error: any Error) -> String {
+    /// a draft's lines, times and dates are. `changed` names what a save that failed
+    /// was a change to.
+    static func sentence(for error: any Error, changed: String = "the correction") -> String {
         switch error {
         case let refusal as CorrectionRefusal: return refusal.sentence
         case let refusal as InvoiceChargesRefusal: return refusal.sentence
         case let refusal as InvoiceLineRefusal: return refusal.sentence
         case let refusal as InvoiceDueDateRefusal: return refusal.sentence
         case let refusal as ShootTimesRefusal: return refusal.sentence
-        default: return "That change to the correction could not be saved: \(error)"
+        default: return "That change to \(changed) could not be saved: \(error)"
         }
     }
 
@@ -83,7 +84,8 @@ enum CorrectInvoice {
 /// The asking panel for a correction, from the press that opens it to the panel
 /// closing: Discard correction's question, Remove's question about one shoot, the
 /// two answers about a send Gmail never answered, or why a correction is not
-/// discarded or sent. A value the shell
+/// discarded or sent. Remove on a draft's shoot asks through it too (ovation#1053),
+/// with a third answer where the shoot came from a booking. A value the shell
 /// holds and a test can drive without a screen.
 ///
 /// A REFUSAL KEEPS THE QUESTION IT ANSWERS ABOVE IT, with only Close
@@ -108,6 +110,8 @@ struct CorrectionAsking: Equatable {
         case wentOut
         case didNotGoOut
         case removeShoot
+        case billOnItsOwn
+        case neverBill
     }
 
     /// What a press asks the shell to do.
@@ -117,8 +121,11 @@ struct CorrectionAsking: Equatable {
         case discard
         case wentOut
         case didNotGoOut
-        /// Remove the shoot, by the id the correction's charges carry for it.
+        /// Remove the shoot, by the id the correction's or the draft's charges carry
+        /// for it.
         case removeShoot(UUID)
+        /// Take a draft's booked shoot off, with this answer about its booking.
+        case bookedShoot(UUID, BookedShootAnswer)
     }
 
     /// What the panel is asking about, which decides its two words and what the
@@ -133,6 +140,8 @@ struct CorrectionAsking: Equatable {
         case puttingItBackToUnsent
         /// Remove at the end of one shoot's row (D24, D25).
         case removingShoot(UUID)
+        /// Remove at the end of a draft's shoot that came from a booking (D29, D30).
+        case removingBookedShoot(UUID)
     }
 
     /// What the shell does once the writer has answered.
@@ -148,6 +157,8 @@ struct CorrectionAsking: Equatable {
     /// What the answer changes, said under the question while it is asked.
     let consequence: String?
     var about = About.discarding
+    /// Whether the question is about a draft, whose answer the draft's writer makes.
+    var onADraft = false
     private(set) var step: Step
 
     /// Discard correction, opened on the question, or on the refusal where the
@@ -180,6 +191,16 @@ struct CorrectionAsking: Equatable {
                          about: .removingShoot(shoot), step: .asking)
     }
 
+    /// Remove at the end of a draft's shoot row (D29, D30, D33): asked with Keep it
+    /// and Remove the shoot, or, where the shoot came from a booking, with what
+    /// happens to the booking in place of a plain Remove.
+    static func removeDraftShoot(_ invoice: PersistentIdentifier, shoot: UUID, question: String,
+                                 consequence: String, booked: Bool) -> CorrectionAsking {
+        CorrectionAsking(invoice: invoice, question: question, consequence: consequence,
+                         about: booked ? .removingBookedShoot(shoot) : .removingShoot(shoot),
+                         onADraft: true, step: .asking)
+    }
+
     /// It did not go out, asked before the correction goes back to unsent.
     static func didNotGoOut(_ invoice: PersistentIdentifier) -> CorrectionAsking {
         CorrectionAsking(invoice: invoice, question: CorrectInvoice.didNotGoOutQuestion,
@@ -187,16 +208,19 @@ struct CorrectionAsking: Equatable {
                          about: .puttingItBackToUnsent, step: .asking)
     }
 
-    /// The word that goes ahead, where the panel has one.
-    private var goAhead: AskingPanelContent.Action? {
+    /// The words that go ahead, after the one that leaves things as they are.
+    private var goAhead: [AskingPanelContent.Action] {
         switch about {
-        case .discarding: return .init(id: Press.discard.rawValue, word: "Discard it", look: .destructive)
-        case .countingItAsSent: return .init(id: Press.wentOut.rawValue, word: "It went out", look: .accent)
+        case .discarding: return [.init(id: Press.discard.rawValue, word: "Discard it", look: .destructive)]
+        case .countingItAsSent: return [.init(id: Press.wentOut.rawValue, word: "It went out", look: .accent)]
         case .puttingItBackToUnsent:
-            return .init(id: Press.didNotGoOut.rawValue, word: "It did not go out", look: .accent)
+            return [.init(id: Press.didNotGoOut.rawValue, word: "It did not go out", look: .accent)]
         case .removingShoot:
-            return .init(id: Press.removeShoot.rawValue, word: "Remove the shoot", look: .destructive)
-        case .sending: return nil
+            return [.init(id: Press.removeShoot.rawValue, word: "Remove the shoot", look: .destructive)]
+        case .removingBookedShoot:
+            return [.init(id: Press.billOnItsOwn.rawValue, word: "Bill it on its own invoice", look: .quiet),
+                    .init(id: Press.neverBill.rawValue, word: "Never bill it", look: .destructive)]
+        case .sending: return []
         }
     }
 
@@ -204,7 +228,7 @@ struct CorrectionAsking: Equatable {
     private var stayWord: String {
         switch about {
         case .discarding: return "Keep editing"
-        case .removingShoot: return "Keep it"
+        case .removingShoot, .removingBookedShoot: return "Keep it"
         case .sending, .countingItAsSent, .puttingItBackToUnsent: return "Cancel"
         }
     }
@@ -213,8 +237,7 @@ struct CorrectionAsking: Equatable {
         switch step {
         case .asking, .working:
             let stay = AskingPanelContent.Action(id: Press.keep.rawValue, word: stayWord, look: .quiet)
-            return AskingPanelContent(title: question, says: consequence,
-                                      actions: [stay] + (goAhead.map { [$0] } ?? []))
+            return AskingPanelContent(title: question, says: consequence, actions: [stay] + goAhead)
         case .refused(let sentence):
             return AskingPanelContent(
                 title: question, says: sentence,
@@ -251,6 +274,10 @@ struct CorrectionAsking: Equatable {
             guard case .removingShoot(let shoot) = about else { return .nothing }
             step = .working
             return .removeShoot(shoot)
+        case (.asking, .billOnItsOwn), (.asking, .neverBill):
+            guard case .removingBookedShoot(let shoot) = about else { return .nothing }
+            step = .working
+            return .bookedShoot(shoot, press == .neverBill ? .neverBill : .billOnItsOwn)
         // A word the panel is not showing, or any word while the writer works.
         case (.asking, _), (.refused, _), (.working, _):
             return .nothing

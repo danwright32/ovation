@@ -22,6 +22,17 @@ extension InvoiceScreenView {
         /// off (ovation#992). Nil where nothing can ask.
         var askToRemoveShoot: ((InvoiceScreenPresenter.Correcting.ShootDay) -> Void)? = nil
     }
+
+    /// What this screen does with a draft's lines and shoots (ovation#1053, PRD 11r),
+    /// through the correction's own controls.
+    struct DraftControls {
+        /// One change to the draft, by the rule a correction is changed by, which
+        /// the shell writes and reads back.
+        var change: (CorrectionChange) -> Void
+        /// Remove at the end of a shoot's row, by the shoot's id, which asks before
+        /// the shoot comes off.
+        var askToRemoveShoot: (UUID, InvoiceScreenPresenter.ShootRemoval) -> Void
+    }
 }
 
 /// The words at the foot of an invoice a correction waits on.

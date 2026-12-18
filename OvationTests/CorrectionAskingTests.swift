@@ -73,6 +73,49 @@ struct CorrectionAskingTests {
 
         var kept = CorrectionAsking.removeShoot(try Self.invoice(), shoot: shoot, question: "q", consequence: "c")
         #expect(kept.press(.keep) == .close)
+        #expect(!kept.onADraft)
+    }
+
+    @Test("Remove on a draft's booked shoot asks Keep it, Bill it on its own invoice, then Never bill it drawn as harm, and answers once")
+    func removeABookedShootAsksAboutItsBooking() throws {
+        let shoot = UUID()
+        let says = "It came from a booking. Its line, 2 hours for 500.00, comes off this draft, and the total "
+            + "becomes 691.36. Its booking is then billed nowhere unless you say so."
+        var asking = CorrectionAsking.removeDraftShoot(
+            try Self.invoice(), shoot: shoot, question: "Remove Side by Side matinee, 30 Aug 2026?",
+            consequence: says, booked: true)
+
+        #expect(asking.onADraft)
+        #expect(asking.panel == AskingPanelContent(
+            title: "Remove Side by Side matinee, 30 Aug 2026?", says: says,
+            actions: [.init(id: "keep", word: "Keep it", look: .quiet),
+                      .init(id: "billOnItsOwn", word: "Bill it on its own invoice", look: .quiet),
+                      .init(id: "neverBill", word: "Never bill it", look: .destructive)]))
+        #expect(asking.press(.removeShoot) == .nothing, "a booked shoot came off with its booking undecided")
+        #expect(asking.press(.neverBill) == .bookedShoot(shoot, .neverBill))
+        #expect(asking.press(.billOnItsOwn) == .nothing, "a second answer was given")
+        #expect(!asking.escapes)
+
+        var billed = CorrectionAsking.removeDraftShoot(try Self.invoice(), shoot: shoot, question: "q",
+                                                       consequence: "c", booked: true)
+        #expect(billed.press(.billOnItsOwn) == .bookedShoot(shoot, .billOnItsOwn))
+        var kept = CorrectionAsking.removeDraftShoot(try Self.invoice(), shoot: shoot, question: "q",
+                                                     consequence: "c", booked: true)
+        #expect(kept.press(.keep) == .close)
+    }
+
+    @Test("Remove on a draft's shoot with no booking asks the correction's question, Keep it and Remove the shoot")
+    func removeADraftShootWithNoBooking() throws {
+        let shoot = UUID()
+        var asking = CorrectionAsking.removeDraftShoot(
+            try Self.invoice(), shoot: shoot, question: "Remove Side by Side matinee, 30 Aug 2026?",
+            consequence: "Its line, 2 hours for 500.00, comes off this draft, and the total becomes 691.36.",
+            booked: false)
+
+        #expect(asking.onADraft)
+        #expect(asking.panel.actions.map(\.word) == ["Keep it", "Remove the shoot"])
+        #expect(asking.press(.neverBill) == .nothing)
+        #expect(asking.press(.removeShoot) == .removeShoot(shoot))
     }
 
     @Test("Keep editing closes the panel and asks the writer for nothing")

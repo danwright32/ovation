@@ -101,6 +101,10 @@ struct ShellView: View {
     /// sentence where it changed nothing. Nil where this launch has no store to
     /// write to, and then the Edit menu has no action and the screen no controls.
     var writeCorrection: ((PersistentIdentifier, CorrectionChange) async -> String?)?
+    /// ovation#1053, PRD 11r and 11s. One change to the draft on screen, answering
+    /// with a sentence where it changed nothing. Nil where this launch has no store
+    /// to write to, and then the draft's lines and shoots carry no Change or Remove.
+    var writeDraft: ((PersistentIdentifier, DraftChange) async -> String?)?
 
     /// ovation#568. The Clients screen, derived in the same read as the list, or
     /// nil where that read failed (or in a hosted test written before it existed).
@@ -1145,6 +1149,7 @@ struct ShellView: View {
                     history: historyControls(for: held),
                     asking: askingControls(for: held),
                     correcting: correctionControls(for: held),
+                    editingDraft: draftControls(for: held),
                     inspection: screenInspection)
                 // THE SCREEN IS THE INVOICE'S, NOT THIS PLACE IN THE WINDOW'S. One
                 // invoice can take another's place without the list between them

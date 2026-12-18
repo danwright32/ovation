@@ -263,6 +263,10 @@ struct InvoiceScreenView: View {
     /// and then the correction is drawn with nothing to press.
     var correcting: CorrectionControls?
 
+    /// ovation#1053, PRD 11r. What this screen does with a draft's lines and shoots,
+    /// or nil where nothing can write one.
+    var editingDraft: DraftControls?
+
     /// The written line whose panel is open, and the shoot whose date panel is.
     /// The screen's own, since each is this viewing's and writes nothing until Save.
     @State private var lineBeingChanged: InvoiceScreenPresenter.LineChange?
@@ -344,7 +348,7 @@ struct InvoiceScreenView: View {
                              close: payment.close, edited: payment.edited)
             } else if panelIsOpen {
                 FloatingSheet(below: 0, escape: { panelIsOpen = false }) { newTypePanel }
-            } else if let line = lineBeingChanged, let change = changeTheCorrection {
+            } else if let line = lineBeingChanged, let change = changeTheLines {
                 Self.lineSheet(line, types: presenter.serviceTypes, change: change,
                                close: { lineBeingChanged = nil })
             } else if let day = shootDayBeingChanged, let change = changeTheCorrection {
@@ -379,10 +383,10 @@ struct InvoiceScreenView: View {
             if !can { anotherDateIsOpen = false }
         }
         .onChange(of: changeTheCorrection == nil) { _, gone in
-            if gone {
-                lineBeingChanged = nil
-                shootDayBeingChanged = nil
-            }
+            if gone { shootDayBeingChanged = nil }
+        }
+        .onChange(of: changeTheLines == nil) { _, gone in
+            if gone { lineBeingChanged = nil }
         }
         .ovationAppearance()
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
@@ -435,6 +439,14 @@ struct InvoiceScreenView: View {
     private var changeTheCorrection: ((CorrectionChange) -> Void)? {
         guard presenter.correction?.mayChange == true else { return nil }
         return correcting?.change
+    }
+
+    /// What changes a written line or takes a shoot off: the waiting correction
+    /// where one waits, and the draft otherwise, where it may still change.
+    private var changeTheLines: ((CorrectionChange) -> Void)? {
+        guard presenter.correction == nil else { return changeTheCorrection }
+        guard presenter.mayEdit else { return nil }
+        return editingDraft?.change
     }
 
     /// What a time typed in the head does: it changes the waiting correction where
@@ -961,6 +973,12 @@ struct InvoiceScreenView: View {
                                 .fixedSize()
                                 .padding(.leading, 6)
                         }
+                        if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
+                            ActionWord(word: "Remove", size: 12, press: { ask(shoot.charged, removal) },
+                                       spoken: "Remove \(shoot.name)", treatment: .heldBack)
+                                .fixedSize()
+                                .padding(.leading, 6)
+                        }
                     }
                 }
             }
@@ -974,6 +992,12 @@ struct InvoiceScreenView: View {
         guard changeTheCorrection != nil, let days = presenter.correction?.shootDays,
               days.count == 1 else { return nil }
         return days.first
+    }
+
+    /// What Remove asks of one shoot of a draft that may still change (D27), or nil.
+    private func draftRemoval(of shoot: InvoiceScreenPresenter.TimedShoot) -> InvoiceScreenPresenter.ShootRemoval? {
+        guard presenter.correction == nil, changeTheLines != nil else { return nil }
+        return presenter.draftRemovals[shoot.charged]
     }
 
     private func shootDay(of shoot: InvoiceScreenPresenter.TimedShoot)
@@ -1121,8 +1145,9 @@ struct InvoiceScreenView: View {
                         .font(.system(size: 14.5))
                         .foregroundStyle(OvationPalette.ink)
                         .lineLimit(1)
-                    // A WRITTEN LINE OF A CORRECTION CARRIES CHANGE BESIDE ITS NAME (D6).
-                    if let changes = row.changes, changeTheCorrection != nil {
+                    // A WRITTEN LINE OF A CORRECTION OR A DRAFT CARRIES CHANGE BESIDE
+                    // ITS NAME (D6, D27).
+                    if let changes = row.changes, changeTheLines != nil {
                         ActionWord(word: "Change", size: 12, press: { lineBeingChanged = changes },
                                    spoken: "Change \(changes.name)", treatment: .heldBack)
                             .fixedSize()
@@ -1164,7 +1189,7 @@ struct InvoiceScreenView: View {
         // the list already does for its rows. A line carrying Change keeps its
         // children, or the word would be swallowed into the line's own label.
         .accessibilityElement(
-            children: row.changes != nil && changeTheCorrection != nil ? .contain : .combine)
+            children: row.changes != nil && changeTheLines != nil ? .contain : .combine)
         .accessibilityLabel(Self.spoken(row))
     }
 
