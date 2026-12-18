@@ -2,12 +2,11 @@ import Foundation
 import Testing
 
 /// ovation#473, PRD 5.7. The terms an invoice is written on, and reading back a
-/// date somebody typed.
+/// date in the form the screen writes.
 ///
 /// THE DESIGN RECORD SETTLED BOTH. `docs/design/invoice.html` draws the due date
 /// as a control carrying four terms, with the date each one lands on beside it,
-/// and an "Another date..." entry opening a panel that reads a typed date or
-/// refuses it by name. Nothing in the app had either, so the due date was a
+/// and an "Another date..." entry opening a date panel. Nothing in the app had either, so the due date was a
 /// figure at the foot that could not be changed.
 ///
 /// READING A DATE IS WHERE THE EDGES ARE, which is why it is a pure function with

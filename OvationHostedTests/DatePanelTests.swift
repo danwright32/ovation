@@ -25,8 +25,8 @@ struct DatePanelTests {
         var saved: [String] = []
     }
 
-    /// What Cedar Hill has booked in the fixture: three days of August, one of
-    /// them with its times, and a day of September no August page shows.
+    /// What Cedar Hill has booked in the fixture: three days of August, two of
+    /// them with their times, and a day of September no August page shows.
     private static func booked() throws -> [ClientBooking] {
         [ClientBooking(id: "A", day: try day("2026-08-08"), name: "Open rehearsal", times: nil),
          ClientBooking(id: "B", day: try day("2026-08-22"), name: "Dress rehearsal", times: "2:00 to 4:00 PM"),

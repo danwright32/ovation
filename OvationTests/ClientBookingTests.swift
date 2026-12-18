@@ -91,13 +91,14 @@ struct ClientBookingTests {
                                              endsAt: try Self.instant("2026-08-23T00:00:00Z")))
         let morning = try #require(ShootWhen(startsAt: try Self.instant("2026-08-22T14:00:00Z"),
                                              endsAt: try Self.instant("2026-08-22T15:00:00Z")))
-        world.invoice("Concert", when: evening, booking: "C")
+        // The evening's key sorts before the morning's, so only the start can order them.
+        world.invoice("Concert", when: evening, booking: "B")
         world.invoice("Side by Side concert", when: .dayOnly(try Self.day("2026-08-29")), booking: "D")
-        world.invoice("Rehearsal", when: morning, booking: "B")
-        world.invoice("Rehearsal", when: morning, booking: "B")
+        world.invoice("Rehearsal", when: morning, booking: "C")
+        world.invoice("Rehearsal", when: morning, booking: "C")
         world.invoice("Open day", when: .dayOnly(try Self.day("2026-08-08")), booking: "A")
 
-        #expect(ClientBooking.of(world.client).map(\.id) == ["A", "B", "C", "D"])
+        #expect(ClientBooking.of(world.client).map(\.id) == ["A", "C", "B", "D"])
     }
 
     @Test("a booking whose only invoice is canceled or deleted marks no day, and one that is also on an open invoice still does")

@@ -1,5 +1,5 @@
 // ovation#473, PRD 5.7. The terms an invoice is written on, and reading back a
-// date somebody typed.
+// date in the form the screen writes.
 //
 // THE DESIGN RECORD SETTLED BOTH, and neither existed in the app.
 // `docs/design/invoice.html` draws the due date at the foot as a CONTROL: a
@@ -12,12 +12,10 @@
 // different statement from one with no term at all.
 //
 // READING A DATE IS WHERE THE EDGES ARE, so it is a pure function here rather
-// than something the panel does inline, and it is FORGIVING ABOUT WHAT A PERSON
-// VARIES AND NOTHING ELSE: the case of the month and the spaces around it. It is
-// not forgiving about a day its month does not have, which is the case the design
-// record's own note singles out, because date arithmetic rolls 31 September
-// forward into 1 October and a date nobody typed would be accepted and then shown
-// back as a different day (L50).
+// than something the panel does inline. It takes the case of the month and the
+// spaces around it as they come, and refuses a day its month does not have,
+// because date arithmetic rolls 31 September forward into 1 October and the date
+// would be accepted and then shown back as a different day.
 import Foundation
 
 /// How long after the invoice date it falls due.
@@ -62,7 +60,7 @@ enum PaymentTerms {
         return all.first { $0.days == days } ?? standard
     }
 
-    /// A date a person typed, in the form the screen writes, or nil.
+    /// A date in the form the screen writes, or nil.
     ///
     /// THE SAME FORM `BusinessCalendar.shortDate` WRITES, and the round trip is
     /// asserted across a whole year rather than on one date, because a writer and

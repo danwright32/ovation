@@ -61,7 +61,7 @@
     "f1",
     "f2"
    ],
-   "check": "The date panel shows the field 08 / 29 / 2026 on the left and a calendar headed August 2026 on its right."
+   "check": "The date panel shows the field holding the frame's picked day of August 2026 on the left and a calendar headed August 2026 on its right."
   },
   {
    "id": "D2",
