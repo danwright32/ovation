@@ -81,8 +81,9 @@ enum CorrectInvoice {
 }
 
 /// The asking panel for a correction, from the press that opens it to the panel
-/// closing: Discard correction's question, the two answers about a send Gmail
-/// never answered, or why a correction is not discarded or sent. A value the shell
+/// closing: Discard correction's question, Remove's question about one shoot, the
+/// two answers about a send Gmail never answered, or why a correction is not
+/// discarded or sent. A value the shell
 /// holds and a test can drive without a screen.
 ///
 /// A REFUSAL KEEPS THE QUESTION IT ANSWERS ABOVE IT, with only Close
@@ -106,6 +107,7 @@ struct CorrectionAsking: Equatable {
         case close
         case wentOut
         case didNotGoOut
+        case removeShoot
     }
 
     /// What a press asks the shell to do.
@@ -115,6 +117,8 @@ struct CorrectionAsking: Equatable {
         case discard
         case wentOut
         case didNotGoOut
+        /// Remove the shoot, by the id the correction's charges carry for it.
+        case removeShoot(UUID)
     }
 
     /// What the panel is asking about, which decides its two words and what the
@@ -127,6 +131,8 @@ struct CorrectionAsking: Equatable {
         case countingItAsSent
         /// It did not go out, of the same.
         case puttingItBackToUnsent
+        /// Remove at the end of one shoot's row (D24, D25).
+        case removingShoot(UUID)
     }
 
     /// What the shell does once the writer has answered.
@@ -167,6 +173,13 @@ struct CorrectionAsking: Equatable {
     }
 
     /// It did not go out, asked before the correction goes back to unsent.
+    /// Remove, asked before one shoot and every line it prices come off.
+    static func removeShoot(_ invoice: PersistentIdentifier, shoot: UUID, question: String,
+                            consequence: String) -> CorrectionAsking {
+        CorrectionAsking(invoice: invoice, question: question, consequence: consequence,
+                         about: .removingShoot(shoot), step: .asking)
+    }
+
     static func didNotGoOut(_ invoice: PersistentIdentifier) -> CorrectionAsking {
         CorrectionAsking(invoice: invoice, question: CorrectInvoice.didNotGoOutQuestion,
                          consequence: CorrectInvoice.didNotGoOutConsequence,
@@ -180,15 +193,25 @@ struct CorrectionAsking: Equatable {
         case .countingItAsSent: return .init(id: Press.wentOut.rawValue, word: "It went out", look: .accent)
         case .puttingItBackToUnsent:
             return .init(id: Press.didNotGoOut.rawValue, word: "It did not go out", look: .accent)
+        case .removingShoot:
+            return .init(id: Press.removeShoot.rawValue, word: "Remove the shoot", look: .destructive)
         case .sending: return nil
+        }
+    }
+
+    /// The word that leaves things as they are.
+    private var stayWord: String {
+        switch about {
+        case .discarding: return "Keep editing"
+        case .removingShoot: return "Keep it"
+        case .sending, .countingItAsSent, .puttingItBackToUnsent: return "Cancel"
         }
     }
 
     var panel: AskingPanelContent {
         switch step {
         case .asking, .working:
-            let stay = AskingPanelContent.Action(
-                id: Press.keep.rawValue, word: about == .discarding ? "Keep editing" : "Cancel", look: .quiet)
+            let stay = AskingPanelContent.Action(id: Press.keep.rawValue, word: stayWord, look: .quiet)
             return AskingPanelContent(title: question, says: consequence,
                                       actions: [stay] + (goAhead.map { [$0] } ?? []))
         case .refused(let sentence):
@@ -223,6 +246,10 @@ struct CorrectionAsking: Equatable {
         case (.asking, .didNotGoOut) where about == .puttingItBackToUnsent:
             step = .working
             return .didNotGoOut
+        case (.asking, .removeShoot):
+            guard case .removingShoot(let shoot) = about else { return .nothing }
+            step = .working
+            return .removeShoot(shoot)
         // A word the panel is not showing, or any word while the writer works.
         case (.asking, _), (.refused, _), (.working, _):
             return .nothing

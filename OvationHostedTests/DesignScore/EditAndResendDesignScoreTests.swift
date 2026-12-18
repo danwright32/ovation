@@ -47,6 +47,9 @@ struct EditAndResendFixture: Decodable {
     let second: Named
     let paid: Paid
     let owedOnceSent: String
+    /// The invoice with a second shoot, which f14 and f15 draw.
+    struct Many: Decodable { let afterRemoval: String }
+    let many: Many
 }
 
 @MainActor
@@ -61,7 +64,8 @@ struct EditAndResendDesignScoreTests {
     /// screen and history (D16 to D18) and the corrected page (D19) are drawn by
     /// the app and held by the unit suites, and are not read here yet.
     static let builtHere = ["D1", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
-                            "D11", "D12", "D13", "D14", "D15"]
+                            "D11", "D12", "D13", "D14", "D15", "D21", "D22", "D23", "D24",
+                            "D25", "D26"]
 
     /// What the settled design's own spec says of its frames and decisions.
     @MainActor
@@ -105,6 +109,34 @@ struct EditAndResendDesignScoreTests {
         let maybe: InvoiceScreenPresenter
         /// Why the same correction to the same invoice a year earlier is not sent.
         let earlierYear: String
+        /// The same correction with Album design sent as one hour of Editing at
+        /// 75.00 and corrected to two, as f13 draws (ovation#995).
+        let hourly: InvoiceScreenPresenter
+        /// The same correction on an invoice that also covers the next day's
+        /// matinee, as f14 and f15 draw (ovation#992).
+        let many: InvoiceScreenPresenter
+    }
+
+    /// The fixture's invoice, built by `CorrectionScreenTests.world` with what is
+    /// given, with its correction opened and its shoot ending at nine.
+    private static func endingAtNine(editing: Bool = false,
+                                     matinee: Bool = false) async throws -> InvoiceScreenPresenter {
+        let world = try CorrectionScreenTests.world(editing: editing, matinee: matinee)
+        try await world.make(.open)
+        let charges = try #require(try world.corrections().first?.charges)
+        let shoot = try #require(charges.shoots.first)
+        try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
+        if editing {
+            // SENT AS ONE HOUR, so the client has the version for 555.26 the band
+            // names, and corrected to the two hours f13 draws.
+            let line = try #require(charges.lines.first { $0.summary == hourlyLine })
+            try await world.make(.hourlyLine(line.id, type: nil, hours: Hours(whole: 2), rate: Money(dollars: 75)))
+        }
+        let reader = ModelContext(world.container)
+        return InvoiceScreenPresenter(
+            invoice: try #require(try reader.fetch(FetchDescriptor<Invoice>()).first), footer: .fixed,
+            launch: .beforeAnyFixture, today: CorrectionScreenTests.today,
+            serviceTypes: try reader.fetch(FetchDescriptor<ServiceType>()), documentsRoot: nil)
     }
 
     /// The correction lengthens its shoot to end at nine, as the design draws.
@@ -145,24 +177,46 @@ struct EditAndResendDesignScoreTests {
         return Waiting(id: world.id, screen: screen,
                        facts: try #require(screen.correction, "the invoice was read with no correction waiting"),
                        maybe: maybe,
-                       earlierYear: try #require(refused, "the correction to the earlier year was not refused"))
+                       earlierYear: try #require(refused, "the correction to the earlier year was not refused"),
+                       hourly: try await endingAtNine(editing: true),
+                       many: try await endingAtNine(matinee: true))
     }
 
     /// The invoice screen as the shell gives it a correction to work on: the one
     /// waiting, or the same one once its send was begun.
     private static func screen(_ waiting: Waiting, unsettled: Bool = false,
                                asking: AskingPanelContent? = nil) -> InvoiceScreenView {
+        screen(unsettled ? waiting.maybe : waiting.screen, asking: asking)
+    }
+
+    private static func screen(_ presenter: InvoiceScreenPresenter,
+                               asking: AskingPanelContent? = nil) -> InvoiceScreenView {
         InvoiceScreenView(
-            presenter: unsettled ? waiting.maybe : waiting.screen, close: {}, resend: { _ in },
+            presenter: presenter, close: {}, resend: { _ in },
             asking: asking.map { .init(panel: $0, press: { _ in }, escape: nil) },
             correcting: .init(change: { _ in }, askToDiscard: {}, review: {},
-                              askWentOut: {}, askDidNotGoOut: {}))
+                              askWentOut: {}, askDidNotGoOut: {}, askToRemoveShoot: { _ in }))
     }
 
     private static func lineSheet(_ waiting: Waiting, _ fixture: EditAndResendFixture) throws -> some View {
-        let line = try #require(waiting.screen.lines.compactMap(\.changes).first { $0.name == fixture.extra.name },
-                                "the correction has no \(fixture.extra.name) line to change")
-        return InvoiceScreenView.lineSheet(line, types: waiting.screen.serviceTypes, change: { _ in }, close: {})
+        try lineSheet(on: waiting.screen, named: fixture.extra.name)
+    }
+
+    private static func lineSheet(on presenter: InvoiceScreenPresenter, named name: String) throws -> some View {
+        let line = try #require(presenter.lines.compactMap(\.changes).first { $0.name == name },
+                                "the correction has no \(name) line to change")
+        return InvoiceScreenView.lineSheet(line, types: presenter.serviceTypes, change: { _ in }, close: {})
+    }
+
+    /// The line f13 changes, charged by its own hours.
+    static let hourlyLine = "Editing"
+
+    /// The question Remove asks of the second shoot, as `ShellView` builds it.
+    private static func removeShoot(_ now: Waiting) throws -> AskingPanelContent {
+        let day = try #require(now.many.correction?.shootDays.last, "the correction has no second shoot")
+        let removal = try #require(day.removal, "the second shoot offers no Remove")
+        return CorrectionAsking.removeShoot(now.id, shoot: day.shoot, question: removal.question,
+                                            consequence: removal.consequence).panel
     }
 
     private static func shootDaySheet(_ waiting: Waiting) throws -> some View {
@@ -214,6 +268,13 @@ struct EditAndResendDesignScoreTests {
             return AnyView(screen(now, unsettled: true))
         case "wentout", "didnot":
             return AnyView(screen(now, unsettled: true, asking: try asking(draws, now: now)))
+        case "hourpanel":
+            let sheet = try lineSheet(on: now.hourly, named: hourlyLine)
+            return AnyView(ZStack { screen(now.hourly); sheet })
+        case "removeshoot":
+            return AnyView(screen(now.many))
+        case "removeconfirm":
+            return AnyView(screen(now.many, asking: try removeShoot(now)))
         default:
             return nil
         }
@@ -369,6 +430,55 @@ struct EditAndResendDesignScoreTests {
                                       "If it did reach the client, sending it again sends them a second copy."]
                     && words.buttons == ["Cancel", "It did not go out"],
                 detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
+        case "hourpanel":
+            let sheet = try lineSheet(on: now.hourly, named: hourlyLine)
+            let words = try Words(sheet)
+            let fields = try sheet.inspect().findAll(ViewType.TextField.self)
+            let labels = fields.compactMap { try? $0.accessibilityLabel().string() }
+            let typed = fields.compactMap { try? $0.input() }
+            let amount = "Amount 150.00"
+            let order = ["Change \(hourlyLine)", "Type", "Hours", "Rate", amount]
+                .map { words.besides.firstIndex(of: $0) ?? -1 }
+            return [
+                DesignScoreCheck(
+                    "D21",
+                    ok: labels == ["Hours", "Rate"] && typed == ["2", "75.00"]
+                        && !order.contains(-1) && order == order.sorted() && !labels.contains("Amount"),
+                    detail: "the fields are \(labels) holding \(typed); besides its buttons the panel reads "
+                        + "\(words.besides)"),
+                DesignScoreCheck(
+                    "D22", ok: Array(words.buttons.suffix(3)) == ["Remove the line", "Cancel", "Save"],
+                    detail: "the panel's buttons read \(words.buttons)"),
+            ]
+        case "removeshoot", "removeconfirm":
+            let words = try Words(screen(now.many))
+            let header = "\(fixture.shootName), \(fixture.shootDate) and 1 more"
+            let removes = words.spoken.filter { $0.hasPrefix("Remove ") }
+            var checks = [
+                DesignScoreCheck(
+                    "D23",
+                    ok: removes == ["Remove \(fixture.shootName)", "Remove Side by Side matinee"]
+                        && words.buttons.filter { $0 == "Remove" }.count == 2,
+                    detail: "the Remove buttons are spoken as \(removes)"),
+                DesignScoreCheck(
+                    "D26", ok: words.texts.contains(header),
+                    detail: "the header is drawn as \(header): \(words.texts.contains(header))"),
+            ]
+            guard draws == "removeconfirm" else { return checks }
+            let panel = try removeShoot(now)
+            let asked = try Words(AskingPanel(content: panel, press: { _ in }))
+            checks.append(DesignScoreCheck(
+                "D24",
+                ok: asked.besides == ["Remove Side by Side matinee, 30 Aug 2026?",
+                                      "Its line, 2 hours for 500.00, comes off the correction, and the total "
+                                        + "becomes \(fixture.many.afterRemoval)."],
+                detail: "besides its buttons the question reads \(asked.besides)"))
+            checks.append(DesignScoreCheck(
+                "D25",
+                ok: asked.buttons == ["Keep it", "Remove the shoot"]
+                    && panel.actions.last?.look == .destructive,
+                detail: "its buttons read \(asked.buttons), the last drawn \(String(describing: panel.actions.last?.look))"))
+            return checks
         default:
             return []
         }
@@ -384,8 +494,9 @@ struct EditAndResendDesignScoreTests {
 
         let settled = try Settled(beside: spec)
         #expect(settled.fixture == spec.fixtureURL.lastPathComponent)
-        #expect(settled.frames.map(\.id) == (1...12).map { "f\($0)" })
-        #expect(settled.widths.prefix(11).allSatisfy { $0 == Int(spec.chromeSize.width) })
+        #expect(settled.frames.map(\.id) == (1...15).map { "f\($0)" })
+        // f12 is the corrected PDF page, drawn at the page's own width.
+        #expect(settled.widths.enumerated().allSatisfy { $0.offset == 11 || $0.element == Int(spec.chromeSize.width) })
         #expect(Self.builtHere.allSatisfy { id in settled.decisions.values.contains { $0.contains(id) } },
                 "a decision this suite checks is on no frame of the settled design")
     }

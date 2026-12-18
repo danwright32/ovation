@@ -127,7 +127,13 @@ enum CorrectionChange: Equatable, Sendable {
     /// A line charged at another amount, and as another service type where one
     /// is given.
     case line(UUID, type: PersistentIdentifier?, amount: Money)
+    /// A line charged by its own hours, charged for these hours at this rate, and
+    /// as another service type where one is given (ovation#995).
+    case hourlyLine(UUID, type: PersistentIdentifier?, hours: Hours, rate: Money)
     case removeLine(UUID)
+    /// A shoot that did not happen, taken off with every line it prices
+    /// (ovation#992).
+    case removeShoot(UUID)
     case discard
 }
 
@@ -247,8 +253,25 @@ actor InvoiceCorrector {
                                                 serviceTypeID: type?.id ?? was.serviceTypeID,
                                                 unitAmount: amount)
             }
+        case .hourlyLine(let line, let typeID, let hours, let rate):
+            let type = try typeID.map(chargeable)
+            try await self.change(invoiceID) { charges in
+                guard let was = charges.lines.first(where: { $0.id == line }) else {
+                    throw InvoiceChargesRefusal.noSuchLine
+                }
+                let summary = type?.name ?? was.summary
+                // CHARGED AS ITS TYPE FIRST AND GIVEN ITS HOURS SECOND, so the rules
+                // for what a line's hours may become are `editingLine`'s alone: a
+                // flat line handed hours is refused there, not turned hourly here.
+                return try charges
+                    .chargingLine(line, as: summary, serviceTypeID: type?.id ?? was.serviceTypeID,
+                                  unitAmount: rate)
+                    .editingLine(line, summary: summary, hours: hours, unitAmount: rate)
+            }
         case .removeLine(let line):
             try await self.change(invoiceID) { try $0.removingLine(line) }
+        case .removeShoot(let shoot):
+            try await self.change(invoiceID) { try $0.removingShoot(shoot) }
         }
     }
 
