@@ -662,10 +662,17 @@ final class InvoiceScreenPresenter {
         editMenuFacts = InvoiceEditCommand.Open(invoice)
         // THE MENU'S OWN RULE, ASKED OF THE SAME FACTS, so each word is drawn exactly
         // where its menu entry is offered. A SENT INVOICE ONLY: what a draft's foot
-        // offers from the menu is ovation#1072's.
+        // offers from the menu is ovation#1072's. WHILE A CORRECTION WAITS THE FOOT
+        // HOLDS BACK EDIT AND RESEND AND CANCEL, though the menu still offers both:
+        // Cancel there opens only its refusal and Edit and resend reopens the
+        // correction already on screen, and a control that cannot be used is not
+        // shown.
         let menuFacts = editMenuFacts
+        let heldBack: Set<InvoiceEditCommand.Entry> = waiting == nil ? [] : [.editAndResend, .cancel]
         footMenuEntries = menuFacts.sentStatus.wasSent
-            ? InvoiceEditCommand.Entry.allCases.filter { InvoiceEditCommand.offers($0, menuFacts) }
+            ? InvoiceEditCommand.Entry.allCases.filter {
+                InvoiceEditCommand.offers($0, menuFacts) && !heldBack.contains($0)
+            }
             : []
         deletion = invoice.whyItIsNotADraftToDelete == nil
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil

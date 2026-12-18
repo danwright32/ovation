@@ -408,28 +408,23 @@ struct CancelInvoiceTests {
         }
     }
 
-    @Test("a sent invoice's foot offers Edit and resend then Cancel this invoice exactly where the Edit menu offers each, on owed, paid and correction waiting invoices, and none on a cancelled invoice or a draft")
+    @Test("a sent invoice's foot offers Edit and resend then Cancel this invoice exactly where the Edit menu offers each, on owed and paid invoices, and none on a cancelled invoice or a draft")
     func theFootOffersWhatTheMenuOffers() throws {
         let world = try World()
         let owed = world.sentInvoice(number: 1_042)
         let paid = world.sentInvoice(number: 1_043)
         world.pay(paid, try #require(paid.total.price))
-        let beingCorrected = world.sentInvoice(number: 1_044)
-        beingCorrected.correction = InvoiceCorrection(openedOn: World.today,
-                                                      chargedUnder: beingCorrected.charges.taxStatus)
         let cancelled = world.sentInvoice(number: 1_046)
         cancelled.closure = .cancelled(on: World.today, reason: CancelInvoice.reason)
         let draft = world.sentInvoice(number: nil, sent: false)
 
-        for invoice in [owed, paid, beingCorrected] {
+        for invoice in [owed, paid] {
             let screen = world.screen(invoice)
             #expect(screen.footMenuEntries == [.editAndResend, .cancel],
                     "invoice \(invoice.number ?? 0)'s foot offers \(screen.footMenuEntries)")
         }
         #expect(world.screen(paid).footAction == .paidInFull, "the paid fixture is not paid, so it tests nothing")
-        #expect(world.screen(beingCorrected).footAction == .correction,
-                "the correction fixture has no correction waiting, so it tests nothing")
-        for invoice in [owed, paid, beingCorrected, cancelled] {
+        for invoice in [owed, paid, cancelled] {
             let screen = world.screen(invoice)
             let open = screen.editMenuFacts
             #expect(screen.footMenuEntries.contains(.cancel) == InvoiceEditCommand.offersToCancel(open))
@@ -438,6 +433,23 @@ struct CancelInvoiceTests {
         }
         #expect(world.screen(cancelled).footMenuEntries.isEmpty)
         #expect(world.screen(draft).footMenuEntries.isEmpty)
+    }
+
+    @Test("no Edit and resend or Cancel this invoice in the foot while a correction waits, and the Edit menu still offers both")
+    func noMenuWordsInTheFootWhileACorrectionWaits() throws {
+        let world = try World()
+        let beingCorrected = world.sentInvoice(number: 1_044)
+        beingCorrected.correction = InvoiceCorrection(openedOn: World.today,
+                                                      chargedUnder: beingCorrected.charges.taxStatus)
+        let screen = world.screen(beingCorrected)
+        #expect(screen.footAction == .correction,
+                "the correction fixture has no correction waiting, so it tests nothing")
+
+        #expect(screen.footMenuEntries.isEmpty, "the foot offers \(screen.footMenuEntries)")
+        let menuOffersCancel = InvoiceEditCommand.offersToCancel(screen.editMenuFacts)
+        let menuOffersEditAndResend = InvoiceEditCommand.offersToEditAndResend(screen.editMenuFacts)
+        #expect(menuOffersCancel == true)
+        #expect(menuOffersEditAndResend == true)
     }
 
     // MARK: the world

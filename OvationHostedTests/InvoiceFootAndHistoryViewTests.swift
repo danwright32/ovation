@@ -159,7 +159,12 @@ struct InvoiceFootAndHistoryViewTests {
             .first { $0.persistentModelID == wanted })
     }
 
-    @Test("every action the Edit menu offers a sent invoice is a word in its foot: owed, paid, comped, and with a correction waiting")
+    /// What the foot holds back while a correction waits, though the menu offers
+    /// both: Cancel there opens only its refusal, and Edit and resend reopens the
+    /// correction already on screen, and a control that cannot be used is not shown.
+    private static let heldBackWhileACorrectionWaits: Set<InvoiceEditCommand.Entry> = [.editAndResend, .cancel]
+
+    @Test("every action the Edit menu offers a sent invoice is a word in its foot: owed, paid, comped, and with a correction waiting all but the two it holds back")
     func everyMenuActionIsInTheFoot() async throws {
         let comped = Self.sent(try Self.context(), charging: Money(dollars: 0))
         #expect(Self.present(comped).footAction == .none, "the comped invoice owes or is paid, so it tests nothing")
@@ -175,12 +180,24 @@ struct InvoiceFootAndHistoryViewTests {
             // than listed here, so an entry added to the menu is judged here too.
             let offered = InvoiceEditCommand.Entry.allCases
                 .filter { InvoiceEditCommand.offers($0, open) }
-                .map { InvoiceEditCommand.title($0, open) }
             #expect(!offered.isEmpty, "the menu offers the \(name) invoice nothing, so nothing was judged")
+            let heldBack = presenter.correction == nil ? [] : Self.heldBackWhileACorrectionWaits
+            let expected = offered.filter { !heldBack.contains($0) }.map { InvoiceEditCommand.title($0, open) }
             let view = InvoiceScreenView(presenter: presenter, close: {})
-            let drawn = try Self.words(offered, in: view)
-            #expect(drawn == offered, "the \(name) invoice's foot draws \(drawn) of what the menu offers, \(offered)")
+            let drawn = try Self.words(offered.map { InvoiceEditCommand.title($0, open) }, in: view)
+            #expect(drawn == expected, "the \(name) invoice's foot draws \(drawn) where it should draw \(expected)")
         }
+    }
+
+    @Test("no Edit and resend or Cancel this invoice in the foot while a correction waits")
+    func noMenuWordsWhileACorrectionWaits() async throws {
+        let presenter = Self.present(try await Self.beingCorrected())
+        #expect(presenter.correction != nil, "no correction waits, so this tests nothing")
+        let view = InvoiceScreenView(presenter: presenter, close: {},
+                                     menuActions: [.editAndResend: {}, .cancel: {}])
+        let said = try Self.text(in: view)
+        #expect(!said.contains("Edit and resend"))
+        #expect(!said.contains("Cancel this invoice"))
     }
 
     // MARK: the history (ovation#556)
