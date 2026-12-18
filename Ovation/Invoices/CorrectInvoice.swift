@@ -92,11 +92,11 @@ enum CorrectInvoice {
 struct CorrectionAsking: Equatable {
 
     enum Step: Equatable {
-        /// Discard correction's question, with its two answers.
+        /// The question, with its two answers.
         case asking
-        /// The discard is with the writer.
+        /// The answer is with the writer.
         case working
-        /// Why nothing was discarded, with only Close.
+        /// Why nothing was changed, with only Close.
         case refused(String)
     }
 
@@ -137,7 +137,7 @@ struct CorrectionAsking: Equatable {
 
     /// What the shell does once the writer has answered.
     enum Finish: Equatable {
-        /// The panel stays, saying why nothing was discarded.
+        /// The panel stays, saying why nothing was changed.
         case stay
         case close
     }
@@ -145,7 +145,7 @@ struct CorrectionAsking: Equatable {
     let invoice: PersistentIdentifier
     /// The question, which stays the panel's heading at every step.
     let question: String
-    /// What discarding leaves, said under the question while it is asked.
+    /// What the answer changes, said under the question while it is asked.
     let consequence: String?
     var about = About.discarding
     private(set) var step: Step
@@ -172,14 +172,15 @@ struct CorrectionAsking: Equatable {
                          consequence: consequence, about: .countingItAsSent, step: .asking)
     }
 
-    /// It did not go out, asked before the correction goes back to unsent.
-    /// Remove, asked before one shoot and every line it prices come off.
+    /// Remove at the end of a shoot's row, asked before that shoot and every line
+    /// it prices come off the correction.
     static func removeShoot(_ invoice: PersistentIdentifier, shoot: UUID, question: String,
                             consequence: String) -> CorrectionAsking {
         CorrectionAsking(invoice: invoice, question: question, consequence: consequence,
                          about: .removingShoot(shoot), step: .asking)
     }
 
+    /// It did not go out, asked before the correction goes back to unsent.
     static func didNotGoOut(_ invoice: PersistentIdentifier) -> CorrectionAsking {
         CorrectionAsking(invoice: invoice, question: CorrectInvoice.didNotGoOutQuestion,
                          consequence: CorrectInvoice.didNotGoOutConsequence,
@@ -221,7 +222,7 @@ struct CorrectionAsking: Equatable {
         }
     }
 
-    /// Whether Escape closes the panel. Not while the discard is with the writer,
+    /// Whether Escape closes the panel. Not while the write is with the writer,
     /// whose answer has to have somewhere to be said.
     var escapes: Bool {
         step != .working
@@ -256,7 +257,7 @@ struct CorrectionAsking: Equatable {
         }
     }
 
-    /// - Parameter refusal: why the writer discarded nothing, or nil where it did.
+    /// - Parameter refusal: why the writer changed nothing, or nil where it did.
     mutating func finished(refusal: String?) -> Finish {
         guard let refusal else { return .close }
         step = .refused(refusal)
