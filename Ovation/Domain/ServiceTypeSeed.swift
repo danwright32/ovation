@@ -58,15 +58,19 @@ enum ServiceTypeSeed {
     /// first. The count is returned rather than a Bool so a caller can say what
     /// happened: "seeded 3" and "already had some" are different facts, and a
     /// seeder that reports nothing is one nobody can tell ran (L98).
+    ///
+    /// The write is made in a context of its own, so a seed whose save fails
+    /// leaves nothing for a later save to store.
     @discardableResult
-    static func seedIfEmpty(_ context: ModelContext) throws -> Int {
-        var anyAtAll = FetchDescriptor<ServiceType>()
-        anyAtAll.fetchLimit = 1
-        guard try context.fetch(anyAtAll).isEmpty else { return 0 }
+    static func seedIfEmpty(_ container: ModelContainer) throws -> Int {
+        try container.saveUndoingOnFailure { written in
+            var anyAtAll = FetchDescriptor<ServiceType>()
+            anyAtAll.fetchLimit = 1
+            guard try written.fetch(anyAtAll).isEmpty else { return { 0 } }
 
-        let list = ServiceType.startingList()
-        for type in list { context.insert(type) }
-        try context.save()
-        return list.count
+            let list = ServiceType.startingList()
+            for type in list { written.insert(type) }
+            return { list.count }
+        }
     }
 }

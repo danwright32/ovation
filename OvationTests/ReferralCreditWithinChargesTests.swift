@@ -291,6 +291,30 @@ struct ReferralCreditWithinChargesTests {
         #expect(try Self.balance(draft.client, in: draft.container) == Hours(hundredths: 680))
     }
 
+    /// A shortened shoot whose save fails returns nothing, and a later change that
+    /// moves no charge must carry none of the failed one with it.
+    @Test("a shortened shoot that cannot be saved returns no hours, and the next change carries none of it")
+    func afailedShorteningReturnsNothing() async throws {
+        let draft = try await Self.draft()
+        let times = ShootTimesWriter(modelContainer: draft.container)
+        struct Failed: Error {}
+
+        SaveStandIns.set({ _ in throw Failed() }, for: draft.container)
+        await #expect(throws: Failed.self) {
+            try await times.setEnd(ClockTime(hour: 20, minute: 0), on: draft.longShoot, on: Self.day())
+        }
+        SaveStandIns.set(nil, for: draft.container)
+        #expect(try Self.read(draft.invoice, in: draft.container).referralCredit?.hours == Self.creditApplied)
+        #expect(try Self.balance(draft.client, in: draft.container) == Self.bankedAfterApplying)
+
+        try await times.setStart(ClockTime(hour: 19, minute: 0), on: draft.shortShoot, on: Self.day())
+        let read = try Self.read(draft.invoice, in: draft.container)
+        #expect(read.referralCredit?.hours == Self.creditApplied)
+        #expect(read.shoots.first { $0.persistentModelID == draft.longShoot }?.shotUntil
+            == ClockTime(hour: 21, minute: 0))
+        #expect(try Self.balance(draft.client, in: draft.container) == Self.bankedAfterApplying)
+    }
+
     // MARK: a return never gives back hours nobody spent
 
     /// Asks `ReferralLedger.recordReturn` for `hours` back on the draft, under the

@@ -27,6 +27,7 @@
 // clients, "the import failed" reads as clients lost, and the true and reassuring
 // half is that every client Ovation holds is exactly as it was.
 import Foundation
+import SwiftData
 
 /// What Ovation should say about the client import at this moment. Derived on
 /// each run, never stored, because a recorded fact about something outside the
@@ -159,6 +160,61 @@ enum ClientImportRunner {
         if summary.created > 0 { notices.append(.broughtAcross(count: summary.created)) }
         if summary.leftAlone > 0 { notices.append(.needsYou(count: summary.leftAlone)) }
         return (created, notices, summary)
+    }
+
+    /// The import every launch runs: reads what the store holds, carries out the
+    /// export against it, and saves through the undoing save. Answers the notices
+    /// to raise.
+    ///
+    /// A READ OR A SAVE THAT FAILS IS A NOTICE, never a silent empty roster, and the
+    /// two are told apart, so the read's failure is kept apart from whatever the
+    /// write throws. Either leaves the store as it was.
+    ///
+    /// `readHeld` and `save` stand in for the store's own fetch and save, for a
+    /// suite that needs one to fail. Nothing in the app passes either.
+    static func importAtLaunch(
+        into container: ModelContainer,
+        file url: URL,
+        contentsOf: (URL) throws -> Data,
+        readHeld: (ModelContext) throws -> [Client] = { try $0.fetch(FetchDescriptor<Client>()) },
+        save: ((ModelContext) throws -> Void)? = nil
+    ) -> [ClientImportNotice] {
+        var unreadable: Error?
+        do {
+            return try container.saveUndoingOnFailure(using: save) { context in
+                var held: [Client]
+                do {
+                    held = try readHeld(context)
+                } catch {
+                    unreadable = error
+                    throw error
+                }
+
+                let result = run(file: url, held: &held, contentsOf: contentsOf)
+
+                // SAVE ON WHAT IT DID, NEVER ON WHAT IT SAID. A run whose only
+                // effect was a rename raises no notice, deliberately, and has
+                // still changed the store: deciding from the notices applied
+                // every rename in memory and dropped it when this context went,
+                // on every launch, with no symptom at all (L11).
+                guard result.summary.changedSomething else { return { result.notices } }
+                for client in result.created { context.insert(client) }
+                return { result.notices }
+            }
+        } catch {
+            if let unreadable {
+                return [.couldNotRead(
+                    file: url.lastPathComponent,
+                    refusal: .notReadable(
+                        detail: "Ovation could not read its own client list: "
+                            + unreadable.localizedDescription))]
+            }
+            return [.couldNotRead(
+                file: url.lastPathComponent,
+                refusal: .notReadable(
+                    detail: "the clients could not be saved: "
+                        + error.localizedDescription))]
+        }
     }
 
     /// Whether this error means the file simply is not there. Checked against the

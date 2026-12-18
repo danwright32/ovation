@@ -118,21 +118,22 @@ actor FromScratchDrafter {
     func draft(for clientID: PersistentIdentifier?, kind: InvoiceKind?,
                workDay: BusinessDate?, at rate: Money,
                on day: BusinessDate) throws -> PersistentIdentifier {
-        var client: Client?
-        if let clientID {
-            // FETCHED AND MATCHED, NEVER SUBSCRIPTED: a subscript traps on a row
-            // deleted since the caller read it.
-            guard let held = try modelContext.fetch(FetchDescriptor<Client>())
-                .first(where: { $0.persistentModelID == clientID })
-            else { throw FromScratchDraftRefusal.clientNotHeld }
-            client = held
+        try modelContainer.saveUndoingOnFailure { context in
+            var client: Client?
+            if let clientID {
+                // FETCHED AND MATCHED, NEVER SUBSCRIPTED: a subscript traps on a row
+                // deleted since the caller read it.
+                guard let held = try context.fetch(FetchDescriptor<Client>())
+                    .first(where: { $0.persistentModelID == clientID })
+                else { throw FromScratchDraftRefusal.clientNotHeld }
+                client = held
+            }
+            let invoice = Invoice.draft(for: client,
+                                        kind: kind ?? .fromScratchBeforeItIsChosen,
+                                        workDay: workDay, at: rate, createdOn: day)
+            context.insert(invoice)
+            return { invoice.persistentModelID }
         }
-        let invoice = Invoice.draft(for: client,
-                                    kind: kind ?? .fromScratchBeforeItIsChosen,
-                                    workDay: workDay, at: rate, createdOn: day)
-        modelContext.insert(invoice)
-        try modelContext.save()
-        return invoice.persistentModelID
     }
 
     /// Called when Dan leaves a draft made from scratch. Removes it only when it has
@@ -155,14 +156,15 @@ actor FromScratchDrafter {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID })
-        else { return .alreadyGone }
-        let leaving = Self.leaving(invoice)
-        guard leaving == .discarded else { return leaving }
-        modelContext.delete(invoice)
-        try modelContext.save()
-        return .discarded
+        return try modelContainer.saveUndoingOnFailure { context in
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                .first(where: { $0.persistentModelID == invoiceID })
+            else { return { .alreadyGone } }
+            let leaving = Self.leaving(invoice)
+            guard leaving == .discarded else { return { leaving } }
+            context.delete(invoice)
+            return { .discarded }
+        }
     }
 
     /// What leaving this invoice comes to, decided and not yet done. The one rule
@@ -193,12 +195,12 @@ actor FromScratchDrafter {
         await gate.lock()
         defer { gate.unlock() }
 
-        let left = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .filter { Self.leaving($0) == .discarded }
-        guard !left.isEmpty else { return 0 }
-        for invoice in left { modelContext.delete(invoice) }
-        try modelContext.save()
-        return left.count
+        return try modelContainer.saveUndoingOnFailure { context in
+            let left = try context.fetch(FetchDescriptor<Invoice>())
+                .filter { Self.leaving($0) == .discarded }
+            for invoice in left { context.delete(invoice) }
+            return { left.count }
+        }
     }
 
     /// Writes one change Dan made in the draft's header, or throws why it was not.
@@ -215,42 +217,44 @@ actor FromScratchDrafter {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID })
-        else { throw FromScratchChangeRefusal.invoiceNotHeld }
-        guard invoice.wasMadeFromScratch else { throw FromScratchChangeRefusal.notMadeFromScratch }
-        guard case .notSent = invoice.sentStatus else { throw FromScratchChangeRefusal.alreadySent }
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                .first(where: { $0.persistentModelID == invoiceID })
+            else { throw FromScratchChangeRefusal.invoiceNotHeld }
+            guard invoice.wasMadeFromScratch else { throw FromScratchChangeRefusal.notMadeFromScratch }
+            guard case .notSent = invoice.sentStatus else { throw FromScratchChangeRefusal.alreadySent }
 
-        let current = invoice.client
-        let dueIsStanding = invoice.dueDate
-            == Invoice.standingDueDate(for: current, workDay: invoice.invoiceDate)
-        switch change {
-        case .client(let clientID):
-            guard let held = try modelContext.fetch(FetchDescriptor<Client>())
-                .first(where: { $0.persistentModelID == clientID })
-            else { throw FromScratchChangeRefusal.clientNotHeld }
-            // Money and credit on a draft are the current client's, so they cannot
-            // follow the invoice to another one.
-            if let current, current.persistentModelID != clientID,
-               !invoice.allocations.isEmpty || invoice.referralCredit != nil {
-                throw FromScratchChangeRefusal.carriesTheClientsMoney
+            let current = invoice.client
+            let dueIsStanding = invoice.dueDate
+                == Invoice.standingDueDate(for: current, workDay: invoice.invoiceDate)
+            switch change {
+            case .client(let clientID):
+                guard let held = try context.fetch(FetchDescriptor<Client>())
+                    .first(where: { $0.persistentModelID == clientID })
+                else { throw FromScratchChangeRefusal.clientNotHeld }
+                // Money and credit on a draft are the current client's, so they cannot
+                // follow the invoice to another one.
+                if let current, current.persistentModelID != clientID,
+                   !invoice.allocations.isEmpty || invoice.referralCredit != nil {
+                    throw FromScratchChangeRefusal.carriesTheClientsMoney
+                }
+                invoice.client = held
+            case .kind(let kind):
+                guard InvoiceKind.offered.contains(kind) else {
+                    throw FromScratchChangeRefusal.kindNotOffered
+                }
+                invoice.kind = kind
+            case .workDay(let day):
+                invoice.invoiceDate = day
+            case .left:
+                return {}
             }
-            invoice.client = held
-        case .kind(let kind):
-            guard InvoiceKind.offered.contains(kind) else {
-                throw FromScratchChangeRefusal.kindNotOffered
+            if dueIsStanding {
+                let chosen = invoice.client
+                invoice.dueDate = Invoice.standingDueDate(for: chosen, workDay: invoice.invoiceDate)
             }
-            invoice.kind = kind
-        case .workDay(let day):
-            invoice.invoiceDate = day
-        case .left:
-            return
+            return {}
         }
-        if dueIsStanding {
-            let chosen = invoice.client
-            invoice.dueDate = Invoice.standingDueDate(for: chosen, workDay: invoice.invoiceDate)
-        }
-        try modelContext.save()
     }
 }
 
