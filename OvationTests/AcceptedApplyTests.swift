@@ -152,7 +152,7 @@ struct AcceptedApplyTests {
         let (world, invoice) = try await Self.acceptedNotApplied()
         let correcting = try #require(try Self.screen(invoice, in: world).correction)
         let accepted = try #require(correcting.accepted)
-        let time = Self.tried.formatted(date: .omitted, time: .shortened)
+        let time = "5:26 PM"
 
         #expect(correcting.foot == .accepted)
         #expect(accepted.band(nil) == "Correction to invoice 1042 went out on 28 May. Ovation could not put its "

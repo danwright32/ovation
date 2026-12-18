@@ -480,18 +480,49 @@ struct InvoiceCancellationTests {
 
     @Test("every refusal can say what happened, in a sentence that is not a case name")
     func everyRefusalHasASentence() {
-        let refusals: [CancellationRefusal] = [
-            .correctionIsWaiting,
-            .fromAPriorTaxYear(year: 2025),
-            .paidAgainst(amount: Money(dollars: 100)),
-            .neverIssued,
-            .sendIsUnsettled,
-            .alreadyClosed(on: "2026-06-01"),
-            .noSuchInvoice
-        ]
+        let refusals = RefusalKind.allCases.map(\.example)
+        #expect(refusals.map(RefusalKind.init) == RefusalKind.allCases)
+        #expect(refusals.contains(.correctionMayHaveGone))
+        #expect(refusals.contains(.correctionWentOut))
         for refusal in refusals {
             #expect(refusal.sentence.count > 40,
                     Comment(rawValue: "\(refusal) says too little"))
+        }
+    }
+
+    /// Each kind of refusal, so the list above is every refusal there is: `init`
+    /// switches over the refusals with no default, so a refusal added to
+    /// `CancellationRefusal` does not compile here until it has a kind and an example.
+    private enum RefusalKind: CaseIterable {
+        case fromAPriorTaxYear, paidAgainst, neverIssued, sendIsUnsettled, alreadyClosed
+        case correctionIsWaiting, correctionMayHaveGone, correctionWentOut, noSuchInvoice
+
+        init(_ refusal: CancellationRefusal) {
+            switch refusal {
+            case .fromAPriorTaxYear: self = .fromAPriorTaxYear
+            case .paidAgainst: self = .paidAgainst
+            case .neverIssued: self = .neverIssued
+            case .sendIsUnsettled: self = .sendIsUnsettled
+            case .alreadyClosed: self = .alreadyClosed
+            case .correctionIsWaiting: self = .correctionIsWaiting
+            case .correctionMayHaveGone: self = .correctionMayHaveGone
+            case .correctionWentOut: self = .correctionWentOut
+            case .noSuchInvoice: self = .noSuchInvoice
+            }
+        }
+
+        var example: CancellationRefusal {
+            switch self {
+            case .fromAPriorTaxYear: return .fromAPriorTaxYear(year: 2025)
+            case .paidAgainst: return .paidAgainst(amount: Money(dollars: 100))
+            case .neverIssued: return .neverIssued
+            case .sendIsUnsettled: return .sendIsUnsettled
+            case .alreadyClosed: return .alreadyClosed(on: "2026-06-01")
+            case .correctionIsWaiting: return .correctionIsWaiting
+            case .correctionMayHaveGone: return .correctionMayHaveGone
+            case .correctionWentOut: return .correctionWentOut
+            case .noSuchInvoice: return .noSuchInvoice
+            }
         }
     }
 

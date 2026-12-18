@@ -96,10 +96,12 @@ struct AcceptedNotAppliedDesignScoreTests {
 
     /// 3:42 PM on the day the correction went out, which f1 says it last tried.
     private static func lastTried() throws -> Date {
-        var parts = Calendar.current.dateComponents([.year, .month, .day], from: CorrectionScreenTests.today.instant)
+        var business = Calendar(identifier: .gregorian)
+        business.timeZone = BusinessCalendar.timeZone
+        var parts = business.dateComponents([.year, .month, .day], from: CorrectionScreenTests.today.instant)
         parts.hour = 15
         parts.minute = 42
-        return try #require(Calendar.current.date(from: parts))
+        return try #require(business.date(from: parts))
     }
 
     /// - Parameter historyIsOpen: whether the history pane is open, as the design
@@ -170,7 +172,7 @@ struct AcceptedNotAppliedDesignScoreTests {
         case "failed":
             let start = "Correction to invoice \(number) went out on \(fixture.attemptOn). Ovation could not put "
                 + "its charges on the invoice"
-            let time = try lastTried().formatted(date: .omitted, time: .shortened)
+            let time = "3:42 PM"
             let end = ": there was no room left on the disk. Last tried \(time)."
             return [
                 DesignScoreCheck("D1", ok: words.band?.hasPrefix(start) == true,

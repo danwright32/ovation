@@ -71,7 +71,7 @@ function changeRow(name, amount, hours, rate) {
 }
 
 // Several shoots (ovation#992): the head names the first and counts the rest, and each
-// shoot has its own row of name, date, Change and times. The round's one variable is
+// shoot has its own row of name, date, Change and times.
 // Remove sits at the end of each shoot's row.
 function shootRow(F, s, place) {
   var pair = el("div", "hdrpair shootrow");
@@ -245,7 +245,7 @@ function linePanel(F) {
   return holder;
 }
 
-// Change on a written line priced by its own hours (ovation#995). The round's one variable
+// Change on a written line priced by its own hours (ovation#995). The panel
 // shows Hours and Rate, and the amount follows from them.
 function hourPanel(F) {
   var L = F.second;
@@ -375,14 +375,16 @@ function buildScreen(variant) {
   throw new Error("No frame called " + variant.frame);
 }
 
-// Round 1 of ovation#1018: the band of a correction Gmail accepted whose charges are not
-// on the invoice yet, with Try again. Only the band's sentence varies between options.
+// ovation#1018: the band of a correction Gmail accepted whose charges are not on the
+// invoice yet. It says why the last try failed and when, and offers Try again; the foot
+// offers nothing.
 var baseBand = band, baseFoot = foot;
 band = function (F, kind) {
   if (kind !== "accepted") return baseBand(F, kind);
   var b = el("div", "corrband");
-  b.append(el("span", null, window.ACCEPTED_SENTENCE(F)), document.createTextNode(" "),
-    button("Try again", "heldback"));
+  b.append(el("span", null, "Correction to invoice " + F.number + " went out on " + F.attemptOn
+    + ". Ovation could not put its charges on the invoice: there was no room left on the disk. "
+    + "Last tried 3:42 PM."), document.createTextNode(" "), button("Try again", "heldback"));
   return b;
 };
 foot = function (F, kind) {
@@ -391,48 +393,22 @@ foot = function (F, kind) {
   f.append(el("div", "invwhen", "Dated " + F.dated + ", due " + F.due), el("div", "acts"));
   return f;
 };
-var SENTENCES = {
-  notYet: function (F) { return "Correction to invoice " + F.number + " went out on " + F.attemptOn
-    + ", and its charges are not on the invoice yet."; },
-  couldNot: function (F) { return "Correction to invoice " + F.number + " went out on " + F.attemptOn
-    + ". Ovation could not put its charges on the invoice."; },
-  recording: function (F) { return "Correction to invoice " + F.number + " went out on " + F.attemptOn
-    + ", and Ovation has not finished recording it."; }
-};
+
+// The settled frames: the band after Ovation tried again by itself and failed, the band while
+// a try runs, and the invoice once the charges are on it. Once a correction has gone out the
+// money block's last line is Outstanding.
 var baseBuild = buildScreen;
 buildScreen = function (variant) {
-  if (!variant.sentence) return baseBuild(variant);
-  window.ACCEPTED_SENTENCE = SENTENCES[variant.sentence];
-  if (!window.ACCEPTED_SENTENCE) throw new Error("No sentence called " + variant.sentence);
-  return invoice(window.DESIGN_FIXTURE, "accepted");
-};
-function screenShown(variant) { window.ACCEPTED_SENTENCE = SENTENCES[variant.sentence]; }
-
-// Rounds 1 and 2 settled: the band says Ovation could not put the charges on the invoice,
-// and the money block's last line is Outstanding. Round 3 is how far to go.
-var round1Build = buildScreen;
-var REASON = { expected: "", ambitious: ": there was no room left on the disk. Last tried 3:42 PM" };
-buildScreen = function (variant) {
-  SENTENCES.couldNot = function (F) { return "Correction to invoice " + F.number + " went out on " + F.attemptOn
-    + ". Ovation could not put its charges on the invoice" + REASON[variant.far] + "."; };
-  var root = round1Build({ sentence: "couldNot" });
+  if (variant.state === "applied") return baseBuild({ frame: "sent" });
+  var F = window.DESIGN_FIXTURE;
+  var root = invoice(F, "accepted");
   root.querySelectorAll("div").forEach(function (n) {
     if (n.childNodes.length === 1 && n.textContent === "Owed once sent") n.textContent = "Outstanding";
   });
-  return root;
-};
-function screenShown() {}
-
-// The settled frames: the band after Ovation tried again by itself and failed, the band while
-// a try runs, and the invoice once the charges are on it.
-var settledFailed = buildScreen;
-buildScreen = function (variant) {
-  if (variant.state === "applied") return baseBuild({ frame: "sent" });
-  var root = settledFailed({ far: "ambitious" });
   if (variant.state === "trying") {
-    var F = window.DESIGN_FIXTURE;
     root.querySelector(".corrband").replaceChildren(el("span", null, "Putting the charges of the correction to invoice "
       + F.number + " on the invoice."));
   }
   return root;
 };
+function screenShown() {}

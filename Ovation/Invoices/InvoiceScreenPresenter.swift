@@ -579,7 +579,7 @@ final class InvoiceScreenPresenter {
                 case .trying?:
                     return "Putting the charges of the correction to \(about) on the invoice."
                 case .failed(let why, let at)?:
-                    return couldNot + ": \(why.why). Last tried \(at.formatted(date: .omitted, time: .shortened))."
+                    return couldNot + ": \(why.why). Last tried \(BusinessCalendar.timeOfDay(for: at))."
                 }
             }
         }
