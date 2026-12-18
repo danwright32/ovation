@@ -59,7 +59,7 @@ actor SentFolderRecorder: SentFolderRecording {
 
     /// Every number carried by an invoice whose send is unsettled, once each, lowest first.
     func numbersToCheck() throws -> [InvoiceToCheck] {
-        let invoices = try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
+        let invoices = try modelContainer.reading { try $0.fetch(FetchDescriptor<Invoice>()) }
         let carriers = Dictionary(grouping: invoices.filter(Self.carriesItsNumber), by: { $0.number! })
         return carriers.keys.sorted().compactMap { number in
             let onIt = carriers[number] ?? []
@@ -74,42 +74,42 @@ actor SentFolderRecorder: SentFolderRecording {
     /// unless Gmail could not be read at all, which writes nothing here.
     func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) throws -> Int {
         guard verdict != .mailboxUnreachable else { return 0 }
-        let context = ModelContext(modelContainer)
-        let onIt = try Self.carriers(of: number, in: context)
-        var changed = 0
-        for invoice in onIt where Self.isUnsettled(invoice) {
-            let next = onIt.count > 1 ? Self.unsure(from: invoice.sentStatus, now: now)
-                : Self.next(from: invoice.sentStatus, given: verdict, now: now)
-            guard let next, next != invoice.sentStatus else { continue }
-            invoice.recordSendState(next)
-            changed += 1
+        return try modelContainer.saveUndoingOnFailure { context in
+            let onIt = try Self.carriers(of: number, in: context)
+            var changed = 0
+            for invoice in onIt where Self.isUnsettled(invoice) {
+                let next = onIt.count > 1 ? Self.unsure(from: invoice.sentStatus, now: now)
+                    : Self.next(from: invoice.sentStatus, given: verdict, now: now)
+                guard let next, next != invoice.sentStatus else { continue }
+                invoice.recordSendState(next)
+                changed += 1
+            }
+            return { [changed] in changed }
         }
-        if changed > 0 { try context.save() }
-        return changed
     }
 
     /// Writes the shared number rule for `number`, decided from the store before Gmail
     /// is asked: every unsettled draft on it becomes could not determine. Returns how
     /// many invoices changed.
     func recordSharedNumber(_ number: Int64, now: Date) throws -> Int {
-        let context = ModelContext(modelContainer)
-        let onIt = try Self.carriers(of: number, in: context)
-        guard onIt.count > 1 else { return 0 }
-        var changed = 0
-        for invoice in onIt where Self.isUnsettled(invoice) {
-            guard let next = Self.unsure(from: invoice.sentStatus, now: now) else { continue }
-            invoice.recordSendState(next)
-            changed += 1
+        try modelContainer.saveUndoingOnFailure { context in
+            let onIt = try Self.carriers(of: number, in: context)
+            guard onIt.count > 1 else { return { 0 } }
+            var changed = 0
+            for invoice in onIt where Self.isUnsettled(invoice) {
+                guard let next = Self.unsure(from: invoice.sentStatus, now: now) else { continue }
+                invoice.recordSendState(next)
+                changed += 1
+            }
+            return { [changed] in changed }
         }
-        if changed > 0 { try context.save() }
-        return changed
     }
 
     /// Every unsettled invoice whose send could not be determined, lowest number first.
     /// Judged by `isUnsettled`, the rule that decides what is read, so an invoice that
     /// is never read again (a closed one) is never stuck for ever.
     func stuck() throws -> [StuckInvoice] {
-        let invoices = try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
+        let invoices = try modelContainer.reading { try $0.fetch(FetchDescriptor<Invoice>()) }
         let carriers = Dictionary(grouping: invoices.filter(Self.carriesItsNumber).compactMap(\.number),
                                   by: { $0 }).mapValues(\.count)
         return invoices

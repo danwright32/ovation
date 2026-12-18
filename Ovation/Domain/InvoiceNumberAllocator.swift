@@ -172,24 +172,40 @@ actor InvoiceNumberAllocator {
     /// save that a review holds it (ovation#362). Review is the only caller.
     @discardableResult
     func allocate(to invoiceID: PersistentIdentifier) throws -> Int64 {
-        let all = try allInvoices()
-        guard let invoice = all.first(where: { $0.persistentModelID == invoiceID }) else {
-            throw InvoiceNumberRefusal.noSuchInvoice
-        }
-        if let existing = invoice.number {
-            throw InvoiceNumberRefusal.alreadyNumbered(existing: existing)
+        // THE NUMBER AND ITS HOLD ARE ONE SAVE (ovation#362): a number that landed
+        // without its hold would be one no launch could give back, and a hold that
+        // landed without its number would mean nothing.
+        let (number, id) = try modelContainer.saveUndoingOnFailure { context -> () -> (Int64, UUID) in
+            let all = try Self.allInvoices(in: context)
+            guard let invoice = all.first(where: { $0.persistentModelID == invoiceID }) else {
+                throw InvoiceNumberRefusal.noSuchInvoice
+            }
+            if let existing = invoice.number {
+                throw InvoiceNumberRefusal.alreadyNumbered(existing: existing)
+            }
+
+            let taken = Set(all.compactMap(\.number))
+            var next = max(Self.sequenceStartsAt, (taken.max() ?? 0) + 1)
+            // A store whose highest number is not its only one can still have a gap
+            // at `next` filled by something this loop has not considered, so the
+            // membership test is asked rather than assumed. It cannot spin: the set
+            // is finite and `next` only rises.
+            while taken.contains(next) { next += 1 }
+
+            invoice.holdNumberForAReview(next)
+            let chosen = next
+            let id = invoice.id
+            return { (chosen, id) }
         }
 
-        let taken = Set(all.compactMap(\.number))
-        var next = max(Self.sequenceStartsAt, (taken.max() ?? 0) + 1)
-        // A store whose highest number is not its only one can still have a gap
-        // at `next` filled by something this loop has not considered, so the
-        // membership test is asked rather than assumed. It cannot spin: the set
-        // is finite and `next` only rises.
-        while taken.contains(next) { next += 1 }
-
-        try write(next, onto: invoice, heldByAReview: true)
-        return next
+        // READ BACK. The write is a request until the store says otherwise, and a
+        // number that did not land is one the next allocation will hand out
+        // again (L127).
+        let stored = try storedNumber(of: id)
+        guard stored == number else {
+            throw InvoiceNumberRefusal.readBackDisagreed(wrote: number, found: stored)
+        }
+        return number
     }
 
     /// Writes every invoice the QuickBooks exports agree about, with its lines and
@@ -218,68 +234,67 @@ actor InvoiceNumberAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoices = try allInvoices()
-        var taken = Set(invoices.compactMap(\.number))
-        var keys = Set(invoices.compactMap(\.importKey))
-        let paymentKeys = Set(try modelContext.fetch(FetchDescriptor<Payment>()).compactMap(\.importKey))
-        let clients = Dictionary(grouping: try modelContext.fetch(FetchDescriptor<Client>()), by: \.name)
+        let (written, paymentsWritten, already, refused) = try modelContainer.saveUndoingOnFailure {
+            context -> () -> ([Int], Int, [Int], [QuickBooksImportWrite.Refusal]) in
+            let invoices = try Self.allInvoices(in: context)
+            var taken = Set(invoices.compactMap(\.number))
+            var keys = Set(invoices.compactMap(\.importKey))
+            let paymentKeys = Set(try context.fetch(FetchDescriptor<Payment>()).compactMap(\.importKey))
+            let clients = Dictionary(grouping: try context.fetch(FetchDescriptor<Client>()), by: \.name)
 
-        var written: [Int] = []
-        var writtenModels: [Invoice] = []
-        var payments: [Payment] = []
-        var already: [Int] = []
-        var refused: [QuickBooksImportWrite.Refusal] = []
-        func refuse(_ candidate: QuickBooksImportCandidate, _ reason: QuickBooksImportWrite.Reason) {
-            refused.append(.init(invoiceRow: candidate.invoice.row, reason: reason))
-        }
-
-        for candidate in candidates.sorted(by: { $0.invoice.row < $1.invoice.row }) {
-            let number = candidate.invoice.number
-            if keys.contains(candidate.key.value) { already.append(candidate.invoice.row); continue }
-            guard number > 0 else { refuse(candidate, .numberIsNotPositive); continue }
-            guard !taken.contains(number) else { refuse(candidate, .numberAlreadyHeld(number: number)); continue }
-            if let repeated = candidate.payments.filter({ paymentKeys.contains($0.key.value) })
-                .min(by: { $0.row.row < $1.row.row }) {
-                refuse(candidate, .paymentAlreadyImported(ledgerRow: repeated.row.row))
-                continue
+            var written: [Int] = []
+            var writtenModels: [Invoice] = []
+            var payments: [Payment] = []
+            var already: [Int] = []
+            var refused: [QuickBooksImportWrite.Refusal] = []
+            func refuse(_ candidate: QuickBooksImportCandidate, _ reason: QuickBooksImportWrite.Reason) {
+                refused.append(.init(invoiceRow: candidate.invoice.row, reason: reason))
             }
-            let named = clients[candidate.invoice.name] ?? []
-            guard let client = named.first else { refuse(candidate, .clientNotInOvation); continue }
-            guard named.count == 1 else { refuse(candidate, .clientNameHeldBySeveral(count: named.count)); continue }
 
-            let invoice = QuickBooksImportBuilder.invoice(candidate, client: client, batch: batch, in: modelContext)
-            guard invoice.total == .priced(candidate.invoice.amount) else {
-                refuse(candidate, .totalDiffers(ovation: invoice.total, quickBooks: candidate.invoice.amount))
-                // Deleted before any save, so nothing of it reaches the store.
-                modelContext.delete(invoice)
-                continue
+            for candidate in candidates.sorted(by: { $0.invoice.row < $1.invoice.row }) {
+                let number = candidate.invoice.number
+                if keys.contains(candidate.key.value) { already.append(candidate.invoice.row); continue }
+                guard number > 0 else { refuse(candidate, .numberIsNotPositive); continue }
+                guard !taken.contains(number) else { refuse(candidate, .numberAlreadyHeld(number: number)); continue }
+                if let repeated = candidate.payments.filter({ paymentKeys.contains($0.key.value) })
+                    .min(by: { $0.row.row < $1.row.row }) {
+                    refuse(candidate, .paymentAlreadyImported(ledgerRow: repeated.row.row))
+                    continue
+                }
+                let named = clients[candidate.invoice.name] ?? []
+                guard let client = named.first else { refuse(candidate, .clientNotInOvation); continue }
+                guard named.count == 1 else { refuse(candidate, .clientNameHeldBySeveral(count: named.count)); continue }
+
+                let invoice = QuickBooksImportBuilder.invoice(candidate, client: client, batch: batch, in: context)
+                guard invoice.total == .priced(candidate.invoice.amount) else {
+                    refuse(candidate, .totalDiffers(ovation: invoice.total, quickBooks: candidate.invoice.amount))
+                    // Deleted before any save, so nothing of it reaches the store.
+                    context.delete(invoice)
+                    continue
+                }
+                payments += QuickBooksImportBuilder.payments(candidate, onto: invoice, client: client,
+                                                             batch: batch, in: context)
+                taken.insert(number)
+                keys.insert(candidate.key.value)
+                written.append(candidate.invoice.row)
+                writtenModels.append(invoice)
             }
-            payments += QuickBooksImportBuilder.payments(candidate, onto: invoice, client: client,
-                                                         batch: batch, in: modelContext)
-            taken.insert(number)
-            keys.insert(candidate.key.value)
-            written.append(candidate.invoice.row)
-            writtenModels.append(invoice)
-        }
 
-        for invoice in writtenModels { invoice.recordImportedState() }
-        for payment in payments { payment.recordImportedState() }
-        do {
-            try modelContext.save()
-        } catch {
-            modelContext.rollback()
-            throw error
+            for invoice in writtenModels { invoice.recordImportedState() }
+            for payment in payments { payment.recordImportedState() }
+            return { [written, already, refused] in (written, payments.count, already, refused) }
         }
 
         if let afterImportSave { await afterImportSave() }
 
         // READ BACK (L127). A batch the store does not hold in full is one the
         // report would describe as written while it is not.
-        let stored = try allInvoices().filter { $0.importBatchID == batch }.count
+        let stored = try modelContainer.reading { try Self.allInvoices(in: $0) }
+            .filter { $0.importBatchID == batch }.count
         guard stored == written.count else {
             throw QuickBooksImportWriteFailure.readBackDisagreed(batch: batch, wrote: written.count, found: stored)
         }
-        return QuickBooksImportWrite(batch: batch, written: written, paymentsWritten: payments.count,
+        return QuickBooksImportWrite(batch: batch, written: written, paymentsWritten: paymentsWritten,
                                      alreadyImported: already, refused: refused)
     }
 
@@ -289,58 +304,60 @@ actor InvoiceNumberAllocator {
     /// runs twice, or a sheet holding an old value, refuses rather than clearing
     /// whatever the invoice holds by then. See the header for the rule.
     func release(_ number: Int64, from invoiceID: PersistentIdentifier) throws {
-        let all = try allInvoices()
-        guard let invoice = all.first(where: { $0.persistentModelID == invoiceID }) else {
-            throw InvoiceNumberRefusal.noSuchInvoice
-        }
-        guard invoice.number == number else {
-            throw InvoiceNumberRefusal.notTheNumberHeld(asked: number, holds: invoice.number)
-        }
-        if invoice.importKey != nil {
-            throw InvoiceNumberRefusal.importedNumber(number: number)
-        }
-        if invoice.closure != nil {
-            throw InvoiceNumberRefusal.invoiceIsClosed(number: number)
-        }
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: throw InvoiceNumberRefusal.invoiceWasSent(number: number)
-        case .couldNotDetermine: throw InvoiceNumberRefusal.sendCouldNotBeDetermined(number: number)
-        // ovation#460. THE REFUSAL THIS CASE WAS ADDED FOR. An invoice left
-        // `notSent` across the Gmail call reached this switch through the one arm
-        // that permits a release, so a timeout handed back a number Gmail may
-        // already have delivered and the next review issued it again.
-        case .attempting: throw InvoiceNumberRefusal.sendIsInFlight(number: number)
-        }
-        // ovation#362. ASKED AFTER THE SEND STATE, so an invoice that is sent or in
-        // flight still refuses by the reason that names it, and this catches the
-        // one those cannot: a draft again after an attempt, which is `notSent`.
-        guard invoice.numberHeldByAReview else {
-            throw InvoiceNumberRefusal.notHeldByAReview(number: number)
-        }
-        // Cancelled, deleted and imported rows count toward the highest, for the
-        // reason `allInvoices` gives: their numbers are spent.
-        //
-        // A DELETED DRAFT STILL COUNTS, and that survived the 2026-09-20 rename
-        // deliberately rather than by not being looked at. A draft can hold a
-        // number it was never sent with (PRD 46g), and deleting it is the moment
-        // the number could be handed back. It is NOT handed back here: the row
-        // still exists, nothing outside Ovation has ever seen the number, and a
-        // gap in the sequence is explainable while a number meaning two different
-        // invoices is not (PRD 6, L186). ovation#362 left that as it is: its launch
-        // sweep gives back only through this method, so a deleted draft still
-        // holding a review's number is refused above as closed and keeps it.
-        if let highest = all.compactMap(\.number).max(), highest > number {
-            throw InvoiceNumberRefusal.notTheHighest(number: number, highest: highest)
+        let id = try modelContainer.saveUndoingOnFailure { context in
+            let all = try Self.allInvoices(in: context)
+            guard let invoice = all.first(where: { $0.persistentModelID == invoiceID }) else {
+                throw InvoiceNumberRefusal.noSuchInvoice
+            }
+            guard invoice.number == number else {
+                throw InvoiceNumberRefusal.notTheNumberHeld(asked: number, holds: invoice.number)
+            }
+            if invoice.importKey != nil {
+                throw InvoiceNumberRefusal.importedNumber(number: number)
+            }
+            if invoice.closure != nil {
+                throw InvoiceNumberRefusal.invoiceIsClosed(number: number)
+            }
+            switch invoice.sentStatus {
+            case .notSent: break
+            case .sent: throw InvoiceNumberRefusal.invoiceWasSent(number: number)
+            case .couldNotDetermine: throw InvoiceNumberRefusal.sendCouldNotBeDetermined(number: number)
+            // ovation#460. THE REFUSAL THIS CASE WAS ADDED FOR. An invoice left
+            // `notSent` across the Gmail call reached this switch through the one arm
+            // that permits a release, so a timeout handed back a number Gmail may
+            // already have delivered and the next review issued it again.
+            case .attempting: throw InvoiceNumberRefusal.sendIsInFlight(number: number)
+            }
+            // ovation#362. ASKED AFTER THE SEND STATE, so an invoice that is sent or in
+            // flight still refuses by the reason that names it, and this catches the
+            // one those cannot: a draft again after an attempt, which is `notSent`.
+            guard invoice.numberHeldByAReview else {
+                throw InvoiceNumberRefusal.notHeldByAReview(number: number)
+            }
+            // Cancelled, deleted and imported rows count toward the highest, for the
+            // reason `allInvoices` gives: their numbers are spent.
+            //
+            // A DELETED DRAFT STILL COUNTS, and that survived the 2026-09-20 rename
+            // deliberately rather than by not being looked at. A draft can hold a
+            // number it was never sent with (PRD 46g), and deleting it is the moment
+            // the number could be handed back. It is NOT handed back here: the row
+            // still exists, nothing outside Ovation has ever seen the number, and a
+            // gap in the sequence is explainable while a number meaning two different
+            // invoices is not (PRD 6, L186). ovation#362 left that as it is: its launch
+            // sweep gives back only through this method, so a deleted draft still
+            // holding a review's number is refused above as closed and keeps it.
+            if let highest = all.compactMap(\.number).max(), highest > number {
+                throw InvoiceNumberRefusal.notTheHighest(number: number, highest: highest)
+            }
+
+            invoice.giveBackReviewedNumber()
+            let id = invoice.id
+            return { id }
         }
 
-        invoice.giveBackReviewedNumber()
-        try modelContext.save()
-
-        // READ BACK, for the same reason as `write`: a number that did not really
+        // READ BACK, for the same reason as `allocate`: a number that did not really
         // come off this invoice is one the next allocation would hand out twice.
-        let id = invoice.id
-        let stored = try modelContext.fetch(FetchDescriptor<Invoice>()).first { $0.id == id }?.number
+        let stored = try storedNumber(of: id)
         guard stored == nil else {
             throw InvoiceNumberRefusal.readBackDisagreed(wrote: number, found: stored)
         }
@@ -358,7 +375,7 @@ actor InvoiceNumberAllocator {
     /// FROM THE TOP DOWN, because `release` gives back only the highest number, so
     /// two reviews open at the quit would otherwise keep the lower for no reason.
     func releaseNumbersAbandonedReviewsHeld() throws -> AbandonedReviewSweep {
-        let held = try allInvoices()
+        let held = try modelContainer.reading { try Self.allInvoices(in: $0) }
             .filter(\.numberHeldByAReview)
             .compactMap { invoice in invoice.number.map { ($0, invoice.persistentModelID) } }
             .sorted { $0.0 > $1.0 }
@@ -397,30 +414,14 @@ actor InvoiceNumberAllocator {
     ///
     /// CANCELLED AND DISMISSED ROWS COUNT. Their numbers are spent: a cancelled
     /// invoice keeps its number and a client may be holding a copy of it.
-    private func allInvoices() throws -> [Invoice] {
-        try modelContext.fetch(FetchDescriptor<Invoice>())
+    private static func allInvoices(in context: ModelContext) throws -> [Invoice] {
+        try context.fetch(FetchDescriptor<Invoice>())
     }
 
-    /// Writes a number, and whether a review holds it, in ONE save (ovation#362): a
-    /// number that landed without its hold would be one no launch could give back,
-    /// and a hold that landed without its number would mean nothing.
-    private func write(_ number: Int64, onto invoice: Invoice, heldByAReview: Bool) throws {
-        if heldByAReview {
-            invoice.holdNumberForAReview(number)
-        } else {
-            invoice.number = number
-        }
-        try modelContext.save()
-
-        // READ BACK. The write is a request until the store says otherwise, and a
-        // number that did not land is one the next allocation will hand out
-        // again (L127).
-        let id = invoice.id
-        let stored = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .first { $0.id == id }?.number
-        guard stored == number else {
-            throw InvoiceNumberRefusal.readBackDisagreed(wrote: number, found: stored)
-        }
+    /// The number the store holds for this invoice, read through a context of its
+    /// own so it is what was saved rather than what any context still has.
+    private func storedNumber(of id: UUID) throws -> Int64? {
+        try modelContainer.reading { try $0.fetch(FetchDescriptor<Invoice>()).first { $0.id == id }?.number }
     }
 }
 

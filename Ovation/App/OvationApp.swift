@@ -331,7 +331,7 @@ struct OvationApp: App {
                 // could reach, because it must happen exactly once on an empty
                 // store and never again: a rename Dan makes from inside an
                 // invoice must not be undone by the next launch.
-                seed: { try ServiceTypeSeed.seedIfEmpty(ModelContext($0)) },
+                seed: { try ServiceTypeSeed.seedIfEmpty($0) },
                 // ovation#116. Written after the open that established it, so the
                 // next launch can refuse a downgrade before opening anything.
                 recordVersion: {
@@ -394,42 +394,10 @@ struct OvationApp: App {
                 importClients: { container in
                     let support = FileManager.default.urls(
                         for: .applicationSupportDirectory, in: .userDomainMask)[0]
-                    let url = ClientImportRunner.productionURL(
-                        applicationSupportDirectory: support)
-                    let context = ModelContext(container)
-
-                    var held: [Client]
-                    do {
-                        held = try context.fetch(FetchDescriptor<Client>())
-                    } catch {
-                        return [.couldNotRead(
-                            file: url.lastPathComponent,
-                            refusal: .notReadable(
-                                detail: "Ovation could not read its own client list: "
-                                    + error.localizedDescription))]
-                    }
-
-                    let result = ClientImportRunner.run(file: url, held: &held) {
-                        try Data(contentsOf: $0)
-                    }
-
-                    // SAVE ON WHAT IT DID, NEVER ON WHAT IT SAID. A run whose only
-                    // effect was a rename raises no notice, deliberately, and has
-                    // still changed the store: deciding from the notices applied
-                    // every rename in memory and dropped it when this context went,
-                    // on every launch, with no symptom at all (L11).
-                    guard result.summary.changedSomething else { return result.notices }
-                    for client in result.created { context.insert(client) }
-                    do {
-                        try context.save()
-                    } catch {
-                        return [.couldNotRead(
-                            file: url.lastPathComponent,
-                            refusal: .notReadable(
-                                detail: "the clients could not be saved: "
-                                    + error.localizedDescription))]
-                    }
-                    return result.notices
+                    return ClientImportRunner.importAtLaunch(
+                        into: container,
+                        file: ClientImportRunner.productionURL(applicationSupportDirectory: support),
+                        contentsOf: { try Data(contentsOf: $0) })
                 }
             )
             sequence.onOpened = { openedStore.container = $0 }
@@ -456,11 +424,11 @@ struct OvationApp: App {
         // the first screen asks what is wrong. Same ordering, and the same
         // reason, as the launch sequence above.
         //
-        // THE ROSTER READS THROUGH ONE CONTEXT AND NEVER WRITES THROUGH IT
-        // (ovation#481). Its answers are recorded by `ClientTaxStatusWriter`, the
-        // actor the invoice screen records the same fact with, so there is one
-        // writer for a client's tax status rather than two (ovation#84's two
-        // writers over one file, closed from the other side).
+        // THE ROSTER ONLY READS, each time through a context made for that read,
+        // and never writes through one (ovation#481). Its answers are recorded by
+        // `ClientTaxStatusWriter`, the actor the invoice screen records the same
+        // fact with, so there is one writer for a client's tax status rather than
+        // two (ovation#84's two writers over one file, closed from the other side).
         var rosterPair: (roster: RosterPresenter, shell: ShellPresenter)?
         var list: InvoiceListSource?
         var placing: HeldMoneyPass?
@@ -475,9 +443,8 @@ struct OvationApp: App {
             // draft from scratch a quit left with no client and nothing on it is open
             // on no screen.
             await BlankDraftsLeftAtQuit.discard(over: container, problems: store, now: Date())
-            let context = ModelContext(container)
             rosterPair = RosterLaunch.presenters(
-                fetchClients: { try context.fetch(FetchDescriptor<Client>()) },
+                fetchClients: { try container.reading { try $0.fetch(FetchDescriptor<Client>()) } },
                 write: RosterPresenter.writer(over: container),
                 problems: store,
                 now: Date())

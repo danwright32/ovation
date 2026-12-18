@@ -72,6 +72,31 @@ struct InvoiceNumberTests {
         try ModelContext(container).fetch(FetchDescriptor<Invoice>()).compactMap(\.number).sorted()
     }
 
+    // MARK: a failed save
+
+    @Test("a number taken or given back by a failed save is neither taken nor given back, after the next save too",
+          arguments: ["allocate", "release"])
+    func afailedNumberIsNotLeftBehind(write: String) async throws {
+        let container = try Self.store()
+        let context = ModelContext(container)
+        let draft = Self.invoice(context)
+        try context.save()
+        let allocator = InvoiceNumberAllocator(modelContainer: container)
+        if write == "release" { _ = try await allocator.allocate(to: draft.persistentModelID) }
+        let before = try Self.storedNumber(of: draft.id, in: container)
+
+        await FailingSaves.failing(container) {
+            if write == "allocate" {
+                _ = try await allocator.allocate(to: draft.persistentModelID)
+            } else {
+                try await allocator.release(1123, from: draft.persistentModelID)
+            }
+        }
+        try FailingSaves.saveSomethingElse(in: container)
+
+        #expect(try Self.storedNumber(of: draft.id, in: container) == before)
+    }
+
     // MARK: the floor
 
     @Test("the first invoice ever issued takes the number the sequence starts at")

@@ -29,8 +29,8 @@ final class InvoiceReviewer {
     private let settingsFile: URL?
     private let makeSender: @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>
     private let clock: @Sendable () -> Date
-    private let saveRecord: InvoiceSender.RecordSave
-    private let saveCorrection: CorrectionSender.SettleSave
+    private let saveRecord: InvoiceSender.RecordSave?
+    private let saveCorrection: CorrectionSender.SettleSave?
     private let documentsRoot: URL?
 
     /// - Parameters:
@@ -53,8 +53,8 @@ final class InvoiceReviewer {
          makeSender: @escaping @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>,
          documentsRoot: URL? = nil,
          clock: @escaping @Sendable () -> Date,
-         saveRecord: @escaping InvoiceSender.RecordSave = InvoiceSender.savingRecord,
-         saveCorrection: @escaping CorrectionSender.SettleSave = CorrectionSender.saving) {
+         saveRecord: InvoiceSender.RecordSave? = nil,
+         saveCorrection: CorrectionSender.SettleSave? = nil) {
         self.saveCorrection = saveCorrection
         self.container = container
         self.footer = footer

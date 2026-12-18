@@ -230,6 +230,33 @@ and `#expect(throws: (any Error).self)`, which accepts the click not arriving as
 the outcome a case expects. A catch that rethrows or records the error is
 refused too, and takes an exemption with its reason.
 
+RULE TWELVE, A BARE SAVE (ovation#962, ovation#1013). Every write to the store
+goes through `ModelContainer.saveUndoingOnFailure`, in `Persistence/UndoingSave.swift`,
+which makes the write in a context of its own and drops that context when the
+write throws or its save fails. A save written anywhere else saves a context the
+caller keeps, so a save that fails leaves the change in it, and the caller's next
+save stores it: a delete included, which `rollback()` cannot undo. The rule
+refuses a call to `save()` with no arguments, by any receiver or none (`$0`,
+`self`, a context), and `ModelContext.save` named without being called. The
+helper's file is exempt by name, because its one save is the rule.
+
+Its known gaps, stated rather than discovered: it reads NAMES, not types, so a
+method of the app's own called `save` and taking no arguments is refused too and
+takes an exemption with its reason; a save reached through another name for it
+(a stored method reference made from an instance, `let commit = context.save`)
+is missed, and so is one made by a framework on the app's behalf, such as a
+context whose autosave is left on.
+
+RULE THIRTEEN, A CONTEXT MADE BY HAND (ovation#1013). Every context the app
+uses is made by one of two helpers in `Persistence/`: `saveUndoingOnFailure`
+for a write, and `ModelContainer.reading` (or `readingAcrossAwaits`) for a read.
+Each hands its context to a closure, so the context lives at least as long as
+the code using what it fetched, and each turns autosave off. A context made
+anywhere else is one more place that has to remember both, and the rule refuses
+`ModelContext(` in the app outside the two helpers' files, which are exempt by
+name. A context SwiftData itself hands the app, as a migration stage's is, is
+never made with the call and so is not refused.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -358,6 +385,29 @@ RULES = (
             "Every business date goes through BusinessCalendar, pinned to "
             "America/New_York (plan 1.5). The host's zone is a setting, and a tax "
             "year boundary decided by it moves when Dan travels."
+        ),
+    },
+    {
+        "name": "a long lived context beside the undoing save",
+        "tokens": ("modelContext",),
+        "because": (
+            "ovation#1013: every write is made in a context of its own through "
+            "ModelContainer.saveUndoingOnFailure, so a @ModelActor's own modelContext, "
+            "and a view's environment one, is never written through. A refusal read "
+            "there is a read the write never sees, made before an await in which "
+            "another write can run. Ask what decides a write again inside the write, "
+            "against the context it is handed, and read anything else through "
+            "modelContainer.reading, which makes a context for that read."
+        ),
+    },
+    {
+        "name": "a context made by hand",
+        "tokens": ("ModelContext(",),
+        "because": (
+            "ovation#1013: a context is made by saveUndoingOnFailure for a write and by "
+            "ModelContainer.reading or readingAcrossAwaits for a read. Each hands it to "
+            "a closure, so it lives as long as the code using what it fetched, with "
+            "autosave off. Read inside modelContainer.reading { context in ... } instead."
         ),
     },
 )
@@ -768,6 +818,45 @@ DISCARDED_CLICK_RULE = {
     ),
 }
 
+# RULE TWELVE, A BARE SAVE (ovation#962, ovation#1013). A pattern over each line
+# of code, in every app file, strings blanked. `shapes` are refused and `allowed`
+# pass, one line each as it would appear in code, and the suite plants each; a
+# shape the pattern learns belongs in one list or the other.
+BARE_SAVE_RULE = {
+    "name": "a bare save",
+    "shapes": (
+        "try context.save()",
+        "try modelContext.save()",
+        "try? context.save()",
+        "try! modelContext.save()",
+        "if changed > 0 { try context.save() }",
+        "static let savingRecord: RecordSave = { try $0.save() }",
+        "try save()",
+        "try self.save()",
+        "try context.save( )",
+        "let commit = ModelContext.save",
+    ),
+    "allowed": (
+        "try modelContainer.saveUndoingOnFailure { context in return {} }",
+        "try await modelContainer.saveUndoingOnFailureAcrossAwaits { _ in {} }",
+        "self.save = save",
+        "save(read)",
+        "setting.save(edited)",
+        "let saved = saves.object(forKey: container)?.save",
+    ),
+    "pattern": re.compile(
+        r"\b(save)\s*\(\s*\)"
+        r"|\b(ModelContext\s*\.\s*save)\b"
+    ),
+    "because": (
+        "A save written here saves a context its caller keeps, so when the save fails "
+        "the change stays in that context and the caller's next save stores it, a "
+        "delete included, which rollback() cannot undo (ovation#962, ovation#1013). "
+        "Write through modelContainer.saveUndoingOnFailure, which makes the write in "
+        "a context of its own and drops it when the write throws or its save fails."
+    ),
+}
+
 VIEW_TYPE = re.compile(r"\b(?:struct|class|extension)\s+\w+[^{]*?:\s*[^{]*?\bView\b[^{]*\{")
 DRAWING_REGIONS = (
     re.compile(r"\bvar\s+\w+\s*:\s*some\s+View\s*\{"),
@@ -843,6 +932,25 @@ DEFAULT_ALLOWLIST = (
     "Mail/OvationGmail.swift : a second Gmail call site # this IS the one call site: "
     "it owns the approved scope list and the refusal of a disposable launch and of a "
     "Debug build, and the rule exists to keep every other construction out",
+    # THE ONE SAVE, which is the rule rather than an exception to it: every other
+    # write goes through the function in this file, and this file holds nothing
+    # else. The parser refuses an entry naming a file that is not there, so this
+    # cannot outlive the helper.
+    "Persistence/UndoingSave.swift : a bare save # this IS the undoing save: the one "
+    "save every write goes through, in a context made for that write and dropped when "
+    "it fails",
+    # THE TWO PLACES A CONTEXT IS MADE, which are the rule rather than exceptions
+    # to it: every other read and write takes its context from one of them.
+    "Persistence/UndoingSave.swift : a context made by hand # the undoing save makes the "
+    "context each write is made in, and drops it when the write fails",
+    "Persistence/StoreReads.swift : a context made by hand # the read helper makes the "
+    "context each read is made in, with autosave off, alive until the read returns",
+    # A MIGRATION STAGE SAVES THE CONTEXT THE MIGRATION HANDS IT. No container is
+    # open yet to make another context on, and a stage that throws stops the
+    # migration, so its context is never saved again.
+    "Persistence/OvationSchema.swift : a bare save # a migration stage saves the context "
+    "SwiftData's migration hands it, before any container is open, and a stage that "
+    "throws stops the migration with that context",
     # A BACKUP CASE TAKES FILES AWAY ON PURPOSE. Each deletion in that file is the
     # loss or damage a case is about: a store file, a document, a manifest or the
     # backups folder gone before the service is asked about it. None of them is a
@@ -1097,6 +1205,20 @@ def discarded_click_findings(lines):
     return findings
 
 
+def bare_save_findings(lines):
+    """(line number, token) for every save with no arguments, and every
+    `ModelContext.save` named without being called.
+
+    Strings are blanked as well as comments, because a sentence naming a save has
+    saved nothing.
+    """
+    findings = []
+    for number, text in strip_comments(lines):
+        for match in BARE_SAVE_RULE["pattern"].finditer(blank_strings(text)):
+            findings.append((number, "save()" if match.group(1) else "ModelContext.save"))
+    return findings
+
+
 def test_file_name(test_root, path):
     """A test file as a finding and an exemption name it: its folder of tests,
     then its path inside that folder."""
@@ -1110,7 +1232,7 @@ def rule_names():
             + [DRAWING_RULE["name"], VIEW_STORE_RULE["name"], CHARGED_SUM_RULE["name"],
                RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"],
                SCRATCH_STORE_RULE["name"], SHARED_POOL_RULE["name"],
-               DISCARDED_CLICK_RULE["name"]])
+               DISCARDED_CLICK_RULE["name"], BARE_SAVE_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems, test_roots=()):
@@ -1238,6 +1360,14 @@ def main(argv):
         for shape in DISCARDED_CLICK_RULE["allowed"]:
             print(shape)
         return 0
+    if "--list-bare-save" in argv:
+        for shape in BARE_SAVE_RULE["shapes"]:
+            print(shape)
+        return 0
+    if "--list-bare-save-allowed" in argv:
+        for shape in BARE_SAVE_RULE["allowed"]:
+            print(shape)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -1298,9 +1428,11 @@ def main(argv):
                                     RAW_OWED_RULE["allowed_under"]))
             unordered_pick_applies = (relative, UNORDERED_PICK_RULE["name"]) not in allowed
             shared_pool_applies = (relative, SHARED_POOL_RULE["name"]) not in allowed
+            bare_save_applies = (relative, BARE_SAVE_RULE["name"]) not in allowed
             if (not applying and not drawing_applies and not view_store_applies
                     and not charged_sum_applies and not raw_owed_applies
-                    and not unordered_pick_applies and not shared_pool_applies):
+                    and not unordered_pick_applies and not shared_pool_applies
+                    and not bare_save_applies):
                 continue
             scanned += 1
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -1329,6 +1461,9 @@ def main(argv):
             if shared_pool_applies:
                 for number, token in shared_pool_findings(lines):
                     findings.append((relative, number, token, SHARED_POOL_RULE["name"]))
+            if bare_save_applies:
+                for number, token in bare_save_findings(lines):
+                    findings.append((relative, number, token, BARE_SAVE_RULE["name"]))
 
     if scanned == 0:
         print(f"CANNOT SCAN: no Swift files under {root}.")
@@ -1387,7 +1522,7 @@ def main(argv):
         fired = [rule for rule in RULES + (DRAWING_RULE, VIEW_STORE_RULE, CHARGED_SUM_RULE,
                                            RAW_OWED_RULE, UNORDERED_PICK_RULE,
                                            SCRATCH_STORE_RULE, SHARED_POOL_RULE,
-                                           DISCARDED_CLICK_RULE)
+                                           DISCARDED_CLICK_RULE, BARE_SAVE_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")

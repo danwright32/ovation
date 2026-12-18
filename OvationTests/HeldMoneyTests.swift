@@ -156,6 +156,52 @@ struct HeldMoneyTests {
         #expect(try world.read(invoice).amountPaid == Money(cents: 40_828))
     }
 
+    /// How many times a container's store was asked to save.
+    private final class SaveCount: @unchecked Sendable {
+        private let lock = NSLock()
+        private var count = 0
+        func add() { lock.lock(); count += 1; lock.unlock() }
+        var saves: Int { lock.lock(); defer { lock.unlock() }; return count }
+    }
+
+    /// The pass runs after every write the app hears of, and its own save is one,
+    /// so it is a fixed point only while a pass that changed nothing saves nothing.
+    @Test("a pass with nothing to do asks the store to save nothing, and one with something to do saves once")
+    func aPassWithNothingToDoSavesNothing() async throws {
+        let world = try Self.world()
+        Self.holding(world, Money(dollars: 500))
+        Self.invoice(world, owing: Money(cents: 40_828))
+        try world.context.save()
+        try await world.allocator.placeHeldMoney(on: Self.today)
+
+        let saved = SaveCount()
+        SaveStandIns.set({ context in
+            saved.add()
+            try context.save()
+        }, for: world.container)
+        defer { SaveStandIns.set(nil, for: world.container) }
+        let again = try await world.allocator.placeHeldMoney(on: Self.today)
+        try await world.allocator.placeHeldMoney(on: Self.tomorrow)
+
+        #expect(again.isEmpty)
+        #expect(saved.saves == 0, "a pass that changed nothing saved \(saved.saves) times")
+
+        // The control: the count sees a pass that does change something.
+        Self.invoice(world, owing: Money(dollars: 100), sent: false,
+                     for: Self.otherClient(world, holding: Money(dollars: 40)))
+        try world.context.save()
+        let placed = try await world.allocator.placeHeldMoney(on: Self.today)
+        #expect(placed.count == 1)
+        #expect(saved.saves == 1)
+    }
+
+    private static func otherClient(_ world: World, holding amount: Money) -> Client {
+        let client = Client(name: "Riverside Chamber Players", taxStatus: .exempt)
+        world.context.insert(client)
+        world.context.insert(Payment(client: client, amount: amount, method: .zelle, receivedOn: today))
+        return client
+    }
+
     /// PRD 14b's own case: two writers of one client's money arriving at once.
     /// The gate queues them, so the second reads the first's allocation.
     @Test("two passes started at once apply the money once")

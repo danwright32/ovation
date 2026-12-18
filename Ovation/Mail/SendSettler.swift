@@ -18,26 +18,28 @@ actor SendSettler {
 
     /// Puts an unsettled send back to a draft, keeping its number.
     func markNotSent(_ invoiceID: PersistentIdentifier) throws {
-        // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since the
-        // screen read it.
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID })
-        else { throw SendSettleRefusal.noSuchInvoice }
+        try modelContainer.saveUndoingOnFailure { context in
+            // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since the
+            // screen read it.
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                .first(where: { $0.persistentModelID == invoiceID })
+            else { throw SendSettleRefusal.noSuchInvoice }
 
-        // The send is judged first: a correction opens only on a sent invoice, so
-        // one with a correction is refused as sent, the refusal that is true.
-        switch invoice.sentStatus {
-        case .attempting, .couldNotDetermine: break
-        case .sent: throw SendSettleRefusal.invoiceWasSent
-        case .notSent: throw SendSettleRefusal.nothingToSettle
+            // The send is judged first: a correction opens only on a sent invoice, so
+            // one with a correction is refused as sent, the refusal that is true.
+            switch invoice.sentStatus {
+            case .attempting, .couldNotDetermine: break
+            case .sent: throw SendSettleRefusal.invoiceWasSent
+            case .notSent: throw SendSettleRefusal.nothingToSettle
+            }
+
+            // A correction holds the tax status the invoice went out with, and a draft
+            // follows its client's instead, so the two would stop agreeing.
+            guard invoice.correction == nil else { throw SendSettleRefusal.correctionIsWaiting }
+            // A DRAFT AGAIN, so it follows its client's tax status again (ovation#482).
+            invoice.recordSendState(.notSent)
+            return {}
         }
-
-        // A correction holds the tax status the invoice went out with, and a draft
-        // follows its client's instead, so the two would stop agreeing.
-        guard invoice.correction == nil else { throw SendSettleRefusal.correctionIsWaiting }
-        // A DRAFT AGAIN, so it follows its client's tax status again (ovation#482).
-        invoice.recordSendState(.notSent)
-        try modelContext.save()
     }
 
     /// What Dan is asked before it happens, derived from the invoice it acts on

@@ -99,15 +99,17 @@ actor ShootTimesWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let shoot = try modelContext.fetch(FetchDescriptor<Shoot>())
-            .first(where: { $0.persistentModelID == shootID }),
-            let invoice = shoot.invoice
-        else { throw ShootDateRefusal.noSuchShoot }
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let shoot = try context.fetch(FetchDescriptor<Shoot>())
+                .first(where: { $0.persistentModelID == shootID }),
+                let invoice = shoot.invoice
+            else { throw ShootDateRefusal.noSuchShoot }
 
-        try invoice.refuseUnlessUnsent(sent: ShootDateRefusal.invoiceWasSent,
-                                       unsettled: ShootDateRefusal.sendIsUnsettled)
-        try invoice.write(invoice.charges.movingShoot(shoot.id, to: day), in: modelContext, on: today)
-        try modelContext.save()
+            try invoice.refuseUnlessUnsent(sent: ShootDateRefusal.invoiceWasSent,
+                                           unsettled: ShootDateRefusal.sendIsUnsettled)
+            try invoice.write(invoice.charges.movingShoot(shoot.id, to: day), in: context, on: today)
+            return {}
+        }
     }
 
     /// Finds the shoot, refuses what may not change, applies the edit, and settles
@@ -121,37 +123,39 @@ actor ShootTimesWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
-        // on a row deleted since the caller read it, and the screen is a photograph
-        // taken at the last write, so the shoot Dan is typing into can be gone.
-        guard let shoot = try modelContext.fetch(FetchDescriptor<Shoot>())
-            .first(where: { $0.persistentModelID == shootID }),
-            let invoice = shoot.invoice
-        else { throw ShootTimesRefusal.noSuchShoot }
+        try modelContainer.saveUndoingOnFailure { context in
+            // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
+            // on a row deleted since the caller read it, and the screen is a photograph
+            // taken at the last write, so the shoot Dan is typing into can be gone.
+            guard let shoot = try context.fetch(FetchDescriptor<Shoot>())
+                .first(where: { $0.persistentModelID == shootID }),
+                let invoice = shoot.invoice
+            else { throw ShootTimesRefusal.noSuchShoot }
 
-        // A SENT INVOICE'S TIMES PRICED A DOCUMENT A CLIENT ALREADY HOLDS. Changing
-        // them would make Ovation's copy disagree with the client's, and an edit to
-        // something sent is a new version, never an overwrite (ovation#46).
-        //
-        // AN UNSETTLED SEND IS REFUSED TOO, for ovation#460's reason: the message
-        // may already be with the client, so the render it would change is not
-        // Ovation's to rewrite until the send is resolved.
-        try invoice.refuseUnlessUnsent(sent: ShootTimesRefusal.invoiceWasSent,
-                                       unsettled: ShootTimesRefusal.sendIsUnsettled)
+            // A SENT INVOICE'S TIMES PRICED A DOCUMENT A CLIENT ALREADY HOLDS. Changing
+            // them would make Ovation's copy disagree with the client's, and an edit to
+            // something sent is a new version, never an overwrite (ovation#46).
+            //
+            // AN UNSETTLED SEND IS REFUSED TOO, for ovation#460's reason: the message
+            // may already be with the client, so the render it would change is not
+            // Ovation's to rewrite until the send is resolved.
+            try invoice.refuseUnlessUnsent(sent: ShootTimesRefusal.invoiceWasSent,
+                                           unsettled: ShootTimesRefusal.sendIsUnsettled)
 
-        var changed = try edit(invoice.charges, shoot.id)
+            var changed = try edit(invoice.charges, shoot.id)
 
-        // A SHOOT MISSING EITHER TIME HAS NO DURATION, so the line beside it must
-        // have no stored hours to fall back to. Clearing only when BOTH are gone
-        // would leave a shoot with a start and no end pricing from a figure no
-        // screen shows.
-        if let timed = changed.shoots.first(where: { $0.id == shoot.id }),
-           timed.shotFrom == nil || timed.shotUntil == nil {
-            for index in changed.lines.indices where changed.lines[index].shootID == shoot.id {
-                changed.lines[index].hours = nil
+            // A SHOOT MISSING EITHER TIME HAS NO DURATION, so the line beside it must
+            // have no stored hours to fall back to. Clearing only when BOTH are gone
+            // would leave a shoot with a start and no end pricing from a figure no
+            // screen shows.
+            if let timed = changed.shoots.first(where: { $0.id == shoot.id }),
+               timed.shotFrom == nil || timed.shotUntil == nil {
+                for index in changed.lines.indices where changed.lines[index].shootID == shoot.id {
+                    changed.lines[index].hours = nil
+                }
             }
+            try invoice.write(changed, in: context, on: day)
+            return {}
         }
-        try invoice.write(changed, in: modelContext, on: day)
-        try modelContext.save()
     }
 }

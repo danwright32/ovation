@@ -53,7 +53,7 @@ struct ServiceTypeSeedTests {
     func anEmptyStoreIsSeeded() throws {
         let context = try Self.store()
 
-        let inserted = try ServiceTypeSeed.seedIfEmpty(context)
+        let inserted = try ServiceTypeSeed.seedIfEmpty(context.container)
 
         #expect(inserted == 3)
         #expect(try Self.types(context).count == 3)
@@ -65,12 +65,12 @@ struct ServiceTypeSeedTests {
         // one, seed again, and assert the name survived and no fourth row
         // appeared.
         let context = try Self.store()
-        try ServiceTypeSeed.seedIfEmpty(context)
+        try ServiceTypeSeed.seedIfEmpty(context.container)
         let renamed = try #require(try Self.types(context).first { $0.role == .hourlyPhotography })
         renamed.name = "Event coverage"
         try context.save()
 
-        let inserted = try ServiceTypeSeed.seedIfEmpty(context)
+        let inserted = try ServiceTypeSeed.seedIfEmpty(context.container)
 
         #expect(inserted == 0)
         #expect(try Self.types(context).count == 3)
@@ -88,7 +88,7 @@ struct ServiceTypeSeedTests {
                                    defaultUnitAmount: nil))
         try context.save()
 
-        #expect(try ServiceTypeSeed.seedIfEmpty(context) == 0)
+        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 0)
         #expect(try Self.types(context).count == 1)
     }
 
@@ -98,13 +98,13 @@ struct ServiceTypeSeedTests {
         // still refer to it. So a store where every type is retired still holds
         // them, and re-seeding would put back exactly what Dan just retired.
         let context = try Self.store()
-        try ServiceTypeSeed.seedIfEmpty(context)
+        try ServiceTypeSeed.seedIfEmpty(context.container)
         for type in try Self.types(context) {
             type.retiredOn = .stamping(Date(timeIntervalSince1970: 1_794_531_600))
         }
         try context.save()
 
-        #expect(try ServiceTypeSeed.seedIfEmpty(context) == 0)
+        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 0)
         #expect(try Self.types(context).count == 3)
     }
 
@@ -116,7 +116,7 @@ struct ServiceTypeSeedTests {
         // the implementation: after one seed the count is three, and there is no
         // intermediate state any reader can observe.
         let context = try Self.store()
-        try ServiceTypeSeed.seedIfEmpty(context)
+        try ServiceTypeSeed.seedIfEmpty(context.container)
         let fresh = ModelContext(context.container)
 
         #expect(try fresh.fetch(FetchDescriptor<ServiceType>()).count == 3)

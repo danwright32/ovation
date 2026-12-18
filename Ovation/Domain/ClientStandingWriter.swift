@@ -27,16 +27,20 @@ actor ClientStandingWriter {
     /// Records this client's standing payment terms.
     func setPaymentTerm(_ term: PaymentTerm, on clientID: PersistentIdentifier) throws {
         guard PaymentTerms.all.contains(term) else { throw ClientStandingRefusal.notATerm }
-        let client = try Self.find(clientID, in: modelContext)
-        client.paymentTermDays = term.days
-        try modelContext.save()
+        try modelContainer.saveUndoingOnFailure { context in
+            let client = try Self.find(clientID, in: context)
+            client.paymentTermDays = term.days
+            return {}
+        }
     }
 
     /// Records that this client's address being shared with another is correct.
     func acknowledgeSharedAddress(on clientID: PersistentIdentifier, day: BusinessDate) throws {
-        let client = try Self.find(clientID, in: modelContext)
-        client.acknowledgeSharedAddress(on: day)
-        try modelContext.save()
+        try modelContainer.saveUndoingOnFailure { context in
+            let client = try Self.find(clientID, in: context)
+            client.acknowledgeSharedAddress(on: day)
+            return {}
+        }
     }
 
     /// FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since the screen

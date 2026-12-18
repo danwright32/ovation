@@ -210,6 +210,59 @@ struct QuickBooksImportRevertTests {
         #expect(try reader.fetchCount(FetchDescriptor<InvoiceCorrection>()) == 1)
     }
 
+    // MARK: a failed save
+
+    /// The rows a revert deletes and their cascades, counted through a fresh context.
+    private static func counts(in container: ModelContainer) throws -> [Int] {
+        let reader = ModelContext(container)
+        return [try reader.fetchCount(FetchDescriptor<Invoice>()),
+                try reader.fetchCount(FetchDescriptor<Payment>()),
+                try reader.fetchCount(FetchDescriptor<PaymentAllocation>()),
+                try reader.fetchCount(FetchDescriptor<LineItem>())]
+    }
+
+    private static let threeInvoices = Fixture.run([
+        Spec(number: "1041"), Spec(number: "1042", paidCents: 4_000), Spec(number: "1043", paidCents: 0),
+    ])
+
+    @Test("an import whose save failed leaves nothing for the next save to store")
+    func afailedImportIsNotLeftBehind() async throws {
+        let container = try Fixture.store()
+
+        await FailingSaves.failing(container) {
+            _ = try await Fixture.write(Self.threeInvoices, into: container)
+        }
+        try FailingSaves.saveSomethingElse(in: container)
+
+        #expect(try Self.counts(in: container) == [0, 0, 0, 0])
+    }
+
+    /// A REVERT NEVER DELETES AN INVOICE CARRYING A CORRECTION, which refuses it
+    /// (`awaitingCorrectionRefuses`), so the cascade this case reaches is the
+    /// deepest one a revert can: invoices with their lines, and payments with the
+    /// allocations that tie them to those invoices.
+    @Test("a revert whose delete failed to save leaves every row for the next save, and can be made again")
+    func afailedRevertIsNotLeftBehind() async throws {
+        let container = try Fixture.store()
+        let batch = UUID()
+        try await Fixture.write(Self.threeInvoices, into: container, batch: batch)
+        let imported = try Self.counts(in: container)
+        #expect(imported == [3, 2, 2, 3])
+
+        await FailingSaves.failing(container) {
+            _ = try await Self.allocator(container).revertImport(batch, takeVerifiedBackup: Backups(container).take)
+        }
+        try FailingSaves.saveSomethingElse(in: container)
+        #expect(try Self.counts(in: container) == imported)
+
+        let outcome = try await Self.allocator(container).revertImport(batch, takeVerifiedBackup: Backups(container).take)
+        guard case .reverted(invoices: 3, payments: 2, backup: _) = outcome else {
+            Issue.record("the batch could not be reverted once the disk recovered: \(outcome)")
+            return
+        }
+        #expect(try Self.counts(in: container) == [0, 0, 0, 0])
+    }
+
     // MARK: nothing lands between the last check and the delete (review of 3d585a0)
 
     @Test("a writer arriving after the last check waits until the delete is saved, and finds nothing to change")
@@ -281,14 +334,12 @@ struct QuickBooksImportRevertTests {
             "writes only a draft not yet sent, and an imported invoice is sent from the moment it is written",
         "Ovation/Mail/InvoiceSender.swift#send": "refuses an invoice already sent before it writes anything",
         "Ovation/Mail/InvoiceSender.swift#settle": "called only by send, which refuses an invoice already sent",
-        "Ovation/Mail/InvoiceSender.swift#savingRecord":
-            "the save resend makes after it has taken the gate and found the invoice still there",
-        "Ovation/Mail/CorrectionSender.swift#saving":
-            "the save itself, which writes nothing of its own; a caller must hold the gate while it runs",
+        "Ovation/Mail/CorrectionSender.swift#begin": "called only by send, which holds the gate around it",
+        "Ovation/Mail/CorrectionSender.swift#settle": "called only by send, which holds the gate around it",
         "Ovation/Booking/BookingDrafter.swift#draft": "writes new drafts only",
         "Ovation/Domain/FromScratchDrafter.swift#draft": "writes new drafts only, for a client it only reads",
-        "Ovation/Domain/InvoiceNumberAllocator.swift#write":
-            "numbers a draft for allocate, which refuses an invoice already numbered, and an imported one always is",
+        "Ovation/Domain/InvoiceNumberAllocator.swift#allocate":
+            "numbers a draft, refusing an invoice already numbered, and an imported one always is",
         "Ovation/Domain/InvoiceNumberAllocator.swift#release":
             "refuses an imported invoice's number before it writes anything",
         "Ovation/Domain/ClientStandingWriter.swift#setPaymentTerm": "writes a client, never an invoice's rows",
@@ -305,14 +356,15 @@ struct QuickBooksImportRevertTests {
             "called only by InvoiceReferralCreditWriter, which holds the gate while it calls",
         "Ovation/Domain/ServiceTypeSeed.swift#seedIfEmpty": "writes service types only",
         "Ovation/Domain/ServiceTypeWriter.swift#create": "writes service types only",
-        "Ovation/App/OvationApp.swift#startLaunch": "saves only the client import at launch, before any screen",
+        "Ovation/Domain/ClientImportRunner.swift#importAtLaunch":
+            "the client import at launch, before any screen; writes clients only",
         "Ovation/Document/ReviewSampleWorld.swift#presenter": "an in memory sample world, never the store",
         "Ovation/Persistence/OvationSchema.swift#run": "a migration stage, before the store opens",
-        "Ovation/Domain/InvoiceCloser.swift#saveUndoingOnFailure":
-            "the save itself; each closing writer that calls it holds the gate, and those calls are sites of their own",
+        "Ovation/Persistence/UndoingSave.swift#commit":
+            "the save itself; each writer that calls it is a site of its own",
     ]
 
-    /// Every `.save()` and `.saveUndoingOnFailure(` in the app, as
+    /// Every `.save()` and `.saveUndoingOnFailure` in the app, as
     /// "path#declaration", with whether the declaration it sits in takes the gate
     /// before that save. Both spellings, because a writer saving through the
     /// undoing save is still a save.
@@ -328,7 +380,7 @@ struct QuickBooksImportRevertTests {
             let lines = try String(contentsOf: url, encoding: .utf8).components(separatedBy: "\n")
             let path = "Ovation/" + url.resolvingSymlinksInPath().path.dropFirst(root.count + 1)
             for (index, line) in lines.enumerated()
-            where line.contains(".save()") || line.contains(".saveUndoingOnFailure(") {
+            where line.contains(".save()") || line.contains(".saveUndoingOnFailure") {
                 guard !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") else { continue }
                 var start = index
                 var name = "(file)"
@@ -390,14 +442,19 @@ struct QuickBooksImportRevertTests {
             func ungatedUndoing() throws {
                 try modelContext.saveUndoingOnFailure()
             }
+
+            func ungatedUndoingByTrailingClosure() throws {
+                try modelContainer.saveUndoingOnFailure { _ in {} }
+            }
         }
         """.utf8).write(to: app.appending(path: "Writer.swift"))
 
         let sites = try Self.saveSites(in: app)
 
         #expect(sites.map(\.site) == ["Ovation/Writer.swift#gated", "Ovation/Writer.swift#ungated",
-                                      "Ovation/Writer.swift#gatedUndoing", "Ovation/Writer.swift#ungatedUndoing"])
-        #expect(sites.map(\.gated) == [true, false, true, false])
+                                      "Ovation/Writer.swift#gatedUndoing", "Ovation/Writer.swift#ungatedUndoing",
+                                      "Ovation/Writer.swift#ungatedUndoingByTrailingClosure"])
+        #expect(sites.map(\.gated) == [true, false, true, false, false])
     }
 
     private static func repository(_ file: StaticString = #filePath) -> URL {

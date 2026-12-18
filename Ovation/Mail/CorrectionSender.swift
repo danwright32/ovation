@@ -57,11 +57,10 @@ enum CorrectionSettleRefusal: Error, Equatable {
 @ModelActor
 actor CorrectionSender {
 
-    /// How the write before the call and the write after Gmail's answer are saved. A
-    /// seam so that either save can be made to fail, which an in memory store never
-    /// does. Every caller but a test takes `saving`.
+    /// What stands in for the store's own save of the write before the call or the
+    /// write after Gmail's answer, so that either can be made to fail, which an in
+    /// memory store never does. Nil, the store's own save, for every caller but a test.
     typealias SettleSave = @Sendable (ModelContext) throws -> Void
-    static let saving: SettleSave = { try $0.save() }
 
     /// Sends the correction waiting on one invoice.
     ///
@@ -79,8 +78,8 @@ actor CorrectionSender {
               message: String, settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
               approvedRecipients: [String], through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
-              saveBegun: SettleSave = CorrectionSender.saving,
-              saveSettled: SettleSave = CorrectionSender.saving) async -> InvoiceSendOutcome {
+              saveBegun: SettleSave? = nil,
+              saveSettled: SettleSave? = nil) async -> InvoiceSendOutcome {
         let sender = route.sender
         let asking = Asked(invoiceID: invoiceID, render: render, approved: approved,
                            correctedOn: correctedOn, message: message,
@@ -89,7 +88,8 @@ actor CorrectionSender {
 
         // 1. THE REFUSALS, every one before anything is written and before Gmail is
         // made ready, which is where a browser can ask Dan to sign in.
-        if case .failure(let refusal) = prepare(asking, sender: sender, now: clock()) {
+        let asked = modelContainer.reading { prepare(asking, sender: sender, now: clock(), in: $0) }
+        if case .failure(let refusal) = asked {
             return .refused(refusal.sentence)
         }
         if let unavailable = await route.ready() {
@@ -139,15 +139,17 @@ actor CorrectionSender {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let invoice = invoice(invoiceID) else { throw CorrectionSettleRefusal.noSuchInvoice }
-        guard let correction = invoice.correction else { throw CorrectionSettleRefusal.noCorrectionWaiting }
-        switch correction.sentStatus {
-        case .notSent: return
-        case .sent: throw CorrectionSettleRefusal.alreadyAccepted
-        case .attempting, .couldNotDetermine: break
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let invoice = invoice(invoiceID, in: context) else { throw CorrectionSettleRefusal.noSuchInvoice }
+            guard let correction = invoice.correction else { throw CorrectionSettleRefusal.noCorrectionWaiting }
+            switch correction.sentStatus {
+            case .notSent: return {}
+            case .sent: throw CorrectionSettleRefusal.alreadyAccepted
+            case .attempting, .couldNotDetermine: break
+            }
+            correction.recordSendState(.notSent)
+            return {}
         }
-        correction.recordSendState(.notSent)
-        try modelContext.saveUndoingOnFailure()
     }
 
     /// It went out: the correction is recorded as sent ON DAN'S WORD, never as a
@@ -159,45 +161,45 @@ actor CorrectionSender {
     ///
     /// A second press, after the first one applied it, changes nothing.
     func itWentOut(_ invoiceID: PersistentIdentifier, now: Date,
-                   save: SettleSave = CorrectionSender.saving) async throws {
+                   save: SettleSave? = nil) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        // A context of its own, thrown away where the save fails: see `settle`.
-        let context = contextForOneTry()
-        guard let invoice = invoice(invoiceID, in: context) else { throw CorrectionSettleRefusal.noSuchInvoice }
-        guard let correction = invoice.correction else {
-            if invoice.correctedOn != nil { return }
-            throw CorrectionSettleRefusal.noCorrectionWaiting
-        }
-        switch correction.sentStatus {
-        case .notSent:
-            throw CorrectionSettleRefusal.sendNotBegun
-        case .sent:
-            // Gmail's acceptance is already recorded; only its apply is left.
-            for accepted in invoice.sentMessages where accepted.kind == .correction {
-                try CorrectionApply.apply(accepted, to: invoice, at: now, in: context)
+        try modelContainer.saveUndoingOnFailure(using: save) { context in
+            guard let invoice = invoice(invoiceID, in: context) else { throw CorrectionSettleRefusal.noSuchInvoice }
+            guard let correction = invoice.correction else {
+                if invoice.correctedOn != nil { return {} }
+                throw CorrectionSettleRefusal.noCorrectionWaiting
             }
-        case .attempting, .couldNotDetermine:
-            // The attempt outlives the status it began under: a look for the send
-            // that could not reach Gmail leaves only a time in the status.
-            guard let attempt = correction.sendAttempt else {
-                throw CorrectionSettleRefusal.nothingKeptOfTheSend
+            switch correction.sentStatus {
+            case .notSent:
+                throw CorrectionSettleRefusal.sendNotBegun
+            case .sent:
+                // Gmail's acceptance is already recorded; only its apply is left.
+                for accepted in invoice.sentMessages where accepted.kind == .correction {
+                    try CorrectionApply.apply(accepted, to: invoice, at: now, in: context)
+                }
+            case .attempting, .couldNotDetermine:
+                // The attempt outlives the status it began under: a look for the send
+                // that could not reach Gmail leaves only a time in the status.
+                guard let attempt = correction.sendAttempt else {
+                    throw CorrectionSettleRefusal.nothingKeptOfTheSend
+                }
+                let said = SentMessage(
+                    kind: .correction, recipients: attempt.destination, sentAt: attempt.startedAt,
+                    subject: invoice.number.map {
+                        InvoiceMail.correctedSubject(number: $0, shoots: correction.charges.shoots.map(\.name))
+                    },
+                    gmailThreadID: nil, messageID: nil,
+                    document: attempt.document, figures: correction.figuresSent)
+                said.establishedBy = .danSaidSo
+                context.insert(said)
+                said.invoice = invoice
+                try CorrectionApply.apply(said, to: invoice, at: now, in: context)
             }
-            let said = SentMessage(
-                kind: .correction, recipients: attempt.destination, sentAt: attempt.startedAt,
-                subject: invoice.number.map {
-                    InvoiceMail.correctedSubject(number: $0, shoots: correction.charges.shoots.map(\.name))
-                },
-                gmailThreadID: nil, messageID: nil,
-                document: attempt.document, figures: correction.figuresSent)
-            said.establishedBy = .danSaidSo
-            context.insert(said)
-            said.invoice = invoice
-            try CorrectionApply.apply(said, to: invoice, at: now, in: context)
+            return {}
         }
-        try save(context)
     }
 
     // MARK: the launch
@@ -223,37 +225,45 @@ actor CorrectionSender {
     /// should have done so failed or the app did not survive to make it.
     ///
     /// ONE SAVE EACH, so one that cannot be applied does not hold back the rest.
-    func applyAccepted(at now: Date, save: SettleSave = CorrectionSender.saving) async throws -> Finished {
+    func applyAccepted(at now: Date, save: SettleSave? = nil) async throws -> Finished {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
         var finished = Finished()
-        let waiting = try contextForOneTry().fetch(FetchDescriptor<SentMessage>())
-            .filter { $0.kind == .correction && $0.appliedAt == nil }
-            .map(\.id)
+        let waiting = try modelContainer.reading { context in
+            try context.fetch(FetchDescriptor<SentMessage>())
+                .filter { $0.kind == .correction && $0.appliedAt == nil }
+                .map(\.id)
+        }
         for id in waiting {
-            // A context of its own for each, thrown away where its save fails: see
-            // `settle`.
-            let context = contextForOneTry()
-            // One gone since it was listed has nothing left to apply.
-            guard let message = try context.fetch(FetchDescriptor<SentMessage>(
-                      predicate: #Predicate { $0.id == id })).first else { continue }
-            guard let invoice = message.invoice else {
-                finished.withNoInvoice += 1
-                continue
-            }
-            let named = invoice.number.map { "invoice \($0)" } ?? "an invoice with no number"
+            // Only the apply and its save count as a correction that could not be
+            // applied; a read that fails before them fails the pass.
+            var named: String?
             do {
-                try CorrectionApply.apply(message, to: invoice, at: now, in: context)
-                try save(context)
-                finished.applied += 1
+                let outcome = try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> ApplyOutcome in
+                    // One gone since it was listed has nothing left to apply.
+                    guard let message = try context.fetch(FetchDescriptor<SentMessage>(
+                              predicate: #Predicate { $0.id == id })).first else { return { .gone } }
+                    guard let invoice = message.invoice else { return { .noInvoice } }
+                    named = invoice.number.map { "invoice \($0)" } ?? "an invoice with no number"
+                    try CorrectionApply.apply(message, to: invoice, at: now, in: context)
+                    return { .applied }
+                }
+                switch outcome {
+                case .gone: continue
+                case .noInvoice: finished.withNoInvoice += 1
+                case .applied: finished.applied += 1
+                }
             } catch {
+                guard let named else { throw error }
                 finished.failed.append(.init(invoice: named, reason: Self.sentence(for: error)))
             }
         }
         return finished
     }
+
+    private enum ApplyOutcome { case gone, noInvoice, applied }
 
     // MARK: the steps
 
@@ -291,15 +301,16 @@ actor CorrectionSender {
         init(_ sentence: String) { self.sentence = sentence }
     }
 
-    /// Everything that can refuse the send, answered from the store as it stands,
-    /// writing nothing.
-    private func prepare(_ asked: Asked, sender: any MailSender, now: Date) -> Result<Prepared, Refused> {
-        guard let invoice = invoice(asked.invoiceID) else {
+    /// Everything that can refuse the send, answered from the store as `context`
+    /// holds it, writing nothing.
+    private func prepare(_ asked: Asked, sender: any MailSender, now: Date,
+                         in context: ModelContext) -> Result<Prepared, Refused> {
+        guard let invoice = invoice(asked.invoiceID, in: context) else {
             return .failure(Refused("That invoice is no longer there, so nothing was sent."))
         }
         let types: [UUID: ServiceType]
         do {
-            types = Dictionary(try modelContext.fetch(FetchDescriptor<ServiceType>()).map { ($0.id, $0) },
+            types = Dictionary(try context.fetch(FetchDescriptor<ServiceType>()).map { ($0.id, $0) },
                                uniquingKeysWith: { first, _ in first })
         } catch {
             return .failure(Refused("Ovation could not read its service types (\(error.localizedDescription)), "
@@ -369,9 +380,9 @@ actor CorrectionSender {
     /// ONE MOMENT IS BOTH ASKED ABOUT AND WRITTEN: the day the press is checked
     /// against the page's is the day the attempt says it began.
     private func begin(_ asked: Asked, sender: any MailSender, now: Date,
-                       save: SettleSave) -> Result<Begun, Refused> {
+                       save: SettleSave?) -> Result<Begun, Refused> {
         let prepared: Prepared
-        switch prepare(asked, sender: sender, now: now) {
+        switch modelContainer.reading({ prepare(asked, sender: sender, now: now, in: $0) }) {
         case .failure(let refusal): return .failure(refusal)
         case .success(let made): prepared = made
         }
@@ -382,24 +393,32 @@ actor CorrectionSender {
         } catch {
             return .failure(Refused(InvoiceMail.notKept(error)))
         }
-        prepared.correction.recordSendBegan(
-            SendAttempt(destination: prepared.recipients,
-                        wasRedirected: asked.settings.destination.isRedirected,
-                        renderSHA256: asked.render.sha256, startedAt: now, document: kept.reference),
-            carrying: asked.render.figures)
+        let attempt = SendAttempt(destination: prepared.recipients,
+                                  wasRedirected: asked.settings.destination.isRedirected,
+                                  renderSHA256: asked.render.sha256, startedAt: now, document: kept.reference)
         do {
-            try save(modelContext)
+            try modelContainer.saveUndoingOnFailure(using: save) { context in
+                // ASKED AGAIN IN THE CONTEXT THE ATTEMPT IS WRITTEN INTO, so what is
+                // written is what was just answered.
+                switch prepare(asked, sender: sender, now: now, in: context) {
+                case .failure(let refusal): throw refusal
+                case .success(let writing):
+                    writing.correction.recordSendBegan(attempt, carrying: asked.render.figures)
+                }
+                return {}
+            }
         } catch {
-            modelContext.rollback()
             // THE PDF GOES WITH THE ATTEMPT THAT WAS TO NAME IT. The file is kept
             // first so that no saved attempt ever names a PDF that is not on disk,
             // which leaves this one failure holding a file nothing names.
-            var said = "The send could not be recorded before it started, so nothing was sent"
+            var said = (error as? Refused)?.sentence
+                ?? "The send could not be recorded before it started, so nothing was sent"
             do {
                 try documents.takeBack(kept)
             } catch {
                 said += ", and the copy of its PDF is left in Ovation's documents folder"
             }
+            if error is Refused { return .failure(Refused(said)) }
             return .failure(Refused(said + ": " + error.localizedDescription))
         }
         return .success(Begun(recipients: prepared.recipients, mail: prepared.mail, kept: kept.reference,
@@ -411,13 +430,13 @@ actor CorrectionSender {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
-        guard let correction = invoice(invoiceID)?.correction else { return .refused(sentence) }
-        correction.recordSendState(.notSent)
         do {
-            try modelContext.save()
+            try modelContainer.saveUndoingOnFailure { context in
+                invoice(invoiceID, in: context)?.correction?.recordSendState(.notSent)
+                return {}
+            }
             return .refused(sentence)
         } catch {
-            modelContext.rollback()
             return .couldNotTell("\(sentence) Ovation could not record that (\(error.localizedDescription)), "
                 + "so the invoice still says it may have gone out. Answer It did not go out there.")
         }
@@ -425,12 +444,11 @@ actor CorrectionSender {
 
     /// Gmail accepted it. Its caller holds the gate.
     ///
-    /// EACH TRY IS MADE IN A CONTEXT OF ITS OWN, thrown away where its save fails. A
-    /// rollback does not bring back a row deleted in the context it undoes, and the
-    /// apply deletes the correction, so an acceptance saved afterwards in that
-    /// context would take the correction with it and leave nothing to apply.
+    /// EACH TRY IS ITS OWN UNDOING SAVE, dropped where it fails. The apply deletes
+    /// the correction, so an acceptance saved afterwards beside a failed apply would
+    /// take the correction with it and leave nothing to apply.
     private func settle(_ invoiceID: PersistentIdentifier, begun: Begun, receipt: SentReceipt, sentAt: Date,
-                        save: SettleSave) -> InvoiceSendOutcome {
+                        save: SettleSave?) -> InvoiceSendOutcome {
         /// The acceptance, written onto whatever the store holds now.
         func recordAcceptance(in context: ModelContext) -> (Invoice, SentMessage)? {
             guard let invoice = invoice(invoiceID, in: context), let correction = invoice.correction else {
@@ -451,48 +469,41 @@ actor CorrectionSender {
         }
         let removed = InvoiceMail.notRecorded("correction", "the invoice or its correction was removed while it was going")
 
-        let together = contextForOneTry()
-        guard let (invoice, accepted) = recordAcceptance(in: together) else {
-            return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
-        }
         let whyNotApplied: String
         do {
-            try CorrectionApply.apply(accepted, to: invoice, at: sentAt, in: together)
-            try save(together)
+            try modelContainer.saveUndoingOnFailure(using: save) { context in
+                guard let (invoice, accepted) = recordAcceptance(in: context) else { throw AcceptanceGone() }
+                try CorrectionApply.apply(accepted, to: invoice, at: sentAt, in: context)
+                return {}
+            }
             return .sent(at: sentAt, to: begun.recipients)
+        } catch is AcceptanceGone {
+            return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
         } catch {
             whyNotApplied = Self.sentence(for: error)
         }
         // THE ACCEPTANCE ALONE, so what Gmail said is not lost with the apply that
         // failed. The correction stays, recorded as sent, and the launch applies it.
-        let alone = contextForOneTry()
-        guard recordAcceptance(in: alone) != nil else {
-            return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
-        }
         do {
-            try save(alone)
+            try modelContainer.saveUndoingOnFailure(using: save) { context in
+                guard recordAcceptance(in: context) != nil else { throw AcceptanceGone() }
+                return {}
+            }
             return .sent(at: sentAt, to: begun.recipients, notRecorded: InvoiceMail.correctionNotApplied(whyNotApplied))
+        } catch is AcceptanceGone {
+            return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
         } catch {
             return .couldNotTell("Gmail accepted the correction, and Ovation could not record that "
                 + "(\(error.localizedDescription)). Answer It went out on the invoice to count it.")
         }
     }
 
-    /// A context for one try, or for one read. Every context the sender makes by
-    /// hand comes from here.
-    ///
-    /// AUTOSAVE IS OFF, said here and not left to the default: a try whose save
-    /// fails is undone by dropping its context, and a context that saved by itself
-    /// later would write the half finished try the drop was meant to lose.
-    private func contextForOneTry() -> ModelContext {
-        let context = ModelContext(modelContainer)
-        context.autosaveEnabled = false
-        return context
-    }
+    /// The invoice or its correction was removed while the correction was going.
+    private struct AcceptanceGone: Error {}
 
     // FETCHED AND MATCHED, NEVER SUBSCRIPTED: a subscript on a removed row traps.
-    private func invoice(_ id: PersistentIdentifier, in context: ModelContext? = nil) -> Invoice? {
-        try? (context ?? modelContext).fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id }
+    private func invoice(_ id: PersistentIdentifier, in context: ModelContext) -> Invoice? {
+        try? context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id }
     }
 
     /// Why a correction was not recorded or applied, in the refusing rule's own
