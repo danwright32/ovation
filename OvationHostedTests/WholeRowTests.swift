@@ -276,11 +276,16 @@ struct WholeRowTests {
     private static var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     /// What a click is made under where its window is ready only once `seconds`
-    /// have passed from now, however long the run loop is spun before then.
+    /// have passed from the first time the harness asks, however long the run
+    /// loop is spun before then. The clock starts at that first question, so it
+    /// starts inside the wait the harness measures, never before it.
     private static func ready(after seconds: TimeInterval) -> RealClick.Conditions {
-        let start = now
-        return RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive,
-                                    notReady: { _ in now - start >= seconds ? nil : "it was held back by the case" })
+        let start = Box<TimeInterval?>(nil)
+        return RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive, notReady: { _ in
+            let from = start.value ?? now
+            start.value = from
+            return now - from >= seconds ? nil : "it was held back by the case"
+        })
     }
 
     /// A WINDOW THAT IS NOT READY DROPS A PRESS (ovation#922). So hosting waits on
@@ -325,6 +330,81 @@ struct WholeRowTests {
                     && said.contains("it was held back by the case"),
                 "the report does not say what the window was not ready for: \(said)")
         #expect(pressed == 0, "a click reported as not delivered was answered")
+        Self.expectNothingQueued()
+    }
+
+    /// A window that takes presses itself but keeps the first `dropping` of them
+    /// from its views, the way the runner's key window kept the first press of a
+    /// run from its hosting view (ovation#1069).
+    private final class DroppingWindow: NSWindow {
+        var dropping: Int
+        init(dropping: Int) {
+            self.dropping = dropping
+            super.init(contentRect: WholeRowTests.rowFrame, styleMask: [.titled, .closable],
+                       backing: .buffered, defer: false)
+        }
+        override func sendEvent(_ event: NSEvent) {
+            switch event.type {
+            case .leftMouseDown where dropping > 0: return
+            case .leftMouseUp where dropping > 0: dropping -= 1; return
+            default: super.sendEvent(event)
+            }
+        }
+    }
+
+    @Test("a click into a window whose view drops its first presses waits until its view takes one, and is answered")
+    func aclickWaitsForItsViewToTakePresses() throws {
+        var pressed = 0
+        let window = DroppingWindow(dropping: 2)
+        _ = RealClick.host(Button { pressed += 1 } label: { Self.row("Invoices") }.buttonStyle(.plain),
+                           size: Self.rowFrame.size, in: window)
+
+        try RealClick.click(at: Self.onTheWords, in: window)
+
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+        let facts = try #require(RealClick.record.last, "the click recorded nothing")
+        // At least the two the window kept: a view just hosted can lose more of its own.
+        #expect(facts.pressesLostBeforeReady >= 2,
+                "the presses its view lost before it took one were not recorded: \(facts)")
+        #expect(RealClick.said.contains("\(facts.pressesLostBeforeReady) presses lost before its view took one"),
+                "what a case prints does not say presses were lost: \(RealClick.said)")
+        Self.expectNothingQueued()
+    }
+
+    /// The probe presses a control of the harness's own, never one of the case's,
+    /// even where the case's control covers the whole window.
+    @Test("the presses that prove a view takes presses never reach the case's own controls")
+    func theProbeNeverPressesTheCasesControl() throws {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: {
+            Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
+        }.buttonStyle(.plain))
+        let probe = try #require((window.contentView as? RealClick.CountsPresses)?.probe,
+                                 "the window does not hold the harness's hosting view")
+
+        try RealClick.click(at: NSPoint(x: 120, y: 20), in: window)
+
+        #expect(probe.answered >= 1, "no probe was answered, so nothing here was proved")
+        #expect(pressed == 1, "a control covering the window was pressed \(pressed) times by one click")
+    }
+
+    @Test("a click into a window whose view never takes a press is not posted, and is reported as not delivered")
+    func aclickIntoAWindowWhoseViewNeverTakesAPressIsNotDelivered() {
+        var pressed = 0
+        let window = DroppingWindow(dropping: .max)
+        _ = RealClick.host(Button { pressed += 1 } label: { Self.row("Invoices") }.buttonStyle(.plain),
+                           size: Self.rowFrame.size, in: window)
+        let soon = RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive, readyWithin: 0.1)
+
+        let error = #expect(throws: RealClick.NotDelivered.self) {
+            try RealClick.click(at: Self.onTheWords, in: window, as: soon)
+        }
+
+        let said = error.map { "\($0)" } ?? ""
+        #expect(said.contains("was not delivered") && said.contains("its view never took a press"),
+                "the report does not say the view took no press: \(said)")
+        #expect(pressed == 0, "a click reported as not delivered was answered")
+        #expect(RealClick.record.isEmpty, "a click that was not posted was recorded as posted")
         Self.expectNothingQueued()
     }
 
