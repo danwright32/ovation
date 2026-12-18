@@ -30,7 +30,7 @@ struct CancelInvoiceFixture: Decodable {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct CancelInvoiceDesignScoreTests {
 
     static let specPath = "OvationHostedTests/DesignScore/CancelInvoice/built.json"

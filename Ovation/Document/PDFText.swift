@@ -69,6 +69,14 @@ enum PDFText {
         return (duration.hundredths < 0 ? "-" : "") + "\(whole).\(decimals)"
     }
 
+    /// The same figure as a person types or says it: whole hours with no decimal
+    /// ("2"), every other figure exactly as `hoursFigure` writes it ("1.5", "1.25").
+    /// Derived from it, so the two never disagree about a quarter hour.
+    static func hoursSaid(_ duration: Hours) -> String {
+        let figure = hoursFigure(duration)
+        return figure.hasSuffix(".0") ? String(figure.dropLast(2)) : figure
+    }
+
     /// "October 25, 2026", from the business day the date was STAMPED with.
     ///
     /// The day key is read rather than the instant, because the key is the day

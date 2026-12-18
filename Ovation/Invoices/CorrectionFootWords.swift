@@ -18,6 +18,9 @@ extension InvoiceScreenView {
         /// before anything changes. Nil where this launch cannot record one.
         var askWentOut: (() -> Void)?
         var askDidNotGoOut: (() -> Void)?
+        /// Remove at the end of a shoot's row, which asks before the shoot comes
+        /// off (ovation#992). Nil where nothing can ask.
+        var askToRemoveShoot: ((InvoiceScreenPresenter.Correcting.ShootDay) -> Void)? = nil
     }
 }
 

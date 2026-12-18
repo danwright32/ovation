@@ -62,12 +62,63 @@ function row(desc, hours, rate, amount) {
 }
 
 // A written line of a correction: its name, Change beside it, and its amount.
-function changeRow(name, amount) {
+function changeRow(name, amount, hours, rate) {
   var r = el("div", "lrow");
   var desc = el("div", "ldesc corrdesc");
   desc.append(el("span", null, name), button("Change", "heldback"));
-  r.append(desc, el("div", "fig", ""), el("div", "fig", ""), el("div", "fig", amount));
+  r.append(desc, el("div", "fig", hours || ""), el("div", "fig", rate || ""), el("div", "fig", amount));
   return r;
+}
+
+// Several shoots (ovation#992): the head names the first and counts the rest, and each
+// shoot has its own row of name, date, Change and times. The round's one variable is
+// Remove sits at the end of each shoot's row.
+function shootRow(F, s, place) {
+  var pair = el("div", "hdrpair shootrow");
+  pair.append(el("span", "lab shootname", s.name), el("span", "lab", s.date), button("Change", "heldback"),
+              el("span", "lab", "Ran"), timeField("Start time", s.start[0], s.start[1]), el("span", "lab", "to"),
+              timeField("End time", s.end[0], s.end[1]), el("span", "derived", s.derived));
+  if (place === "row") pair.append(button("Remove", "heldback removeshoot"));
+  return pair;
+}
+
+function manyHeader(F, place) {
+  var hd = el("div", "invhd");
+  var who = el("div");
+  var shoot = el("div", "invshoot");
+  shoot.append(el("span", null, F.shoots[0].name + ", " + F.shoots[0].date + " and 1 more"));
+  who.append(el("h5", null, F.client), shoot);
+  var ht = el("div", "hdrtimes manytimes");
+  F.shoots.forEach(function (s) { ht.append(shootRow(F, s, place)); });
+  who.append(ht);
+  var right = el("div", "hdright");
+  right.append(el("div", "invstate", "Invoice " + F.number), button("History", "histbtn"));
+  hd.append(who, right);
+  return hd;
+}
+
+function manyLines(F) {
+  var box = el("div", "invlines");
+  var hd = el("div", "lhd");
+  hd.append(el("div", null, "Description"), el("div", "fig", "Hours"), el("div", "fig", "Rate"), el("div", "fig", "Amount"));
+  box.append(hd);
+  F.shoots.forEach(function (s) { box.append(row(s.name, "2", F.rate, "500.00")); });
+  box.append(changeRow(F.extra.name, F.extra.amount), changeRow(F.second.name, F.second.amount, F.second.hours, F.second.rate), button("Add a line", "laddbtn"));
+  return box;
+}
+
+function manyInvoice(F, place, overlay) {
+  var wrap = el("div", "panewrap");
+  var inv = el("div", "inv");
+  var scroll = el("div", "corrscroll");
+  scroll.append(manyLines(F), money(F, false));
+  inv.append(band(F, "waiting"), manyHeader(F, place), scroll, foot(F, "waiting"));
+  wrap.append(inv);
+  var pane = el("aside", "hpane"); pane.append(el("h6", null, "History")); wrap.append(pane);
+  var root = el("div", "corrroot");
+  root.append(wrap);
+  if (overlay) root.append(overlay);
+  return root;
 }
 
 function lines(F, editable) {
@@ -194,6 +245,37 @@ function linePanel(F) {
   return holder;
 }
 
+// Change on a written line priced by its own hours (ovation#995). The round's one variable
+// shows Hours and Rate, and the amount follows from them.
+function hourPanel(F) {
+  var L = F.second;
+  var holder = el("div");
+  holder.append(el("div", "newveil"));
+  var panel = el("div", "newpanel askpanel corrlinepanel");
+  panel.append(el("h6", null, "Change " + L.name));
+  var wrap = el("span", "popwrap");
+  var chooser = button(null, "typebtn chosen");
+  chooser.append(el("span", null, L.name), el("span", "tri"));
+  wrap.append(chooser);
+  panel.append(el("label", null, "Type"), wrap);
+  function field(label, value) {
+    var f = el("div", "hourfield");
+    var input = el("input"); input.type = "text"; input.value = value;
+    f.append(el("label", null, label), input);
+    return f;
+  }
+  {
+    var pair = el("div", "hourpair");
+    pair.append(field("Hours", L.hours), field("Rate", L.rate));
+    panel.append(pair, el("p", "hourderived", "Amount " + L.amount));
+  }
+  var acts = el("div", "panelacts");
+  acts.append(button("Remove the line", "harm corrleft"), button("Cancel"), button("Save", "go"));
+  panel.append(acts);
+  holder.append(panel);
+  return holder;
+}
+
 function datePanel(F) {
   var holder = el("div");
   holder.append(el("div", "newveil"));
@@ -258,6 +340,25 @@ function buildScreen(variant) {
         "This invoice belongs to the " + Y.taxYear + " tax year, and that year's income has already been reported. "
         + "This correction changes its income, so it cannot be sent. A change to the wording or the due date can be.",
         [["Close", "go"]]));
+    // The fixture's own figures stay the other frames'; these frames take theirs from
+    // the fixture's hourly and many keys (ovation#992, #995).
+    case "hourpanel":
+      var H = JSON.parse(JSON.stringify(F));
+      H.second = F.hourly.line; H.corrected.subtotal = F.hourly.corrected.subtotal;
+      H.corrected.tax = F.hourly.corrected.tax; H.corrected.total = F.hourly.corrected.total;
+      H.owedOnceSent = F.hourly.owed;
+      return invoice(H, "waiting", hourPanel(H));
+    case "removeshoot":
+    case "removeconfirm":
+      var G = JSON.parse(JSON.stringify(F));
+      G.shoots = F.many.shoots; G.corrected.subtotal = F.many.corrected.subtotal;
+      G.corrected.tax = F.many.corrected.tax; G.corrected.total = F.many.corrected.total;
+      G.owedOnceSent = F.many.owed;
+      if (variant.frame === "removeshoot") return manyInvoice(G, "row");
+      var M = G.shoots[1];
+      return manyInvoice(G, "row", ask("Remove " + M.name + ", " + M.date + "?",
+        "Its line, 2 hours for 500.00, comes off the correction, and the total becomes " + F.many.afterRemoval + ".",
+        [["Keep it"], ["Remove the shoot", "go harm"]]));
     case "maybe": return invoice(F, "maybe");
     case "wentout":
       return invoice(F, "maybe", ask("Count the correction to invoice " + N + "?",

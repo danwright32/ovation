@@ -524,8 +524,13 @@ struct InvoiceScreenView: View {
         FloatingSheet(below: 0, dim: .faint, escape: close) {
             CorrectionLinePanel(
                 line: line, types: types,
-                save: { type, amount in
-                    change(.line(line.line, type: type, amount: amount))
+                save: { type, priced in
+                    switch priced {
+                    case .amount(let amount):
+                        change(.line(line.line, type: type, amount: amount))
+                    case .hours(let hours, let rate):
+                        change(.hourlyLine(line.line, type: type, hours: hours, rate: rate))
+                    }
                     close()
                 },
                 remove: {
@@ -946,6 +951,15 @@ struct InvoiceScreenView: View {
                             Text(shoot.derived)
                                 .font(.system(size: 12.5))
                                 .foregroundStyle(OvationPalette.quiet)
+                        }
+                        // EACH SHOOT'S ROW ENDS WITH REMOVE (D23), so it is plain
+                        // which shoot comes off; the only shoot has none.
+                        if let day = shootDay(of: shoot), day.removal != nil,
+                           let ask = correcting?.askToRemoveShoot {
+                            ActionWord(word: "Remove", size: 12, press: { ask(day) },
+                                       spoken: "Remove \(day.name)", treatment: .heldBack)
+                                .fixedSize()
+                                .padding(.leading, 6)
                         }
                     }
                 }

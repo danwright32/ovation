@@ -14,7 +14,7 @@ import ViewInspector
 @testable import Ovation
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct LaunchDaySettingsPaneTests {
 
     private static let today = BusinessDate.stamping(

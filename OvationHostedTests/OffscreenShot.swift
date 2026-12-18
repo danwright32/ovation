@@ -72,23 +72,9 @@ enum OffscreenShot {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable],
                               backing: .buffered, defer: false)
-        // NOT RELEASED ON CLOSE, and this is not tidiness. An NSWindow made in code
-        // releases itself when closed, which under ARC is a second release of an
-        // object the caller already owns.
-        //
-        // MEASURED 2026-09-17, and it is worth the sentence because of HOW it failed.
-        // Every picture was written and the test process then died at teardown.
-        // xcodebuild reports that as "Restarting after unexpected exit" followed by a
-        // run of ZERO tests, and a suite that executed nothing reports as passing. So
-        // the pictures were all present, no assertion had failed, and the only thing
-        // that said anything was wrong was the exit code (L184, L98). The review
-        // sheet suite had shipped with it the day before and nobody had seen it,
-        // because both suites do nothing at all unless a directory is named.
-        window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = NSHostingView(rootView: framed)
-        window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
-        window.orderBack(nil)
+        HostedWindows.offscreen(window)
         window.layoutIfNeeded()
         window.displayIfNeeded()
         // One pass of the run loop, so a view that lays itself out asynchronously

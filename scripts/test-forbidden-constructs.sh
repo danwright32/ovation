@@ -80,13 +80,22 @@ BARESAVES_COUNT="$(printf '%s\n' "$BARESAVES" | grep -c .)"
 UNDOINGSAVES="$([ -x "./$TARGET" ] && "./$TARGET" --list-bare-save-allowed 2>/dev/null)"
 UNDOINGSAVES_COUNT="$(printf '%s\n' "$UNDOINGSAVES" | grep -c .)"
 
+# The window guard rule's files are a FOURTEENTH and FIFTEENTH list (ovation#1050):
+# the hosted suites it must refuse and the files it must let through, each one
+# file written on one line.
+UNGUARDED="$([ -x "./$TARGET" ] && "./$TARGET" --list-unguarded-suite 2>/dev/null)"
+UNGUARDED_COUNT="$(printf '%s\n' "$UNGUARDED" | grep -c .)"
+GUARDED="$([ -x "./$TARGET" ] && "./$TARGET" --list-unguarded-suite-allowed 2>/dev/null)"
+GUARDED_COUNT="$(printf '%s\n' "$GUARDED" | grep -c .)"
+
 harness_begin "forbidden construct tests" \
     $((41 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
        + 18 + 2 * DISCARDED_COUNT + CLICKS_KEPT_COUNT
-       + 11 + 2 * BARESAVES_COUNT + UNDOINGSAVES_COUNT))
+       + 11 + 2 * BARESAVES_COUNT + UNDOINGSAVES_COUNT
+       + 12 + 2 * UNGUARDED_COUNT + GUARDED_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -466,6 +475,7 @@ printf 'let progress: Double = 0\n' > "$EVERYTHING/Animation.swift"
 EVERY_RULE="$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null \
     | grep -v -x 'a scratch store deleted by hand' \
     | grep -v -x 'a click whose failure is discarded' \
+    | grep -v -x 'a hosted suite without the window guard' \
     | sed 's/^\(.*\)$/Animation.swift : \1 # the only file, and it is exempt from this rule/')"
 check_exit "an allowlist covering every rule for every file refuses rather than passing" \
     2 status_on "$EVERYTHING" "$EVERY_RULE"
@@ -1435,6 +1445,104 @@ check_exit "a string naming a save is not a finding" 0 status_on "$SAVEQUOTE"
 
 check "the bare save rule can be named by an exemption" \
     "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a bare save')" "1"
+
+# ---------------------------------------------------------------------------
+# A HOSTED SUITE WITHOUT THE WINDOW GUARD (ovation#1050).
+#
+# A window a hosted case leaves open is handed key where the test app is active,
+# so a later case's click is swallowed. `.leavesNoWindow` closes and catches
+# those, but only in a suite carrying it. Each refused shape and each allowed
+# file is planted in a folder of hosted tests.
+# ---------------------------------------------------------------------------
+check "the window guard rule names a suite with only a time limit" \
+    "$(printf '%s\n' "$UNGUARDED" | grep -c -F -x '@Suite(.timeLimit(.minutes(1))) struct PaneTests { @Test func drawn() {} }')" "1"
+check "and lets the suite carrying the guard through" \
+    "$(printf '%s\n' "$GUARDED" | grep -c -F -x '@Suite(.timeLimit(.minutes(1)), .leavesNoWindow) struct PaneTests { @Test func drawn() {} }')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    SUITEBAD="$WORK/suite-unguarded-$n/OvationHostedTests"
+    mkdir -p "$SUITEBAD"
+    printf '%s\n' "$SHAPE" > "$SUITEBAD/PaneTests.swift"
+    check_exit "$SHAPE is refused" 1 tests_status_on "$SUITEBAD"
+    check "and it is the window guard rule that refuses it" \
+        "$(tests_run_on "$SUITEBAD" | grep -c -F '(a hosted suite without the window guard)')" "1"
+done <<< "$UNGUARDED"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    SUITEOK="$WORK/suite-guarded-$n/OvationHostedTests"
+    mkdir -p "$SUITEOK"
+    printf '%s\n' "$SHAPE" > "$SUITEOK/PaneTests.swift"
+    check_exit "$SHAPE passes" 0 tests_status_on "$SUITEOK"
+done <<< "$GUARDED"
+
+UNGUARDEDSUITE="$WORK/suite-planted/OvationHostedTests"
+mkdir -p "$UNGUARDEDSUITE"
+cat > "$UNGUARDEDSUITE/WholeRowTests.swift" <<'SWIFT'
+import Testing
+
+@MainActor
+@Suite(.timeLimit(.minutes(1)))
+struct WholeRowTests {
+    @Test("a row answers a click at its clear end")
+    func theClearEndAnswers() {}
+}
+SWIFT
+check "a planted copy is refused, naming its folder, the file, the line and the @Suite" \
+    "$(tests_run_on "$UNGUARDEDSUITE" | grep -c -F -x '  OvationHostedTests/WholeRowTests.swift:4: @Suite (a hosted suite without the window guard)')" "1"
+check "and names the rule, with the reason a window left open fails a later case" \
+    "$(tests_run_on "$UNGUARDEDSUITE" | grep -c '^a hosted suite without the window guard: .*leavesNoWindow')" "1"
+check "and does not print the source line" \
+    "$(tests_run_on "$UNGUARDEDSUITE" | grep -c 'clear end')" "0"
+
+TRAITLINES="$WORK/suite-lines/OvationHostedTests"
+mkdir -p "$TRAITLINES"
+cat > "$TRAITLINES/PaneTests.swift" <<'SWIFT'
+@Suite(
+    .timeLimit(.minutes(1)),
+    .leavesNoWindow
+)
+struct PaneTests {
+    @Test func drawn() {}
+}
+SWIFT
+check_exit "a suite whose traits run over several lines, the guard among them, passes" \
+    0 tests_status_on "$TRAITLINES"
+
+TRAITCOMMENT="$WORK/suite-comment/OvationHostedTests"
+mkdir -p "$TRAITCOMMENT"
+cat > "$TRAITCOMMENT/PaneTests.swift" <<'SWIFT'
+// Carries .leavesNoWindow, says the comment, though the suite does not.
+@Suite(.timeLimit(.minutes(1)))
+struct PaneTests {
+    @Test func drawn() {}
+}
+SWIFT
+check "a comment naming the guard does not stand for it" \
+    "$(tests_run_on "$TRAITCOMMENT" | grep -c -F -x '  OvationHostedTests/PaneTests.swift:2: @Suite (a hosted suite without the window guard)')" "1"
+
+# Only the hosted tests put up windows, so the pure tests' folder is not read.
+PURESUITE="$WORK/suite-pure/OvationTests"
+mkdir -p "$PURESUITE"
+cp "$UNGUARDEDSUITE/WholeRowTests.swift" "$PURESUITE/WholeRowTests.swift"
+check_exit "the same suite in the pure tests' folder passes" 0 tests_status_on "$PURESUITE"
+
+check_exit "an exemption naming the file, the rule and a reason lifts it" 0 \
+    tests_status_on "$UNGUARDEDSUITE" \
+    "OvationHostedTests/WholeRowTests.swift : a hosted suite without the window guard # a suite that puts up no window"
+check_exit "and an exemption from another test rule does not lift this one" 1 \
+    tests_status_on "$UNGUARDEDSUITE" \
+    "OvationHostedTests/WholeRowTests.swift : a click whose failure is discarded # a reason for the click rule"
+check_exit "an app file exempted from the window guard rule is refused" 3 \
+    tests_status_on "$UNGUARDEDSUITE" "Clean.swift : a hosted suite without the window guard # reads only the tests"
+
+check "the window guard rule can be named by an exemption" \
+    "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a hosted suite without the window guard')" "1"
 
 # ---------------------------------------------------------------------------
 # The real roots, once, so the seam is not the only thing ever measured (L246).
