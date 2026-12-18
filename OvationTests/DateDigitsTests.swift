@@ -1,6 +1,5 @@
 import Foundation
 import Testing
-@testable import Ovation
 
 /// PRD 51u. What each key does to the date a date field holds: the field is three
 /// parts of digits, and it never holds anything that is not a calendar day.
