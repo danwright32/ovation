@@ -21,7 +21,6 @@
 //
 // TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so
 // the picture half of a panel made of words cannot reach 100% however it is built.
-import AppKit
 import SwiftData
 import SwiftUI
 import Testing
@@ -156,7 +155,7 @@ struct DatePanelDesignScoreTests {
     }
 
     /// The settled design's checks for the frame that draws `day` picked, read off
-    /// the drawn panel and off the date field AppKit draws for it.
+    /// the drawn panel.
     private static func checks(_ now: Booked, picking day: Int,
                                fixture: DatePanelFixture) throws -> [DesignScoreCheck] {
         let panel = try panel(now, picking: day)
@@ -164,33 +163,29 @@ struct DatePanelDesignScoreTests {
         let dots = try DatePanelTests.dots(panel).sorted()
 
         let columns = try? panel.inspect().find(ViewType.HStack.self, where: { row in
-            (try? row.find(ViewType.DatePicker.self)) != nil && (try? row.find(DateCalendar.self)) != nil
+            (try? row.find(DateDigitsField.self)) != nil && (try? row.find(DateCalendar.self)) != nil
         })
-        let fieldThenCalendar = (try? columns?.vStack(0).find(ViewType.DatePicker.self)) != nil
+        let fieldThenCalendar = (try? columns?.vStack(0).find(DateDigitsField.self)) != nil
             && (try? columns?.vStack(1).find(DateCalendar.self)) != nil
 
-        let window = RealClick.host(panel, size: CGSize(width: AnotherDatePanel.width, height: 420))
-        defer { window.close() }
-        let field = DatePanelTests.datePicker(in: window.contentView)
-        let holds = field.map { BusinessCalendar.dayKey(for: $0.dateValue) } ?? "no field"
-        let wanted = String(format: "2026-08-%02d", day)
+        // The field's own words in the order it draws them: a month, a slash, a
+        // day, a slash and a year.
+        let parts = (try? panel.inspect().find(DateDigitsField.self).findAll(ViewType.Text.self)
+            .compactMap { try? $0.string() }) ?? []
+        let wanted = ["08", "/", String(format: "%02d", day), "/", "2026"]
 
         let booking = "\(fixture.shootName), booked 7:00 to 9:00 PM"
-        let expected: Set<String> = ["When the shoot was", "Shoot date", "\u{2039}", "August 2026", "\u{203A}",
-                                     "S", "M", "T", "W", "F", "Cancel", "Save"]
+        let expected: Set<String> = ["When the shoot was", "Shoot date", "/", "2026", "\u{2039}", "August 2026",
+                                     "\u{203A}", "S", "M", "T", "W", "F", "Cancel", "Save"]
         let unexplained = words.filter { !expected.contains($0) && Int($0).map((1...31).contains) != true }
 
         return [
             DesignScoreCheck(
-                "D1", ok: fieldThenCalendar && holds == wanted && words.contains("August 2026"),
-                detail: "the field is drawn before the calendar: \(fieldThenCalendar); the field holds \(holds); "
+                "D1", ok: fieldThenCalendar && parts == wanted && words.contains("August 2026"),
+                detail: "the field is drawn before the calendar: \(fieldThenCalendar); the field reads \(parts); "
                     + "the calendar is headed August 2026: \(words.contains("August 2026"))"),
             DesignScoreCheck(
-                "D2",
-                ok: holds == wanted && field?.datePickerElements == .yearMonthDay
-                    && field?.datePickerStyle == .textFieldAndStepper,
-                detail: "the field holds \(holds) as a month, a day and a year of digits: "
-                    + "\(field?.datePickerElements == .yearMonthDay)"),
+                "D2", ok: parts == wanted, detail: "the field reads \(parts) in its parts"),
             DesignScoreCheck(
                 "D3", ok: dots == Self.bookedDays, detail: "the days carrying a dot are \(dots)"),
             DesignScoreCheck(
@@ -250,8 +245,6 @@ struct DatePanelDesignScoreTests {
         let days = Dictionary(uniqueKeysWithValues: settled.frames.map { ($0.id, $0.day) })
         let now = try await Self.booked(fixture)
 
-        // READ BEFORE ANYTHING IS PICTURED: a check hosts the panel in a window of
-        // its own to reach the real date field, and the picture is of one window.
         var unread: [String] = []
         var checked: [String: [DesignScoreCheck]] = [:]
         for frame in settled.frames {

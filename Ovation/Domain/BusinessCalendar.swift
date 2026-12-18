@@ -128,15 +128,6 @@ enum BusinessCalendar {
         return calendar.component(.weekday, from: start) - 1
     }
 
-    /// Noon on a business day, or nil where its key is not a calendar day. A
-    /// control that shows a day is handed this instant, which is the same day in
-    /// every zone a Mac is likely to be set to, where the day's first instant is
-    /// the day before anywhere west of New York.
-    static func noon(of day: BusinessDate) -> Date? {
-        guard let start = startOfDay(forDayKey: day.dayKey) else { return nil }
-        return calendar.date(bySettingHour: 12, minute: 0, second: 0, of: start)
-    }
-
     /// "7:00 to 9:00 PM", the business clock times of two instants on a twelve
     /// hour clock. The half of the day is written once where both share it.
     static func clockSpan(from start: Date, to end: Date) -> String {

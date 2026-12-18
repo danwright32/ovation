@@ -155,12 +155,6 @@ struct DueDateControlTests {
                          close: { pressed.closed += 1 })
     }
 
-    /// Noon of a day, which is what the date field is handed for it.
-    private static func noon(_ key: String) throws -> Date {
-        let day = try #require(BusinessCalendar.day(forKey: key))
-        return try #require(BusinessCalendar.noon(of: day))
-    }
-
     /// SAVE IS A QUESTION UNTIL IT IS ANSWERED. The panel hands the date over and
     /// stays, because only whoever hears the writer's answer knows whether the date
     /// was saved, and a panel gone at the press has nowhere to say that it was not.
@@ -172,14 +166,14 @@ struct DueDateControlTests {
         let panel = Self.panel(pressed, asks: asks)
         ViewHosting.host(view: panel)
         defer { ViewHosting.expel() }
-        let third = try Self.noon("2026-12-03")
+        // The stepper moves the day while the keyboard is in no part of the field.
         try await panel.inspection.inspect { view in
-            try view.find(ViewType.DatePicker.self).select(date: third)
+            try view.find(viewWithAccessibilityIdentifier: DateDigitsField.stepUpID).button().tap()
         }
         try await panel.inspection.inspect { view in
             try view.find(button: "Save").tap()
         }
-        #expect(pressed.saved == ["2026-12-03"])
+        #expect(pressed.saved == ["2026-11-27"])
         #expect(pressed.closed == 0, "the panel closed before its save was answered")
     }
 
@@ -197,13 +191,12 @@ struct DueDateControlTests {
         try await panel.inspection.inspect { _ in }
         #expect(heard.edits == 0)
 
-        let third = try Self.noon("2026-12-03")
         try await panel.inspection.inspect { view in
-            try view.find(ViewType.DatePicker.self).select(date: third)
+            try view.find(viewWithAccessibilityIdentifier: DateDigitsField.stepDownID).button().tap()
         }
         #expect(heard.edits == 1)
         try await panel.inspection.inspect { view in
-            try view.find(viewWithAccessibilityIdentifier: DateCalendar.dayID("2026-12-10")).button().tap()
+            try view.find(viewWithAccessibilityIdentifier: DateCalendar.dayID("2026-11-10")).button().tap()
         }
         #expect(heard.edits == 2)
     }
@@ -231,7 +224,12 @@ struct DueDateControlTests {
         #expect(words.contains("When the shoot was"))
         #expect(words.contains("Shoot date"))
         #expect(!words.contains("When this invoice is due"))
-        #expect(try panel.inspect().find(ViewType.DatePicker.self).accessibilityLabel().string() == "Shoot date")
+        let field = try panel.inspect().find(DateDigitsField.self)
+        #expect((try? field.find(viewWithAccessibilityLabel: "Shoot date")) != nil, "the field is not called Shoot date")
+        for (part, value) in [("Month", "08"), ("Day", "29"), ("Year", "2026")] {
+            #expect(try field.find(viewWithAccessibilityLabel: part).accessibilityValue().string() == value,
+                    "the field's \(part) is not read out as \(value)")
+        }
 
         ViewHosting.host(view: panel)
         defer { ViewHosting.expel() }

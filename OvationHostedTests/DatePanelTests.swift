@@ -21,10 +21,6 @@ struct DatePanelTests {
         try #require(BusinessCalendar.day(forKey: key))
     }
 
-    private static func noon(_ key: String) throws -> Date {
-        try #require(BusinessCalendar.noon(of: try day(key)))
-    }
-
     final class Pressed {
         var saved: [String] = []
     }
@@ -60,23 +56,69 @@ struct DatePanelTests {
 
     // MARK: the field and the calendar are one date (51u)
 
-    static func datePicker(in view: NSView?) -> NSDatePicker? {
-        guard let view else { return nil }
-        if let picker = view as? NSDatePicker { return picker }
-        return view.subviews.lazy.compactMap { datePicker(in: $0) }.first
+    /// What the field's three parts read, "08/29/2026", a part half typed padded
+    /// to its width.
+    static func written<V: BaseViewType>(in view: InspectableView<V>) throws -> String {
+        try view.find(DateDigitsField.self).findAll(ViewType.Text.self).compactMap { try? $0.string() }.joined()
+    }
+
+    private final class SeenParts { var parts: [DateDigits.Part: CGRect] = [:] }
+
+    private final class Seen {
+        var words: [String] = []
+        var field = ""
+    }
+
+    /// The panel in a window that takes real clicks and keys, and where its field
+    /// says it laid each part.
+    private static func hosted(_ panel: AnotherDatePanel) -> (window: NSWindow, parts: SeenParts) {
+        let seen = SeenParts()
+        let window = RealClick.host(panel.onPreferenceChange(DateDigitsField.PartsKey.self) { seen.parts = $0 },
+                                    size: CGSize(width: 560, height: 420))
+        return (window, seen)
+    }
+
+    /// A real click on one part of the field.
+    private static func click(_ part: DateDigits.Part, of seen: SeenParts, in window: NSWindow) throws {
+        let frame = try #require(seen.parts[part], "the field laid no \(part)")
+        // The field says where it is from the top of the window, title bar
+        // included, and a click is placed from the window's bottom.
+        try RealClick.click(at: NSPoint(x: frame.midX, y: window.frame.height - frame.midY), in: window)
+        let holder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
+        #expect(window.firstResponder is DateDigitsKeys.KeyView,
+                "a click on the field's \(part) left the keyboard with \(holder). \(RealClick.said)")
+    }
+
+    private static func read(_ panel: AnotherDatePanel) async throws -> Seen {
+        let seen = Seen()
+        try await panel.inspection.inspect { view in
+            seen.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            seen.field = try Self.written(in: view)
+        }
+        return seen
+    }
+
+    /// Waits for the field to read `wanted`, and gives back what it read last.
+    private static func field(of panel: AnotherDatePanel, comesToRead wanted: String) async throws -> String {
+        var last = ""
+        _ = try await RealKey.eventually {
+            last = try await read(panel).field
+            return last == wanted
+        }
+        return last
     }
 
     /// The must always be true of #1010: a date seen on the calendar can be chosen,
     /// and nothing typed into the field is then refused for its shape. The digits
-    /// are real key presses on the field, 1/31/2027 as Dan typed it into the old
-    /// text box, which refused it.
+    /// are real key presses after a real click on the field's month, 1/31/2027 as
+    /// Dan typed it into the old text box, which refused it.
     @Test("digits typed into the date field move the calendar, a day picked on the calendar fills the field, and Save hands over the day picked")
     func digitsTypedAndADayPickedAreSaved() async throws {
         let pressed = Pressed()
         let panel = try Self.panel(due: "26 Nov 2026", asks: .workDay, pressed: pressed)
-        let window = RealClick.host(panel, size: CGSize(width: 560, height: 420))
-        let field = try #require(Self.datePicker(in: window.contentView), "the panel draws no date field")
-        try #require(window.makeFirstResponder(field), "the date field would not take the keyboard")
+        let (window, parts) = Self.hosted(panel)
+        #expect(try await Self.read(panel).field == "11/26/2026")
+        try Self.click(.month, of: parts, in: window)
 
         let typed: [(UInt16, String)] = [(18, "1"), (44, "/"), (20, "3"), (18, "1"), (44, "/"),
                                          (19, "2"), (29, "0"), (19, "2"), (26, "7")]
@@ -84,26 +126,60 @@ struct DatePanelTests {
             #expect(RealKey.press(keyCode: key, characters: character, in: window) == .firstResponder,
                     "\(character) did not reach the field")
         }
-        #expect(await RealKey.eventually { BusinessCalendar.dayKey(for: field.dateValue) == "2027-01-31" },
-                "1/31/2027 typed left the field on \(BusinessCalendar.dayKey(for: field.dateValue))")
-        final class Seen { var words: [String] = [] }
-        let seen = Seen()
-        #expect(try await RealKey.eventually {
-            try await panel.inspection.inspect { view in
-                seen.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-            }
-            return seen.words.contains("January 2027")
-        }, "typing a date in January 2027 left the calendar on \(seen.words.first { $0.hasSuffix("2026") || $0.hasSuffix("2027") } ?? "no month")")
+        let read = try await Self.field(of: panel, comesToRead: "01/31/2027")
+        #expect(read == "01/31/2027", "1/31/2027 typed left the field reading \(read)")
+        let words = try await Self.read(panel).words
+        #expect(words.contains("January 2027"),
+                "typing a date in January 2027 left the calendar on \(words.first { $0.hasSuffix(" 2026") || $0.hasSuffix(" 2027") } ?? "no month")")
 
         try await panel.inspection.inspect { view in
             try view.find(viewWithAccessibilityIdentifier: DateCalendar.dayID("2027-01-15")).button().tap()
         }
-        #expect(await RealKey.eventually { BusinessCalendar.dayKey(for: field.dateValue) == "2027-01-15" },
-                "the 15th picked on the calendar left the field on \(BusinessCalendar.dayKey(for: field.dateValue))")
+        let picked = try await Self.field(of: panel, comesToRead: "01/15/2027")
+        #expect(picked == "01/15/2027", "the 15th picked on the calendar left the field reading \(picked)")
         try await panel.inspection.inspect { view in
             try view.find(button: "Save").tap()
         }
         #expect(pressed.saved == ["2027-01-15"])
+    }
+
+    /// The keys that are not digits, pressed for real: an arrow steps the part the
+    /// keyboard is in, Tab moves on a part, and Backspace with nothing typed moves
+    /// back one. A year typed as far as 20 is not a date, so the Save pressed then
+    /// saves nothing and the field goes back to the date it holds.
+    @Test("a real arrow, Tab and Backspace reach the field, and a year half typed is put back by Save before anything is saved")
+    func theOtherKeysAndAHalfTypedYear() async throws {
+        let pressed = Pressed()
+        let panel = try Self.panel(due: "29 Aug 2026", pressed: pressed)
+        let (window, parts) = Self.hosted(panel)
+        try Self.click(.day, of: parts, in: window)
+
+        RealKey.press(keyCode: 126, characters: "\u{F700}", in: window)
+        var read = try await Self.field(of: panel, comesToRead: "08/30/2026")
+        #expect(read == "08/30/2026", "an up arrow in the day left the field reading \(read)")
+
+        RealKey.press(keyCode: 48, characters: "\t", in: window)
+        RealKey.press(keyCode: 19, characters: "2", in: window)
+        RealKey.press(keyCode: 29, characters: "0", in: window)
+        read = try await Self.field(of: panel, comesToRead: "08/30/  20")
+        #expect(read == "08/30/  20", "Tab and then 20 left the field reading \(read)")
+
+        try await panel.inspection.inspect { view in
+            try view.find(button: "Save").tap()
+        }
+        read = try await Self.field(of: panel, comesToRead: "08/30/2026")
+        #expect(read == "08/30/2026", "Save on a half typed year left the field reading \(read)")
+        #expect(pressed.saved.isEmpty, "a year typed as far as 20 was saved as \(pressed.saved)")
+
+        // Nothing is typed now, so Backspace moves the keyboard back to the day.
+        RealKey.press(keyCode: 51, characters: "\u{7F}", in: window)
+        RealKey.press(keyCode: 125, characters: "\u{F701}", in: window)
+        read = try await Self.field(of: panel, comesToRead: "08/29/2026")
+        #expect(read == "08/29/2026", "Backspace and a down arrow left the field reading \(read)")
+        try await panel.inspection.inspect { view in
+            try view.find(button: "Save").tap()
+        }
+        #expect(pressed.saved == ["2026-08-29"])
     }
 
     @Test("the arrows turn the calendar's month and leave the date alone, and a day picked from the next month's first week turns the calendar to that month")
@@ -112,7 +188,6 @@ struct DatePanelTests {
         let panel = try Self.panel(due: "29 Aug 2026", pressed: pressed)
         ViewHosting.host(view: panel)
         defer { ViewHosting.expel() }
-        final class Seen { var words: [String] = [] }
         let seen = Seen()
         func read() async throws {
             try await panel.inspection.inspect { view in
@@ -146,12 +221,14 @@ struct DatePanelTests {
         }
         #expect(pressed.saved == ["2026-08-29", "2026-09-05"])
 
-        let march = try Self.noon("2027-03-14")
+        // The stepper moves the day, 5 Sep to 6 Sep, and the field reads it.
         try await panel.inspection.inspect { view in
-            try view.find(ViewType.DatePicker.self).select(date: march)
+            try view.find(viewWithAccessibilityIdentifier: DateDigitsField.stepUpID).button().tap()
         }
-        try await read()
-        #expect(seen.words.contains("March 2027"), "a date moved in the field left the calendar on another month")
+        try await panel.inspection.inspect { view in
+            seen.field = try Self.written(in: view)
+        }
+        #expect(seen.field == "09/06/2026")
     }
 
     // MARK: the client's booked days (51v)
@@ -178,8 +255,8 @@ struct DatePanelTests {
         let words = try Self.texts(panel)
 
         #expect(try Self.dots(panel) == ["2026-08-08", "2026-08-22", "2026-08-29"])
-        let expected: Set<String> = ["When the shoot was", "Shoot date", "\u{2039}", "August 2026", "\u{203A}",
-                                     "S", "M", "T", "W", "F", "Cancel", "Save"]
+        let expected: Set<String> = ["When the shoot was", "Shoot date", "/", "2026", "\u{2039}", "August 2026",
+                                     "\u{203A}", "S", "M", "T", "W", "F", "Cancel", "Save"]
         let unexplained = words.filter { !expected.contains($0) && Int($0).map((1...31).contains) != true }
         #expect(unexplained.isEmpty, "the panel also says \(unexplained)")
         #expect(words.contains("August 2026"), "the calendar drew no month, so nothing was read")
@@ -344,7 +421,7 @@ struct DatePanelTests {
                 guard let sheet = try? view.find(FloatingSheet<AnotherDatePanel>.self) else { return }
                 found.asks = try sheet.find(AnotherDatePanel.self).actualView().asks
                 found.calendars = sheet.findAll(DateCalendar.self).count
-                found.fields = sheet.findAll(ViewType.DatePicker.self).count
+                found.fields = sheet.findAll(DateDigitsField.self).count
                 found.dot = (try? sheet.find(viewWithAccessibilityIdentifier: DateCalendar.bookedID(booked))) != nil
             }
             return found.asks != nil

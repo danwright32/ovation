@@ -51,6 +51,21 @@ struct CalendarMonth: Equatable, Hashable, Sendable {
         month == 1 ? CalendarMonth(year: year - 1, month: 12) : CalendarMonth(year: year, month: month - 1)
     }
 
+    /// How many days the month has.
+    var length: Int {
+        // Only the last December a date may fall in has no month after it.
+        guard let next else { return 31 }
+        guard let after = BusinessCalendar.day(forKey: String(format: "%04d-%02d-01", next.year, next.month)),
+              let last = BusinessCalendar.day(-1, after: after),
+              let number = Int(last.dayKey.suffix(2)) else { return 28 }
+        return number
+    }
+
+    /// A day of this month by its number, the last day where the month has fewer.
+    func day(_ number: Int) -> BusinessDate? {
+        BusinessCalendar.day(forKey: String(format: "%04d-%02d-%02d", year, month, min(max(number, 1), length)))
+    }
+
     /// One day on the page.
     struct Day: Identifiable, Equatable, Sendable {
         var id: String { date.dayKey }

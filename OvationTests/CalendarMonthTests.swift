@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-/// PRD 51u. The month a date panel's calendar draws, and the two conversions
-/// its date field makes between a business day and the instant a control shows.
+/// PRD 51u. The month a date panel's calendar draws, and what the panel reads
+/// from the business calendar to draw it.
 struct CalendarMonthTests {
 
     private static func day(_ key: String) throws -> BusinessDate {
@@ -40,7 +40,8 @@ struct CalendarMonthTests {
                 let month = try #require(CalendarMonth(year: year, month: number))
                 let page = month.page
                 try #require(page.count == 42, "\(month.title) drew \(page.count) days")
-                let first = try #require(BusinessCalendar.noon(of: page[0].date))
+                // Twelve hours into the day, which is that day on either side of a clock change.
+                let first = page[0].date.instant.addingTimeInterval(12 * 3_600)
                 #expect(Self.newYork.component(.weekday, from: first) == 1, "\(month.title) starts on \(page[0].id)")
                 for (before, after) in zip(page, page.dropFirst()) {
                     #expect(BusinessCalendar.day(1, after: before.date)?.dayKey == after.date.dayKey,
@@ -80,21 +81,21 @@ struct CalendarMonthTests {
         #expect(CalendarMonth(holding: BusinessDate(storedInstant: .now, storedDayKey: "not a day")) == nil)
     }
 
-    /// The date field is handed noon of the day and its answer is read back as a
-    /// day, so the pair is walked across a whole year, both clock changes included.
-    @Test("noon of every day of a year is on that day, at twelve by the business clock")
-    func noonIsOnItsOwnDay() throws {
-        var day = try Self.day("2026-01-01")
-        var checked = 0
-        while day.dayKey < "2027-01-01" {
-            let noon = try #require(BusinessCalendar.noon(of: day))
-            #expect(BusinessCalendar.dayKey(for: noon) == day.dayKey)
-            #expect(BusinessCalendar.clockTime(for: noon) == "12.00", "\(day.dayKey) gave \(BusinessCalendar.clockTime(for: noon))")
-            checked += 1
-            day = try #require(BusinessCalendar.day(1, after: day))
+    @Test("a month is as long as the calendar makes it, a leap February and the last December included, and a day number past its end is its last day")
+    func monthsHaveTheirOwnLength() throws {
+        var lengths: [Int] = []
+        for number in 1...12 {
+            lengths.append(try #require(CalendarMonth(year: 2027, month: number)).length)
         }
-        #expect(checked == 365)
-        #expect(BusinessCalendar.noon(of: BusinessDate(storedInstant: .now, storedDayKey: "2026-02-30")) == nil)
+        #expect(lengths == [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31])
+        #expect(try #require(CalendarMonth(year: 2028, month: 2)).length == 29)
+        #expect(try #require(CalendarMonth(year: 2100, month: 2)).length == 28, "2100 is not a leap year")
+        #expect(try #require(CalendarMonth(year: 2100, month: 12)).length == 31)
+
+        let february = try #require(CalendarMonth(year: 2027, month: 2))
+        #expect(february.day(31)?.dayKey == "2027-02-28")
+        #expect(february.day(9)?.dayKey == "2027-02-09")
+        #expect(february.day(0)?.dayKey == "2027-02-01")
     }
 
     @Test("a day falls the number of days after Sunday its weekday says")

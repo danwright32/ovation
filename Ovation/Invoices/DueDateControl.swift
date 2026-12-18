@@ -127,11 +127,10 @@ struct DueDateControl: View {
 /// does (PRD 48a, ovation#547), which is why it is its own view rather than a part
 /// of the word in the foot that opens it.
 ///
-/// THE FIELD AND THE CALENDAR SHOW ONE DATE. The field is the platform's own date
-/// field, the control the shoot's times are typed into, so it holds a month, a
-/// day and a year as numbers and can hold nothing that is not a calendar day:
-/// there is no shape to refuse. Typing in it turns the calendar to that month, and
-/// a day pressed on the calendar fills it.
+/// THE FIELD AND THE CALENDAR SHOW ONE DATE. The field is `DateDigitsField`, a
+/// month, a day and a year of digits, and it can hold nothing that is not a
+/// calendar day: there is no shape to refuse. Typing in it turns the calendar to
+/// that month, and a day pressed on the calendar fills it.
 ///
 /// THE CLIENT'S BOOKED DAYS ARE MARKED, and the booking on the picked day is named
 /// under the calendar, so a shoot dated on a day the client booked nothing is seen
@@ -200,6 +199,9 @@ struct AnotherDatePanel: View {
     /// The month the calendar is turned to, which the arrows move without moving
     /// the date.
     @State private var showing: CalendarMonth
+    /// The typing in progress in the field, held here so Save can tell digits
+    /// still being typed from the date.
+    @State private var digits = DateDigits()
     /// ViewInspector's way into the hosted panel, so a test can drive it (L442).
     let inspection = Inspection<Self>()
 
@@ -229,7 +231,7 @@ struct AnotherDatePanel: View {
                         .accessibilityAddTraits(.isHeader)
                     sentence(Self.words(asks.label, .system(size: 12)), OvationPalette.quiet)
                         .padding(.bottom, 3)
-                    field
+                    DateDigitsField(spoken: asks.spoken, date: $picked, digits: $digits, change: pick)
                     if let refused {
                         sentence(Self.words(refused, .system(size: 12)), OvationPalette.soft)
                             .padding(.top, 10)
@@ -239,7 +241,7 @@ struct AnotherDatePanel: View {
                 VStack(alignment: .leading, spacing: 0) {
                     DateCalendar(showing: showing, picked: picked,
                                  booked: Set(booked.map(\.day.dayKey)),
-                                 pick: pick, show: { showing = $0 })
+                                 pick: { digits.settle(); pick($0) }, show: { showing = $0 })
                     ForEach(booked.filter { $0.day.dayKey == picked.dayKey }) { booking in
                         sentence(Self.words(naming: booking), OvationPalette.ink)
                             .padding(.top, 10)
@@ -268,43 +270,6 @@ struct AnotherDatePanel: View {
         .modifier(ReportsWhereItIsLaid(words: nil))
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
-
-    /// Month, day and year as numbers, in the business zone and never the Mac's: a
-    /// date field draws its date in the environment's zone, so on a Mac set
-    /// anywhere else the day drawn would not be the day saved.
-    private var field: some View {
-        DatePicker(asks.spoken, selection: Binding(
-            get: { BusinessCalendar.noon(of: picked) ?? picked.instant },
-            set: { pick(BusinessCalendar.day(forKey: BusinessCalendar.dayKey(for: $0))) }),
-                   in: Self.pickable, displayedComponents: .date)
-            .datePickerStyle(.stepperField)
-            .labelsHidden()
-            .environment(\.timeZone, BusinessCalendar.timeZone)
-            .environment(\.calendar, Self.businessCalendar)
-            .environment(\.locale, Self.monthDayYear)
-            .accessibilityLabel(asks.spoken)
-            .fixedSize()
-    }
-
-    /// A region that writes a date as two digits of month, two of day and the
-    /// year, which is how the settled design draws the field, whatever this Mac's
-    /// own region writes. The field draws digits only, so nothing else of the
-    /// region reaches the screen.
-    private static let monthDayYear = Locale(identifier: "es_PA")
-
-    private static var businessCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = BusinessCalendar.timeZone
-        return calendar
-    }
-
-    /// The days the field may hold: the years the calendar turns through.
-    private static let pickable: ClosedRange<Date> = {
-        let years = CalendarMonth.years
-        let first = BusinessCalendar.day(forKey: "\(years.lowerBound)-01-01").flatMap(BusinessCalendar.noon)
-        let last = BusinessCalendar.day(forKey: "\(years.upperBound)-12-31").flatMap(BusinessCalendar.noon)
-        return (first ?? .distantPast)...(last ?? .distantFuture)
-    }()
 
     /// One sentence of the panel, free to wrap inside the column it is in.
     private func sentence(_ words: AttributedString, _ color: Color) -> some View {
@@ -341,7 +306,16 @@ struct AnotherDatePanel: View {
     /// THE PANEL NEVER CLOSES ITSELF. A date can still be refused by whatever
     /// writes it, and that answer arrives after the press, so a panel gone at the
     /// press would have nowhere to say it.
+    ///
+    /// DIGITS STILL BEING TYPED ARE NOT THE DATE. A year typed as far as 202 has
+    /// changed nothing, so a Save pressed then would hand over a date the field
+    /// is not showing. That press puts the field back to the date it holds, and
+    /// the next one saves it.
     func commit() {
+        if digits.isUnsettled(holding: picked) {
+            digits.settle()
+            return
+        }
         save(picked)
     }
 }
