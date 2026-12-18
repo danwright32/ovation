@@ -49,6 +49,32 @@ struct CorrectionAskingTests {
         #expect(asking.wayOut == .keep)
     }
 
+    @Test("Remove asks first with Keep it and Remove the shoot drawn as harm, removes that one shoot once, and stays to say a refusal")
+    func removeShootAsksFirst() throws {
+        let shoot = UUID()
+        var asking = CorrectionAsking.removeShoot(
+            try Self.invoice(), shoot: shoot,
+            question: "Remove Side by Side matinee, 30 Aug 2026?",
+            consequence: "Its line, 2 hours for 500.00, comes off the correction, and the total becomes 691.36.")
+
+        #expect(asking.panel == AskingPanelContent(
+            title: "Remove Side by Side matinee, 30 Aug 2026?",
+            says: "Its line, 2 hours for 500.00, comes off the correction, and the total becomes 691.36.",
+            actions: [.init(id: "keep", word: "Keep it", look: .quiet),
+                      .init(id: "removeShoot", word: "Remove the shoot", look: .destructive)]))
+        #expect(asking.press(.discard) == .nothing, "a word the panel is not showing did something")
+        #expect(asking.press(.removeShoot) == .removeShoot(shoot))
+        #expect(asking.press(.removeShoot) == .nothing, "a second press removed again")
+        #expect(!asking.escapes)
+
+        #expect(asking.finished(refusal: InvoiceChargesRefusal.onlyShoot.sentence) == .stay)
+        #expect(asking.panel.says == InvoiceChargesRefusal.onlyShoot.sentence)
+        #expect(asking.panel.actions.map(\.word) == ["Close"])
+
+        var kept = CorrectionAsking.removeShoot(try Self.invoice(), shoot: shoot, question: "q", consequence: "c")
+        #expect(kept.press(.keep) == .close)
+    }
+
     @Test("Keep editing closes the panel and asks the writer for nothing")
     func keepEditingWritesNothing() throws {
         var asking = try Self.discarding()

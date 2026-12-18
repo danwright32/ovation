@@ -61,7 +61,12 @@ struct CorrectionScreenTests {
 
     /// - Parameter year: the year the invoice is dated, sent and paid in.
     /// - Parameter paid: whether the check for the whole of it was recorded.
-    static func world(year: Int = 2026, paid: Bool = true) throws -> World {
+    /// - Parameter editing: whether the last written line is one hour of Editing at
+    ///   75.00, charged by its own hours, in place of Album design (D21).
+    /// - Parameter matinee: whether the invoice also covers the next day's matinee,
+    ///   2:00 to 4:00 PM (D23 to D26).
+    static func world(year: Int = 2026, paid: Bool = true, editing: Bool = false,
+                      matinee: Bool = false) throws -> World {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
@@ -82,8 +87,19 @@ struct CorrectionScreenTests {
         invoice.add(shoot)
         invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
                                     describedAs: "Concert photography", for: shoot))
+        if matinee {
+            let next = Shoot(name: "Side by Side matinee", when: .dayOnly(try day("\(year)-08-30")),
+                             venue: "Cedar Hill Arts Center")
+            next.shotFrom = ClockTime("14:00")
+            next.shotUntil = ClockTime("16:00")
+            invoice.add(next)
+            invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 250),
+                                        describedAs: "Matinee photography", for: next))
+        }
         invoice.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
-        invoice.add(LineItem.flat(Money(dollars: 75), describedAs: "Album design"))
+        invoice.add(editing
+            ? LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 75), describedAs: "Editing")
+            : LineItem.flat(Money(dollars: 75), describedAs: "Album design"))
         invoice.recordSendState(.sent(route: .ovationSentIt, at: try day("\(year)-09-12").instant))
         if paid {
             let received = try day("\(year)-09-26")
@@ -442,7 +458,7 @@ struct CorrectionScreenTests {
         #expect(opened.texts.contains("Change Gallery prints"))
         #expect(["Remove the line", "Cancel", "Save"].allSatisfy(opened.buttons.contains))
 
-        panel.save(nil, Money(dollars: 80))
+        panel.save(nil, .amount(Money(dollars: 80)))
         let saved = try await Self.wait(in: shell) { $0.presenter?.lines.map(\.amount).contains("80.00") == true }
 
         #expect(saved.linePanel == nil, "the panel stayed open after it saved")
@@ -470,6 +486,101 @@ struct CorrectionScreenTests {
         #expect(try world.stored().lineItems.count == 3, "the sent invoice lost a line")
     }
 
+    // MARK: a line charged by its own hours (ovation#995)
+
+    @Test("Change on a line charged by its own hours opens on its hours, and new hours land on the correction with the amount they make")
+    func anHourlyLineIsChangedByItsHours() async throws {
+        let world = try Self.world(editing: true)
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        try await Self.press(spoken: "Change Editing", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.linePanel != nil }
+        let panel = try #require(opened.linePanel, "Change on Editing opened no panel")
+        #expect(panel.line.hourly == .init(hours: "1", rate: "75.00"))
+        #expect(opened.texts.contains("Change Editing"))
+        #expect(opened.texts.contains("Amount 75.00"))
+        #expect(["Remove the line", "Cancel", "Save"].allSatisfy(opened.buttons.contains))
+
+        panel.save(nil, .hours(Hours(whole: 3), rate: Money(dollars: 75)))
+        let saved = try await Self.wait(in: shell) { $0.presenter?.lines.map(\.amount).contains("225.00") == true }
+
+        #expect(saved.linePanel == nil, "the panel stayed open after it saved")
+        let editing = try #require(saved.presenter?.lines.first { $0.describes == "Editing" })
+        #expect(editing.amount == "225.00")
+        #expect(editing.changes?.hourly == .init(hours: "3", rate: "75.00"))
+        let stored = try world.stored()
+        #expect(stored.orderedLineItems.last?.hours == Hours(whole: 1), "the sent invoice was changed")
+        #expect(stored.orderedLineItems.last?.unitAmount == Money(dollars: 75), "the sent invoice was changed")
+    }
+
+    // MARK: removing a shoot (ovation#992)
+
+    @Test("each shoot of a correction with several ends with Remove, which asks first naming its line and the total, and Keep it keeps it")
+    func removeAsksFirst() async throws {
+        let world = try Self.world(matinee: true)
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        try await Self.press(spoken: "Remove Side by Side matinee", in: shell)
+        let asked = try await Self.wait(in: shell) { $0.asking != nil }
+        #expect(asked.asking == AskingPanelContent(
+            title: "Remove Side by Side matinee, 30 Aug 2026?",
+            says: "Its line, 2 hours for 500.00, comes off the correction, and the total becomes 555.26.",
+            actions: [.init(id: "keep", word: "Keep it", look: .quiet),
+                      .init(id: "removeShoot", word: "Remove the shoot", look: .destructive)]))
+        #expect(heard.changes == [.open], "asking removed something")
+
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "Keep it").tap()
+        }
+        let kept = try await Self.wait(in: shell) { $0.asking == nil }
+        #expect(kept.presenter?.shoots.count == 2)
+        #expect(try world.corrections().first?.charges.shoots.count == 2)
+    }
+
+    @Test("Remove the shoot takes the shoot and its line off the correction, and the sent invoice keeps both")
+    func removeTheShootTakesItsLine() async throws {
+        let world = try Self.world(matinee: true)
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        try await Self.press(spoken: "Remove Side by Side matinee", in: shell)
+        _ = try await Self.wait(in: shell) { $0.asking != nil }
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "Remove the shoot").tap()
+        }
+        let gone = try await Self.wait(in: shell) { $0.presenter?.shoots.count == 1 }
+
+        #expect(gone.asking == nil)
+        #expect(gone.presenter?.shoots.map(\.name) == ["Side by Side concert"])
+        #expect(gone.presenter?.lines.map(\.describes) == ["Side by Side concert", "Gallery prints", "Album design"])
+        #expect(gone.presenter?.shoot == "Side by Side concert, 29 Aug 2026")
+        #expect(gone.presenter?.money.first { $0.label == "Total" }?.value == "555.26")
+        #expect(!gone.buttons.contains("Remove"), "the last shoot still offers Remove")
+        let held = try #require(try world.corrections().first).charges
+        #expect(held.shoots.count == 1)
+        #expect(held.lines.count == 3)
+        let stored = try world.stored()
+        #expect(stored.shoots.count == 2, "the sent invoice lost a shoot")
+        #expect(stored.lineItems.count == 4, "the sent invoice lost a line")
+    }
+
+    @Test("a correction with one shoot draws no Remove")
+    func theOnlyShootHasNoRemove() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand())
+        defer { ViewHosting.expel() }
+
+        let seen = try await Self.look(at: shell)
+        #expect(seen.presenter?.correction != nil)
+        #expect(!seen.buttons.contains("Remove"))
+    }
+
     @Test("a line's type is changed in its panel, to a type the store holds")
     func aLineIsChargedAsAnotherType() async throws {
         let world = try Self.world()
@@ -480,7 +591,7 @@ struct CorrectionScreenTests {
         try await Self.press(spoken: "Change Gallery prints", in: shell)
         let panel = try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel)
         #expect(panel.types.map(\.name).contains("Framed prints"), "the panel was not given the store's types")
-        panel.save(world.prints.persistentModelID, Money(dollars: 60))
+        panel.save(world.prints.persistentModelID, .amount(Money(dollars: 60)))
         let saved = try await Self.wait(in: shell) {
             $0.presenter?.lines.map(\.describes).contains("Framed prints") == true
         }
@@ -798,7 +909,7 @@ struct CorrectionScreenTests {
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
         correction.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
         try context.save()
-        panel.save(nil, Money(dollars: 80))
+        panel.save(nil, .amount(Money(dollars: 80)))
         let refused = try await Self.wait(in: shell) {
             $0.texts.contains(CorrectionRefusal.sendMayHaveGone.sentence)
         }
@@ -814,27 +925,70 @@ struct CorrectionScreenTests {
     final class Asked {
         var saved: [PersistentIdentifier?] = []
         var amounts: [Money] = []
+        var hours: [Hours] = []
         var removed = 0
         var closed = 0
     }
 
-    /// The panel as the screen opens it on Gallery prints, hosted alone so its own
-    /// field can be typed in.
-    private static func linePanel(_ world: World, _ asked: Asked) async throws -> CorrectionLinePanel {
+    /// The panel as the screen opens it on Gallery prints, or the line named, hosted
+    /// alone so its own fields can be typed in.
+    private static func linePanel(_ world: World, _ asked: Asked,
+                                  on name: String = "Gallery prints") async throws -> CorrectionLinePanel {
         try await world.make(.open)
         let reader = ModelContext(world.container)
         let invoice = try #require(try reader.fetch(FetchDescriptor<Invoice>()).first)
         let screen = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
                                             today: today, serviceTypes: try reader.fetch(FetchDescriptor<ServiceType>()),
                                             documentsRoot: nil)
-        let line = try #require(screen.lines.compactMap(\.changes).first { $0.name == "Gallery prints" })
+        let line = try #require(screen.lines.compactMap(\.changes).first { $0.name == name })
         return CorrectionLinePanel(
             line: line, types: screen.serviceTypes,
-            save: { type, amount in
+            save: { type, priced in
                 asked.saved.append(type)
-                asked.amounts.append(amount)
+                switch priced {
+                case .amount(let amount):
+                    asked.amounts.append(amount)
+                case .hours(let hours, let rate):
+                    asked.hours.append(hours)
+                    asked.amounts.append(rate)
+                }
             },
             remove: { asked.removed += 1 }, close: { asked.closed += 1 })
+    }
+
+    @Test("a line charged by its own hours opens on Hours and Rate side by side, with the Amount they make as text")
+    func theHourlyPanelWorksTheAmountOut() async throws {
+        let world = try Self.world(editing: true)
+        let asked = Asked()
+        let panel = try await Self.linePanel(world, asked, on: "Editing")
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+
+        try await panel.inspection.inspect { view in
+            let fields = view.findAll(ViewType.TextField.self)
+            #expect(try fields.map { try $0.accessibilityLabel().string() } == ["Hours", "Rate"])
+            #expect(try fields.map { try $0.input() } == ["1", "75.00"])
+            #expect(try view.find(text: "Amount 75.00").string() == "Amount 75.00")
+            try fields[0].setInput("3")
+        }
+        try await panel.inspection.inspect { view in
+            #expect((try? view.find(text: "Amount 225.00")) != nil, "the amount did not follow the hours typed")
+            try view.find(button: "Save").tap()
+        }
+        #expect(asked.saved == [nil])
+        #expect(asked.hours == [Hours(whole: 3)])
+        #expect(asked.amounts == [Money(dollars: 75)])
+
+        try await panel.inspection.inspect { view in
+            try view.findAll(ViewType.TextField.self)[0].setInput("0")
+        }
+        try await panel.inspection.inspect { view in
+            #expect(try view.find(button: "Save").isDisabled())
+            #expect(view.findAll(ViewType.Text.self).allSatisfy { (try? $0.string())?.hasPrefix("Amount 0") != true },
+                    "a figure the corrector refuses was said as the amount")
+            try view.findAll(ViewType.TextField.self)[1].callOnSubmit()
+        }
+        #expect(asked.saved == [nil], "hours of zero were saved")
     }
 
     @Test("Save hands the screen the amount typed, with no type until one is chosen and that type once it is")
@@ -979,7 +1133,7 @@ struct CorrectionScreenTests {
         try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
         try await Self.press(spoken: "Change Gallery prints", in: shell)
         let panel = try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel)
-        panel.save(nil, Money(dollars: 80))
+        panel.save(nil, .amount(Money(dollars: 80)))
         let changed = try await Self.wait(in: shell) { $0.presenter?.lines.map(\.amount).contains("80.00") == true }
         #expect(changed.presenter?.lines.map(\.amount) == ["500.00", "80.00", "75.00"],
                 "the correction charges what was sent, so this test could not tell the two apart")

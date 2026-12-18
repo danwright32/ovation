@@ -396,8 +396,8 @@ extension InvoiceCharges {
     /// THE DATES STAY AS THEY ARE, the invoice date and the due date both: a shoot
     /// that did not happen does not change when the invoice was issued.
     ///
-    /// Nothing on screen offers it yet: ovation#992 adds removing a shoot to the
-    /// correction, and calls this.
+    /// A correction's Remove offers it (ovation#992). A draft never saves it:
+    /// `Invoice.write` refuses a value missing one of the invoice's shoots.
     func removingShoot(_ id: UUID) throws -> InvoiceCharges {
         guard shoots.contains(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchShootToRemove }
         guard shoots.count > 1 else { throw InvoiceChargesRefusal.onlyShoot }

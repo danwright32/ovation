@@ -22,19 +22,105 @@
     "tax": "56.36",
     "total": "691.36"
   },
-  "extra": { "name": "Gallery prints", "amount": "60.00" },
-  "second": { "name": "Album design", "amount": "75.00" },
-  "paid": { "on": "26 Sep", "method": "check", "amount": "555.26" },
+  "extra": {
+    "name": "Gallery prints",
+    "amount": "60.00"
+  },
+  "second": {
+    "name": "Album design",
+    "amount": "75.00"
+  },
+  "paid": {
+    "on": "26 Sep",
+    "method": "check",
+    "amount": "555.26"
+  },
   "owedOnceSent": "136.10",
   "history": [
-    { "when": "24 Aug", "what": "Draft created", "more": "from a Downbeat booking", "pdf": "none" },
-    { "when": "12 Sep", "what": "Sent", "more": "to office@cedarhillyo.example", "pdf": "kept" },
-    { "when": "26 Sep", "what": "Payment recorded", "more": "$555.26 by check", "pdf": "none" },
-    { "when": "2 Oct", "what": "Cleared", "more": null, "pdf": "none" },
-    { "when": "6 Oct", "what": "Corrected invoice sent", "more": "to office@cedarhillyo.example", "pdf": "kept" }
+    {
+      "when": "24 Aug",
+      "what": "Draft created",
+      "more": "from a Downbeat booking",
+      "pdf": "none"
+    },
+    {
+      "when": "12 Sep",
+      "what": "Sent",
+      "more": "to office@cedarhillyo.example",
+      "pdf": "kept"
+    },
+    {
+      "when": "26 Sep",
+      "what": "Payment recorded",
+      "more": "$555.26 by check",
+      "pdf": "none"
+    },
+    {
+      "when": "2 Oct",
+      "what": "Cleared",
+      "more": null,
+      "pdf": "none"
+    },
+    {
+      "when": "6 Oct",
+      "what": "Corrected invoice sent",
+      "more": "to office@cedarhillyo.example",
+      "pdf": "kept"
+    }
   ],
   "pdfTrouble": {
     "notKept": "No PDF kept, sent before this version",
     "absent": "The PDF kept for this message is missing from Ovation's documents folder."
+  },
+  "hourly": {
+    "line": {
+      "name": "Editing",
+      "amount": "150.00",
+      "hours": "2",
+      "rate": "75.00"
+    },
+    "corrected": {
+      "subtotal": "710.00",
+      "tax": "63.01",
+      "total": "773.01"
+    },
+    "owed": "217.75"
+  },
+  "many": {
+    "shoots": [
+      {
+        "name": "Side by Side concert",
+        "date": "29 Aug 2026",
+        "start": [
+          "7",
+          "00"
+        ],
+        "end": [
+          "9",
+          "00"
+        ],
+        "derived": "2h, billed as 2 hours"
+      },
+      {
+        "name": "Side by Side matinee",
+        "date": "30 Aug 2026",
+        "start": [
+          "2",
+          "00"
+        ],
+        "end": [
+          "4",
+          "00"
+        ],
+        "derived": "2h, billed as 2 hours"
+      }
+    ],
+    "corrected": {
+      "subtotal": "1,135.00",
+      "tax": "100.73",
+      "total": "1,235.73"
+    },
+    "owed": "680.47",
+    "afterRemoval": "691.36"
   }
 }

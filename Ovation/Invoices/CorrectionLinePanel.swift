@@ -1,10 +1,13 @@
-// ovation#951, PRD 11d. The panel that changes one written line of a correction:
-// what it is charged as, its amount, or that it is charged at all.
+// ovation#951 and ovation#995, PRD 11c and 11k. The panel that changes one written
+// line of a correction: what it is charged as, its amount or its hours and rate, or
+// that it is charged at all.
 //
 // THE SETTLED DESIGN'S `.corrlinepanel` (`docs/design/settled/edit-and-resend.html`,
-// D7): the asking panel's card, a heading naming the line, its type in the
-// chooser a new line is given one with, its amount, and Remove the line on the
-// left in the color of a word that takes something away.
+// D7, D21 and D22): the asking panel's card, a heading naming the line, its type in
+// the chooser a new line is given one with, then its amount, or for a line charged
+// by its own hours its Hours and Rate side by side with the Amount they make as
+// text, and Remove the line on the left in the color of a word that takes
+// something away.
 //
 // IT WRITES NOTHING ITSELF. Each word hands the screen what was asked for, and the
 // screen closes it, because the correction is the corrector's to change.
@@ -13,25 +16,33 @@ import SwiftUI
 
 struct CorrectionLinePanel: View {
 
+    /// What Save charges the line: one amount, or hours at a rate.
+    enum Priced: Equatable {
+        case amount(Money)
+        case hours(Hours, rate: Money)
+    }
+
     /// The line as the panel opened on it.
     let line: InvoiceScreenPresenter.LineChange
     /// The types the line may be charged as.
     let types: [InvoiceScreenPresenter.ServiceChoice]
-    /// Save: the type chosen, or nil to leave what it is charged as alone, and the
-    /// amount typed.
-    let save: (PersistentIdentifier?, Money) -> Void
+    /// Save: the type chosen, or nil to leave what it is charged as alone, and what
+    /// was typed.
+    let save: (PersistentIdentifier?, Priced) -> Void
     let remove: () -> Void
     let close: () -> Void
 
     /// The type chosen in this panel, or nil while the line keeps its own.
     @State private var chosen: InvoiceScreenPresenter.ServiceChoice?
     @State private var typedAmount: String
+    @State private var typedHours: String
+    @State private var typedRate: String
     @State private var listIsOpen = false
     /// ViewInspector's way into the hosted panel, so a test can type into it (L442).
     let inspection = Inspection<Self>()
 
     init(line: InvoiceScreenPresenter.LineChange, types: [InvoiceScreenPresenter.ServiceChoice],
-         save: @escaping (PersistentIdentifier?, Money) -> Void,
+         save: @escaping (PersistentIdentifier?, Priced) -> Void,
          remove: @escaping () -> Void, close: @escaping () -> Void) {
         self.line = line
         self.types = types
@@ -39,12 +50,20 @@ struct CorrectionLinePanel: View {
         self.remove = remove
         self.close = close
         _typedAmount = State(initialValue: line.amount)
+        _typedHours = State(initialValue: line.hourly?.hours ?? "")
+        _typedRate = State(initialValue: line.hourly?.rate ?? "")
     }
 
-    /// The amount as typed, or nil where it cannot be read. AN AMOUNT IT CANNOT
-    /// READ SAVES NOTHING, never a line worth nothing, which would be
-    /// indistinguishable from a comped one (PRD 5.1b).
-    private var amount: Money? { Money.read(typedAmount) }
+    /// What Save would hand the screen, or nil where what is typed cannot be read.
+    /// NOTHING IT CANNOT READ IS SAVED, never a line worth nothing, which would be
+    /// indistinguishable from a comped one (PRD 5.1b), and never hours of zero or
+    /// less, which the corrector refuses.
+    private var priced: Priced? {
+        guard line.hourly != nil else { return Money.read(typedAmount).map(Priced.amount) }
+        guard let hundredths = Hundredths.read(typedHours), hundredths > 0,
+              let rate = Money.read(typedRate) else { return nil }
+        return .hours(Hours(hundredths: hundredths), rate: rate)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -64,14 +83,14 @@ struct CorrectionLinePanel: View {
                             listIsOpen = false
                         })
                 .padding(.bottom, 12)
-            label("Amount")
-            TextField("", text: $typedAmount)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13.5, design: .monospaced))
-                .frame(width: 140)
-                .accessibilityLabel("Amount")
-                .onSubmit(commit)
-                .padding(.bottom, 16)
+            if line.hourly != nil {
+                byTheHour
+            } else {
+                label("Amount")
+                field($typedAmount, spoken: "Amount")
+                    .frame(width: 140)
+                    .padding(.bottom, 16)
+            }
             HStack(spacing: 14) {
                 Button("Remove the line", action: remove)
                     .buttonStyle(WholeTarget())
@@ -85,10 +104,10 @@ struct CorrectionLinePanel: View {
                 // type panel's Create is.
                 Button("Save", action: commit)
                     .buttonStyle(WholeTarget())
-                    .fontWeight(amount == nil ? .regular : .semibold)
-                    .foregroundStyle(amount == nil ? OvationPalette.faint
+                    .fontWeight(priced == nil ? .regular : .semibold)
+                    .foregroundStyle(priced == nil ? OvationPalette.faint
                                                    : AskingPanel.color(of: .accent))
-                    .disabled(amount == nil)
+                    .disabled(priced == nil)
             }
             .font(.system(size: 13.5))
         }
@@ -99,6 +118,45 @@ struct CorrectionLinePanel: View {
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
+    /// Hours and Rate side by side, then the Amount they make. THE AMOUNT IS TEXT,
+    /// NEVER A FIELD (D21): it is worked out by the rule the line is priced by, so a
+    /// typed one could disagree with the hours beside it.
+    private var byTheHour: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 0) {
+                    label("Hours")
+                    field($typedHours, spoken: "Hours")
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    label("Rate")
+                    field($typedRate, spoken: "Rate")
+                }
+            }
+            .padding(.bottom, 10)
+            Text(workedOut)
+                .font(.system(size: 13))
+                .foregroundStyle(OvationPalette.soft)
+                .padding(.bottom, 16)
+        }
+    }
+
+    /// What the Amount line says: the figure the hours and rate make, or, where
+    /// either cannot be read, what it is waiting on rather than a figure.
+    private var workedOut: String {
+        InvoiceScreenPresenter.LineChange.Hourly.workedOut(hours: typedHours, rate: typedRate)
+            .map { "Amount \(PDFText.amount($0))" }
+            ?? "Amount, once the hours are above zero and the rate is a figure"
+    }
+
+    private func field(_ text: Binding<String>, spoken: String) -> some View {
+        TextField("", text: text)
+            .textFieldStyle(.roundedBorder)
+            .font(.system(size: 13.5, design: .monospaced))
+            .accessibilityLabel(spoken)
+            .onSubmit(commit)
+    }
+
     private func label(_ words: String) -> some View {
         Text(words)
             .font(.system(size: 12))
@@ -107,7 +165,7 @@ struct CorrectionLinePanel: View {
     }
 
     private func commit() {
-        guard let amount else { return }
-        save(chosen?.id, amount)
+        guard let priced else { return }
+        save(chosen?.id, priced)
     }
 }
