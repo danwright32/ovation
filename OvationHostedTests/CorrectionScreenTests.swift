@@ -376,6 +376,26 @@ struct CorrectionScreenTests {
         #expect(try await Self.look(at: shell).presenter?.correction != nil)
     }
 
+    @Test("Edit and resend in the foot opens the correction the Edit menu's entry opens, and the foot then offers neither it nor Cancel this invoice")
+    func theFootsEditAndResendOpensTheCorrection() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try Self.shell(of: Self.window(world, heard: heard, edits: InvoiceEditCommand()))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+
+        try await Self.press("Edit and resend", in: shell)
+        let first = try await Self.wait(in: shell) { $0.presenter?.correction != nil }
+        #expect(first.band
+                    == "Correction to invoice 1042, not sent. The client has the version sent 12 Sep, for 555.26.")
+        #expect(heard.changes == [.open])
+        #expect(try world.corrections().count == 1)
+        #expect(!first.buttons.contains("Edit and resend"))
+        #expect(!first.buttons.contains("Cancel this invoice"))
+        #expect(first.buttons.contains("Discard correction"), "the correction's foot is not drawn, so this tests nothing")
+    }
+
     @Test("the correction's foot offers Discard correction and no Review, since nothing can send a correction yet")
     func theFootOffersOnlyDiscardCorrection() async throws {
         let world = try Self.world()
