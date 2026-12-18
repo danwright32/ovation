@@ -50,7 +50,7 @@ struct InvoiceNothingDueDesignScoreTests {
         context.insert(invoice)
         invoice.number = 1042
         invoice.dueDate = try day(6, 3)
-        let shoot = Shoot(name: "Spring concert", when: .dayOnly(try day(5, 20)), venue: nil)
+        let shoot = Shoot(name: "Company showcase", when: .dayOnly(try day(5, 20)), venue: nil)
         invoice.add(shoot)
         invoice.add(LineItem.hourly(hours: Hours(hundredths: 224), at: rate, describedAs: "Photography",
                                     for: shoot))
