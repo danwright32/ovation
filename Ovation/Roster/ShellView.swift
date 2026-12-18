@@ -101,6 +101,9 @@ struct ShellView: View {
     /// sentence where it changed nothing. Nil where this launch has no store to
     /// write to, and then the Edit menu has no action and the screen no controls.
     var writeCorrection: ((PersistentIdentifier, CorrectionChange) async -> String?)?
+    /// ovation#1018, PRD 11m. Putting on the charges of a correction Gmail accepted
+    /// on one invoice, which opening it and Try again do. Nil where nothing can write.
+    var applyAccepted: ((PersistentIdentifier) async -> AcceptedApplyOutcome)?
 
     /// ovation#568. The Clients screen, derived in the same read as the list, or
     /// nil where that read failed (or in a hosted test written before it existed).
@@ -234,6 +237,11 @@ struct ShellView: View {
         /// Discard correction's question, or why it is not discarded. Held
         /// here for the reason the cancel panel is.
         var correctionAsking: CorrectionAsking?
+        /// ovation#1018. Where a correction Gmail accepted is not yet on this
+        /// invoice: how the last try at putting it on went, and whether this opening
+        /// has tried by itself, which it does once.
+        var acceptedApply: AcceptedApplyState?
+        var acceptedApplyTried = false
     }
 
     /// The invoice being worked on and what the shell holds about it, or nil while
@@ -397,6 +405,7 @@ struct ShellView: View {
         if onScreen?.id != id { tellTheWriterItWasLeft() }
         onScreen = id.map { OnScreen(id: $0, presenter: openInvoice?($0)) }
         publishWhatIsOpen()
+        applyTheAcceptedCorrection()
     }
 
     /// Reads the invoice on screen again from the store, keeping what is held
@@ -404,6 +413,7 @@ struct ShellView: View {
     private func readAgain() {
         guard let id = onScreen?.id else { return }
         onScreen?.presenter = openInvoice?(id)
+        applyTheAcceptedCorrection()
     }
 
     /// What a write that has just landed came to: the invoice is read again and
@@ -420,6 +430,7 @@ struct ShellView: View {
         note(&held)
         onScreen = held
         publishWhatIsOpen()
+        applyTheAcceptedCorrection()
     }
 
     /// One change from the draft's head, written and then read back, so the head,
