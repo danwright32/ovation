@@ -92,7 +92,8 @@ struct DeleteTestInvoicePanelTests {
         _ world: World, edits: InvoiceEditCommand,
         writer: ((PersistentIdentifier) async -> DeleteTestInvoice.Outcome)?,
         cancelling: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)? = nil,
-        newInvoice: NewInvoiceCommand? = nil
+        newInvoice: NewInvoiceCommand? = nil,
+        reviewer: InvoiceReviewer? = nil
     ) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
@@ -113,6 +114,7 @@ struct DeleteTestInvoicePanelTests {
             writeCancellation: cancelling,
             writeTestInvoiceDeletion: writer,
             edits: edits,
+            reviewer: reviewer,
             newInvoice: newInvoice)
     }
 
@@ -258,6 +260,47 @@ struct DeleteTestInvoicePanelTests {
         #expect(seen.listIsShowing, "the screen did not return to the list")
         #expect(seen.listSaysItWasDeleted, "the list does not say what was done")
         #expect(edits.open == nil, "the Edit menu still describes the deleted invoice")
+    }
+
+    @Test("a refusal left on the list by an earlier press gives way to the delete's sentence, so the list says the invoice was deleted")
+    func anEarlierRefusalGivesWayToTheDelete() async throws {
+        let world = try Self.world()
+        let edits = InvoiceEditCommand()
+        let noon = Self.noon
+        let reviewer = InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
+                                       settingsFile: nil,
+                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       documentsRoot: nil, clock: { noon })
+        let shell = try Self.shell(of: Self.window(world, edits: edits,
+                                                   writer: Self.realWriter(world, Heard()), reviewer: reviewer))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        let elsewhere = ModelContext(try OvationSchema.container(inMemory: true))
+        let gone = Client(name: "Gone", taxStatus: .notExempt)
+        elsewhere.insert(gone)
+        try elsewhere.save()
+        let refusal = SendSettleRefusal.noSuchInvoice.sentence
+        try await shell.inspection.inspect { view in
+            let list = try view.find(InvoiceListView.self).actualView()
+            let settle = try #require(list.settle, "the list was given no Mark unsent")
+            settle(gone.persistentModelID)
+        }
+        let refused = try await Self.wait(in: shell) { _ in true }
+        var refusalShown = false
+        try await shell.inspection.inspect { view in refusalShown = (try? view.find(text: refusal)) != nil }
+        #expect(refusalShown, "no refusal was on the list, so what follows proves nothing")
+        #expect(!refused.listSaysItWasDeleted)
+
+        try await Self.open(world, in: shell)
+        let ask = try #require(edits.deleteTestInvoice, "the menu was given nothing to run for Delete test invoice")
+        ask(world.id)
+        _ = try await Self.wait(in: shell) { $0.panel != nil }
+        try await Self.press("Delete it", in: shell)
+
+        let seen = try await Self.wait(in: shell) { $0.listSaysItWasDeleted }
+        #expect(try world.count() == 0, "the invoice is still in the store")
+        #expect(seen.listIsShowing, "the screen did not return to the list")
+        #expect(seen.listSaysItWasDeleted, "the old refusal is still said where the delete's sentence belongs")
     }
 
     // MARK: where it is not offered

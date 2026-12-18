@@ -1156,7 +1156,7 @@ struct ShellView: View {
             // landed is still said on the list, once the list is what is showing.
             readAgain()
             publishWhatIsOpen()
-            if case .deleted(let said) = outcome, onScreen == nil { doneOnTheList = said }
+            if case .deleted(let said) = outcome, onScreen == nil { sayOnTheList(said) }
             return
         }
         switch asking.finished(outcome) {
@@ -1166,8 +1166,15 @@ struct ShellView: View {
             publishWhatIsOpen()
         case .leave(let said):
             leaveTheInvoice()
-            doneOnTheList = said
+            sayOnTheList(said)
         }
+    }
+
+    /// The list's foot says one thing, and it is the newest: a refusal left by an
+    /// earlier press would otherwise hide what was just done.
+    private func sayOnTheList(_ done: String) {
+        refusedOnTheList = nil
+        doneOnTheList = done
     }
 
     @ViewBuilder
