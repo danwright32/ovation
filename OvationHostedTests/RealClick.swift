@@ -48,13 +48,11 @@
 // (ovation#1069). On the runner a window drawn and key for longer than
 // `keySettle` still kept the first press of a run from its hosting view: the
 // window was handed the press and the hosting view never was. Drawing is not
-// the signal: measured on a Mac the same day, a button in a window just hosted
-// answered no press for its first 10 ms, and a control laid over the content's
-// corner none for its first 40 to 60 ms, however often pressed. SwiftUI decides
+// the signal: a control in a window just hosted answers no press for tens of
+// milliseconds after it has drawn, however often pressed. SwiftUI decides
 // which of its controls a press reaches before the hosting view's `mouseDown`
-// runs, so a press cannot be kept from the caller's controls once sent at them
-// (measured 2026-12-18: a press stopped in `mouseDown` still ran the button's
-// action). So `host` lays a control of the harness's own over the content's
+// runs, so a press stopped there still runs the control under it, and a probe
+// cannot be sent at the caller's controls. So `host` lays a control of the harness's own over the content's
 // top left two points, where no case clicks, and before a window's first click
 // probe presses are sent there the way a click is, until that control answers
 // one. A view whose probe control answers none by the deadline is reported as
@@ -404,7 +402,9 @@ enum RealClick {
             not key, \(count { !$0.pressForThisWindow }) with the press addressed elsewhere, \
             \(count { $0.pressReachedWindow == false }) whose press never reached the window, \
             \(count { $0.pressReachedView == false }) whose press never reached the hosting view, \
-            \(count { $0.releaseTaken }) whose release was taken; hit views \(hits). Each: \(each)
+            \(count { $0.releaseTaken }) whose release was taken, \
+            \(record.map(\.pressesLostBeforeReady).reduce(0, +)) probe presses lost before its view took one; \
+            hit views \(hits). Each: \(each)
             """
     }
 

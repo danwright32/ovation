@@ -371,6 +371,23 @@ struct WholeRowTests {
         Self.expectNothingQueued()
     }
 
+    /// A sweep prints only its last click's facts, and the probe's losses sit on
+    /// the first, so the tally a failing case prints carries them itself.
+    @Test("what a case prints after a sweep names the presses its view lost before it took one")
+    func aSweepsTallyNamesTheProbesLost() throws {
+        let window = DroppingWindow(dropping: 2)
+        _ = RealClick.host(Button {} label: { Self.row("Invoices") }.buttonStyle(.plain),
+                           size: Self.rowFrame.size, in: window)
+
+        try RealClick.sweep(x: 14, in: window) {}
+
+        let lost = try #require(RealClick.record.first, "the sweep recorded nothing").pressesLostBeforeReady
+        #expect(RealClick.record.count > 3, "the sweep made too few clicks to print only its last")
+        #expect(lost >= 2, "the probe presses the window kept were not recorded")
+        #expect(RealClick.said.contains("\(lost) probe presses lost before its view took one"),
+                "what a case prints does not name the probe presses lost: \(RealClick.said)")
+    }
+
     /// The probe presses a control of the harness's own, never one of the case's,
     /// even where the case's control covers the whole window.
     @Test("the presses that prove a view takes presses never reach the case's own controls")
