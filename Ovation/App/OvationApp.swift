@@ -424,11 +424,11 @@ struct OvationApp: App {
         // the first screen asks what is wrong. Same ordering, and the same
         // reason, as the launch sequence above.
         //
-        // THE ROSTER READS THROUGH ONE CONTEXT AND NEVER WRITES THROUGH IT
-        // (ovation#481). Its answers are recorded by `ClientTaxStatusWriter`, the
-        // actor the invoice screen records the same fact with, so there is one
-        // writer for a client's tax status rather than two (ovation#84's two
-        // writers over one file, closed from the other side).
+        // THE ROSTER ONLY READS, each time through a context made for that read,
+        // and never writes through one (ovation#481). Its answers are recorded by
+        // `ClientTaxStatusWriter`, the actor the invoice screen records the same
+        // fact with, so there is one writer for a client's tax status rather than
+        // two (ovation#84's two writers over one file, closed from the other side).
         var rosterPair: (roster: RosterPresenter, shell: ShellPresenter)?
         var list: InvoiceListSource?
         var placing: HeldMoneyPass?

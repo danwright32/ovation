@@ -90,4 +90,31 @@ struct ReadingContextTests {
         }
         #expect(control.context == nil, "a context nothing holds was not let go, so this measures nothing")
     }
+
+    /// The same fact for a model INSERTED and saved through the undoing save and
+    /// handed out after it, as the review sheet's sample world hands its client and
+    /// invoice to the sheet.
+    @Test("a model inserted and saved through the undoing save keeps that write's context alive")
+    func aninsertedModelKeepsItsContextAlive() throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let watched = Watched()
+
+        var held: Invoice? = try container.saveUndoingOnFailure { context -> () -> Invoice in
+            watched.context = context
+            let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+            context.insert(client)
+            let invoice = Invoice(client: client, kind: .photography,
+                                  invoiceDate: try #require(BusinessCalendar.day(forKey: "2026-11-12")),
+                                  hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+            context.insert(invoice)
+            return { invoice }
+        }
+
+        #expect(watched.context != nil, "the write's context went while the model it saved was held")
+        #expect(held?.modelContext != nil)
+        #expect(held?.client?.name == "Cedar Hill Youth Orchestra")
+        #expect(held?.hourlyRate == Money(dollars: 250))
+        held = nil
+        #expect(watched.context == nil, "the write's context outlived the model it saved")
+    }
 }
