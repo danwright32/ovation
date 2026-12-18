@@ -61,10 +61,9 @@ struct ReviewSignatureDesignScoreTests {
     /// it that is the sheet's.
     private static func field(_ frame: String) throws -> CGRect {
         let chrome = try #require(try json("built-\(frame).json")["chrome"] as? [String: Any])
-        let box = try #require(chrome["field"] as? [NSNumber], "built-\(frame).json names no field")
+        let box = try #require(chrome["field"] as? [Int], "built-\(frame).json names no field")
         try #require(box.count == 4)
-        return CGRect(x: box[0].doubleValue, y: box[1].doubleValue,
-                      width: box[2].doubleValue, height: box[3].doubleValue)
+        return CGRect(x: box[0], y: box[1], width: box[2], height: box[3])
     }
 
     /// The fixture's signature as Gmail would hold it, with the design's drawing
@@ -76,8 +75,8 @@ struct ReviewSignatureDesignScoreTests {
         let picture = try #require(SignaturePicture(bytes: bytes), "mark.png is not a picture")
         // The sheet draws a signature a little smaller than Gmail does, pictures
         // included, so the markup asks for the mark that much larger.
-        let width = Double(picture.image.width) / SignatureDrawing.scale
-        let height = Double(picture.image.height) / SignatureDrawing.scale
+        let width = CGFloat(picture.image.width) / SignatureDrawing.scale
+        let height = CGFloat(picture.image.height) / SignatureDrawing.scale
         let html = #"<div><img src="\#(markSource)" width="\#(width)" height="\#(height)"></div>"#
             + "<div><b>\(fixture.signature[0])</b></div>"
             + "<div>\(fixture.signature[1])</div>"

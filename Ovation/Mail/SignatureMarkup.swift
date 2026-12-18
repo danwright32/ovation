@@ -33,26 +33,24 @@ struct SignatureMarkup: Equatable, Sendable {
         var struck = false
         var color: Shade?
         /// In points as Gmail would draw it, or nil for text nobody sized.
-        var size: Double?
+        var size: CGFloat?
         var isLink = false
     }
 
-    /// A color, each part from 0 to 1.
+    /// A color as markup writes one: red, green and blue, a byte each, as 0xRRGGBB.
     struct Shade: Equatable, Sendable {
-        var red: Double
-        var green: Double
-        var blue: Double
+        var hex: UInt32
     }
 
     struct Picture: Equatable, Sendable {
         var source: String
         /// The size the markup asks for, in points, where it names one.
-        var width: Double?
-        var height: Double?
+        var width: CGFloat?
+        var height: CGFloat?
     }
 
     /// The size Gmail gives text nobody sized, which every other size is read against.
-    static let unsizedText = 13.0
+    static let unsizedText: CGFloat = 13
 
     var blocks: [Block]
 
@@ -280,7 +278,7 @@ extension SignatureMarkup {
             let declared = declarations(attributes["style"])
             if let shade = Shade(declared["color"]) { style.color = shade }
             if let weight = declared["font-weight"] {
-                if let number = Double(weight) {
+                if let number = Int(weight) {
                     style.bold = number >= 600
                 } else if weight == "bold" || weight == "bolder" {
                     style.bold = true
@@ -302,15 +300,15 @@ extension SignatureMarkup {
         }
 
         /// The sizes of `<font size>`, which Gmail's editor writes for its four size choices.
-        private static let fontSizes: [String: Double] = [
+        private static let fontSizes: [String: CGFloat] = [
             "1": 10, "2": 13, "3": 16, "4": 18, "5": 24, "6": 32, "7": 48,
         ]
-        private static let namedSizes: [String: Double] = [
+        private static let namedSizes: [String: CGFloat] = [
             "xx-small": 9, "x-small": 10, "small": 13, "medium": 16, "large": 18, "x-large": 24,
             "xx-large": 32,
         ]
 
-        private static func textSize(_ written: String?, around: Double) -> Double? {
+        private static func textSize(_ written: String?, around: CGFloat) -> CGFloat? {
             guard let written else { return nil }
             if let named = namedSizes[written] { return named }
             if written.hasSuffix("px") { return positive(written.dropLast(2)) }
@@ -320,16 +318,28 @@ extension SignatureMarkup {
             return nil
         }
 
-        private static func points(_ written: String?) -> Double? {
+        private static func points(_ written: String?) -> CGFloat? {
             guard let written = written?.trimmingCharacters(in: .whitespaces).lowercased() else { return nil }
             return positive(written.hasSuffix("px") ? written.dropLast(2) : written[...])
         }
 
-        private static func positive(_ digits: Substring) -> Double? {
-            guard let number = Double(digits.trimmingCharacters(in: .whitespaces)), number > 0, number.isFinite else {
-                return nil
+        /// A length as markup writes one, such as 12 or 12.5, and nil for anything
+        /// else, a sign or an exponent included. Its digits are read whole and
+        /// then placed, so a length is never more than the digits written.
+        private static func positive(_ written: Substring) -> CGFloat? {
+            let parts = written.trimmingCharacters(in: .whitespaces)
+                .split(separator: ".", omittingEmptySubsequences: false)
+            guard parts.count <= 2,
+                  parts.allSatisfy({ $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+                  parts.contains(where: { !$0.isEmpty }),
+                  let whole = Int(parts[0].isEmpty ? "0" : parts[0]) else { return nil }
+            var length = CGFloat(whole)
+            if parts.count == 2, !parts[1].isEmpty {
+                let places = parts[1].prefix(6)
+                guard let part = Int(places) else { return nil }
+                length += CGFloat(part) / pow(10, CGFloat(places.count))
             }
-            return number
+            return length > 0 ? length : nil
         }
 
         /// A style attribute as its declarations, names and values in lower case.
@@ -363,16 +373,16 @@ extension SignatureMarkup.Shade {
             var digits = String(written.dropFirst())
             if digits.count == 3 { digits = digits.map { "\($0)\($0)" }.joined() }
             guard digits.count == 6, let value = UInt32(digits, radix: 16) else { return nil }
-            self.init(red: Double((value >> 16) & 0xFF) / 255, green: Double((value >> 8) & 0xFF) / 255,
-                      blue: Double(value & 0xFF) / 255)
+            self.init(hex: value)
             return
         }
         guard written.hasPrefix("rgb("), written.hasSuffix(")") else { return nil }
         let parts = written.dropFirst(4).dropLast()
             .split(whereSeparator: { $0 == "," || $0 == " " })
-            .compactMap { Double($0) }
-        guard parts.count == 3, parts.allSatisfy({ (0...255).contains($0) }) else { return nil }
-        self.init(red: parts[0] / 255, green: parts[1] / 255, blue: parts[2] / 255)
+            .map { UInt32($0) }
+        guard parts.count == 3, let red = parts[0], let green = parts[1], let blue = parts[2],
+              red <= 255, green <= 255, blue <= 255 else { return nil }
+        self.init(hex: red << 16 | green << 8 | blue)
     }
 
     private static let named: [String: String] = [

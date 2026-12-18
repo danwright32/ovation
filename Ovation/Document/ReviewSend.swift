@@ -46,7 +46,7 @@ struct ReviewMessage: View {
 
     /// The least the message is given to be written in, whatever is under it:
     /// five lines and a little.
-    static let smallestMessage: CGFloat = 92
+    static let smallestMessage: CGFloat = 86
 }
 
 /// The Message field: its label, and the one box that holds the message and the

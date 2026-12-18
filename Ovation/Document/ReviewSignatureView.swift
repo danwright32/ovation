@@ -22,10 +22,14 @@ struct ReviewSignaturePlace: View {
     /// is as long as Gmail holds it, and the sheet's Send must stay on the sheet.
     static let tallest: CGFloat = 132
 
+    /// How tall the line under the bars is, once a load has run long.
+    static let stillLoadingLine: CGFloat = 15
+
     /// The least room a signature is given, in the smallest window with every band
-    /// drawn: what the bars take while it loads, so the sheet needs no more room
-    /// for a signature that arrived than for one still being asked for.
-    static let smallest: CGFloat = 65
+    /// drawn: what the bars and their still loading line take while it loads, so
+    /// the sheet needs no more room for a signature that arrived than for one
+    /// still being asked for, however long the asking runs.
+    static let smallest: CGFloat = 87
 
     /// How much of a scrolled signature's foot fades while lines wait below.
     static let fade: CGFloat = 22
@@ -74,11 +78,18 @@ struct ReviewSignaturePlace: View {
                     .fill(OvationPalette.selection)
                     .frame(width: width, height: 10)
             }
+            if let stillLoading = review.signatureStillLoading {
+                Text(stillLoading)
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(OvationPalette.soft)
+                    .frame(height: Self.stillLoadingLine)
+            }
         }
         .padding(.top, 12)
         .padding(.bottom, 10)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(InvoiceMail.waitingOnSignature)
+        .accessibilityLabel(review.signatureStillLoading ?? InvoiceMail.waitingOnSignature)
     }
 
     private var refusal: some View {
@@ -181,7 +192,7 @@ struct SignatureDrawing: View {
     /// sheet's own: its accent on a link, its ink where they are bold, as the
     /// settled design draws the name, and its quiet ink otherwise.
     static func color(of style: SignatureMarkup.Style) -> Color {
-        if let color = style.color { return Color(red: color.red, green: color.green, blue: color.blue) }
+        if let color = style.color { return Color(hex: color.hex) }
         if style.isLink { return OvationPalette.accent }
         return style.bold ? OvationPalette.ink : OvationPalette.soft
     }

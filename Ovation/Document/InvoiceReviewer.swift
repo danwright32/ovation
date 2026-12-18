@@ -29,6 +29,7 @@ final class InvoiceReviewer {
     private let settingsFile: URL?
     private let makeSender: MakeSender
     private let loadSignature: SignatureLoad
+    private let everySecond: SignatureTick
     private let clock: @Sendable () -> Date
     private let saveRecord: InvoiceSender.RecordSave?
     private let saveCorrection: CorrectionSender.SettleSave?
@@ -42,6 +43,7 @@ final class InvoiceReviewer {
     ///     else has been answered.
     ///   - loadSignature: the signature Gmail holds, asked once as each review opens
     ///     and again when Dan presses Try again (PRD 52i to 52k).
+    ///   - everySecond: what a review counts a slow ask by, which only a test replaces.
     ///   - launch: the launch day as Settings holds it, read again at the press, so a
     ///     day confirmed or changed while the sheet is open is the one the send is judged by.
     ///   - saveRecord: how a reminder's or a copy's record is saved, which only a test
@@ -58,6 +60,7 @@ final class InvoiceReviewer {
          launch: @escaping () -> LaunchCutoff, settingsFile: URL?,
          makeSender: @escaping MakeSender,
          loadSignature: @escaping SignatureLoad,
+         everySecond: @escaping SignatureTick = InvoiceReview.everyRealSecond,
          documentsRoot: URL? = nil,
          clock: @escaping @Sendable () -> Date,
          saveRecord: InvoiceSender.RecordSave? = nil,
@@ -69,6 +72,7 @@ final class InvoiceReviewer {
         self.settingsFile = settingsFile
         self.makeSender = makeSender
         self.loadSignature = loadSignature
+        self.everySecond = everySecond
         self.documentsRoot = documentsRoot
         self.clock = clock
         self.saveRecord = saveRecord
@@ -162,6 +166,7 @@ final class InvoiceReviewer {
                 send: { review in await self.send(review, footer: footer) },
                 settle: { review in await self.markNotSent(review.invoiceID) },
                 loadSignature: loadSignature,
+                clock: clock, everySecond: everySecond,
                 kind: kind))
         } catch {
             if let taken { try? await InvoiceNumberAllocator(modelContainer: container).release(taken, from: invoiceID) }
@@ -225,6 +230,7 @@ final class InvoiceReviewer {
                 // both answers are, never from the sheet.
                 settle: { _ in nil },
                 loadSignature: loadSignature,
+                clock: clock, everySecond: everySecond,
                 correcting: .init(charges: settlement.charges, correctedOn: correctedOn)))
         } catch {
             return .failure(.couldNotRender(String(describing: error)))
@@ -403,8 +409,13 @@ final class InvoiceReview: Identifiable {
     /// The signature every email carries under its message (PRD 52i), and where the
     /// asking of Gmail for it has got to.
     private(set) var signature: ReviewSignatureState = .loading
+    /// The whole seconds the signature has been asked for, counted while it loads.
+    private(set) var signatureWaited = 0
     private let loadSignature: SignatureLoad
+    private let clock: @Sendable () -> Date
+    private let everySecond: SignatureTick
     private var signatureAsk: Task<Void, Never>?
+    private var signatureCount: Task<Void, Never>?
     private var waitingToSend = false
     private let performSend: @MainActor (InvoiceReview) async -> Void
     private let performSettle: @MainActor (InvoiceReview) async -> String?
@@ -419,6 +430,7 @@ final class InvoiceReview: Identifiable {
          send: @escaping @MainActor (InvoiceReview) async -> Void,
          settle: @escaping @MainActor (InvoiceReview) async -> String?,
          loadSignature: @escaping SignatureLoad,
+         clock: @escaping @Sendable () -> Date, everySecond: @escaping SignatureTick,
          kind: InvoiceMailKind? = nil, correcting: Correcting? = nil) {
         self.invoiceID = invoiceID
         self.kind = kind
@@ -433,6 +445,8 @@ final class InvoiceReview: Identifiable {
         self.performSend = send
         self.performSettle = settle
         self.loadSignature = loadSignature
+        self.clock = clock
+        self.everySecond = everySecond
         // Opening a sheet never opens a browser, so this ask may not sign in.
         askForSignature(mayAskToSignIn: false)
     }
@@ -451,6 +465,15 @@ final class InvoiceReview: Identifiable {
         case .loaded: return nil
         }
     }
+
+    /// What the sheet says under the signature's bars once the asking has gone on
+    /// long enough to look stalled, or nil (PRD 52j).
+    var signatureStillLoading: String? {
+        signature == .loading ? InvoiceMail.stillLoadingSignature(seconds: signatureWaited) : nil
+    }
+
+    /// The tick a running app counts a slow ask by.
+    static let everyRealSecond: SignatureTick = { try await Task.sleep(for: .seconds(1)) }
 
     func send() async {
         if case .working = state { return }
@@ -478,14 +501,29 @@ final class InvoiceReview: Identifiable {
     /// Stops an ask still in flight, for a sheet that closed before Gmail answered.
     func stopLoadingSignature() {
         signatureAsk?.cancel()
+        signatureCount?.cancel()
     }
 
     private func askForSignature(mayAskToSignIn: Bool) {
         signatureAsk?.cancel()
+        signatureCount?.cancel()
         signature = .loading
+        signatureWaited = 0
         let load = loadSignature
+        // THE SECONDS ARE READ OFF THE CLOCK, never added up from the ticks: a tick
+        // only says when to look, so a late one cannot make the count run slow.
+        let asked = clock()
+        let count = Task { [weak self, clock, everySecond] in
+            while !Task.isCancelled {
+                do { try await everySecond() } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.signatureWaited = max(0, Int(clock().timeIntervalSince(asked)))
+            }
+        }
+        signatureCount = count
         signatureAsk = Task { [weak self] in
             let result = await load(mayAskToSignIn)
+            count.cancel()
             // A stopped ask answers nothing: its sheet is gone.
             guard let self, !Task.isCancelled else { return }
             switch result {

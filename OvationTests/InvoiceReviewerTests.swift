@@ -51,8 +51,15 @@ struct InvoiceReviewerTests {
                                  senderCalls: SenderCalls = .init(),
                                  footer: @escaping () -> InvoiceFooter = { .fixed },
                                  launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture },
-                                 signature: @escaping SignatureLoad = SignatureFixtures.loads) -> InvoiceReviewer {
+                                 signature: @escaping SignatureLoad = SignatureFixtures.loads,
+                                 hand: SecondHand? = nil) -> InvoiceReviewer {
         let noon = Self.noon
+        var everySecond = InvoiceReview.everyRealSecond
+        var clock: @Sendable () -> Date = { noon }
+        if let hand {
+            everySecond = { try await hand.tick() }
+            clock = hand.now
+        }
         return InvoiceReviewer(container: container, footer: footer, launch: launch, settingsFile: settings,
                                makeSender: { _, signature in
                                    senderCalls.count += 1
@@ -63,8 +70,9 @@ struct InvoiceReviewerTests {
                                    }))
                                },
                                loadSignature: signature,
+                               everySecond: everySecond,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
-                               clock: { noon })
+                               clock: clock)
     }
 
     final class SenderCalls: @unchecked Sendable {
@@ -372,6 +380,7 @@ struct InvoiceReviewerTests {
         let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail)
         let real = try await reviewer.open(id).get()
         let number = real.number
+        let noon = Self.noon
         let probe = InvoiceReview(
             invoiceID: real.invoiceID, number: real.number, numberTakenHere: real.numberTakenHere,
             presenter: real.presenter, subject: real.subject, message: real.message,
@@ -382,7 +391,8 @@ struct InvoiceReviewerTests {
                 await reviewer.close(review)
                 return refusal
             },
-            loadSignature: SignatureFixtures.loads)
+            loadSignature: SignatureFixtures.loads,
+            clock: { noon }, everySecond: InvoiceReview.everyRealSecond)
         await real.send()
         probe.state = real.state
         guard case .couldNotTell = probe.state else { Issue.record("got \(probe.state)"); return }
@@ -550,6 +560,58 @@ struct InvoiceReviewerTests {
 
         #expect(asks.stoppedWhenAnswering == true, "the ask was not told its sheet had closed")
         #expect(review.signature == .loading)
+    }
+
+    @Test("past two seconds of asking, the sheet says Still loading your signature and counts the seconds, and stops saying it once the signature is here")
+    func aLongLoadSaysItIsStillLoading() async throws {
+        let (container, id) = try Self.draft()
+        let gate = SignatureGate()
+        let hand = SecondHand(from: Self.noon)
+        defer { hand.stop() }
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                     signature: gate.holding(SignatureFixtures.loads), hand: hand)
+        let review = try await reviewer.open(id).get()
+        await gate.reached()
+        #expect(review.signatureStillLoading == nil)
+
+        try await hand.pass(seconds: 1)
+        #expect(review.signatureStillLoading == nil, "one second is not yet long enough to say anything")
+        try await hand.pass(seconds: 1)
+        #expect(review.signatureStillLoading == "Still loading your signature, 2s")
+        try await hand.pass(seconds: 3)
+        #expect(review.signatureStillLoading == "Still loading your signature, 5s")
+        #expect(review.signature == .loading)
+        #expect(review.whySendIsWaiting == InvoiceMail.waitingOnSignature)
+
+        gate.open()
+        await review.signatureSettled()
+        #expect(review.signatureStillLoading == nil)
+    }
+
+    @Test("a second ask counts its own seconds from nothing")
+    func tryAgainCountsFromNothing() async throws {
+        let (container, id) = try Self.draft()
+        let hand = SecondHand(from: Self.noon)
+        defer { hand.stop() }
+        let gate = SignatureGate()
+        let asks = SignatureAsks()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                     signature: { mayAskToSignIn in
+                                         asks.mayAskToSignIn.append(mayAskToSignIn)
+                                         if asks.mayAskToSignIn.count == 1 { return .failure(.notSignedIn) }
+                                         await gate.wait()
+                                         return await SignatureFixtures.loads(mayAskToSignIn)
+                                     }, hand: hand)
+        let review = try await reviewer.open(id).get()
+        await review.signatureSettled()
+        #expect(review.signature == .didNotLoad)
+        #expect(review.signatureStillLoading == nil)
+
+        review.tryLoadingSignatureAgain()
+        await gate.reached()
+        #expect(review.signatureStillLoading == nil)
+        try await hand.pass(seconds: 2)
+        #expect(review.signatureStillLoading == "Still loading your signature, 2s")
     }
 
     /// The settled design's D6. The mail is read back from the request Gmail would

@@ -589,6 +589,13 @@ enum InvoiceMail {
     /// Why Send is greyed while the signature is being asked of Gmail (PRD 52j).
     static let waitingOnSignature = "Waiting on your signature."
 
+    /// What the sheet says under the signature's bars once Gmail has been asked
+    /// for long enough that still bars could be a stall, or nil before that
+    /// (PRD 52j). It counts, as the sending sentence does, so it is seen to move.
+    static func stillLoadingSignature(seconds: Int) -> String? {
+        seconds >= 2 ? "Still loading your signature, \(seconds)s" : nil
+    }
+
     /// Said where this run has no documents folder, a disposable launch, so the PDF
     /// the client would get could not be kept (ovation#949).
     static let noDocumentsFolder = "This copy of Ovation has nowhere to keep the PDF it sends, so nothing was sent."

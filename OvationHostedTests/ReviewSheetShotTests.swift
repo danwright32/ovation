@@ -145,12 +145,16 @@ struct ReviewSheetShotTests {
         let day = Date(timeIntervalSince1970: 1_790_000_000)
         var written = 0
         for state in SendShot.all {
+            let hand = state.signatureWaited > 0 ? SecondHand(from: day) : nil
+            defer { hand?.stop() }
             let review = try await Self.review(redirected: state.redirected, dueToday: state.dueToday, day: day,
                                                signature: state.signature,
-                                               awaitingSignature: !state.signatureStillLoading)
+                                               awaitingSignature: !state.signatureStillLoading,
+                                               hand: hand)
             // A picture of the signature still being asked for holds its ask open,
             // and letting go of it here is what ends that ask.
             defer { review.stopLoadingSignature() }
+            try await hand?.pass(seconds: state.signatureWaited)
             review.state = state.state(day)
             let presenter = review.presenter
             let page = InvoicePage()
@@ -173,6 +177,9 @@ struct ReviewSheetShotTests {
         /// it has not (ovation#1012).
         var signature: SignatureLoad = HostedSignatures.loads
         var signatureStillLoading = false
+        /// How many seconds the signature has been asked for when the picture is
+        /// taken, on a clock the picture moves itself.
+        var signatureWaited = 0
         let state: (Date) -> ReviewSendState
 
         /// COMPUTED, not stored: each carries a closure, which a shared constant may not.
@@ -203,6 +210,10 @@ struct ReviewSheetShotTests {
                      signature: HostedSignatures.loadsWithAMark, state: { _ in .ready }),
             SendShot(fileName: "19-signature-too-long-light.png", redirected: true,
                      dueToday: true, signature: HostedSignatures.loadsALongOne, state: { _ in .ready }),
+            // A LOAD THAT HAS RUN LONG says so under the bars (PRD 52j).
+            SendShot(fileName: "16b-signature-still-loading-light.png", redirected: false,
+                     signature: HostedSignatures.neverAnswers, signatureStillLoading: true,
+                     signatureWaited: 4, state: { _ in .ready }),
         ] }
     }
 
@@ -214,7 +225,8 @@ struct ReviewSheetShotTests {
     static func review(redirected: Bool, dueToday: Bool, day: Date,
                        overrideAddress: String? = nil,
                        signature: @escaping SignatureLoad = HostedSignatures.loads,
-                       awaitingSignature: Bool = true) async throws -> InvoiceReview {
+                       awaitingSignature: Bool = true,
+                       hand: SecondHand? = nil) async throws -> InvoiceReview {
         let container = try OvationSchema.container(inMemory: true)
         let context = container.mainContext
         let client = Client(name: "A Client", taxStatus: .notExempt)
@@ -241,11 +253,18 @@ struct ReviewSheetShotTests {
             ? #""destination":"test","testAddress":"second@example.com""#
             : #""destination":"clients""#
         try Data(#"{"fromName":"Dan Wright","fromEmail":"dan@example.com",\#(destination)}"#.utf8).write(to: settings)
+        var everySecond = InvoiceReview.everyRealSecond
+        var clock: @Sendable () -> Date = { day }
+        if let hand {
+            everySecond = { try await hand.tick() }
+            clock = hand.now
+        }
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "not in a picture")) },
                                        loadSignature: signature,
+                                       everySecond: everySecond,
                                        documentsRoot: nil,
-                                       clock: { day })
+                                       clock: clock)
         let review = try await reviewer.open(invoice.persistentModelID).get()
         if awaitingSignature { await review.signatureSettled() }
         return review

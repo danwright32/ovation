@@ -97,6 +97,11 @@ enum SignatureUnavailable: Error, Equatable {
 /// pressed something, since signing in opens a browser.
 typealias SignatureLoad = @MainActor (_ mayAskToSignIn: Bool) async -> Result<ReviewSignature, SignatureUnavailable>
 
+/// Returns a second later, and throws when its task is stopped. A review counts
+/// how long its signature has been asked for by these, and a test hands it one
+/// that waits for nothing.
+typealias SignatureTick = @MainActor () async throws -> Void
+
 extension OvationGmail {
 
     typealias Fetch = @Sendable (URLRequest) async throws -> (Data, URLResponse)

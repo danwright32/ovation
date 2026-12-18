@@ -378,6 +378,9 @@ targets:
       # isolation means (L370, L613). Only the helper is shared; its own tests stay
       # in OvationTests, so they run once rather than twice.
       - path: OvationTests/ThrowawayDefaults.swift
+      # SHARED THE SAME WAY (ovation#1012): the clock and tick a test moves by
+      # hand, so both suites count a second identically and neither waits one.
+      - path: OvationTests/SecondHand.swift
       # THE DESIGN SCORE'S SWIFTUI ADAPTER, claude-config's file verbatim
       # (ovation#760). It lives outside OvationHostedTests because every file in
       # there imports the app module (test-project-configuration.sh), and adding

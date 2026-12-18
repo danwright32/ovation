@@ -70,9 +70,11 @@ struct ReviewSignatureScreenTests {
     private static let day = Date(timeIntervalSince1970: 1_790_000_000)
 
     private static func review(_ signature: @escaping SignatureLoad,
-                               awaitingSignature: Bool = true) async throws -> InvoiceReview {
+                               awaitingSignature: Bool = true,
+                               hand: SecondHand? = nil) async throws -> InvoiceReview {
         try await ReviewSheetShotTests.review(redirected: false, dueToday: false, day: day,
-                                              signature: signature, awaitingSignature: awaitingSignature)
+                                              signature: signature, awaitingSignature: awaitingSignature,
+                                              hand: hand)
     }
 
     /// Every text drawn. What hovering over a control says is a text in the view
@@ -194,30 +196,53 @@ struct ReviewSignatureScreenTests {
         #expect(height(longer) == height(long), "twice the signature made its place taller")
     }
 
-    @Test("where the sheet measures what has to fit, a signature counts for no more room than the bars drawn while it loads")
-    func theSmallestPlaceIsTheBars() async throws {
-        let long = try await Self.review(HostedSignatures.loadsALongOne)
-        let loading = try await Self.review(HostedSignatures.neverAnswers, awaitingSignature: false)
-        defer { loading.stopLoadingSignature() }
+    @Test("a load past two seconds says Still loading your signature under the bars, counting, and the bars and the waiting Send stay as they were")
+    func aLongLoadSaysSoUnderTheBars() async throws {
+        let hand = SecondHand(from: Self.day)
+        defer { hand.stop() }
+        let review = try await Self.review(HostedSignatures.neverAnswers, awaitingSignature: false, hand: hand)
+        defer { review.stopLoadingSignature() }
 
-        let loaded = FixedSurfaceHeightTests.height(
-            of: ReviewSignaturePlace(review: long, atItsSmallest: true), width: 358)
-        let bars = FixedSurfaceHeightTests.height(
-            of: ReviewSignaturePlace(review: loading, atItsSmallest: true), width: 358)
+        try await hand.pass(seconds: 1)
+        #expect(try Self.texts(in: ReviewSignaturePlace(review: review)).isEmpty)
+
+        try await hand.pass(seconds: 2)
+        #expect(try Self.texts(in: ReviewSignaturePlace(review: review)) == ["Still loading your signature, 3s"])
+        #expect(try Self.bars(in: ReviewSignaturePlace(review: review)) == [70, 110, 150, 170])
+        let message = ReviewMessage(review: review)
+        #expect(try message.inspect().find(button: "Send").isDisabled())
+        #expect(try Self.sendSays(message) == "Waiting on your signature.")
+    }
+
+    @Test("where the sheet measures what has to fit, a signature counts for the room the bars and their still loading line take, so that line never pushes Send off the sheet")
+    func theSmallestPlaceIsTheBarsAndTheirLine() async throws {
+        let long = try await Self.review(HostedSignatures.loadsALongOne)
+        let hand = SecondHand(from: Self.day)
+        defer { hand.stop() }
+        let loading = try await Self.review(HostedSignatures.neverAnswers, awaitingSignature: false, hand: hand)
+        defer { loading.stopLoadingSignature() }
+        func height(_ review: InvoiceReview) -> CGFloat {
+            FixedSurfaceHeightTests.height(of: ReviewSignaturePlace(review: review, atItsSmallest: true), width: 358)
+        }
+
+        let bars = height(loading)
+        try await hand.pass(seconds: 2)
+        let barsAndLine = height(loading)
 
         #expect(bars > 0)
-        #expect(loaded == bars)
+        #expect(barsAndLine > bars)
+        #expect(height(long) == barsAndLine)
     }
 
     @Test("words Gmail colored keep their color; the rest take the sheet's own: its ink where they are bold, its accent on a link, its quiet ink otherwise")
     func wordsNobodyColoredTakeTheSheetsOwn() {
         typealias Style = SignatureMarkup.Style
-        let red = SignatureMarkup.Shade(red: 1, green: 0, blue: 0)
+        let red = SignatureMarkup.Shade(hex: 0xFF0000)
         #expect(SignatureDrawing.color(of: Style()) == OvationPalette.soft)
         #expect(SignatureDrawing.color(of: Style(bold: true)) == OvationPalette.ink)
         #expect(SignatureDrawing.color(of: Style(isLink: true)) == OvationPalette.accent)
         #expect(SignatureDrawing.color(of: Style(bold: true, isLink: true)) == OvationPalette.accent)
-        #expect(SignatureDrawing.color(of: Style(bold: true, color: red, isLink: true)) == Color(red: 1, green: 0, blue: 0))
+        #expect(SignatureDrawing.color(of: Style(bold: true, color: red, isLink: true)) == Color(hex: 0xFF0000))
     }
 
     @Test("a signature scrolled in its place fades at its foot while lines wait below, and stops once the last one is shown")

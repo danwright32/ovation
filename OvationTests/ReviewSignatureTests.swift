@@ -147,8 +147,8 @@ struct SignatureMarkupTests {
             """)
         #expect(drawn.blocks == [
             .line([
-                Self.words("A") { $0.color = .init(red: 59.0 / 255, green: 43.0 / 255, blue: 33.0 / 255); $0.size = 17 },
-                Self.words("b") { $0.color = .init(red: 136.0 / 255, green: 136.0 / 255, blue: 136.0 / 255); $0.size = 10 },
+                Self.words("A") { $0.color = .init(hex: 0x3B2B21); $0.size = 17 },
+                Self.words("b") { $0.color = .init(hex: 0x888888); $0.size = 10 },
                 Self.words("c"),
             ]),
         ])
