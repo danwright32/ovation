@@ -81,7 +81,7 @@ UNDOINGSAVES="$([ -x "./$TARGET" ] && "./$TARGET" --list-bare-save-allowed 2>/de
 UNDOINGSAVES_COUNT="$(printf '%s\n' "$UNDOINGSAVES" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
-    $((40 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
+    $((41 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
@@ -534,13 +534,14 @@ while IFS= read -r SNIPPET; do
     check_exit "$SNIPPET in a view's body is refused" 1 status_on "$VSBODY"
     check_exit "$SNIPPET in a Button's ACTION is refused too, where the drawing rule allows it" \
         1 status_on "$VSACTION"
-    # The bare save rule and the long lived context rule refuse these in an actor
-    # for their own reasons, so both are lifted here: this case measures the
-    # screen rule's scope.
+    # The bare save, long lived context and hand made context rules refuse these
+    # in an actor for their own reasons, so all three are lifted here: this case
+    # measures the screen rule's scope.
     check_exit "$SNIPPET in an actor is not this rule's business" \
-        0 status_on "$VSPLAIN" "$(printf '%s\n%s' \
+        0 status_on "$VSPLAIN" "$(printf '%s\n%s\n%s' \
             "Allocator.swift : a bare save # planted to measure the screen rule's scope" \
-            "Allocator.swift : a long lived context beside the undoing save # planted to measure the screen rule's scope")"
+            "Allocator.swift : a long lived context beside the undoing save # planted to measure the screen rule's scope" \
+            "Allocator.swift : a context made by hand # planted to measure the screen rule's scope")"
 done <<< "$VIEWSTORE"
 
 # The shape ovation#133 is actually about, written out whole: a press that
@@ -565,7 +566,7 @@ SWIFT
 check_exit "a press that writes the invoice through its own context is refused" \
     1 status_on "$ISSUING"
 check "and the refusal names the file and the line the context was made on" \
-    "$(run_on "$ISSUING" | grep -c 'InvoiceScreen.swift:8')" "1"
+    "$(run_on "$ISSUING" | grep -c 'InvoiceScreen.swift:8: .*(a screen writing the store)')" "1"
 check "and names the rule, which forbids something the others do not" \
     "$(run_on "$ISSUING" | grep -c '^a screen writing the store: ')" "1"
 check "and does not print the source line" \
@@ -610,9 +611,13 @@ actor InvoiceSender {
 SWIFT
 check "a refusal read through the actor's own context is refused, naming the file and the line" \
     "$(run_on "$STALEREAD" | grep -c -F -x '  Mail/InvoiceSender.swift:5: modelContext (a long lived context beside the undoing save)')" "1"
-FRESHREAD="$WORK/per-call-context"
-mkdir -p "$FRESHREAD/Mail"
-cat > "$FRESHREAD/Mail/InvoiceSender.swift" <<'SWIFT'
+# A CONTEXT MADE BY HAND (rule thirteen). The shape this branch first wrote, a
+# local context made for the call, is refused: nothing in the shape keeps it
+# alive or turns its autosave off. The same read handed a context by the read
+# helper passes.
+HANDMADE="$WORK/hand-made-context"
+mkdir -p "$HANDMADE/Mail"
+cat > "$HANDMADE/Mail/InvoiceSender.swift" <<'SWIFT'
 import SwiftData
 @ModelActor
 actor InvoiceSender {
@@ -624,7 +629,24 @@ actor InvoiceSender {
     }
 }
 SWIFT
-check_exit "the same read through a context made for the call passes" 0 status_on "$FRESHREAD"
+check "a read through a context made by hand is refused, naming the file, the line and the rule" \
+    "$(run_on "$HANDMADE" | grep -c -F -x '  Mail/InvoiceSender.swift:5: ModelContext( (a context made by hand)')" "1"
+FRESHREAD="$WORK/per-call-context"
+mkdir -p "$FRESHREAD/Mail"
+cat > "$FRESHREAD/Mail/InvoiceSender.swift" <<'SWIFT'
+import SwiftData
+@ModelActor
+actor InvoiceSender {
+    func send(_ id: PersistentIdentifier) throws {
+        try modelContainer.reading { reading in
+            guard let invoice = try reading.fetch(FetchDescriptor<Invoice>()).first else { return }
+            guard invoice.sentStatus == .notSent else { return }
+        }
+        try modelContainer.saveUndoingOnFailure { context in return {} }
+    }
+}
+SWIFT
+check_exit "the same read through the read helper passes" 0 status_on "$FRESHREAD"
 
 # ---------------------------------------------------------------------------
 # A CHARGED AMOUNT ADDED UP ON ITS OWN (ovation#956).

@@ -237,19 +237,17 @@ struct FailedSaveTests {
     }
 
     /// The seed runs at launch on a store with no service types, so it has a case of
-    /// its own, and the context it is handed must be left with nothing to save.
+    /// its own.
     @Test("the default service types seeded by a failed save are not stored by the next save")
     func afailedSeedIsNotLeftBehind() async throws {
         let container = try OvationSchema.container(inMemory: true)
-        let launching = ModelContext(container)
 
         await Self.failing(container) {
-            _ = try ServiceTypeSeed.seedIfEmpty(launching)
+            _ = try ServiceTypeSeed.seedIfEmpty(container)
         }
-        #expect(!launching.hasChanges, "the seed left its rows in the context it was handed")
         try Self.saveSomethingElse(in: container)
 
         #expect(try ModelContext(container).fetch(FetchDescriptor<ServiceType>()).isEmpty)
-        #expect(try ServiceTypeSeed.seedIfEmpty(launching) > 0, "a seed that writes nothing proves nothing here")
+        #expect(try ServiceTypeSeed.seedIfEmpty(container) > 0, "a seed that writes nothing proves nothing here")
     }
 }

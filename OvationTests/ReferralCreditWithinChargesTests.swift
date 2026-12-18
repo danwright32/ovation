@@ -300,7 +300,7 @@ struct ReferralCreditWithinChargesTests {
         struct Failed: Error {}
 
         SaveStandIns.set({ _ in throw Failed() }, for: draft.container)
-        await #expect(throws: (any Error).self) {
+        await #expect(throws: Failed.self) {
             try await times.setEnd(ClockTime(hour: 20, minute: 0), on: draft.longShoot, on: Self.day())
         }
         SaveStandIns.set(nil, for: draft.container)

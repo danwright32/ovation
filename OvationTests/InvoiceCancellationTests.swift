@@ -340,7 +340,7 @@ struct InvoiceCancellationTests {
     }
 
     @Test("a closing save that fails leaves nothing behind, so a retry is not refused as already closed")
-    func aFailedSaveIsUndone() throws {
+    func aFailedSaveIsUndone() async throws {
         struct DiskFull: Error {}
         let world = try World()
         let invoice = world.invoice(dayKey: "2026-06-01", sent: true, number: 11)
@@ -354,13 +354,19 @@ struct InvoiceCancellationTests {
                 return {}
             }
         }
-        try world.container.saveUndoingOnFailure { _ in {} }
+        #expect(try world.reread(invoice).closure == nil, "a closure that failed to save was stored")
 
-        #expect(try world.reread(invoice).closure == nil, "a closure that failed to save was stored later")
+        try await world.closer().cancel(id, reason: "the retry", on: .stamping(World.now), now: World.now)
+
+        guard case .cancelled(_, let reason) = try world.reread(invoice).closure else {
+            Issue.record("the retry did not cancel the invoice")
+            return
+        }
+        #expect(reason == "the retry", "the failed closure was stored by the retry's save")
     }
 
-    @Test("every save the closing writers make undoes itself on failure")
-    func everyClosingSaveUndoesItself() throws {
+    @Test("the closing writers call no save of their own, and write through the undoing save")
+    func closingWritersMakeNoSaveOfTheirOwn() throws {
         let source = try String(contentsOf: URL(fileURLWithPath: "\(#filePath)")
             .deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Ovation/Domain/InvoiceCloser.swift"), encoding: .utf8)

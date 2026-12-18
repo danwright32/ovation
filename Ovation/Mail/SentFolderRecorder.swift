@@ -59,7 +59,7 @@ actor SentFolderRecorder: SentFolderRecording {
 
     /// Every number carried by an invoice whose send is unsettled, once each, lowest first.
     func numbersToCheck() throws -> [InvoiceToCheck] {
-        let invoices = try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
+        let invoices = try modelContainer.reading { try $0.fetch(FetchDescriptor<Invoice>()) }
         let carriers = Dictionary(grouping: invoices.filter(Self.carriesItsNumber), by: { $0.number! })
         return carriers.keys.sorted().compactMap { number in
             let onIt = carriers[number] ?? []
@@ -109,7 +109,7 @@ actor SentFolderRecorder: SentFolderRecording {
     /// Judged by `isUnsettled`, the rule that decides what is read, so an invoice that
     /// is never read again (a closed one) is never stuck for ever.
     func stuck() throws -> [StuckInvoice] {
-        let invoices = try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>())
+        let invoices = try modelContainer.reading { try $0.fetch(FetchDescriptor<Invoice>()) }
         let carriers = Dictionary(grouping: invoices.filter(Self.carriesItsNumber).compactMap(\.number),
                                   by: { $0 }).mapValues(\.count)
         return invoices

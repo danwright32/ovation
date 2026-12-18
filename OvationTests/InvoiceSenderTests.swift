@@ -408,6 +408,25 @@ struct InvoiceSenderTests {
 
     // MARK: two presses at once
 
+    /// How long a held send waits for the other before the case fails. A send
+    /// refused before it reaches the hold never arrives, and without this the
+    /// other would wait for ever and hang the suite.
+    static let holdDeadline: Duration = .seconds(10)
+
+    /// Waits until `arrived` is true, or records a failure saying `waiting` once
+    /// `holdDeadline` has passed and stops waiting.
+    @MainActor
+    static func hold(until arrived: () -> Bool, waiting: @autoclosure () -> String) async {
+        let giveUp = ContinuousClock.now + holdDeadline
+        while !arrived() {
+            guard ContinuousClock.now < giveUp else {
+                Issue.record("a held send waited \(holdDeadline) for \(waiting()), so the hold gave up")
+                return
+            }
+            await Task.yield()
+        }
+    }
+
     /// Holds every send at the moment Gmail is made ready until `expected` sends
     /// have reached it, so each has made its refusals before any has written.
     @MainActor
@@ -418,7 +437,8 @@ struct InvoiceSenderTests {
         func route(_ gmail: FakeGmail) -> SendingRoute {
             SendingRoute(sender: gmail, ready: {
                 self.arrived += 1
-                while self.arrived < self.expected { await Task.yield() }
+                await InvoiceSenderTests.hold(until: { self.arrived >= self.expected },
+                                              waiting: "\(self.expected) sends to reach Gmail, and \(self.arrived) did")
                 return nil
             })
         }
@@ -461,7 +481,8 @@ struct InvoiceSenderTests {
         init(_ gate: MoneyWriteGate) { self.gate = gate }
         func hold() async {
             arrived += 1
-            while arrived < 2 && gate.waiting == 0 { await Task.yield() }
+            await InvoiceSenderTests.hold(until: { self.arrived >= 2 || self.gate.waiting > 0 },
+                                          waiting: "the other send to reach the write or queue on the gate")
         }
     }
 

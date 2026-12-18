@@ -247,6 +247,16 @@ takes an exemption with its reason; a save reached through another name for it
 is missed, and so is one made by a framework on the app's behalf, such as a
 context whose autosave is left on.
 
+RULE THIRTEEN, A CONTEXT MADE BY HAND (ovation#1013). Every context the app
+uses is made by one of two helpers in `Persistence/`: `saveUndoingOnFailure`
+for a write, and `ModelContainer.reading` (or `readingAcrossAwaits`) for a read.
+Each hands its context to a closure, so the context lives at least as long as
+the code using what it fetched, and each turns autosave off. A context made
+anywhere else is one more place that has to remember both, and the rule refuses
+`ModelContext(` in the app outside the two helpers' files, which are exempt by
+name. A context SwiftData itself hands the app, as a migration stage's is, is
+never made with the call and so is not refused.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -386,8 +396,18 @@ RULES = (
             "and a view's environment one, is never written through. A refusal read "
             "there is a read the write never sees, made before an await in which "
             "another write can run. Ask what decides a write again inside the write, "
-            "against the context it is handed, and read anything else through a "
-            "ModelContext(modelContainer) made for the call."
+            "against the context it is handed, and read anything else through "
+            "modelContainer.reading, which makes a context for that read."
+        ),
+    },
+    {
+        "name": "a context made by hand",
+        "tokens": ("ModelContext(",),
+        "because": (
+            "ovation#1013: a context is made by saveUndoingOnFailure for a write and by "
+            "ModelContainer.reading or readingAcrossAwaits for a read. Each hands it to "
+            "a closure, so it lives as long as the code using what it fetched, with "
+            "autosave off. Read inside modelContainer.reading { context in ... } instead."
         ),
     },
 )
@@ -919,17 +939,18 @@ DEFAULT_ALLOWLIST = (
     "Persistence/UndoingSave.swift : a bare save # this IS the undoing save: the one "
     "save every write goes through, in a context made for that write and dropped when "
     "it fails",
+    # THE TWO PLACES A CONTEXT IS MADE, which are the rule rather than exceptions
+    # to it: every other read and write takes its context from one of them.
+    "Persistence/UndoingSave.swift : a context made by hand # the undoing save makes the "
+    "context each write is made in, and drops it when the write fails",
+    "Persistence/StoreReads.swift : a context made by hand # the read helper makes the "
+    "context each read is made in, with autosave off, alive until the read returns",
     # A MIGRATION STAGE SAVES THE CONTEXT THE MIGRATION HANDS IT. No container is
     # open yet to make another context on, and a stage that throws stops the
     # migration, so its context is never saved again.
     "Persistence/OvationSchema.swift : a bare save # a migration stage saves the context "
     "SwiftData's migration hands it, before any container is open, and a stage that "
     "throws stops the migration with that context",
-    # A SAMPLE FOR THE REVIEW SHEET, in a store held in memory for that one sheet.
-    # A save that fails throws out of the builder, and the store goes with it.
-    "Document/ReviewSampleWorld.swift : a bare save # builds an in memory store for one "
-    "review sheet sample: a save that fails throws out of the builder and the store is "
-    "dropped with it",
     # A BACKUP CASE TAKES FILES AWAY ON PURPOSE. Each deletion in that file is the
     # loss or damage a case is about: a store file, a document, a manifest or the
     # backups folder gone before the service is asked about it. None of them is a

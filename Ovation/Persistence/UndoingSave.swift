@@ -39,9 +39,10 @@ extension ModelContainer {
         return answer()
     }
 
-    /// The same, for a write that awaits between reading and writing, which only a
-    /// suite's hook does. It runs on the caller's own actor, so the context never
-    /// leaves it.
+    /// The same, for a write whose work awaits between reading and writing. The
+    /// work runs on the caller's own actor, so the context never leaves it, and a
+    /// caller holding the money gate keeps every other money write out across
+    /// those awaits.
     func saveUndoingOnFailureAcrossAwaits<Answer>(
         isolation: isolated (any Actor)? = #isolation,
         using save: ((ModelContext) throws -> Void)? = nil,

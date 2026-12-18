@@ -88,7 +88,8 @@ actor CorrectionSender {
 
         // 1. THE REFUSALS, every one before anything is written and before Gmail is
         // made ready, which is where a browser can ask Dan to sign in.
-        if case .failure(let refusal) = prepare(asking, sender: sender, now: clock(), in: contextForOneTry()) {
+        let asked = modelContainer.reading { prepare(asking, sender: sender, now: clock(), in: $0) }
+        if case .failure(let refusal) = asked {
             return .refused(refusal.sentence)
         }
         if let unavailable = await route.ready() {
@@ -230,9 +231,11 @@ actor CorrectionSender {
         defer { gate.unlock() }
 
         var finished = Finished()
-        let waiting = try contextForOneTry().fetch(FetchDescriptor<SentMessage>())
-            .filter { $0.kind == .correction && $0.appliedAt == nil }
-            .map(\.id)
+        let waiting = try modelContainer.reading { context in
+            try context.fetch(FetchDescriptor<SentMessage>())
+                .filter { $0.kind == .correction && $0.appliedAt == nil }
+                .map(\.id)
+        }
         for id in waiting {
             // Only the apply and its save count as a correction that could not be
             // applied; a read that fails before them fails the pass.
@@ -379,7 +382,7 @@ actor CorrectionSender {
     private func begin(_ asked: Asked, sender: any MailSender, now: Date,
                        save: SettleSave?) -> Result<Begun, Refused> {
         let prepared: Prepared
-        switch prepare(asked, sender: sender, now: now, in: contextForOneTry()) {
+        switch modelContainer.reading({ prepare(asked, sender: sender, now: now, in: $0) }) {
         case .failure(let refusal): return .failure(refusal)
         case .success(let made): prepared = made
         }
@@ -497,17 +500,6 @@ actor CorrectionSender {
 
     /// The invoice or its correction was removed while the correction was going.
     private struct AcceptanceGone: Error {}
-
-    /// A context for one read. Every context the sender makes by hand comes from
-    /// here; its writes go through the undoing save, which makes its own.
-    ///
-    /// AUTOSAVE IS OFF, said here and not left to the default, so a read context
-    /// can never write anything by itself.
-    private func contextForOneTry() -> ModelContext {
-        let context = ModelContext(modelContainer)
-        context.autosaveEnabled = false
-        return context
-    }
 
     // FETCHED AND MATCHED, NEVER SUBSCRIPTED: a subscript on a removed row traps.
     private func invoice(_ id: PersistentIdentifier, in context: ModelContext) -> Invoice? {

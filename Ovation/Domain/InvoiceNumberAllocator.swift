@@ -289,7 +289,8 @@ actor InvoiceNumberAllocator {
 
         // READ BACK (L127). A batch the store does not hold in full is one the
         // report would describe as written while it is not.
-        let stored = try Self.allInvoices(in: ModelContext(modelContainer)).filter { $0.importBatchID == batch }.count
+        let stored = try modelContainer.reading { try Self.allInvoices(in: $0) }
+            .filter { $0.importBatchID == batch }.count
         guard stored == written.count else {
             throw QuickBooksImportWriteFailure.readBackDisagreed(batch: batch, wrote: written.count, found: stored)
         }
@@ -374,7 +375,7 @@ actor InvoiceNumberAllocator {
     /// FROM THE TOP DOWN, because `release` gives back only the highest number, so
     /// two reviews open at the quit would otherwise keep the lower for no reason.
     func releaseNumbersAbandonedReviewsHeld() throws -> AbandonedReviewSweep {
-        let held = try Self.allInvoices(in: ModelContext(modelContainer))
+        let held = try modelContainer.reading { try Self.allInvoices(in: $0) }
             .filter(\.numberHeldByAReview)
             .compactMap { invoice in invoice.number.map { ($0, invoice.persistentModelID) } }
             .sorted { $0.0 > $1.0 }
@@ -420,7 +421,7 @@ actor InvoiceNumberAllocator {
     /// The number the store holds for this invoice, read through a context of its
     /// own so it is what was saved rather than what any context still has.
     private func storedNumber(of id: UUID) throws -> Int64? {
-        try ModelContext(modelContainer).fetch(FetchDescriptor<Invoice>()).first { $0.id == id }?.number
+        try modelContainer.reading { try $0.fetch(FetchDescriptor<Invoice>()).first { $0.id == id }?.number }
     }
 }
 

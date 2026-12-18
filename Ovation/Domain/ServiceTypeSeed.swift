@@ -59,11 +59,11 @@ enum ServiceTypeSeed {
     /// happened: "seeded 3" and "already had some" are different facts, and a
     /// seeder that reports nothing is one nobody can tell ran (L98).
     ///
-    /// The write is made in a context of its own on `context`'s store, so a seed
-    /// whose save fails leaves nothing in `context` for a later save to store.
+    /// The write is made in a context of its own, so a seed whose save fails
+    /// leaves nothing for a later save to store.
     @discardableResult
-    static func seedIfEmpty(_ context: ModelContext) throws -> Int {
-        try context.container.saveUndoingOnFailure { written in
+    static func seedIfEmpty(_ container: ModelContainer) throws -> Int {
+        try container.saveUndoingOnFailure { written in
             var anyAtAll = FetchDescriptor<ServiceType>()
             anyAtAll.fetchLimit = 1
             guard try written.fetch(anyAtAll).isEmpty else { return { 0 } }

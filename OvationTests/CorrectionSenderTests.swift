@@ -461,20 +461,6 @@ struct CorrectionSenderTests {
         #expect(answered.autosaveSeen == [false])
     }
 
-    @Test("the sender makes every context in one place, and that place turns autosave off")
-    func theSenderMakesItsContextsInOnePlace() throws {
-        let file = URL(fileURLWithPath: "\(#filePath)").deletingLastPathComponent().deletingLastPathComponent()
-            .appending(path: "Ovation/Mail/CorrectionSender.swift")
-        let lines = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
-        let made = lines.indices.filter {
-            lines[$0].contains("ModelContext(") && !lines[$0].trimmingCharacters(in: .whitespaces).hasPrefix("//")
-        }
-
-        #expect(made.count == 1, "contexts are made on lines \(made.map { $0 + 1 }), so one can miss the setting")
-        let next = made.first.map { lines[$0 + 1] } ?? ""
-        #expect(next.contains("autosaveEnabled = false"), "the line after the one that makes a context: \(next)")
-    }
-
     // MARK: Dan's two answers
 
     /// A correction whose send Gmail never answered.
@@ -628,7 +614,7 @@ struct CorrectionSenderTests {
         let sender = CorrectionSender(modelContainer: world.container)
 
         SaveStandIns.set({ _ in throw FailingSave.Failed() }, for: world.container)
-        await #expect(throws: (any Error).self) {
+        await #expect(throws: FailingSave.Failed.self) {
             try await sender.itDidNotGoOut(invoice.persistentModelID)
         }
         SaveStandIns.set(nil, for: world.container)

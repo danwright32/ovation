@@ -114,11 +114,12 @@ extension InvoiceNumberAllocator {
 
     /// What reverting `batch` would remove and what would stop it, read now.
     func previewRevert(of batch: UUID) throws -> ImportRevertPreview {
-        let context = ModelContext(modelContainer)
-        let rows = try BatchRows(batch, in: context)
-        return ImportRevertPreview(batch: batch, invoices: rows.invoices.count,
-                                   lines: rows.invoices.map(\.lineItems.count).reduce(0, +),
-                                   payments: rows.payments.count, blockers: try rows.blockers(in: context))
+        try modelContainer.reading { context in
+            let rows = try BatchRows(batch, in: context)
+            return ImportRevertPreview(batch: batch, invoices: rows.invoices.count,
+                                       lines: rows.invoices.map(\.lineItems.count).reduce(0, +),
+                                       payments: rows.payments.count, blockers: try rows.blockers(in: context))
+        }
     }
 
     /// Removes every row `batch` wrote, or refuses and names every row that stops it.
@@ -130,10 +131,12 @@ extension InvoiceNumberAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        let first = ModelContext(modelContainer)
-        let rows = try BatchRows(batch, in: first)
-        guard !rows.invoices.isEmpty || !rows.payments.isEmpty else { return .nothingToRevert }
-        let found = try rows.blockers(in: first)
+        let found: [ImportRevertBlocker]? = try modelContainer.reading { first in
+            let rows = try BatchRows(batch, in: first)
+            guard !rows.invoices.isEmpty || !rows.payments.isEmpty else { return nil }
+            return try rows.blockers(in: first)
+        }
+        guard let found else { return .nothingToRevert }
         guard found.isEmpty else { return .refused(found) }
 
         let backup: URL
@@ -169,8 +172,10 @@ extension InvoiceNumberAllocator {
         // READ BACK (L127), through yet another fresh context: a revert that reports
         // success over rows still there would let the re-import refuse every number
         // for a reason nobody could see.
-        let survivors = try BatchRows(batch, in: ModelContext(modelContainer))
-        let left = survivors.invoices.count + survivors.payments.count
+        let left = try modelContainer.reading { context in
+            let survivors = try BatchRows(batch, in: context)
+            return survivors.invoices.count + survivors.payments.count
+        }
         guard left == 0 else { throw ImportRevertFailure.rowsSurvived(count: left) }
         return .reverted(invoices: invoices, payments: payments, backup: backup)
     }

@@ -331,7 +331,7 @@ struct OvationApp: App {
                 // could reach, because it must happen exactly once on an empty
                 // store and never again: a rename Dan makes from inside an
                 // invoice must not be undone by the next launch.
-                seed: { try ServiceTypeSeed.seedIfEmpty(ModelContext($0)) },
+                seed: { try ServiceTypeSeed.seedIfEmpty($0) },
                 // ovation#116. Written after the open that established it, so the
                 // next launch can refuse a downgrade before opening anything.
                 recordVersion: {
@@ -443,9 +443,8 @@ struct OvationApp: App {
             // draft from scratch a quit left with no client and nothing on it is open
             // on no screen.
             await BlankDraftsLeftAtQuit.discard(over: container, problems: store, now: Date())
-            let context = ModelContext(container)
             rosterPair = RosterLaunch.presenters(
-                fetchClients: { try context.fetch(FetchDescriptor<Client>()) },
+                fetchClients: { try container.reading { try $0.fetch(FetchDescriptor<Client>()) } },
                 write: RosterPresenter.writer(over: container),
                 problems: store,
                 now: Date())
