@@ -12,17 +12,22 @@ struct ClientBooking: Equatable, Identifiable, Sendable {
     let day: BusinessDate
     let name: String
     /// "7:00 to 9:00 PM", or nil where the store holds the booking's day and no
-    /// times.
+    /// times, which is every shoot drafted from a booking until the drafter keeps
+    /// the booked start and end (ovation#1074).
     let times: String?
 
     /// What is written under the calendar on this booking's day.
     var said: String { times.map { "\(name), booked \($0)" } ?? name }
 
     /// Every shoot this client has booked, earliest first.
+    ///
+    /// A booking is read through the invoices still open. One whose only invoice
+    /// was canceled or deleted marks no day; canceled and drafted again, it is
+    /// read from the draft that replaced it.
     static func of(_ client: Client?) -> [ClientBooking] {
         guard let client else { return [] }
         var seen = Set<String>()
-        return client.invoices.flatMap(\.shoots)
+        return client.invoices.filter { $0.closure == nil }.flatMap(\.shoots)
             .compactMap { shoot -> (booking: ClientBooking, starts: Date)? in
                 guard let key = shoot.bookingKey, let when = shoot.when else { return nil }
                 var times: String?

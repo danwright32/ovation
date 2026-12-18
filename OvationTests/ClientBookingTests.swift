@@ -99,4 +99,24 @@ struct ClientBookingTests {
 
         #expect(ClientBooking.of(world.client).map(\.id) == ["A", "B", "C", "D"])
     }
+
+    @Test("a booking whose only invoice is canceled or deleted marks no day, and one that is also on an open invoice still does")
+    func aBookingOnACanceledInvoiceIsNotMarked() throws {
+        let world = try World()
+        let closedOn = try Self.day("2026-09-01")
+        let canceled = world.invoice("Gala", when: .dayOnly(try Self.day("2026-08-08")), booking: "A")
+        canceled.closure = .cancelled(on: closedOn, reason: "The gala was called off")
+        let deleted = world.invoice("Open day", when: .dayOnly(try Self.day("2026-08-15")), booking: "B")
+        deleted.closure = .deleted(on: closedOn, reason: "Never billed")
+        // Canceled and drafted again: the same booking on the invoice that replaced it.
+        let replaced = world.invoice("Concert", when: .dayOnly(try Self.day("2026-08-22")), booking: "C")
+        replaced.closure = .cancelled(on: closedOn, reason: "Sent to the wrong address")
+        world.invoice("Concert", when: .dayOnly(try Self.day("2026-08-22")), booking: "C")
+        world.invoice("Side by Side concert", when: .dayOnly(try Self.day("2026-08-29")), booking: "D")
+
+        let booked = ClientBooking.of(world.client)
+
+        #expect(booked.map(\.id) == ["C", "D"])
+        #expect(booked.map(\.day.dayKey) == ["2026-08-22", "2026-08-29"])
+    }
 }
