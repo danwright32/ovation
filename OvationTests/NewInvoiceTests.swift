@@ -163,7 +163,7 @@ struct NewInvoiceTests {
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
             problems: problems, now: { noon },
-            makeReader: { ModelContext(container) },
+            readingFrom: container,
             readClients: { _ in throw CocoaError(.fileReadUnknown) })
     }
 
@@ -198,7 +198,7 @@ struct NewInvoiceTests {
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
             problems: problems, now: { Self.noon },
-            makeReader: { ModelContext(container) },
+            readingFrom: container,
             readClients: { reader in
                 if clientsFail { throw CocoaError(.fileReadUnknown) }
                 return try reader.fetch(FetchDescriptor<Client>())
@@ -230,7 +230,7 @@ struct NewInvoiceTests {
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
             problems: problems, now: { Self.noon },
-            makeReader: { ModelContext(container) },
+            readingFrom: container,
             readClients: { _ in throw CocoaError(.fileReadUnknown) })
         defer { source.stop() }
 

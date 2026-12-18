@@ -84,16 +84,18 @@ actor ReferralLedger {
         let key = bookingKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty else { throw ReferralRefusal.bookingKeyIsEmpty }
         guard hours > .zero else { throw ReferralRefusal.hoursAreNotPositive(asked: hours) }
-        guard let client = try find(clientID) else { throw ReferralRefusal.noSuchClient }
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let client = try Self.find(clientID, in: context) else { throw ReferralRefusal.noSuchClient }
 
-        guard try earning(forBooking: key) == nil else {
-            throw ReferralRefusal.alreadyEarnedForBooking(key: key)
+            guard try Self.earning(forBooking: key, in: context) == nil else {
+                throw ReferralRefusal.alreadyEarnedForBooking(key: key)
+            }
+
+            context.insert(ReferralLedgerEntry(
+                client: client, hours: hours, occurredOn: day,
+                earnedFromBookingKey: key, note: nil))
+            return {}
         }
-
-        modelContext.insert(ReferralLedgerEntry(
-            client: client, hours: hours, occurredOn: day,
-            earnedFromBookingKey: key, note: nil))
-        try modelContext.save()
     }
 
     /// Spends credit on one invoice. Once, ever, for that invoice.
@@ -102,9 +104,11 @@ actor ReferralLedger {
         onInvoice invoiceID: UUID, on day: BusinessDate
     ) throws {
         guard hours > .zero else { throw ReferralRefusal.hoursAreNotPositive(asked: hours) }
-        guard let client = try find(clientID) else { throw ReferralRefusal.noSuchClient }
-        try Self.recordSpend(hours, by: client, onInvoice: invoiceID, on: day, in: modelContext)
-        try modelContext.save()
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let client = try Self.find(clientID, in: context) else { throw ReferralRefusal.noSuchClient }
+            try Self.recordSpend(hours, by: client, onInvoice: invoiceID, on: day, in: context)
+            return {}
+        }
     }
 
     /// Writes a spend into the caller's context and leaves the save to the caller,
@@ -158,14 +162,15 @@ actor ReferralLedger {
     /// otherwise invent hours the client never earned.
     @discardableResult
     func returnSpend(onInvoice invoiceID: UUID, on day: BusinessDate) throws -> Hours {
-        let standing = try netSpent(onInvoice: invoiceID)
-        guard standing < .zero else { throw ReferralRefusal.noSpendOnInvoice(id: invoiceID) }
+        try modelContainer.saveUndoingOnFailure { context in
+            let standing = try Self.netSpent(onInvoice: invoiceID, in: context)
+            guard standing < .zero else { throw ReferralRefusal.noSpendOnInvoice(id: invoiceID) }
 
-        let giving = Hours(hundredths: -standing.hundredths)
-        try Self.recordReturn(giving, onInvoice: invoiceID, on: day,
-                              note: "Returned: the credit was taken off the invoice", in: modelContext)
-        try modelContext.save()
-        return giving
+            let giving = Hours(hundredths: -standing.hundredths)
+            try Self.recordReturn(giving, onInvoice: invoiceID, on: day,
+                                  note: "Returned: the credit was taken off the invoice", in: context)
+            return { giving }
+        }
     }
 
     /// Writes an entry giving `hours` of what was spent on one invoice back to the
@@ -215,15 +220,17 @@ actor ReferralLedger {
         guard !reason.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw ReferralRefusal.reasonIsEmpty
         }
-        guard let earned = try earning(forBooking: key) else {
-            throw ReferralRefusal.noEarningForBooking(key: key)
-        }
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let earned = try Self.earning(forBooking: key, in: context) else {
+                throw ReferralRefusal.noEarningForBooking(key: key)
+            }
 
-        modelContext.insert(ReferralLedgerEntry(
-            client: earned.client, hours: Hours(hundredths: -earned.hours.hundredths), occurredOn: day,
-            earnedFromBookingKey: nil,
-            note: "Withdrawn: \(reason.trimmingCharacters(in: .whitespacesAndNewlines))"))
-        try modelContext.save()
+            context.insert(ReferralLedgerEntry(
+                client: earned.client, hours: Hours(hundredths: -earned.hours.hundredths), occurredOn: day,
+                earnedFromBookingKey: nil,
+                note: "Withdrawn: \(reason.trimmingCharacters(in: .whitespacesAndNewlines))"))
+            return {}
+        }
     }
 
     /// What stands spent on one invoice, as a NEGATIVE number of hours, or zero
@@ -241,7 +248,7 @@ actor ReferralLedger {
     /// the balance itself is summed: the log is the record and a single entry is
     /// only part of it.
     private func netSpent(onInvoice invoiceID: UUID) throws -> Hours {
-        try Self.netSpent(onInvoice: invoiceID, in: modelContext)
+        try modelContainer.reading { try Self.netSpent(onInvoice: invoiceID, in: $0) }
     }
 
     private static func netSpent(onInvoice invoiceID: UUID, in context: ModelContext) throws -> Hours {
@@ -250,19 +257,19 @@ actor ReferralLedger {
             .reduce(Hours.zero) { $0 + $1.hours }
     }
 
-    private func allEntries() throws -> [ReferralLedgerEntry] {
-        try modelContext.fetch(FetchDescriptor<ReferralLedgerEntry>())
+    private static func allEntries(in context: ModelContext) throws -> [ReferralLedgerEntry] {
+        try context.fetch(FetchDescriptor<ReferralLedgerEntry>())
     }
 
-    private func earning(forBooking key: String) throws -> ReferralLedgerEntry? {
-        try allEntries().first { $0.earnedFromBookingKey == key }
+    private static func earning(forBooking key: String, in context: ModelContext) throws -> ReferralLedgerEntry? {
+        try allEntries(in: context).first { $0.earnedFromBookingKey == key }
     }
 
     /// NOT `self[id, as:]`. Handed the identifier of a row deleted since the
     /// caller read it, the subscript returns a non-nil object that traps on the
     /// first property read, which is the process dying rather than a refusal.
     /// Measured on the allocators in ovation#37.
-    private func find(_ id: PersistentIdentifier) throws -> Client? {
-        try modelContext.fetch(FetchDescriptor<Client>()).first { $0.persistentModelID == id }
+    private static func find(_ id: PersistentIdentifier, in context: ModelContext) throws -> Client? {
+        try context.fetch(FetchDescriptor<Client>()).first { $0.persistentModelID == id }
     }
 }

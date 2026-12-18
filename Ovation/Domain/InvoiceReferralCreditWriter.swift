@@ -46,64 +46,70 @@ actor InvoiceReferralCreditWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try open(invoiceID)
-        guard let client = invoice.client else {
-            throw InvoiceReferralCreditRefusal.noSuchClient
-        }
-        guard invoice.referralCredit == nil else {
-            throw InvoiceReferralCreditRefusal.creditIsAlreadyApplied
-        }
-
-        let ledger = ReferralLedger(modelContainer: modelContainer)
-        let standing = try await ledger.spendStanding(onInvoice: invoice.id)
-
-        let spending: Hours
-        if standing < .zero {
-            // A SPEND STANDS WITH NO CREDIT ON THE INVOICE, so this attempt is
-            // FINISHING the last one rather than starting a new one, and the hours
-            // come from the entry that is already there. Recomputing them would
-            // move the balance a second time and disagree with the ledger about
-            // what was spent, which nothing downstream could then reconcile.
-            spending = Hours(hundredths: -standing.hundredths)
-        } else {
-            // THE BALANCE IS ASKED FIRST, and the order is written down here
-            // because `InvoiceEditCommand` disables the menu entry in the same
-            // order and must say the same thing (L118). With neither a balance
-            // nor a charge, naming the charge would send Dan to add a line and
-            // leave him exactly as stuck, since the client still has nothing to
-            // spend (L111).
-            let banked = client.referralBalance
-            guard banked > .zero else { throw InvoiceReferralCreditRefusal.noCreditToSpend }
-            // The charged amount the invoice prints, so the credit fits inside the
-            // figure Dan sees (ovation#956).
-            let charges = invoice.pricing.charged
-            guard charges > .zero else {
-                throw InvoiceReferralCreditRefusal.nothingIsBeingCharged
+        // READ THROUGH A CONTEXT OF ITS OWN, so the decision sees what the store
+        // holds now, the ledger's own writes included.
+        try await modelContainer.readingAcrossAwaits { reading in
+            let invoice = try Self.open(invoiceID, in: reading)
+            guard let client = invoice.client else {
+                throw InvoiceReferralCreditRefusal.noSuchClient
             }
-            spending = min(banked, ReferralCredit.mostThatFits(in: charges,
-                                                               at: invoice.hourlyRate))
+            guard invoice.referralCredit == nil else {
+                throw InvoiceReferralCreditRefusal.creditIsAlreadyApplied
+            }
+
+            let ledger = ReferralLedger(modelContainer: modelContainer)
+            let standing = try await ledger.spendStanding(onInvoice: invoice.id)
+
+            let spending: Hours
+            if standing < .zero {
+                // A SPEND STANDS WITH NO CREDIT ON THE INVOICE, so this attempt is
+                // FINISHING the last one rather than starting a new one, and the hours
+                // come from the entry that is already there. Recomputing them would
+                // move the balance a second time and disagree with the ledger about
+                // what was spent, which nothing downstream could then reconcile.
+                spending = Hours(hundredths: -standing.hundredths)
+            } else {
+                // THE BALANCE IS ASKED FIRST, and the order is written down here
+                // because `InvoiceEditCommand` disables the menu entry in the same
+                // order and must say the same thing (L118). With neither a balance
+                // nor a charge, naming the charge would send Dan to add a line and
+                // leave him exactly as stuck, since the client still has nothing to
+                // spend (L111).
+                let banked = client.referralBalance
+                guard banked > .zero else { throw InvoiceReferralCreditRefusal.noCreditToSpend }
+                // The charged amount the invoice prints, so the credit fits inside the
+                // figure Dan sees (ovation#956).
+                let charges = invoice.pricing.charged
+                guard charges > .zero else {
+                    throw InvoiceReferralCreditRefusal.nothingIsBeingCharged
+                }
+                spending = min(banked, ReferralCredit.mostThatFits(in: charges,
+                                                                   at: invoice.hourlyRate))
+            }
+
+            // THE CREDIT'S OWN INITIALISER IS THE ONLY WAY ONE IS MADE, and it refuses
+            // a credit worth nothing. Reaching it takes a rate so small that no whole
+            // hundredth of an hour is chargeable, which is not a shape to write a
+            // second refusal for: this one names what happened.
+            guard let credit = ReferralCredit(hours: spending, at: invoice.hourlyRate,
+                                              earnedFrom: nil)
+            else { throw InvoiceReferralCreditRefusal.noCreditToSpend }
+
+            // THE LEDGER IS WRITTEN FIRST, and the order is the decision. Its entry
+            // carries the invoice as an idempotency key, so a crash between the two
+            // writes leaves a spend recorded with no credit on the invoice, which the
+            // branch above finishes. The other order leaves a credit on the invoice
+            // that the balance knows nothing about, and nothing can detect that (L33).
+            if standing == .zero {
+                try await ledger.spend(spending, for: client.persistentModelID,
+                                       onInvoice: invoice.id, on: day)
+            }
+
+            try modelContainer.saveUndoingOnFailure { context in
+                try Self.open(invoiceID, in: context).referralCredit = credit
+                return {}
+            }
         }
-
-        // THE CREDIT'S OWN INITIALISER IS THE ONLY WAY ONE IS MADE, and it refuses
-        // a credit worth nothing. Reaching it takes a rate so small that no whole
-        // hundredth of an hour is chargeable, which is not a shape to write a
-        // second refusal for: this one names what happened.
-        guard let credit = ReferralCredit(hours: spending, at: invoice.hourlyRate,
-                                          earnedFrom: nil)
-        else { throw InvoiceReferralCreditRefusal.noCreditToSpend }
-
-        // THE LEDGER IS WRITTEN FIRST, and the order is the decision. Its entry
-        // carries the invoice as an idempotency key, so a crash between the two
-        // writes leaves a spend recorded with no credit on the invoice, which the
-        // branch above finishes. The other order leaves a credit on the invoice
-        // that the balance knows nothing about, and nothing can detect that (L33).
-        if standing == .zero {
-            try await ledger.spend(spending, for: client.persistentModelID,
-                                   onInvoice: invoice.id, on: day)
-        }
-
-        invoice.referralCredit = credit
-        try modelContext.save()
     }
 
     /// Takes the referral credit off an invoice and gives the hours back.
@@ -124,19 +130,25 @@ actor InvoiceReferralCreditWriter {
         await gate.lock()
         defer { gate.unlock() }
 
-        let invoice = try open(invoiceID)
-        let ledger = ReferralLedger(modelContainer: modelContainer)
-        let standing = try await ledger.spendStanding(onInvoice: invoice.id)
-        guard invoice.referralCredit != nil || standing < .zero else {
-            throw InvoiceReferralCreditRefusal.noCreditIsApplied
-        }
+        // READ THROUGH A CONTEXT OF ITS OWN, so the decision sees what the store
+        // holds now, the ledger's own writes included.
+        try await modelContainer.readingAcrossAwaits { reading in
+            let invoice = try Self.open(invoiceID, in: reading)
+            let ledger = ReferralLedger(modelContainer: modelContainer)
+            let standing = try await ledger.spendStanding(onInvoice: invoice.id)
+            guard invoice.referralCredit != nil || standing < .zero else {
+                throw InvoiceReferralCreditRefusal.noCreditIsApplied
+            }
 
-        if invoice.referralCredit != nil {
-            invoice.referralCredit = nil
-            try modelContext.save()
-        }
-        if standing < .zero {
-            try await ledger.returnSpend(onInvoice: invoice.id, on: day)
+            if invoice.referralCredit != nil {
+                try modelContainer.saveUndoingOnFailure { context in
+                    try Self.open(invoiceID, in: context).referralCredit = nil
+                    return {}
+                }
+            }
+            if standing < .zero {
+                try await ledger.returnSpend(onInvoice: invoice.id, on: day)
+            }
         }
     }
 
@@ -150,8 +162,8 @@ actor InvoiceReferralCreditWriter {
     /// moves the total exactly as a discount does, so a sent invoice's credit is
     /// what the client was told, and an unsettled send may already be in an inbox
     /// (`Invoice.refuseUnlessUnsent` holds the rule).
-    private func open(_ invoiceID: PersistentIdentifier) throws -> Invoice {
-        guard let invoice = try modelContext.fetch(FetchDescriptor<Invoice>())
+    private static func open(_ invoiceID: PersistentIdentifier, in context: ModelContext) throws -> Invoice {
+        guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw InvoiceReferralCreditRefusal.noSuchInvoice }
 

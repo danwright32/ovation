@@ -244,12 +244,13 @@ struct YearEndExport {
 
         /// One read of a real store.
         static func read(_ container: ModelContainer) throws -> StoreContents {
-            let context = ModelContext(container)
-            return StoreContents(
-                invoices: try context.fetch(FetchDescriptor<Invoice>()),
-                expenses: try context.fetch(FetchDescriptor<Expense>()),
-                payments: try context.fetch(FetchDescriptor<Payment>()),
-                refunds: try context.fetch(FetchDescriptor<Refund>()))
+            try container.reading { context in
+                StoreContents(
+                    invoices: try context.fetch(FetchDescriptor<Invoice>()),
+                    expenses: try context.fetch(FetchDescriptor<Expense>()),
+                    payments: try context.fetch(FetchDescriptor<Payment>()),
+                    refunds: try context.fetch(FetchDescriptor<Refund>()))
+            }
         }
     }
 

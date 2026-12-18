@@ -77,7 +77,7 @@ struct InvoiceResendTests {
                                chargedUnder: TaxStatus?? = nil,
                                readiness: InvoiceSenderTests.Readiness = .init(),
                                sender: InvoiceSender? = nil,
-                               saveRecord: @escaping InvoiceSender.RecordSave = InvoiceSender.savingRecord,
+                               saveRecord: InvoiceSender.RecordSave? = nil,
                                findTarget: @escaping InvoiceSender.RecordFind = InvoiceSender.findingRecordTarget,
                                documents: URL? = InvoiceSenderTests.sharedDocuments.root)
         async -> InvoiceSendOutcome {
@@ -373,7 +373,7 @@ struct InvoiceResendTests {
 
     private static func reviewer(_ container: ModelContainer, gmail: InvoiceSenderTests.FakeGmail = .init(),
                                  settings: URL?,
-                                 saveRecord: @escaping InvoiceSender.RecordSave = InvoiceSender.savingRecord)
+                                 saveRecord: InvoiceSender.RecordSave? = nil)
         -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,

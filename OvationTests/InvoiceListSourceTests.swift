@@ -448,7 +448,7 @@ struct InvoiceListSourceTests {
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
             problems: problems, now: { Self.noon },
-            makeReader: { ModelContext(container) },
+            readingFrom: container,
             readInvoices: { reader in
                 if invoicesFail() { throw CocoaError(.fileReadUnknown) }
                 return try reader.fetch(FetchDescriptor<Invoice>())

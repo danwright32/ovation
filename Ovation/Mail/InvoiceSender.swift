@@ -37,10 +37,9 @@ actor InvoiceSender {
     ///
     /// A SEAM SO THAT SAVE CAN BE MADE TO FAIL (ovation#608). An in-memory store never
     /// refuses a save, so without it the path that says a reminder went but could not
-    /// be recorded had a tested sentence and had never once run (L1, L151). Every
-    /// caller but a test takes `savingRecord`.
+    /// be recorded had a tested sentence and had never once run (L1, L151). Nil, the
+    /// store's own save, for every caller but a test.
     typealias RecordSave = @Sendable (ModelContext) throws -> Void
-    static let savingRecord: RecordSave = { try $0.save() }
 
     /// Whether the invoice a reminder or copy is about is still in the store once
     /// Gmail has accepted it (ovation#70). A SEAM FOR THE SAME REASON `RecordSave` is
@@ -52,127 +51,146 @@ actor InvoiceSender {
         try context.fetch(FetchDescriptor<Invoice>()).contains { $0.persistentModelID == id }
     }
 
+    /// `beforeSavingAttempt` runs inside the attempt write, after the invoice was
+    /// read and before it is saved, for a suite that holds two sends there.
+    /// Nothing in the app passes it.
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
               approvedRecipients: [String],
               through route: SendingRoute, keepingIn documentsRoot: URL?,
-              clock: @Sendable () -> Date) async -> InvoiceSendOutcome {
+              clock: @Sendable () -> Date,
+              beforeSavingAttempt: (@Sendable () async -> Void)? = nil) async -> InvoiceSendOutcome {
         let sender = route.sender
-        guard let invoice = try? modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID }) else {
-            return .refused("That invoice is no longer there, so nothing was sent.")
-        }
-
-        // 1. THE REFUSALS, every one before anything is written.
-        switch invoice.sentStatus {
-        case .notSent: break
-        case .sent: return .refused("This invoice has already been sent, so it was not sent again.")
-        case .attempting, .couldNotDetermine:
-            return .refused("A send for this invoice has not settled, so it was not sent again.")
-        }
-        guard let number = invoice.number else {
-            return .refused("This invoice has no number yet, so nothing was sent.")
-        }
-        if let waiting = ReviewGate.refusal(for: invoice, footer: footer, launch: launch) {
-            return .refused(waiting)
-        }
-        // Bound first rather than read as `invoice.client?.member`: that form trips a
-        // compiler fault that depends on how files are batched (ovation#497).
-        let client = invoice.client
-        let recipients = settings.destination.recipients(forClient: client?.recipientsForInvoices ?? [])
-        guard !recipients.isEmpty else {
-            return .refused("This client has no address to send to, so nothing was sent.")
-        }
-        // WHO IT GOES TO IS WHO THE SHEET SHOWED (L64): a settings file or a client
-        // address changed since the sheet opened would send somewhere never approved.
-        guard recipients == approvedRecipients else {
-            return .refused(InvoiceMail.recipientsChanged)
-        }
-        // AND THE TAX STATUS IS THE ONE THE PAGE WAS RENDERED UNDER (review of
-        // ovation#600, L567). The attempt below records the status the invoice is
-        // charged under now; a correction on the client's page since the sheet
-        // opened would record a status the attached page does not show.
-        guard render.chargedUnder == invoice.taxStatusCharged else {
-            return .refused(InvoiceMail.taxStatusChanged)
-        }
-        guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return .refused(InvoiceMail.emptyMessage)
-        }
-        guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
-                                              mimeType: "application/pdf", data: render.bytes),
-              let mail = OutgoingMail(to: recipients,
-                                      subject: InvoiceMail.subject(number: number,
-                                                                   shoots: invoice.shoots.map(\.name)),
-                                      body: message, attachments: [attachment])
-        else {
-            return .refused("The message could not be put together, so nothing was sent.")
-        }
-        do {
-            let size = try sender.measure(mail)
-            guard size.fits else {
-                return .refused("The invoice is too large for Gmail to send (\(size.encodedBytes) bytes of \(size.limitBytes)), so nothing was sent.")
+        return await modelContainer.readingAcrossAwaits { reading -> InvoiceSendOutcome in
+            guard let invoice = try? Self.invoice(invoiceID, in: reading) else {
+                return .refused("That invoice is no longer there, so nothing was sent.")
             }
-        } catch {
-            return .refused("The message could not be measured for sending, so nothing was sent: \(error.localizedDescription)")
-        }
-        guard let documentsRoot else { return .refused(InvoiceMail.noDocumentsFolder) }
 
-        // GMAIL IS MADE READY after every refusal that needs no write and before anything
-        // is written, because making it ready is where a browser can ask Dan to sign in,
-        // and an ordinary refusal must never open one. Keeping the PDF is a write,
-        // so a disk that refuses it is found only after this. A failure here sends nothing.
-        if let unavailable = await route.ready() {
-            return .refused(unavailable.sentence)
-        }
+            // 1. THE REFUSALS, every one before anything is written.
+            if let underway = Self.alreadyUnderway(invoice.sentStatus) { return .refused(underway) }
+            guard let number = invoice.number else {
+                return .refused("This invoice has no number yet, so nothing was sent.")
+            }
+            if let waiting = ReviewGate.refusal(for: invoice, footer: footer, launch: launch) {
+                return .refused(waiting)
+            }
+            // Bound first rather than read as `invoice.client?.member`: that form trips a
+            // compiler fault that depends on how files are batched (ovation#497).
+            let client = invoice.client
+            let recipients = settings.destination.recipients(forClient: client?.recipientsForInvoices ?? [])
+            guard !recipients.isEmpty else {
+                return .refused("This client has no address to send to, so nothing was sent.")
+            }
+            // WHO IT GOES TO IS WHO THE SHEET SHOWED (L64): a settings file or a client
+            // address changed since the sheet opened would send somewhere never approved.
+            guard recipients == approvedRecipients else {
+                return .refused(InvoiceMail.recipientsChanged)
+            }
+            // AND THE TAX STATUS IS THE ONE THE PAGE WAS RENDERED UNDER (review of
+            // ovation#600, L567). The attempt below records the status the invoice is
+            // charged under now; a correction on the client's page since the sheet
+            // opened would record a status the attached page does not show.
+            guard render.chargedUnder == invoice.taxStatusCharged else {
+                return .refused(InvoiceMail.taxStatusChanged)
+            }
+            guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .refused(InvoiceMail.emptyMessage)
+            }
+            guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
+                                                  mimeType: "application/pdf", data: render.bytes),
+                  let mail = OutgoingMail(to: recipients,
+                                          subject: InvoiceMail.subject(number: number,
+                                                                       shoots: invoice.shoots.map(\.name)),
+                                          body: message, attachments: [attachment])
+            else {
+                return .refused("The message could not be put together, so nothing was sent.")
+            }
+            do {
+                let size = try sender.measure(mail)
+                guard size.fits else {
+                    return .refused("The invoice is too large for Gmail to send (\(size.encodedBytes) bytes of \(size.limitBytes)), so nothing was sent.")
+                }
+            } catch {
+                return .refused("The message could not be measured for sending, so nothing was sent: \(error.localizedDescription)")
+            }
+            guard let documentsRoot else { return .refused(InvoiceMail.noDocumentsFolder) }
 
-        // 2. THE PDF IS KEPT, then the attempt is written, both before the call. Kept
-        // first, so an attempt never stands for a send whose PDF could not be kept,
-        // and kept at all, so the PDF the client gets is the one Ovation holds
-        // whatever happens to the record after Gmail answers (ovation#949). The
-        // attempt names it, so a send Gmail never answers still points at the page
-        // the client may hold.
-        let kept: DocumentReference
-        do {
-            kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
-        } catch {
-            return .refused(InvoiceMail.notKept(error))
-        }
-        // RECORDED THROUGH THE INVOICE, so the attempt also records the tax status
-        // the render was taken under (ovation#482, PRD 51j1): what went out is what
-        // it says, whatever the client's page later corrects.
-        invoice.recordSendState(.attempting(SendAttempt(destination: recipients,
-                                                        wasRedirected: settings.destination.isRedirected,
-                                                        renderSHA256: render.sha256,
-                                                        startedAt: clock(), document: kept)))
-        do {
-            try modelContext.save()
-        } catch {
-            invoice.recordSendState(.notSent)
-            return .refused("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)")
-        }
+            // GMAIL IS MADE READY after every refusal that needs no write and before anything
+            // is written, because making it ready is where a browser can ask Dan to sign in,
+            // and an ordinary refusal must never open one. Keeping the PDF is a write,
+            // so a disk that refuses it is found only after this. A failure here sends nothing.
+            if let unavailable = await route.ready() {
+                return .refused(unavailable.sentence)
+            }
 
-        // 3. GMAIL, and the answer by its class.
-        let receipt: SentReceipt
-        do {
-            receipt = try await sender.send(mail)
-        } catch let refusal as GmailSendError {
-            return settle(invoice, as: .notSent, then: .refused(Self.sentence(for: refusal)))
-        } catch let refusal as MailSenderError {
-            return settle(invoice, as: .notSent,
-                          then: .refused("\(refusal.localizedDescription) Nothing was sent, and this is still a draft."))
-        } catch {
-            // NO ANSWER. Left attempting, deliberately: the message may have gone.
-            return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether it went. It will not be sent again until that is settled.")
-        }
+            // 2. THE PDF IS KEPT, then the attempt is written, both before the call. Kept
+            // first, so an attempt never stands for a send whose PDF could not be kept,
+            // and kept at all, so the PDF the client gets is the one Ovation holds
+            // whatever happens to the record after Gmail answers (ovation#949). The
+            // attempt names it, so a send Gmail never answers still points at the page
+            // the client may hold.
+            let kept: DocumentReference
+            do {
+                kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
+            } catch {
+                return .refused(InvoiceMail.notKept(error))
+            }
+            // RECORDED THROUGH THE INVOICE, so the attempt also records the tax status
+            // the render was taken under (ovation#482, PRD 51j1): what went out is what
+            // it says, whatever the client's page later corrects.
+            let attempt = SendAttempt(destination: recipients,
+                                      wasRedirected: settings.destination.isRedirected,
+                                      renderSHA256: render.sha256,
+                                      startedAt: clock(), document: kept)
+            // UNDER THE GATE EVERY WRITER OF AN INVOICE'S ROWS TAKES, so two senders
+            // cannot both read the invoice as a draft before either saves its attempt.
+            // Released before Gmail is called.
+            do {
+                let gate = MoneyWriteGates.gate(for: modelContainer)
+                await gate.lock()
+                defer { gate.unlock() }
+                try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
+                    guard let written = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
+                    // ASKED AGAIN IN THE WRITE: another press can have started a send
+                    // while this one waited for Gmail to be ready.
+                    if let underway = Self.alreadyUnderway(written.sentStatus) {
+                        throw RecordNotWritten.underway(underway)
+                    }
+                    written.recordSendState(.attempting(attempt))
+                    if let beforeSavingAttempt { await beforeSavingAttempt() }
+                    return {}
+                }
+            } catch RecordNotWritten.removed {
+                return .refused("That invoice is no longer there, so nothing was sent.")
+            } catch RecordNotWritten.underway(let sentence) {
+                return .refused(sentence)
+            } catch {
+                return .refused("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)")
+            }
 
-        let sentAt = clock()
-        // THE MESSAGE IS RECORDED IN THE SAME SAVE AS THE SENT STATE (ovation#596), so
-        // an invoice cannot be recorded as sent without who it went to, or the other
-        // way round; a save that fails loses both, and says so.
-        return settle(invoice, as: .sent(route: .ovationSentIt, at: sentAt),
-                      recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
-                                              receipt: receipt, kept: kept, figures: render.figures),
-                      then: .sent(at: sentAt, to: recipients))
+            // 3. GMAIL, and the answer by its class.
+            let receipt: SentReceipt
+            do {
+                receipt = try await sender.send(mail)
+            } catch let refusal as GmailSendError {
+                return settle(invoiceID, as: .notSent, then: .refused(Self.sentence(for: refusal)))
+            } catch let refusal as MailSenderError {
+                return settle(invoiceID, as: .notSent,
+                              then: .refused("\(refusal.localizedDescription) Nothing was sent, and this is still a draft."))
+            } catch {
+                // NO ANSWER. Left attempting, deliberately: the message may have gone.
+                return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether it went. It will not be sent again until that is settled.")
+            }
+
+            let sentAt = clock()
+            // THE MESSAGE IS RECORDED IN THE SAME SAVE AS THE SENT STATE (ovation#596), so
+            // an invoice cannot be recorded as sent without who it went to, or the other
+            // way round; a save that fails loses both, and says so.
+            return settle(invoiceID, as: .sent(route: .ovationSentIt, at: sentAt),
+                          recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
+                                                  receipt: receipt, kept: kept, figures: render.figures),
+                          then: .sent(at: sentAt, to: recipients))
+        }
     }
 
     /// The record of one message Gmail accepted, with the identifiers AS GMAIL
@@ -229,119 +247,124 @@ actor InvoiceSender {
                 approvedRecipients: [String], through route: SendingRoute,
                 keepingIn documentsRoot: URL?,
                 clock: @Sendable () -> Date,
-                saveRecord: RecordSave = InvoiceSender.savingRecord,
+                saveRecord: RecordSave? = nil,
                 findTarget: RecordFind = InvoiceSender.findingRecordTarget) async -> InvoiceSendOutcome {
         let sender = route.sender
-        guard let invoice = try? modelContext.fetch(FetchDescriptor<Invoice>())
-            .first(where: { $0.persistentModelID == invoiceID }) else {
-            return .refused("That invoice is no longer there, so nothing was sent.")
-        }
-        if let refusal = kind.refusal(for: invoice) { return .refused(refusal) }
-        guard let number = invoice.number else {
-            return .refused("This invoice has no number, so nothing was sent.")
-        }
-        if let waiting = ReviewGate.refusal(for: invoice, footer: footer, launch: launch) {
-            return .refused(waiting)
-        }
-        let client = invoice.client
-        let recipients = settings.destination.recipients(forClient: client?.recipientsForInvoices ?? [])
-        guard !recipients.isEmpty else {
-            return .refused("This client has no address to send to, so nothing was sent.")
-        }
-        guard recipients == approvedRecipients else {
-            return .refused(InvoiceMail.recipientsChanged)
-        }
-        // THE PAGE IS THE ONE THE INVOICE WAS CHARGED UNDER, the first send's rule
-        // (ovation#600): a page drawn under another status is a different bill.
-        guard render.chargedUnder == invoice.taxStatusCharged else {
-            return .refused(InvoiceMail.taxStatusChanged)
-        }
-        guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return .refused(InvoiceMail.emptyMessage)
-        }
-        // A REMINDER REPLIES ONTO THE SEND THAT ISSUED THE INVOICE, where Ovation
-        // recorded it (ovation#596); a copy starts its own thread.
-        let thread = Self.threading(kind, onto: invoice.issuingMessage)
-        guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
-                                              mimeType: "application/pdf", data: render.bytes),
-              let mail = OutgoingMail(to: recipients,
-                                      subject: kind.subject(number: number,
-                                                            shoots: invoice.shoots.map(\.name),
-                                                            onto: invoice.issuingMessage),
-                                      body: message, attachments: [attachment],
-                                      inReplyTo: thread?.inReplyTo, references: thread?.references,
-                                      threadId: thread?.threadId)
-        else {
-            return .refused("The message could not be put together, so nothing was sent.")
-        }
-        do {
-            let size = try sender.measure(mail)
-            guard size.fits else {
-                return .refused("The invoice is too large for Gmail to send (\(size.encodedBytes) bytes of \(size.limitBytes)), so nothing was sent.")
+        return await modelContainer.readingAcrossAwaits { reading -> InvoiceSendOutcome in
+            guard let invoice = try? Self.invoice(invoiceID, in: reading) else {
+                return .refused("That invoice is no longer there, so nothing was sent.")
             }
-        } catch {
-            return .refused("The message could not be measured for sending, so nothing was sent: \(error.localizedDescription)")
+            if let refusal = kind.refusal(for: invoice) { return .refused(refusal) }
+            guard let number = invoice.number else {
+                return .refused("This invoice has no number, so nothing was sent.")
+            }
+            if let waiting = ReviewGate.refusal(for: invoice, footer: footer, launch: launch) {
+                return .refused(waiting)
+            }
+            let client = invoice.client
+            let recipients = settings.destination.recipients(forClient: client?.recipientsForInvoices ?? [])
+            guard !recipients.isEmpty else {
+                return .refused("This client has no address to send to, so nothing was sent.")
+            }
+            guard recipients == approvedRecipients else {
+                return .refused(InvoiceMail.recipientsChanged)
+            }
+            // THE PAGE IS THE ONE THE INVOICE WAS CHARGED UNDER, the first send's rule
+            // (ovation#600): a page drawn under another status is a different bill.
+            guard render.chargedUnder == invoice.taxStatusCharged else {
+                return .refused(InvoiceMail.taxStatusChanged)
+            }
+            guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return .refused(InvoiceMail.emptyMessage)
+            }
+            // A REMINDER REPLIES ONTO THE SEND THAT ISSUED THE INVOICE, where Ovation
+            // recorded it (ovation#596); a copy starts its own thread.
+            let thread = Self.threading(kind, onto: invoice.issuingMessage)
+            guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
+                                                  mimeType: "application/pdf", data: render.bytes),
+                  let mail = OutgoingMail(to: recipients,
+                                          subject: kind.subject(number: number,
+                                                                shoots: invoice.shoots.map(\.name),
+                                                                onto: invoice.issuingMessage),
+                                          body: message, attachments: [attachment],
+                                          inReplyTo: thread?.inReplyTo, references: thread?.references,
+                                          threadId: thread?.threadId)
+            else {
+                return .refused("The message could not be put together, so nothing was sent.")
+            }
+            do {
+                let size = try sender.measure(mail)
+                guard size.fits else {
+                    return .refused("The invoice is too large for Gmail to send (\(size.encodedBytes) bytes of \(size.limitBytes)), so nothing was sent.")
+                }
+            } catch {
+                return .refused("The message could not be measured for sending, so nothing was sent: \(error.localizedDescription)")
+            }
+            guard let documentsRoot else { return .refused(InvoiceMail.noDocumentsFolder) }
+            if let unavailable = await route.ready() {
+                return .refused(unavailable.sentence)
+            }
+            let kept: DocumentReference
+            do {
+                kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
+            } catch {
+                return .refused(InvoiceMail.notKept(error))
+            }
+            let receipt: SentReceipt
+            do {
+                receipt = try await sender.send(mail)
+            } catch let refusal as GmailSendError {
+                return .refused(Self.resentSentence(for: refusal))
+            } catch let refusal as MailSenderError {
+                return .refused("\(refusal.localizedDescription) Nothing was sent.")
+            } catch {
+                return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether the \(kind.noun) went. Look in Gmail's Sent folder before sending it again.")
+            }
+            // RECORDED ONLY NOW, once Gmail accepted it (ovation#596, PRD 10c): the
+            // history lists what went, never what was tried. Nothing else is written, so
+            // the invoice's sent state is untouched whatever happens here.
+            let sentAt = clock()
+            // UNDER THE GATE EVERY WRITER OF AN INVOICE'S ROWS TAKES (ovation#70), and
+            // the invoice found again first: the network call above is long enough for
+            // a QuickBooks import revert to have removed it, and a record pointed at a
+            // removed invoice would be saved against nothing. Never held across Gmail.
+            let gate = MoneyWriteGates.gate(for: modelContainer)
+            await gate.lock()
+            defer { gate.unlock() }
+            // TWO OUTCOMES, NEVER ONE (L11): a read that failed says it failed and why,
+            // and only a read that worked and found nothing says the invoice is gone.
+            do {
+                try modelContainer.saveUndoingOnFailure(using: saveRecord) { context in
+                    let stillThere: Bool
+                    do {
+                        stillThere = try findTarget(context, invoiceID)
+                    } catch {
+                        throw RecordNotWritten.unreadable(error)
+                    }
+                    guard stillThere, let written = try Self.invoice(invoiceID, in: context) else {
+                        throw RecordNotWritten.removed
+                    }
+                    let record = Self.message(SentMessageKind(kind), to: recipients, at: sentAt, subject: mail.subject,
+                                              receipt: receipt, kept: kept, figures: render.figures)
+                    context.insert(record)
+                    record.invoice = written
+                    return {}
+                }
+            } catch RecordNotWritten.unreadable(let error) {
+                return .sent(at: sentAt, to: recipients,
+                             notRecorded: InvoiceMail.notRecorded(
+                                kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)"))
+            } catch RecordNotWritten.removed {
+                return .sent(at: sentAt, to: recipients,
+                             notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
+            } catch {
+                // IT WENT, and that is said first; what failed is only the record of it
+                // (L12).
+                return .sent(at: sentAt, to: recipients,
+                             notRecorded: InvoiceMail.notRecorded(kind.noun, error.localizedDescription))
+            }
+            return .sent(at: sentAt, to: recipients)
         }
-        guard let documentsRoot else { return .refused(InvoiceMail.noDocumentsFolder) }
-        if let unavailable = await route.ready() {
-            return .refused(unavailable.sentence)
-        }
-        let kept: DocumentReference
-        do {
-            kept = try DocumentStore(root: documentsRoot).store(render.bytes, extension: "pdf")
-        } catch {
-            return .refused(InvoiceMail.notKept(error))
-        }
-        let receipt: SentReceipt
-        do {
-            receipt = try await sender.send(mail)
-        } catch let refusal as GmailSendError {
-            return .refused(Self.resentSentence(for: refusal))
-        } catch let refusal as MailSenderError {
-            return .refused("\(refusal.localizedDescription) Nothing was sent.")
-        } catch {
-            return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether the \(kind.noun) went. Look in Gmail's Sent folder before sending it again.")
-        }
-        // RECORDED ONLY NOW, once Gmail accepted it (ovation#596, PRD 10c): the
-        // history lists what went, never what was tried. Nothing else is written, so
-        // the invoice's sent state is untouched whatever happens here.
-        let sentAt = clock()
-        // UNDER THE GATE EVERY WRITER OF AN INVOICE'S ROWS TAKES (ovation#70), and
-        // the invoice found again first: the network call above is long enough for
-        // a QuickBooks import revert to have removed it, and a record pointed at a
-        // removed invoice would be saved against nothing. Never held across Gmail.
-        let gate = MoneyWriteGates.gate(for: modelContainer)
-        await gate.lock()
-        defer { gate.unlock() }
-        // TWO OUTCOMES, NEVER ONE (L11): a read that failed says it failed and why,
-        // and only a read that worked and found nothing says the invoice is gone.
-        let stillThere: Bool
-        do {
-            stillThere = try findTarget(modelContext, invoiceID)
-        } catch {
-            return .sent(at: sentAt, to: recipients,
-                         notRecorded: InvoiceMail.notRecorded(
-                            kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)"))
-        }
-        guard stillThere else {
-            return .sent(at: sentAt, to: recipients,
-                         notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
-        }
-        let record = Self.message(SentMessageKind(kind), to: recipients, at: sentAt, subject: mail.subject,
-                                  receipt: receipt, kept: kept, figures: render.figures)
-        modelContext.insert(record)
-        record.invoice = invoice
-        do {
-            try saveRecord(modelContext)
-        } catch {
-            // IT WENT, and that is said first; what failed is only the record of it
-            // (L12). Rolled back so a half written record is not saved by the next
-            // write.
-            modelContext.rollback()
-            return .sent(at: sentAt, to: recipients,
-                         notRecorded: InvoiceMail.notRecorded(kind.noun, error.localizedDescription))
-        }
-        return .sent(at: sentAt, to: recipients)
     }
 
     /// Gmail's refusals of a reminder or a copy, which say nothing about a draft: the
@@ -360,20 +383,38 @@ actor InvoiceSender {
     /// Records how the attempt ended. A save that fails AFTER Gmail accepted leaves the
     /// invoice attempting, which is the honest state: it went, and Ovation could not write
     /// that down, so it needs a person rather than a guess (L12).
-    private func settle(_ invoice: Invoice, as status: SentStatus, recording message: SentMessage? = nil,
+    private func settle(_ invoiceID: PersistentIdentifier, as status: SentStatus,
+                        recording message: SentMessage? = nil,
                         then outcome: InvoiceSendOutcome) -> InvoiceSendOutcome {
-        invoice.recordSendState(status)
-        if let message {
-            modelContext.insert(message)
-            message.invoice = invoice
-        }
         do {
-            try modelContext.save()
+            try modelContainer.saveUndoingOnFailure { context in
+                guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
+                invoice.recordSendState(status)
+                if let message {
+                    context.insert(message)
+                    message.invoice = invoice
+                }
+                return {}
+            }
             return outcome
         } catch {
-            modelContext.rollback()
             return .couldNotTell("Gmail answered, and Ovation could not record the answer: \(error.localizedDescription). It will not be sent again until that is settled.")
         }
+    }
+
+    /// Why a first send cannot start from this state, or nil from a draft.
+    private static func alreadyUnderway(_ status: SentStatus) -> String? {
+        switch status {
+        case .notSent: return nil
+        case .sent: return "This invoice has already been sent, so it was not sent again."
+        case .attempting, .couldNotDetermine:
+            return "A send for this invoice has not settled, so it was not sent again."
+        }
+    }
+
+    /// FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since it was read.
+    private static func invoice(_ id: PersistentIdentifier, in context: ModelContext) throws -> Invoice? {
+        try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id }
     }
 
     private static func sentence(for refusal: GmailSendError) -> String {
@@ -556,5 +597,23 @@ enum InvoiceMail {
         default: reason = error.localizedDescription
         }
         return "Ovation could not keep a copy of this PDF (\(reason)), so nothing was sent."
+    }
+}
+
+/// Why the record of a send was not written, where that is not the save failing.
+private enum RecordNotWritten: LocalizedError {
+    /// The invoice could not be read back.
+    case unreadable(Error)
+    /// The invoice is no longer in the store.
+    case removed
+    /// Another send of the invoice started first; the sentence says which state it left.
+    case underway(String)
+
+    var errorDescription: String? {
+        switch self {
+        case .unreadable(let error): return error.localizedDescription
+        case .removed: return "the invoice was removed while it was going"
+        case .underway(let sentence): return sentence
+        }
     }
 }

@@ -215,15 +215,16 @@ struct ExportRunLog {
     /// read that answered false would silence the notice for as long as the read
     /// kept failing, and nothing anywhere would say so (L42, L98).
     static func storeHasSomethingToExport(_ container: ModelContainer) -> Bool {
-        let context = ModelContext(container)
-        var issued = FetchDescriptor<Invoice>(predicate: #Predicate { $0.number != nil })
-        issued.fetchLimit = 1
-        if let count = try? context.fetch(issued).count, count > 0 { return true }
+        container.reading { context in
+            var issued = FetchDescriptor<Invoice>(predicate: #Predicate { $0.number != nil })
+            issued.fetchLimit = 1
+            if let count = try? context.fetch(issued).count, count > 0 { return true }
 
-        var expenses = FetchDescriptor<Expense>()
-        expenses.fetchLimit = 1
-        guard let expenseCount = try? context.fetch(expenses).count else { return true }
-        return expenseCount > 0
+            var expenses = FetchDescriptor<Expense>()
+            expenses.fetchLimit = 1
+            guard let expenseCount = try? context.fetch(expenses).count else { return true }
+            return expenseCount > 0
+        }
     }
 
     // MARK: what to say about it

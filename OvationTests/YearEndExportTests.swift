@@ -527,6 +527,24 @@ struct YearEndExportTests {
         #expect(entry?.issue == nil)
     }
 
+    // MARK: reading the store
+
+    @Test("a read of the store returns what another context saved, and none of what it has not")
+    func areadSeesSavedRowsOnly() throws {
+        let world = try World()
+        world.invoice(dayKey: "2026-03-01", sent: true, number: 1)
+        world.expense(dayKey: "2026-04-01", amount: Money(dollars: 20))
+        try world.context.save()
+        world.expense(dayKey: "2026-04-02", amount: Money(dollars: 35))
+
+        let read = try YearEndExport.StoreContents.read(world.context.container)
+
+        #expect(read.invoices.map(\.number) == [1])
+        #expect(read.expenses.map(\.amount) == [Money(dollars: 20)])
+        #expect(read.payments.isEmpty)
+        #expect(read.refunds.isEmpty)
+    }
+
     // MARK: fixtures
 
     private final class World {

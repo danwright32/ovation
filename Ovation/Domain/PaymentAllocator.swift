@@ -207,47 +207,49 @@ actor PaymentAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard amount > .zero else { throw AllocationRefusal.amountIsNotPositive(asked: amount) }
-        guard let payment = try find(paymentID, as: Payment.self) else {
-            throw AllocationRefusal.noSuchPayment
-        }
-        guard let invoice = try find(invoiceID, as: Invoice.self) else {
-            throw AllocationRefusal.noSuchInvoice
-        }
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
+            guard amount > .zero else { throw AllocationRefusal.amountIsNotPositive(asked: amount) }
+            guard let payment = try Self.find(paymentID, as: Payment.self, in: context) else {
+                throw AllocationRefusal.noSuchPayment
+            }
+            guard let invoice = try Self.find(invoiceID, as: Invoice.self, in: context) else {
+                throw AllocationRefusal.noSuchInvoice
+            }
 
-        // Read, decide and write, with nothing able to run between them because
-        // this actor is the only writer of allocations.
-        let free = payment.unallocated
-        guard amount <= free else {
-            throw AllocationRefusal.wouldTakeMoreThanArrived(unallocated: free, asked: amount)
+            // Read, decide and write, with nothing able to run between them because
+            // this actor is the only writer of allocations.
+            let free = payment.unallocated
+            guard amount <= free else {
+                throw AllocationRefusal.wouldTakeMoreThanArrived(unallocated: free, asked: amount)
+            }
+
+            // THE ORDER OF THE TWO CEILINGS IS FIXED, and the payment's comes first
+            // because it is the stronger claim: money nobody sent cannot be spent at
+            // all, whereas an invoice's ceiling is about where money that really
+            // arrived should go. A caller refused on one may then be refused on the
+            // other, and that is honest rather than tidy: each refusal names the
+            // number that actually binds it, and neither answers for the other (L11).
+            //
+            // IT READS WHAT IS OUTSTANDING, NOT THE TOTAL. `owed(on:)` is derived from
+            // the allocations that still stand, so two allocations that are each under
+            // the total and together are not are caught, and a release gives the room
+            // back with nothing having to remember to undo a flag.
+            let owed = Self.owed(on: invoice)
+            guard amount <= owed else {
+                throw AllocationRefusal.wouldExceedWhatIsOwed(outstanding: owed, asked: amount)
+            }
+
+            if let beforeWriting { await beforeWriting() }
+
+            // MONEY ALREADY RECEIVED AND NOT YET SPOKEN FOR IS HELD MONEY (PRD 14a), so
+            // an allocation made here, after the payment was recorded, is held money
+            // applied, and the invoice offers `Remove` on it (PRD 14i).
+            let allocation = PaymentAllocation(payment: payment, invoice: invoice,
+                                               amount: amount, allocatedOn: day,
+                                               source: .heldMoney)
+            context.insert(allocation)
+            return {}
         }
-
-        // THE ORDER OF THE TWO CEILINGS IS FIXED, and the payment's comes first
-        // because it is the stronger claim: money nobody sent cannot be spent at
-        // all, whereas an invoice's ceiling is about where money that really
-        // arrived should go. A caller refused on one may then be refused on the
-        // other, and that is honest rather than tidy: each refusal names the
-        // number that actually binds it, and neither answers for the other (L11).
-        //
-        // IT READS WHAT IS OUTSTANDING, NOT THE TOTAL. `owed(on:)` is derived from
-        // the allocations that still stand, so two allocations that are each under
-        // the total and together are not are caught, and a release gives the room
-        // back with nothing having to remember to undo a flag.
-        let owed = Self.owed(on: invoice)
-        guard amount <= owed else {
-            throw AllocationRefusal.wouldExceedWhatIsOwed(outstanding: owed, asked: amount)
-        }
-
-        if let beforeWriting { await beforeWriting() }
-
-        // MONEY ALREADY RECEIVED AND NOT YET SPOKEN FOR IS HELD MONEY (PRD 14a), so
-        // an allocation made here, after the payment was recorded, is held money
-        // applied, and the invoice offers `Remove` on it (PRD 14i).
-        let allocation = PaymentAllocation(payment: payment, invoice: invoice,
-                                           amount: amount, allocatedOn: day,
-                                           source: .heldMoney)
-        modelContext.insert(allocation)
-        try modelContext.save()
     }
 
     /// Records money that arrived for one sent invoice (ovation#510, PRD 51m), or for
@@ -287,42 +289,43 @@ actor PaymentAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard amount > .zero else { throw PaymentRecordingRefusal.amountIsNotPositive(asked: amount) }
-        guard let invoice = try find(invoiceID, as: Invoice.self) else {
-            throw PaymentRecordingRefusal.noSuchInvoice
-        }
-        if let earlier = try modelContext.fetch(FetchDescriptor<Payment>(
-            predicate: #Predicate { $0.id == press })).first {
-            let standing = earlier.activeAllocations.filter { $0.invoice?.id == invoice.id }
-            return RecordedPayment(payment: earlier.persistentModelID,
-                                   allocated: Money.sum(of: standing.map(\.amount)),
-                                   held: earlier.unallocated)
-        }
-        guard invoice.closure == nil else { throw PaymentRecordingRefusal.invoiceIsClosed }
-        let isDraft: Bool
-        switch invoice.sentStatus {
-        case .notSent: isDraft = true
-        case .sent: isDraft = false
-        case .attempting, .couldNotDetermine: throw PaymentRecordingRefusal.sendIsUnsettled
-        }
-        let owed = Self.owed(on: invoice)
-        guard owed > .zero || (isDraft && Self.ceiling(of: invoice) == .zero) else {
-            throw PaymentRecordingRefusal.nothingIsOwed
-        }
+        return try modelContainer.saveUndoingOnFailure { context in
+            guard amount > .zero else { throw PaymentRecordingRefusal.amountIsNotPositive(asked: amount) }
+            guard let invoice = try Self.find(invoiceID, as: Invoice.self, in: context) else {
+                throw PaymentRecordingRefusal.noSuchInvoice
+            }
+            if let earlier = try context.fetch(FetchDescriptor<Payment>(
+                predicate: #Predicate { $0.id == press })).first {
+                let standing = earlier.activeAllocations.filter { $0.invoice?.id == invoice.id }
+                return { RecordedPayment(payment: earlier.persistentModelID,
+                                         allocated: Money.sum(of: standing.map(\.amount)),
+                                         held: earlier.unallocated) }
+            }
+            guard invoice.closure == nil else { throw PaymentRecordingRefusal.invoiceIsClosed }
+            let isDraft: Bool
+            switch invoice.sentStatus {
+            case .notSent: isDraft = true
+            case .sent: isDraft = false
+            case .attempting, .couldNotDetermine: throw PaymentRecordingRefusal.sendIsUnsettled
+            }
+            let owed = Self.owed(on: invoice)
+            guard owed > .zero || (isDraft && Self.ceiling(of: invoice) == .zero) else {
+                throw PaymentRecordingRefusal.nothingIsOwed
+            }
 
-        let payment = Payment(client: invoice.client, amount: amount, method: method,
-                              receivedOn: day)
-        payment.id = press
-        modelContext.insert(payment)
-        let share = min(amount, max(owed, .zero))
-        if share > .zero {
-            modelContext.insert(PaymentAllocation(payment: payment, invoice: invoice,
-                                                  amount: share, allocatedOn: day,
-                                                  source: .recordedWithThePayment))
+            let payment = Payment(client: invoice.client, amount: amount, method: method,
+                                  receivedOn: day)
+            payment.id = press
+            context.insert(payment)
+            let share = min(amount, max(owed, .zero))
+            if share > .zero {
+                context.insert(PaymentAllocation(payment: payment, invoice: invoice,
+                                                 amount: share, allocatedOn: day,
+                                                 source: .recordedWithThePayment))
+            }
+            return { RecordedPayment(payment: payment.persistentModelID,
+                                     allocated: share, held: amount - share) }
         }
-        try modelContext.save()
-        return RecordedPayment(payment: payment.persistentModelID,
-                               allocated: share, held: amount - share)
     }
 
     /// Records a deposit for a client before any invoice exists to take it (ovation#96):
@@ -344,20 +347,21 @@ actor PaymentAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard amount > .zero else { throw PaymentRecordingRefusal.amountIsNotPositive(asked: amount) }
-        if let earlier = try modelContext.fetch(FetchDescriptor<Payment>(
-            predicate: #Predicate { $0.id == press })).first {
-            return RecordedPayment(payment: earlier.persistentModelID,
-                                   allocated: earlier.allocated, held: earlier.unallocated)
+        return try modelContainer.saveUndoingOnFailure { context in
+            guard amount > .zero else { throw PaymentRecordingRefusal.amountIsNotPositive(asked: amount) }
+            if let earlier = try context.fetch(FetchDescriptor<Payment>(
+                predicate: #Predicate { $0.id == press })).first {
+                return { RecordedPayment(payment: earlier.persistentModelID,
+                                         allocated: earlier.allocated, held: earlier.unallocated) }
+            }
+            guard let client = try Self.find(clientID, as: Client.self, in: context) else {
+                throw PaymentRecordingRefusal.noSuchClient
+            }
+            let payment = Payment(client: client, amount: amount, method: method, receivedOn: day)
+            payment.id = press
+            context.insert(payment)
+            return { RecordedPayment(payment: payment.persistentModelID, allocated: .zero, held: amount) }
         }
-        guard let client = try find(clientID, as: Client.self) else {
-            throw PaymentRecordingRefusal.noSuchClient
-        }
-        let payment = Payment(client: client, amount: amount, method: method, receivedOn: day)
-        payment.id = press
-        modelContext.insert(payment)
-        try modelContext.save()
-        return RecordedPayment(payment: payment.persistentModelID, allocated: .zero, held: amount)
     }
 
     /// Marks a check cleared on the day Mark cleared is pressed (PRD 15, 51n).
@@ -369,13 +373,16 @@ actor PaymentAllocator {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
-        guard let payment = try find(paymentID, as: Payment.self) else {
-            throw PaymentRecordingRefusal.noSuchPayment
+
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let payment = try Self.find(paymentID, as: Payment.self, in: context) else {
+                throw PaymentRecordingRefusal.noSuchPayment
+            }
+            guard payment.canBeCleared else { throw PaymentRecordingRefusal.hasNoClearedStep }
+            guard payment.clearedOn == nil else { return {} }
+            payment.markCleared(on: day)
+            return {}
         }
-        guard payment.canBeCleared else { throw PaymentRecordingRefusal.hasNoClearedStep }
-        guard payment.clearedOn == nil else { return }
-        payment.markCleared(on: day)
-        try modelContext.save()
     }
 
     /// Releases everything standing against one invoice, which is what deleting a
@@ -398,13 +405,15 @@ actor PaymentAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let invoice = try find(invoiceID, as: Invoice.self) else {
-            throw AllocationRefusal.noSuchInvoice
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let invoice = try Self.find(invoiceID, as: Invoice.self, in: context) else {
+                throw AllocationRefusal.noSuchInvoice
+            }
+            // The rule itself lives on the invoice, because `InvoiceCloser` needs the
+            // same one and each writer saves in its own context (L370).
+            invoice.releaseActiveAllocations(on: day)
+            return {}
         }
-        // The rule itself lives on the invoice, because `InvoiceCloser` needs the
-        // same one and each writer saves in its own context (L370).
-        invoice.releaseActiveAllocations(on: day)
-        try modelContext.save()
     }
 
     // MARK: a client's held money on an invoice (ovation#185, PRD 14g to 14k)
@@ -430,8 +439,9 @@ actor PaymentAllocator {
     /// After one pass every client either holds nothing, or has no single open
     /// invoice still owed, or has set that invoice aside with `Remove`, so a
     /// second pass finds nothing to do and saves nothing. It saves only when it
-    /// changed something, because its own save is itself a write the app reacts
-    /// to, and a pass that always saved would never stop.
+    /// changed something, which the undoing save sees for itself, because its own
+    /// save is itself a write the app reacts to, and a pass that always saved
+    /// would never stop.
     ///
     /// UNDER THE ONE GATE every writer of money takes (ovation#175), so a pass and
     /// a payment being recorded, a cancellation, or a second pass cannot both find
@@ -442,27 +452,28 @@ actor PaymentAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        var touched: [PersistentIdentifier] = []
-        for client in try modelContext.fetch(FetchDescriptor<Client>()) {
-            let live = client.invoices.filter { $0.closure == nil }
-            // AN INVOICE MAY NEVER TAKE MORE THAN IT IS OWED (ovation#108), and a
-            // draft's total moves as it is edited.
-            for invoice in live where Self.owed(on: invoice) < .zero {
-                if giveBack(over: invoice, on: day) { touched.append(invoice.persistentModelID) }
-            }
+        return try modelContainer.saveUndoingOnFailure { context in
+            var touched: [PersistentIdentifier] = []
+            for client in try context.fetch(FetchDescriptor<Client>()) {
+                let live = client.invoices.filter { $0.closure == nil }
+                // AN INVOICE MAY NEVER TAKE MORE THAN IT IS OWED (ovation#108), and a
+                // draft's total moves as it is edited.
+                for invoice in live where Self.owed(on: invoice) < .zero {
+                    if Self.giveBack(over: invoice, on: day, in: context) { touched.append(invoice.persistentModelID) }
+                }
 
-            let open = InvoiceStanding.invoicesOpenForHeldMoney(of: client, on: day)
-            guard open.count == 1, let only = open.first,
-                  only.heldMoneyRemovedOn == nil else { continue }
-            let fits = min(client.moneyHeld, Self.owed(on: only))
-            guard fits > .zero else { continue }
-            spread(fits, of: client, onto: only, on: day)
-            if !touched.contains(only.persistentModelID) {
-                touched.append(only.persistentModelID)
+                let open = InvoiceStanding.invoicesOpenForHeldMoney(of: client, on: day)
+                guard open.count == 1, let only = open.first,
+                      only.heldMoneyRemovedOn == nil else { continue }
+                let fits = min(client.moneyHeld, Self.owed(on: only))
+                guard fits > .zero else { continue }
+                Self.spread(fits, of: client, onto: only, on: day, in: context)
+                if !touched.contains(only.persistentModelID) {
+                    touched.append(only.persistentModelID)
+                }
             }
+            return { touched }
         }
-        if !touched.isEmpty { try modelContext.save() }
-        return touched
     }
 
     /// Puts the client's held money on this invoice, as much as fits: `Use it
@@ -480,38 +491,39 @@ actor PaymentAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let invoice = try find(invoiceID, as: Invoice.self) else {
-            throw HeldMoneyRefusal.noSuchInvoice
-        }
-        guard invoice.closure == nil else { throw HeldMoneyRefusal.invoiceIsClosed }
-        let alreadyOn = Money.sum(of: invoice.allocations
-            .filter { $0.releasedOn == nil && $0.isHeldMoney }.map(\.amount))
-        guard let client = invoice.client else { throw HeldMoneyRefusal.invoiceHasNoClient }
-        if alreadyOn > .zero,
-           Self.owed(on: invoice) <= .zero || client.moneyHeld <= .zero {
-            return HeldMoneyApplied(applied: alreadyOn, stillHeld: client.moneyHeld)
-        }
-        guard Self.isOpenForHeldMoney(invoice, on: day) else {
-            switch invoice.sentStatus {
-            case .couldNotDetermine, .attempting: throw HeldMoneyRefusal.sendIsUnsettled
-            case .notSent, .sent: throw HeldMoneyRefusal.nothingIsOwed
+        return try modelContainer.saveUndoingOnFailure { context in
+            guard let invoice = try Self.find(invoiceID, as: Invoice.self, in: context) else {
+                throw HeldMoneyRefusal.noSuchInvoice
             }
+            guard invoice.closure == nil else { throw HeldMoneyRefusal.invoiceIsClosed }
+            let alreadyOn = Money.sum(of: invoice.allocations
+                .filter { $0.releasedOn == nil && $0.isHeldMoney }.map(\.amount))
+            guard let client = invoice.client else { throw HeldMoneyRefusal.invoiceHasNoClient }
+            if alreadyOn > .zero,
+               Self.owed(on: invoice) <= .zero || client.moneyHeld <= .zero {
+                return { HeldMoneyApplied(applied: alreadyOn, stillHeld: client.moneyHeld) }
+            }
+            guard Self.isOpenForHeldMoney(invoice, on: day) else {
+                switch invoice.sentStatus {
+                case .couldNotDetermine, .attempting: throw HeldMoneyRefusal.sendIsUnsettled
+                case .notSent, .sent: throw HeldMoneyRefusal.nothingIsOwed
+                }
+            }
+            // AN UNPRICED DRAFT IS OPEN AND OWES AN AMOUNT NOBODY KNOWS YET
+            // (ovation#582), so nothing fits on it, and "nothing is owed" would be
+            // untrue. Asked before the arithmetic, which cannot tell the two apart.
+            guard !invoice.isUnpriced else { throw HeldMoneyRefusal.invoiceIsUnpriced }
+            let owed = Self.owed(on: invoice)
+            let fits = min(client.moneyHeld, owed)
+            guard fits > .zero else {
+                throw owed > .zero ? HeldMoneyRefusal.clientHoldsNothing : HeldMoneyRefusal.nothingIsOwed
+            }
+            Self.spread(fits, of: client, onto: invoice, on: day, in: context)
+            // PRESSING IT TAKES BACK AN EARLIER `Remove`, so Ovation may again keep this
+            // invoice's held money right by itself as its total moves.
+            invoice.heldMoneyRemovedOn = nil
+            return { HeldMoneyApplied(applied: alreadyOn + fits, stillHeld: client.moneyHeld) }
         }
-        // AN UNPRICED DRAFT IS OPEN AND OWES AN AMOUNT NOBODY KNOWS YET
-        // (ovation#582), so nothing fits on it, and "nothing is owed" would be
-        // untrue. Asked before the arithmetic, which cannot tell the two apart.
-        guard !invoice.isUnpriced else { throw HeldMoneyRefusal.invoiceIsUnpriced }
-        let owed = Self.owed(on: invoice)
-        let fits = min(client.moneyHeld, owed)
-        guard fits > .zero else {
-            throw owed > .zero ? HeldMoneyRefusal.clientHoldsNothing : HeldMoneyRefusal.nothingIsOwed
-        }
-        spread(fits, of: client, onto: invoice, on: day)
-        // PRESSING IT TAKES BACK AN EARLIER `Remove`, so Ovation may again keep this
-        // invoice's held money right by itself as its total moves.
-        invoice.heldMoneyRemovedOn = nil
-        try modelContext.save()
-        return HeldMoneyApplied(applied: alreadyOn + fits, stillHeld: client.moneyHeld)
     }
 
     /// Takes the client's held money back off this invoice, which is `Remove` on
@@ -537,22 +549,23 @@ actor PaymentAllocator {
         await gate.lock()
         defer { gate.unlock() }
 
-        guard let invoice = try find(invoiceID, as: Invoice.self) else {
-            throw HeldMoneyRefusal.noSuchInvoice
+        return try modelContainer.saveUndoingOnFailure { context in
+            guard let invoice = try Self.find(invoiceID, as: Invoice.self, in: context) else {
+                throw HeldMoneyRefusal.noSuchInvoice
+            }
+            // A CLOSED INVOICE'S FIGURES ARE NOT CHANGED BY THIS (ovation#589), exactly
+            // as `applyHeldMoney` refuses one. The screen offers no Remove on a closed
+            // invoice, but the guard lives with the write, not only the control (L42).
+            guard invoice.closure == nil else { throw HeldMoneyRefusal.invoiceIsClosed }
+            let standing = invoice.allocations.filter { $0.releasedOn == nil && $0.isHeldMoney }
+            guard !standing.isEmpty else {
+                if invoice.heldMoneyRemovedOn != nil { return { .zero } }
+                throw HeldMoneyRefusal.nothingToRemove
+            }
+            for allocation in standing { allocation.releasedOn = day }
+            invoice.heldMoneyRemovedOn = day
+            return { Money.sum(of: standing.map(\.amount)) }
         }
-        // A CLOSED INVOICE'S FIGURES ARE NOT CHANGED BY THIS (ovation#589), exactly
-        // as `applyHeldMoney` refuses one. The screen offers no Remove on a closed
-        // invoice, but the guard lives with the write, not only the control (L42).
-        guard invoice.closure == nil else { throw HeldMoneyRefusal.invoiceIsClosed }
-        let standing = invoice.allocations.filter { $0.releasedOn == nil && $0.isHeldMoney }
-        guard !standing.isEmpty else {
-            if invoice.heldMoneyRemovedOn != nil { return .zero }
-            throw HeldMoneyRefusal.nothingToRemove
-        }
-        for allocation in standing { allocation.releasedOn = day }
-        invoice.heldMoneyRemovedOn = day
-        try modelContext.save()
-        return Money.sum(of: standing.map(\.amount))
     }
 
     /// Takes off an invoice whatever its total no longer covers, held money first and
@@ -562,12 +575,12 @@ actor PaymentAllocator {
     /// WHICH MONEY GOES AND HOW A SHARE IS CUT ARE `MoneyGivenBack`'s and
     /// `Invoice.giveBack`'s, the plan and the write a correction's apply uses too
     /// (ovation#952), so money leaves an invoice by one rule whoever lowers its total.
-    private func giveBack(over invoice: Invoice, on day: BusinessDate) -> Bool {
+    private static func giveBack(over invoice: Invoice, on day: BusinessDate, in context: ModelContext) -> Bool {
         let isDraft: Bool
         if case .notSent = invoice.sentStatus { isDraft = true } else { isDraft = false }
         let plan = MoneyGivenBack.plan(taking: Money.zero - Self.owed(on: invoice),
                                        from: invoice.sharesThatCanGoBack, movingRecorded: isDraft)
-        return invoice.giveBack(plan, on: day, in: modelContext)
+        return invoice.giveBack(plan, on: day, in: context)
     }
 
     /// The most money this invoice may take: its total, or nothing while it waits on
@@ -603,8 +616,8 @@ actor PaymentAllocator {
     /// ITS CALLER HAS ALREADY BOUNDED THE AMOUNT by what the client holds and what
     /// the invoice owes, under the gate, so each allocation here fits both of
     /// PaymentAllocator's ceilings by construction.
-    private func spread(_ amount: Money, of client: Client, onto invoice: Invoice,
-                        on day: BusinessDate) {
+    private static func spread(_ amount: Money, of client: Client, onto invoice: Invoice,
+                               on day: BusinessDate, in context: ModelContext) {
         var left = amount
         let holding = client.payments
             .filter { $0.unallocated > .zero }
@@ -613,7 +626,7 @@ actor PaymentAllocator {
             let share = min(payment.unallocated, left)
             let allocation = PaymentAllocation(payment: payment, invoice: invoice, amount: share,
                                                allocatedOn: day, source: .heldMoney)
-            modelContext.insert(allocation)
+            context.insert(allocation)
             left = left - share
         }
     }
@@ -632,9 +645,9 @@ actor PaymentAllocator {
     /// race, not an exotic one, and the refusals for it were already written and
     /// already tested. They simply could not be reached. A fetch does not return
     /// a deleted row, so they can be.
-    private func find<T: PersistentModel>(
-        _ id: PersistentIdentifier, as type: T.Type
+    private static func find<T: PersistentModel>(
+        _ id: PersistentIdentifier, as type: T.Type, in context: ModelContext
     ) throws -> T? {
-        try modelContext.fetch(FetchDescriptor<T>()).first { $0.persistentModelID == id }
+        try context.fetch(FetchDescriptor<T>()).first { $0.persistentModelID == id }
     }
 }

@@ -94,6 +94,26 @@ struct BookingDrafterTests {
         return client
     }
 
+    // MARK: a failed save
+
+    @Test("a booking whose draft failed to save leaves no invoice, shoot or line for the next save to store")
+    func afailedDraftLeavesNothingBehind() async throws {
+        let container = try Self.store()
+        let record = try Self.record()
+        try Self.knownClient(in: container, downbeatID: record.client.id)
+
+        await FailingSaves.failing(container) {
+            _ = try await BookingDrafter(modelContainer: container)
+                .draft(from: record, at: Pricing.standardHourlyRate, on: Self.draftedOn, launchDay: Self.launchedEarlier)
+        }
+        try FailingSaves.saveSomethingElse(in: container)
+
+        #expect(try Self.invoices(in: container).isEmpty)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<Shoot>()).isEmpty)
+        #expect(try ModelContext(container).fetch(FetchDescriptor<LineItem>()).isEmpty)
+        #expect(try Self.clients(in: container).map(\.name).sorted() == ["A later client", "Ashgrove Chamber Players"])
+    }
+
     // MARK: what one booking becomes
 
     @Test("a queued booking becomes a draft for the client Ovation already holds")
