@@ -39,10 +39,13 @@ question can tell a shipped branch from an unshipped one.
 ## After a merge
 
 Run `bash scripts/check-installed-build.sh`. It compares the Ovation installed in
-/Applications with main and says how far behind it is (ovation#389). When it says
-BEHIND, tell Dan the installed app is missing that work and that
-`bash scripts/build-install.sh` reinstalls it; installing is his to run. Exit 2
-means there is no install record, which is its own answer, not a current install.
+/Applications with main and says how far behind it is (ovation#389). A BEHIND on
+its own is not a reason to tell Dan anything. Ask him to reinstall
+(`bash scripts/build-install.sh`, his to run) only when he has to, to do something
+in the app: a step of his there needs a change the installed app lacks. Then the
+reinstall goes beside that step, saying what it is for (Dan, 2026-12-16: "only ask
+me to reinstall if I have to in order to do something in the app"). Exit 2 means
+there is no install record, which is its own answer, not a current install.
 
 Then run `bash scripts/check-scheduled-runs.sh`, which asks GitHub whether each
 scheduled workflow is still running (ovation#387). It is asked here as well as in

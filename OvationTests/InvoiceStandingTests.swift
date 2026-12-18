@@ -300,15 +300,18 @@ struct InvoiceStandingTests {
 
     // MARK: the endings
 
-    @Test("a cancelled invoice reads as cancelled and lands in the cancelled band")
-    func acancelledInvoiceIsCancelled() throws {
+    @Test("a cancelled invoice reads as cancelled, and no band draws it")
+    func acancelledInvoiceIsDrawnNowhere() throws {
+        // PRD 13b, asserted through the reading of a stored invoice, so the
+        // closure canceling writes is the one that takes it off the list.
         let context = try Self.store()
         let invoice = Self.invoice(context)
         invoice.closure = .cancelled(on: Self.dayAfter, reason: "shoot did not happen")
         let standing = InvoiceStanding(of: invoice, today: Self.shootDay,
                                        couldSettleMoreThanOne: false)
         #expect(standing.ending == .cancelled)
-        #expect(InvoiceBand.allCases.filter { $0.claims(standing) } == [.cancelled])
+        #expect(!standing.isDrawn)
+        #expect(InvoiceBand.allCases.filter { $0.claims(standing) }.isEmpty)
     }
 
     @Test("a deleted draft reads as deleted, and no band draws it")

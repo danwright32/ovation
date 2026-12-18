@@ -104,6 +104,20 @@ struct DocumentStore {
     /// good is destroyed before its replacement exists (L5). The write fails and
     /// is reported by name instead.
     func store(_ data: Data, extension fileExtension: String) throws -> DocumentReference {
+        try storeNoting(data, extension: fileExtension).reference
+    }
+
+    /// A document as `storeNoting` left it.
+    struct Kept: Equatable {
+        let reference: DocumentReference
+        /// Whether a file stood at its path before this store, sound or not. One
+        /// that did may be named by a record written earlier.
+        let wasAlreadyThere: Bool
+    }
+
+    /// `store`, also saying whether a file already stood at the path, for a caller
+    /// that takes the file back when its own record of it cannot be saved.
+    func storeNoting(_ data: Data, extension fileExtension: String) throws -> Kept {
         let digest = Self.hash(of: data)
         let reference = DocumentReference(relativePath: Self.path(for: digest,
                                                                  extension: fileExtension),
@@ -114,13 +128,14 @@ struct DocumentStore {
             throw DocumentStoreError.pathRefused(reference.relativePath)
         }
 
-        if fileManager.fileExists(atPath: url.path) {
+        let wasAlreadyThere = fileManager.fileExists(atPath: url.path)
+        if wasAlreadyThere {
             // Every verdict listed, with no default branch, so a sixth outcome
             // added to `DocumentVerdict` fails the build here rather than landing
             // on whichever branch happens to be the default (L113).
             switch verify(reference) {
             case .verified:
-                return reference
+                return Kept(reference: reference, wasAlreadyThere: true)
             case .absent, .unreadable, .mismatch, .noHashRecorded, .pathRefused:
                 break
             }
@@ -142,7 +157,27 @@ struct DocumentStore {
             throw DocumentStoreError.couldNotWrite(reference.relativePath,
                                                    error.localizedDescription)
         }
-        return reference
+        return Kept(reference: reference, wasAlreadyThere: wasAlreadyThere)
+    }
+
+    /// Removes a file that `storeNoting` has just written, where the record that
+    /// was to name it could not be saved.
+    ///
+    /// ONLY EVER A FILE THAT WAS NOT ALREADY THERE. The path is derived from the
+    /// content, so a file that stood there before may be the document of a record
+    /// written earlier, and removing it would take that record's document. Such a
+    /// file is left, and so is anything else: the harmless mistake is a file
+    /// nothing names.
+    func takeBack(_ kept: Kept) throws {
+        guard !kept.wasAlreadyThere else { return }
+        guard let url = url(for: kept.reference) else {
+            throw DocumentStoreError.pathRefused(kept.reference.relativePath)
+        }
+        do {
+            try fileManager.removeItem(at: url)
+        } catch {
+            throw DocumentStoreError.couldNotRemove(kept.reference.relativePath, error.localizedDescription)
+        }
     }
 
     // MARK: reading
@@ -273,6 +308,5 @@ enum DocumentStoreError: Error, Equatable {
     case rootUnavailable(String)
     case pathRefused(String)
     case couldNotWrite(String, String)
-    /// The file is still there: its path, and what the system said.
     case couldNotRemove(String, String)
 }

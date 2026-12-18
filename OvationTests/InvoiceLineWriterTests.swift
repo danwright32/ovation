@@ -57,7 +57,7 @@ struct InvoiceLineWriterTests {
         let (container, invoiceID, typeID) = try Self.draft()
 
         try await InvoiceLineWriter(modelContainer: container)
-            .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID)
+            .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID, on: .stamping(Self.noon))
 
         let lines = try Self.read(invoiceID, in: container).lineItems
         #expect(lines.count == 1)
@@ -81,7 +81,7 @@ struct InvoiceLineWriterTests {
         let (container, invoiceID, typeID) = try Self.draft()
 
         try await InvoiceLineWriter(modelContainer: container)
-            .addLine(ofType: typeID, amount: Money(dollars: 75), to: invoiceID)
+            .addLine(ofType: typeID, amount: Money(dollars: 75), to: invoiceID, on: .stamping(Self.noon))
 
         let line = try #require(try Self.read(invoiceID, in: container).lineItems.first)
         #expect(line.hours == nil)
@@ -97,7 +97,7 @@ struct InvoiceLineWriterTests {
         let (container, invoiceID, typeID) = try Self.draft()
 
         try await InvoiceLineWriter(modelContainer: container)
-            .addLine(ofType: typeID, amount: .zero, to: invoiceID)
+            .addLine(ofType: typeID, amount: .zero, to: invoiceID, on: .stamping(Self.noon))
 
         #expect(try Self.read(invoiceID, in: container).lineItems.count == 1)
     }
@@ -116,7 +116,7 @@ struct InvoiceLineWriterTests {
 
         await #expect(throws: InvoiceLineRefusal.invoiceWasSent) {
             try await InvoiceLineWriter(modelContainer: container)
-                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID)
+                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID, on: .stamping(Self.noon))
         }
         #expect(try Self.read(invoiceID, in: container).lineItems.isEmpty)
     }
@@ -134,7 +134,7 @@ struct InvoiceLineWriterTests {
 
         await #expect(throws: InvoiceLineRefusal.serviceTypeIsRetired) {
             try await InvoiceLineWriter(modelContainer: container)
-                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID)
+                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID, on: .stamping(Self.noon))
         }
     }
 
@@ -147,7 +147,7 @@ struct InvoiceLineWriterTests {
 
         await #expect(throws: InvoiceLineRefusal.noSuchInvoice) {
             try await InvoiceLineWriter(modelContainer: container)
-                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID)
+                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID, on: .stamping(Self.noon))
         }
     }
 
@@ -160,7 +160,7 @@ struct InvoiceLineWriterTests {
 
         await #expect(throws: InvoiceLineRefusal.noSuchServiceType) {
             try await InvoiceLineWriter(modelContainer: container)
-                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID)
+                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID, on: .stamping(Self.noon))
         }
     }
 
@@ -185,7 +185,7 @@ struct InvoiceLineWriterTests {
 
         let writing = Task {
             try await InvoiceLineWriter(modelContainer: container)
-                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID)
+                .addLine(ofType: typeID, amount: Money(dollars: 150), to: invoiceID, on: .stamping(Self.noon))
         }
         // WAIT UNTIL IT IS DEMONSTRABLY QUEUED, which is what makes the absence
         // below mean something rather than meaning it had not started (L159).
@@ -257,7 +257,7 @@ struct InvoiceLineWriterTests {
             .first { $0.persistentModelID == booked.rush }).id
 
         try await InvoiceLineWriter(modelContainer: booked.container)
-            .editLine(booked.rush, summary: "Rush turnaround, 24 hours", hours: nil, unitAmount: Money(dollars: 200))
+            .editLine(booked.rush, summary: "Rush turnaround, 24 hours", hours: nil, unitAmount: Money(dollars: 200), on: .stamping(Self.noon))
 
         let invoice = try Self.read(booked.invoice, in: booked.container)
         let rush = try #require(invoice.lineItems.first { $0.persistentModelID == booked.rush })
@@ -271,7 +271,7 @@ struct InvoiceLineWriterTests {
     func aRemovedLineLeaves() async throws {
         let booked = try Self.booked()
 
-        try await InvoiceLineWriter(modelContainer: booked.container).removeLine(booked.rush)
+        try await InvoiceLineWriter(modelContainer: booked.container).removeLine(booked.rush, on: .stamping(Self.noon))
 
         let invoice = try Self.read(booked.invoice, in: booked.container)
         #expect(invoice.orderedLineItems.map(\.summary) == ["Photography"])
@@ -287,10 +287,10 @@ struct InvoiceLineWriterTests {
 
         await #expect(throws: InvoiceChargesRefusal.hoursComeFromTheShoot) {
             try await writer.editLine(booked.photography, summary: "Photography", hours: Hours(whole: 5),
-                                      unitAmount: Money(dollars: 250))
+                                      unitAmount: Money(dollars: 250), on: .stamping(Self.noon))
         }
         await #expect(throws: InvoiceChargesRefusal.lineChargesAShoot) {
-            try await writer.removeLine(booked.photography)
+            try await writer.removeLine(booked.photography, on: .stamping(Self.noon))
         }
 
         let invoice = try Self.read(booked.invoice, in: booked.container)
@@ -307,9 +307,9 @@ struct InvoiceLineWriterTests {
 
         await #expect(throws: InvoiceLineRefusal.invoiceWasSent) {
             if edit {
-                try await writer.editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: .zero)
+                try await writer.editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: .zero, on: .stamping(Self.noon))
             } else {
-                try await writer.removeLine(booked.rush)
+                try await writer.removeLine(booked.rush, on: .stamping(Self.noon))
             }
         }
 
@@ -327,9 +327,9 @@ struct InvoiceLineWriterTests {
 
         await #expect(throws: InvoiceLineRefusal.sendIsUnsettled) {
             if edit {
-                try await writer.editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: .zero)
+                try await writer.editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: .zero, on: .stamping(Self.noon))
             } else {
-                try await writer.removeLine(booked.rush)
+                try await writer.removeLine(booked.rush, on: .stamping(Self.noon))
             }
         }
         #expect(try Self.read(booked.invoice, in: booked.container).lineItems.count == 2)
@@ -345,7 +345,7 @@ struct InvoiceLineWriterTests {
         try context.save()
 
         await #expect(throws: InvoiceLineRefusal.noSuchLine) {
-            try await InvoiceLineWriter(modelContainer: booked.container).removeLine(booked.rush)
+            try await InvoiceLineWriter(modelContainer: booked.container).removeLine(booked.rush, on: .stamping(Self.noon))
         }
     }
 
@@ -357,7 +357,7 @@ struct InvoiceLineWriterTests {
 
         let writing = Task {
             try await InvoiceLineWriter(modelContainer: booked.container)
-                .editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: Money(dollars: 300))
+                .editLine(booked.rush, summary: "Rush", hours: nil, unitAmount: Money(dollars: 300), on: .stamping(Self.noon))
         }
         var queued = false
         for _ in 0 ..< 10_000 {

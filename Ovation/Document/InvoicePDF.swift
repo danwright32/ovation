@@ -254,6 +254,10 @@ enum InvoicePDF {
             head(document)
             strip(document)
             cursor += text(document.title, Self.title, x: left, top: cursor, width: width)
+            if let corrected = document.correctedLine {
+                cursor += pt(5)
+                cursor += text(corrected, Self.muted, x: left, top: cursor, width: width)
+            }
             cursor += pt(18)
             try items(document)
             cursor += pt(20)

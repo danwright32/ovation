@@ -24,6 +24,43 @@ struct DocumentStoreTests {
         #expect(try Data(contentsOf: url) == bytes)
     }
 
+    @Test("a file just written can be taken back, and one that was already there is left")
+    func onlyANewFileIsTakenBack() throws {
+        let scratch = try Scratch()
+        let store = DocumentStore(root: scratch.root)
+        let bytes = Data("a corrected invoice".utf8)
+
+        let first = try store.storeNoting(bytes, extension: "pdf")
+        #expect(!first.wasAlreadyThere)
+        try store.takeBack(first)
+        #expect(store.verify(first.reference) == .absent)
+
+        // Kept by an earlier record, then stored again by a writer whose own
+        // record fails: the file is the earlier record's and stays.
+        let earlier = try store.store(bytes, extension: "pdf")
+        let again = try store.storeNoting(bytes, extension: "pdf")
+        #expect(again.wasAlreadyThere)
+        try store.takeBack(again)
+        #expect(store.verify(earlier) == .verified)
+    }
+
+    @Test("a damaged file rewritten in place counts as already there, so it is never taken back")
+    func aRepairedFileIsNotTakenBack() throws {
+        let scratch = try Scratch()
+        let store = DocumentStore(root: scratch.root)
+        let bytes = Data("a corrected invoice".utf8)
+        let earlier = try store.store(bytes, extension: "pdf")
+        let url = try #require(store.url(for: earlier))
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path)
+        try Data("damaged".utf8).write(to: url)
+
+        let repaired = try store.storeNoting(bytes, extension: "pdf")
+        #expect(repaired.wasAlreadyThere)
+        try store.takeBack(repaired)
+
+        #expect(store.verify(earlier) == .verified)
+    }
+
     @Test("the same bytes stored twice are one file, not two")
     func contentAddressingDeduplicates() throws {
         // A re-import, a resend, or the same receipt arriving twice must not

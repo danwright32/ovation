@@ -179,7 +179,7 @@ actor InvoiceSender {
     /// REPORTED THEM (L127): a degraded one is nil, never the empty stand in the
     /// receipt carries, because a thread id of "" would be replied onto. It names the
     /// PDF kept before the call and the figures that page said.
-    private static func message(_ kind: SentMessageKind, to recipients: [String], at sentAt: Date,
+    static func message(_ kind: SentMessageKind, to recipients: [String], at sentAt: Date,
                                 subject: String, receipt: SentReceipt,
                                 kept: DocumentReference, figures: SentFigures) -> SentMessage {
         let thread = receipt.threadId.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -165,7 +165,7 @@ struct CancelAndRedraftTests {
         #expect(due == expected.dayKey)
     }
 
-    @Test("the cancelled invoice lands in the list's cancelled group and the draft in a draft group")
+    @Test("the cancelled invoice leaves the list and the draft lands in a draft group")
     func eachLandsInItsGroup() async throws {
         let world = try World()
         let invoice = world.sentInvoice(number: 1_200)
@@ -175,7 +175,7 @@ struct CancelAndRedraftTests {
 
         let old = try world.reread(invoice)
         let draft = try world.read(draftID)
-        #expect(World.bands(of: old) == [.cancelled])
+        #expect(World.bands(of: old).isEmpty, "the cancelled invoice is still on the list")
         let draftBands = World.bands(of: draft)
         #expect(draftBands.count == 1)
         #expect(draftBands.allSatisfy { [.draftShootToday, .draftNeedsSending, .draftShootAhead].contains($0) },

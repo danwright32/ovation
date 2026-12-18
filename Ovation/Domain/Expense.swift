@@ -72,7 +72,7 @@ enum ReceiptEvidence: Equatable, Hashable, Codable, Sendable {
     case importedWithoutOne
 }
 
-extension OvationSchemaV12 {
+extension OvationSchemaV13 {
     @Model
     final class Expense {
         var id: UUID = UUID()
@@ -217,7 +217,7 @@ extension OvationSchemaV12 {
 /// WHAT WRITES ONE, and the idempotency key that stops the credit being earned
 /// twice when a paid transition is re-crossed by an edit and resend or a cancel,
 /// refund and repay, is ovation#38.
-extension OvationSchemaV12 {
+extension OvationSchemaV13 {
     @Model
     final class ReferralLedgerEntry {
         var id: UUID = UUID()
@@ -272,5 +272,5 @@ extension OvationSchemaV12 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Expense = OvationSchemaV12.Expense
-typealias ReferralLedgerEntry = OvationSchemaV12.ReferralLedgerEntry
+typealias Expense = OvationSchemaV13.Expense
+typealias ReferralLedgerEntry = OvationSchemaV13.ReferralLedgerEntry

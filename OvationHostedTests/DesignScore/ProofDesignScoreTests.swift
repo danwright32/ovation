@@ -97,6 +97,40 @@ struct ProofDesignScoreTests {
         #expect(picture.near(x: 8, y: 50, 0xEF, 0xE8, 0xE3), "the band reached left of its slot")
     }
 
+    @Test("the chrome is drawn pixel for pixel, with no smoothing between its pixels, on a display of any scale")
+    func drawsTheChromeUnsmoothed() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "design-score-chrome-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // Every pixel unlike its neighbours, so any smoothing between pixels moves it. Each channel is
+        // kept inside what any display shows, since a color it cannot show comes back changed anyway.
+        let (width, height) = (96, 64)
+        var seed: UInt32 = 927
+        var chrome = [UInt8](repeating: 255, count: width * height * 4)
+        for at in stride(from: 0, to: chrome.count, by: 4) {
+            for channel in 0..<3 {
+                seed = seed &* 1_664_525 &+ 1_013_904_223
+                chrome[at + channel] = UInt8(40 + Int(seed >> 24) % 176)
+            }
+        }
+        try Pixels.write(chrome, width: width, height: height, to: folder.appending(path: "chrome.png"))
+        let spec = #"{"chrome": {"captured": "chrome.png", "slot": [88, 56, 8, 8]}, "fixture": "f.json"}"#
+        try Data(spec.utf8).write(to: folder.appending(path: "settled.json"))
+        let file = folder.appending(path: "framed.png")
+        try DesignScoreCapture.render(try DesignScoreSpec(url: folder.appending(path: "settled.json")).framed(Color.clear),
+                                      width: width, height: height, to: file)
+        let picture = try Pixels(file)
+        var moved = 0
+        for y in 0..<height {
+            for x in 0..<width {
+                let at = (y * width + x) * 4
+                if !picture.near(x: x, y: y, Int(chrome[at]), Int(chrome[at + 1]), Int(chrome[at + 2])) { moved += 1 }
+            }
+        }
+        #expect(moved == 0, "\(moved) of \(width * height) chrome pixels came back more than 8 levels from the picture")
+    }
+
     @Test("the proof screen as built, drawn for the design score")
     func matchesTheSettledDesign() throws {
         guard let folder = DesignScoreSpec.captureFolder else {
@@ -138,6 +172,22 @@ private struct Pixels {
         }
         guard drawn else { throw DesignScoreCaptureError.unreadable(url.path) }
         self.bytes = bytes
+    }
+
+    /// Writes eight bit RGBA in sRGB, `width` by `height`, as a PNG.
+    static func write(_ rgba: [UInt8], width: Int, height: Int, to url: URL) throws {
+        var bytes = rgba
+        guard let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let image = bytes.withUnsafeMutableBytes({ buffer in
+                  CGContext(data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                            bytesPerRow: width * 4, space: srgb,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+              }),
+              let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
+            throw DesignScoreCaptureError.unreadable(url.path)
+        }
+        CGImageDestinationAddImage(destination, image, nil)
+        guard CGImageDestinationFinalize(destination) else { throw DesignScoreCaptureError.unreadable(url.path) }
     }
 
     /// Within the score's own tolerance, 8 levels a channel, of the colour given.

@@ -6,8 +6,10 @@ import Testing
 /// THE PROPERTY TEST IS THE POINT, and the example tests below it are not a
 /// substitute for it. Examples confirm the states somebody thought of; the sweep
 /// is what catches the one nobody did, which is by definition the state whose
-/// records become unreachable. The list is the only way to reach an invoice, so a
-/// state in no band is not awkward, it is invisible (L45).
+/// records become unreachable. The list is where Dan looks for work, so a state in
+/// no band is not awkward, it is invisible there (L45). An ended invoice, deleted
+/// or canceled, is left out on purpose, and a canceled one stays on its client's
+/// page (PRD 13b, 13c).
 ///
 /// IT ASSERTS BOTH DIRECTIONS. A record claimed by two bands is drawn twice and
 /// makes every count over the list disagree with the list; a record claimed by
@@ -130,8 +132,7 @@ struct InvoiceBandTests {
         // the list disagrees with it, a record in none is unreachable (L53).
         #expect(claimedByNothing.isEmpty, """
             \(claimedByNothing.count) invoice states are in NO band, so an invoice \
-            in any of them cannot be reached from the only screen that reaches \
-            invoices:
+            in any of them is invisible on the list, where Dan looks for work:
             \(claimedByNothing.joined(separator: "\n"))
             """)
         #expect(claimedBySeveral.isEmpty, """
@@ -142,20 +143,37 @@ struct InvoiceBandTests {
             """)
     }
 
-    @Test("a deleted invoice is claimed by no band at all, and that is the only way out of the list")
-    func aDeletedInvoiceIsInNoBand() {
-        // The other half of the property above. Every deleted state must be
-        // claimed by nothing, and it is the ONLY state allowed to be.
+    @Test("an invoice that ended, deleted or canceled, is claimed by no band, and ending is the only way off the list")
+    func anEndedInvoiceIsInNoBand() {
+        // The other half of the property above. Every ended state must be
+        // claimed by nothing, and an ended state is the ONLY one allowed to be.
         for standing in Self.everyStanding where !standing.isDrawn {
             let claiming = InvoiceBand.allCases.filter { $0.claims(standing) }
             let bands = claiming.map(\.rawValue).joined(separator: " and ")
             #expect(claiming.isEmpty,
-                    "a deleted invoice is still drawn: \(Self.describe(standing)) -> \(bands)")
+                    "an ended invoice is still drawn: \(Self.describe(standing)) -> \(bands)")
         }
-        // And nothing but a deletion leaves the list, which is what keeps "absent"
-        // to one cause (L622).
+        // And nothing but an ending leaves the list, which keeps "absent" to the
+        // two causes somebody chose (L622).
         let drawn = Self.everyStanding.filter(\.isDrawn)
-        #expect(drawn.allSatisfy { it in it.ending != .deleted })
+        #expect(drawn.allSatisfy { it in it.ending == nil })
+    }
+
+    @Test("a canceled invoice is on the list in no state at all, sent or draft, paid or owed")
+    func aCanceledInvoiceIsOffTheList() {
+        // PRD 13b. It stays in its client's history, which reads the store and
+        // not these bands.
+        let canceled = Self.everyStanding.filter { $0.ending == .cancelled }
+        #expect(!canceled.isEmpty, "no canceled state was generated, so nothing below was asked")
+        // COUNTED, AND ONE SAMPLE NAMED, because every canceled state fails
+        // together when this fails and a line for each buries the reason.
+        let onTheList = canceled.filter { standing in
+            standing.isDrawn || InvoiceBand.allCases.contains { $0.claims(standing) }
+        }
+        #expect(onTheList.isEmpty, """
+            \(onTheList.count) of \(canceled.count) canceled states are still on the list, \
+            the first of them: \(onTheList.first.map(Self.describe) ?? "")
+            """)
     }
 
     @Test("every band is reachable, so none of them is a band nothing can ever be in")
@@ -257,7 +275,7 @@ struct InvoiceBandTests {
         #expect(InvoiceBand.allCases == [
             .toPlace, .checkNotClearedAfterSevenDays, .draftShootToday, .overdue, .draftNeedsSending, .checkNotCleared,
             .sayWhetherItWasSent, .sentAwaitingPayment, .draftShootAhead,
-            .paidOrCleared, .cancelled,
+            .paidOrCleared,
         ])
     }
 }
