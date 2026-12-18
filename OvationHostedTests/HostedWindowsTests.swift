@@ -57,7 +57,11 @@ struct HostedWindowsTests {
             }
         } matching: { issue in
             let said = String(describing: issue)
-            return said.contains("the planted case left a window open") && said.contains("\"Planted\"")
+            // Suites run in parallel, so the guard may name a case running beside this
+            // one: "the planted case, or a case running beside it (...), left a window open".
+            return said.contains("the planted case")
+                && said.contains("left a window open")
+                && said.contains("\"Planted\"")
         }
         #expect(!left.isVisible, "the guard named the window and left it on screen for the next case")
         left.close()
