@@ -121,6 +121,38 @@ enum BusinessCalendar {
         calendar.date(byAdding: .day, value: days, to: instant)
     }
 
+    /// How many days after a Sunday a business day falls, 0 for a Sunday, or nil
+    /// where its key is not a calendar day.
+    static func daysAfterSunday(_ day: BusinessDate) -> Int? {
+        guard let start = startOfDay(forDayKey: day.dayKey) else { return nil }
+        return calendar.component(.weekday, from: start) - 1
+    }
+
+    /// Noon on a business day, or nil where its key is not a calendar day. A
+    /// control that shows a day is handed this instant, which is the same day in
+    /// every zone a Mac is likely to be set to, where the day's first instant is
+    /// the day before anywhere west of New York.
+    static func noon(of day: BusinessDate) -> Date? {
+        guard let start = startOfDay(forDayKey: day.dayKey) else { return nil }
+        return calendar.date(bySettingHour: 12, minute: 0, second: 0, of: start)
+    }
+
+    /// "7:00 to 9:00 PM", the business clock times of two instants on a twelve
+    /// hour clock. The half of the day is written once where both share it.
+    static func clockSpan(from start: Date, to end: Date) -> String {
+        let from = twelveHour(start), until = twelveHour(end)
+        return from.half == until.half
+            ? "\(from.time) to \(until.time) \(until.half)"
+            : "\(from.time) \(from.half) to \(until.time) \(until.half)"
+    }
+
+    private static func twelveHour(_ instant: Date) -> (time: String, half: String) {
+        let parts = calendar.dateComponents([.hour, .minute], from: instant)
+        let hour = parts.hour ?? 0
+        return (String(format: "%d:%02d", hour % 12 == 0 ? 12 : hour % 12, parts.minute ?? 0),
+                hour < 12 ? "AM" : "PM")
+    }
+
     /// Which business day an instant fell on, as an ORDERED NUMBER.
     ///
     /// The same fact as `dayKey`, spelled so it can be compared and rotated on.

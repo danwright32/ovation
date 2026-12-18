@@ -150,46 +150,31 @@ struct DueDateControlTests {
 
     private static func panel(_ pressed: Pressed, asks: AnotherDatePanel.Asks = .due) -> AnotherDatePanel {
         AnotherDatePanel(asks: asks, due: "26 Nov 2026",
-                         example: BusinessCalendar.day(forKey: "2026-11-12")!,
+                         example: BusinessCalendar.day(forKey: "2026-11-12")!, booked: [],
                          refused: nil, save: { pressed.saved.append($0.dayKey) },
                          close: { pressed.closed += 1 })
     }
 
-    @Test("a date typed that cannot be read is refused by name, and the panel stays open")
-    func anUnreadableDateIsRefused() async throws {
-        let pressed = Pressed()
-        let panel = Self.panel(pressed)
-        ViewHosting.host(view: panel)
-        defer { ViewHosting.expel() }
-        try await panel.inspection.inspect { view in
-            try view.find(ViewType.TextField.self).setInput("next Tuesday")
-        }
-        try await panel.inspection.inspect { view in
-            try view.find(button: "Save").tap()
-        }
-        final class Seen { var words: [String] = [] }
-        let seen = Seen()
-        try await panel.inspection.inspect { view in
-            seen.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-        }
-        #expect(seen.words.contains("Not a date Ovation can read. Write it like 12 Nov 2026."))
-        #expect(pressed.saved.isEmpty)
-        #expect(pressed.closed == 0)
+    /// Noon of a day, which is what the date field is handed for it.
+    private static func noon(_ key: String) throws -> Date {
+        let day = try #require(BusinessCalendar.day(forKey: key))
+        return try #require(BusinessCalendar.noon(of: day))
     }
 
     /// SAVE IS A QUESTION UNTIL IT IS ANSWERED. The panel hands the date over and
     /// stays, because only whoever hears the writer's answer knows whether the date
     /// was saved, and a panel gone at the press has nowhere to say that it was not.
     /// Every date the panel can ask for is held to it, one added later included.
-    @Test("Save hands a date that can be read over and never closes the panel itself, whichever date it asks for",
+    @Test("Save hands the date in the field over and never closes the panel itself, whichever date it asks for",
           arguments: AnotherDatePanel.Asks.allCases)
     func saveNeverClosesThePanel(asks: AnotherDatePanel.Asks) async throws {
         let pressed = Pressed()
         let panel = Self.panel(pressed, asks: asks)
         ViewHosting.host(view: panel)
         defer { ViewHosting.expel() }
+        let third = try Self.noon("2026-12-03")
         try await panel.inspection.inspect { view in
-            try view.find(ViewType.TextField.self).setInput("3 Dec 2026")
+            try view.find(ViewType.DatePicker.self).select(date: third)
         }
         try await panel.inspection.inspect { view in
             try view.find(button: "Save").tap()
@@ -200,49 +185,27 @@ struct DueDateControlTests {
 
     /// A refusal answers the date that was in the field when Save was pressed, so an
     /// edit is what lets its holder drop it before the panel says it beside another.
-    @Test("an edit to the field is reported, and opening the panel is not one")
+    @Test("a change of the date is reported, from the field and from the calendar, and opening the panel is not one")
     func anEditIsReported() async throws {
         final class Heard { var edits = 0 }
         let heard = Heard()
         let panel = AnotherDatePanel(due: "26 Nov 2026", example: BusinessCalendar.day(forKey: "2026-11-12")!,
-                                     refused: "This invoice has been sent, so its date stays.",
+                                     booked: [], refused: "This invoice has been sent, so its date stays.",
                                      save: { _ in }, close: {}, edited: { heard.edits += 1 })
         ViewHosting.host(view: panel)
         defer { ViewHosting.expel() }
         try await panel.inspection.inspect { _ in }
         #expect(heard.edits == 0)
 
+        let third = try Self.noon("2026-12-03")
         try await panel.inspection.inspect { view in
-            try view.find(ViewType.TextField.self).setInput("next Tuesday")
-        }
-        for _ in 0..<200 where heard.edits == 0 {
-            try await Task.sleep(nanoseconds: 10_000_000)
+            try view.find(ViewType.DatePicker.self).select(date: third)
         }
         #expect(heard.edits == 1)
-    }
-
-    /// The date that cannot be read is the one in the field now, and the writer's
-    /// refusal was about a date that is no longer there.
-    @Test("a date that cannot be read is the one sentence the panel says, over a refusal of the date before it")
-    func onlyTheCurrentSentenceIsSaid() async throws {
-        let refusal = "This invoice has been sent, so its date stays."
-        let panel = AnotherDatePanel(due: "26 Nov 2026", example: BusinessCalendar.day(forKey: "2026-11-12")!,
-                                     refused: refusal, save: { _ in }, close: {})
-        ViewHosting.host(view: panel)
-        defer { ViewHosting.expel() }
         try await panel.inspection.inspect { view in
-            try view.find(ViewType.TextField.self).setInput("next Tuesday")
+            try view.find(viewWithAccessibilityIdentifier: DateCalendar.dayID("2026-12-10")).button().tap()
         }
-        try await panel.inspection.inspect { view in
-            try view.find(button: "Save").tap()
-        }
-        final class Seen { var words: [String] = [] }
-        let seen = Seen()
-        try await panel.inspection.inspect { view in
-            seen.words = view.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-        }
-        #expect(seen.words.contains("Not a date Ovation can read. Write it like 12 Nov 2026."))
-        #expect(!seen.words.contains(refusal))
+        #expect(heard.edits == 2)
     }
 
     @Test("Cancel closes the panel and saves nothing")
@@ -259,23 +222,31 @@ struct DueDateControlTests {
     }
 
     @Test("asked for a shoot's day the panel is titled When the shoot was over a Shoot date field holding the day it was")
-    func askedForAShootsDay() throws {
+    func askedForAShootsDay() async throws {
+        let pressed = Pressed()
         let panel = AnotherDatePanel(asks: .shootDay, due: "29 Aug 2026",
-                                     example: BusinessCalendar.day(forKey: "2026-08-29")!,
-                                     refused: nil, save: { _ in }, close: {})
+                                     example: BusinessCalendar.day(forKey: "2026-11-12")!, booked: [],
+                                     refused: nil, save: { pressed.saved.append($0.dayKey) }, close: {})
         let words = try Self.text(in: panel)
         #expect(words.contains("When the shoot was"))
         #expect(words.contains("Shoot date"))
         #expect(!words.contains("When this invoice is due"))
-        #expect(try panel.inspect().find(ViewType.TextField.self).input() == "29 Aug 2026")
+        #expect(try panel.inspect().find(ViewType.DatePicker.self).accessibilityLabel().string() == "Shoot date")
+
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+        try await panel.inspection.inspect { view in
+            try view.find(button: "Save").tap()
+        }
+        #expect(pressed.saved == ["2026-08-29"], "the field did not start on the day the shoot was")
     }
 
-    /// Why the last save did not happen is said in the panel, where the date is typed,
-    /// rather than swallowed (L109).
+    /// Why the last save did not happen is said in the panel, where the date is
+    /// picked, rather than swallowed (L109).
     @Test("a refused save is said in the panel")
     func aRefusalIsSaid() throws {
         let panel = AnotherDatePanel(due: "26 Nov 2026", example: BusinessCalendar.day(forKey: "2026-11-12")!,
-                                     refused: "This invoice has been sent, so its date stays.",
+                                     booked: [], refused: "This invoice has been sent, so its date stays.",
                                      save: { _ in }, close: {})
         #expect(try Self.text(in: panel).contains("This invoice has been sent, so its date stays."))
     }

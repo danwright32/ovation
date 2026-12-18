@@ -87,15 +87,6 @@ enum PaymentTerms {
         return resolved
     }
 
-    /// What the panel says about a value it could not read.
-    ///
-    /// IT SHOWS THE SHAPE RATHER THAN DESCRIBING IT, in the vocabulary of the
-    /// place the person is acting, which is the date already on screen (L399).
-    static func refusalSentence(showing day: BusinessDate) -> String {
-        let example = BusinessCalendar.shortDate(day) ?? "12 Nov 2026"
-        return "Not a date Ovation can read. Write it like \(example)."
-    }
-
     /// Which month a written name is, or nil.
     ///
     /// MATCHED ON THE FIRST THREE LETTERS, so "Nov" and "November" are one

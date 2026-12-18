@@ -98,13 +98,4 @@ struct PaymentTermsWritingTests {
         }
         #expect(checked == 365, "the walk covered \(checked) days, not the year")
     }
-
-    /// AND THE REFUSAL NAMES WHAT GOOD LOOKS LIKE, in the shape the reader is
-    /// already looking at, rather than describing a format (L399).
-    @Test("the refusal shows the shape rather than describing it")
-    func therefusalShowsTheShape() throws {
-        let said = PaymentTerms.refusalSentence(showing: try Self.day("2026-11-12"))
-
-        #expect(said == "Not a date Ovation can read. Write it like 12 Nov 2026.")
-    }
 }
