@@ -31,7 +31,7 @@ struct DeleteTestInvoiceFixture: Decodable {
 }
 
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct DeleteTestInvoiceDesignScoreTests {
 
     static let specPath = "OvationHostedTests/DesignScore/DeleteTestInvoice/built.json"

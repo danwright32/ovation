@@ -19,7 +19,7 @@ import ViewInspector
 /// `OvationTests/DeleteTestInvoiceTests.swift`. This holds that the value reaches
 /// the screen, in order, and that pressing its words does what they say.
 @MainActor
-@Suite(.timeLimit(.minutes(1)))
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct DeleteTestInvoicePanelTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)  // 12 Nov 2026
