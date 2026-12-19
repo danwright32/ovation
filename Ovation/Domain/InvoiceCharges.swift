@@ -13,7 +13,8 @@
 // came to, and no change below touches it. Applying or removing one is
 // `InvoiceReferralCreditWriter`'s. The one cut made here is
 // `Invoice.keepReferralCreditWithinCharges`, which every save of a draft's charges
-// asks, so a credit never holds more than the charges it sits inside.
+// and the apply of a correction ask, so a credit never holds more than the charges
+// it sits inside.
 //
 // THE CHANGES ARE PURE FUNCTIONS OF THE VALUE. Each returns a changed value or
 // refuses by name, and the actor that owns the save reads the invoice's value, asks
@@ -160,6 +161,15 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
         if credit.amount <= charged { return credit }
         let fits = min(credit.hours, ReferralCredit.mostThatFits(in: charged, at: hourlyRate))
         return credit.cut(to: fits, at: hourlyRate)
+    }
+
+    /// These charges with the credit `referralCreditThatFits` leaves: what an
+    /// invoice holds once they are written and its credit kept within them. A
+    /// correction is priced, drawn and refused as this (ovation#1019).
+    var withReferralCreditThatFits: InvoiceCharges {
+        var fitted = self
+        fitted.referralCredit = referralCreditThatFits
+        return fitted
     }
 
     /// Every reason WHAT IS CHARGED must not go out as it stands. An invoice's own
@@ -676,10 +686,8 @@ extension Invoice {
     /// ovation#1006, Dan's decision of 2026-12-16: the change to the charges is
     /// kept and the excess goes back, as a canceled invoice's hours do.
     ///
-    /// IT GIVES BACK NO MORE THAN STANDS SPENT on this invoice. A credit recorded
-    /// with no spend behind it, which an import can produce, is cut with nothing
-    /// returned, since returning hours nobody spent would invent them. Asked
-    /// again, it finds the credit already fits and writes nothing.
+    /// It gives back `referralHoursGivenBack(cuttingTo:in:)`. Asked again, it
+    /// finds the credit already fits and writes nothing.
     ///
     /// The caller must hold the money write gate, as `ReferralLedger.recordReturn`
     /// says.
@@ -688,15 +696,27 @@ extension Invoice {
         let fitting = charges.referralCreditThatFits
         guard fitting != credit else { return }
 
-        let cut = credit.hours.hundredths - (fitting?.hours.hundredths ?? 0)
-        let spent = -(try ReferralLedger.spendStanding(onInvoice: id, in: context)).hundredths
-        let returning = Hours(hundredths: min(cut, spent))
+        let returning = try referralHoursGivenBack(cuttingTo: fitting, in: context)
         referralCredit = fitting
         if returning > .zero {
             try ReferralLedger.recordReturn(
                 returning, onInvoice: id, on: day,
                 note: "Returned: the invoice's charges no longer hold the whole credit", in: context)
         }
+    }
+
+    /// The hours cutting this invoice's referral credit to `fitting` gives back to
+    /// the client's bank, read from `context` without writing.
+    ///
+    /// NO MORE THAN STANDS SPENT on this invoice. A credit recorded with no spend
+    /// behind it, which an import can produce, is cut with nothing returned, since
+    /// returning hours nobody spent would invent them.
+    func referralHoursGivenBack(cuttingTo fitting: ReferralCredit?, in context: ModelContext) throws -> Hours {
+        guard let credit = referralCredit else { return .zero }
+        let cut = credit.hours.hundredths - (fitting?.hours.hundredths ?? 0)
+        guard cut > 0 else { return .zero }
+        let spent = -(try ReferralLedger.spendStanding(onInvoice: id, in: context)).hundredths
+        return Hours(hundredths: max(min(cut, spent), 0))
     }
 
     /// New rows on this invoice for every shoot and line in `charges`, each line

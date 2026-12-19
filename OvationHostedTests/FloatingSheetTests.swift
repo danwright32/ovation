@@ -345,6 +345,67 @@ struct FloatingSheetTests {
         #expect(drawn.brightness(600, 20) > 0.99, "the title bar is dimmed")
     }
 
+    /// One of the invoice screen's own panels, drawn where the shell puts the invoice
+    /// screen: beside a white rail and under a white title bar, over green, so the
+    /// panel is the only light thing on the green and the dim shows on the white.
+    private static func drawOverTheInvoice(_ sheet: some View) throws -> InShell {
+        let shell = HStack(spacing: 0) {
+            Color.white.frame(width: OvationWindow.railWidth)
+            VStack(spacing: 0) {
+                Color.white.frame(height: ShellView.titleBarHeight)
+                Color(nsColor: Self.card).overlay { sheet }
+            }
+        }
+        .ovationWindowSpace()
+        let url = FileManager.default.temporaryDirectory
+            .appending(path: "invoice-panel-in-shell-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try OffscreenShot.capture(shell, size: shellWindow, scheme: .light, to: url)
+        let bitmap = try #require(NSBitmapImageRep(data: try Data(contentsOf: url)))
+        let scale = CGFloat(bitmap.pixelsWide) / shellWindow.width
+
+        // The panel's card is the palette's light background. The green behind it has
+        // no red in it, dimmed or not, so every pixel light in all three is the card.
+        var xs: [Int] = [], ys: [Int] = []
+        for y in stride(from: Int(ShellView.titleBarHeight * scale), to: bitmap.pixelsHigh, by: 2) {
+            for x in stride(from: Int(OvationWindow.railWidth * scale), to: bitmap.pixelsWide, by: 2) {
+                guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB),
+                      min(color.redComponent, color.greenComponent, color.blueComponent) > 0.85 else { continue }
+                xs.append(x)
+                ys.append(y)
+            }
+        }
+        let left = try #require(xs.min(), "no panel drawn"), right = try #require(xs.max())
+        let top = try #require(ys.min()), bottom = try #require(ys.max())
+        let box = CGRect(x: CGFloat(left) / scale, y: CGFloat(top) / scale,
+                         width: CGFloat(right - left) / scale, height: CGFloat(bottom - top) / scale)
+        return InShell(bitmap: bitmap, scale: scale, box: box)
+    }
+
+    /// The settled designs draw every panel the invoice asks with on one veil over
+    /// the whole window, `.newpanel`'s 210 points below its top and centered across
+    /// it, the rail included.
+    @Test("a panel the invoice asks with dims the rail and the title bar, and sits 210 points below the window's top, centered on the window",
+          arguments: ["the asking panel", "the line panel"])
+    func theInvoicesAskingPanelsReachTheWindow(_ which: String) throws {
+        let sheet = which == "the asking panel"
+            ? AnyView(InvoiceScreenView.askingSheet(.init(
+                panel: AskingPanelContent(title: "Cancel invoice 1042?", says: nil,
+                                          actions: [.init(id: "keep", word: "Keep it", look: .quiet)]),
+                press: { _ in }, escape: nil)))
+            : AnyView(InvoiceScreenView.lineSheet(
+                .init(line: UUID(), name: "Gallery prints", amount: "60.00"),
+                types: [], change: { _ in }, close: {}))
+        let drawn = try Self.drawOverTheInvoice(sheet)
+        let window = Self.shellWindow
+
+        #expect(abs(drawn.box.width - AskingPanel.width) <= 2, "the panel is \(drawn.box.width) wide")
+        #expect(abs(drawn.box.midX - window.width / 2) <= 2, "the panel's middle is \(drawn.box.midX) across")
+        #expect(abs(drawn.box.minY - 210) <= 2, "the panel's top is \(drawn.box.minY)")
+        #expect(drawn.brightness(100, 300) < 0.95, "the rail is not dimmed")
+        #expect(drawn.brightness(600, 20) < 0.95, "the title bar is not dimmed")
+    }
+
     /// The card's shadow is cast by its outline. Nothing drawn on the card casts one
     /// onto it, as the dark block would if the shadow were applied to each thing drawn,
     /// which SwiftUI's renderer does where a window does not.

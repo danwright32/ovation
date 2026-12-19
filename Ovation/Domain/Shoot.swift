@@ -28,7 +28,7 @@ enum ShootTimesMissing: String, CaseIterable, Hashable, Sendable {
     case start
 }
 
-extension OvationSchemaV14 {
+extension OvationSchemaV15 {
     @Model
     final class Shoot {
         var id: UUID = UUID()
@@ -83,7 +83,7 @@ extension OvationSchemaV14 {
         /// `shotFrom` gives, so nothing that prices a shoot reads them, and they are
         /// not part of `InvoiceCharges.Shoot`, the value pricing reads.
         ///
-        /// NIL ON EVERY SHOOT DRAFTED BEFORE VERSION 14 and on every shoot typed by
+        /// NIL ON EVERY SHOOT DRAFTED BEFORE VERSION 15 and on every shoot typed by
         /// hand: Dan chose on 2026-12-18 that those keep showing the name alone.
         var bookedStartsAt: Date?
         var bookedEndsAt: Date?
@@ -139,4 +139,4 @@ extension OvationSchemaV14 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Shoot = OvationSchemaV14.Shoot
+typealias Shoot = OvationSchemaV15.Shoot

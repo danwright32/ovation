@@ -228,7 +228,7 @@ struct CancelAndRedraftTests {
         let record = try World.record()
         let client = Client(name: "Ashgrove Chamber Players", taxStatus: .notExempt)
         client.downbeatClientID = record.client.id
-        client.email = "booking@ashgrove.example"
+        client.setEmail("booking@ashgrove.example")
         world.context.insert(client)
         try world.save()
         let drafter = BookingDrafter(modelContainer: world.container)

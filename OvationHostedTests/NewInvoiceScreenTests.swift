@@ -78,7 +78,7 @@ struct NewInvoiceScreenTests {
         let command = NewInvoiceCommand()
         let writes = Writes()
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let rail = ShellPresenter(selected: destination, rosterHasWork: { true })
         let root = RootView(
             presenter: LaunchPresenter(store: problems), store: problems,
@@ -116,7 +116,7 @@ struct NewInvoiceScreenTests {
         var made: [Client] = []
         for name in names {
             let client = Client(name: name, taxStatus: .notExempt)
-            client.email = "accounts@\(name.lowercased().filter(\.isLetter)).example"
+            client.setEmail("accounts@\(name.lowercased().filter(\.isLetter)).example")
             container.mainContext.insert(client)
             made.append(client)
         }
@@ -244,6 +244,33 @@ struct NewInvoiceScreenTests {
         #expect(head.words.contains("No client"))
         #expect(head.buttons == ["Choose", "Choose a kind", "Set the date of the work"])
         #expect(world.problems.open.isEmpty)
+    }
+
+    /// ovation#937. Through the shell the app builds, so the word in the empty
+    /// client picker reaches the same move the rail's Clients entry makes.
+    @Test("in a store with no clients, the client picker's way to the Clients screen takes the window there")
+    func theemptyClientPickerGoesToClients() async throws {
+        let world = try Self.world(clients: [], showing: .invoices)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+
+        let screen = try await Self.pressNewInvoice(in: world)
+        #expect(screen.presenter.fromScratch?.clients?.isEmpty == true,
+                "the draft was not given an empty list of clients")
+        let found = OpenClients()
+        try await world.shell.inspection.inspect { view in
+            found.press = try view.find(FromScratchHeading.self).actualView().openClients
+        }
+        let press = try #require(found.press, "the heading was given no way to the Clients screen")
+
+        press()
+
+        #expect(world.rail.selected == .clients)
+    }
+
+    @MainActor
+    final class OpenClients {
+        var press: (() -> Void)?
     }
 
     @Test("Review is not offered on the new draft, and the foot says the gate's sentence for what is missing first")
@@ -1058,7 +1085,8 @@ struct NewInvoiceScreenTests {
         #expect(held.count == 41)
         let list = directory.appending(path: "invoice-from-scratch-client-list.png")
         try OffscreenShot.capture(
-            FromScratchHeading.clientList(FromScratchHeading.clientRows(for: held), choose: { _ in }),
+            FromScratchHeading.clientList(FromScratchHeading.clientRows(for: held), openClients: nil,
+                                          choose: { _ in }),
             size: CGSize(width: 420, height: 400), scheme: .light, to: list)
         written += 1
         #expect(written == 7)

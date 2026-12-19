@@ -1,4 +1,4 @@
-// ovation#457. The one popup list, used twice.
+// ovation#457. The one popup list every picker in Ovation draws its choices with.
 //
 // THE DESIGN RECORD SAYS IT IS ONE OBJECT AND SAYS WHY. `docs/design/invoice.html`
 // builds the service types that hang off a line's description cell and the
@@ -8,12 +8,15 @@
 // the first stop being the single site" (L370, L613).
 //
 // IT IS A SHORT LIST OF CHOICES WITH AN OPTIONAL TRAILING ENTRY THAT ASKS A
-// QUESTION. That shape is the whole of what the two share, and the three dots on
-// that entry say a question is coming, which is the macOS convention and is true
-// at both sites: each one opens a panel rather than doing anything.
+// QUESTION. Three dots on that entry say a question is coming, which is the macOS
+// convention: each site that offers one opens a panel rather than doing anything.
 //
-// IT SETS ITS OWN FACE RATHER THAN INHERITING. Both call sites sit inside
-// something with a face of its own, the foot being monospace, and the design
+// AND IT ALWAYS SAYS WHY IT HAS NOTHING TO LIST (ovation#937). The sentence is a
+// required argument with no default, so no picker can be written that opens empty
+// and silent.
+//
+// IT SETS ITS OWN FACE RATHER THAN INHERITING. A site can sit inside something
+// with a face of its own, the foot being monospace, and the design
 // record records the consequence of inheriting: the terms were silently drawn in
 // the wrong one. This screen's rule is words in Archivo and figures in the mono
 // face, and a list carries both.
@@ -38,15 +41,33 @@ struct PopupList: View {
         var isCurrent: Bool = false
     }
 
+    /// What a list with no choice in it says in their place.
+    struct WhenEmpty {
+        let says: String
+        /// A word that goes where the remedy is, or nil where there is nowhere to go.
+        var go: Go?
+
+        struct Go {
+            let word: String
+            let press: () -> Void
+        }
+    }
+
     let choices: [Choice]
+    /// REQUIRED, WITH NO DEFAULT, so no list can be written that opens empty and
+    /// silent (ovation#937).
+    let whenEmpty: WhenEmpty
     /// The trailing entry's words, or nil where this list asks nothing.
     var asks: String?
-    /// What that entry does. Both call sites open a panel.
+    /// What that entry does. Each site that offers one opens a panel.
     var ask: (() -> Void)?
     let choose: (Choice) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if choices.isEmpty {
+                empty
+            }
             ForEach(choices) { choice in
                 Button { choose(choice) } label: { row(choice) }
                     .buttonStyle(WholeTarget())
@@ -55,24 +76,51 @@ struct PopupList: View {
                                                              : [.isButton])
             }
             if let asks, let ask {
-                Divider().overlay(OvationPalette.rule).padding(.vertical, 4)
-                // AN ENTRY OF THE LIST, SO AS WIDE AS THE LIST (ovation#615): the
-                // padding is inside the label, where a click on it lands.
-                Button(action: ask) {
-                    Text(asks)
-                        .font(.system(size: 13))
-                        .foregroundStyle(OvationPalette.soft)
-                        .padding(.horizontal, 16)
-                        .padding(.bottom, 5)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(WholeTarget())
+                trailing(asks, action: ask)
             }
         }
         .padding(.vertical, 5)
         .frame(minWidth: 186, alignment: .leading)
         .background(OvationPalette.chrome)
         .ovationAppearance()
+    }
+
+    /// The sentence in place of the choices, and the word that goes to the remedy.
+    ///
+    /// AS WIDE AS THE SETTLED DESIGN DRAWS IT, 280 (docs/design/settled/
+    /// empty-pickers.html), so the sentence wraps inside the list rather than
+    /// setting the popover's width to its own length on one line.
+    @ViewBuilder private var empty: some View {
+        Text(whenEmpty.says)
+            .font(.system(size: 13))
+            .foregroundStyle(OvationPalette.soft)
+            .lineSpacing(3)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
+            .frame(width: 280, alignment: .leading)
+            .accessibilityAddTraits(.isStaticText)
+        if let go = whenEmpty.go {
+            trailing(go.word, action: go.press)
+        }
+    }
+
+    /// An entry below a rule that does something other than choose: the same
+    /// treatment for a question and for a way to somewhere else.
+    @ViewBuilder private func trailing(_ words: String, action: @escaping () -> Void) -> some View {
+        Divider().overlay(OvationPalette.rule).padding(.vertical, 4)
+        // AN ENTRY OF THE LIST, SO AS WIDE AS THE LIST (ovation#615): the
+        // padding is inside the label, where a click on it lands.
+        Button(action: action) {
+            Text(words)
+                .font(.system(size: 13))
+                .foregroundStyle(OvationPalette.soft)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 5)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .buttonStyle(WholeTarget())
     }
 
     /// THE WORDS AND THE FIGURE KEEP THEIR OWN FACES, which is this screen's rule

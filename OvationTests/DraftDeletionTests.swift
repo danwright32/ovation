@@ -214,7 +214,7 @@ struct DraftDeletionTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .exempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let shot = try day("29 Aug 2026")
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,

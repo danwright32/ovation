@@ -39,7 +39,7 @@ struct InvoiceResendTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = container.mainContext
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-        invoice.client?.email = "booker@client.example"
+        invoice.client?.setEmail("booker@client.example")
         invoice.number = 1_123
         for shoot in invoice.shoots {
             shoot.shotFrom = ClockTime("19:00")
@@ -392,7 +392,8 @@ struct InvoiceResendTests {
         -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
-                               makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               loadSignature: SignatureFixtures.loads,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
                                clock: { noon }, saveRecord: saveRecord)
     }

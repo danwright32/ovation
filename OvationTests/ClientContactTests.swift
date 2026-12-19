@@ -23,8 +23,8 @@ struct ClientContactTests {
         email: String, contract: String? = nil
     ) -> Client {
         let c = Client(name: "A company", taxStatus: .notExempt)
-        c.email = email
-        c.contractEmail = contract
+        c.setEmail(email)
+        c.setContractEmail(contract)
         return c
     }
 
@@ -163,7 +163,7 @@ struct ClientContactTests {
         c.acknowledgeSharedAddress(on: .stamping(Self.day))
         #expect(!c.shareNeedsAnswering(against: ["office@shared.example"]))
 
-        c.email = "different@shared.example"
+        c.setEmail("different@shared.example")
         #expect(c.shareNeedsAnswering(against: ["different@shared.example"]),
                 "a new address is a new question, and the old answer does not cover it")
     }

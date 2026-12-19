@@ -1,4 +1,4 @@
-// ovation#1074. WHAT VERSION 13 HELD, frozen, so version 14 has something to migrate
+// ovation#1017. WHAT VERSION 13 HELD, frozen, so version 14 has something to migrate
 // FROM.
 //
 // THIS FILE IS HISTORY AND IS NEVER EDITED TO MATCH THE APP, for the reason
@@ -19,12 +19,12 @@
 // THE DIFFERENCE FROM VERSION 12 is what a sent correction records:
 // `SentMessage.appliedAt`, `establishedBy` and `replacedFigures`, and
 // `InvoiceCorrection.figuresSent` and `attemptBegun` (ovation#952). The difference
-// from version 14 is the absence of the booked start and end a shoot drafted from
-// a booking keeps, `Shoot.bookedStartsAt` and `bookedEndsAt` (ovation#1074).
+// from version 14 is the absence of the addresses a client used to be reached at,
+// `Client.pastAddresses` (ovation#1017).
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation every older
 // copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`, `SentStatus`,
-// `SentFigures`, `SendEvidence`, `SendAttempt`, `DocumentReference`,
+// `SentFigures`, `SendAttempt`, `SendEvidence`, `DocumentReference`,
 // `SentMessageKind` and the vocabularies are shared by every version, so a change
 // to one of THEM changes what this file describes, and the fingerprint pin is what
 // would say so.

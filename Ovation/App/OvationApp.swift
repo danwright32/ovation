@@ -474,8 +474,10 @@ struct OvationApp: App {
     /// so an ordinary refusal never opens a browser. The first send with no stored grant opens Google's consent page
     /// once; the grant is kept in the credentials folder for every send after. The one
     /// construction of the manager stays in `OvationGmail` (ovation#426).
-    static func gmailSender(for settings: SendingSettings) -> Result<SendingRoute, SenderUnavailable> {
-        OvationGmail.sender(for: settings, connection: { try OvationGmail.authManager() })
+    static func gmailSender(for settings: SendingSettings,
+                            signature: MessageSignature) -> Result<SendingRoute, SenderUnavailable> {
+        OvationGmail.sender(for: settings, signature: signature,
+                            connection: { try OvationGmail.authManager() })
     }
 
     /// Hands a file to whatever opens its kind on this Mac (ovation#949), and
@@ -770,6 +772,16 @@ struct OvationApp: App {
                                                      container: container, now: Date())
                          }
                      },
+                     // ovation#1017, PRD 1f. Deleting a test invoice outright, with
+                     // the PDFs kept for its sends, from the folder the sender keeps
+                     // them in. Nil in a launch that may touch nothing real, where the
+                     // delete says the files stayed.
+                     writeTestInvoiceDeletion: opened.map { container in
+                         { invoice in
+                             await DeleteTestInvoice.run(on: invoice, container: container,
+                                                         documentsRoot: DocumentStore.liveRoot())
+                         }
+                     },
                      // ovation#951, PRD 11a to 11e. Opening the correction to a sent
                      // invoice, every change to it, and discarding it, through the
                      // one corrector. The clock is read here and nowhere deeper.
@@ -829,7 +841,16 @@ struct OvationApp: App {
                                          footer: { InvoiceFooterSetting(defaults: .standard).footer },
                                          launch: { [launchCutoff] in launchCutoff.cutoff },
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
-                                         makeSender: { settings in Self.gmailSender(for: settings) },
+                                         makeSender: { settings, signature in
+                                             Self.gmailSender(for: settings, signature: signature)
+                                         },
+                                         // ovation#1012. The signature the Gmail account
+                                         // keeps, through the one sign in the send uses.
+                                         loadSignature: { mayAskToSignIn in
+                                             await OvationGmail.signature(
+                                                 mayAskToSignIn: mayAskToSignIn,
+                                                 connection: { try OvationGmail.authManager() })
+                                         },
                                          documentsRoot: DocumentStore.liveRoot(),
                                          clock: { Date() })
                      },
@@ -972,6 +993,18 @@ struct OvationApp: App {
                         }
                     }
                 }
+                // ovation#1017, PRD 1f. DRAWN WHERE `offersToDeleteTheTestInvoice`
+                // SAYS: an invoice whose every send missed its client, canceled or
+                // not. It writes nothing: the press opens the screen's asking panel,
+                // which is also where a test invoice that may not be deleted is told
+                // why.
+                if InvoiceEditCommand.offersToDeleteTheTestInvoice(edits.open) {
+                    Button(InvoiceEditCommand.deleteTestInvoiceTitle) { deleteTheTestInvoice() }
+                        .disabled(edits.whyTheDeleteTestInvoiceEntryIsDisabled(container: opened) != nil)
+                    if let why = edits.whyTheDeleteTestInvoiceEntryIsDisabled(container: opened) {
+                        Text(why).font(.footnote)
+                    }
+                }
             }
             #if DEBUG
             CommandMenu(ReviewSamplesCommand.title) {
@@ -1046,6 +1079,16 @@ struct OvationApp: App {
               InvoiceEditCommand.offersToCancel(open),
               edits.whyTheCancelEntryIsDisabled(container: opened) == nil,
               let ask = edits.cancelInvoice else { return }
+        ask(open.id)
+    }
+
+    /// Asks about deleting the test invoice the menu is describing. Gated on the
+    /// answers that draw and disable the entry, as the entries above are.
+    private func deleteTheTestInvoice() {
+        guard let open = edits.open,
+              InvoiceEditCommand.offersToDeleteTheTestInvoice(open),
+              edits.whyTheDeleteTestInvoiceEntryIsDisabled(container: opened) == nil,
+              let ask = edits.deleteTestInvoice else { return }
         ask(open.id)
     }
 

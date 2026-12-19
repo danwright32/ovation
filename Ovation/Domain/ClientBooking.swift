@@ -13,7 +13,7 @@ struct ClientBooking: Equatable, Identifiable, Sendable {
     let name: String
     /// "7:00 to 9:00 PM", from the booked start and end the drafter keeps
     /// (ovation#1074), or nil where the store holds the booking's day and no
-    /// times: every shoot drafted before schema version 14, and one moved off the
+    /// times: every shoot drafted before schema version 15, and one moved off the
     /// day it was booked for.
     let times: String?
 

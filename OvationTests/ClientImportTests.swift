@@ -26,8 +26,8 @@ struct ClientImportTests {
         tax: TaxStatus = .neverRecorded
     ) -> Client {
         let client = Client(name: name, taxStatus: tax)
-        client.email = email
-        client.contractEmail = contract
+        client.setEmail(email)
+        client.setContractEmail(contract)
         client.downbeatClientID = downbeat
         return client
     }
@@ -156,6 +156,26 @@ struct ClientImportTests {
         #expect(store[0].email == "new@example.com")
     }
 
+    /// ovation#1017. An invoice sent to the old address went to this client, and
+    /// what tells a test invoice from a real one asks the client's own addresses.
+    @Test("addresses changed upstream reach the client, and the ones they replace are still its own")
+    func anAddressChangedUpstreamIsStillTheClientsOwn() {
+        let id = UUID()
+        var store = [Self.held("A choir", email: "old@example.com", contract: "treasurer@example.com",
+                               downbeat: id)]
+
+        _ = ClientImport.apply(
+            ClientImport.plan(for: [Self.row(id: id, name: "A choir", email: "new@example.com", contract: "")],
+                              against: store),
+            to: &store)
+
+        #expect(store[0].email == "new@example.com")
+        #expect(store[0].contractEmail == "")
+        #expect(store[0].pastAddresses == ["old@example.com", "treasurer@example.com"])
+        #expect(store[0].ownAddresses.areAmong(["old@example.com"]))
+        #expect(store[0].ownAddresses.areAmong(["treasurer@example.com"]))
+    }
+
     /// Downbeat is where Dan maintains these, so a rename there reaches Ovation.
     @Test("a rename upstream reaches the client here")
     func aRenameUpstreamIsCarried() {
@@ -178,6 +198,84 @@ struct ClientImportTests {
             ClientImport.plan(for: [Self.row(id: id, email: "a@example.com")], against: store),
             to: &store)
         #expect(store[0].downbeatClientID == id)
+    }
+
+    // MARK: a launch with nothing new in Downbeat
+
+    private static func updates(in plan: [ClientImportAction]) -> Int {
+        plan.filter { if case .update = $0 { return true } else { return false } }.count
+    }
+
+    /// SwiftData counts assigning a property the value it already holds as a
+    /// change, so an update planned for a client that already agrees makes the
+    /// launch save, and every screen redraw, with nothing new (ovation#1049).
+    @Test("a held client whose every field already agrees plans no update and changes nothing")
+    func anUnchangedClientPlansNoUpdate() {
+        let id = UUID()
+        let store = [Self.held("A choir", email: "bookings@example.com", contract: "",
+                               downbeat: id, tax: .exempt)]
+        let plan = ClientImport.plan(for: [Self.row(id: id, taxExempt: true)], against: store)
+        #expect(plan.count == 1, "still one action for the one row")
+        #expect(Self.updates(in: plan) == 0)
+        let summary = ClientImport.summary(of: plan)
+        #expect(summary.updated == 0)
+        #expect(summary.unchanged == 1)
+        #expect(!summary.changedSomething)
+    }
+
+    @Test("among clients that agree, the one with a changed field is the only update")
+    func onlyTheChangedClientIsUpdated() {
+        let same = UUID(), changed = UUID(), alsoSame = UUID()
+        var store = [Self.held("Same", email: "same@example.com", contract: "", downbeat: same),
+                     Self.held("Changed", email: "changed@example.com", contract: "",
+                               downbeat: changed),
+                     Self.held("Also same", email: "also@example.com", contract: "",
+                               downbeat: alsoSame)]
+        let rows = [Self.row(id: same, name: "Same", email: "same@example.com"),
+                    Self.row(id: changed, name: "Changed", email: "changed@example.com",
+                             contract: "contracts@example.com"),
+                    Self.row(id: alsoSame, name: "Also same", email: "also@example.com")]
+        let plan = ClientImport.plan(for: rows, against: store)
+        #expect(Self.updates(in: plan) == 1)
+        #expect(plan.contains(.update(clientID: store[1].id, from: rows[1])))
+        let summary = ClientImport.summary(of: plan)
+        #expect(summary.updated == 1)
+        #expect(summary.changedSomething)
+        _ = ClientImport.apply(plan, to: &store)
+        #expect(store[1].contractEmail == "contracts@example.com")
+    }
+
+    /// Each field Downbeat owns is a difference on its own, and so is a Downbeat
+    /// id not yet learned.
+    @Test("a difference in any one field Downbeat owns, or a missing Downbeat id, is an update",
+          arguments: ["name", "email", "contract", "downbeat id"])
+    func eachOwnedFieldIsADifference(_ field: String) {
+        let id = UUID()
+        let store = [Self.held(field == "name" ? "Old name" : "A choir",
+                               email: field == "email" ? "old@example.com" : "bookings@example.com",
+                               contract: field == "contract" ? nil : "",
+                               downbeat: field == "downbeat id" ? nil : id)]
+        let plan = ClientImport.plan(for: [Self.row(id: id)], against: store)
+        #expect(Self.updates(in: plan) == 1, "a different \(field) planned no update")
+    }
+
+    /// THE TAX STATUS IS OVATION'S once answered here, so a row disagreeing with
+    /// an answer already held is not a difference: the refresh would not write it.
+    /// An answer the row supplies where Ovation has none is one.
+    @Test("the tax status differs only where Ovation has none and the row supplies one",
+          arguments: [(TaxStatus.notExempt, Bool?.some(true), false),
+                      (TaxStatus.exempt, Bool?.none, false),
+                      (TaxStatus.neverRecorded, Bool?.none, false),
+                      (TaxStatus.neverRecorded, Bool?.some(false), true)])
+    func taxStatusDiffersOnlyWhereItWouldBeFilled(held tax: TaxStatus, row taxExempt: Bool?,
+                                                  isUpdate: Bool) {
+        let id = UUID()
+        var store = [Self.held("A choir", email: "bookings@example.com", contract: "",
+                               downbeat: id, tax: tax)]
+        let plan = ClientImport.plan(for: [Self.row(id: id, taxExempt: taxExempt)], against: store)
+        #expect(Self.updates(in: plan) == (isUpdate ? 1 : 0))
+        _ = ClientImport.apply(plan, to: &store)
+        #expect(store[0].taxStatus == (isUpdate ? .notExempt : tax))
     }
 
     // MARK: what it refuses to touch

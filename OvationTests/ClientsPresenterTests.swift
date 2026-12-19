@@ -17,7 +17,7 @@ struct ClientsPresenterTests {
     private static func client(_ context: ModelContext, _ name: String, tax: TaxStatus = .notExempt,
                                email: String? = nil) -> Client {
         let client = Client(name: name, taxStatus: tax)
-        client.email = email ?? name.lowercased().filter(\.isLetter) + "@client.example"
+        client.setEmail(email ?? name.lowercased().filter(\.isLetter) + "@client.example")
         context.insert(client)
         return client
     }
@@ -231,9 +231,9 @@ struct ClientsPresenterTests {
     func bookedByOnlyWhereItDiffers() throws {
         let context = try Self.store()
         let ordinary = Self.client(context, "Calder Street Theatre", email: "box@calder.example")
-        ordinary.contractEmail = "box@calder.example"
+        ordinary.setContractEmail("box@calder.example")
         let over = Self.client(context, "Harborlight Ballet", email: "studio@harborlight.example")
-        over.contractEmail = "treasurer@harborlight.example"
+        over.setContractEmail("treasurer@harborlight.example")
         let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
 
         #expect(presenter.pages[ordinary.id]?.bookedBy == nil)

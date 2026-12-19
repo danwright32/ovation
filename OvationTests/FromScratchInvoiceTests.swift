@@ -27,7 +27,7 @@ struct FromScratchInvoiceTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = container.mainContext
         let client = Client(name: "Gallery Nine", taxStatus: .notExempt)
-        client.email = "accounts@gallery.example"
+        client.setEmail("accounts@gallery.example")
         client.paymentTermDays = termDays
         context.insert(client)
         try context.save()
@@ -107,7 +107,8 @@ struct FromScratchInvoiceTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(
             container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
-            makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+            makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+            loadSignature: SignatureFixtures.loads,
             documentsRoot: InvoiceSenderTests.sharedDocuments.root,
             clock: { noon })
 

@@ -77,6 +77,9 @@ struct InvoiceScreenView: View {
     /// draft made from scratch, or nil where the caller has nowhere to put them, in
     /// which case the head says all three as text and offers no control.
     var changeFromScratch: ((FromScratchChange) -> Void)?
+    /// ovation#937. Takes the window to the Clients screen, which the client list
+    /// of a draft made from scratch offers when the store holds no client.
+    var openClients: (() -> Void)?
     /// Whether the panel the date of the work is typed into is open. Held here for
     /// the reason `anotherDateIsOpen` is: the panel floats over this whole screen.
     @State private var workDateIsOpen = false
@@ -334,10 +337,10 @@ struct InvoiceScreenView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay {
             // FLOATING, never a system sheet, which would hang from the title bar
-            // (PRD 48a). Delete this draft reaches the whole window, as its settled
-            // design draws it, and so does a date panel, as its own does. The asking
-            // panel, the payment sheet and the new service type panel reach this
-            // screen alone.
+            // (PRD 48a). Delete this draft, the asking panel, the line panel and a
+            // date panel reach the whole window, as their settled designs draw them.
+            // The payment sheet and the new service type panel reach this screen
+            // alone.
             if let deletion, deletion.isOpen, let facts = presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
@@ -511,11 +514,12 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// The asking panel as this screen floats it: over the screen, behind the veil
-    /// its design record draws, closing on Escape only where the panel allows.
+    /// The asking panel as this screen floats it: over the whole window, on the
+    /// veil its settled designs draw, closing on Escape only where the panel allows.
     /// Named so the design score draws the same composition the screen does.
     static func askingSheet(_ asking: AskingControls) -> some View {
-        FloatingSheet(below: 0, dim: .faint, escape: asking.escape) {
+        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
+                      lift: .panel, escape: asking.escape) {
             AskingPanel(content: asking.panel, press: asking.press)
         }
     }
@@ -527,7 +531,8 @@ struct InvoiceScreenView: View {
                           types: [InvoiceScreenPresenter.ServiceChoice],
                           change: @escaping (CorrectionChange) -> Void,
                           close: @escaping () -> Void) -> some View {
-        FloatingSheet(below: 0, dim: .faint, escape: close) {
+        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
+                      lift: .panel, escape: close) {
             CorrectionLinePanel(
                 line: line, types: types,
                 save: { type, priced in
@@ -866,7 +871,8 @@ struct InvoiceScreenView: View {
                 // is, because each word here is a control of its own and combining
                 // would swallow all three.
                 FromScratchHeading(client: presenter.client, head: head, change: change,
-                                   askForTheDate: { askForADate { workDateIsOpen = true } })
+                                   askForTheDate: { askForADate { workDateIsOpen = true } },
+                                   openClients: openClients)
                     // OFFERED THE ROOM BEFORE THE REST OF THE ROW. Its second row
                     // never shrinks, so where that row is the wider one the head
                     // reads as a fixed width, the row offers it an even share, and

@@ -39,7 +39,7 @@ struct ReviewHeldNumberTests {
     private static func draft(in container: ModelContainer, name: String = "Ordinary") throws -> UUID {
         let context = container.mainContext
         let invoice = try InvoiceFixtures.invoice(name, in: context)
-        invoice.client?.email = "booker@client.example"
+        invoice.client?.setEmail("booker@client.example")
         // THE DESIGN FIXTURES CARRY THE NUMBER THEIR PAGE PRINTS, and a real draft
         // reaches Review with none.
         invoice.number = nil
@@ -69,7 +69,8 @@ struct ReviewHeldNumberTests {
                                  gmail: any MailSender) -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
-                               makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               loadSignature: SignatureFixtures.loads,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
                                clock: { noon })
     }

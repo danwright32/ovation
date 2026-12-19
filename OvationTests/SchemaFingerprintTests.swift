@@ -139,12 +139,19 @@ struct SchemaFingerprintTests {
     /// `OvationSchemaV13Shape.swift` now, so this value must never move.
     static let whatVersionThirteenProducesToday = "9Dg1oIK5rZ6JWM0Q2JkgxjlAfFnWgoyZVlf4QpnjbQE="
 
-    /// What version 14 produces, recorded when ovation#1074 added it. VERSION 13'S
+    /// What version 14 produces, recorded when ovation#1017 added it. VERSION 13'S
     /// VALUE ABOVE DID NOT MOVE when its classes were frozen into
     /// `OvationSchemaV13Shape.swift`, and that is the proof the frozen copy describes
+    /// the stores the installed app already wrote. Its classes are frozen into
+    /// `OvationSchemaV14Shape.swift` now, so this value must never move.
+    static let whatVersionFourteenProducesToday = "iyrZ3n0Mf3EoMp4Nz02L8WWDvRtxDad4jWM315FUwQQ="
+
+    /// What version 15 produces, recorded when ovation#1074 added it. VERSION 14'S
+    /// VALUE ABOVE DID NOT MOVE when its classes were frozen into
+    /// `OvationSchemaV14Shape.swift`, and that is the proof the frozen copy describes
     /// the stores the installed app already wrote. This one is a ratchet on the
-    /// shape in force, as version 13's was until then.
-    static let whatVersionFourteenProducesToday = "4j8AfOwUldYmIWcDEFYRlf0GtleeWyMDAL7QUD5w0ko="
+    /// shape in force, as version 14's was until then.
+    static let whatVersionFifteenProducesToday = "q59coef3jUXKZg4ui5PnUGJW3B+yKp1vOCz+H3tvdqA="
 
     /// SPELLED OUT BECAUSE COCOA DOES NOT EXPORT IT TO SWIFT. `NSPersistentStore`
     /// declares this key in Objective-C only, so a Swift caller has to name the
@@ -267,11 +274,17 @@ struct SchemaFingerprintTests {
         #expect(measured == Self.whatVersionFourteenProducesToday)
     }
 
+    @Test("version fifteen still has the shape it was pinned with")
+    func versionfifteenIsUnmoved() throws {
+        let measured = try Self.fingerprint(of: OvationSchemaV15.self)
+        #expect(measured == Self.whatVersionFifteenProducesToday)
+    }
+
     /// THEY ARE ACTUALLY DIFFERENT, which is what makes a stage between them mean
     /// anything. Identical values would satisfy every case above while describing
     /// one shape under several names.
-    @Test("the fourteen versions describe fourteen different shapes")
-    func thefourteenDiffer() throws {
+    @Test("the fifteen versions describe fifteen different shapes")
+    func thefifteenDiffer() throws {
         let all = [Self.whatVersionOneReallyWrote,
                    Self.whatVersionTwoProducesToday,
                    Self.whatVersionThreeProducesToday,
@@ -285,7 +298,8 @@ struct SchemaFingerprintTests {
                    Self.whatVersionElevenProducesToday,
                    Self.whatVersionTwelveProducesToday,
                    Self.whatVersionThirteenProducesToday,
-                   Self.whatVersionFourteenProducesToday]
+                   Self.whatVersionFourteenProducesToday,
+                   Self.whatVersionFifteenProducesToday]
 
         #expect(Set(all).count == all.count)
     }
@@ -310,7 +324,7 @@ struct SchemaFingerprintTests {
     /// teach everybody to ignore it (L713, L339).
     @Test("the same version written twice fingerprints the same")
     func thesameVersionIsStable() throws {
-        #expect(try Self.fingerprint(of: OvationSchemaV14.self)
-                == (try Self.fingerprint(of: OvationSchemaV14.self)))
+        #expect(try Self.fingerprint(of: OvationSchemaV15.self)
+                == (try Self.fingerprint(of: OvationSchemaV15.self)))
     }
 }

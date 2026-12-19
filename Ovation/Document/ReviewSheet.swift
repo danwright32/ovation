@@ -197,7 +197,9 @@ struct ReviewSheet: View {
                 }
             }
             if let review {
-                ReviewMessage(review: review)
+                // A signature is a list like the recipients: it scrolls in its own
+                // place once long, so the fixed part counts it at its smallest.
+                ReviewMessage(review: review, signatureAtItsSmallest: !withRecipients)
             }
             Spacer(minLength: 0)
         }

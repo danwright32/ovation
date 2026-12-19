@@ -35,7 +35,7 @@ struct HeldMoneyViewTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         func make(sent: Bool) -> Invoice {
             let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
