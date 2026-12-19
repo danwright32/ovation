@@ -144,7 +144,7 @@ struct SchemaFingerprintTests {
     /// `OvationSchemaV13Shape.swift`, and that is the proof the frozen copy describes
     /// the stores the installed app already wrote. This one is a ratchet on the
     /// shape in force, as version 13's was until then.
-    static let whatVersionFourteenProducesToday = "MEASURE-ON-FIRST-BUILD"
+    static let whatVersionFourteenProducesToday = "mzEMgQa8+KA+oaIyEqns95D6r9o5PkcZCpEgk2RNOzI="
 
     /// SPELLED OUT BECAUSE COCOA DOES NOT EXPORT IT TO SWIFT. `NSPersistentStore`
     /// declares this key in Objective-C only, so a Swift caller has to name the

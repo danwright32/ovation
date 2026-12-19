@@ -84,9 +84,10 @@ actor SentFolderRecorder: SentFolderRecording {
         guard verdict != .mailboxUnreachable else { return 0 }
         return try modelContainer.saveUndoingOnFailure { context in
             let onIt = try Self.carriers(of: number, in: context)
+            let answersStand = Self.dansAnswersStand(on: onIt)
             var changed = 0
             for invoice in onIt where Self.isUnsettled(invoice) {
-                let next = onIt.count > 1 ? Self.unsure(invoice, among: onIt, now: now)
+                let next = onIt.count > 1 ? Self.unsure(invoice, answersStand: answersStand, now: now)
                     : Self.next(invoice, given: verdict, now: now)
                 guard let next, next != invoice.sentStatus else { continue }
                 invoice.recordSendState(next)
@@ -103,9 +104,10 @@ actor SentFolderRecorder: SentFolderRecording {
         try modelContainer.saveUndoingOnFailure { context in
             let onIt = try Self.carriers(of: number, in: context)
             guard onIt.count > 1 else { return { 0 } }
+            let answersStand = Self.dansAnswersStand(on: onIt)
             var changed = 0
             for invoice in onIt where Self.isUnsettled(invoice) {
-                guard let next = Self.unsure(invoice, among: onIt, now: now) else { continue }
+                guard let next = Self.unsure(invoice, answersStand: answersStand, now: now) else { continue }
                 invoice.recordSendState(next)
                 changed += 1
             }
@@ -156,7 +158,7 @@ actor SentFolderRecorder: SentFolderRecording {
                              now: Date) -> SentStatus? {
         switch verdict {
         case .sentByUser(_, let at): return .sent(route: .foundInTheMailbox, at: at)
-        case .couldNotDetermine: return unsure(invoice, among: [invoice], now: now)
+        case .couldNotDetermine: return unsure(invoice, answersStand: true, now: now)
         case .noSentMessage:
             if case .couldNotDetermine = invoice.sentStatus { return .notSent }
             return nil
@@ -164,16 +166,23 @@ actor SentFolderRecorder: SentFolderRecording {
         }
     }
 
+    /// Whether Dan's Mark unsent answers on a number stand: always on an invoice alone
+    /// on it, and on a shared one only while something on it is not his answer (see
+    /// the header). `onIt` is every open invoice carrying the number.
+    ///
+    /// DECIDED ONCE, BEFORE ANY WRITE, because writing could not determine on one
+    /// invoice ends its answer, and a rule asked again afterward would see a carrier
+    /// that no longer looks answered and keep the next one.
+    private static func dansAnswersStand(on onIt: [Invoice]) -> Bool {
+        onIt.count == 1 || onIt.contains { !$0.notSentIsDansAnswer }
+    }
+
     /// Could not determine, for a draft only, and never for one Dan marked unsent
-    /// while something else on its number accounts for it (see the header). One
-    /// already unsure keeps the moment it became so, which is what "stuck over a day"
-    /// is measured from. `onIt` is every open invoice carrying the number, this one
-    /// included.
-    private static func unsure(_ invoice: Invoice, among onIt: [Invoice], now: Date) -> SentStatus? {
+    /// while his answers on its number stand. One already unsure keeps the moment it
+    /// became so, which is what "stuck over a day" is measured from.
+    private static func unsure(_ invoice: Invoice, answersStand: Bool, now: Date) -> SentStatus? {
         guard case .notSent = invoice.sentStatus else { return nil }
-        if invoice.notSentIsDansAnswer, onIt.count == 1 || onIt.contains(where: { !$0.notSentIsDansAnswer }) {
-            return nil
-        }
+        if invoice.notSentIsDansAnswer, answersStand { return nil }
         return .couldNotDetermine(checkedAt: now)
     }
 }
