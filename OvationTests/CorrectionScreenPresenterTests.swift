@@ -339,6 +339,52 @@ struct CorrectionScreenPresenterTests {
         #expect(cancelling.refusalKeepsTheQuestion)
     }
 
+    /// The correction opened and its send begun, then, where `accepted`, Gmail's
+    /// acceptance recorded with its charges not yet on the invoice.
+    private static func sendBegun(_ world: World, accepted: Bool) async throws {
+        try await world.make(.open)
+        let context = ModelContext(world.container)
+        let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+        let invoice = try #require(correction.invoice)
+        correction.recordSendBegan(
+            SendAttempt(destination: ["office@cedarhillyo.example"], wasRedirected: false, renderSHA256: "",
+                        startedAt: world.today.instant, document: nil),
+            carrying: try #require(CorrectionSettlement(of: invoice)?.figures))
+        if accepted { correction.recordSendState(.sent(route: .ovationSentIt, at: world.today.instant)) }
+        try context.save()
+    }
+
+    /// What Cancel this invoice opens on, as `ShellView` builds it from the screen.
+    private static func cancelPanel(_ world: World) throws -> AskingPanelContent {
+        let cancelling = try #require(try world.screen().cancelling)
+        return CancelInvoiceAsking(invoice: world.id, number: cancelling.number, refusal: cancelling.refusal,
+                                   refusalKeepsTheQuestion: cancelling.refusalKeepsTheQuestion).panel
+    }
+
+    @Test("Cancel on a correction whose send may have gone out is refused under its own question, asking whether it went, with only Close")
+    func cancelIsRefusedUnderItsQuestionWhileTheSendMayHaveGone() async throws {
+        let world = try World(paid: false)
+        try await Self.sendBegun(world, accepted: false)
+
+        #expect(try Self.cancelPanel(world) == AskingPanelContent(
+            title: "Cancel invoice 1042?",
+            says: "A correction to this invoice may have gone out, so it is not canceled. Say on the invoice "
+                + "whether it went out first. Nothing has been changed.",
+            actions: [.init(id: "close", word: "Close", look: .accent)]))
+    }
+
+    @Test("Cancel on a correction that went out with its charges not on is refused under its own question until they are, with only Close")
+    func cancelIsRefusedUnderItsQuestionWhileTheChargesAreNotOn() async throws {
+        let world = try World(paid: false)
+        try await Self.sendBegun(world, accepted: true)
+
+        #expect(try Self.cancelPanel(world) == AskingPanelContent(
+            title: "Cancel invoice 1042?",
+            says: "A correction to this invoice went out and its charges are not on it yet, so it is not "
+                + "canceled until they are. Nothing has been changed.",
+            actions: [.init(id: "close", word: "Close", look: .accent)]))
+    }
+
     // MARK: the foot's dates
 
     @Test("the due date control offers the terms counted from the correction's own invoice date")

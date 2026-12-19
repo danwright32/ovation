@@ -265,6 +265,33 @@ actor CorrectionSender {
 
     private enum ApplyOutcome { case gone, noInvoice, applied }
 
+    /// Puts on the charges of the corrections Gmail accepted on one invoice, as
+    /// opening it and Try again do (ovation#1018, PRD 11m).
+    ///
+    /// SAFE TO RUN TWICE AT ONCE: it runs under the money write gate, and
+    /// `CorrectionApply` reads `appliedAt` in the context it writes, so a second
+    /// run, a press or the launch's pass, finds nothing left and saves nothing.
+    /// Nothing left to apply is answered as applied, since the invoice is then
+    /// drawn as sent.
+    func applyAccepted(on invoiceID: PersistentIdentifier, at now: Date,
+                       save: SettleSave? = nil) async -> AcceptedApplyOutcome {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+        do {
+            try modelContainer.saveUndoingOnFailure(using: save) { context in
+                guard let invoice = invoice(invoiceID, in: context) else { return {} }
+                for accepted in invoice.sentMessages where accepted.kind == .correction && accepted.appliedAt == nil {
+                    try CorrectionApply.apply(accepted, to: invoice, at: now, in: context)
+                }
+                return {}
+            }
+            return .applied
+        } catch {
+            return .failed(AcceptedApplyFailure(error), at: now)
+        }
+    }
+
     // MARK: the steps
 
     private struct Asked {
@@ -612,6 +639,64 @@ extension InvoiceMail {
     }
 }
 
+/// Why the charges of a correction Gmail accepted could not be put on its invoice,
+/// read once from what the save threw (ovation#1018, PRD 11m), so Dan can tell
+/// whether pressing Try again can help.
+///
+/// ONLY WHAT WAS MEASURED IS NAMED. A save on a full disk was measured throwing
+/// SQLite's error 13 (looked for under any error wrapping it too); a store made read only after it
+/// opened still saved, and one locked by another connection waited rather than
+/// failing. So anything else is said as the store not being written, never guessed at.
+enum AcceptedApplyFailure: Equatable, Sendable {
+    case noRoomOnDisk
+    /// One of Ovation's own rules refused the apply, which pressing again cannot change.
+    case refusedByARule
+    case storeNotWritten
+
+    init(_ error: any Error) {
+        switch error {
+        case is CorrectionSettleRefusal, is CorrectedWriteRefusal, is CorrectionRefusal:
+            self = .refusedByARule
+            return
+        default:
+            break
+        }
+        var next: NSError? = error as NSError
+        while let reading = next {
+            if reading.domain == "NSSQLiteErrorDomain" && reading.code == Self.sqliteFull
+                || reading.userInfo["NSSQLiteErrorDomain"] as? Int == Self.sqliteFull {
+                self = .noRoomOnDisk
+                return
+            }
+            next = reading.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        self = .storeNotWritten
+    }
+
+    private static let sqliteFull = 13
+
+    /// What follows "Ovation could not put its charges on the invoice:".
+    var why: String {
+        switch self {
+        case .noRoomOnDisk: return "there was no room left on the disk"
+        case .refusedByARule: return "Ovation's own checks refused them"
+        case .storeNotWritten: return "the store could not be written"
+        }
+    }
+}
+
+/// What one try at putting an accepted correction's charges on came to.
+enum AcceptedApplyOutcome: Equatable, Sendable {
+    case applied
+    case failed(AcceptedApplyFailure, at: Date)
+}
+
+/// Where the invoice on screen is with putting an accepted correction's charges on.
+enum AcceptedApplyState: Equatable {
+    case trying
+    case failed(AcceptedApplyFailure, at: Date)
+}
+
 extension ProblemKind {
     /// A correction Gmail accepted could not be put on its invoice at launch.
     static let acceptedCorrectionNotApplied = ProblemKind("corrections.accepted-not-applied")
@@ -678,5 +763,27 @@ enum AcceptedCorrections {
     static func apply(over container: ModelContainer, problems: ProblemsStore, now: Date) async {
         await apply(pass: { try await CorrectionSender(modelContainer: container).applyAccepted(at: now) },
                     problems: problems, now: now)
+    }
+
+    /// One invoice's, as opening it and Try again do (ovation#1018). One that
+    /// succeeds resolves the problem a launch raised once the store holds no
+    /// accepted correction left unapplied, so the list does not go on saying it.
+    static func apply(_ invoice: PersistentIdentifier, over container: ModelContainer,
+                      problems: ProblemsStore, now: Date,
+                      save: CorrectionSender.SettleSave? = nil) async -> AcceptedApplyOutcome {
+        let outcome = await CorrectionSender(modelContainer: container)
+            .applyAccepted(on: invoice, at: now, save: save)
+        guard outcome == .applied else { return outcome }
+        let id = Problem.identity(kind: .acceptedCorrectionNotApplied, subject: nil)
+        guard problems.open.contains(where: { $0.id == id }) else { return outcome }
+        // A read that fails leaves the problem standing: it cannot be said that none is left.
+        let left = try? container.reading { context in
+            try context.fetch(FetchDescriptor<SentMessage>())
+                .contains { $0.kind == .correction && $0.appliedAt == nil }
+        }
+        if left == false {
+            _ = problems.resolve(id, because: "every accepted correction's charges were put on its invoice", now: now)
+        }
+        return outcome
     }
 }

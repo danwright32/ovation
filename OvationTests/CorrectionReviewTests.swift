@@ -359,8 +359,8 @@ struct CorrectionReviewTests {
         let correcting = try #require(try Self.screen(invoice, in: world).correction)
 
         #expect(correcting.foot == .accepted)
-        #expect(correcting.band == "Correction to invoice 1042 went out on 28 May, and Ovation has not finished "
-            + "recording it. It finishes the next time Ovation opens.")
+        #expect(correcting.band == "Correction to invoice 1042 went out on 28 May. Ovation could not put its "
+            + "charges on the invoice.")
     }
 
     // MARK: the two answers
