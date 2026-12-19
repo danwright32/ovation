@@ -210,8 +210,8 @@ struct EverySheetFloatsTests {
 
     @Test("the scan finds a floating sheet written with a generic argument, nested or spaced, and passes one with an escape")
     func theScanFindsAGenericSheetWithoutEscape() {
-        // Seen to fail (L1) before the matcher read `<...>` (ovation#1041): the
-        // generic spelling was never found, so it could leave out `escape:`.
+        // A sheet can be written with its content type spelled out, and that
+        // spelling can leave out `escape:` as easily as the plain one.
         #expect(Self.sheetsWithoutEscape(in: "a\nFloatingSheet<SomeView>(below: 0) { card }") == [2])
         #expect(Self.sheetsWithoutEscape(in: "FloatingSheet<Group<Text>>(below: 0) { card }") == [1])
         #expect(Self.sheetsWithoutEscape(in: "FloatingSheet <Group<Pair<A, B>>> (below: 0) { card }") == [1])
