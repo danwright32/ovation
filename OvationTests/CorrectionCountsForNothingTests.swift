@@ -3,9 +3,10 @@ import SwiftData
 import Testing
 
 /// ovation#46, R2 and R6. While a correction waits to be sent, nothing that counts
-/// reads it: the invoice's own figures, the list, the tax export, held money, the
-/// Clients screen and the page a reminder or a copy sends are each exactly what
-/// they were before it was opened, whatever the correction would charge.
+/// reads it: the invoice's own figures, the list's bands and figures, the tax
+/// export, held money, the Clients screen and the page a reminder or a copy sends
+/// are each exactly what they were before it was opened, whatever the correction
+/// would charge. Only the row's action word and age change, to Review (PRD 11p).
 @MainActor
 struct CorrectionCountsForNothingTests {
 
