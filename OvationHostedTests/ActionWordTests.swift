@@ -84,6 +84,20 @@ struct ActionWordTests {
         #expect(onTheRail.ink == OvationPalette.railRead)
     }
 
+    /// The settled design for the review sheet's signature draws Try again, the way
+    /// out of the refusal it stands beside, semibold in the accent (ovation#1012).
+    @Test("a remedy word is semibold in the accent, and a control like any other")
+    func aRemedyWordIsSemiboldInTheAccent() throws {
+        var pressed = 0
+        let remedy = ActionWord(word: "Try again", size: 13, press: { pressed += 1 }, treatment: .remedy)
+
+        #expect(remedy.weight == .semibold)
+        #expect(remedy.ink == OvationPalette.accent)
+        #expect(try Self.buttons(in: remedy) == ["Try again"])
+        try remedy.inspect().find(ViewType.Button.self).tap()
+        #expect(pressed == 1)
+    }
+
     @Test("a held back word is still a control, and with nowhere to go it is quiet like any other")
     func aheldBackWordIsStillAControl() throws {
         var pressed = 0
