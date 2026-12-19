@@ -67,6 +67,25 @@ struct HostedWindowsTests {
         left.close()
     }
 
+    @Test("a window a case still holds once it has ended fails that case, by name")
+    func aWindowStillHeldFailsTheCase() async throws {
+        var kept: HostedWindow?
+        try await withKnownIssue("the planted case kept its window after it ended") {
+            try await HostedWindows.run("the planted case") {
+                let window = HostedWindows.offscreen(Self.window())
+                window.title = "Kept"
+                kept = window
+            }
+        } matching: { issue in
+            let said = String(describing: issue)
+            return said.contains("the planted case")
+                && said.contains("still holds a window")
+                && said.contains("\"Kept\"")
+        }
+        #expect(kept?.isVisible == false, "the window the case kept was left open as well as held")
+        kept = nil
+    }
+
     /// The window shapes the hosted cases put up: the plain titled one, the camera's,
     /// the main window's own style, and the click harness's, which is made key.
     private static func shapes() -> [(name: String, window: HostedWindow, key: Bool)] {
