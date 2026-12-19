@@ -77,7 +77,8 @@ final class UnconfirmedCorrections {
                 try context.fetch(FetchDescriptor<InvoiceCorrection>()).compactMap { correction in
                     guard case .unconfirmed(let since) = correction.waiting else { return nil }
                     let invoice = correction.invoice
-                    return Unconfirmed(number: invoice?.number, client: invoice?.client?.name, since: since)
+                    let client = invoice?.client
+                    return Unconfirmed(number: invoice?.number, client: client?.name, since: since)
                 }
             }
         }
