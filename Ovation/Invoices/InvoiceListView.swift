@@ -472,9 +472,12 @@ struct InvoiceListView: View {
         }
     }
 
-    /// Whether the amount column is holding a word rather than a figure.
-    private static func isWord(_ amount: String) -> Bool {
-        amount.first.map { !$0.isNumber } ?? true
+    /// Whether the amount column is holding a word rather than a figure. A total
+    /// below zero keeps its minus (ovation#983), so a minus before a digit starts a
+    /// figure too.
+    static func isWord(_ amount: String) -> Bool {
+        let figure = amount.hasPrefix("-") ? amount.dropFirst() : Substring(amount)
+        return figure.first.map { !$0.isNumber } ?? true
     }
 
     /// "+1 shoot", "+2 shoots". Singular and plural are separate, because

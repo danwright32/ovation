@@ -496,6 +496,20 @@ struct InvoiceListViewTests {
         #expect(!drawn.contains { $0.contains("Nothing is waiting") })
     }
 
+    // MARK: a figure or a word in the amount column
+
+    /// ovation#983, Dan 2026-12-19: a total below zero is a figure like any other
+    /// total and is drawn as one, never in the quieter style of a word.
+    @Test("a total below zero is drawn as a figure, and only words are drawn as words")
+    func aTotalBelowZeroIsAFigure() {
+        #expect(!InvoiceListView.isWord("-136.09"))
+        #expect(!InvoiceListView.isWord("1,088.75"))
+        #expect(!InvoiceListView.isWord("688.75 owed of 1,088.75"))
+        #expect(InvoiceListView.isWord("comped"))
+        #expect(InvoiceListView.isWord("no price"))
+        #expect(InvoiceListView.isWord(""))
+    }
+
     // MARK: what a screen reader hears
 
     @Test("a row is read as one line, in the order the line reads")
