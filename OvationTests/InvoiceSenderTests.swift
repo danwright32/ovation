@@ -333,6 +333,28 @@ struct InvoiceSenderTests {
         #expect(try Self.status(id, in: container) == .notSent)
     }
 
+    @Test("a send whose start could not be recorded takes back the PDF kept for it, and leaves one already there")
+    func afailedStartTakesBackItsPDF() async throws {
+        let (container, id) = try Self.draft()
+        let documents = ScratchDocuments()
+        let gmail = FakeGmail()
+
+        SaveStandIns.set({ _ in throw FailingSaves.DiskFull() }, for: container)
+        defer { SaveStandIns.set(nil, for: container) }
+        let refused = await Self.send(id, in: container, gmail: gmail, documents: documents.root)
+        guard case .refused = refused else {
+            Issue.record("a send whose start was never recorded was not refused: \(refused)")
+            return
+        }
+        #expect(try documents.store.allFiles().isEmpty, "the PDF outlived the attempt that was to name it")
+
+        // The same bytes kept earlier, which another record may name.
+        let already = try documents.store.store(Self.renderAsStored(id, in: container).bytes, extension: "pdf")
+        _ = await Self.send(id, in: container, gmail: gmail, documents: documents.root)
+        #expect(documents.store.verify(already) == .verified)
+        #expect(gmail.sent.isEmpty)
+    }
+
     @Test("a send whose answer could not be recorded says so and stays attempting, after the next save too")
     func afailedAnswerIsNotLeftBehind() async throws {
         let (container, id) = try Self.draft()

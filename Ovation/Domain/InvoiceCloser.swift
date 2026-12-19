@@ -75,6 +75,11 @@ enum CancellationRefusal: Error, Equatable {
     case alreadyClosed(on: String)
     /// A correction to it is waiting to be sent (ovation#46).
     case correctionIsWaiting
+    /// A correction to it may have gone out, so it cannot be discarded either
+    /// until Dan says whether it did (ovation#1018).
+    case correctionMayHaveGone
+    /// A correction to it went out and its charges are not on it yet.
+    case correctionWentOut
     case noSuchInvoice
 
     /// Why this invoice may not be cancelled, or nil when it may: every refusal a
@@ -92,7 +97,13 @@ enum CancellationRefusal: Error, Equatable {
         // ASKED BEFORE EVERY OTHER RULE, because it is the one Dan clears himself:
         // an answer about money or the tax year would send him elsewhere while his
         // own unsent edit is what stands in the way.
-        if invoice.correction != nil { return .correctionIsWaiting }
+        if let correction = invoice.correction {
+            switch correction.sentStatus {
+            case .notSent: return .correctionIsWaiting
+            case .attempting, .couldNotDetermine: return .correctionMayHaveGone
+            case .sent: return .correctionWentOut
+            }
+        }
 
         // A SENT INVOICE OR A NUMBERED ONE NEVER SENT (Dan, ovation#45). The number
         // may be on a copy somebody saw, so a gap in the sequence is explained by a
@@ -150,6 +161,12 @@ enum CancellationRefusal: Error, Equatable {
         case .correctionIsWaiting:
             return "A correction to this invoice is waiting, so it is not canceled. Discard the "
                 + "correction first, then cancel it. Nothing has been changed."
+        case .correctionMayHaveGone:
+            return "A correction to this invoice may have gone out, so it is not canceled. "
+                + "Say on the invoice whether it went out first. Nothing has been changed."
+        case .correctionWentOut:
+            return "A correction to this invoice went out and its charges are not on it yet, "
+                + "so it is not canceled until they are. Nothing has been changed."
         case .noSuchInvoice:
             return "That invoice is no longer in the store, so there was nothing to cancel. "
                 + "It may have been removed by another window since this one read it."

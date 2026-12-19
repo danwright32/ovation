@@ -117,8 +117,8 @@ struct CancelInvoiceAsking: Equatable {
     let number: Int64?
     private(set) var step: Step
     /// Whether the refusal the panel opened on is said under the question, with
-    /// Close as the word the panel is for. Only the refusal for a waiting
-    /// correction is drawn so (`docs/design/settled/edit-and-resend.html` D10).
+    /// Close as the word the panel is for. Only a refusal for a correction on
+    /// the invoice is drawn so (`docs/design/settled/edit-and-resend.html` D10).
     private let opensOnARefusalUnderTheQuestion: Bool
 
     /// - Parameter refusal: why this invoice may not be cancelled, where that is

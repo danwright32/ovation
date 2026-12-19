@@ -135,9 +135,11 @@ struct CorrectionScreenTests {
     ///   a test can hold still.
     /// - Parameter holdingDueDates: where given, a due date is held unanswered until
     ///   the case answers it, and nothing is written.
+    /// - Parameter applies: whether an accepted correction's charges can be put on
+    ///   from the screen, through the app's own call, at noon.
     private static func window(_ world: World, heard: Heard, edits: InvoiceEditCommand,
                                writes: Bool = true, reviews: Bool = false,
-                               payments: Bool = false,
+                               payments: Bool = false, applies: Bool = false,
                                refusingShootDays: String? = nil,
                                holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
@@ -168,6 +170,9 @@ struct CorrectionScreenTests {
                 if case .shootDay = change, let refusingShootDays { return refusingShootDays }
                 if case .dueDate = change, let holdingDueDates { return await holdingDueDates.hold() }
                 return await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
+            } : nil,
+            applyAccepted: applies ? { invoice in
+                await AcceptedCorrections.apply(invoice, over: container, problems: store, now: noon)
             } : nil,
             edits: edits,
             reviewer: reviews ? reviewer(world, heard) : nil)
@@ -1332,6 +1337,82 @@ struct CorrectionScreenTests {
         #expect(message.establishedBy == .danSaidSo)
         #expect(message.recipients == ["office@cedarhillyo.example"])
         #expect(heard.changes.isEmpty)
+    }
+
+    // MARK: a correction Gmail accepted whose charges are not on (ovation#1018)
+
+    /// Invoice 1042 with its shoot corrected to end at nine, the correction accepted
+    /// by Gmail at noon and its apply never saved, and the total the apply gives it.
+    static func acceptedNotApplied(_ world: World) async throws -> Money {
+        try await world.make(.open)
+        let shoot = try #require(try world.corrections().first?.charges.shoots.first)
+        try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
+        let context = ModelContext(world.container)
+        let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
+        let invoice = try #require(correction.invoice)
+        let settlement = try #require(CorrectionSettlement(of: invoice))
+        let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: noon,
+                                   subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
+                                   document: nil, figures: settlement.figures)
+        accepted.establishedBy = .gmailAccepted
+        context.insert(accepted)
+        accepted.invoice = invoice
+        correction.recordSendState(.sent(route: .ovationSentIt, at: noon))
+        try context.save()
+        return settlement.prices.total
+    }
+
+    private static func openedWithApplies(_ world: World) async throws -> ShellView {
+        let shell = try shell(of: window(world, heard: Heard(), edits: InvoiceEditCommand(), applies: true))
+        ViewHosting.host(view: shell)
+        try await open(world, in: shell)
+        return shell
+    }
+
+    @Test("D3: opening an invoice whose accepted correction was never applied puts its charges on by itself")
+    func openingAppliesTheAcceptedCorrection() async throws {
+        let world = try Self.world()
+        let total = try await Self.acceptedNotApplied(world)
+        let shell = try await Self.openedWithApplies(world)
+        defer { ViewHosting.expel() }
+
+        let applied = try await Self.wait(in: shell) { $0.presenter?.correction == nil }
+
+        #expect(applied.presenter?.correction == nil, "the band still reads \(applied.band ?? "nothing")")
+        #expect(applied.band == nil)
+        #expect(try world.corrections().isEmpty)
+        let stored = try world.stored()
+        #expect(stored.total == .priced(total))
+        #expect(stored.orderedSentMessages.filter { $0.kind == .correction }.map(\.appliedAt) == [Self.noon])
+    }
+
+    @Test("a try whose save fails says why and when it last tried with Try again and nothing in the foot, and Try again puts the charges on")
+    func afailedTrySaysWhyAndTryAgainApplies() async throws {
+        let world = try Self.world()
+        let total = try await Self.acceptedNotApplied(world)
+        let diskFull = NSError(domain: "NSSQLiteErrorDomain", code: 13, userInfo: ["NSSQLiteErrorDomain": 13])
+        SaveStandIns.set({ _ in throw diskFull }, for: world.container)
+        defer { SaveStandIns.set(nil, for: world.container) }
+        let shell = try await Self.openedWithApplies(world)
+        defer { ViewHosting.expel() }
+
+        let failed = try await Self.wait(in: shell) { $0.buttons.contains("Try again") }
+
+        let time = "12:00 PM"
+        #expect(failed.band == "Correction to invoice 1042 went out on 6 Oct. Ovation could not put its charges "
+            + "on the invoice: there was no room left on the disk. Last tried \(time).")
+        #expect(failed.buttons.filter { ["Try again", "Review", "Discard correction", "It went out",
+                                         "It did not go out", "Record a payment", "Remind"].contains($0) }
+                == ["Try again"])
+        #expect(failed.texts.contains("Outstanding"))
+        #expect(!failed.texts.contains("Owed once sent"))
+        #expect(try world.corrections().count == 1)
+
+        SaveStandIns.set(nil, for: world.container)
+        try await Self.press("Try again", in: shell)
+        let applied = try await Self.wait(in: shell) { $0.presenter?.correction == nil }
+        #expect(applied.presenter?.correction == nil, "the band still reads \(applied.band ?? "nothing")")
+        #expect(try world.stored().total == .priced(total))
     }
 
     // MARK: D10: the refusal

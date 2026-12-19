@@ -337,6 +337,21 @@ struct InvoiceResendTests {
                 "the PDF Gmail carried is not the one kept")
     }
 
+    @Test("a reminder or a copy Gmail refused takes back the PDF kept for it, which no record names",
+          arguments: [InvoiceMailKind.reminder, .copy])
+    func arefusedResendTakesBackItsPDF(kind: InvoiceMailKind) async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        let gmail = InvoiceSenderTests.FakeGmail()
+        gmail.answer = .refuses(GmailSendError.api("invalid recipient"))
+
+        let outcome = await Self.resend(kind, id, in: container, gmail: gmail, documents: documents.root)
+
+        guard case .refused = outcome else { Issue.record("got \(outcome)"); return }
+        #expect(try documents.store.allFiles().isEmpty, "the PDF outlived a \(kind.noun) that never went")
+        #expect(try Self.messages(id, in: container).isEmpty)
+    }
+
     @Test("a reminder or a copy whose PDF cannot be kept refuses before Gmail, and records nothing",
           arguments: [InvoiceMailKind.reminder, .copy])
     func aresendWhosePDFCannotBeKeptRefuses(kind: InvoiceMailKind) async throws {

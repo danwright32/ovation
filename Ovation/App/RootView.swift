@@ -86,6 +86,9 @@ struct RootView: View {
     /// invoice on screen: opening it, changing it or discarding it. Nil where this
     /// launch has no store to write to.
     var writeCorrection: ((PersistentIdentifier, CorrectionChange) async -> String?)?
+    /// ovation#1018, PRD 11m. Putting on an accepted correction's charges, passed
+    /// through for the same reason.
+    var applyAccepted: ((PersistentIdentifier) async -> AcceptedApplyOutcome)?
 
     /// ovation#568. The Clients screen and its two writes of its own, passed through
     /// for the same reason as the rest: this view reaches no store of its own.
@@ -155,6 +158,7 @@ struct RootView: View {
                       writeCancellation: writeCancellation,
                       writeTestInvoiceDeletion: writeTestInvoiceDeletion,
                       writeCorrection: writeCorrection,
+                      applyAccepted: applyAccepted,
                       clients: clients, writePaymentTerm: writePaymentTerm,
                       acknowledgeSharedAddress: acknowledgeSharedAddress,
                       edits: edits, reviewer: reviewer,
