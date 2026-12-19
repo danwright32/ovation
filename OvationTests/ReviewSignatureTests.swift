@@ -180,6 +180,15 @@ struct SignatureMarkupTests {
         ])
     }
 
+    @Test("a Windows line break in the source is spacing like any other, and draws no character of its own")
+    func windowsLineBreaksAreSpacing() {
+        let drawn = SignatureMarkup(html: "<div>Ada\r\nMarsh&nbsp;Studio</div>\r\n<div>\r\n  Marsh\r\n\r\nCo\r\n</div>")
+        #expect(drawn.blocks == [
+            .line([Self.words("Ada Marsh\u{00A0}Studio")]),
+            .line([Self.words("Marsh Co")]),
+        ])
+    }
+
     @Test("blank lines before and after the signature are not part of it")
     func blankLinesAtTheEndsAreDropped() {
         let drawn = SignatureMarkup(html: "<br><br><div>Ada Marsh</div><br><br>")
@@ -259,6 +268,20 @@ struct SignatureLoadTests {
             == ["https://gmail.googleapis.com/gmail/v1/users/me/settings/sendAs"])
         #expect(network.gmail.all.first?.value(forHTTPHeaderField: "Authorization") == "Bearer token")
         #expect(network.pictures.all.isEmpty, "a signature naming no picture fetches none")
+    }
+
+    @Test("a signature written with Windows line breaks reaches the sheet and the email as ordinary spacing, its HTML untouched")
+    func windowsLineBreaksLoad() async throws {
+        let stored = "<div dir=\"ltr\"><b>Ada\r\nMarsh</b>\r\n<div>Marsh\r\nStudio</div>\r\n</div>\r\n"
+        let loaded = try await Self.load(stored).get()
+
+        #expect(loaded.drawn.blocks == [
+            .line([.words("Ada Marsh", SignatureMarkup.Style(bold: true))]),
+            .line([.words("Marsh Studio", SignatureMarkup.Style())]),
+        ])
+        #expect(loaded.message.html == stored, "what the mail carries is Gmail's HTML, byte for byte")
+        #expect(loaded.message.plainText == "Ada Marsh\nMarsh Studio")
+        #expect(!loaded.message.plainText.unicodeScalars.contains("\r"))
     }
 
     @Test("a picture the signature names is fetched once while it loads, from its own address, without the Gmail token")
@@ -405,6 +428,27 @@ struct SignatureLoadTests {
         }
     }
 
+    @Test("a picture fetch stopped because its sheet closed is a stopped read, in both shapes a stopped request takes, and is not logged as a fault",
+          arguments: [0, 1])
+    func aPictureFetchStopped(which: Int) async {
+        let thrown: any Error = [CancellationError(), URLError(.cancelled)][which]
+        let result = await OvationGmail.signature(
+            mayAskToSignIn: false, connection: { FakeConnection(connected: true, connectFails: false) },
+            gmail: Self.gmail(answering: SignatureFixtures.htmlWithMark, seen: SeenRequests()),
+            pictures: { _ in throw thrown })
+        #expect(Self.failure(result) == .pictureStopped(source: SignatureFixtures.mark))
+        #expect(Self.failure(result)?.isLoggedAsFault == false)
+    }
+
+    @Test("only a read that was stopped is kept out of the fault log")
+    func whatIsLoggedAsAFault() {
+        #expect(SignatureUnavailable.pictureStopped(source: "a").isLoggedAsFault == false)
+        #expect(SignatureUnavailable.gmail(.canceled).isLoggedAsFault == false)
+        #expect(SignatureUnavailable.pictureDidNotLoad(source: "a", why: "HTTP 500").isLoggedAsFault)
+        #expect(SignatureUnavailable.gmail(.noAnswer("a")).isLoggedAsFault)
+        #expect(SignatureUnavailable.notSignedIn.isLoggedAsFault)
+    }
+
     @Test("a picture is fetched only over https: any other address is no signature and is never asked for",
           arguments: ["http://pictures.example/mark.png", "file:///etc/hosts", "cid:mark", "mark.png"])
     func onlyHTTPS(source: String) async throws {
@@ -418,7 +462,7 @@ struct SignatureLoadTests {
     func everyCauseIsWorded() {
         let causes: [SignatureUnavailable] = [
             .thisBuildDoesNotReachGmail, .couldNotSetUp("a"), .notSignedIn, .couldNotSignIn("b"),
-            .pictureDidNotLoad(source: "c", why: "d"),
+            .pictureDidNotLoad(source: "c", why: "d"), .pictureStopped(source: "c"),
             .gmail(.noAnswer("e")), .gmail(.canceled), .gmail(.authExpired), .gmail(.grantCannotRead("f")),
             .gmail(.refused(status: 500, detail: "g")), .gmail(.unreadable(reason: "h")),
             .gmail(.noPrimaryAddress), .gmail(.noSignature),
