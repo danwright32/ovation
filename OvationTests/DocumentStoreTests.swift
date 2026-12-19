@@ -295,6 +295,68 @@ struct DocumentStoreTests {
         #expect(url.path.hasPrefix(scratch.root.path))
     }
 
+    // MARK: removing (ovation#1017)
+
+    @Test("removing a document takes its file away and leaves every other document alone")
+    func removingTakesTheFileAway() throws {
+        let scratch = try Scratch()
+        let store = DocumentStore(root: scratch.root)
+        let gone = try store.store(Data("a test invoice".utf8), extension: "pdf")
+        let kept = try store.store(Data("a real invoice".utf8), extension: "pdf")
+
+        try store.remove(gone)
+
+        #expect(store.verify(gone) == .absent)
+        #expect(store.verify(kept) == .verified)
+        #expect(try store.allFiles() == [kept.relativePath])
+    }
+
+    @Test("removing a document already gone is not a failure, because what was asked for is true")
+    func removingWhatIsGoneIsNotAFailure() throws {
+        let scratch = try Scratch()
+        let store = DocumentStore(root: scratch.root)
+        let reference = try store.store(Data("a receipt".utf8), extension: "pdf")
+
+        try store.remove(reference)
+        try store.remove(reference)
+
+        #expect(store.verify(reference) == .absent)
+    }
+
+    @Test("a document that cannot be removed says so, with what the system said, and is still there")
+    func aRemovalThatFailsSaysSo() throws {
+        let scratch = try Scratch()
+        let store = DocumentStore(root: scratch.root)
+        let reference = try store.store(Data("a receipt".utf8), extension: "pdf")
+        // A folder that cannot be written to refuses the removal of what is in it.
+        let folder = try #require(store.url(for: reference)).deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+
+        do {
+            try store.remove(reference)
+            Issue.record("a removal the folder refuses was reported as done")
+        } catch DocumentStoreError.couldNotRemove(let path, let said) {
+            #expect(path == reference.relativePath)
+            #expect(!said.isEmpty)
+        }
+        #expect(store.verify(reference) == .verified)
+    }
+
+    @Test("a path that climbs out of the documents folder is refused, and the file it names is not removed")
+    func removingRefusesAnEscapingPath() throws {
+        let scratch = try Scratch()
+        let store = DocumentStore(root: scratch.root.appendingPathComponent("documents", isDirectory: true))
+        let outside = scratch.root.appendingPathComponent("outside.pdf")
+        try Data("not a document".utf8).write(to: outside)
+
+        for path in ["../outside.pdf", "ab/../../outside.pdf", outside.path, ""] {
+            let reference = DocumentReference(relativePath: path, sha256: "abc", byteCount: 1)
+            #expect(throws: DocumentStoreError.self) { try store.remove(reference) }
+        }
+        #expect(FileManager.default.fileExists(atPath: outside.path))
+    }
+
     // MARK: what the backup has to be able to walk
 
     @Test("a file on disk that no record names is reported, so a backup can tell")

@@ -15,7 +15,7 @@ struct ClientStandingWriterTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Drayton Wind Ensemble", taxStatus: .exempt)
-        client.email = email
+        client.setEmail(email)
         context.insert(client)
         try context.save()
         return (container, client.persistentModelID)

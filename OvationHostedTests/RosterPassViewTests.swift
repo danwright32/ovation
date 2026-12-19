@@ -28,12 +28,12 @@ struct RosterPassViewTests {
         var clients: [Client] = []
         for i in 0..<25 {
             let c = Client(name: "Client \(i)", taxStatus: .neverRecorded)
-            c.email = "c\(i)@example.example"
+            c.setEmail("c\(i)@example.example")
             clients.append(c)
         }
         for i in 25..<31 {
             let c = Client(name: "Client \(i)", taxStatus: i.isMultiple(of: 2) ? .exempt : .notExempt)
-            c.email = "c\(i)@example.example"
+            c.setEmail("c\(i)@example.example")
             clients.append(c)
         }
         return clients
@@ -111,7 +111,7 @@ struct RosterPassViewTests {
     @Test("the addresses section IS drawn the moment one address cannot be sent to")
     func theAddressSectionAppearsWhenOneIsBroken() throws {
         var clients = Self.theRealRoster()
-        clients[0].email = "ask at the box office"
+        clients[0].setEmail("ask at the box office")
         let view = RosterPassView(presenter: Self.presenter(clients))
 
         #expect(throws: Never.self) {

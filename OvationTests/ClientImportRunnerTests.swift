@@ -34,7 +34,7 @@ struct ClientImportRunnerTests {
     private static func held(_ name: String, email: String = "",
                              downbeat: UUID? = nil) -> Client {
         let client = Client(name: name, taxStatus: .neverRecorded)
-        client.email = email
+        client.setEmail(email)
         client.downbeatClientID = downbeat
         return client
     }

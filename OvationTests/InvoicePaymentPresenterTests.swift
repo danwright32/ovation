@@ -25,7 +25,7 @@ struct InvoicePaymentPresenterTests {
     /// 1.5 hours at $250 for a taxed client: 375.00, tax 33.28, total 408.28.
     private static func invoice(_ context: ModelContext, sent: Bool = true) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
