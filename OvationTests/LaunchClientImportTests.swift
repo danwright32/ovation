@@ -28,11 +28,12 @@ struct LaunchClientImportTests {
 
     /// A store holding one client Downbeat knows, as `name`.
     private static func store(holding id: UUID, as name: String,
-                              email: String) throws -> ModelContainer {
+                              email: String, contract: String? = nil) throws -> ModelContainer {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: name, taxStatus: .neverRecorded)
         client.email = email
+        client.contractEmail = contract
         client.downbeatClientID = id
         context.insert(client)
         try context.save()
@@ -100,8 +101,7 @@ struct LaunchClientImportTests {
         #expect(try Self.names(in: container) == ["New name"])
     }
 
-    /// An export with no clients in it. A matched client is not this case: the
-    /// import counts every match as an update and writes its fields again.
+    /// An export with no clients in it.
     @Test("a run that changes nothing saves nothing")
     func aRunThatChangesNothingSavesNothing() throws {
         let id = UUID()
@@ -123,6 +123,30 @@ struct LaunchClientImportTests {
 
         #expect(notices.isEmpty)
         #expect(saves.made == 0, "a run with nothing to do saved \(saves.made) times")
+        #expect(try Self.names(in: container) == ["Same name"])
+    }
+
+    /// THE COMMON LAUNCH: Downbeat's export holds the client exactly as Ovation
+    /// already does. SwiftData counts assigning a field the value it holds as a
+    /// change, so writing the fields again made this save on every launch
+    /// (ovation#1049).
+    @Test("a launch over a client that already agrees with Downbeat saves nothing")
+    func aLaunchOverAnUnchangedClientSavesNothing() throws {
+        let id = UUID()
+        let container = try Self.store(holding: id, as: "Same name", email: "same@example.com",
+                                       contract: "")
+        let saves = Saves()
+
+        let notices = ClientImportRunner.importAtLaunch(
+            into: container, file: Self.url,
+            contentsOf: { _ in Self.bytes(id, name: "Same name", email: "same@example.com") },
+            save: { context in
+                saves.add()
+                try context.save()
+            })
+
+        #expect(notices.isEmpty)
+        #expect(saves.made == 0, "a launch with nothing new saved \(saves.made) times")
         #expect(try Self.names(in: container) == ["Same name"])
     }
 }

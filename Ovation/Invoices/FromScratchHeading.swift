@@ -22,6 +22,9 @@ struct FromScratchHeading: View {
     let change: (FromScratchChange) -> Void
     /// Asks the screen to float the panel the date of the work is typed into.
     let askForTheDate: () -> Void
+    /// Takes the window to the Clients screen, offered by the client list when it
+    /// has no client. Nil offers no such word, rather than one that goes nowhere.
+    var openClients: (() -> Void)?
 
     @State private var clientsAreOpen = false
     @State private var kindsAreOpen = false
@@ -78,32 +81,63 @@ struct FromScratchHeading: View {
     /// four payment terms never could.
     private func clientList(
         of clients: [InvoiceScreenPresenter.FromScratchHead.ClientChoice]) -> some View {
-        Self.clientList(Self.clientRows(for: clients), choose: { choice in
+        Self.clientList(Self.clientRows(for: clients),
+                        openClients: openClients.map { open in
+                            {
+                                clientsAreOpen = false
+                                open()
+                            }
+                        },
+                        choose: { choice in
             clientsAreOpen = false
             guard let asked = Self.change(choosing: choice, among: clients) else { return }
             change(asked)
         })
     }
 
+    /// What the client list says with no client in it
+    /// (docs/design/settled/empty-pickers.html): Ovation never creates a client
+    /// here, so it says where clients come from.
+    static let noClients = "There are no clients yet. Ovation brings them across from Downbeat."
+
     /// Static so the list can be photographed at a studio's count: it hangs in a
     /// popover, which is a window of its own that no picture of the screen holds.
-    static func clientList(_ rows: [PopupList.Choice],
+    ///
+    /// EMPTY, IT IS NOT SIZED FROM ITS ROWS. A height counted from no rows is the
+    /// padding alone and would cut the sentence off, so the list takes its own.
+    @ViewBuilder
+    static func clientList(_ rows: [PopupList.Choice], openClients: (() -> Void)?,
                            choose: @escaping (PopupList.Choice) -> Void) -> some View {
-        let whole = CGFloat(rows.count) * rowHeight + listPadding
-        return ScrollView {
-            PopupList(choices: rows, choose: choose)
+        let list = PopupList(choices: rows,
+                             whenEmpty: .init(says: noClients,
+                                              go: openClients.map { .init(word: "Go to Clients", press: $0) }),
+                             choose: choose)
+        if rows.isEmpty {
+            list
+        } else {
+            let whole = CGFloat(rows.count) * rowHeight + listPadding
+            ScrollView { list }
+                .frame(height: min(whole, tallestClientList))
+                .background(OvationPalette.chrome)
+                .ovationAppearance()
         }
-        .frame(height: min(whole, tallestClientList))
-        .background(OvationPalette.chrome)
-        .ovationAppearance()
     }
 
     private var kindList: some View {
-        PopupList(choices: Self.kindRows(for: head.kinds), choose: { choice in
+        Self.kindList(Self.kindRows(for: head.kinds), choose: { choice in
             kindsAreOpen = false
             guard let asked = Self.change(choosing: choice, among: head.kinds) else { return }
             change(asked)
         })
+    }
+
+    /// Static so a test can open it with nothing in it. The kinds are the
+    /// vocabulary's own cases, so the sentence is never drawn today.
+    static func kindList(_ rows: [PopupList.Choice],
+                         choose: @escaping (PopupList.Choice) -> Void) -> some View {
+        PopupList(choices: rows,
+                  whenEmpty: .init(says: "There are no kinds to choose from."),
+                  choose: choose)
     }
 
     // NAMED AND STATIC SO THEY CAN BE TESTED. Each list is presented in a popover,
