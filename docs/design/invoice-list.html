@@ -575,9 +575,16 @@ function groupsFor() { return [
     { c: "Harbor Light Opera", n: "draft", a: "3,700.00", act: "Send",
       shoots: [{ s: "Tosca, dress rehearsal", d: "2 Sep 2026" },
                { s: "Tosca, opening night",   d: "6 Sep 2026" }] }]},
-  { sum: "4,220.00", rows: [
+  { sum: "6,150.00", rows: [
     { c: "Westfield Choral Society", s: "Autumn Evensong", d: "18 Jul 2026", n: "1021", a: "1,240.00", age: "34d", act: "Remind" },
     { c: "Ninth Street Players", s: "The Winter Guest", d: "2 Aug 2026", n: "1029", a: "960.00", age: "12d", act: "Remind" },
+    /* A SENT INVOICE WITH A CORRECTION WAITING ON DAN (ovation#1003, PRD 11p).
+       The row says the step the correction needs in place of its age and Remind,
+       as docs/design/settled/correction-in-list.html settles it: Review while the
+       correction is not sent, Did it go? while Ovation cannot confirm its send.
+       Neither word is on a card line, so To chase does not count these two. */
+    { c: "Larkspur Baroque", s: "Cantatas for Trinity", d: "8 Aug 2026", n: "1027", a: "880.00", act: "Review" },
+    { c: "Morningside Opera Studio", s: "Scenes from Figaro", d: "10 Aug 2026", n: "1028", a: "1,050.00", act: "Did it go?" },
     /* ONE CLIENT WITH TWO OPEN INVOICES, which this list had none of until
        ovation#190. PRD 14j is about exactly that client: the money they are
        holding could settle either invoice and not both, so Ovation applies it to
