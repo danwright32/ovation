@@ -260,6 +260,100 @@ struct SentFolderRecorderTests {
         #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
     }
 
+    /// Dan's Mark unsent, through the one route that records it as his answer.
+    private static func markUnsent(_ id: PersistentIdentifier, in container: ModelContainer) async throws {
+        try await SendSettler(modelContainer: container).markNotSent(id)
+    }
+
+    /// ovation#933. The shared number sentence asks Dan to Mark unsent the one that
+    /// was not sent and then cancel it, and cancel refuses an unsure send, so a pass
+    /// between his two steps must leave his answer as he gave it.
+    @Test("an invoice Dan marked unsent keeps his answer on a number another invoice shares, whatever the reading",
+          arguments: ["shared number rule", "sent message", "could not determine"])
+    func dansAnswerHoldsOnASharedNumber(writer: String) async throws {
+        let container = try Self.container()
+        let left = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        let duplicate = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(duplicate, in: container)
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let later = Self.noon.addingTimeInterval(3_600)
+
+        let changed = writer == "shared number rule"
+            ? try await recorder.recordSharedNumber(1_123, now: later)
+            : try await recorder.record(writer == "sent message" ? Self.found : Self.unsure, number: 1_123, now: later)
+
+        #expect(changed == 0)
+        #expect(try Self.status(duplicate, in: container) == .notSent)
+        #expect(try Self.status(left, in: container) == .couldNotDetermine(checkedAt: Self.noon))
+        #expect(try await recorder.stuck() == [StuckInvoice(number: 1_123, since: Self.noon, sharesItsNumber: true)])
+    }
+
+    /// The non shared sentence tells Dan "If it never went, mark it unsent", which a
+    /// reading that still cannot tell would otherwise undo within the hour.
+    @Test("an invoice Dan marked unsent keeps his answer against a reading that could not determine")
+    func dansAnswerHoldsAgainstAnUnsureReading() async throws {
+        let container = try Self.container()
+        let id = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(id, in: container)
+
+        #expect(try await SentFolderRecorder(modelContainer: container)
+            .record(Self.unsure, number: 1_123, now: Self.noon.addingTimeInterval(3_600)) == 0)
+        #expect(try Self.status(id, in: container) == .notSent)
+    }
+
+    /// Dan can be wrong about whether it went, and Gmail showing the message is what
+    /// settles that, so his answer never hides a send the mailbox shows.
+    @Test("a sent message found in the mailbox still marks it sent after Dan said it was not")
+    func asentMessageOverridesDansAnswer() async throws {
+        let container = try Self.container()
+        let id = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(id, in: container)
+
+        #expect(try await SentFolderRecorder(modelContainer: container)
+            .record(Self.found, number: 1_123, now: Self.noon) == 1)
+        #expect(try Self.status(id, in: container) == .sent(route: .foundInTheMailbox, at: Self.sentAt))
+    }
+
+    /// His answer was about the send that was in question. A later send of the same
+    /// invoice is a new question, so a send state recorded after it ends the answer.
+    @Test("a send recorded after Dan's answer ends it, so the shared number rule applies again")
+    func alaterSendEndsDansAnswer() async throws {
+        let container = try Self.container()
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        let duplicate = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(duplicate, in: container)
+        do {
+            // Sent again, and Gmail refused it outright, which makes it a draft again.
+            let context = ModelContext(container)
+            let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+                .first { $0.persistentModelID == duplicate })
+            invoice.recordSendState(Self.attempt)
+            invoice.recordSendState(.notSent)
+            try context.save()
+        }
+        let later = Self.noon.addingTimeInterval(3_600)
+
+        #expect(try await SentFolderRecorder(modelContainer: container).recordSharedNumber(1_123, now: later) == 1)
+        #expect(try Self.status(duplicate, in: container) == .couldNotDetermine(checkedAt: later))
+    }
+
+    /// L521: a shared number is a refusal, never a pick. Dan's answer on one of them
+    /// leaves the number to the other; an answer on every one of them leaves it on
+    /// open drafts that could each be sent, so the rule still holds them.
+    @Test("when Dan marked every invoice on a shared number unsent, the number is still refused")
+    func everyCarrierMarkedUnsentIsStillRefused() async throws {
+        let container = try Self.container()
+        let first = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        let second = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(first, in: container)
+        try await Self.markUnsent(second, in: container)
+        let later = Self.noon.addingTimeInterval(3_600)
+
+        #expect(try await SentFolderRecorder(modelContainer: container).recordSharedNumber(1_123, now: later) == 2)
+        #expect(try Self.status(first, in: container) == .couldNotDetermine(checkedAt: later))
+        #expect(try Self.status(second, in: container) == .couldNotDetermine(checkedAt: later))
+    }
+
     @Test("a Gmail that could not be read writes nothing even on a number two invoices share")
     func unreachableWritesNothingOnASharedNumber() async throws {
         let container = try Self.container()
