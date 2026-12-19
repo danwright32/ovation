@@ -3,9 +3,10 @@ import SwiftData
 import Testing
 
 /// ovation#46, R2 and R6. While a correction waits to be sent, nothing that counts
-/// reads it: the invoice's own figures, the list, the tax export, held money, the
-/// Clients screen and the page a reminder or a copy sends are each exactly what
-/// they were before it was opened, whatever the correction would charge.
+/// reads it: the invoice's own figures, the list's bands and figures, the tax
+/// export, held money, the Clients screen and the page a reminder or a copy sends
+/// are each exactly what they were before it was opened, whatever the correction
+/// would charge. Only the row's action word and age change, to Review (PRD 11p).
 @MainActor
 struct CorrectionCountsForNothingTests {
 
@@ -22,7 +23,10 @@ struct CorrectionCountsForNothingTests {
         let outstanding: InvoiceAmount
         let paymentState: InvoicePaymentState
         let standing: InvoiceStanding
-        let list: [InvoiceListPresenter.BandRows]
+        /// Every row's band and figures. A row's action and age are left out: a
+        /// waiting correction puts Review in their place (PRD 11p), which is a word
+        /// on the row, not a figure.
+        let list: [ListedRow]
         let heldOnTheRail: String?
         let heldForTheClient: Money
         let export: CSVDocument
@@ -31,6 +35,30 @@ struct CorrectionCountsForNothingTests {
         let clients: ClientsPresenter
         /// The page a reminder or a copy is drawn from.
         let page: InvoiceDocument
+    }
+
+    struct ListedRow: Equatable {
+        let band: InvoiceBand
+        let client: String
+        let shoot: String
+        let shootDate: String
+        let number: String
+        let amount: String
+    }
+
+    private static func listed(_ bands: [InvoiceListPresenter.BandRows]) -> [ListedRow] {
+        bands.flatMap { band in
+            band.rows.map {
+                ListedRow(band: band.band, client: $0.client, shoot: $0.shoot, shootDate: $0.shootDate,
+                          number: $0.number, amount: $0.amount)
+            }
+        }
+    }
+
+    private static func action(on number: String, in container: ModelContainer) throws -> String? {
+        let invoices = try ModelContext(container).fetch(FetchDescriptor<Invoice>())
+        let rows = InvoiceListPresenter(invoices: invoices, heldMoney: [:], today: today).shown.flatMap(\.rows)
+        return try #require(rows.first { $0.number == number }).action
     }
 
     private static func figures(in container: ModelContainer) throws -> Figures {
@@ -46,7 +74,7 @@ struct CorrectionCountsForNothingTests {
             total: invoice.total, tax: invoice.tax, paid: invoice.amountPaid,
             outstanding: invoice.amountOutstanding, paymentState: invoice.paymentState,
             standing: InvoiceStanding(of: invoice, today: today, couldSettleMoreThanOne: false),
-            list: InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today).shown,
+            list: listed(InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today).shown),
             heldOnTheRail: InvoiceListSource.heldMoneyLine(clients),
             heldForTheClient: client.moneyHeld,
             export: export.document, exportTotal: export.total, exportSalesTax: export.salesTax,
@@ -60,7 +88,7 @@ struct CorrectionCountsForNothingTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "office@cedarhillyo.example"
+        client.setEmail("office@cedarhillyo.example")
         context.insert(client)
         let day = try #require(BusinessCalendar.day(forKey: "2026-05-20"))
         var made: [Invoice] = []
@@ -125,6 +153,8 @@ struct CorrectionCountsForNothingTests {
         #expect(try #require(waiting.charges.pricing.total.price) > before.paid, "the correction would not change what is owed")
         #expect(waiting.charges.invoiceDate?.dayKey == "2026-06-01")
         #expect(try Self.figures(in: container) == before, "a waiting correction moved a figure")
+        // The row's word is the one thing on the list a waiting correction changes.
+        #expect(try Self.action(on: "1042", in: container) == InvoiceListPresenter.Action.review)
 
         try await corrector.discard(id)
         #expect(try Self.figures(in: container) == before, "discarding a correction moved a figure")

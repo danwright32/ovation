@@ -337,10 +337,10 @@ struct InvoiceScreenView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay {
             // FLOATING, never a system sheet, which would hang from the title bar
-            // (PRD 48a). Delete this draft reaches the whole window, as its settled
-            // design draws it, and so does a date panel, as its own does. The asking
-            // panel, the payment sheet and the new service type panel reach this
-            // screen alone.
+            // (PRD 48a). Delete this draft, the asking panel, the line panel and a
+            // date panel reach the whole window, as their settled designs draw them.
+            // The payment sheet and the new service type panel reach this screen
+            // alone.
             if let deletion, deletion.isOpen, let facts = presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
@@ -514,11 +514,12 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// The asking panel as this screen floats it: over the screen, behind the veil
-    /// its design record draws, closing on Escape only where the panel allows.
+    /// The asking panel as this screen floats it: over the whole window, on the
+    /// veil its settled designs draw, closing on Escape only where the panel allows.
     /// Named so the design score draws the same composition the screen does.
     static func askingSheet(_ asking: AskingControls) -> some View {
-        FloatingSheet(below: 0, dim: .faint, escape: asking.escape) {
+        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
+                      lift: .panel, escape: asking.escape) {
             AskingPanel(content: asking.panel, press: asking.press)
         }
     }
@@ -530,7 +531,8 @@ struct InvoiceScreenView: View {
                           types: [InvoiceScreenPresenter.ServiceChoice],
                           change: @escaping (CorrectionChange) -> Void,
                           close: @escaping () -> Void) -> some View {
-        FloatingSheet(below: 0, dim: .faint, escape: close) {
+        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
+                      lift: .panel, escape: close) {
             CorrectionLinePanel(
                 line: line, types: types,
                 save: { type, priced in

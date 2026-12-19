@@ -77,7 +77,7 @@ struct InvoiceSenderTests {
         let container = try given ?? OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-        invoice.client?.email = "booker@client.example"
+        invoice.client?.setEmail("booker@client.example")
         invoice.number = number
         invoice.recordSendState(.notSent)
         for shoot in invoice.shoots {
@@ -548,7 +548,7 @@ struct InvoiceSenderTests {
         case "empty message": message = "  \n "
         case "no recipients":
             let context = ModelContext(container)
-            try #require(try context.fetch(FetchDescriptor<Invoice>()).first).client?.email = ""
+            try #require(try context.fetch(FetchDescriptor<Invoice>()).first).client?.setEmail("")
             try context.save()
         case "already sent":
             let context = ModelContext(container)

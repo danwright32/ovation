@@ -21,7 +21,7 @@ struct ShootTimesTests {
     private static func invoice(_ context: ModelContext,
                                 taxStatus: TaxStatus = .notExempt) -> Invoice {
         let client = Client(name: "A company", taxStatus: taxStatus)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .fromABooking,
                               invoiceDate: .stamping(Date(timeIntervalSince1970: 1_794_531_600)),
