@@ -918,7 +918,7 @@ final class InvoiceScreenPresenter {
         }
         let unsettled = "Ovation could not reach Gmail to see. Until it can, the client has either "
             + "\(version), or this one."
-        switch correction.sentStatus {
+        switch correction.waiting {
         case .notSent:
             band = "Correction to \(about), not sent. The client has \(version)."
             switch sends {
@@ -927,13 +927,13 @@ final class InvoiceScreenPresenter {
             case .review, .none, .correction: bandSends = nil
             }
             foot = .review
-        case .attempting, .couldNotDetermine:
+        case .unconfirmed:
             // The day is the attempt's, which the correction keeps whatever its
             // status has moved on to; one with no attempt kept names no day.
             let began = correction.sendAttempt.map { on($0.startedAt) } ?? ""
             band = "Correction to \(about) may have gone out\(began); \(unsettled)"
             foot = .unsettled(wentOutConsequence: wentOutConsequence())
-        case .sent(_, let at):
+        case .accepted(let at):
             let made = Correcting.Accepted(about: about, wentOut: on(at))
             accepted = made
             band = made.band(nil)
