@@ -96,15 +96,8 @@ struct ReviewSignaturePlace: View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(InvoiceMail.signatureDidNotLoad)
                 .foregroundStyle(OvationPalette.refusal)
-            // Underlined and heavier at rest, so it reads as something to press
-            // before the pointer reaches it.
-            Button { review.tryLoadingSignatureAgain() } label: {
-                Text("Try again")
-                    .fontWeight(.semibold)
-                    .underline()
-                    .foregroundStyle(OvationPalette.accent)
-            }
-            .buttonStyle(WholeTarget())
+            ActionWord(word: "Try again", size: SignatureDrawing.unsized,
+                       press: { review.tryLoadingSignatureAgain() }, treatment: .remedy)
         }
         .font(.system(size: SignatureDrawing.unsized))
         .frame(minHeight: SignatureDrawing.unsized * SignatureDrawing.lineHeight)

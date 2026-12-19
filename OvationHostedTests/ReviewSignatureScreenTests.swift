@@ -150,6 +150,9 @@ struct ReviewSignatureScreenTests {
         #expect(try Self.bars(in: message).isEmpty)
         #expect(try message.inspect().find(button: "Send").isDisabled())
         #expect(try message.inspect().find(button: "Try again").isDisabled() == false)
+        let again = try ReviewSignaturePlace(review: review).inspect().find(ActionWord.self).actualView()
+        #expect(again.word == "Try again")
+        #expect(again.treatment == .remedy)
     }
 
     @Test("Try again asks Gmail again, this time allowed to sign in, and the signature that arrives is drawn and frees Send")
