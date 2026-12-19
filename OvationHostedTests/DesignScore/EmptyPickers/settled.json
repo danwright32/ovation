@@ -1,0 +1,38 @@
+{
+ "title": "Empty pickers",
+ "intro": "For Dan, starting an invoice from scratch in a store with no clients: every popup list in Ovation says why it is empty, and the client list says where clients come from and offers the Clients screen (ovation#937). Drawn inside the settled invoice window. Settled by Dan in one round on 2026-12-18.",
+ "requirements": [
+  {
+   "number": "2d",
+   "text": "A popup list with nothing to list says why instead of opening empty. The client list on a draft made from scratch, with no clients, says \"There are no clients yet. Ovation brings them across from Downbeat.\" and offers Go to Clients, which opens the Clients screen; every other popup list says in one sentence that it has nothing to choose from (ovation#937)."
+  }
+ ],
+ "chrome": {"captured": "invoice-chrome.html", "from": "docs/design/invoice.html at 9391a89, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the round chrome #1010 used)", "slot": "#mainslot", "width": 1112},
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {"offer": "toolu_011vE5FGahEECcfr2SDHYRjk", "chose": "ambitious"},
+ "frames": [
+  {"id": "f1", "title": "No clients, the client list open", "width": 1112,
+   "variant": {"says": "There are no clients yet. Ovation brings them across from Downbeat."}}
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "With no clients, the client list says there are none yet and that Ovation brings them across from Downbeat, and offers Go to Clients",
+   "why": "Round 1, 2026-12-18: From Downbeat, over Clients import, since the app's own notices say clients are brought across from Downbeat and never name an import.",
+   "requirement": "2d",
+   "frames": ["f1"],
+   "check": "The open client list reads There are no clients yet. Ovation brings them across from Downbeat. and, below a rule, Go to Clients."
+  },
+  {
+   "id": "D2",
+   "decision": "Every other popup list says in one sentence that it has nothing to choose from",
+   "why": "Dan picked the bigger version (2026-12-18): no picker in Ovation can open empty and silent, so the shared list requires the sentence.",
+   "requirement": "2d",
+   "verify": "elsewhere",
+   "provenBy": "#937's hosted EmptyPickerTests, which open each popup list with nothing in it and read its words"
+  }
+ ],
+ "exceptions": []
+}
