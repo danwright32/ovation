@@ -440,8 +440,41 @@ struct SignatureLoadTests {
         #expect(Self.failure(result)?.isLoggedAsFault == false)
     }
 
+    @Test("a load stopped while signing in or asking for access is a stopped read, in both shapes a stopped request takes, and is not logged as a fault",
+          arguments: [(false, 0), (false, 1), (true, 0), (true, 1)])
+    func aSignInStopped(atConnect: Bool, which: Int) async {
+        let thrown: any Error = [CancellationError(), URLError(.cancelled)][which]
+        let connection = FakeConnection(connected: !atConnect, connectFails: false)
+        if atConnect { connection.connectThrows = thrown } else { connection.tokenThrows = thrown }
+        let gmail = SeenRequests()
+        let result = await OvationGmail.signature(
+            mayAskToSignIn: true, connection: { connection },
+            gmail: Self.gmail(answering: SignatureFixtures.html, seen: gmail),
+            pictures: { _ in throw URLError(.badURL) })
+        #expect(Self.failure(result) == .signInStopped)
+        #expect(Self.failure(result)?.isLoggedAsFault == false)
+        #expect(gmail.all.isEmpty)
+    }
+
+    @Test("a sign in or access request that fails for any other reason is still a failed sign in, logged as a fault")
+    func aSignInThatFailsIsNotStopped() async {
+        let connection = FakeConnection(connected: true, connectFails: false)
+        connection.tokenThrows = URLError(.notConnectedToInternet)
+        let result = await OvationGmail.signature(
+            mayAskToSignIn: false, connection: { connection },
+            gmail: Self.gmail(answering: SignatureFixtures.html, seen: SeenRequests()),
+            pictures: { _ in throw URLError(.badURL) })
+        guard case .couldNotSignIn = Self.failure(result) else {
+            Issue.record("got \(result)")
+            return
+        }
+        #expect(Self.failure(result)?.isLoggedAsFault == true)
+    }
+
     @Test("only a read that was stopped is kept out of the fault log")
     func whatIsLoggedAsAFault() {
+        #expect(SignatureUnavailable.signInStopped.isLoggedAsFault == false)
+        #expect(SignatureUnavailable.couldNotSignIn("a").isLoggedAsFault)
         #expect(SignatureUnavailable.pictureStopped(source: "a").isLoggedAsFault == false)
         #expect(SignatureUnavailable.gmail(.canceled).isLoggedAsFault == false)
         #expect(SignatureUnavailable.pictureDidNotLoad(source: "a", why: "HTTP 500").isLoggedAsFault)
@@ -461,7 +494,7 @@ struct SignatureLoadTests {
     @Test("every cause has its own words for the log")
     func everyCauseIsWorded() {
         let causes: [SignatureUnavailable] = [
-            .thisBuildDoesNotReachGmail, .couldNotSetUp("a"), .notSignedIn, .couldNotSignIn("b"),
+            .thisBuildDoesNotReachGmail, .couldNotSetUp("a"), .notSignedIn, .couldNotSignIn("b"), .signInStopped,
             .pictureDidNotLoad(source: "c", why: "d"), .pictureStopped(source: "c"),
             .gmail(.noAnswer("e")), .gmail(.canceled), .gmail(.authExpired), .gmail(.grantCannotRead("f")),
             .gmail(.refused(status: 500, detail: "g")), .gmail(.unreadable(reason: "h")),

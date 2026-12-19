@@ -72,10 +72,13 @@ enum SignatureUnavailable: Error, Equatable {
     /// A picture was being fetched when the load was stopped, as it is when its sheet closes.
     case pictureStopped(source: String)
 
+    /// The load was stopped while it signed in or asked for access, as it is when its sheet closes.
+    case signInStopped
+
     /// False for a read that was stopped, which is not a fault: nothing went wrong.
     var isLoggedAsFault: Bool {
         switch self {
-        case .gmail(.canceled), .pictureStopped: return false
+        case .gmail(.canceled), .pictureStopped, .signInStopped: return false
         default: return true
         }
     }
@@ -89,6 +92,7 @@ enum SignatureUnavailable: Error, Equatable {
         case .couldNotSignIn(let detail): return "Gmail could not be connected (\(detail))."
         case .pictureDidNotLoad(_, let why): return "A picture in the signature did not load (\(why))."
         case .pictureStopped: return "A picture in the signature was stopped before it arrived."
+        case .signInStopped: return "The load was stopped while Ovation signed in to Gmail."
         case .gmail(let failure):
             switch failure {
             case .noAnswer(let detail): return "Gmail gave no answer (\(detail))."
@@ -140,6 +144,11 @@ extension OvationGmail {
 
     private static let signatureLog = Logger(subsystem: "com.danwright.ovation", category: "signature")
 
+    /// A request stopped because its task was canceled, in either shape a stopped request takes.
+    nonisolated static func wasStopped(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
+
     @MainActor
     private static func read(mayAskToSignIn: Bool,
                              connection make: @MainActor () throws -> (any GmailSignIn)?,
@@ -155,12 +164,12 @@ extension OvationGmail {
         if !signIn.isConnected {
             guard mayAskToSignIn else { return .failure(.notSignedIn) }
             do { try await signIn.connectNow() } catch {
-                return .failure(.couldNotSignIn(error.localizedDescription))
+                return .failure(wasStopped(error) ? .signInStopped : .couldNotSignIn(error.localizedDescription))
             }
         }
         let token: String
         do { token = try await signIn.validAccessToken() } catch {
-            return .failure(.couldNotSignIn(error.localizedDescription))
+            return .failure(wasStopped(error) ? .signInStopped : .couldNotSignIn(error.localizedDescription))
         }
         let message: MessageSignature
         do {
@@ -217,8 +226,7 @@ enum SignaturePictures {
         let data: Data
         let response: URLResponse
         do { (data, response) = try await fetch(URLRequest(url: url)) } catch {
-            let stopped = error is CancellationError || (error as? URLError)?.code == .cancelled
-            return .failure(Failure(words: error.localizedDescription, stopped: stopped))
+            return .failure(Failure(words: error.localizedDescription, stopped: OvationGmail.wasStopped(error)))
         }
         guard let status = (response as? HTTPURLResponse)?.statusCode else {
             return .failure(Failure(words: "the answer was not an HTTP response"))
