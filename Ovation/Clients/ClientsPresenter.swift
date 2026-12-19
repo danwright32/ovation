@@ -116,6 +116,21 @@ struct ClientsPresenter: Equatable {
     }
 
     /// One client's page.
+    /// One address a client used before, as its line under Used before says it
+    /// (PRD 38d, 38e; docs/design/settled/client-past-addresses.html).
+    struct PastAddress: Identifiable, Equatable {
+        /// As addresses are compared, and as the write is handed it.
+        let address: String
+        var id: String { address }
+        /// After the address: Your own address where it is Dan's sending address,
+        /// then how many of the client's invoices went to it.
+        let said: String
+        /// The question its Remove asks first, derived from the sends it changes:
+        /// a send that also went to another of the client's addresses
+        /// still reaches the client once this one is gone, so it is not counted.
+        let asking: String
+    }
+
     struct Page: Identifiable, Equatable {
         let clientID: UUID
         var id: UUID { clientID }
@@ -132,6 +147,9 @@ struct ClientsPresenter: Equatable {
         let recipients: String?
         /// Who booked, named ONLY where invoices go somewhere else (1 of 31).
         let bookedBy: String?
+        /// Every address the client used before, listed under Invoices go to as
+        /// Used before (PRD 38d). Empty where the client never moved.
+        let usedBefore: [PastAddress]
 
         let taxStatus: TaxStatus
         /// The standing payment terms (PRD 51j): the client's own, or the default.
@@ -235,7 +253,10 @@ struct ClientsPresenter: Equatable {
         }
     }
 
-    init(clients: [Client]) {
+    /// - Parameter sendingAddress: the address Dan's sends are from, or nil where
+    ///   it is not known; an address used before that is this one says so (PRD 38e).
+    init(clients: [Client], sendingAddress: String? = nil) {
+        let mine = sendingAddress.map(ClientAddresses.normalized).flatMap { $0.isEmpty ? nil : $0 }
         let ordered = Self.inNameOrder(clients)
         rows = ordered.map {
             NameRow(clientID: $0.id, name: $0.name,
@@ -245,7 +266,7 @@ struct ClientsPresenter: Equatable {
         for client in ordered {
             // In the names' order, so the notice names them the way the list does.
             let others = ordered.filter { $0.id != client.id }
-            built[client.id] = Self.page(for: client, sharingWith: others)
+            built[client.id] = Self.page(for: client, sharingWith: others, sendingAddress: mine)
         }
         pages = built
     }
@@ -277,7 +298,8 @@ struct ClientsPresenter: Equatable {
 
     // MARK: one page
 
-    private static func page(for client: Client, sharingWith others: [Client]) -> Page {
+    private static func page(for client: Client, sharingWith others: [Client],
+                             sendingAddress: String?) -> Page {
         let problem = client.contactProblems.isEmpty ? nil : "Not an address"
         let count = client.recipientsForInvoices.count
         let arrivals = arrivals(of: client)
@@ -300,6 +322,7 @@ struct ClientsPresenter: Equatable {
             goesTo: client.emailForInvoices, addressProblem: problem,
             recipients: count > 1 ? (count == 2 ? "Two recipients" : "\(count) recipients") : nil,
             bookedBy: client.passedOverForInvoices,
+            usedBefore: usedBefore(by: client, sendingAddress: sendingAddress),
             taxStatus: client.taxStatus,
             paymentTerm: PaymentTerms.standing(days: client.paymentTermDays),
             sharesAddressWith: client.sharersStillAsking(among: others, address: \.emailForInvoices)
@@ -309,6 +332,57 @@ struct ClientsPresenter: Equatable {
             arrivals: arrivals.count > 1 ? arrivals : [],
             referral: client.referralBalance > .zero ? PDFText.hours(client.referralBalance) : nil,
             invoices: lines(of: client))
+    }
+
+    /// The client's addresses used before, each with how many of its invoices went
+    /// there. An invoice is counted once however many of its sends went there, and
+    /// a deleted draft is not one of its invoices.
+    private static func usedBefore(by client: Client, sendingAddress: String?) -> [PastAddress] {
+        let invoices = client.invoices.filter {
+            if case .deleted = $0.closure { return false }
+            return true
+        }
+        let own = client.ownAddresses.own
+        return client.addressesUsedBefore.map { address in
+            let there = ClientAddresses(fields: [address])
+            let rest = ClientAddresses(fields: Array(own.subtracting([address])))
+            let sends = invoices.map { $0.sentMessages.filter { there.areAmong($0.recipients) } }
+            let went = sends.filter { !$0.isEmpty }.count
+            let becomeTests = sends.filter { $0.contains { !rest.areAmong($0.recipients) } }.count
+            return PastAddress(address: address,
+                               said: said(invoices: went, isYourOwn: address == sendingAddress),
+                               asking: asking(invoices: went, becomeTests: becomeTests))
+        }
+    }
+
+    /// "Your own address, 1 invoice", "2 invoices", "No invoices".
+    static func said(invoices: Int, isYourOwn: Bool) -> String {
+        let count = invoices == 0 ? (isYourOwn ? "no invoices" : "No invoices")
+            : invoices == 1 ? "1 invoice" : "\(invoices) invoices"
+        return isYourOwn ? "Your own address, " + count : count
+    }
+
+    /// The settled design's question where every invoice that went there becomes a
+    /// test send ("Remove it? Its 1 invoice will count as a test send."), and what
+    /// is true where none went or some also reached the client elsewhere.
+    static func asking(invoices: Int, becomeTests: Int) -> String {
+        let also = "also went to another of the client's addresses"
+        switch (invoices, becomeTests) {
+        case (0, _):
+            return "Remove it? No invoice went to it."
+        case (1, 1):
+            return "Remove it? Its 1 invoice will count as a test send."
+        case let (all, some) where some == all:
+            return "Remove it? Its \(all) invoices will count as test sends."
+        case (1, _):
+            return "Remove it? Its invoice \(also), so it will not count as a test send."
+        case let (all, 0):
+            return "Remove it? None of its \(all) invoices will count as a test send; each \(also)."
+        case let (all, some):
+            let counted = some == 1 ? "1 of its \(all) invoices will count as a test send"
+                : "\(some) of its \(all) invoices will count as test sends"
+            return "Remove it? \(counted); " + (all - some == 1 ? "the other " : "the others ") + also + "."
+        }
     }
 
     /// Each payment still holding money, named by how it arrived (PRD 14l): money
@@ -424,4 +498,20 @@ struct ClientPageInteraction: Equatable {
 
     /// "Keep": nothing is written.
     mutating func keep() { asking = nil }
+
+    /// The address used before whose Remove was pressed, and whose line now asks
+    /// first (PRD 38d). One at a time: Remove on another moves the question there.
+    var removing: String?
+
+    /// Remove on an address used before: its line asks, and nothing is written.
+    mutating func pressRemove(_ address: String) { removing = address }
+
+    /// The second Remove: the address to remove, and the question is closed.
+    mutating func confirmRemove() -> String? {
+        defer { removing = nil }
+        return removing
+    }
+
+    /// Keep on the question: nothing is removed.
+    mutating func keepAddress() { removing = nil }
 }

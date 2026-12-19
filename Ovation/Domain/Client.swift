@@ -68,9 +68,10 @@ extension OvationSchemaV14 {
         /// Sent folder that no longer counts.
         ///
         /// NIL SAYS NONE ARE KNOWN, which is every client from before version 14
-        /// and every client whose addresses never changed. Nothing here is ever
-        /// taken out: an address the client once had stays one a past send may
-        /// have gone to.
+        /// and every client whose addresses never changed. Nothing here is taken
+        /// out on its own: an address the client once had stays one a past send
+        /// may have gone to. Only Dan removes one, an address entered by mistake,
+        /// through `forgetPastAddress` (PRD 38d).
         private(set) var pastAddresses: [String]?
 
         /// That a shared address was looked at and found correct, recorded against
@@ -245,6 +246,27 @@ extension OvationSchemaV14 {
         /// to the client (ovation#1017).
         var ownAddresses: ClientAddresses {
             ClientAddresses(fields: [email, contractEmail] + (pastAddresses ?? []))
+        }
+
+        /// The addresses this client used to be reached at and is not now, in the
+        /// order it left them: `pastAddresses` less any the email or contract email
+        /// holds again. What the client's page lists as Used before (PRD 38d).
+        var addressesUsedBefore: [String] {
+            let now = ClientAddresses(fields: [email, contractEmail]).own
+            return (pastAddresses ?? []).filter { !now.contains($0) }
+        }
+
+        /// Takes an address entered by mistake off the ones this client used
+        /// before, so a send that went only there no longer counts as reaching the
+        /// client. False, and nothing changed, where it is not one of
+        /// `addressesUsedBefore`: removing one the client holds now would change
+        /// nothing a send is judged by, and the page's question would be untrue.
+        func forgetPastAddress(_ address: String) -> Bool {
+            let forgotten = ClientAddresses.normalized(address)
+            guard addressesUsedBefore.contains(forgotten) else { return false }
+            let kept = (pastAddresses ?? []).filter { $0 != forgotten }
+            pastAddresses = kept.isEmpty ? nil : kept
+            return true
         }
 
         // MARK: changing where the client is reached

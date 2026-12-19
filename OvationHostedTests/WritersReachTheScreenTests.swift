@@ -130,6 +130,7 @@ struct WritersReachTheScreenTests {
             clients: ClientsPresenter(clients: [draft.client]),
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
+            writePastAddressRemoval: spying ? { _, _ in heard.record("writePastAddressRemoval"); return nil } : nil,
             edits: edits, reviewer: reviewer,
             writeFromScratch: spying ? { _, _ in heard.record("writeFromScratch"); return nil } : nil,
             openFile: openFile)
@@ -259,7 +260,8 @@ struct WritersReachTheScreenTests {
 
     /// ovation#568. The writes that reach the Clients screen rather than the invoice
     /// screen, pressed by the case below and counted by the one above.
-    private static let clientsScreenWriters: Set<String> = ["writePaymentTerm", "acknowledgeSharedAddress"]
+    private static let clientsScreenWriters: Set<String> = ["writePaymentTerm", "acknowledgeSharedAddress",
+                                                            "writePastAddressRemoval"]
 
     /// ovation#47. The write reached through the asking panel on a SENT invoice, which
     /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
@@ -287,6 +289,8 @@ struct WritersReachTheScreenTests {
              screen.writeTerm.map { w in { _ = await w(client, PaymentTerms.standard) } }),
             ("That is correct", "acknowledgeSharedAddress",
              screen.acknowledgeShared.map { w in { _ = await w(client) } }),
+            ("Remove, asked", "writePastAddressRemoval",
+             screen.removePastAddress.map { w in { _ = await w(client, "old@example.example") } }),
         ]
         #expect(Set(presses.map(\.writer)).isSuperset(of: Self.clientsScreenWriters))
         for (control, writer, press) in presses {

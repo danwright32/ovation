@@ -73,6 +73,29 @@ struct TestInvoiceDeleterTests {
         #expect(toDan.isATestInvoice, "a send to somebody else became the client's when the client moved")
     }
 
+    @Test("once an address the client used before is removed, an invoice sent only there is a test invoice, and one that also reached the client is not (ovation#1055)")
+    func removingAnAddressUsedBeforeMakesItsSendsTests() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let mistaken = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
+        let together = Self.invoice(in: context, number: 1_124, sentTo: [[Self.dansOwn, "accounts@client.example"]])
+        for invoice in [mistaken, together] {
+            let client = try #require(invoice.client)
+            client.setEmail(Self.dansOwn)
+            client.setEmail("booker@client.example")
+        }
+        #expect(mistaken.whyItIsNotATestInvoice == .reachedTheClient,
+                "the address the client used before did not count as the client's")
+
+        for invoice in [mistaken, together] {
+            #expect(try #require(invoice.client).forgetPastAddress(Self.dansOwn))
+        }
+
+        #expect(mistaken.isATestInvoice)
+        #expect(together.whyItIsNotATestInvoice == .reachedTheClient)
+        // The Sent folder match asks the same addresses (`SentFolderRecorder`).
+        #expect(!(try #require(mistaken.client)).ownAddresses.areAmong([Self.dansOwn]))
+    }
+
     @Test("an invoice never sent is not a test invoice")
     func neverSentIsNotOne() throws {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
