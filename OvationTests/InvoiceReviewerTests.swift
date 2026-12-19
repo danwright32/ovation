@@ -50,22 +50,35 @@ struct InvoiceReviewerTests {
                                  gmail: InvoiceSenderTests.FakeGmail = .init(),
                                  senderCalls: SenderCalls = .init(),
                                  footer: @escaping () -> InvoiceFooter = { .fixed },
-                                 launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture }) -> InvoiceReviewer {
+                                 launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture },
+                                 signature: @escaping SignatureLoad = SignatureFixtures.loads,
+                                 hand: SecondHand? = nil) -> InvoiceReviewer {
         let noon = Self.noon
+        var everySecond = InvoiceReview.everyRealSecond
+        var clock: @Sendable () -> Date = { noon }
+        if let hand {
+            everySecond = { try await hand.tick() }
+            clock = hand.now
+        }
         return InvoiceReviewer(container: container, footer: footer, launch: launch, settingsFile: settings,
-                               makeSender: { _ in
+                               makeSender: { _, signature in
                                    senderCalls.count += 1
+                                   senderCalls.signatures.append(signature)
                                    return .success(SendingRoute(sender: gmail, ready: {
                                        senderCalls.readies += 1
                                        return nil
                                    }))
                                },
+                               loadSignature: signature,
+                               everySecond: everySecond,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
-                               clock: { noon })
+                               clock: clock)
     }
 
     final class SenderCalls: @unchecked Sendable {
         var count = 0
+        /// The signature each sender was built to sign with.
+        var signatures: [MessageSignature] = []
         /// How often Gmail was made ready, the moment a browser can open.
         var readies = 0
     }
@@ -367,6 +380,7 @@ struct InvoiceReviewerTests {
         let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail)
         let real = try await reviewer.open(id).get()
         let number = real.number
+        let noon = Self.noon
         let probe = InvoiceReview(
             invoiceID: real.invoiceID, number: real.number, numberTakenHere: real.numberTakenHere,
             presenter: real.presenter, subject: real.subject, message: real.message,
@@ -376,7 +390,9 @@ struct InvoiceReviewerTests {
                 let refusal = await reviewer.markNotSent(review.invoiceID)
                 await reviewer.close(review)
                 return refusal
-            })
+            },
+            loadSignature: SignatureFixtures.loads,
+            clock: { noon }, everySecond: InvoiceReview.everyRealSecond)
         await real.send()
         probe.state = real.state
         guard case .couldNotTell = probe.state else { Issue.record("got \(probe.state)"); return }
@@ -416,5 +432,270 @@ struct InvoiceReviewerTests {
         let refusal = await Self.reviewer(container, settings: nil).markNotSent(id)
 
         #expect(refusal == SendSettleRefusal.invoiceWasSent.sentence)
+    }
+
+    // MARK: the signature (ovation#1012, PRD 52i to 52k)
+
+    @Test("Send waits while the signature is asked of Gmail, and is free once it has loaded")
+    func sendWaitsOnTheSignature() async throws {
+        let (container, id) = try Self.draft()
+        let gate = SignatureGate()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                     signature: gate.holding(SignatureFixtures.loads))
+        let review = try await reviewer.open(id).get()
+
+        #expect(review.signature == .loading)
+        #expect(review.whySendIsWaiting == "Waiting on your signature.")
+
+        gate.open()
+        await review.signatureSettled()
+
+        #expect(review.signature == .loaded(try SignatureFixtures.signature))
+        #expect(review.whySendIsWaiting == nil)
+    }
+
+    @Test("a signature that did not load greys Send with the settled sentence, and a send then refuses with nothing handed to Gmail")
+    func nothingGoesWithoutTheSignature() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let calls = SenderCalls()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail,
+                                     senderCalls: calls, signature: { _ in .failure(.notSignedIn) })
+        let review = try await reviewer.open(id).get()
+        await review.signatureSettled()
+
+        #expect(review.signature == .didNotLoad)
+        #expect(review.whySendIsWaiting == "Your signature didn't load from Gmail.")
+
+        await review.send()
+
+        #expect(review.state == .refused("Your signature didn't load from Gmail."))
+        #expect(gmail.sent.isEmpty)
+        #expect(calls.count == 0, "a sender was built for a send that had no signature")
+        #expect(try !Self.invoice(id, in: container).sentStatus.wasSent)
+    }
+
+    @Test("opening a review asks for the signature without leave to sign in, and Try again asks with it")
+    func tryAgainAsksAgain() async throws {
+        let (container, id) = try Self.draft()
+        let asks = SignatureAsks()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                     signature: { mayAskToSignIn in
+                                         asks.mayAskToSignIn.append(mayAskToSignIn)
+                                         if asks.mayAskToSignIn.count == 1 { return .failure(.notSignedIn) }
+                                         return await SignatureFixtures.loads(mayAskToSignIn)
+                                     })
+        let review = try await reviewer.open(id).get()
+        await review.signatureSettled()
+        #expect(review.signature == .didNotLoad)
+
+        review.tryLoadingSignatureAgain()
+        #expect(review.signature == .loading, "asking again shows the bars again")
+        await review.signatureSettled()
+
+        #expect(asks.mayAskToSignIn == [false, true])
+        #expect(review.signature == .loaded(try SignatureFixtures.signature))
+        #expect(review.whySendIsWaiting == nil)
+    }
+
+    @Test("Try again does nothing to a signature that loaded")
+    func tryAgainLeavesALoadedSignature() async throws {
+        let (container, id) = try Self.draft()
+        let asks = SignatureAsks()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                     signature: { mayAskToSignIn in
+                                         asks.mayAskToSignIn.append(mayAskToSignIn)
+                                         return await SignatureFixtures.loads(mayAskToSignIn)
+                                     })
+        let review = try await reviewer.open(id).get()
+        await review.signatureSettled()
+
+        review.tryLoadingSignatureAgain()
+        await review.signatureSettled()
+
+        #expect(asks.mayAskToSignIn == [false])
+    }
+
+    @Test("a send pressed twice while the signature is still being asked for waits for it, then goes once, signed with it")
+    func aSendWaitsForTheSignature() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let calls = SenderCalls()
+        let gate = SignatureGate()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail,
+                                     senderCalls: calls, signature: gate.holding(SignatureFixtures.loads))
+        let review = try await reviewer.open(id).get()
+
+        let first = Task { await review.send() }
+        let second = Task { await review.send() }
+        await gate.reached()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(gmail.sent.isEmpty, "a send went before the signature had loaded")
+
+        gate.open()
+        await first.value
+        await second.value
+
+        #expect(gmail.sent.count == 1)
+        #expect(calls.signatures == [try SignatureFixtures.signature.message])
+    }
+
+    @Test("closing a review stops an ask still in flight, and its late answer changes nothing")
+    func closingStopsTheAsk() async throws {
+        let (container, id) = try Self.draft()
+        let gate = SignatureGate()
+        let asks = SignatureAsks()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                     signature: { mayAskToSignIn in
+                                         await gate.wait()
+                                         asks.stoppedWhenAnswering = Task.isCancelled
+                                         return await SignatureFixtures.loads(mayAskToSignIn)
+                                     })
+        let review = try await reviewer.open(id).get()
+        await gate.reached()
+
+        await reviewer.close(review)
+        gate.open()
+        await review.signatureSettled()
+
+        #expect(asks.stoppedWhenAnswering == true, "the ask was not told its sheet had closed")
+        #expect(review.signature == .loading)
+    }
+
+    @Test("past two seconds of asking, the sheet says Still loading your signature and counts the seconds, and stops saying it once the signature is here")
+    func aLongLoadSaysItIsStillLoading() async throws {
+        let (container, id) = try Self.draft()
+        let gate = SignatureGate()
+        let hand = SecondHand(from: Self.noon)
+        defer { hand.stop() }
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                     signature: gate.holding(SignatureFixtures.loads), hand: hand)
+        let review = try await reviewer.open(id).get()
+        await gate.reached()
+        #expect(review.signatureStillLoading == nil)
+
+        try await hand.pass(seconds: 1)
+        #expect(review.signatureStillLoading == nil, "one second is not yet long enough to say anything")
+        try await hand.pass(seconds: 1)
+        #expect(review.signatureStillLoading == "Still loading your signature, 2s")
+        try await hand.pass(seconds: 3)
+        #expect(review.signatureStillLoading == "Still loading your signature, 5s")
+        #expect(review.signature == .loading)
+        #expect(review.whySendIsWaiting == InvoiceMail.waitingOnSignature)
+
+        gate.open()
+        await review.signatureSettled()
+        #expect(review.signatureStillLoading == nil)
+    }
+
+    @Test("a second ask counts its own seconds from nothing")
+    func tryAgainCountsFromNothing() async throws {
+        let (container, id) = try Self.draft()
+        let hand = SecondHand(from: Self.noon)
+        defer { hand.stop() }
+        let gate = SignatureGate()
+        let asks = SignatureAsks()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients),
+                                     signature: { mayAskToSignIn in
+                                         asks.mayAskToSignIn.append(mayAskToSignIn)
+                                         if asks.mayAskToSignIn.count == 1 { return .failure(.notSignedIn) }
+                                         await gate.wait()
+                                         return await SignatureFixtures.loads(mayAskToSignIn)
+                                     }, hand: hand)
+        let review = try await reviewer.open(id).get()
+        await review.signatureSettled()
+        #expect(review.signature == .didNotLoad)
+        #expect(review.signatureStillLoading == nil)
+
+        review.tryLoadingSignatureAgain()
+        await gate.reached()
+        #expect(review.signatureStillLoading == nil)
+        try await hand.pass(seconds: 2)
+        #expect(review.signatureStillLoading == "Still loading your signature, 2s")
+    }
+
+    /// The settled design's D6. The mail is read back from the request Gmail would
+    /// have been posted, through the app's own sender, so both halves come from the
+    /// one value the review holds: what the sheet draws, and what the client gets.
+    @Test("the mail Gmail is posted carries the signature the review showed, its HTML untouched and its words in the plain part")
+    func theMailCarriesTheReviewedSignature() async throws {
+        let (container, id) = try Self.draft()
+        let posted = SeenRequests()
+        let connection = FakeConnection(connected: true, connectFails: false)
+        let noon = Self.noon
+        let reviewer = InvoiceReviewer(
+            container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
+            settingsFile: try Self.settingsFile(Self.clients),
+            makeSender: { settings, signature in
+                OvationGmail.sender(
+                    for: settings, signature: signature, connection: { connection },
+                    fetch: { request in
+                        posted.record(request)
+                        return (Data(#"{"id":"m1","threadId":"t1"}"#.utf8),
+                                try SignatureFixtures.answer(200, to: request))
+                    })
+            },
+            loadSignature: SignatureFixtures.loads,
+            documentsRoot: InvoiceSenderTests.sharedDocuments.root, clock: { noon })
+        let review = try await reviewer.open(id).get()
+        await review.signatureSettled()
+        guard case .loaded(let shown) = review.signature else {
+            Issue.record("the signature is \(review.signature)")
+            return
+        }
+        let html = try #require(shown.message.html)
+
+        await review.send()
+
+        let posts = posted.all.filter { $0.httpMethod == "POST" }
+        #expect(posts.count == 1)
+        let raw = try GmailSenderSetupTests.rawMessage(posts.first)
+        #expect(shown.drawn == SignatureMarkup(html: html), "the sheet drew something other than the HTML the mail carries")
+        #expect(raw.contains(html))
+        #expect(raw.contains(review.message + "\n\n" + shown.message.plainText))
+        #expect(raw.components(separatedBy: html).count == 2, "the signature is in the mail more than once")
+    }
+
+    final class SignatureAsks: @unchecked Sendable {
+        var mayAskToSignIn: [Bool] = []
+        var stoppedWhenAnswering: Bool?
+    }
+}
+
+/// Holds a signature's ask until a case lets it go, so the case can look at the
+/// review while Gmail has not answered.
+@MainActor
+final class SignatureGate {
+    private var opened = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+    private var arrivals: [CheckedContinuation<Void, Never>] = []
+    private var arrived = false
+
+    func wait() async {
+        arrived = true
+        arrivals.forEach { $0.resume() }
+        arrivals = []
+        if opened { return }
+        await withCheckedContinuation { held.append($0) }
+    }
+
+    /// Returns once an ask is waiting here.
+    func reached() async {
+        if arrived { return }
+        await withCheckedContinuation { arrivals.append($0) }
+    }
+
+    func open() {
+        opened = true
+        held.forEach { $0.resume() }
+        held = []
+    }
+
+    /// `load`, answered only once this is opened.
+    func holding(_ load: @escaping SignatureLoad) -> SignatureLoad {
+        { mayAskToSignIn in
+            await self.wait()
+            return await load(mayAskToSignIn)
+        }
     }
 }

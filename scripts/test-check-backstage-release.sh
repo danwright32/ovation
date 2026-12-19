@@ -11,13 +11,15 @@
 # Every case drives the script against a staged project.yml and a stub for the
 # tag listing, because a suite that could only pass by reaching GitHub would be
 # asserting about what backstage published this week rather than about this
-# script (L2, L291). The one exception reads the REAL project.yml, and checks it
-# against the version Package.resolved commits, which is a second source rather
-# than the pin agreeing with itself (L70).
+# script (L2, L291). Each is also given a staged Package.swift for the measure-sent-match
+# probe, agreeing with the staged pin unless the case is about the two differing
+# (ovation#1081). The one exception reads the REAL project.yml and the REAL probe
+# Package.swift, and checks the pin against the version Package.resolved commits,
+# which is a second source rather than the pin agreeing with itself (L70).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "backstage release watch tests" 54
+harness_begin "backstage release watch tests" 68
 
 TARGET="scripts/check-backstage-release.sh"
 require_target "$TARGET"
@@ -44,6 +46,32 @@ EOF
     printf '%s' "$WORK/$1"
 }
 SPEC="$(spec_pinning spec.yml 'exactVersion: "0.5.0"')"
+
+# THE PROBE'S MANIFEST in the shape scripts/measure-sent-match/Package.swift has, with
+# another package's exact pin FIRST and deliberately different, for the same reason as
+# the spec's ViewInspector (L237).
+manifest_pinning() {
+    # manifest_pinning <file> <the argument that follows backstage's url>
+    cat > "$WORK/$1" <<EOF
+// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+    name: "MeasureSentMatch",
+    dependencies: [
+        .package(url: "https://github.com/example/other", exact: "9.9.9"),
+        // a comment mentioning exact: "1.1.1" is not a pin
+        .package(url: "https://github.com/danwright32/backstage", $2),
+    ]
+)
+EOF
+    printf '%s' "$WORK/$1"
+}
+# The manifest that agrees with whatever the case's spec pins.
+matching_manifest() {
+    local pin
+    pin="$(sed -nE 's/^[[:space:]]*exactVersion:[[:space:]]*"?([0-9.]+)"?[[:space:]]*$/\1/p' "$1" 2>/dev/null | tail -n 1)"
+    manifest_pinning manifest-matching.swift "exact: \"${pin:-0.0.0}\""
+}
 
 # THE STUB LISTING prints what git ls-remote --tags prints, from a staged file,
 # and fails the first N calls when told to, so a retry can be driven (ovation#380).
@@ -86,6 +114,7 @@ export OVATION_TEST_SLEPT="$SLEPT"
 run_watch() {
     rm -f "$SLEPT" "$CALLS"
     OVATION_PROJECT_SPEC="${SPEC_OVERRIDE:-$SPEC}" \
+    OVATION_SENT_MATCH_MANIFEST="${MANIFEST_OVERRIDE:-$(matching_manifest "${SPEC_OVERRIDE:-$SPEC}")}" \
     OVATION_BACKSTAGE_TAGS_COMMAND="$WORK/list" \
     OVATION_BACKSTAGE_FETCH_SLEEP="$WORK/sleep" \
         "./$TARGET" 2>&1
@@ -217,9 +246,11 @@ unset SPEC_OVERRIDE
 RESOLVED="Ovation.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 RESOLVED_VERSION="$(python3 -c 'import json,sys; print(next(p["state"]["version"] for p in json.load(open(sys.argv[1]))["pins"] if p["identity"] == "backstage"))' "$RESOLVED" 2>/dev/null)"
 tags_are "$RESOLVED_VERSION"
-OUT="$(SPEC_OVERRIDE="$PWD/project.yml" run_watch)"; ST=$?
+OUT="$(SPEC_OVERRIDE="$PWD/project.yml" MANIFEST_OVERRIDE="$PWD/scripts/measure-sent-match/Package.swift" run_watch)"; ST=$?
 check "the real project.yml pins the version Package.resolved records, and it is read" \
     "$ST:$(says "$OUT" "$RESOLVED_VERSION")" "0:yes"
+check "and the real probe manifest agrees with it, so the two pins match today" \
+    "$(says "$OUT" "measure-sent-match")" "yes"
 
 # 12b. THE DEFAULT LISTING IGNORES A CREDENTIAL THE CHECKOUT PERSISTED
 #      (ovation#660). actions/checkout leaves the workflow's own GITHUB_TOKEN in
@@ -259,7 +290,8 @@ listed_from_checkout() {
     rm -f "$WORK/git-calls"
     (cd "$WORK/checkout" && PATH="$WORK/fakebin:$PATH" \
         OVATION_TEST_REAL_GIT="$REAL_GIT" OVATION_TEST_TAGS="$TAGS" OVATION_TEST_GIT_CALLS="$WORK/git-calls" \
-        OVATION_PROJECT_SPEC="$SPEC" OVATION_BACKSTAGE_FETCH_SLEEP="$WORK/sleep" \
+        OVATION_PROJECT_SPEC="$SPEC" OVATION_SENT_MATCH_MANIFEST="$(matching_manifest "$SPEC")" \
+        OVATION_BACKSTAGE_FETCH_SLEEP="$WORK/sleep" \
         "$OLDPWD/$TARGET" 2>&1)
 }
 OUT="$(listed_from_checkout)"; ST=$?
@@ -287,6 +319,44 @@ checkout_persists() {
 }
 check "the watcher's checkout persists no credential" \
     "$(checkout_persists .github/workflows/backstage-release.yml)" "no"
+
+# 12d. THE PROBE MEASURES WITH THE BACKSTAGE THE APP SENDS WITH (ovation#1081).
+#      scripts/measure-sent-match/Package.swift pins backstage on its own, outside
+#      the generated project, so moving project.yml's pin left the probe judging
+#      sent mail with the older package until somebody noticed. The two pins
+#      differing is REFUSED, naming both, and it is answered before the listing,
+#      so it holds on a day the listing cannot be read.
+tags_are 0.5.0
+MANIFEST_OVERRIDE="$(manifest_pinning manifest-old.swift 'exact: "0.4.0"')"
+OUT="$(run_watch)"; ST=$?
+check "a probe manifest pinning another version than project.yml is REFUSED" "$ST" "1"
+check "and it names the version project.yml pins" "$(says "$OUT" "0.5.0")" "yes"
+check "and the version the probe pins" "$(says "$OUT" "0.4.0")" "yes"
+check "and it names the probe, so the file to change is known" "$(says "$OUT" "measure-sent-match")" "yes"
+check "and it read the backstage line, not another package's pin or a comment's" \
+    "$(says "$OUT" "9.9.9")$(says "$OUT" "1.1.1")" "nono"
+check "and it is answered before the listing, which was never asked" "$(count_of "$CALLS")" "0"
+MANIFEST_OVERRIDE="$(manifest_pinning manifest-ahead.swift 'exact: "0.6.0"')"
+OUT="$(run_watch)"; ST=$?
+check "a probe manifest AHEAD of project.yml is refused as well" "$ST" "1"
+MANIFEST_OVERRIDE="$(manifest_pinning manifest-same.swift 'exact: "0.5.0"')"
+OUT="$(run_watch)"; ST=$?
+check "the same pin in both is the healthy outcome" "$ST" "0"
+check "and it says the probe agrees, so a pass is not silence" "$(says "$OUT" "measure-sent-match")" "yes"
+MANIFEST_OVERRIDE="$(manifest_pinning manifest-trailing.swift 'exact: "0.5.0"), // was exact: "0.4.0"')"
+OUT="$(run_watch)"; ST=$?
+check "a trailing comment quoting another version on the backstage line is not the pin" "$ST" "0"
+MANIFEST_OVERRIDE="$(manifest_pinning manifest-range.swift 'from: "0.5.0"')"
+OUT="$(run_watch)"; ST=$?
+check "a probe manifest with no exact version is CANNOT MEASURE" "$ST" "2"
+MANIFEST_OVERRIDE="$WORK/no-manifest.swift"
+OUT="$(run_watch)"; ST=$?
+check "and so is no manifest at all" "$ST" "2"
+printf 'let package = Package(name: "x")\n' > "$WORK/manifest-nobackstage.swift"
+MANIFEST_OVERRIDE="$WORK/manifest-nobackstage.swift"
+OUT="$(run_watch)"; ST=$?
+check "and so is a manifest naming no backstage package" "$ST" "2"
+unset MANIFEST_OVERRIDE
 
 # 13. THE WIRING THE REPORTING PATH RUNS THROUGH, as test-check-runner-xcode.sh
 #     asserts for its own workflow (ovation#379, L151). Every outcome the check
