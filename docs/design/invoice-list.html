@@ -622,9 +622,8 @@ function groupsFor() { return [
     { c: "Bellwether Chorale", s: "Nocturne for Two Choirs", d: "1 Sep 2026", n: "draft", unpriced: true, act: "Add hours" },
     { c: "Thornbury Youth Theatre", s: "Benefit matinee", d: "3 Sep 2026", n: "draft", comped: true, act: "Send" },
     /* A DRAFT BLOCKED BY A FACT ABOUT THE CLIENT (ovation#129, ovation#117). PRD 5
-       refuses the send until the client's tax status is answered, and this row is
-       the third shape of "cannot be sent yet" on this screen: unlike the missing
-       date and the missing hours, the answer is not on this invoice at all. The
+       refuses the send until the client's tax status is answered. Unlike the
+       missing date and the missing hours, the answer is not on this invoice at all. The
        amount IS known, so the amount column is the money rather than a word. */
     { c: "Pemberton Early Music", s: "Candlemas Vespers", d: "28 Aug 2026", n: "draft", a: "900.00", act: "Add tax status" },
     /* A DRAFT WITH NOTHING ON IT (ovation#914, PRD 46f). It waits for a line, so
@@ -670,8 +669,9 @@ var HELD_ON_CLIENT = "500.00";
    it cannot judge in this file (L98). receipts.html counts it from its own rows,
    and the check holds this figure to that one because the card is chrome.
 
-   THE TWO DRAFTS THAT NEED A DATE AND AN HOURS FIGURE BELONG TO NO LINE. They
-   cannot be sent yet, so they are not To send, and the card has no line for
+   A DRAFT WAITING ON SOMETHING BELONGS TO NO LINE (Add date, Add hours, Add tax
+   status, Add a line, Choose). It cannot be sent yet, so it is not To send, and
+   the card has no line for
    them. That is the card as PRD 46a settles it, and it is recorded here because
    a row in no line looks exactly like a row somebody forgot to map. */
 var CARD_LINES = [

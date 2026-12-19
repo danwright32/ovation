@@ -76,8 +76,7 @@ SIDECAR = "invoice-list.png.layout"
 # own case, which makes every row 10px taller to prove a changed screen is caught,
 # did not. The tool refused with CANNOT MEASURE, which is the right answer and
 # names this constant as the remedy. Anything that adds rows to the list will
-# spend this headroom again: two draft rows (ovation#934) took the suite's case
-# to 1923, so it is 2100.
+# spend this headroom again, and CANNOT MEASURE is the sign it has run out.
 SCALE = 2
 WINDOW = (1440, 2100)
 
