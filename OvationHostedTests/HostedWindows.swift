@@ -101,6 +101,7 @@ enum HostedWindows {
     /// for any other window it left open and for any window it made still held.
     @MainActor
     static func run(_ test: String, releaseDeadline: Duration = HostedWindows.releaseDeadline,
+                    report: (String) -> Void = { print($0) },
                     at location: SourceLocation = #_sourceLocation,
                     _ body: () async throws -> Void) async throws {
         let scope = Scope(test: test)

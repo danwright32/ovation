@@ -33,6 +33,16 @@ struct HostedWindowsTests {
         }
     }
 
+    /// A window that says when AppKit's own event loop hands it an event, so a case
+    /// can wait for that without holding the window.
+    private final class WatchedWindow: HostedWindow {
+        var onEvent: (NSEvent) -> Void = { _ in }
+        override func sendEvent(_ event: NSEvent) {
+            onEvent(event)
+            super.sendEvent(event)
+        }
+    }
+
     private static func notingWindow(_ onClose: @escaping () -> Void) -> NotingWindow {
         let window = NotingWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
                                   backing: .buffered, defer: false)
@@ -109,6 +119,30 @@ struct HostedWindowsTests {
         }
         #expect(kept?.isVisible == false, "the window the case kept was left open as well as held")
         kept = nil
+    }
+
+    @Test("a window macOS still holds after its window moved event is named in the run's output, without failing the case")
+    func aWindowMacOSHoldsIsReportedNotFailed() async throws {
+        var said: [String] = []
+        var moved = false
+        try await HostedWindows.run("the planted case", releaseDeadline: .zero, report: { said.append($0) }) {
+            let window = WatchedWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
+                                       backing: .buffered, defer: false)
+            window.onEvent = { event in
+                if event.type == .appKitDefined && event.subtype == .windowMoved { moved = true }
+            }
+            _ = HostedWindows.offscreen(window)
+            window.title = "Moved"
+            // Waits for AppKit's own loop to hand the window its window moved event,
+            // which is what leaves macOS holding it.
+            let end = ContinuousClock.now.advanced(by: .seconds(5))
+            while !moved && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(moved, "AppKit never handed the window off every display its window moved event")
+        }
+        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
+        let line = said.first ?? ""
+        #expect(line.contains("the planted case") && line.contains("\"Moved\""),
+                "the report names neither the case nor the window: \(line)")
     }
 
     /// The window shapes the hosted cases put up: the plain titled one, the camera's,
