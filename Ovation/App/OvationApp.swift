@@ -479,8 +479,10 @@ struct OvationApp: App {
     /// so an ordinary refusal never opens a browser. The first send with no stored grant opens Google's consent page
     /// once; the grant is kept in the credentials folder for every send after. The one
     /// construction of the manager stays in `OvationGmail` (ovation#426).
-    static func gmailSender(for settings: SendingSettings) -> Result<SendingRoute, SenderUnavailable> {
-        OvationGmail.sender(for: settings, connection: { try OvationGmail.authManager() })
+    static func gmailSender(for settings: SendingSettings,
+                            signature: MessageSignature) -> Result<SendingRoute, SenderUnavailable> {
+        OvationGmail.sender(for: settings, signature: signature,
+                            connection: { try OvationGmail.authManager() })
     }
 
     /// Hands a file to whatever opens its kind on this Mac (ovation#949), and
@@ -834,7 +836,16 @@ struct OvationApp: App {
                                          footer: { InvoiceFooterSetting(defaults: .standard).footer },
                                          launch: { [launchCutoff] in launchCutoff.cutoff },
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
-                                         makeSender: { settings in Self.gmailSender(for: settings) },
+                                         makeSender: { settings, signature in
+                                             Self.gmailSender(for: settings, signature: signature)
+                                         },
+                                         // ovation#1012. The signature the Gmail account
+                                         // keeps, through the one sign in the send uses.
+                                         loadSignature: { mayAskToSignIn in
+                                             await OvationGmail.signature(
+                                                 mayAskToSignIn: mayAskToSignIn,
+                                                 connection: { try OvationGmail.authManager() })
+                                         },
                                          documentsRoot: DocumentStore.liveRoot(),
                                          clock: { Date() })
                      },
