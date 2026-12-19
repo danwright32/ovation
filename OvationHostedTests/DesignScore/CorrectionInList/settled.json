@@ -1,0 +1,118 @@
+{
+ "title": "Ovation, a correction in the invoice list",
+ "intro": "For Dan, seeing in the invoice list every correction that still needs him (ovation#1003): one not sent, and one whose send Ovation could not confirm. Drawn in the invoice list design's own screen, on Ninth Street Players' invoice 1029. Settled in three rounds on 2026-12-18 and approved by Dan.",
+ "requirements": [
+  {
+   "number": "11p",
+   "text": "In the invoice list, a sent invoice with a correction not sent reads Review in its action column, and one whose correction's send is unconfirmed reads Did it go?, each in place of its age and its usual action; pressing either opens the invoice, and the row goes back to its usual action once the correction settles (ovation#1003)."
+  },
+  {
+   "number": "11q",
+   "text": "A correction whose send is still unconfirmed an hour after it was handed to Gmail is raised in the sidebar's foot as Send unconfirmed, whose Read reads \"Ovation handed the correction to invoice N, <client>, to Gmail over an hour ago and cannot confirm it went out. Open the invoice to say whether it did.\"; it clears itself once the correction settles (ovation#1003)."
+  }
+ ],
+ "chromes": [
+  {
+   "name": "row",
+   "captured": "list-chrome.html",
+   "from": "docs/design/invoice-list.html at 19ba166, drawn headless at 1180 wide on 2026-12-18; its screen alone, with Ninth Street Players' row emptied",
+   "slot": "#rowslot",
+   "width": 1120
+  },
+  {
+   "name": "foot",
+   "captured": "foot-chrome.html",
+   "from": "docs/design/invoice-list.html at 19ba166, drawn headless at 1180 wide on 2026-12-18; its screen alone, Ninth Street Players' action set to Did it go?, and the foot's first line emptied",
+   "slot": "#footslot",
+   "width": 1120
+  }
+ ],
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "none": "#1003 is phase three of the bigger version of #952 that Dan picked on 2026-12-15; these rounds settled how that version shows in the list."
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "A correction not sent",
+   "chrome": "row",
+   "width": 1120,
+   "variant": {
+    "part": "row",
+    "act": "Review"
+   }
+  },
+  {
+   "id": "f2",
+   "title": "A correction whose send is unconfirmed",
+   "chrome": "row",
+   "width": 1120,
+   "variant": {
+    "part": "row",
+    "act": "Did it go?"
+   }
+  },
+  {
+   "id": "f3",
+   "title": "An unconfirmed send raised in the sidebar",
+   "chrome": "foot",
+   "width": 1120,
+   "variant": {
+    "part": "foot",
+    "short": "Send unconfirmed"
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "A sent invoice with a correction not sent reads Review in its action column, in place of its age and Remind",
+   "why": "Round 1, 2026-12-18 (ovation#1003): As the action, so the row says the next step.",
+   "requirement": "11p",
+   "frames": [
+    "f1"
+   ],
+   "check": "Ninth Street Players' row ends with Review and shows no age."
+  },
+  {
+   "id": "D2",
+   "decision": "While its correction's send is unconfirmed the row's action reads Did it go?",
+   "why": "Round 2, 2026-12-18 (ovation#1003): Did it go?, the question the invoice's band asks.",
+   "requirement": "11p",
+   "frames": [
+    "f2",
+    "f3"
+   ],
+   "check": "Ninth Street Players' row ends with Did it go? and shows no age."
+  },
+  {
+   "id": "D3",
+   "decision": "After an hour unconfirmed the send is raised as the sidebar foot's newest line, Send unconfirmed, with Read",
+   "why": "Round 3, 2026-12-18 (ovation#1003): Send unconfirmed, which fits the foot's width whole.",
+   "requirement": "11q",
+   "frames": [
+    "f3"
+   ],
+   "check": "The sidebar foot's first line reads Send unconfirmed with Read beside it, followed by 2026 export written and and 2 more."
+  },
+  {
+   "id": "D4",
+   "decision": "Read on it gives: Ovation handed the correction to invoice 1029, Ninth Street Players, to Gmail over an hour ago and cannot confirm it went out. Open the invoice to say whether it did.",
+   "why": "Names the invoice, the client and the one step that settles it.",
+   "requirement": "11q",
+   "verify": "elsewhere",
+   "provenBy": "ovation#1003's test that reads the problem's sentence for an unconfirmed correction"
+  },
+  {
+   "id": "D5",
+   "decision": "It is raised only an hour after the send, and clears itself once the correction settles",
+   "why": "Decided by Dan, 2026-12-16: a normal send settles within seconds and the hourly Gmail check settles a lost one.",
+   "requirement": "11q",
+   "verify": "elsewhere",
+   "provenBy": "ovation#1003's test that one waiting correction is on the band, the list and the problems list, and all three clear once it settles"
+  }
+ ],
+ "exceptions": []
+}

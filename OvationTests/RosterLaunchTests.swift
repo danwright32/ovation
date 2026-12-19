@@ -21,7 +21,7 @@ struct RosterLaunchTests {
     private static func needing(_ count: Int) -> [Client] {
         (0..<count).map { i in
             let c = Client(name: "Client \(i)", taxStatus: .neverRecorded)
-            c.email = "c\(i)@example.example"
+            c.setEmail("c\(i)@example.example")
             return c
         }
     }

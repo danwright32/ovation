@@ -28,8 +28,8 @@ struct RosterPassTests {
         contract: String? = nil
     ) -> Client {
         let c = Client(name: name, taxStatus: tax)
-        c.email = email
-        c.contractEmail = contract
+        c.setEmail(email)
+        c.setContractEmail(contract)
         return c
     }
 

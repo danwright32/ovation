@@ -41,7 +41,7 @@ struct TaxAnswerChipsTests {
     @Test("the roster pass draws its answers with the one chip")
     func theRosterPassUsesIt() throws {
         let client = Client(name: "Client 0", taxStatus: .neverRecorded)
-        client.email = "c0@example.example"
+        client.setEmail("c0@example.example")
         let view = RosterPassView(presenter: RosterPresenter(clients: [client], write: { _, _ in }))
 
         #expect(try view.inspect().findAll(TaxAnswerChips.self).count == 1)

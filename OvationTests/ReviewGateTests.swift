@@ -375,7 +375,7 @@ struct ReviewGateTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "A Client", taxStatus: taxStatus)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
         invoice.client = client

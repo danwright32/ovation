@@ -74,7 +74,7 @@ struct RosterPassRenderTests {
         return names.map { name in
             let c = Client(name: name,
                            taxStatus: answered.contains(name) ? .notExempt : .neverRecorded)
-            c.email = "office@example.example"
+            c.setEmail("office@example.example")
             return c
         }
     }

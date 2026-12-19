@@ -109,7 +109,7 @@ struct FailedSaveTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .neverRecorded)
-        client.email = "office@cedarhill.example"
+        client.setEmail("office@cedarhill.example")
         context.insert(client)
         func invoice() throws -> Invoice {
             let invoice = Invoice(client: client, kind: .photography, invoiceDate: try day("2026-11-12"),
