@@ -304,8 +304,7 @@ struct InvoiceDocument: Equatable, Sendable {
             // applied (Dan, 2026-09-14, ovation#167).
             amountDue = PDFText.money(figures.owed)
             // NOTHING OWED AND NOTHING PAID IS NOT A DEMAND (Dan, 2026-12-18, PRD
-            // 11t): the head stops at $0.00, as the message says nothing is due. The
-            // empty line is what every message builder reads as no date.
+            // 11t): the head stops at $0.00, as the message says nothing is due.
             dueLine = figures.owed == .zero && figures.paid == .zero ? "" : "by " + due
         }
         strip = [["Bill to", source.clientName], ["Invoice", String(source.number)], ["Issued", issued]]

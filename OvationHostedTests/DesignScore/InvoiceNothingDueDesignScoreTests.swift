@@ -10,8 +10,8 @@
 // this reads. InvoiceNothingDue/settled.json is the round's own spec, kept beside it
 // unchanged.
 //
-// WHAT IS DRAWN IN THE SLOT IS THE APP'S OWN PAGE: the PDF InvoicePDF writes for a
-// corrected invoice that comes to nothing, rasterized at the design's width, with the
+// WHAT IS DRAWN IN THE SLOT IS THE APP'S OWN PAGE: the PDF InvoicePDF writes for an
+// invoice whose referral credit takes it to nothing, rasterized at the design's width, with the
 // slot's part of it cut out and put where the design's box was. Nothing is redrawn in
 // SwiftUI, so the score compares the file the client receives.
 //
@@ -38,8 +38,9 @@ struct InvoiceNothingDueDesignScoreTests {
     static let specPath = "OvationHostedTests/DesignScore/InvoiceNothingDue/built.json"
     static let settledPath = "OvationHostedTests/DesignScore/InvoiceNothingDue/settled.json"
 
-    /// ovation#1019's corrected invoice 1042: 2.24 hours of services at $250, a referral
-    /// credit of the same 2.24 hours, nothing paid, due June 3, 2026.
+    /// Invoice 1042: 2.24 hours of services at $250, a referral credit of the same 2.24
+    /// hours, nothing paid, due June 3, 2026. No correction is applied: the score compares
+    /// only the amount due box, which reads the same on a corrected page.
     private static func page() throws -> (document: InvoiceDocument, pdf: Data) {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
