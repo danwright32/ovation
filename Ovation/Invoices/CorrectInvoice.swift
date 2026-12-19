@@ -94,7 +94,7 @@ enum CorrectInvoice {
 struct CorrectionAsking: Equatable {
 
     enum Step: Equatable {
-        /// The question, with its two answers.
+        /// The question, with its answers.
         case asking
         /// The answer is with the writer.
         case working
@@ -128,8 +128,8 @@ struct CorrectionAsking: Equatable {
         case bookedShoot(UUID, BookedShootAnswer)
     }
 
-    /// What the panel is asking about, which decides its two words and what the
-    /// second one does.
+    /// What the panel is asking about, which decides the panel's words and what
+    /// each one does.
     enum About: Equatable {
         case discarding
         /// Review of a correction that cannot be sent, which is only ever its refusal.

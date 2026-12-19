@@ -23,4 +23,3 @@
 .corrband .heldback + .heldback { margin-left: 12px; }
 
 .corrask .panelacts button { white-space: nowrap; }
-.corrask:has(.panelacts button:nth-child(4)) { width: 580px; }

@@ -559,9 +559,9 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
     case dueDateCannotBeWorkedOut
     /// The value names one line or one shoot twice.
     case namesARowTwice
-    /// The change adds or takes away a shoot, relinks a line, changes a line's
-    /// service type, or moves the referral credit or the tax status, none of which
-    /// is written by putting charges back on an invoice.
+    /// The change adds a shoot or a line, relinks a line, gives a line a service
+    /// type the caller did not supply, or moves the referral credit or the tax
+    /// status, none of which is written by putting charges back on an invoice.
     case notWrittenHere
 
     /// What the screen says. Each names what happened, because a control that does
