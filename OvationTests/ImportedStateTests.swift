@@ -74,6 +74,7 @@ struct ImportedStateTests {
             "correction": "a record of its own, which the revert names as a reason to leave the invoice",
             "replacedBy": "set only by a cancellation, which the stamped closure already shows",
             "replaces": "set only on a draft Ovation made, which no import stamps",
+            "notSentIsDansAnswer": "false as imported, and set only by moving the stamped sentStatus to not sent",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
         "Shoot": ["invoice": "the invoice that owns it, which is the row being stamped"],

@@ -40,6 +40,7 @@ struct InvoiceChargesSchemaTests {
             "discount": .charges("discount"),
             "referralCredit": .charges("referralCredit"),
             "sentStatus": .identity("what became of the send, which a change of charges does not rewrite"),
+            "notSentIsDansAnswer": .identity("whether Dan said the send did not go, which belongs with the send"),
             "taxStatusWhenSent": .charges("taxStatus, the status the tax is charged under"),
             "closure": .identity("how the invoice ended, which is not a charge"),
             "bookingKey": .identity("a lookup key for the booking it was drafted from"),
