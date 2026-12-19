@@ -1362,6 +1362,13 @@ printf '#!/bin/bash\nprintf "aaaa\\trefs/tags/0.3.0\\nbbbb\\trefs/tags/0.5.0\\nc
     "$DOMAIN" > "$BR_TAGS"
 chmod +x "$BR_TAGS"
 
+# THE PROBE'S MANIFEST (ovation#1081), one per pin the cases below stage, so each
+# case reaches the line it is about rather than the probe's own refusal.
+br_manifest() {
+    printf '.package(url: "https://github.com/danwright32/backstage", exact: "%s"),\n' "$1" > "$WORK/backstage-manifest-$1.swift"
+    printf '%s' "$WORK/backstage-manifest-$1.swift"
+}
+
 BR_PIN_OUT="$(OVATION_PROJECT_SPEC="$BR_SPEC_BAD" OVATION_BACKSTAGE_TAGS_COMMAND="$BR_TAGS" \
     ./scripts/check-backstage-release.sh 2>&1)"
 check "the backstage release watch prints no identity from a pin somebody edited" \
@@ -1369,13 +1376,15 @@ check "the backstage release watch prints no identity from a pin somebody edited
 check "and it really did refuse that pin, so the case reached the line about one" \
     "$(printf '%s' "$BR_PIN_OUT" | grep -c 'CANNOT MEASURE')" "1"
 
-BR_NEW_OUT="$(OVATION_PROJECT_SPEC="$BR_SPEC" OVATION_BACKSTAGE_TAGS_COMMAND="$BR_TAGS" \
+BR_NEW_OUT="$(OVATION_PROJECT_SPEC="$BR_SPEC" OVATION_SENT_MATCH_MANIFEST="$(br_manifest 0.3.0)" \
+    OVATION_BACKSTAGE_TAGS_COMMAND="$BR_TAGS" \
     ./scripts/check-backstage-release.sh 2>&1)"
 check "and it prints no identity from the tags it listed" "$(leaks_in "$BR_NEW_OUT")" "clean"
 check "and it really did find a newer release, so the case reached the lines that list them" \
     "$(printf '%s' "$BR_NEW_OUT" | grep -c 'releases/tag/0.5.0')" "1"
 
-BR_GONE_OUT="$(OVATION_PROJECT_SPEC="$BR_SPEC_GONE" OVATION_BACKSTAGE_TAGS_COMMAND="$BR_TAGS" \
+BR_GONE_OUT="$(OVATION_PROJECT_SPEC="$BR_SPEC_GONE" OVATION_SENT_MATCH_MANIFEST="$(br_manifest 0.4.1)" \
+    OVATION_BACKSTAGE_TAGS_COMMAND="$BR_TAGS" \
     ./scripts/check-backstage-release.sh 2>&1)"
 check "and none from the release list it prints when the pin names no tag" \
     "$(leaks_in "$BR_GONE_OUT")" "clean"
