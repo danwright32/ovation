@@ -32,6 +32,8 @@ struct PopupListTests {
         PopupList.Choice(id: "rush", says: "Rush turnaround"),
     ]
 
+    private static let none = PopupList.WhenEmpty(says: "There is nothing to choose.")
+
     private static func words(in view: some View) throws -> [String] {
         try view.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
     }
@@ -40,7 +42,7 @@ struct PopupListTests {
 
     @Test("every choice is drawn, in the order it was given")
     func everychoiceIsDrawn() throws {
-        let view = PopupList(choices: Self.terms, choose: { _ in })
+        let view = PopupList(choices: Self.terms, whenEmpty: Self.none, choose: { _ in })
 
         let drawn = try Self.words(in: view)
 
@@ -53,7 +55,7 @@ struct PopupListTests {
     /// rather than leaving the reader to count fourteen days in their head.
     @Test("a choice carrying a figure draws it beside the words")
     func afigureIsDrawnBesideTheWords() throws {
-        let view = PopupList(choices: Self.terms, choose: { _ in })
+        let view = PopupList(choices: Self.terms, whenEmpty: Self.none, choose: { _ in })
 
         let drawn = try Self.words(in: view)
 
@@ -64,7 +66,7 @@ struct PopupListTests {
     /// empty cell holding the space open (L626). The service types have no figure.
     @Test("a choice that is only a name draws no second column")
     func anameOnlyChoiceDrawsNothingBeside() throws {
-        let view = PopupList(choices: Self.types, choose: { _ in })
+        let view = PopupList(choices: Self.types, whenEmpty: Self.none, choose: { _ in })
 
         let drawn = try Self.words(in: view)
 
@@ -74,7 +76,7 @@ struct PopupListTests {
     @Test("pressing a choice hands back that choice and no other")
     func pressingachoiceHandsItBack() throws {
         var taken: [String] = []
-        let view = PopupList(choices: Self.types, choose: { taken.append($0.id) })
+        let view = PopupList(choices: Self.types, whenEmpty: Self.none, choose: { taken.append($0.id) })
 
         try view.inspect().find(ViewType.Button.self, where: { button in
             (try? button.find(text: "Rush turnaround")) != nil
@@ -83,13 +85,23 @@ struct PopupListTests {
         #expect(taken == ["rush"])
     }
 
+    // MARK: nothing to list (ovation#937)
+
+    @Test("a list with no choices draws its sentence, and its trailing entry still")
+    func anemptyListSaysItsSentence() throws {
+        let view = PopupList(choices: [], whenEmpty: Self.none, asks: "New type...",
+                             ask: {}, choose: { _ in })
+
+        #expect(try Self.words(in: view) == ["There is nothing to choose.", "New type..."])
+    }
+
     // MARK: the trailing question
 
     /// THE THREE DOTS SAY A QUESTION IS COMING, which is the macOS convention and
     /// is true at both call sites: each trailing entry opens a panel.
     @Test("the trailing entry is drawn when there is one")
     func thetrailingEntryIsDrawn() throws {
-        let view = PopupList(choices: Self.types, asks: "New type...",
+        let view = PopupList(choices: Self.types, whenEmpty: Self.none, asks: "New type...",
                              ask: {}, choose: { _ in })
 
         #expect(try Self.words(in: view).contains("New type..."))
@@ -99,7 +111,7 @@ struct PopupListTests {
     /// pass the case above (L159).
     @Test("and no trailing entry is drawn when there is none")
     func nottrailingEntryWhenThereIsNone() throws {
-        let view = PopupList(choices: Self.types, choose: { _ in })
+        let view = PopupList(choices: Self.types, whenEmpty: Self.none, choose: { _ in })
 
         let pressable = try view.inspect().findAll(ViewType.Button.self).count
 
@@ -110,7 +122,7 @@ struct PopupListTests {
     func pressingthetrailingEntryAsks() throws {
         var asked = 0
         var taken: [String] = []
-        let view = PopupList(choices: Self.types, asks: "New type...",
+        let view = PopupList(choices: Self.types, whenEmpty: Self.none, asks: "New type...",
                              ask: { asked += 1 }, choose: { taken.append($0.id) })
 
         try view.inspect().find(ViewType.Button.self, where: { button in

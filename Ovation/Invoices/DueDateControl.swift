@@ -81,8 +81,7 @@ struct DueDateControl: View {
     /// the same change, because the second copy is what makes the first stop
     /// being the single site (L370, L613). This was that second copy.
     private var termList: some View {
-        PopupList(choices: Self.rows(for: choices),
-                  asks: askAnotherDate == nil ? nil : "Another date...",
+        Self.termList(Self.rows(for: choices),
                   ask: askAnotherDate.map { ask in
                       {
                           listIsOpen = false
@@ -99,6 +98,19 @@ struct DueDateControl: View {
                       else { return }
                       save?(term.day)
                   })
+    }
+
+    /// The list itself, static so a test can open it with nothing in it.
+    ///
+    /// THE SENTENCE IS NEVER DRAWN TODAY: the terms are empty only where the
+    /// invoice has no date, and then the word refuses to open the list at all.
+    static func termList(_ rows: [PopupList.Choice], ask: (() -> Void)?,
+                         choose: @escaping (PopupList.Choice) -> Void) -> some View {
+        PopupList(choices: rows,
+                  whenEmpty: .init(says: "This invoice has no date to count a term from."),
+                  asks: ask == nil ? nil : "Another date...",
+                  ask: ask,
+                  choose: choose)
     }
 
     /// The terms as the one list draws them.
