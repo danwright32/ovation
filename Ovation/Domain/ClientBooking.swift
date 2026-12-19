@@ -1,0 +1,48 @@
+// PRD 51v. A shoot a client has booked, as a date panel's calendar marks it.
+//
+// Read from the shoots the store already holds, the ones a booking made, so the
+// panel fetches nothing and has nothing to wait for.
+import Foundation
+
+struct ClientBooking: Equatable, Identifiable, Sendable {
+    /// The booking's own key, so one booking reached through two invoices is
+    /// marked once.
+    let id: String
+    /// The day the invoice screen writes for the shoot.
+    let day: BusinessDate
+    let name: String
+    /// "7:00 to 9:00 PM", or nil where the store holds the booking's day and no
+    /// times, which is every shoot drafted from a booking until the drafter keeps
+    /// the booked start and end (ovation#1074).
+    let times: String?
+
+    /// What is written under the calendar on this booking's day.
+    var said: String { times.map { "\(name), booked \($0)" } ?? name }
+
+    /// Every shoot this client has booked, earliest first.
+    ///
+    /// A booking is read through the invoices still open. One whose only invoice
+    /// was canceled or deleted marks no day; canceled and drafted again, it is
+    /// read from the draft that replaced it.
+    static func of(_ client: Client?) -> [ClientBooking] {
+        guard let client else { return [] }
+        var seen = Set<String>()
+        return client.invoices.filter { $0.closure == nil }.flatMap(\.shoots)
+            .compactMap { shoot -> (booking: ClientBooking, starts: Date)? in
+                guard let key = shoot.bookingKey, let when = shoot.when else { return nil }
+                var times: String?
+                var starts = when.day.instant
+                if case .timed(let startsAt, let endsAt) = when {
+                    times = BusinessCalendar.clockSpan(from: startsAt.instant, to: endsAt)
+                    starts = startsAt.instant
+                }
+                return (ClientBooking(id: key, day: when.day, name: shoot.name, times: times), starts)
+            }
+            .sorted {
+                ($0.booking.day.dayKey, $0.starts, $0.booking.id)
+                    < ($1.booking.day.dayKey, $1.starts, $1.booking.id)
+            }
+            .filter { seen.insert($0.booking.id).inserted }
+            .map(\.booking)
+    }
+}

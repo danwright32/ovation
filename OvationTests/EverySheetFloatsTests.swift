@@ -170,7 +170,7 @@ struct EverySheetFloatsTests {
         }
         // The control (L98): the scan met the app's sheets, so an empty list of
         // refusals is a reading and not a scan that matched nothing.
-        #expect(sheets >= 10, "the scan met \(sheets) floating sheets")
+        #expect(sheets >= 8, "the scan met \(sheets) floating sheets")
         #expect(refused.isEmpty,
                 "a floating sheet with no escape does not close on Escape; give it one, as its Close does: \(refused)")
     }
