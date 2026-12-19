@@ -269,7 +269,8 @@ struct DeleteTestInvoicePanelTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
                                        settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
         let shell = try Self.shell(of: Self.window(world, edits: edits,
                                                    writer: Self.realWriter(world, Heard()), reviewer: reviewer))
