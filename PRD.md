@@ -494,6 +494,12 @@ appear only on a later redraw, so the control was disabled with nothing anywhere
 was caught by driving the control rather than by reading it. One sentence, held in one place, so
 what is drawn beside the message and what the Send is waiting on cannot disagree.
 
+52i. The review sheet shows the signature Gmail holds for the address Ovation sends from, as Gmail formats it, inside the message box under a dashed rule, read only; every email Ovation sends carries that signature under its message (ovation#1012).
+
+52j. While the signature is being asked of Gmail, its lines are drawn as bars in its place and Send waits (ovation#1012). Once the asking has run about two seconds, a quiet line under the bars reads "Still loading your signature" and counts the seconds; the bars stay exactly as designed, Send goes on waiting, and a load that stalls still ends in the refusal of 52k with its Try again (Dan's decision of 2026-12-18).
+
+52k. When the signature does not load, its place reads "Your signature didn't load from Gmail." followed by Try again, and Send is greyed; nothing is sent without the signature (ovation#1012).
+
 53. **The agreed rendering of the Expenses screen is committed at `docs/design/receipts.html`**, with the same discipline as 49, 51 and 52: one self contained file, no build step, the decision record inside it, and the chooser it came from stripped out. Settled with Dan over six rendered rounds on 2026-09-29 (ovation#100, ovation#626, ovation#82), drawn with twenty receipts and fifteen filed expenses, every one an invented business. Four switches draw its states: the route, the receipt open, the 860 point window and the rail's settled day.
 
 53a. **Expenses is ONE screen, reached two ways** (Dan, 2026-09-29, ovation#626): "If I click Expenses it's one screen, but if I click the Receipts to file in the card it just shows me those." Expenses in the rail opens the receipts waiting to be filed with the filed expenses under them in the same list, each under a band; the card's Receipts to file line opens the same screen narrowed to the receipts waiting. Kept against two screens, where the filed expenses and what is waiting are never seen together. Heading the narrowed screen Receipts to file, and drawing no To file band there, is a layout call made by Claude rather than Dan.

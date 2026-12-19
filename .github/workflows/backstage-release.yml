@@ -36,6 +36,7 @@ on:
     branches: [main]
     paths:
       - project.yml
+      - scripts/measure-sent-match/Package.swift
       - scripts/check-backstage-release.sh
       - .github/workflows/backstage-release.yml
   workflow_dispatch:
@@ -85,7 +86,8 @@ jobs:
         run: bash scripts/configure-private-package-access.sh
 
       # THE FOUR OUTCOMES ARE KEPT APART (L11). 0 the pin is current, 3 a newer
-      # release exists, 1 the pin names no published tag, 2 nothing could be
+      # release exists, 1 the pin names no published tag or the measure-sent-match
+      # probe pins another version, 2 nothing could be
       # measured and so nothing is known.
       - name: Compare the pin with backstage's releases
         id: ask
@@ -220,12 +222,14 @@ jobs:
             echo
             sed 's/^/    /' verdict.txt
             echo
-            echo "The watcher could not compare project.yml's backstage pin with"
-            echo "backstage's releases, so nothing is known about whether a newer one"
-            echo "exists. CANNOT MEASURE means the tags or the pin could not be read;"
-            echo "the lines above carry what the listing said, with credentials masked."
+            echo "The watcher could not confirm project.yml's backstage pin. The first"
+            echo "line above says which outcome this is. CANNOT MEASURE means the tags,"
+            echo "the pin, or the measure-sent-match probe's Package.swift pin could not"
+            echo "be read, so nothing is known about whether a newer release exists; the"
+            echo "lines above carry what the listing said, with credentials masked."
             echo "REFUSED means the pin names a version backstage never tagged, so the"
-            echo "next CI build cannot resolve it."
+            echo "next CI build cannot resolve it, or the measure-sent-match probe pins"
+            echo "another version than project.yml does (ovation#1081)."
             echo
             echo "This issue is commented on rather than duplicated while it is open,"
             echo "and closed by this workflow on the first run that compares."

@@ -25,7 +25,8 @@ struct CorrectionReviewTests {
                                  at moment: Date = CorrectionWorld.now) throws -> InvoiceReviewer {
         InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
                         settingsFile: try settingsFile(),
-                        makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                        makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                        loadSignature: SignatureFixtures.loads,
                         documentsRoot: InvoiceSenderTests.sharedDocuments.root,
                         clock: { moment })
     }
