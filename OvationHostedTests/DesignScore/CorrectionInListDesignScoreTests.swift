@@ -93,7 +93,7 @@ struct CorrectionInListDesignScoreTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: fixture.row.c, taxStatus: .exempt)
-        client.email = "office@ninthstreet.example"
+        client.setEmail("office@ninthstreet.example")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)

@@ -189,7 +189,7 @@ struct CorrectionSettlementTests {
     func animportedInvoiceKeepsWhatItWasBilledAt() async throws {
         let world = try CorrectionWorld()
         let client = Client(name: "Ninth Street Players", taxStatus: .notExempt)
-        client.email = "booker@client.example"
+        client.setEmail("booker@client.example")
         world.context.insert(client)
         let billed = try #require(BusinessCalendar.day(forKey: "2026-05-01"))
         let invoice = Invoice.imported(number: 1_029, key: QuickBooksImportKey(sources: [.init(fileSHA256: "file", row: 2, rawRowSHA256: "row")]),
