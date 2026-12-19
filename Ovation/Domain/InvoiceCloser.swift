@@ -94,9 +94,12 @@ enum CancellationRefusal: Error, Equatable {
             return .alreadyClosed(on: closure.closedOn.dayKey)
         }
 
-        // ASKED BEFORE EVERY OTHER RULE, because it is the one Dan clears himself:
-        // an answer about money or the tax year would send him elsewhere while his
-        // own unsent edit is what stands in the way.
+        // ASKED BEFORE EVERY OTHER RULE, because a correction that is not settled
+        // makes the invoice's charges provisional: an answer about money or the tax
+        // year would be about charges that may still change. What clears it differs
+        // with the state: Dan discards a waiting one, says on the invoice whether a
+        // possible send went out, and a send that went out waits for its charges to
+        // be put on.
         if let correction = invoice.correction {
             switch correction.sentStatus {
             case .notSent: return .correctionIsWaiting
