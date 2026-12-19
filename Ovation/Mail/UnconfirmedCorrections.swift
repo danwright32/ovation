@@ -9,8 +9,8 @@
 // IT LISTENS RATHER THAN BEING CALLED, as `HeldMoneyPass` does: every save to the
 // store looks again, so a correction settled by Dan's answer, by the hourly look
 // or by a send leaves the list by itself, and no writer has to remember to say so.
-// Between writes it looks again the moment the newest unconfirmed send turns an
-// hour old, and otherwise every hour.
+// Between writes it looks again the moment the next unconfirmed send turns an
+// hour old, the oldest not yet raised, and otherwise every hour.
 //
 // THE PROBLEM IT RAISES CLEARS ITSELF, the problems list's convention for a
 // condition the pass re-checks whole each time. One already open is not raised

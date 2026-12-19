@@ -151,7 +151,7 @@ struct WaitingCorrectionTests {
         #expect(Self.unconfirmedProblems(problems).isEmpty)
     }
 
-    @Test("the next look is due when the newest unconfirmed send turns an hour old, and none is due with nothing waiting")
+    @Test("the next look is due when the oldest unconfirmed send not yet an hour old turns one, and none is due with nothing waiting")
     func thenextLookIsWhenASendTurnsAnHourOld() {
         let now = CorrectionWorld.now
         let waiting = [
@@ -236,7 +236,7 @@ struct WaitingCorrectionTests {
         try await Self.until { Self.unconfirmedProblems(problems).isEmpty }
     }
 
-    @Test("the watch looks again by itself once the newest unconfirmed send turns an hour old")
+    @Test("the watch looks again by itself once an unconfirmed send turns an hour old")
     func thewatchLooksAgainWhenASendTurnsAnHourOld() async throws {
         let (world, _) = try await Self.corrected()
         let handed = CorrectionWorld.now
