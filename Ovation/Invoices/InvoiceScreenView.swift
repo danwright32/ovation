@@ -334,9 +334,9 @@ struct InvoiceScreenView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay {
             // FLOATING, never a system sheet, which would hang from the title bar
-            // (PRD 48a). Delete this draft, the asking panel and the line panel reach
-            // the whole window, as their settled designs draw them. The payment sheet,
-            // the new service type panel and the another date panel reach this screen
+            // (PRD 48a). Delete this draft, the asking panel, the line panel and a
+            // date panel reach the whole window, as their settled designs draw them.
+            // The payment sheet and the new service type panel reach this screen
             // alone.
             if let deletion, deletion.isOpen, let facts = presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
@@ -354,22 +354,21 @@ struct InvoiceScreenView: View {
                 Self.lineSheet(line, types: presenter.serviceTypes, change: change,
                                close: { lineBeingChanged = nil })
             } else if let day = shootDayBeingChanged, let change = changeTheCorrection {
-                Self.shootDaySheet(day, refused: refusedDate, change: change, close: cancelTheDate,
-                                   edited: dropTheRefusedDate)
+                Self.shootDaySheet(day, booked: presenter.bookings, refused: refusedDate,
+                                   change: change, close: cancelTheDate, edited: dropTheRefusedDate)
             } else if anotherDateIsOpen, presenter.mayEdit, let save = dueSetter,
                       let first = presenter.dueChoices.first {
-                FloatingSheet(below: 0, escape: cancelTheDate) {
-                    AnotherDatePanel(due: presenter.due, example: first.day, refused: refusedDate,
-                                     save: save, close: cancelTheDate, edited: dropTheRefusedDate)
-                }
+                Self.dateSheet(AnotherDatePanel(
+                    due: presenter.due, example: first.day, booked: presenter.bookings,
+                    refused: refusedDate, save: save, close: cancelTheDate,
+                    edited: dropTheRefusedDate))
             } else if workDateIsOpen, let head = presenter.fromScratch,
                       let change = changeFromScratch {
-                FloatingSheet(below: 0, escape: cancelTheDate) {
-                    AnotherDatePanel(asks: .workDay, due: head.workDay ?? "",
-                                     example: head.today, refused: refusedDate,
-                                     save: { change(.workDay($0)) },
-                                     close: cancelTheDate, edited: dropTheRefusedDate)
-                }
+                Self.dateSheet(AnotherDatePanel(
+                    asks: .workDay, due: head.workDay ?? "", example: head.today,
+                    booked: presenter.bookings, refused: refusedDate,
+                    save: { change(.workDay($0)) }, close: cancelTheDate,
+                    edited: dropTheRefusedDate))
             }
         }
         // A DATE PANEL CLOSES ON THE ANSWER, never on the press: a date that was
@@ -553,16 +552,24 @@ struct InvoiceScreenView: View {
     /// The panel that changes the day of one shoot of a correction, as this screen
     /// floats it.
     static func shootDaySheet(_ day: InvoiceScreenPresenter.Correcting.ShootDay,
+                              booked: [ClientBooking],
                               refused: String? = nil,
                               change: @escaping (CorrectionChange) -> Void,
                               close: @escaping () -> Void,
                               edited: @escaping () -> Void = {}) -> some View {
-        FloatingSheet(below: 0, escape: close) {
-            AnotherDatePanel(asks: .shootDay, due: day.day, example: day.example,
-                             refused: refused,
-                             save: { change(.shootDay(shoot: day.shoot, $0)) },
-                             close: close, edited: edited)
-        }
+        dateSheet(AnotherDatePanel(asks: .shootDay, due: day.day, example: day.example,
+                                   booked: booked, refused: refused,
+                                   save: { change(.shootDay(shoot: day.shoot, $0)) },
+                                   close: close, edited: edited))
+    }
+
+    /// A date panel as this screen floats it, whichever date it asks for: on the
+    /// asking panel's veil over the whole window, its top where the settled design
+    /// puts it. Named so the design score and the hosted tests draw the
+    /// composition the screen does.
+    static func dateSheet(_ panel: AnotherDatePanel) -> some View {
+        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(56), lift: .panel,
+                      escape: panel.close) { panel }
     }
 
     // MARK: asking for a date

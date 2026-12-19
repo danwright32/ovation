@@ -1136,7 +1136,7 @@ struct CorrectionScreenTests {
         try OffscreenShot.capture(
             ZStack {
                 screen()
-                InvoiceScreenView.shootDaySheet(day, change: { _ in }, close: {})
+                InvoiceScreenView.shootDaySheet(day, booked: presenter.bookings, change: { _ in }, close: {})
             }, size: window, scheme: .light, to: directory.appending(path: "correction-shoot-day-panel.png"))
         written += 1
         #expect(written == 4)

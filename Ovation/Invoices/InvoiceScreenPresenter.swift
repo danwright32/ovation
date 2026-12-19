@@ -231,6 +231,9 @@ final class InvoiceScreenPresenter {
     let issued: String
     /// What the due control offers.
     let dueChoices: [DueChoice]
+    /// The shoots this invoice's client has booked, which every date panel's
+    /// calendar marks (PRD 51v). Empty where the invoice has no client.
+    let bookings: [ClientBooking]
     /// Which the invoice IS, drawn at the top right: "Draft", "Invoice 1042", or a
     /// draft that is holding a number (ovation#411).
     let state: String
@@ -456,8 +459,8 @@ final class InvoiceScreenPresenter {
         var kind: String? { kinds.first(where: \.isCurrent)?.says }
         /// The date of the work, written, or nil until it is given.
         let workDay: String?
-        /// The day the screen was read on, which a refused typed date shows as its
-        /// example when the draft has no date of its own yet.
+        /// The day the screen was read on, which the date panel opens on when the
+        /// draft has no date of its own yet.
         let today: BusinessDate
     }
 
@@ -517,8 +520,8 @@ final class InvoiceScreenPresenter {
             let name: String
             /// The day as written, or what stands for a shoot with none.
             let day: String
-            /// The day a refused typed date shows as its example: the shoot's own,
-            /// or the day the screen was read on where it has none.
+            /// The day the date panel opens on where `day` is not a date: the shoot's
+            /// own, or the day the screen was read on where it has none.
             let example: BusinessDate
             /// What Remove at the end of its row asks, or nil where the shoot is
             /// the correction's only one, which stays (ovation#992, PRD 11l).
@@ -628,6 +631,7 @@ final class InvoiceScreenPresenter {
         // compiler fault that depends on how files are batched (ovation#497).
         let invoiceClient = invoice.client
         client = invoiceClient?.name ?? Self.noClient
+        bookings = ClientBooking.of(invoiceClient)
         // ONE READING OF WHAT IS DRAWN, the invoice's own charges or the waiting
         // correction's, so the head, the table and the money block cannot be drawn
         // from two different versions of one invoice.
@@ -860,7 +864,10 @@ final class InvoiceScreenPresenter {
         }
 
         init(_ correction: InvoiceCorrection, on invoice: Invoice) {
-            let charges = correction.charges
+            // PRICED AS THE SHEET, THE PAGE AND THE APPLY PRICE IT, with the referral
+            // credit kept within what the correction charges, so the figures here
+            // are the ones the client is sent.
+            let charges = correction.charges(onceAppliedTo: invoice)
             self.charges = charges
             let shootRows = Dictionary(correction.shoots.map { ($0.id, $0.persistentModelID) },
                                        uniquingKeysWith: { first, _ in first })
@@ -1327,7 +1334,7 @@ final class InvoiceScreenPresenter {
         var wentOut = false
         if case .sent = correction.sentStatus { wentOut = true }
         rows.append(MoneyRow(label: wentOut ? "Outstanding" : "Owed once sent",
-                             value: priceOrNil(correction.owedOnceSent) ?? "", isTotal: true))
+                             value: priceOrNil(correction.owed(onceAppliedTo: invoice)) ?? "", isTotal: true))
         return rows
     }
 
