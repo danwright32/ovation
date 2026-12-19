@@ -22,10 +22,6 @@ enum CorrectionGate {
     static let alreadyAccepted = "Gmail has already accepted this correction, so it is not sent again. "
         + "Ovation finishes recording it the next time it opens."
 
-    /// Said when the invoice's referral credit is more than the correction charges.
-    static let creditLargerThanCharges = "This correction charges less than the referral credit on "
-        + "the invoice, so it cannot be sent. Change it to charge at least the credit, or discard it."
-
     /// Why the correction waiting on `invoice` cannot be sent, or nil when it can.
     ///
     /// - Parameters:
@@ -36,7 +32,12 @@ enum CorrectionGate {
     nonisolated static func refusal(for invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff,
                                     now: Date, serviceTypes: [UUID: ServiceType]) -> String? {
         if let notCorrected = CorrectionRefusal.refusingToOpen(invoice) { return notCorrected.sentence }
-        guard let correction = invoice.correction else {
+        // WHAT IS CHARGED IS JUDGED AS THE APPLY LEAVES IT, under the referral credit
+        // standing on the invoice kept within the corrected charges (ovation#1019),
+        // so no correction is refused for a credit: one larger than the corrected
+        // charges is never read as a discount or a total below zero it will not
+        // produce.
+        guard let correction = invoice.correction, let charges = invoice.chargesOnceCorrected else {
             return CorrectionRefusal.noCorrectionWaiting.sentence
         }
         switch correction.sentStatus {
@@ -45,20 +46,14 @@ enum CorrectionGate {
         case .sent: return alreadyAccepted
         }
 
-        let charges = correction.charges
         let refusals = charges.refusals.union(footer.refusals).union(launch.refusals(for: invoice))
-        let creditIsLarger = (charges.referralCredit?.amount ?? .zero) > charges.pricing.charged
-        for refusal in ReviewGate.order {
-            // A CREDIT LARGER THAN THE CHARGES IS SAID BY NAME, ahead of the two
-            // sentences about the figures it produces, which would send Dan to a
-            // discount or a negative line that is not the cause.
-            if refusal == .discountExceedsSubtotal, creditIsLarger { return creditLargerThanCharges }
-            if refusals.contains(refusal) { return ReviewGate.sentence(for: refusal) }
+        for refusal in ReviewGate.order where refusals.contains(refusal) {
+            return ReviewGate.sentence(for: refusal)
         }
         if let earlierYear = CorrectionRefusal.refusingToSend(invoice, charging: charges, now: now) {
             return earlierYear.sentence
         }
-        if let unwritable = invoice.refusalToWriteCorrected(charges, serviceTypes: serviceTypes) {
+        if let unwritable = invoice.refusalToWriteCorrected(correction.charges, serviceTypes: serviceTypes) {
             return unwritable.sentence
         }
         guard let settlement = CorrectionSettlement(of: invoice) else {
