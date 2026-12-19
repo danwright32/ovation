@@ -64,7 +64,9 @@ extension OvationSchemaV13 {
         var kind: SentMessageKind = SentMessageKind.invoice
         /// The addresses the message went to, as it left.
         var recipients: [String] = []
-        /// When Gmail accepted it, and the day that was.
+        /// When Gmail accepted it, and the day that was. A message `establishedBy`
+        /// `.danSaidSo` holds when its send began instead, because nothing says when
+        /// Gmail accepted it.
         var sentAt: Date = Date.distantPast
         var sentOn: BusinessDate = BusinessDate(storedInstant: .distantPast, storedDayKey: "")
         /// The subject the message went under, exactly. A reminder is sent as "Re: "

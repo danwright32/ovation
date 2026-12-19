@@ -562,9 +562,8 @@ enum OvationSchemaV11: VersionedSchema {
 /// was opened before this version, so one appearing on an invoice would be an edit
 /// nobody made.
 ///
-/// ITS CLASSES ARE IN `OvationSchemaV12Shape.swift`, frozen, moved there the day
-/// version 13 existed (ovation#952), for the reason every older version's were,
-/// and held to the fingerprint `SchemaFingerprintTests` pinned.
+/// ITS CLASSES ARE IN `OvationSchemaV12Shape.swift`, frozen for the reason every
+/// older version's are, and held to the fingerprint `SchemaFingerprintTests` pins.
 enum OvationSchemaV12: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(12, 0, 0) }
 
