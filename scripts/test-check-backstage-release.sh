@@ -13,9 +13,9 @@
 # asserting about what backstage published this week rather than about this
 # script (L2, L291). Each is also given a staged Package.swift for the measure-sent-match
 # probe, agreeing with the staged pin unless the case is about the two differing
-# (ovation#1081). The one exception reads the REAL project.yml, and checks it
-# against the version Package.resolved commits, which is a second source rather
-# than the pin agreeing with itself (L70).
+# (ovation#1081). The one exception reads the REAL project.yml and the REAL probe
+# Package.swift, and checks the pin against the version Package.resolved commits,
+# which is a second source rather than the pin agreeing with itself (L70).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
