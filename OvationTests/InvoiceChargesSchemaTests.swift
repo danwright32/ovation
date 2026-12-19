@@ -76,6 +76,8 @@ struct InvoiceChargesSchemaTests {
             "sortIndex": .charges("the order of shoots"),
             "shotFrom": .charges("Shoot.shotFrom"),
             "shotUntil": .charges("Shoot.shotUntil"),
+            "bookedStartsAt": .identity("when the booking was made for, which nothing may price from; a redraft carries it by hand"),
+            "bookedEndsAt": .identity("when the booking was made for, which nothing may price from; a redraft carries it by hand"),
             "invoice": .identity("the invoice that owns the shoot"),
         ],
     ]
