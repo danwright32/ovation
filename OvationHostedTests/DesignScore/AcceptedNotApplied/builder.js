@@ -99,7 +99,7 @@ function band(F) {
   return b;
 }
 
-function entry(h, F) {
+function entry(h) {
   var ev = el("div", "hev");
   var body = el("div");
   body.append(el("span", "hwhat", h.what));
@@ -116,14 +116,14 @@ function entry(h, F) {
 function history(F) {
   var pane = el("aside", "hpane");
   var list = el("div", "hlist");
-  F.history.forEach(function (h) { list.append(entry(h, F)); });
+  F.history.forEach(function (h) { list.append(entry(h)); });
   pane.append(el("h6", null, "History"), list);
   return pane;
 }
 
 // The invoice the band sits on (kind "accepted") or the invoice once the charges are on it
-// (kind "sent", its history open). Once a correction has gone out the money block's last
-// line is Outstanding.
+// (kind "sent", its history open). The money block's last line is Outstanding only once the
+// charges are on the invoice; while the band shows it still reads Owed once sent.
 function invoice(F, kind) {
   var applied = kind === "sent";
   var wrap = el("div", applied ? "panewrap paneopen" : "panewrap");
