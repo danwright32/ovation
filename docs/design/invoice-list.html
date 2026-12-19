@@ -440,12 +440,13 @@ color: var(--faint); }
       <p>The card and any group total must be computed once and read twice, never derived separately.
       Recorded on ovation#49.</p></div>
     <div><h3>A draft that cannot be sent</h3>
-      <p><b>It stays where its dates put it, and its action names what it is waiting on.</b> Three
-      drafts on this screen cannot go out: one with no shoot date, one with no hours recorded, and
-      one whose client has no tax status. Each says what is missing, <i>Add date</i>, <i>Add
-      hours</i>, <i>Add tax status</i>, so the reader meets one situation three times rather than
-      three kinds of row.</p>
-      <p><b>The card does not move for any of them.</b> None of the three is in its To send
+      <p><b>It stays where its dates put it, and its action names what it is waiting on.</b> Five
+      drafts on this screen cannot go out: one with no shoot date, one with no hours recorded, one
+      whose client has no tax status, one with nothing charged, and one made from scratch with no
+      client. Each says what is missing, <i>Add date</i>, <i>Add hours</i>, <i>Add tax status</i>,
+      <i>Add a line</i>, <i>Choose</i>, so the reader meets one situation five times rather than
+      five kinds of row.</p>
+      <p><b>The card does not move for any of them.</b> None of the five is in its To send
       figure. Its lines count things you can act on from here, and pressing the action on a blocked
       draft does nothing. That is PRD 46a applied rather than extended, and it is now PRD 46f.</p>
       <p>Dan, 2026-09-19 (ovation#129), with <i>Add tax status</i> and <i>Open client</i> drawn side
@@ -621,11 +622,19 @@ function groupsFor() { return [
     { c: "Bellwether Chorale", s: "Nocturne for Two Choirs", d: "1 Sep 2026", n: "draft", unpriced: true, act: "Add hours" },
     { c: "Thornbury Youth Theatre", s: "Benefit matinee", d: "3 Sep 2026", n: "draft", comped: true, act: "Send" },
     /* A DRAFT BLOCKED BY A FACT ABOUT THE CLIENT (ovation#129, ovation#117). PRD 5
-       refuses the send until the client's tax status is answered, and this row is
-       the third shape of "cannot be sent yet" on this screen: unlike the missing
-       date and the missing hours, the answer is not on this invoice at all. The
+       refuses the send until the client's tax status is answered. Unlike the
+       missing date and the missing hours, the answer is not on this invoice at all. The
        amount IS known, so the amount column is the money rather than a word. */
-    { c: "Pemberton Early Music", s: "Candlemas Vespers", d: "28 Aug 2026", n: "draft", a: "900.00", act: "Add tax status" }]},
+    { c: "Pemberton Early Music", s: "Candlemas Vespers", d: "28 Aug 2026", n: "draft", a: "900.00", act: "Add tax status" },
+    /* A DRAFT WITH NOTHING ON IT (ovation#914, PRD 46f). It waits for a line, so
+       Send's place says Add a line, the word the invoice screen's own control
+       reads, and with nothing charged the amount is the word rather than 0.00. */
+    { c: "Linden Consort", s: "Lute songs evening", d: "4 Sep 2026", n: "draft", unpriced: true, act: "Add a line" },
+    /* A DRAFT MADE FROM SCRATCH WITH NOBODY TO SEND IT TO (ovation#914). The client
+       cell says No client, in the invoice screen's words, so the action is the one
+       word Choose, which the screen's head reads too. A draft from scratch has no
+       shoot, so the cell under the client is empty and the date is the invoice's. */
+    { c: "No client", s: "", d: "7 Sep 2026", n: "draft", a: "450.00", act: "Choose" }]},
   { sum: "1,320.00", rows: [
     { c: "Alder Street Opera", s: "La Boheme, act three", d: "24 Aug 2026", n: "1037", a: "1,320.00", act: "Mark unsent" }]}
 ]; }
@@ -660,8 +669,9 @@ var HELD_ON_CLIENT = "500.00";
    it cannot judge in this file (L98). receipts.html counts it from its own rows,
    and the check holds this figure to that one because the card is chrome.
 
-   THE TWO DRAFTS THAT NEED A DATE AND AN HOURS FIGURE BELONG TO NO LINE. They
-   cannot be sent yet, so they are not To send, and the card has no line for
+   A DRAFT WAITING ON SOMETHING BELONGS TO NO LINE (Add date, Add hours, Add tax
+   status, Add a line, Choose). It cannot be sent yet, so it is not To send, and
+   the card has no line for
    them. That is the card as PRD 46a settles it, and it is recorded here because
    a row in no line looks exactly like a row somebody forgot to map. */
 var CARD_LINES = [

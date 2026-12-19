@@ -1,0 +1,20 @@
+/* ovation#1012 round 1 */
+.sigfield { display: block; }
+.sig { font-family: Archivo, ui-sans-serif, sans-serif; font-size: 12.5px; line-height: 1.5; color: var(--soft); }
+.sig .signame { color: var(--ink); }
+.siginside { background: var(--bg); border: 1px solid var(--rule); border-radius: 5px; }
+.siginside .siginbox { border: 0; border-radius: 5px 5px 0 0; display: block; }
+.sigin { margin: 0 11px; padding: 8px 0 10px; border-top: 1px dashed var(--rule); }
+.sigunder { padding: 10px 12px 0; }
+.sigown { margin-top: 11px; padding-top: 11px; border-top: 1px solid var(--rule-soft); }
+.sigmark { display: flex; align-items: baseline; gap: 3px; margin: 0 0 6px; color: var(--ink); }
+.sigdw { font-family: "Instrument Serif", Georgia, serif; font-size: 17px; letter-spacing: -0.02em; }
+.sigslash { font-size: 14px; color: var(--faint); }
+.sigwords { font-size: 9.5px; letter-spacing: 0.18em; margin-left: 2px; }
+.sigrich .signame { font-weight: 600; }
+.siglink { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+.sigheld { color: rgb(122, 46, 32); font-size: 12.5px; }
+.sigagain { font: inherit; font-weight: 600; background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+
+.sigbones { display: flex; flex-direction: column; gap: 7px; padding-top: 12px; }
+.bone { height: 10px; border-radius: 3px; background: var(--selbg, #E4DCD6); }
