@@ -152,6 +152,22 @@ struct DraftChargesWriterTests {
         }
     }
 
+    @Test("putting charges back on a draft with none of its shoots is refused whoever calls it, and nothing changes")
+    func writingRefusesToDropEveryShoot() throws {
+        let world = try World(matineeBooked: false)
+        let context = ModelContext(world.container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        var none = invoice.charges
+        none.shoots = []
+        none.lines.removeAll { $0.shootID != nil }
+
+        #expect(throws: InvoiceChargesRefusal.onlyShoot) {
+            try invoice.write(none, in: context, on: Self.today)
+        }
+        #expect(invoice.shoots.count == 2)
+        #expect(invoice.lineItems.count == 4)
+    }
+
     @Test("the only shoot stays on a draft, booked or not")
     func theOnlyShootStays() async throws {
         let world = try World(matineeBooked: false)

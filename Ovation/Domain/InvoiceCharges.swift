@@ -626,7 +626,8 @@ extension Invoice {
     /// invoice as it was.
     ///
     /// IT REFUSES ON ITS OWN, WHOEVER CALLS IT: a sent or unsettled invoice, a due
-    /// date before the invoice date and a value naming a row twice are refused here
+    /// date before the invoice date, a value leaving none of the invoice's shoots
+    /// and a value naming a row twice are refused here
     /// as well as by any writer that checks first, so a new caller cannot skip them.
     ///
     /// IT KEEPS THE REFERRAL CREDIT WITHIN THE NEW CHARGES, whoever calls it, by
@@ -662,6 +663,7 @@ extension Invoice {
                           || line.serviceTypeID.flatMap { serviceTypes[$0] } != nil)
               })
         else { throw InvoiceChargesRefusal.notWrittenHere }
+        guard shoots.isEmpty || !carried.isEmpty else { throw InvoiceChargesRefusal.onlyShoot }
         let leaving = shoots.filter { !carried.contains($0.id) }
         guard leaving.allSatisfy({ $0.bookingKey == nil }) else { throw InvoiceChargesRefusal.shootCameFromABooking }
 
