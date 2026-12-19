@@ -1,0 +1,20 @@
+{
+  "chrome": {
+    "captured": "chrome-f1.png",
+    "from": "frame f1 of docs/design/settled/review-signature.html, drawn by chrome-picture.mjs at 1180 wide with #msgslot hidden",
+    "slot": [
+      591,
+      232,
+      356,
+      352
+    ],
+    "field": [
+      591,
+      243,
+      356,
+      330
+    ],
+    "width": 1180
+  },
+  "fixture": "fixture.json"
+}

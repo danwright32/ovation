@@ -1,0 +1,115 @@
+{
+ "title": "Signature in the review sheet",
+ "intro": "For Dan, approving an email before it goes to a client: the review sheet shows his Gmail signature, as Gmail formats it, under the message, and every email Ovation sends carries it (ovation#1012). Drawn inside the settled review and send sheet, for invoice 1042. Settled by Dan in four rounds on 2026-12-18.",
+ "requirements": [
+  {
+   "number": "52i",
+   "text": "The review sheet shows the signature Gmail holds for the address Ovation sends from, as Gmail formats it, inside the message box under a dashed rule, read only; every email Ovation sends carries that signature under its message (ovation#1012)."
+  },
+  {
+   "number": "52j",
+   "text": "While the signature is being asked of Gmail, its lines are drawn as bars in its place and Send waits (ovation#1012)."
+  },
+  {
+   "number": "52k",
+   "text": "When the signature does not load, its place reads \"Your signature didn't load from Gmail.\" followed by Try again, and Send is greyed; nothing is sent without the signature (ovation#1012)."
+  }
+ ],
+ "chrome": {
+  "captured": "chrome.html",
+  "from": "docs/design/review-send.html at 19ba166, nothing to warn about, drawn headless at 1180 wide on 2026-12-18; the Message field emptied",
+  "slot": "#msgslot",
+  "width": 1180
+ },
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "howFar": {
+  "offer": "toolu_017asWJHKEyP8RRW89QfZnex",
+  "chose": "ambitious"
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "The signature loaded",
+   "width": 1180,
+   "variant": {
+    "rich": true
+   }
+  },
+  {
+   "id": "f2",
+   "title": "The signature loading",
+   "width": 1180,
+   "variant": {
+    "state": "loading"
+   }
+  },
+  {
+   "id": "f3",
+   "title": "The signature did not load",
+   "width": 1180,
+   "variant": {
+    "refused": "box"
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "The signature sits inside the message box, under a dashed rule, read only",
+   "why": "Round 1, 2026-12-18: Inside the box, over under the box and its own field.",
+   "requirement": "52i",
+   "frames": [
+    "f1"
+   ],
+   "check": "The message box holds the message, then a dashed rule, then the signature Dan Wright, Dan Wright Photography, danwrightphotography.com."
+  },
+  {
+   "id": "D2",
+   "decision": "The signature is drawn and sent as Gmail formats it, its mark, bold name and link included",
+   "why": "Round 2, 2026-12-18: Dan picked the ambitious version, so the client gets the signature his Gmail adds.",
+   "requirement": "52i",
+   "verify": "picture"
+  },
+  {
+   "id": "D3",
+   "decision": "While the signature loads, its lines are bars in its place and Send waits",
+   "why": "The layout is known before the signature arrives, so the loading state is a skeleton of its shape.",
+   "requirement": "52j",
+   "frames": [
+    "f2"
+   ],
+   "check": "The signature's place holds four bars and no text, and Send is disabled."
+  },
+  {
+   "id": "D4",
+   "decision": "A signature that did not load is said in its place with Try again, and Send is greyed",
+   "why": "Round 3, 2026-12-18: in the signature's place, over a band at the top; Dan decided on 2026-12-18 that the send is refused.",
+   "requirement": "52k",
+   "frames": [
+    "f3"
+   ],
+   "check": "The signature's place reads Your signature didn't load from Gmail. Try again, and Send is disabled."
+  },
+  {
+   "id": "D5",
+   "decision": "The refusal reads \"Your signature didn't load from Gmail.\"",
+   "why": "Dan chose this wording on 2026-12-18 over two longer ones, after saying the first draft did not make sense.",
+   "requirement": "52k",
+   "frames": [
+    "f3"
+   ],
+   "check": "The refusal's sentence is exactly Your signature didn't load from Gmail."
+  },
+  {
+   "id": "D6",
+   "decision": "The email sent carries the same signature the sheet showed",
+   "why": "#1012: what Dan approves is what the client gets.",
+   "requirement": "52i",
+   "verify": "elsewhere",
+   "provenBy": "#1012's test renders the reviewed message and the encoded message from one value and finds the signature in both"
+  }
+ ],
+ "exceptions": [],
+ "fixture": "fixture.json"
+}

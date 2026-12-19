@@ -920,7 +920,8 @@ struct WritersReachTheScreenTests {
         let container = draft.context.container
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
                                        clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
@@ -1015,7 +1016,8 @@ struct WritersReachTheScreenTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
                                        launch: { .beforeAnyFixture }, settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
                                                    spying: false, reviewer: reviewer))
@@ -1050,10 +1052,11 @@ struct WritersReachTheScreenTests {
         defer { gate.open() }
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
                                        launch: { .beforeAnyFixture }, settingsFile: settings,
-                                       makeSender: { _ in
+                                       makeSender: { _, _ in
                                            await gate.wait()
                                            return .failure(SenderUnavailable(sentence: "Gmail could not be reached."))
                                        },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
                                                    spying: false, reviewer: reviewer))
@@ -1124,7 +1127,8 @@ struct WritersReachTheScreenTests {
         let today = Self.today
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
                                        settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
                                        clock: { noon })
         let command = NewInvoiceCommand()

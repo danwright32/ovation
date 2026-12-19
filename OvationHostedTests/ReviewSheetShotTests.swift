@@ -145,7 +145,16 @@ struct ReviewSheetShotTests {
         let day = Date(timeIntervalSince1970: 1_790_000_000)
         var written = 0
         for state in SendShot.all {
-            let review = try await Self.review(redirected: state.redirected, dueToday: state.dueToday, day: day)
+            let hand = state.signatureWaited > 0 ? SecondHand(from: day) : nil
+            defer { hand?.stop() }
+            let review = try await Self.review(redirected: state.redirected, dueToday: state.dueToday, day: day,
+                                               signature: state.signature,
+                                               awaitingSignature: !state.signatureStillLoading,
+                                               hand: hand)
+            // A picture of the signature still being asked for holds its ask open,
+            // and letting go of it here is what ends that ask.
+            defer { review.stopLoadingSignature() }
+            try await hand?.pass(seconds: state.signatureWaited)
             review.state = state.state(day)
             let presenter = review.presenter
             let page = InvoicePage()
@@ -159,10 +168,18 @@ struct ReviewSheetShotTests {
         print("REVIEW SEND SHOTS: wrote \(written) file(s) to \(directory.path)")
     }
 
+    @MainActor
     private struct SendShot {
         let fileName: String
         let redirected: Bool
         var dueToday = false
+        /// How the signature answers, and whether the picture is of the sheet while
+        /// it has not (ovation#1012).
+        var signature: SignatureLoad = HostedSignatures.loads
+        var signatureStillLoading = false
+        /// How many seconds the signature has been asked for when the picture is
+        /// taken, on a clock the picture moves itself.
+        var signatureWaited = 0
         let state: (Date) -> ReviewSendState
 
         /// COMPUTED, not stored: each carries a closure, which a shared constant may not.
@@ -181,13 +198,35 @@ struct ReviewSheetShotTests {
             // will not reach the client is said first, above the due date.
             SendShot(fileName: "15-test-address-and-due-today-light.png", redirected: true,
                      dueToday: true, state: { _ in .ready }),
+            // THE SIGNATURE'S OTHER STATES (PRD 52i to 52k). Every picture above has
+            // one that loaded; these are it being asked for, not loading, drawn with
+            // its picture, and too long for its place.
+            SendShot(fileName: "16-signature-loading-light.png", redirected: false,
+                     signature: HostedSignatures.neverAnswers, signatureStillLoading: true,
+                     state: { _ in .ready }),
+            SendShot(fileName: "17-signature-did-not-load-light.png", redirected: false,
+                     signature: HostedSignatures.doesNotLoad, state: { _ in .ready }),
+            SendShot(fileName: "18-signature-with-a-picture-light.png", redirected: false,
+                     signature: HostedSignatures.loadsWithAMark, state: { _ in .ready }),
+            SendShot(fileName: "19-signature-too-long-light.png", redirected: true,
+                     dueToday: true, signature: HostedSignatures.loadsALongOne, state: { _ in .ready }),
+            // A LOAD THAT HAS RUN LONG says so under the bars (PRD 52j).
+            SendShot(fileName: "16b-signature-still-loading-light.png", redirected: false,
+                     signature: HostedSignatures.neverAnswers, signatureStillLoading: true,
+                     signatureWaited: 4, state: { _ in .ready }),
         ] }
     }
 
     /// A review of a real invoice over an in-memory store, as the app opens one.
     /// Not private: AppearanceParityTests opens the same one (ovation#479).
+    ///
+    /// `awaitingSignature` is false only for a case about the sheet while the
+    /// signature is still being asked for, which must then stop that ask itself.
     static func review(redirected: Bool, dueToday: Bool, day: Date,
-                       overrideAddress: String? = nil) async throws -> InvoiceReview {
+                       overrideAddress: String? = nil,
+                       signature: @escaping SignatureLoad = HostedSignatures.loads,
+                       awaitingSignature: Bool = true,
+                       hand: SecondHand? = nil) async throws -> InvoiceReview {
         let container = try OvationSchema.container(inMemory: true)
         let context = container.mainContext
         let client = Client(name: "A Client", taxStatus: .notExempt)
@@ -214,11 +253,21 @@ struct ReviewSheetShotTests {
             ? #""destination":"test","testAddress":"second@example.com""#
             : #""destination":"clients""#
         try Data(#"{"fromName":"Dan Wright","fromEmail":"dan@example.com",\#(destination)}"#.utf8).write(to: settings)
+        var everySecond = InvoiceReview.everyRealSecond
+        var clock: @Sendable () -> Date = { day }
+        if let hand {
+            everySecond = { try await hand.tick() }
+            clock = hand.now
+        }
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "not in a picture")) },
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "not in a picture")) },
+                                       loadSignature: signature,
+                                       everySecond: everySecond,
                                        documentsRoot: nil,
-                                       clock: { day })
-        return try await reviewer.open(invoice.persistentModelID).get()
+                                       clock: clock)
+        let review = try await reviewer.open(invoice.persistentModelID).get()
+        if awaitingSignature { await review.signatureSettled() }
+        return review
     }
 
     /// One picture to take.
