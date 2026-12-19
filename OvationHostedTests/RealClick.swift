@@ -162,7 +162,7 @@ enum RealClick {
     /// A window that notes the presses AppKit hands it, so a click's
     /// facts can say whether the press reached the window at all and whether the
     /// window was key when it did.
-    final class RecordingWindow: NSWindow {
+    final class RecordingWindow: HostedWindow {
         fileprivate var pressesSeen = 0
         fileprivate var keyAtLastPress: Bool?
         override func sendEvent(_ event: NSEvent) {
@@ -175,7 +175,7 @@ enum RealClick {
     }
 
     /// The same, in a window the caller made.
-    static func host(_ view: some View, size: CGSize, in window: NSWindow,
+    static func host(_ view: some View, size: CGSize, in window: HostedWindow,
                      as conditions: Conditions = .current()) -> NSWindow {
         _ = watchingKey
         becameKey[ObjectIdentifier(window)] = nil

@@ -54,8 +54,13 @@ enum ClientImportAction: Equatable, Sendable {
     /// Nothing here matches it. It becomes a client.
     case create(DownbeatExport.Client)
     /// Exactly one client matched, on a basis strong enough to link without
-    /// asking. It is refreshed from the row.
+    /// asking, and the row would change at least one of its fields. It is
+    /// refreshed from the row.
     case update(clientID: UUID, from: DownbeatExport.Client)
+    /// Exactly one client matched as an update would, and it already holds
+    /// everything the row would write. Nothing is done, so a launch with nothing
+    /// new in Downbeat writes nothing.
+    case unchanged(clientID: UUID)
     /// It matched something, but not well enough to act on. Named rather than
     /// silently created, because creating is what manufactures the duplicate.
     case leftAlone(DownbeatExport.Client, why: Reason)
@@ -80,6 +85,7 @@ struct ClientImportSummary: Equatable, Sendable {
     var created = 0
     var updated = 0
     var leftAlone = 0
+    var unchanged = 0
 
     /// Whether this run WROTE to the store, which is the caller's cue to save.
     ///
@@ -92,9 +98,9 @@ struct ClientImportSummary: Equatable, Sendable {
     /// changed nothing, which is the whole point of that outcome. It raises a
     /// notice without being a write, which is the mirror of the case above.
     ///
-    /// An update counts whether or not the values actually differed, because the
-    /// question here is "must I save", and saving a context with nothing in it is
-    /// a no-op rather than a wrong answer.
+    /// Nor is `unchanged`: an update is only planned where a field differs,
+    /// because SwiftData counts assigning a field the value it already holds as a
+    /// change, and the undoing save would then write on every launch.
     var changedSomething: Bool { created > 0 || updated > 0 }
 }
 
@@ -112,6 +118,12 @@ enum ClientImport {
 
             switch match {
             case .matched(let clientID, _) where match.linksWithoutAsking:
+                // Asked of the same function that writes, so the plan can never
+                // call a client unchanged that the refresh would have written to.
+                if let client = held.first(where: { $0.id == clientID }),
+                   !refresh(client, from: row, writing: false) {
+                    return .unchanged(clientID: clientID)
+                }
                 return .update(clientID: clientID, from: row)
             case .matched:
                 // The only match that does not link without asking. Asking is
@@ -143,8 +155,8 @@ enum ClientImport {
                 held.append(client)
             case .update(let clientID, let row):
                 guard let client = held.first(where: { $0.id == clientID }) else { continue }
-                refresh(client, from: row)
-            case .leftAlone:
+                refresh(client, from: row, writing: true)
+            case .unchanged, .leftAlone:
                 continue
             }
         }
@@ -158,6 +170,7 @@ enum ClientImport {
             case .create: summary.created += 1
             case .update: summary.updated += 1
             case .leftAlone: summary.leftAlone += 1
+            case .unchanged: summary.unchanged += 1
             }
         }
         return summary
@@ -166,16 +179,37 @@ enum ClientImport {
     // MARK: the two halves of ownership
 
     /// Everything Downbeat owns is taken from the row; the one thing Ovation owns
-    /// is only filled where Ovation has nothing.
-    private static func refresh(_ client: Client, from row: DownbeatExport.Client) {
-        client.name = row.displayName
-        client.setEmail(row.email)
-        client.setContractEmail(row.contractEmail)
+    /// is only filled where Ovation has nothing. Answers whether any field
+    /// differed. With `writing` false it only answers, which is how `plan` asks.
+    ///
+    /// A field is assigned only where it differs, because SwiftData records an
+    /// assignment of the value a field already holds as a change. The two
+    /// addresses go through their setters, which keep the address replaced.
+    @discardableResult
+    private static func refresh(_ client: Client, from row: DownbeatExport.Client,
+                                writing: Bool) -> Bool {
+        var differs = false
+        func take<Value: Equatable>(_ field: ReferenceWritableKeyPath<Client, Value>,
+                                    _ value: Value) {
+            guard client[keyPath: field] != value else { return }
+            differs = true
+            if writing { client[keyPath: field] = value }
+        }
+
+        take(\.name, row.displayName)
+        if client.email != row.email {
+            differs = true
+            if writing { client.setEmail(row.email) }
+        }
+        if client.contractEmail != Optional(row.contractEmail) {
+            differs = true
+            if writing { client.setContractEmail(row.contractEmail) }
+        }
 
         // LEARNING THE KEY. A client matched by address carries no Downbeat id
         // yet, and stamping it here is what makes every later run match on the
         // basis that cannot drift (ovation#34).
-        client.downbeatClientID = row.id
+        take(\.downbeatClientID, Optional(row.id))
 
         // THE ONE FIELD OVATION OWNS. Filled only where nothing has been recorded
         // here, so the roster pass stays cleared across launches. Note this is
@@ -184,8 +218,9 @@ enum ClientImport {
         // 2026-09-05 snapshot and is 0 in the live export of 2026-09-13
         // (ovation#298). An absence can still arrive, so the rule stands.
         if client.taxStatus == .neverRecorded, let upstream = row.isTaxExempt {
-            client.taxStatus = upstream ? .exempt : .notExempt
+            take(\.taxStatus, upstream ? .exempt : .notExempt)
         }
+        return differs
     }
 
     /// Downbeat's three states to Ovation's three. Absent is `neverRecorded` and

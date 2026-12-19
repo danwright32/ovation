@@ -56,23 +56,27 @@ struct ActionWord: View {
         /// (the settled designs' `.heldback`): the regular weight, in the accent,
         /// and underlined at rest like every other.
         case heldBack
+        /// The way out of a refusal, said beside it (the settled review signature's
+        /// `.sigagain`): semibold like an action, and in the accent, so it is read
+        /// as the thing to press and not as more of the refusal's sentence.
+        case remedy
     }
 
     /// The weight a pressable word is drawn in.
     var weight: Font.Weight {
         switch treatment {
-        case .action: return .semibold
+        case .action, .remedy: return .semibold
         case .heldBack: return .regular
         }
     }
 
     /// The color a pressable word is drawn in. The accent is a page color, so a
-    /// held back word on the rail keeps the rail's own, where the accent would
-    /// vanish as the page's ink does.
+    /// held back word or a remedy on the rail keeps the rail's own, where the
+    /// accent would vanish as the page's ink does.
     var ink: Color {
         switch (treatment, ground) {
-        case (.heldBack, .page): return OvationPalette.accent
-        case (.action, _), (.heldBack, .rail): return ground.ink
+        case (.heldBack, .page), (.remedy, .page): return OvationPalette.accent
+        case (.action, _), (.heldBack, .rail), (.remedy, .rail): return ground.ink
         }
     }
 

@@ -219,7 +219,7 @@ struct InvoiceFootAndHistoryViewTests {
         let measured = view
             .frame(width: width, height: 560)
             .onPreferenceChange(InvoiceScreenView.InvoiceBodyWidth.self) { seen.width = $0 }
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 560),
+        let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 560),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: measured)
         HostedWindows.offscreen(window)
@@ -304,8 +304,8 @@ struct InvoiceFootAndHistoryViewTests {
     /// any button inside it is swallowed: VoiceOver can neither reach nor press it.
     ///
     /// READ FROM THE VIEW TREE, because the rendered accessibility tree is not built
-    /// offscreen: measured 2026-09-27, an NSHostingView ordered back off every display
-    /// answers with one bare AXGroup and no children, so walking it finds no button
+    /// offscreen: measured 2026-09-27, an NSHostingView in a window ordered back behind
+    /// every other answers with one bare AXGroup and no children, so walking it finds no button
     /// whether or not one is reachable, which is no measurement at all (L411).
     private static func buttonsInsideTheInvoiceLabel(of view: some View) throws -> [String] {
         let labelled = try view.inspect().find(where: { node in

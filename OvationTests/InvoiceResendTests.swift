@@ -392,7 +392,8 @@ struct InvoiceResendTests {
         -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
-                               makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               loadSignature: SignatureFixtures.loads,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
                                clock: { noon }, saveRecord: saveRecord)
     }
