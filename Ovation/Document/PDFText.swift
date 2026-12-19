@@ -21,7 +21,21 @@ enum PDFText {
 
     /// "$1,234.56", and "-$250.00" below zero, with the minus before the dollar sign.
     static func money(_ value: Money) -> String {
-        (value.cents < 0 ? "-$" : "$") + amount(value)
+        signed(value, dollarSign: true)
+    }
+
+    /// A figure that can fall below zero, an invoice's total above all, as the
+    /// invoice list, the invoice screen and the PDF each write it: the true value,
+    /// with its minus before any dollar sign. "-1,234.56", or "-$1,234.56" on the
+    /// page.
+    ///
+    /// ONE SIGN RULE FOR THE THREE (Dan, 2026-12-16, ovation#983): a total below zero
+    /// shows its true negative everywhere it is shown. The list and the screen write
+    /// figures without a dollar sign and the page with one, so the caller says which,
+    /// and the minus is decided here alone. `amount` drops it, so a surface writing a
+    /// total through `amount` prints a credit as a charge.
+    static func signed(_ value: Money, dollarSign: Bool) -> String {
+        (value.cents < 0 ? "-" : "") + (dollarSign ? "$" : "") + amount(value)
     }
 
     /// "1,234.56": the figure alone, with no currency sign and no minus.

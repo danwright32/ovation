@@ -450,7 +450,7 @@ struct InvoiceScreenPresenterTests {
         #expect(rows.map(\.label).contains("Subtotal"))
         #expect(rows.map(\.label).contains("Total"))
         #expect(rows.first { $0.label == "Total" }?.value
-                == PDFText.amount(try #require(invoice.total.price)))
+                == PDFText.signed(try #require(invoice.total.price), dollarSign: false))
     }
 
     /// THE DESIGN'S OWN SEPARATOR, which is a comma here and a parenthesis on the
@@ -472,6 +472,28 @@ struct InvoiceScreenPresenterTests {
         let tax = try #require(Self.present(invoice).money.first { $0.label.hasPrefix("Sales tax") })
 
         #expect(tax.label == "Sales tax, exempt")
+    }
+
+    /// ovation#983, Dan 2026-12-16: a total below zero shows its true negative, the
+    /// same on the list, this screen and the PDF. $375 of charges and a correction
+    /// of minus $500: a subtotal of -125.00, -11.09 of tax at 8.875%, and -136.09.
+    @Test("a draft below zero prints its true negative total, and the lines it prints add up to it")
+    func belowZeroLinesAddUpToTheTotal() throws {
+        let invoice = try Self.invoice(try Self.store())
+        invoice.add(LineItem.flat(Money(dollars: -500), describedAs: "Correction"))
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
+
+        let screen = Self.present(invoice)
+        func row(_ label: String) throws -> Int64 {
+            let printed = try #require(screen.money.first { $0.label.hasPrefix(label) }, "no \(label) row")
+            return try InvoiceFixtures.cents(printed: printed.value)
+        }
+
+        #expect(screen.money.first { $0.label == "Total" }?.value == "-136.09")
+        #expect(screen.lines.map(\.amount) == ["375.00", "-500.00"])
+        let lines = try screen.lines.map { try InvoiceFixtures.cents(printed: $0.amount) }.reduce(0, +)
+        #expect(try row("Subtotal") == lines)
+        #expect(try row("Total") == lines + (try row("Sales tax")))
     }
 
 

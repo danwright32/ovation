@@ -1171,7 +1171,9 @@ final class InvoiceScreenPresenter {
             // for yet is blank, never zero, because a zero is legitimate.
             hours: billedHours.map(PDFText.hours) ?? "",
             rate: billedHours == nil ? "" : PDFText.amount(charge.unitAmount),
-            amount: PDFText.amount(charges.amount(of: charge)),
+            // A correction is a line below zero, and the lines must add up to the
+            // total printed beneath them, so its minus is kept.
+            amount: PDFText.signed(charges.amount(of: charge), dollarSign: false),
             amountIsAWord: false,
             changes: changes)
     }
@@ -1206,7 +1208,9 @@ final class InvoiceScreenPresenter {
         // `Services` row above an identical `Subtotal` states one fact twice (L605).
         if pricing.referralCredit > .zero {
             rows.append(MoneyRow(label: "Services",
-                                 value: prices.map { PDFText.amount($0.subtotal + pricing.referralCredit) } ?? "",
+                                 value: prices.map {
+                                     PDFText.signed($0.subtotal + pricing.referralCredit, dollarSign: false)
+                                 } ?? "",
                                  isTotal: false))
             rows.append(MoneyRow(label: "Referral credit",
                                  value: prices == nil ? "" : "-" + PDFText.amount(pricing.referralCredit),
@@ -1266,10 +1270,11 @@ final class InvoiceScreenPresenter {
     }
 
     /// An amount as the screen writes it, or nil where it has no price yet, which
-    /// the screen draws blank (the design record's "Blank, never zero").
+    /// the screen draws blank (the design record's "Blank, never zero"). Below zero
+    /// it keeps its minus, as the list and the page write it (ovation#983).
     private static func priceOrNil(_ amount: InvoiceAmount) -> String? {
         switch amount {
-        case .priced(let amount): return PDFText.amount(amount)
+        case .priced(let amount): return PDFText.signed(amount, dollarSign: false)
         case .notPricedYet: return nil
         }
     }
