@@ -116,6 +116,59 @@ struct SentFolderMatchTests {
         #expect(reading.candidates.map(\.recipientsRead) == [false])
     }
 
+    // MARK: a correction's own search (ovation#1002)
+
+    /// When the lost correction's send began: after `earlier`, before `later`.
+    private static let attemptBegan = Date(timeIntervalSince1970: 1_794_550_000)
+
+    @Test("a correction is searched for by its own subject, never by the invoice's, so the first send cannot answer for it")
+    func acorrectionIsSearchedByItsOwnSubject() async {
+        let mailbox = FakeMailbox(ids: [], messages: [:])
+
+        _ = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
+                                                 sentSince: Self.attemptBegan, from: mailbox)
+
+        #expect(await mailbox.queries == [#"{in:sent in:drafts} "Corrected invoice 1123""#])
+        #expect(SentFolderMatch.correctionQuery(for: 1_123) != SentFolderMatch.query(for: 1_123))
+    }
+
+    @Test("a correction sent to its recipients once its send began is found, at Gmail's own moment")
+    func acorrectionSentSinceItsAttemptIsFound() async {
+        let mailbox = FakeMailbox(ids: ["c1"], messages: ["c1": Self.message("c1", labels: ["SENT"], at: Self.later)])
+
+        let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
+                                                           sentSince: Self.attemptBegan, from: mailbox)
+
+        #expect(reading.verdict == .sentByUser(messageID: "c1", at: Date(timeIntervalSince1970: 1_794_592_800)))
+    }
+
+    /// An earlier correction to the same invoice went out under the same subject,
+    /// before this one's send began, so it says nothing about this one.
+    @Test("a correction sent before this one's send began is an earlier correction, and finds nothing")
+    func anearlierCorrectionIsNotThisOne() async {
+        let mailbox = FakeMailbox(ids: ["old"], messages: ["old": Self.message("old", labels: ["SENT"], at: Self.earlier)])
+
+        let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
+                                                           sentSince: Self.attemptBegan, from: mailbox)
+
+        #expect(reading.verdict == .noSentMessage)
+        #expect(reading.candidates.map(\.acceptedAsSent) == [true], "the earlier correction was never read")
+    }
+
+    @Test("a correction left as a draft, or sent to somebody else, finds nothing",
+          arguments: ["draft", "somebody else"])
+    func adraftOrAnotherAddresseeIsNotTheCorrection(shape: String) async {
+        let message = shape == "draft"
+            ? Self.message("c1", labels: ["DRAFT"], at: Self.later)
+            : Self.message("c1", labels: ["SENT"], at: Self.later, headers: [("To", "dan.own@icloud.example")])
+        let mailbox = FakeMailbox(ids: ["c1"], messages: ["c1": message])
+
+        let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
+                                                           sentSince: Self.attemptBegan, from: mailbox)
+
+        #expect(reading.verdict == .noSentMessage)
+    }
+
     // MARK: asked about nobody, as the probe asks (ovation#41)
 
     @Test("with the addressee not judged a sent message's recipients are still read, and a draft's never are")
