@@ -1,0 +1,43 @@
+{
+  "title": "Ovation, a correction to an invoice carrying a referral credit",
+  "intro": "For Dan, correcting a sent invoice that has a referral credit on it (ovation#1019). The credit is kept within what the correction charges, by the rule a draft follows, and the hours that no longer fit go back to the client's referral balance once the correction is sent. Drawn inside the settled review and send sheet and the settled invoice window, from invoice 1042: three referral hours spent on it as a 750.00 credit, corrected by taking the Dress rehearsal off, so the credit becomes 2.24 hours, 0.76 go back, and it comes to $0.00. Settled over three rounds on 2026-12-18. Approved by Dan.",
+  "requirements": [
+    {"number": "11g", "text": "A correction is sent through the review and send sheet with the subject \"Corrected invoice N\"; once Gmail accepts it, its figures count and the invoice reads as any sent invoice, with Outstanding (ovation#952)."},
+    {"number": "11h", "text": "When Ovation began sending a correction and could not reach Gmail to see whether it went out, the invoice is read only, its band reads \"Correction to invoice N may have gone out on <date>; Ovation could not reach Gmail to see. Until it can, the client has either the version sent <date>, for <total>, or this one.\", and its foot offers It did not go out and It went out, each asking first. Ovation also looks in Gmail's Sent folder each time it opens and settles it by itself (ovation#952), through the same reader as 10a and under the same gate: until the sent match probe has met every pass mark on that Mac, the search settles nothing, the invoice stays as above, and only Dan's two answers settle it."}
+  ],
+  "chromes": [
+    {"name": "sheet", "captured": "sheet-chrome.html", "from": "docs/design/review-send.html at 8103bb1 (branch 1019-correction-referral-credit), with nothing to warn about and going to who booked it, drawn headless at 1180 wide on 2026-12-18 by the round's tools/build.mjs; only the window kept, and the box holding the scrim and the sheet emptied", "slot": "#reviewslot", "width": 1112},
+    {"name": "invoice", "captured": "invoice-chrome.html", "from": "OvationHostedTests/DesignScore/EditAndResend/invoice-chrome.html at 8103bb1, copied as it is: docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied", "slot": "#mainslot", "width": 1112}
+  ],
+  "builder": "builder.js",
+  "styles": "screen.css",
+  "fixture": "fixture.json",
+  "howFar": {"offer": "toolu_01GGZTdZBbugwDP6who8F9kQ", "chose": "ambitious"},
+  "frames": [
+    {"id": "f1", "title": "Review and send, for a correction that comes to nothing", "width": 1112, "chrome": "sheet",
+     "variant": {"screen": "sheet", "said": "message", "figure": "nothingDue"}},
+    {"id": "f2", "title": "It went out, asking first", "width": 1112, "chrome": "invoice",
+     "variant": {"screen": "invoice", "says": "settled"}}
+  ],
+  "decisions": [
+    {"id": "D1",
+     "decision": "The referral hours a correction gives back are said in the message to the client, which Dan reads and can edit before sending, and nowhere else on the sheet: no band, and no line on the invoice page",
+     "why": "Round 1, 2026-12-18. Asked \"Where should the sheet say the hours given back?\", Dan chose \"Message only\".",
+     "requirement": "11g",
+     "verify": "elsewhere",
+     "provenBy": "OvationTests/CorrectionReviewTests.swift: reviewOpensWithTheSettledMessage holds the whole message the sheet opens with, theMessageSaysTheHoursGoingBack holds the sentence where some of the credit stays and where none does, and theScreenAndTheSheetPriceTheCorrectionAlike holds it for every way a correction meets a credit"},
+    {"id": "D2",
+     "decision": "A correction that comes to $0.00 says \"It now comes to $0.00, so nothing is due.\" in the message, with no due date",
+     "why": "Round 2, 2026-12-18. Asked \"What should the message say when a correction comes to nothing?\", Dan chose \"So nothing is due\".",
+     "requirement": "11g",
+     "verify": "elsewhere",
+     "provenBy": "OvationTests/CorrectionReviewTests.swift: theMessageSaysNothingIsDue holds the sentence, with and without money held, and reviewOpensWithTheSettledMessage holds it in the message the sheet opens with"},
+    {"id": "D3",
+     "decision": "It went out asks \"Count the correction to invoice 1042?\" naming the new total and what is outstanding, and says nothing of the referral credit",
+     "why": "Round 3, 2026-12-18. Asked \"Should It went out say the referral hours going back?\", Dan chose \"Total and outstanding\".",
+     "requirement": "11h",
+     "verify": "elsewhere",
+     "provenBy": "OvationTests/CorrectionReviewTests.swift: anUnsettledSendMovesTheBankOnce holds the panel's sentence, \"Its total becomes 0.00, with nothing outstanding.\", for every way a correction meets a credit"}
+  ],
+  "exceptions": []
+}

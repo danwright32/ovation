@@ -101,6 +101,9 @@ struct ShellView: View {
     /// sentence where it changed nothing. Nil where this launch has no store to
     /// write to, and then the Edit menu has no action and the screen no controls.
     var writeCorrection: ((PersistentIdentifier, CorrectionChange) async -> String?)?
+    /// ovation#1018, PRD 11m. Putting on the charges of a correction Gmail accepted
+    /// on one invoice, which opening it and Try again do. Nil where nothing can write.
+    var applyAccepted: ((PersistentIdentifier) async -> AcceptedApplyOutcome)?
 
     /// ovation#568. The Clients screen, derived in the same read as the list, or
     /// nil where that read failed (or in a hosted test written before it existed).
@@ -234,6 +237,11 @@ struct ShellView: View {
         /// Discard correction's question, or why it is not discarded. Held
         /// here for the reason the cancel panel is.
         var correctionAsking: CorrectionAsking?
+        /// ovation#1018. Where a correction Gmail accepted is not yet on this
+        /// invoice: how the last try at putting it on went, and whether this opening
+        /// has tried by itself, which it does once.
+        var acceptedApply: AcceptedApplyState?
+        var acceptedApplyTried = false
     }
 
     /// The invoice being worked on and what the shell holds about it, or nil while
@@ -397,6 +405,7 @@ struct ShellView: View {
         if onScreen?.id != id { tellTheWriterItWasLeft() }
         onScreen = id.map { OnScreen(id: $0, presenter: openInvoice?($0)) }
         publishWhatIsOpen()
+        applyTheAcceptedCorrection()
     }
 
     /// Reads the invoice on screen again from the store, keeping what is held
@@ -404,6 +413,7 @@ struct ShellView: View {
     private func readAgain() {
         guard let id = onScreen?.id else { return }
         onScreen?.presenter = openInvoice?(id)
+        applyTheAcceptedCorrection()
     }
 
     /// What a write that has just landed came to: the invoice is read again and
@@ -420,6 +430,7 @@ struct ShellView: View {
         note(&held)
         onScreen = held
         publishWhatIsOpen()
+        applyTheAcceptedCorrection()
     }
 
     /// One change from the draft's head, written and then read back, so the head,
@@ -998,12 +1009,27 @@ struct ShellView: View {
             held.deletingIsOpen = true
             onScreen = held
         }
-        edits?.cancelInvoice = writeCancellation == nil ? nil : { invoice in
-            askToCancel(invoice)
-        }
-        edits?.editAndResend = writeCorrection == nil ? nil : { invoice in
-            Task { await corrected(invoice, .open) }
-        }
+        edits?.cancelInvoice = askingToCancel
+        edits?.editAndResend = openingTheCorrection
+    }
+
+    /// What Cancel this invoice and Edit and resend run, in the Edit menu and in a
+    /// sent invoice's foot alike (ovation#1015). ONE DEFINITION FOR BOTH, so the two
+    /// cannot open different things or be pressable at different times.
+    private var askingToCancel: ((PersistentIdentifier) -> Void)? {
+        writeCancellation == nil ? nil : { invoice in askToCancel(invoice) }
+    }
+
+    private var openingTheCorrection: ((PersistentIdentifier) -> Void)? {
+        writeCorrection == nil ? nil : { invoice in Task { await corrected(invoice, .open) } }
+    }
+
+    /// The foot's copies of the menu's entries, aimed at the invoice on screen.
+    private func menuActions(for invoice: PersistentIdentifier) -> [InvoiceEditCommand.Entry: () -> Void] {
+        var actions: [InvoiceEditCommand.Entry: () -> Void] = [:]
+        if let ask = askingToCancel { actions[.cancel] = { ask(invoice) } }
+        if let open = openingTheCorrection { actions[.editAndResend] = { open(invoice) } }
+        return actions
     }
 
     // MARK: cancelling (ovation#47)
@@ -1142,6 +1168,7 @@ struct ShellView: View {
                     refusedReview: held.refusedReview,
                     resend: reviewer == nil ? nil : { kind in startResend(kind) },
                     refusedResend: held.refusedResend,
+                    menuActions: menuActions(for: held.id),
                     history: historyControls(for: held),
                     asking: askingControls(for: held),
                     correcting: correctionControls(for: held),
