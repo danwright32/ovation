@@ -5,8 +5,9 @@ import Testing
 /// ovation#1017, PRD 1f. Which invoice is a test invoice, and what deleting one
 /// removes, refuses and reports.
 ///
-/// THE STORE IS ON DISK wherever a kept PDF is in play, because whether a file is
-/// still pointed at is read from the store's own file, as the app reads it.
+/// THE STORE IS ON DISK only where a test reads what the store file still points
+/// at, because the app reads that from the store's own file. The cases that stub
+/// that read use an in memory store.
 @MainActor
 struct TestInvoiceDeleterTests {
 
