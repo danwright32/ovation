@@ -31,6 +31,14 @@
 // and records an issue against the case for each one still alive at the deadline,
 // naming it.
 //
+// BUT A WINDOW MACOS HOLDS IS NAMED IN THE RUN'S OUTPUT, NOT FAILED. Once AppKit's
+// own event loop has handed a window off every display its window moved event,
+// AppKit holds it for good and nothing a case can do lets it go (see
+// `HostedWindow.close`). `HostedWindow` notes that dispatch as it happens, and a
+// window still alive that had it is reported, not failed. A window held both by
+// the case's code and by AppKit reads as AppKit's, so a case that keeps its window
+// up long enough for that event is only reported for what its code holds.
+//
 // TWO KINDS OF WINDOW ARE NOT A CASE'S, and are neither counted nor touched. The
 // app's own scene windows: the test host launches the app, whose main window can
 // first come up while a case is running, and ordering it out made the next look
@@ -120,7 +128,7 @@ enum HostedWindows {
             failure = error
         }
         settle(scope, before: before, at: location)
-        await release(scope, within: releaseDeadline, at: location)
+        await release(scope, within: releaseDeadline, report: report, at: location)
         if let failure { throw failure }
     }
 
@@ -185,9 +193,11 @@ enum HostedWindows {
     }
 
     /// Lets go of the case's windows, waits for every window it made to be
-    /// released, and fails the case for each one still alive at the deadline.
+    /// released, and fails the case for each one still alive at the deadline, but
+    /// names through `report` each one macOS holds.
     @MainActor
-    private static func release(_ scope: Scope, within deadline: Duration, at location: SourceLocation) async {
+    private static func release(_ scope: Scope, within deadline: Duration, report: (String) -> Void,
+                                at location: SourceLocation) async {
         scope.windows = []
         // Read inside a pool, so the array the table hands back holds nothing
         // past the look.
@@ -200,6 +210,14 @@ enum HostedWindows {
             do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
         }
         for window in alive() {
+            if window.hadWindowMovedEvent {
+                report("""
+                    Held by macOS, not failed: \(scope.test) made a window still alive \(deadline) after it ended: \
+                    \(describe(window)). AppKit handed it its window moved event while it was up off every display, \
+                    and holds every window it has done that to (ovation#1056).
+                    """)
+                continue
+            }
             Issue.record("""
                 \(scope.test) still holds a window it made, \(deadline) after it ended: \(describe(window)). \
                 Something the case keeps (a static, a closure, a task still running) refers to it, so it stays \
@@ -255,6 +273,16 @@ class HostedWindow: NSWindow {
         // (see `close`).
         animationBehavior = .none
         HostedWindows.current?.made.add(self)
+    }
+
+    /// Whether AppKit's own event loop has handed this window its window moved
+    /// event, after which macOS holds it for good (see `close`). Only a dispatch
+    /// sets it: `close` takes queued events off without sending them.
+    private(set) var hadWindowMovedEvent = false
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .appKitDefined && event.subtype == .windowMoved { hadWindowMovedEvent = true }
+        super.sendEvent(event)
     }
 
     /// Closes the window, then takes off the app's queue the events AppKit queued
