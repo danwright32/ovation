@@ -36,7 +36,7 @@ enum OvationSchema {
         CorrectionLine.self,
     ]
 
-    static var schema: Schema { Schema(models, version: OvationSchemaV13.versionIdentifier) }
+    static var schema: Schema { Schema(models, version: OvationSchemaV14.versionIdentifier) }
 
     /// Today's shape, with a NAME (ovation#105).
     ///
@@ -50,7 +50,7 @@ enum OvationSchema {
     ///
     /// It delegates to `models` rather than repeating the list, so the two
     /// cannot drift into disagreement about what the store holds (L41).
-    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV13.self }
+    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV14.self }
 
     /// A container over a store file, or an in memory one for tests.
     ///
@@ -600,25 +600,15 @@ enum OvationSchemaV12: VersionedSchema {
 /// was sent before this version, so none was applied, none rests on Dan's word and
 /// none replaced a version.
 ///
-/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
-/// THIS version with a `typealias` in each file pointing the bare name here. That
-/// is what makes "the shape in force" and "version 13" one thing rather than two
-/// that can drift.
-///
-/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 14
-/// means taking a frozen copy of these classes the way each older version's shape
-/// file holds that version's, because a version cannot reuse another's types for
-/// anything it is related to. That is measured rather than assumed; the
-/// measurement and its error message are on `OvationSchemaV1.models`.
+/// ITS CLASSES ARE IN `OvationSchemaV13Shape.swift`, frozen, moved there the day
+/// version 14 existed (ovation#1074), for the reason every older version's were,
+/// and held to the fingerprint `SchemaFingerprintTests` pinned.
 enum OvationSchemaV13: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(13, 0, 0) }
 
     /// What version 13 holds, said by version 13.
     ///
-    /// NOT `OvationSchema.models`, for the reason version 1's list records. This
-    /// one and the app's list DO agree today, because version 13 is the shape in
-    /// force, and `check-schema-registered.sh` holds the NEWEST version to the app
-    /// for exactly that reason.
+    /// NOT `OvationSchema.models`, for the reason version 1's list records.
     static var models: [any PersistentModel.Type] { [
         Client.self,
         Invoice.self,
@@ -659,12 +649,61 @@ enum OvationSchemaV13: VersionedSchema {
 /// say so: it opens a store that looks fine and is empty. Measured in
 /// `SchemaMigrationTests`, which is the standing re-read of that behaviour on
 /// whatever OS is current (L82).
+/// Version 14: version 13 plus the start and end a shoot drafted from a booking
+/// was booked for (ovation#1074).
+///
+/// THE ONLY DIFFERENCES ARE TWO ADDED OPTIONAL VALUES, `bookedStartsAt` and
+/// `bookedEndsAt` on `Shoot`, which is why the stage below is lightweight, measured
+/// for the earlier additive changes in `SchemaMigrationTests` and for this one in
+/// `SchemaMigrationV14Tests`.
+///
+/// NOTHING IS FILLED FOR ROWS ALREADY THERE, and nil is the truth: no booked times
+/// were kept before this version, and Dan chose on 2026-12-18 that drafts made
+/// before it keep showing the booking's name alone.
+///
+/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
+/// THIS version with a `typealias` in each file pointing the bare name here. That
+/// is what makes "the shape in force" and "version 14" one thing rather than two
+/// that can drift.
+///
+/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 15
+/// means taking a frozen copy of these classes the way each older version's shape
+/// file holds that version's, because a version cannot reuse another's types for
+/// anything it is related to. That is measured rather than assumed; the
+/// measurement and its error message are on `OvationSchemaV1.models`.
+enum OvationSchemaV14: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(14, 0, 0) }
+
+    /// What version 14 holds, said by version 14.
+    ///
+    /// NOT `OvationSchema.models`, for the reason version 1's list records. This
+    /// one and the app's list DO agree today, because version 14 is the shape in
+    /// force, and `check-schema-registered.sh` holds the NEWEST version to the app
+    /// for exactly that reason.
+    static var models: [any PersistentModel.Type] { [
+        Client.self,
+        Invoice.self,
+        Shoot.self,
+        LineItem.self,
+        ServiceType.self,
+        Payment.self,
+        PaymentAllocation.self,
+        Refund.self,
+        Expense.self,
+        ReferralLedgerEntry.self,
+        SentMessage.self,
+        InvoiceCorrection.self,
+        CorrectionShoot.self,
+        CorrectionLine.self,
+    ] }
+}
+
 enum OvationMigrationPlan: SchemaMigrationPlan {
     static var schemas: [any VersionedSchema.Type] {
         [OvationSchemaV1.self, OvationSchemaV2.self, OvationSchemaV3.self, OvationSchemaV4.self,
          OvationSchemaV5.self, OvationSchemaV6.self, OvationSchemaV7.self, OvationSchemaV8.self,
          OvationSchemaV9.self, OvationSchemaV10.self, OvationSchemaV11.self,
-         OvationSchemaV12.self, OvationSchemaV13.self]
+         OvationSchemaV12.self, OvationSchemaV13.self, OvationSchemaV14.self]
     }
 
     /// THE FIRST FOUR ARE LIGHTWEIGHT, AND THAT IS A MEASUREMENT RATHER THAN A HOPE.
@@ -723,6 +762,11 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             // `OvationSchemaV13`. `SchemaMigrationV13Tests` carries a real version 12
             // store across.
             .lightweight(fromVersion: OvationSchemaV12.self, toVersion: OvationSchemaV13.self),
+            // TWO ADDED OPTIONAL VALUES ON A SHOOT (ovation#1074), so lightweight, and
+            // nothing is filled: no booked times were kept before version 14. See
+            // `OvationSchemaV14`. `SchemaMigrationV14Tests` carries a real version 13
+            // store across.
+            .lightweight(fromVersion: OvationSchemaV13.self, toVersion: OvationSchemaV14.self),
         ]
     }
 }

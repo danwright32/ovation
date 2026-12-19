@@ -378,7 +378,9 @@ actor InvoiceCloser {
     /// invoice date would print terms nobody agreed. The shoots keep their own days.
     ///
     /// COPIED THROUGH THE INVOICE'S CHARGES, so every shoot and line field the value
-    /// carries reaches the draft without a second list of them here. The referral
+    /// carries reaches the draft without a second list of them here. A shoot's
+    /// booked start and end are the one exception: they are kept out of the charges
+    /// so nothing prices from them, and are carried below by hand. The referral
     /// credit is left off: putting it on the draft also spends it in the ledger, and
     /// that is `carryReferralCredit`'s, in the same save.
     private func redraft(of invoice: Invoice, on day: BusinessDate, in context: ModelContext) -> Invoice {
@@ -393,7 +395,13 @@ actor InvoiceCloser {
 
         let types = Dictionary(invoice.lineItems.compactMap(\.serviceType).map { ($0.id, $0) },
                                uniquingKeysWith: { first, _ in first })
-        draft.addCopies(of: charges, serviceTypes: types)
+        let copies = draft.addCopies(of: charges, serviceTypes: types)
+        // The booked times are no charge, so the charges do not carry them; each
+        // copy takes them from the shoot it was read from.
+        for shoot in invoice.shoots {
+            copies[shoot.id]?.bookedStartsAt = shoot.bookedStartsAt
+            copies[shoot.id]?.bookedEndsAt = shoot.bookedEndsAt
+        }
 
         invoice.replacedBy = draft
         return draft
