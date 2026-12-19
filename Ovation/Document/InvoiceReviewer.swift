@@ -184,11 +184,17 @@ final class InvoiceReviewer {
         }
         // Bound first rather than read as `invoice.client?.member` (ovation#497).
         let billed = invoice.client
-        guard let settlement = CorrectionSettlement(of: invoice), let client = billed,
-              let number = invoice.number else {
+        guard let correction = invoice.correction, let settlement = CorrectionSettlement(of: invoice),
+              let client = billed, let number = invoice.number else {
             return .failure(.correctionCannotGo(CorrectionRefusal.noCorrectionWaiting.sentence))
         }
         do {
+            // THE HOURS THE APPLY GIVES BACK, by the rule it gives them back by, where
+            // the corrected charges no longer hold the whole credit (ovation#1019).
+            let fitting = settlement.charges.referralCredit
+            let back = try invoice.referralHoursGivenBack(cuttingTo: fitting, in: context)
+            let creditBack = back > .zero
+                ? (now: fitting.map { PDFText.hoursFigure($0.hours) }, back: PDFText.hoursFigure(back)) : nil
             let correctedOn = BusinessDate.stamping(now)
             let document = try InvoiceDocument(correcting: invoice, settlement: settlement,
                                                correctedOn: correctedOn, footer: footer)
@@ -206,8 +212,9 @@ final class InvoiceReviewer {
                     total: PDFText.money(settlement.prices.total),
                     amountDue: document.amountDue, dueLine: document.dueLine,
                     paidInFull: settlement.isPaidInFull, alreadyPaid: settlement.paid > .zero,
+                    comesToNothing: settlement.prices.total == .zero,
                     held: settlement.held > .zero ? PDFText.money(settlement.held) : nil,
-                    shoots: shoots, signedBy: (try? settings?.get())?.fromName),
+                    creditBack: creditBack, shoots: shoots, signedBy: (try? settings?.get())?.fromName),
                 destinationWarning: (try? settings?.get())?.destination.warning,
                 goingTo: (try? settings?.get())?.destination.recipients(forClient: presenter.recipients)
                     ?? presenter.recipients,
@@ -215,7 +222,9 @@ final class InvoiceReviewer {
                 // A correction's unsettled send is answered on the invoice, where
                 // both answers are, never from the sheet.
                 settle: { _ in nil },
-                correcting: .init(charges: settlement.charges, correctedOn: correctedOn)))
+                // The correction's own charges, which the send compares with what is
+                // waiting; the page draws the settlement's, credit trimmed.
+                correcting: .init(charges: correction.charges, correctedOn: correctedOn)))
         } catch {
             return .failure(.couldNotRender(String(describing: error)))
         }

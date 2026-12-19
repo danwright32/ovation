@@ -122,16 +122,23 @@ struct DueDateControl: View {
     // MARK: another date
 }
 
-/// "Another date...": a date typed, read or refused by name (ovation#473). It floats
-/// over the invoice screen as every sheet does (PRD 48a, ovation#547), which is why
-/// it is its own view rather than a part of the word in the foot that opens it.
+/// "Another date...": one of an invoice's dates, picked from a calendar or typed as
+/// numbers (ovation#473, PRD 51u to 51w). It floats over the window as every sheet
+/// does (PRD 48a, ovation#547), which is why it is its own view rather than a part
+/// of the word in the foot that opens it.
 ///
-/// A DATE TYPED IS READ OR REFUSED BY NAME, never quietly rounded to something near
-/// it. The refusal shows the shape rather than describing a format, in the
-/// vocabulary of what is already on screen (L399, L50).
+/// THE FIELD AND THE CALENDAR SHOW ONE DATE. The field is `DateDigitsField`, a
+/// month, a day and a year of digits, and it can hold nothing that is not a
+/// calendar day: there is no shape to refuse. Typing in it turns the calendar to
+/// that month, and a day pressed on the calendar fills it.
+///
+/// THE CLIENT'S BOOKED DAYS ARE MARKED, and the booking on the picked day is named
+/// under the calendar, so a shoot dated on a day the client booked nothing is seen
+/// before it is saved. Nothing says what a dot means, and a day with no booking
+/// says nothing at all: both are the settled design's decisions.
 struct AnotherDatePanel: View {
-    /// Which of an invoice's dates the panel is asking for. One panel for both, so
-    /// a date is typed, read and refused the same way wherever it is asked.
+    /// Which of an invoice's dates the panel is asking for. One panel for all of
+    /// them, so a date is picked and refused the same way wherever it is asked.
     enum Asks: CaseIterable {
         case due
         /// The date of the work on a draft made from scratch (ovation#914).
@@ -164,12 +171,18 @@ struct AnotherDatePanel: View {
         }
     }
 
+    /// The settled design's width, which holds the field and the calendar side by
+    /// side. Fixed, so a long sentence wraps inside it and never widens it.
+    static let width: CGFloat = 520
+
     let asks: Asks
-    /// The date as it stands, which the field starts with.
+    /// The date as it stands, as the screen writes it, which the field starts on.
     let due: String
-    /// The example a refusal shows: this invoice's own date, or today where the
-    /// date being asked for is the invoice's own.
+    /// Where the field starts when there is no date yet: this invoice's own date,
+    /// or today where the date being asked for is the invoice's own.
     let example: BusinessDate
+    /// The shoots this invoice's client has booked, which the calendar marks.
+    let booked: [ClientBooking]
     /// Why the last save did not happen, said rather than swallowed.
     let refused: String?
     /// Asks for the date to be saved. Whoever hears the answer closes the panel
@@ -177,88 +190,174 @@ struct AnotherDatePanel: View {
     let save: (BusinessDate) -> Void
     /// What Cancel does.
     let close: () -> Void
-    /// Told each time the field's text changes. `refused` answers the date that
-    /// was in the field when Save was pressed, so whoever holds it drops it here
-    /// and the panel never says it beside a date it was not about.
+    /// Told each time the date changes. `refused` answers the date that was in the
+    /// field when Save was pressed, so whoever holds it drops it here and the panel
+    /// never says it beside a date it was not about.
     let edited: () -> Void
 
-    @State private var typed: String
-    @State private var badlyTyped = false
-    /// ViewInspector's way into the hosted panel, so a test can type into it (L442).
+    @State private var picked: BusinessDate
+    /// The month the calendar is turned to, which the arrows move without moving
+    /// the date.
+    @State private var showing: CalendarMonth
+    /// The typing in progress in the field, held here so Save can tell digits
+    /// still being typed from the date.
+    @State private var digits = DateDigits()
+    /// ViewInspector's way into the hosted panel, so a test can drive it (L442).
     let inspection = Inspection<Self>()
 
-    init(asks: Asks = .due, due: String, example: BusinessDate, refused: String?,
+    init(asks: Asks = .due, due: String, example: BusinessDate, booked: [ClientBooking],
+         refused: String?,
          save: @escaping (BusinessDate) -> Void, close: @escaping () -> Void,
          edited: @escaping () -> Void = {}) {
         self.asks = asks
         self.due = due
         self.example = example
+        self.booked = booked
         self.refused = refused
         self.save = save
         self.close = close
         self.edited = edited
-        _typed = State(initialValue: due)
+        let starts = PaymentTerms.read(due) ?? example
+        _picked = State(initialValue: starts)
+        _showing = State(initialValue: CalendarMonth(holding: starts) ?? .earliest)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(asks.title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(OvationPalette.ink)
-            Text(asks.label)
-                .font(.system(size: 12))
-                .foregroundStyle(OvationPalette.quiet)
-            TextField("", text: $typed)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13))
-                .frame(width: 220)
-                .onSubmit(commit)
-                .onChange(of: typed) { _, _ in edited() }
-                .accessibilityLabel(asks.spoken)
-            if badlyTyped {
-                // THE EXAMPLE IS THIS INVOICE'S OWN DATE, which is already on
-                // screen beside the field, rather than a date from nowhere.
-                Text(PaymentTerms.refusalSentence(showing: example))
-                    .font(.system(size: 12))
-                    .foregroundStyle(OvationPalette.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 260, alignment: .leading)
-            } else if let refused {
-                // ONE SENTENCE AT A TIME. A date that could not be read is the one
-                // in the field now, so it is said over a refusal of the one before.
-                Text(refused)
-                    .font(.system(size: 12))
-                    .foregroundStyle(OvationPalette.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 260, alignment: .leading)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 22) {
+                VStack(alignment: .leading, spacing: 0) {
+                    sentence(Self.words(asks.title, .system(size: 21, design: .serif)), OvationPalette.ink)
+                        .padding(.bottom, 12)
+                        .accessibilityAddTraits(.isHeader)
+                    sentence(Self.words(asks.label, .system(size: 12)), OvationPalette.quiet)
+                        .padding(.bottom, 3)
+                    DateDigitsField(spoken: asks.spoken, date: $picked, digits: $digits, change: pick)
+                    if let refused {
+                        sentence(Self.words(refused, .system(size: 12)), OvationPalette.soft)
+                            .padding(.top, 10)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 0) {
+                    DateCalendar(showing: showing, picked: picked,
+                                 booked: Set(booked.map(\.day.dayKey)),
+                                 pick: { digits.settle(); pick($0) }, show: { showing = $0 })
+                    ForEach(booked.filter { $0.day.dayKey == picked.dayKey }) { booking in
+                        sentence(Self.words(naming: booking), OvationPalette.ink)
+                            .padding(.top, 10)
+                    }
+                }
+                .frame(width: DateCalendar.width, alignment: .leading)
             }
-            HStack(spacing: 10) {
+            .padding(.bottom, 14)
+            HStack(spacing: 14) {
                 Spacer(minLength: 0)
                 Button("Cancel", action: close)
+                    .buttonStyle(WholeTarget())
+                    .foregroundStyle(AskingPanel.color(of: .quiet))
                 Button("Save", action: commit)
+                    .buttonStyle(WholeTarget())
+                    .fontWeight(.semibold)
+                    .foregroundStyle(AskingPanel.color(of: .accent))
                     .keyboardShortcut(.defaultAction)
             }
-            .font(.system(size: 13))
+            .font(.system(size: 13.5))
         }
-        .padding(20)
-        .frame(minWidth: 300, alignment: .leading)
+        .padding(.top, 16)
+        .padding(.horizontal, 18)
+        .padding(.bottom, 14)
+        .frame(width: Self.width, alignment: .leading)
+        .modifier(ReportsWhereItIsLaid(words: nil))
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
-    /// Reads what was typed, or says it could not.
+    /// One sentence of the panel, free to wrap inside the column it is in.
+    private func sentence(_ words: AttributedString, _ color: Color) -> some View {
+        Text(words)
+            .foregroundStyle(color)
+            .fixedSize(horizontal: false, vertical: true)
+            .modifier(ReportsWhereItIsLaid(words: words))
+    }
+
+    /// A sentence's words in the type they are drawn in.
+    static func words(_ says: String, _ font: Font) -> AttributedString {
+        var words = AttributedString(says)
+        words.font = font
+        return words
+    }
+
+    /// "Side by Side concert, booked 7:00 to 9:00 PM", the booking's name in the
+    /// heavier weight the settled design gives it.
+    static func words(naming booking: ClientBooking) -> AttributedString {
+        words(booking.name, .system(size: 13, weight: .semibold))
+            + words(String(booking.said.dropFirst(booking.name.count)), .system(size: 13))
+    }
+
+    /// The one way the date changes, from the field or from the calendar.
+    private func pick(_ day: BusinessDate?) {
+        guard let day, day.dayKey != picked.dayKey else { return }
+        picked = day
+        if let month = CalendarMonth(holding: day) { showing = month }
+        edited()
+    }
+
+    /// Hands the date over.
     ///
-    /// THE PANEL STAYS OPEN ON A REFUSAL, because closing it would throw away
-    /// what was typed and leave nothing saying why (L628).
+    /// THE PANEL NEVER CLOSES ITSELF. A date can still be refused by whatever
+    /// writes it, and that answer arrives after the press, so a panel gone at the
+    /// press would have nowhere to say it.
     ///
-    /// AND IT NEVER CLOSES ITSELF ON A DATE IT COULD READ. A date that reads can
-    /// still be refused by whatever writes it, and that answer arrives after the
-    /// press, so a panel gone at the press would have nowhere to say it.
+    /// DIGITS STILL BEING TYPED ARE NOT THE DATE. A year typed as far as 202 has
+    /// changed nothing, so a Save pressed then would hand over a date the field
+    /// is not showing. That press puts the field back to the date it holds, and
+    /// the next one saves it.
     func commit() {
-        guard let read = PaymentTerms.read(typed) else {
-            badlyTyped = true
+        if digits.isUnsettled(holding: picked) {
+            digits.settle()
             return
         }
-        badlyTyped = false
-        save(read)
+        save(picked)
+    }
+}
+
+extension AnotherDatePanel {
+    /// Where the panel and each sentence in it were laid out, in the window, with
+    /// the words and type each sentence was drawn in. A hosted test reads it to
+    /// hold that no sentence is cut short or runs past the panel.
+    struct Laid: Equatable, Sendable {
+        struct Sentence: Equatable, Sendable {
+            let words: AttributedString
+            let frame: CGRect
+        }
+
+        var panel: CGRect?
+        var sentences: [Sentence] = []
+    }
+
+    struct LaidKey: PreferenceKey {
+        static let defaultValue = Laid()
+
+        static func reduce(value: inout Laid, nextValue: () -> Laid) {
+            let next = nextValue()
+            value.panel = value.panel ?? next.panel
+            value.sentences += next.sentences
+        }
+    }
+}
+
+/// Reports where a sentence was laid out, or the panel itself where `words` is nil.
+private struct ReportsWhereItIsLaid: ViewModifier {
+    let words: AttributedString?
+
+    func body(content: Content) -> some View {
+        content.background {
+            GeometryReader { space in
+                let frame = space.frame(in: .global)
+                Color.clear.preference(
+                    key: AnotherDatePanel.LaidKey.self,
+                    value: words.map { .init(sentences: [.init(words: $0, frame: frame)]) }
+                        ?? .init(panel: frame))
+            }
+        }
     }
 }

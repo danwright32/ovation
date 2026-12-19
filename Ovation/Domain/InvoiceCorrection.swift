@@ -103,15 +103,10 @@ extension OvationSchemaV13 {
             }
         }
 
-        /// What the client would owe once this is sent: what it comes to less the
-        /// money already on the invoice, never below nothing. Nothing is owed on it
-        /// until then. A correction waiting on a shoot's times has no price, so
-        /// neither is this.
-        var owedOnceSent: InvoiceAmount {
-            charges.pricing.total.less(invoice?.amountPaid ?? .zero).neverBelowZero
-        }
-
-        /// What this correction would charge, as one value.
+        /// What this correction would charge, as one value, carrying the referral
+        /// credit as it was copied when the correction was opened. What it comes to
+        /// is priced by `charges(onceAppliedTo:)`, under the credit standing on the
+        /// invoice, and never from this value alone.
         var charges: InvoiceCharges {
             InvoiceCharges(
                 kind: kind, invoiceDate: invoiceDate, dueDate: dueDate, hourlyRate: hourlyRate,

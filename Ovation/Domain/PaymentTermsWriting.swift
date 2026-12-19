@@ -1,5 +1,5 @@
 // ovation#473, PRD 5.7. The terms an invoice is written on, and reading back a
-// date somebody typed.
+// date in the form the screen writes.
 //
 // THE DESIGN RECORD SETTLED BOTH, and neither existed in the app.
 // `docs/design/invoice.html` draws the due date at the foot as a CONTROL: a
@@ -12,12 +12,10 @@
 // different statement from one with no term at all.
 //
 // READING A DATE IS WHERE THE EDGES ARE, so it is a pure function here rather
-// than something the panel does inline, and it is FORGIVING ABOUT WHAT A PERSON
-// VARIES AND NOTHING ELSE: the case of the month and the spaces around it. It is
-// not forgiving about a day its month does not have, which is the case the design
-// record's own note singles out, because date arithmetic rolls 31 September
-// forward into 1 October and a date nobody typed would be accepted and then shown
-// back as a different day (L50).
+// than something the panel does inline. It takes the case of the month and the
+// spaces around it as they come, and refuses a day its month does not have,
+// because date arithmetic rolls 31 September forward into 1 October and the date
+// would be accepted and then shown back as a different day.
 import Foundation
 
 /// How long after the invoice date it falls due.
@@ -62,7 +60,7 @@ enum PaymentTerms {
         return all.first { $0.days == days } ?? standard
     }
 
-    /// A date a person typed, in the form the screen writes, or nil.
+    /// A date in the form the screen writes, or nil.
     ///
     /// THE SAME FORM `BusinessCalendar.shortDate` WRITES, and the round trip is
     /// asserted across a whole year rather than on one date, because a writer and
@@ -87,20 +85,11 @@ enum PaymentTerms {
         return resolved
     }
 
-    /// What the panel says about a value it could not read.
-    ///
-    /// IT SHOWS THE SHAPE RATHER THAN DESCRIBING IT, in the vocabulary of the
-    /// place the person is acting, which is the date already on screen (L399).
-    static func refusalSentence(showing day: BusinessDate) -> String {
-        let example = BusinessCalendar.shortDate(day) ?? "12 Nov 2026"
-        return "Not a date Ovation can read. Write it like \(example)."
-    }
-
     /// Which month a written name is, or nil.
     ///
     /// MATCHED ON THE FIRST THREE LETTERS, so "Nov" and "November" are one
-    /// answer: the screen writes the short form and a person may well type the
-    /// long one, and refusing the long one would be a rule nothing states (L99).
+    /// answer: the screen writes the short form, and refusing the long one would
+    /// be a rule nothing states.
     private static func month(named written: String) -> Int? {
         let wanted = written.lowercased().prefix(3)
         guard wanted.count == 3 else { return nil }

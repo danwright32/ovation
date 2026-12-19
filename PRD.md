@@ -406,6 +406,12 @@ window owns, never in a view, so redrawing, zooming or reopening the sheet canno
 
 51t. **A chosen type stays the chooser, drawn shaded with no border**: a soft rounded patch of the selection shade (`--selbg`) with its triangle and the name in `--soft`, opening the same list (Dan, 2026-09-29, ovation#489, two rendered rounds). Kept against plain text that reopens the list, an underlined name, and a square hairline outline. **The row being added gives its controls 8 points on every side**: its shading reaches 8 past the columns on each side, and the chooser and the amount field stay on the column edges every other line uses.
 
+51u. **Every date panel on the invoice screen (the date of the work, when the shoot was, when this invoice is due) shows a calendar to the right of a date field that takes numbers only, month, day and year**; picking a day fills the field and typing moves the calendar (ovation#1010).
+
+51v. **The calendar puts a dot on each day this invoice's client has a shoot booked.** On a booked day the booking is named under the calendar, its name and its booked times; on a day with nothing booked nothing is written, and nothing explains the dots (ovation#1010).
+
+51w. **A date panel's hint and any refusal wrap inside the panel at every window width** (ovation#1010).
+
 52. **The agreed rendering of the review and send screen is committed at `docs/design/review-send.html`**,
 with the same discipline as 49, 50f and 51: one self contained file, no build step, the decision
 record inside it, and the chooser it came from stripped out. Settled with Dan over six rounds on
