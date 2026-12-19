@@ -510,9 +510,10 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     /// the client holds, exactly as it went,
     /// read from its record rather than composed again (Dan, 2026-09-28), because Gmail
     /// joins a message to a thread only when the subjects match, and an invoice's
-    /// shoots can be renamed after it went. Where no issuing send was recorded (an
-    /// invoice sent before schema version 7) there is no thread to join, so it keeps
-    /// its own "Reminder: Invoice 1123, Autumn Evensong".
+    /// shoots can be renamed after it went. Where no message carrying that version
+    /// was recorded (an invoice sent before messages were kept, or sent from outside
+    /// Ovation) there is no thread to join, so it keeps its own
+    /// "Reminder: Invoice 1123, Autumn Evensong".
     ///
     /// A COPY KEEPS ITS OWN, "Copy: Invoice 1123, Autumn Evensong", since it may go to
     /// someone who was not on the first message.
