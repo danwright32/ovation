@@ -61,9 +61,9 @@
 #
 # THE MEASURE-SENT-MATCH PROBE PINS THE SAME VERSION (ovation#1081). The probe
 # (scripts/measure-sent-match/Package.swift) is a Swift package of its own, so
-# project.yml's pin never reached it: it kept measuring sent mail with 0.5.0
-# while the app sent with 0.6.0, and the judgment of whether mail was sent lives
-# in backstage. The two exact versions differing is REFUSED, naming both. Its
+# project.yml's pin does not reach it, and the judgment of whether mail was sent
+# lives in backstage: a probe on another version measures a different judgment
+# than the app sends with. The two exact versions differing is REFUSED, naming both. Its
 # Package.resolved is held to the app's revision by test-measure-sent-match.sh.
 #
 # FOUR OUTCOMES, one per exit code, each with its own sentence (L11, L184):
@@ -153,8 +153,11 @@ if [ ! -f "$PROBE_MANIFEST" ]; then
     echo "    pin of the measure-sent-match probe to compare with project.yml's ${pin}."
     exit 2
 fi
+# The first exact: on the line is the dependency's own; a trailing comment comes after
+# it, and the url's own // rules out cutting the line at a comment marker.
 probe_pin="$(grep -F 'danwright32/backstage' "$PROBE_MANIFEST" | grep -vE '^[[:space:]]*//' \
-    | sed -nE 's/.*exact:[[:space:]]*"([^"]*)".*/\1/p' | head -n 1)"
+    | head -n 1 | grep -oE 'exact:[[:space:]]*"[^"]*"' | head -n 1 \
+    | sed -nE 's/exact:[[:space:]]*"([^"]*)"/\1/p')"
 if ! [[ "$probe_pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "CANNOT MEASURE: the backstage dependency in the measure-sent-match probe's"
     echo "    Package.swift carries no exact version of the form 0.5.0, so there is no"

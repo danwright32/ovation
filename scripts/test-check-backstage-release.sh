@@ -19,7 +19,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "backstage release watch tests" 67
+harness_begin "backstage release watch tests" 68
 
 TARGET="scripts/check-backstage-release.sh"
 require_target "$TARGET"
@@ -343,6 +343,9 @@ MANIFEST_OVERRIDE="$(manifest_pinning manifest-same.swift 'exact: "0.5.0"')"
 OUT="$(run_watch)"; ST=$?
 check "the same pin in both is the healthy outcome" "$ST" "0"
 check "and it says the probe agrees, so a pass is not silence" "$(says "$OUT" "measure-sent-match")" "yes"
+MANIFEST_OVERRIDE="$(manifest_pinning manifest-trailing.swift 'exact: "0.5.0"), // was exact: "0.4.0"')"
+OUT="$(run_watch)"; ST=$?
+check "a trailing comment quoting another version on the backstage line is not the pin" "$ST" "0"
 MANIFEST_OVERRIDE="$(manifest_pinning manifest-range.swift 'from: "0.5.0"')"
 OUT="$(run_watch)"; ST=$?
 check "a probe manifest with no exact version is CANNOT MEASURE" "$ST" "2"
