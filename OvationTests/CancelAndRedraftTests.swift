@@ -85,8 +85,6 @@ struct CancelAndRedraftTests {
         #expect(old.orderedShoots.count == 1 && old.orderedLineItems.count == 2)
     }
 
-    /// THE WHOLE VALUE, NOT A LIST OF FIELDS, so a field `InvoiceCharges` carries is
-    /// carried by a redraft without this test or the redraft naming it (ovation#950).
     /// ovation#1074. The date panel reads a canceled booking through the draft that
     /// replaced it, so the draft's shoot keeps the times the booking was made for,
     /// still apart from the times it bills.
@@ -109,6 +107,8 @@ struct CancelAndRedraftTests {
         #expect(copy.shotFrom == nil && copy.shotUntil == nil, "the booked times became the times it bills")
     }
 
+    /// THE WHOLE VALUE, NOT A LIST OF FIELDS, so a field `InvoiceCharges` carries is
+    /// carried by a redraft without this test or the redraft naming it (ovation#950).
     @Test("the draft charges what the canceled invoice charged, on its own rows and dates")
     func theDraftChargesWhatTheOriginalCharged() async throws {
         let world = try World()
