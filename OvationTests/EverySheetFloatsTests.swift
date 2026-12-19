@@ -59,23 +59,72 @@ struct EverySheetFloatsTests {
             .map { $0.offset + 1 }
     }
 
-    /// The lines where a `FloatingSheet(` call is written without an `escape:`
-    /// argument, or with `escape: nil`. Comments are read as blank, and a call's
-    /// arguments run to the parenthesis that closes it, across lines.
-    static func sheetsWithoutEscape(in text: String) -> [Int] {
-        let code = text.split(separator: "\n", omittingEmptySubsequences: false)
+    /// The text with each comment read as blank.
+    private static func withoutComments(_ text: String) -> String {
+        text.split(separator: "\n", omittingEmptySubsequences: false)
             .map { line -> String in
                 let written = String(line)
                 if written.trimmingCharacters(in: .whitespaces).hasPrefix("//") { return "" }
                 return written.components(separatedBy: "//").first ?? written
             }
             .joined(separator: "\n")
-        var refused: [Int] = []
+    }
+
+    /// Every `FloatingSheet(` call in comment free `code`, with or without a generic
+    /// argument (`FloatingSheet<SomeView>(`, nested brackets and spaces included,
+    /// ovation#1041): where its name starts and the index of its opening parenthesis.
+    /// `FloatingSheet<V>.margin` is a reference to the type, not a call, so it is not met.
+    private static func sheetCalls(in code: String) -> [(start: String.Index, open: String.Index)] {
+        var calls: [(String.Index, String.Index)] = []
         var rest = code.startIndex..<code.endIndex
-        while let call = code.range(of: #"\bFloatingSheet\s*\("#, options: .regularExpression, range: rest) {
+        while let name = code.range(of: #"\bFloatingSheet\b"#, options: .regularExpression, range: rest) {
+            rest = name.upperBound..<code.endIndex
+            var index = name.upperBound
+            func skipSpaces() {
+                while index < code.endIndex, code[index].isWhitespace { index = code.index(after: index) }
+            }
+            skipSpaces()
+            if index < code.endIndex, code[index] == "<" {
+                var depth = 0
+                while index < code.endIndex {
+                    // A `->` inside the argument is a function type, not a closing bracket.
+                    let arrow = code[index] == ">" && index > code.startIndex
+                        && code[code.index(before: index)] == "-"
+                    if code[index] == "<" {
+                        depth += 1
+                    } else if code[index] == ">" && !arrow {
+                        depth -= 1
+                        if depth == 0 { break }
+                    }
+                    index = code.index(after: index)
+                }
+                guard index < code.endIndex else { continue }
+                index = code.index(after: index)
+                skipSpaces()
+            }
+            if index < code.endIndex, code[index] == "(" {
+                calls.append((name.lowerBound, index))
+                rest = code.index(after: index)..<code.endIndex
+            }
+        }
+        return calls
+    }
+
+    /// How many floating sheet calls `text` holds, in either spelling.
+    static func sheetCount(in text: String) -> Int {
+        sheetCalls(in: withoutComments(text)).count
+    }
+
+    /// The lines where a `FloatingSheet(` or `FloatingSheet<...>(` call is written
+    /// without an `escape:` argument, or with `escape: nil`. Comments are read as
+    /// blank, and a call's arguments run to the parenthesis that closes it, across lines.
+    static func sheetsWithoutEscape(in text: String) -> [Int] {
+        let code = withoutComments(text)
+        var refused: [Int] = []
+        for call in sheetCalls(in: code) {
             var depth = 0
             var close = code.endIndex
-            var index = code.index(before: call.upperBound)
+            var index = call.open
             while index < code.endIndex {
                 if code[index] == "(" {
                     depth += 1
@@ -85,13 +134,12 @@ struct EverySheetFloatsTests {
                 }
                 index = code.index(after: index)
             }
-            let arguments = String(code[call.upperBound..<close])
+            let arguments = String(code[code.index(after: call.open)..<close])
             let named = arguments.range(of: #"\bescape\s*:"#, options: .regularExpression) != nil
             let none = arguments.range(of: #"\bescape\s*:\s*nil\b"#, options: .regularExpression) != nil
             if !named || none {
-                refused.append(code[..<call.lowerBound].filter { $0 == "\n" }.count + 1)
+                refused.append(code[..<call.start].filter { $0 == "\n" }.count + 1)
             }
-            rest = call.upperBound..<code.endIndex
         }
         return refused
     }
@@ -160,12 +208,27 @@ struct EverySheetFloatsTests {
         #expect(Self.sheetsWithoutEscape(in: "FloatingSheet<EmptyView>.margin") == [])
     }
 
+    @Test("the scan finds a floating sheet written with a generic argument, nested or spaced, and passes one with an escape")
+    func theScanFindsAGenericSheetWithoutEscape() {
+        // A sheet can be written with its content type spelled out, and that
+        // spelling can leave out `escape:` as easily as the plain one.
+        #expect(Self.sheetsWithoutEscape(in: "a\nFloatingSheet<SomeView>(below: 0) { card }") == [2])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet<Group<Text>>(below: 0) { card }") == [1])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet <Group<Pair<A, B>>> (below: 0) { card }") == [1])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet<SomeView>(below: 0, escape: nil) { card }") == [1])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet<SomeView>(below: 0,\n  escape: close) { card }") == [])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet<Group<Text>>(below: 0, escape: close) { card }") == [])
+        #expect(Self.sheetsWithoutEscape(in: "// FloatingSheet<SomeView>(below: 0) { card }") == [])
+        #expect(Self.sheetsWithoutEscape(in: "FloatingSheet<SomeView>.margin") == [])
+        #expect(Self.sheetCount(in: "FloatingSheet(a) FloatingSheet<V>(b) FloatingSheet<V>.margin // FloatingSheet(c)") == 2)
+    }
+
     @Test("every floating sheet in the app names what Escape does")
     func everySheetHasAnEscape() throws {
         var refused: [String] = []
         var sheets = 0
         for source in try Self.appSources() where source.name != "Roster/FloatingSheet.swift" {
-            sheets += source.text.components(separatedBy: "FloatingSheet(").count - 1
+            sheets += Self.sheetCount(in: source.text)
             refused += Self.sheetsWithoutEscape(in: source.text).map { "\(source.name):\($0)" }
         }
         // The control (L98): the scan met the app's sheets, so an empty list of
