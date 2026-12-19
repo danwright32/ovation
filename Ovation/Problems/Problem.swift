@@ -217,6 +217,8 @@ extension ProblemKind {
         .heldMoneyNotPlaced: "Held money stuck",
         .reviewNumbersNotReleased: "Numbers still held",
         .acceptedCorrectionNotApplied: "Correction pending",
+        .correctionSendUnconfirmed: "Send unconfirmed",
+        .correctionsUnchecked: "Corrections unread",
         .blankDraftsNotDiscarded: "Blank draft kept",
         .newInvoiceNotMade: "No invoice made",
         .bookingsDrafted: "Bookings drafted",
@@ -282,6 +284,8 @@ extension ProblemKind {
         .archiveNoLongerVerifies, .bookingRecordUnreadable, .bookingDraftAlsoBilledInQuickBooks,
         // ovation#45. Raised by invoice number, so several stuck invoices share a line.
         .sendCouldNotBeDetermined, .sendWaitingOnGmailCheck,
+        // ovation#1003. Raised by invoice number, as those are.
+        .correctionSendUnconfirmed,
     ]
 
     /// "21:00", the time in a broken backup's archive name, which is what tells two
