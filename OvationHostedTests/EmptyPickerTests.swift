@@ -60,8 +60,8 @@ struct EmptyPickerTests {
         #expect(try list.inspect().findAll(ViewType.Button.self).isEmpty)
     }
 
-    /// THE LIST IS SIZED FROM ITS ROW COUNT, and a count of none would size it to
-    /// its padding alone and cut the sentence off. Measured from the drawn view,
+    /// A LIST WITH ROWS IS SIZED FROM ITS ROW COUNT, so the empty one takes its own
+    /// height, or it would be its padding alone and cut the sentence off. Measured from the drawn view,
     /// against one row and the padding, the height a list of one client takes.
     @Test("the empty client list is drawn tall enough for its sentence and its word")
     func theemptyClientListIsTallEnough() throws {
