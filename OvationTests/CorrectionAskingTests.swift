@@ -185,4 +185,16 @@ struct CorrectionAskingTests {
             title: nil, says: "Refused for another reason.",
             actions: [.init(id: "close", word: "Close", look: .quiet)]))
     }
+
+    private struct UnknownFailure: Error {}
+
+    @Test("a failure no rule words names what was being changed: the correction by default, the draft from the draft's writer")
+    func anUnwordedFailureNamesWhatWasChanged() {
+        #expect(CorrectInvoice.sentence(for: UnknownFailure())
+                    .hasPrefix("That change to the correction could not be saved: "))
+        #expect(CorrectInvoice.sentence(for: UnknownFailure(), changed: "the draft")
+                    .hasPrefix("That change to the draft could not be saved: "))
+        #expect(CorrectInvoice.sentence(for: InvoiceChargesRefusal.onlyShoot, changed: "the draft")
+                    == InvoiceChargesRefusal.onlyShoot.sentence)
+    }
 }
