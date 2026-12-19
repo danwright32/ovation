@@ -50,18 +50,29 @@ struct ReferralCredit: Equatable, Hashable, Codable, Sendable {
     /// the other half, the client's balance, is a fact about the ledger and is
     /// applied by `InvoiceReferralCreditWriter`.
     ///
-    /// IT IS SOLVED RATHER THAN DIVIDED AND CORRECTED. `Money.charge` rounds half
-    /// away from zero, so the hours a plain division gives can come to a penny
-    /// MORE than the charges, which is the one outcome this exists to prevent.
-    /// The condition is `round(rate * h / 100) <= charges`, and half away from
-    /// zero makes that exactly `rate * h * 2 < charges * 200 + 100`, so the
-    /// largest whole hundredth is the floor of `(charges * 200 + 99) / (rate * 2)`.
-    ///
-    /// NOTHING FITS IN NOTHING, and a rate of nothing takes no hours to reach any
-    /// amount, so both are answered with zero rather than an unbounded one.
+    /// A rate is `hourlyRate` cents per 100 hundredths, so this is
+    /// `mostHundredths` at that ratio.
     static func mostThatFits(in charges: Money, at hourlyRate: Money) -> Hours {
-        guard charges > .zero, hourlyRate > .zero else { return .zero }
-        return Hours(hundredths: (charges.cents * 200 + 99) / (hourlyRate.cents * 2))
+        Hours(hundredths: mostHundredths(costing: hourlyRate.cents, per: 100, within: charges))
+    }
+
+    /// The most whole hundredths whose price, `cents` for every `per`
+    /// hundredths rounded half away from zero as `Money.charge` rounds, is no
+    /// more than `charges`.
+    ///
+    /// IT IS SOLVED RATHER THAN DIVIDED AND CORRECTED. The hours a plain division
+    /// gives can round to a penny MORE than the charges, which is the one outcome
+    /// this exists to prevent. The condition is `round(cents * h / per) <= charges`,
+    /// and half away from zero makes that exactly
+    /// `cents * h * 2 < (charges * 2 + 1) * per`, so the largest whole hundredth is
+    /// the floor of `((charges * 2 + 1) * per - 1) / (cents * 2)`.
+    ///
+    /// NOTHING FITS IN NOTHING, and a price of nothing takes no hours to reach any
+    /// amount, so both are answered with zero rather than an unbounded one.
+    private static func mostHundredths(costing cents: Int64, per hundredths: Int64,
+                                       within charges: Money) -> Int64 {
+        guard charges > .zero, cents > 0, hundredths > 0 else { return 0 }
+        return ((charges.cents * 2 + 1) * hundredths - 1) / (cents * 2)
     }
 
     /// Refuses a credit worth nothing or less. Zero records no decision, and a
@@ -75,14 +86,23 @@ struct ReferralCredit: Equatable, Hashable, Codable, Sendable {
         self.earnedFromClientName = client?.name
     }
 
-    /// This credit lowered to `hours` at `rate`, still naming who it was earned
-    /// on, or nil where no hours are left. Asked by
-    /// `InvoiceCharges.referralCreditThatFits`, never to raise a credit.
-    func cut(to hours: Hours, at rate: Money) -> ReferralCredit? {
-        guard hours > .zero else { return nil }
-        return ReferralCredit(hours: hours, amount: Money.charge(for: hours, at: rate),
-                              earnedFromClientID: earnedFromClientID,
-                              earnedFromClientName: earnedFromClientName)
+    /// This credit where its amount fits within `charges`, otherwise cut to the
+    /// most hundredths that fit at its OWN amount per hour, still naming who it
+    /// was earned on, or nil where none fit. Never raises a credit.
+    ///
+    /// THE RATE IT WAS APPLIED AT, NOT THE INVOICE'S RATE NOW (ovation#1042, Dan's
+    /// decision of 2026-12-18). The hours were spent at the applied rate, so the
+    /// hours given back must buy back exactly the dollars taken off; the draft's
+    /// rate can have moved since. The cut amount is rounded as the credit's own
+    /// amount was, so a credit cut at its own rate prices as `Money.charge` would.
+    func cutToFit(within charges: Money) -> ReferralCredit? {
+        if amount <= charges { return self }
+        let fits = Self.mostHundredths(costing: amount.cents, per: hours.hundredths, within: charges)
+        guard fits > 0 else { return nil }
+        return ReferralCredit(
+            hours: Hours(hundredths: fits),
+            amount: Money(cents: Rounding.halfAwayFromZero(amount.cents * fits, over: hours.hundredths)),
+            earnedFromClientID: earnedFromClientID, earnedFromClientName: earnedFromClientName)
     }
 
     private init(hours: Hours, amount: Money, earnedFromClientID: UUID?, earnedFromClientName: String?) {
