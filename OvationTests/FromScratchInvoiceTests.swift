@@ -27,7 +27,7 @@ struct FromScratchInvoiceTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = container.mainContext
         let client = Client(name: "Gallery Nine", taxStatus: .notExempt)
-        client.email = "accounts@gallery.example"
+        client.setEmail("accounts@gallery.example")
         client.paymentTermDays = termDays
         context.insert(client)
         try context.save()

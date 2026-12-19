@@ -77,7 +77,11 @@ struct ImportedStateTests {
             "notSentIsDansAnswer": "false as imported, and set only by moving the stamped sentStatus to not sent",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
-        "Shoot": ["invoice": "the invoice that owns it, which is the row being stamped"],
+        "Shoot": [
+            "invoice": "the invoice that owns it, which is the row being stamped",
+            "bookedStartsAt": "written only on a shoot Ovation makes, by the booking drafter or a redraft copying one, so never on a shoot an import stamps",
+            "bookedEndsAt": "written only on a shoot Ovation makes, by the booking drafter or a redraft copying one, so never on a shoot an import stamps",
+        ],
         "Payment": [
             "id": "its identity, which nothing edits",
             "importKey": "provenance, written once by the import",

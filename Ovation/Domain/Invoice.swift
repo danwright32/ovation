@@ -200,7 +200,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV14 {
+extension OvationSchemaV16 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -291,7 +291,7 @@ extension OvationSchemaV14 {
         private(set) var sentStatus: SentStatus = SentStatus.notSent
 
         /// Whether `sentStatus` reads not sent because Dan said so with Mark unsent,
-        /// rather than because nothing has been judged (ovation#933, schema version 14).
+        /// rather than because nothing has been judged (ovation#933, schema version 16).
         ///
         /// WHAT IT IS FOR. The hourly Gmail check writes could not determine on a
         /// draft whose number another invoice carries, or whose reading could not
@@ -307,7 +307,7 @@ extension OvationSchemaV14 {
         /// SET, so the compiler keeps writes to those two methods;
         /// `SendSettlerTests` scans that only `SendSettler` calls the first.
         ///
-        /// FALSE ON EVERY INVOICE FROM BEFORE VERSION 14: nothing recorded then whose
+        /// FALSE ON EVERY INVOICE FROM BEFORE VERSION 16: nothing recorded then whose
         /// answer a not sent was.
         private(set) var notSentIsDansAnswer: Bool = false
 
@@ -859,6 +859,6 @@ extension OvationSchemaV14 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV14.Invoice
+typealias Invoice = OvationSchemaV16.Invoice
 
-extension OvationSchemaV14.Invoice: SentTaxStamping {}
+extension OvationSchemaV16.Invoice: SentTaxStamping {}

@@ -22,9 +22,12 @@ struct SentFolderRecorderTests {
 
     @discardableResult
     private static func add(_ status: SentStatus, number: Int64? = 1_123, to container: ModelContainer,
-                            heldByAReview: Bool = false, closed: Bool = false) throws -> PersistentIdentifier {
+                            heldByAReview: Bool = false, closed: Bool = false,
+                            email: String = "", contractEmail: String? = nil) throws -> PersistentIdentifier {
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        client.setEmail(email)
+        client.setContractEmail(contractEmail)
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography,
                               invoiceDate: BusinessCalendar.day(forKey: "2026-11-12"),
@@ -48,6 +51,8 @@ struct SentFolderRecorderTests {
     }
 
     private static func container() throws -> ModelContainer { try OvationSchema.container(inMemory: true) }
+
+    private static let nobody = ClientAddresses(fields: [])
 
     private static let found = SentFolderVerdict.sentByUser(messageID: "m1", at: sentAt)
     private static let unsure = SentFolderVerdict.couldNotDetermine(.labelIdsMissing(messageID: "m1"))
@@ -175,7 +180,7 @@ struct SentFolderRecorderTests {
         let sent = try Self.add(.sent(route: .billedInQuickBooks, at: Self.noon), to: container)
         let recorder = SentFolderRecorder(modelContainer: container)
 
-        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_123, sharesItsNumber: true)])
+        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_123, sharesItsNumber: true, client: Self.nobody)])
         #expect(try await recorder.record(Self.found, number: 1_123, now: Self.noon) == 1)
         #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
         #expect(try Self.status(sent, in: container) == .sent(route: .billedInQuickBooks, at: Self.noon))
@@ -192,6 +197,48 @@ struct SentFolderRecorderTests {
 
         #expect(try await SentFolderRecorder(modelContainer: container).numbersToCheck().map(\.number)
             == [1_125, 1_130])
+    }
+
+    /// ovation#1017, PRD 1g: the pass judges a message against these, so both of
+    /// the client's addresses travel with the number.
+    @Test("a number to check carries its client's own addresses, both of them, and none where two invoices share it")
+    func anumberToCheckCarriesItsClientsAddresses() async throws {
+        let container = try Self.container()
+        try Self.add(.notSent, number: 1_130, to: container,
+                     email: "Booker@Client.example", contractEmail: "accounts@client.example")
+        try Self.add(.notSent, number: 1_131, to: container, email: "one@client.example")
+        try Self.add(.notSent, number: 1_131, to: container, email: "two@client.example")
+
+        let toCheck = try await SentFolderRecorder(modelContainer: container).numbersToCheck()
+
+        #expect(toCheck == [
+            InvoiceToCheck(number: 1_130, sharesItsNumber: false,
+                           client: ClientAddresses(fields: ["booker@client.example", "accounts@client.example"])),
+            InvoiceToCheck(number: 1_131, sharesItsNumber: true, client: Self.nobody),
+        ])
+        #expect(toCheck[0].client.areAmong(["ACCOUNTS@client.example"]))
+        #expect(!toCheck[1].client.areAmong(["one@client.example"]))
+    }
+
+    /// A message Gmail holds from before the client moved was still sent to the
+    /// client, so the address it went to travels with the number too.
+    @Test("a number to check carries an address its client has since left, read back from the store")
+    func anumberToCheckCarriesAnAddressTheClientLeft() async throws {
+        let container = try Self.container()
+        try Self.add(.notSent, number: 1_130, to: container, email: "booker@client.example")
+        do {
+            let context = ModelContext(container)
+            let client = try #require(try context.fetch(FetchDescriptor<Client>()).first)
+            client.setEmail("new.booker@client.example")
+            try context.save()
+        }
+
+        let toCheck = try await SentFolderRecorder(modelContainer: container).numbersToCheck()
+
+        #expect(toCheck == [
+            InvoiceToCheck(number: 1_130, sharesItsNumber: false,
+                           client: ClientAddresses(fields: ["new.booker@client.example", "booker@client.example"])),
+        ])
     }
 
     @Test("what is stuck is every invoice could not determine, with the moment it became so")
@@ -226,8 +273,8 @@ struct SentFolderRecorderTests {
         try Self.add(.notSent, number: 1_126, to: container, closed: true)
         let recorder = SentFolderRecorder(modelContainer: container)
 
-        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_125, sharesItsNumber: false),
-                                                       InvoiceToCheck(number: 1_126, sharesItsNumber: false)])
+        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_125, sharesItsNumber: false, client: Self.nobody),
+                                                       InvoiceToCheck(number: 1_126, sharesItsNumber: false, client: Self.nobody)])
         #expect(try await recorder.record(.noSentMessage, number: 1_126, now: Self.noon) == 0)
         #expect(try await recorder.recordSharedNumber(1_126, now: Self.noon) == 0)
         #expect(try Self.status(draft, in: container) == .notSent)

@@ -146,7 +146,11 @@ final class SentFolderCheck {
         if recording { sayWhetherGmailCanBeSetUp(access) }
         if case .readable(let mailbox) = access, !readable.isEmpty {
             for invoice in turn(of: readable) {
-                let verdict = await SentFolderMatch.read(number: invoice.number, from: mailbox).verdict
+                // ONLY A MESSAGE ADDRESSED TO THE INVOICE'S CLIENT COUNTS (PRD 1g), so a
+                // test email left in Gmail under this number settles nothing.
+                let verdict = await SentFolderMatch.read(number: invoice.number,
+                                                         addressedTo: .client(invoice.client),
+                                                         from: mailbox).verdict
                 if verdict == .mailboxUnreachable { break }
                 guard recording else { continue }
                 // A WRITE THAT FAILED IS READ AGAIN NEXT PASS, which rereads the

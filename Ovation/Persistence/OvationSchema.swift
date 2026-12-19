@@ -36,7 +36,7 @@ enum OvationSchema {
         CorrectionLine.self,
     ]
 
-    static var schema: Schema { Schema(models, version: OvationSchemaV14.versionIdentifier) }
+    static var schema: Schema { Schema(models, version: OvationSchemaV16.versionIdentifier) }
 
     /// Today's shape, with a NAME (ovation#105).
     ///
@@ -50,7 +50,7 @@ enum OvationSchema {
     ///
     /// It delegates to `models` rather than repeating the list, so the two
     /// cannot drift into disagreement about what the store holds (L41).
-    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV14.self }
+    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV16.self }
 
     /// A container over a store file, or an in memory one for tests.
     ///
@@ -601,7 +601,7 @@ enum OvationSchemaV12: VersionedSchema {
 /// none replaced a version.
 ///
 /// ITS CLASSES ARE IN `OvationSchemaV13Shape.swift`, frozen, moved there the day
-/// version 14 existed (ovation#933), for the reason every older version's were,
+/// version 14 existed (ovation#1017), for the reason every older version's were,
 /// and held to the fingerprint `SchemaFingerprintTests` pinned.
 enum OvationSchemaV13: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(13, 0, 0) }
@@ -627,12 +627,90 @@ enum OvationSchemaV13: VersionedSchema {
     ] }
 }
 
-/// Version 14: version 13 plus whether an invoice's not sent is Dan's own answer
+/// Version 14: version 13 plus the addresses a client used to be reached at
+/// (ovation#1017).
+///
+/// THE ONLY DIFFERENCE IS ONE ADDED OPTIONAL VALUE, `pastAddresses` on `Client`,
+/// which is why the stage below is lightweight, measured for the earlier additive
+/// changes in `SchemaMigrationTests` and for this one in `SchemaMigrationV14Tests`.
+///
+/// NOTHING IS FILLED FOR ROWS ALREADY THERE, because nothing kept the addresses a
+/// client had before this version. Nil says none are known, never that there were
+/// none: a client whose address changed before version 14 is still compared with
+/// only the addresses it has now.
+///
+/// ITS CLASSES ARE IN `OvationSchemaV14Shape.swift`, frozen, moved there the day
+/// version 15 existed (ovation#1074), for the reason every older version's were,
+/// and held to the fingerprint `SchemaFingerprintTests` pinned.
+enum OvationSchemaV14: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(14, 0, 0) }
+
+    /// What version 14 holds, said by version 14.
+    ///
+    /// NOT `OvationSchema.models`, for the reason version 1's list records.
+    static var models: [any PersistentModel.Type] { [
+        Client.self,
+        Invoice.self,
+        Shoot.self,
+        LineItem.self,
+        ServiceType.self,
+        Payment.self,
+        PaymentAllocation.self,
+        Refund.self,
+        Expense.self,
+        ReferralLedgerEntry.self,
+        SentMessage.self,
+        InvoiceCorrection.self,
+        CorrectionShoot.self,
+        CorrectionLine.self,
+    ] }
+}
+
+/// Version 15: version 14 plus the start and end a shoot drafted from a booking
+/// was booked for (ovation#1074).
+///
+/// THE ONLY DIFFERENCES ARE TWO ADDED OPTIONAL VALUES, `bookedStartsAt` and
+/// `bookedEndsAt` on `Shoot`, which is why the stage below is lightweight, measured
+/// for the earlier additive changes in `SchemaMigrationTests` and for this one in
+/// `SchemaMigrationV15Tests`.
+///
+/// NOTHING IS FILLED FOR ROWS ALREADY THERE, and nil is the truth: no booked times
+/// were kept before this version, and Dan chose on 2026-12-18 that drafts made
+/// before it keep showing the booking's name alone.
+///
+/// ITS CLASSES ARE IN `OvationSchemaV15Shape.swift`, frozen, moved there the day
+/// version 16 existed (ovation#933), for the reason every older version's were,
+/// and held to the fingerprint `SchemaFingerprintTests` pinned.
+enum OvationSchemaV15: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(15, 0, 0) }
+
+    /// What version 15 holds, said by version 15.
+    ///
+    /// NOT `OvationSchema.models`, for the reason version 1's list records.
+    static var models: [any PersistentModel.Type] { [
+        Client.self,
+        Invoice.self,
+        Shoot.self,
+        LineItem.self,
+        ServiceType.self,
+        Payment.self,
+        PaymentAllocation.self,
+        Refund.self,
+        Expense.self,
+        ReferralLedgerEntry.self,
+        SentMessage.self,
+        InvoiceCorrection.self,
+        CorrectionShoot.self,
+        CorrectionLine.self,
+    ] }
+}
+
+/// Version 16: version 15 plus whether an invoice's not sent is Dan's own answer
 /// (ovation#933).
 ///
 /// THE ONLY DIFFERENCE IS ONE ADDED FIELD WITH A DEFAULT, `Invoice.notSentIsDansAnswer`,
 /// which is why the stage below is lightweight, as version 8's was for the same
-/// kind of change, measured in `SchemaMigrationV14Tests`.
+/// kind of change, measured in `SchemaMigrationV16Tests`.
 ///
 /// EVERY INVOICE ARRIVES WITH FALSE, and false is the safe reading rather than a
 /// guess: nothing recorded before this version whether a not sent came from Dan's
@@ -641,21 +719,21 @@ enum OvationSchemaV13: VersionedSchema {
 ///
 /// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
 /// THIS version with a `typealias` in each file pointing the bare name here. That
-/// is what makes "the shape in force" and "version 14" one thing rather than two
+/// is what makes "the shape in force" and "version 16" one thing rather than two
 /// that can drift.
 ///
-/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 15
+/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 17
 /// means taking a frozen copy of these classes the way each older version's shape
 /// file holds that version's, because a version cannot reuse another's types for
 /// anything it is related to. That is measured rather than assumed; the
 /// measurement and its error message are on `OvationSchemaV1.models`.
-enum OvationSchemaV14: VersionedSchema {
-    static var versionIdentifier: Schema.Version { Schema.Version(14, 0, 0) }
+enum OvationSchemaV16: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(16, 0, 0) }
 
-    /// What version 14 holds, said by version 14.
+    /// What version 16 holds, said by version 16.
     ///
     /// NOT `OvationSchema.models`, for the reason version 1's list records. This
-    /// one and the app's list DO agree today, because version 14 is the shape in
+    /// one and the app's list DO agree today, because version 16 is the shape in
     /// force, and `check-schema-registered.sh` holds the NEWEST version to the app
     /// for exactly that reason.
     static var models: [any PersistentModel.Type] { [
@@ -703,7 +781,8 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
         [OvationSchemaV1.self, OvationSchemaV2.self, OvationSchemaV3.self, OvationSchemaV4.self,
          OvationSchemaV5.self, OvationSchemaV6.self, OvationSchemaV7.self, OvationSchemaV8.self,
          OvationSchemaV9.self, OvationSchemaV10.self, OvationSchemaV11.self,
-         OvationSchemaV12.self, OvationSchemaV13.self, OvationSchemaV14.self]
+         OvationSchemaV12.self, OvationSchemaV13.self, OvationSchemaV14.self,
+         OvationSchemaV15.self, OvationSchemaV16.self]
     }
 
     /// THE FIRST FOUR ARE LIGHTWEIGHT, AND THAT IS A MEASUREMENT RATHER THAN A HOPE.
@@ -762,11 +841,21 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             // `OvationSchemaV13`. `SchemaMigrationV13Tests` carries a real version 12
             // store across.
             .lightweight(fromVersion: OvationSchemaV12.self, toVersion: OvationSchemaV13.self),
-            // ONE ADDED FIELD WITH A DEFAULT (ovation#933), so lightweight, and every
-            // existing invoice arrives with its not sent read as nobody's answer: see
+            // ONE ADDED OPTIONAL VALUE (ovation#1017), so lightweight, and nothing is
+            // filled: nothing kept the addresses a client had before version 14. See
             // `OvationSchemaV14`. `SchemaMigrationV14Tests` carries a real version 13
             // store across.
             .lightweight(fromVersion: OvationSchemaV13.self, toVersion: OvationSchemaV14.self),
+            // TWO ADDED OPTIONAL VALUES ON A SHOOT (ovation#1074), so lightweight, and
+            // nothing is filled: no booked times were kept before version 15. See
+            // `OvationSchemaV15`. `SchemaMigrationV15Tests` carries a real version 14
+            // store across.
+            .lightweight(fromVersion: OvationSchemaV14.self, toVersion: OvationSchemaV15.self),
+            // ONE ADDED FIELD WITH A DEFAULT (ovation#933), so lightweight, and every
+            // existing invoice arrives with its not sent read as nobody's answer: see
+            // `OvationSchemaV16`. `SchemaMigrationV16Tests` carries a real version 15
+            // store across.
+            .lightweight(fromVersion: OvationSchemaV15.self, toVersion: OvationSchemaV16.self),
         ]
     }
 }

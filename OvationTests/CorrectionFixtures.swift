@@ -75,7 +75,7 @@ final class CorrectionWorld {
 
     private func unsentInvoice() throws -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@client.example"
+        client.setEmail("booker@client.example")
         context.insert(client)
         let day = BusinessCalendar.day(forKey: "2026-05-20")
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: day,
