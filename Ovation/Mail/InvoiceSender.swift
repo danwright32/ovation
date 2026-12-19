@@ -230,8 +230,8 @@ actor InvoiceSender {
     /// What a reminder is threaded with: the message that carried the version the
     /// client holds, the send that issued the invoice or the correction applied since
     /// (ovation#1003), where Ovation recorded both its thread and its Message-ID
-    /// (ovation#596). An invoice
-    /// sent before version 7 has neither, and its reminder starts a thread of its own
+    /// (ovation#596). An invoice with no such message recorded (sent before messages
+    /// were kept, or from outside Ovation) has neither, and its reminder starts a thread of its own
     /// rather than replying onto a guess. A copy starts its own thread, since it may go
     /// to someone who was not on the first message.
     static func threading(_ kind: InvoiceMailKind,
