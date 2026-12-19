@@ -23,6 +23,14 @@
 // so closing the duplicate frees the number and the next pass reads Gmail for the
 // invoice left on it.
 //
+// DAN'S MARK UNSENT IS LEFT AS HE GAVE IT (Dan, ovation#933). Neither the shared
+// number rule nor a reading that could not tell makes a draft he marked unsent
+// could not determine again, so the sentence's two steps, Mark unsent and then
+// cancel, work whenever a pass lands between them. A sent message the mailbox shows
+// still marks it sent, since he can be wrong about whether it went. And where he has
+// marked EVERY invoice on a shared number unsent, the rule still holds them all:
+// nothing then accounts for the number, and each draft could be sent with it.
+//
 // ASSUME IT RUNS TWICE, and beside Ovation's own send. Each write reads the invoice
 // afresh in a context of its own and acts only on the state it finds then, so a
 // second reading of the same finding, or one landing after the send settled, writes
@@ -78,8 +86,8 @@ actor SentFolderRecorder: SentFolderRecording {
             let onIt = try Self.carriers(of: number, in: context)
             var changed = 0
             for invoice in onIt where Self.isUnsettled(invoice) {
-                let next = onIt.count > 1 ? Self.unsure(from: invoice.sentStatus, now: now)
-                    : Self.next(from: invoice.sentStatus, given: verdict, now: now)
+                let next = onIt.count > 1 ? Self.unsure(invoice, among: onIt, now: now)
+                    : Self.next(invoice, given: verdict, now: now)
                 guard let next, next != invoice.sentStatus else { continue }
                 invoice.recordSendState(next)
                 changed += 1
@@ -97,7 +105,7 @@ actor SentFolderRecorder: SentFolderRecording {
             guard onIt.count > 1 else { return { 0 } }
             var changed = 0
             for invoice in onIt where Self.isUnsettled(invoice) {
-                guard let next = Self.unsure(from: invoice.sentStatus, now: now) else { continue }
+                guard let next = Self.unsure(invoice, among: onIt, now: now) else { continue }
                 invoice.recordSendState(next)
                 changed += 1
             }
@@ -143,22 +151,29 @@ actor SentFolderRecorder: SentFolderRecording {
         }
     }
 
-    private static func next(from current: SentStatus, given verdict: SentFolderVerdict,
+    /// What a reading writes on the only open invoice carrying its number.
+    private static func next(_ invoice: Invoice, given verdict: SentFolderVerdict,
                              now: Date) -> SentStatus? {
         switch verdict {
         case .sentByUser(_, let at): return .sent(route: .foundInTheMailbox, at: at)
-        case .couldNotDetermine: return unsure(from: current, now: now)
+        case .couldNotDetermine: return unsure(invoice, among: [invoice], now: now)
         case .noSentMessage:
-            if case .couldNotDetermine = current { return .notSent }
+            if case .couldNotDetermine = invoice.sentStatus { return .notSent }
             return nil
         case .mailboxUnreachable: return nil
         }
     }
 
-    /// Could not determine, for a draft only. One already unsure keeps the moment it
-    /// became so, which is what "stuck over a day" is measured from.
-    private static func unsure(from current: SentStatus, now: Date) -> SentStatus? {
-        guard case .notSent = current else { return nil }
+    /// Could not determine, for a draft only, and never for one Dan marked unsent
+    /// while something else on its number accounts for it (see the header). One
+    /// already unsure keeps the moment it became so, which is what "stuck over a day"
+    /// is measured from. `onIt` is every open invoice carrying the number, this one
+    /// included.
+    private static func unsure(_ invoice: Invoice, among onIt: [Invoice], now: Date) -> SentStatus? {
+        guard case .notSent = invoice.sentStatus else { return nil }
+        if invoice.notSentIsDansAnswer, onIt.count == 1 || onIt.contains(where: { !$0.notSentIsDansAnswer }) {
+            return nil
+        }
         return .couldNotDetermine(checkedAt: now)
     }
 }
