@@ -142,8 +142,8 @@ struct WholeRowTests {
         // No borderless window can be key.
         let window = RealClick.host(Button { pressed += 1 } label: { Self.row("Invoices") }.buttonStyle(.plain),
                                     size: Self.rowFrame.size,
-                                    in: NSWindow(contentRect: Self.rowFrame, styleMask: [.borderless],
-                                                 backing: .buffered, defer: false))
+                                    in: HostedWindow(contentRect: Self.rowFrame, styleMask: [.borderless],
+                                                     backing: .buffered, defer: false))
 
         let error = #expect(throws: RealClick.NotDelivered.self) {
             try RealClick.click(at: Self.onTheWords, in: window, as: Self.anActiveApp)
@@ -159,7 +159,7 @@ struct WholeRowTests {
 
     /// A window that says it can be key and never becomes it, so the wait runs to
     /// its deadline.
-    private final class NeverKeyWindow: NSWindow {
+    private final class NeverKeyWindow: HostedWindow {
         override var canBecomeKey: Bool { true }
         override func makeKey() {}
         override func makeKeyAndOrderFront(_ sender: Any?) {}
@@ -190,7 +190,7 @@ struct WholeRowTests {
     /// A window whose key status lands a run loop pass after it is asked for, the
     /// way AppKit hands key from one window of the app to another, and which
     /// records whether it was key when a press reached it.
-    private final class LateKeyWindow: NSWindow {
+    private final class LateKeyWindow: HostedWindow {
         var key = false
         var keyAtPress: Bool?
         override var canBecomeKey: Bool { true }
@@ -336,7 +336,7 @@ struct WholeRowTests {
     /// A window that takes presses itself but keeps the first `dropping` of them
     /// from its views, the way the runner's key window kept the first press of a
     /// run from its hosting view (ovation#1069).
-    private final class DroppingWindow: NSWindow {
+    private final class DroppingWindow: HostedWindow {
         var dropping: Int
         init(dropping: Int) {
             self.dropping = dropping

@@ -17,8 +17,8 @@ struct HostedWindowsTests {
 
     private struct Planted: Error {}
 
-    private static func window() -> NSWindow {
-        NSWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
+    private static func window() -> HostedWindow {
+        HostedWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
                  backing: .buffered, defer: false)
     }
 
@@ -65,6 +65,70 @@ struct HostedWindowsTests {
         }
         #expect(!left.isVisible, "the guard named the window and left it on screen for the next case")
         left.close()
+    }
+
+    /// The window shapes the hosted cases put up: the plain titled one, the camera's,
+    /// the main window's own style, and the click harness's, which is made key.
+    private static func shapes() -> [(name: String, window: HostedWindow, key: Bool)] {
+        let rect = NSRect(x: 0, y: 0, width: 120, height: 72)
+        func made(_ style: NSWindow.StyleMask) -> HostedWindow {
+            HostedWindow(contentRect: rect, styleMask: style, backing: .buffered, defer: false)
+        }
+        return [
+            ("titled", made([.titled]), false),
+            ("titled, closable", made([.titled, .closable]), false),
+            ("main window style", made([.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]), false),
+            ("made key, as a click's window is", made([.titled, .closable]), true),
+        ]
+    }
+
+    /// ovation#1051. Read after the window has been ordered, made key where a click's
+    /// window is, laid out, drawn and given a pass of the run loop, because AppKit
+    /// pulls a titled window back onto a display as it is ordered in and moved.
+    @Test("a window put up for a case lies outside every display")
+    func aWindowPutUpLiesOutsideEveryDisplay() throws {
+        let screens = NSScreen.screens.map(\.frame)
+        try #require(!screens.isEmpty, "this Mac reports no display, so a window off every display is not measured")
+        for shape in Self.shapes() {
+            let window = HostedWindows.offscreen(shape.window)
+            if shape.key { window.makeKey() }
+            window.layoutIfNeeded()
+            window.displayIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            #expect(window.isVisible, "the \(shape.name) window was never put up, so where it lies proves nothing")
+            let on = screens.filter { $0.intersects(window.frame) }
+            #expect(on.isEmpty, """
+                the \(shape.name) window lies at \(NSStringFromRect(window.frame)), on the display at \
+                \(on.map(NSStringFromRect).joined(separator: ", "))
+                """)
+            // The window server's own record of where the window is, so the frame
+            // AppKit reports is not the only witness to where it was put (L58).
+            let served = try #require(Self.serverBounds(of: window),
+                                      "the window server has no record of the \(shape.name) window")
+            let shown = Self.displayBounds().filter { $0.intersects(served) }
+            #expect(shown.isEmpty, """
+                the window server shows the \(shape.name) window at \(NSStringFromRect(served)), on the display at \
+                \(shown.map(NSStringFromRect).joined(separator: ", "))
+                """)
+            window.close()
+        }
+    }
+
+    /// Where the window server has `window`, in its own top left origin space.
+    private static func serverBounds(of window: NSWindow) -> CGRect? {
+        let found = CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(window.windowNumber))
+            as? [[String: Any]]
+        guard let bounds = found?.first?[kCGWindowBounds as String] as? NSDictionary else { return nil }
+        return CGRect(dictionaryRepresentation: bounds as CFDictionary)
+    }
+
+    /// Every active display's bounds, in the window server's space.
+    private static func displayBounds() -> [CGRect] {
+        var count: UInt32 = 0
+        CGGetActiveDisplayList(0, nil, &count)
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        CGGetActiveDisplayList(count, &displays, &count)
+        return displays.prefix(Int(count)).map(CGDisplayBounds)
     }
 
     @Test("a window open before a case started is not that case's")
