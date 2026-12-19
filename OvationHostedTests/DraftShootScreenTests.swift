@@ -59,7 +59,7 @@ struct DraftShootScreenTests {
     private static func window(_ world: World) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let container = world.container
         return RootView(
             presenter: LaunchPresenter(store: store), store: store,

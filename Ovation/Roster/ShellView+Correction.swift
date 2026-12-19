@@ -131,9 +131,11 @@ extension ShellView {
     }
 
     /// Opens a correction's panel over the invoice it is about. The screen asks one
-    /// thing at a time, so nothing opens over the cancel panel or another invoice.
+    /// thing at a time, so nothing opens over the cancel panel, the delete test
+    /// invoice panel or another invoice.
     private func askAboutTheCorrection(_ asking: CorrectionAsking) {
-        guard let held = onScreen, held.id == asking.invoice, held.cancelAsking == nil else { return }
+        guard let held = onScreen, held.id == asking.invoice,
+              held.cancelAsking == nil, held.testDeletionAsking == nil else { return }
         onScreen?.correctionAsking = asking
     }
 

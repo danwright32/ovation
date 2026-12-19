@@ -13,7 +13,9 @@
 // in the accent, and the way out quietly.
 //
 // IT DRAWS NO DIM AND DOES NOT FLOAT ITSELF. `FloatingSheet` does both for every
-// sheet in the app, and the screen puts this inside one.
+// sheet in the app, and the screen puts this inside one that reaches the whole
+// window: the settled designs draw the veil over the rail and the title bar too,
+// and the panel centered across the window, `top` below the window's top.
 import SwiftUI
 
 /// What an asking panel says: a value a test can read without drawing it.
@@ -52,6 +54,8 @@ struct AskingPanel: View {
 
     /// The design record's `.askpanel`, border to border.
     static let width: CGFloat = 380
+    /// The design record's `.newpanel` top, measured from the top of the window.
+    static let top: CGFloat = 210
     /// The design record's `button.harm`.
     static let destructive = Color(hex: 0x8C4A3C)
 

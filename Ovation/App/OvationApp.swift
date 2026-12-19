@@ -53,6 +53,8 @@ struct OvationApp: App {
     /// settled, once the store opens and then hourly. Held for the life of the window,
     /// because its loop lives as long as it does.
     @State private var sentFolderCheck: SentFolderCheck?
+    /// ovation#1003. Raises a correction whose send stays unconfirmed for an hour.
+    @State private var unconfirmedCorrections: UnconfirmedCorrections?
     #if DEBUG
     /// ovation#318 B5. Which review sheet sample is on screen, in the Debug build
     /// only. Real invoices reach the sheet with ovation#42.
@@ -433,6 +435,7 @@ struct OvationApp: App {
         var list: InvoiceListSource?
         var placing: HeldMoneyPass?
         var checking: SentFolderCheck?
+        var unconfirmed: UnconfirmedCorrections?
         if let container = openedStore.container {
             // ovation#362. Before any screen has the store, so no review is open yet.
             await AbandonedReviewNumbers.giveBack(over: container, problems: store, now: Date())
@@ -457,6 +460,7 @@ struct OvationApp: App {
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
             checking = SentFolderCheck(over: container, problems: store, now: Date.init,
                                            probePass: SentMatchProbePass(defaults: .standard))
+            unconfirmed = UnconfirmedCorrections(over: container, problems: store, now: Date.init)
         }
         opened = openedStore.container
         roster = rosterPair?.roster
@@ -464,6 +468,7 @@ struct OvationApp: App {
         invoiceList = list
         heldMoneyPass = placing
         sentFolderCheck = checking
+        unconfirmedCorrections = unconfirmed
         presenter.refresh()
         checking?.start()
     }
@@ -772,6 +777,16 @@ struct OvationApp: App {
                                                      container: container, now: Date())
                          }
                      },
+                     // ovation#1017, PRD 1f. Deleting a test invoice outright, with
+                     // the PDFs kept for its sends, from the folder the sender keeps
+                     // them in. Nil in a launch that may touch nothing real, where the
+                     // delete says the files stayed.
+                     writeTestInvoiceDeletion: opened.map { container in
+                         { invoice in
+                             await DeleteTestInvoice.run(on: invoice, container: container,
+                                                         documentsRoot: DocumentStore.liveRoot())
+                         }
+                     },
                      // ovation#951, PRD 11a to 11e. Opening the correction to a sent
                      // invoice, every change to it, and discarding it, through the
                      // one corrector. The clock is read here and nowhere deeper.
@@ -992,6 +1007,18 @@ struct OvationApp: App {
                         }
                     }
                 }
+                // ovation#1017, PRD 1f. DRAWN WHERE `offersToDeleteTheTestInvoice`
+                // SAYS: an invoice whose every send missed its client, canceled or
+                // not. It writes nothing: the press opens the screen's asking panel,
+                // which is also where a test invoice that may not be deleted is told
+                // why.
+                if InvoiceEditCommand.offersToDeleteTheTestInvoice(edits.open) {
+                    Button(InvoiceEditCommand.deleteTestInvoiceTitle) { deleteTheTestInvoice() }
+                        .disabled(edits.whyTheDeleteTestInvoiceEntryIsDisabled(container: opened) != nil)
+                    if let why = edits.whyTheDeleteTestInvoiceEntryIsDisabled(container: opened) {
+                        Text(why).font(.footnote)
+                    }
+                }
             }
             #if DEBUG
             CommandMenu(ReviewSamplesCommand.title) {
@@ -1066,6 +1093,16 @@ struct OvationApp: App {
               InvoiceEditCommand.offersToCancel(open),
               edits.whyTheCancelEntryIsDisabled(container: opened) == nil,
               let ask = edits.cancelInvoice else { return }
+        ask(open.id)
+    }
+
+    /// Asks about deleting the test invoice the menu is describing. Gated on the
+    /// answers that draw and disable the entry, as the entries above are.
+    private func deleteTheTestInvoice() {
+        guard let open = edits.open,
+              InvoiceEditCommand.offersToDeleteTheTestInvoice(open),
+              edits.whyTheDeleteTestInvoiceEntryIsDisabled(container: opened) == nil,
+              let ask = edits.deleteTestInvoice else { return }
         ask(open.id)
     }
 

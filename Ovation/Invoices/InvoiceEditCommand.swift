@@ -57,8 +57,12 @@ final class InvoiceEditCommand {
         /// Whether it carries a number, which is what lets a draft never sent be
         /// cancelled rather than deleted (Dan, ovation#45).
         let hasNumber: Bool
+        /// Whether every send on record went somewhere other than its client, by
+        /// the answer the writer itself deletes on (ovation#1017).
+        let isATestInvoice: Bool
 
         init(_ invoice: Invoice) {
+            isATestInvoice = invoice.isATestInvoice
             id = invoice.persistentModelID
             isClosed = invoice.closure != nil
             hasNumber = invoice.number != nil
@@ -98,6 +102,10 @@ final class InvoiceEditCommand {
     /// the invoice on screen, or the one already waiting. Nil where this launch
     /// has no store to write to.
     var editAndResend: ((PersistentIdentifier) -> Void)?
+    /// What Delete test invoice does, given by the shell: it opens the screen's
+    /// asking panel and writes nothing itself. Nil where this launch has no store
+    /// to write to.
+    var deleteTestInvoice: ((PersistentIdentifier) -> Void)?
 
     /// The entry's words, the design record's own.
     static let addDiscountTitle = "Add a discount"
@@ -255,6 +263,31 @@ final class InvoiceEditCommand {
     /// a store with nothing registered. The invoice's own reasons are the panel's.
     func whyTheCancelEntryIsDisabled(container: ModelContainer?) -> String? {
         Self.whyNothingWouldRun(writerIsThere: cancelInvoice != nil, container: container)
+    }
+
+    // MARK: deleting a test invoice, PRD 1f (ovation#1017)
+
+    /// The entry's words, the settled design's own.
+    static let deleteTestInvoiceTitle = "Delete test invoice"
+
+    /// Whether the entry is drawn at all: on an open invoice that is a test
+    /// invoice, canceled or not, and nowhere else.
+    ///
+    /// HIDDEN, NOT DISABLED, ON EVERY OTHER INVOICE (the settled design's D1). A
+    /// real invoice is canceled and a draft is deleted, so the word has nothing to
+    /// act on there, and an entry that could never be pressed on a client's invoice
+    /// is one more thing to read past.
+    ///
+    /// A TEST INVOICE THAT WILL BE REFUSED STILL DRAWS IT, as cancelling does: one
+    /// carrying money or made for a booking is told why in the asking panel.
+    static func offersToDeleteTheTestInvoice(_ open: Open?) -> Bool {
+        open?.isATestInvoice == true
+    }
+
+    /// Why pressing the entry would do nothing right now, or nil when a press
+    /// opens the panel. Only the two causes every entry shares.
+    func whyTheDeleteTestInvoiceEntryIsDisabled(container: ModelContainer?) -> String? {
+        Self.whyNothingWouldRun(writerIsThere: deleteTestInvoice != nil, container: container)
     }
 
     // MARK: correcting a sent invoice, PRD 11a (ovation#951)

@@ -53,7 +53,7 @@ struct CorrectionFootWords: View {
     let foot: InvoiceScreenPresenter.Correcting.Foot?
     let controls: InvoiceScreenView.CorrectionControls
 
-    static let review = "Review"
+    nonisolated static let review = "Review"
     static let discard = "Discard correction"
     static let wentOut = "It went out"
     static let didNotGoOut = "It did not go out"
