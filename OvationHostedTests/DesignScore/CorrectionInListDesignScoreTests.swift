@@ -85,8 +85,11 @@ struct CorrectionInListDesignScoreTests {
     private static let sentAt = shot.instant.addingTimeInterval(86_400)
     private static let today = BusinessDate.stamping(sentAt.addingTimeInterval(12 * 86_400))
 
-    /// The fixture's invoice in a store, sent and unpaid, with a correction opened on it.
-    private static func store(_ fixture: CorrectionInListFixture) async throws -> (ModelContainer, PersistentIdentifier) {
+    /// The fixture's invoice in a store, sent, unpaid and overdue on `today`, with a
+    /// correction opened on it unless `correcting` is false. Overdue, so that with no
+    /// correction its row draws an age and Remind for the correction's word to replace.
+    private static func store(_ fixture: CorrectionInListFixture,
+                              correcting: Bool = true) async throws -> (ModelContainer, PersistentIdentifier) {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: fixture.row.c, taxStatus: .exempt)
@@ -95,7 +98,7 @@ struct CorrectionInListDesignScoreTests {
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
         invoice.number = try #require(Int64(fixture.row.n))
-        invoice.dueDate = BusinessDate.stamping(sentAt.addingTimeInterval(30 * 86_400))
+        invoice.dueDate = BusinessDate.stamping(sentAt)
         context.insert(invoice)
         let shoot = Shoot(name: fixture.row.s, when: .dayOnly(shot), venue: nil)
         shoot.shotFrom = ClockTime("19:00")
@@ -105,7 +108,7 @@ struct CorrectionInListDesignScoreTests {
         invoice.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
         try context.save()
         let id = invoice.persistentModelID
-        _ = try await InvoiceCorrector(modelContainer: container).open(id, on: today)
+        if correcting { _ = try await InvoiceCorrector(modelContainer: container).open(id, on: today) }
         return (container, id)
     }
 
@@ -133,6 +136,8 @@ struct CorrectionInListDesignScoreTests {
 
     /// What each frame is drawn from.
     private struct Screens {
+        /// The same invoice with no correction, which the row checks hold against.
+        let uncorrected: InvoiceListPresenter.Row
         let notSent: InvoiceListPresenter.Row
         let unconfirmed: InvoiceListPresenter.Row
         /// The open problems an hour after the send, oldest notice first.
@@ -140,6 +145,7 @@ struct CorrectionInListDesignScoreTests {
     }
 
     private static func screens(_ fixture: CorrectionInListFixture) async throws -> Screens {
+        let uncorrected = try row(over: try await store(fixture, correcting: false).0)
         let (container, _) = try await store(fixture)
         let notSent = try row(over: container)
         let handed = try handToGmail(container)
@@ -149,7 +155,8 @@ struct CorrectionInListDesignScoreTests {
                            now: handed.addingTimeInterval(-86_400))
         await UnconfirmedCorrections(read: UnconfirmedCorrections.reading(container), problems: problems,
                                      now: { handed.addingTimeInterval(3_601) }).pass()
-        return Screens(notSent: notSent, unconfirmed: unconfirmed, problems: problems.open)
+        return Screens(uncorrected: uncorrected, notSent: notSent, unconfirmed: unconfirmed,
+                       problems: problems.open)
     }
 
     // MARK: what each frame draws
@@ -197,12 +204,17 @@ struct CorrectionInListDesignScoreTests {
 
     private static func checks(_ draws: String, now: Screens, fixture: CorrectionInListFixture,
                                row rowSpec: DesignScoreSpec) throws -> [DesignScoreCheck] {
+        // Without a correction the same row offers Remind under an age, so a row
+        // without them shows the correction took their place.
+        let control = try Words(AnyView(line(now.uncorrected, in: rowSpec)))
+        let controlHolds = control.buttons == [InvoiceListPresenter.Action.remind] && control.age != nil
         func rowCheck(_ id: String, _ row: InvoiceListPresenter.Row, endsWith word: String) throws -> DesignScoreCheck {
             let words = try Words(AnyView(line(row, in: rowSpec)))
             let named = words.texts.contains(fixture.row.c) && words.texts.contains(fixture.row.s)
             return DesignScoreCheck(
-                id, ok: named && words.buttons == [word] && words.age == nil,
-                detail: "\(fixture.row.c)'s row offers \(words.buttons) and draws the age \(words.age ?? "none"). ")
+                id, ok: controlHolds && named && words.buttons == [word] && words.age == nil,
+                detail: "\(fixture.row.c)'s row offers \(words.buttons) and draws the age \(words.age ?? "none"); "
+                    + "with no correction it offers \(control.buttons) under the age \(control.age ?? "none"). ")
         }
         switch draws {
         case InvoiceListPresenter.Action.review:
