@@ -267,13 +267,21 @@ final class FakeConnection: GmailSignIn {
         self.connectFails = connectFails
     }
 
+    /// Thrown by the next connect or token request in place of their own answer.
+    var connectThrows: (any Error)?
+    var tokenThrows: (any Error)?
+
     func connectNow() async throws {
         connects += 1
+        if let connectThrows { throw connectThrows }
         if connectFails { throw Failure.broken }
         isConnected = true
     }
 
-    func validAccessToken() async throws -> String { "token" }
+    func validAccessToken() async throws -> String {
+        if let tokenThrows { throw tokenThrows }
+        return "token"
+    }
     /// How often it was told its access is no longer honored.
     private(set) var expirySignals = 0
     func signalAuthExpired() throws { expirySignals += 1 }

@@ -69,6 +69,19 @@ enum SignatureUnavailable: Error, Equatable {
     case couldNotSignIn(String)
     case gmail(GmailSignatureError)
     case pictureDidNotLoad(source: String, why: String)
+    /// A picture was being fetched when the load was stopped, as it is when its sheet closes.
+    case pictureStopped(source: String)
+
+    /// The load was stopped while it signed in or asked for access, as it is when its sheet closes.
+    case signInStopped
+
+    /// False for a read that was stopped, which is not a fault: nothing went wrong.
+    var isLoggedAsFault: Bool {
+        switch self {
+        case .gmail(.canceled), .pictureStopped, .signInStopped: return false
+        default: return true
+        }
+    }
 
     /// The cause in words, for the log.
     var reason: String {
@@ -78,6 +91,8 @@ enum SignatureUnavailable: Error, Equatable {
         case .notSignedIn: return "Nobody is signed in to Gmail."
         case .couldNotSignIn(let detail): return "Gmail could not be connected (\(detail))."
         case .pictureDidNotLoad(_, let why): return "A picture in the signature did not load (\(why))."
+        case .pictureStopped: return "A picture in the signature was stopped before it arrived."
+        case .signInStopped: return "The load was stopped while Ovation signed in to Gmail."
         case .gmail(let failure):
             switch failure {
             case .noAnswer(let detail): return "Gmail gave no answer (\(detail))."
@@ -120,15 +135,19 @@ extension OvationGmail {
                           pictures: @escaping Fetch = { try await SignaturePictures.session.data(for: $0) })
         async -> Result<ReviewSignature, SignatureUnavailable> {
         let result = await read(mayAskToSignIn: mayAskToSignIn, connection: make, gmail: gmail, pictures: pictures)
-        // The sheet says one sentence for every cause, so the cause is kept here. A
-        // read stopped because its sheet closed is not one.
-        if case .failure(let unavailable) = result, unavailable != .gmail(.canceled) {
+        // The sheet says one sentence for every cause, so the cause is kept here.
+        if case .failure(let unavailable) = result, unavailable.isLoggedAsFault {
             signatureLog.error("The Gmail signature did not load: \(unavailable.reason, privacy: .public)")
         }
         return result
     }
 
     private static let signatureLog = Logger(subsystem: "com.danwright.ovation", category: "signature")
+
+    /// A request stopped because its task was canceled, in either shape a stopped request takes.
+    nonisolated static func wasStopped(_ error: any Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled
+    }
 
     @MainActor
     private static func read(mayAskToSignIn: Bool,
@@ -145,12 +164,12 @@ extension OvationGmail {
         if !signIn.isConnected {
             guard mayAskToSignIn else { return .failure(.notSignedIn) }
             do { try await signIn.connectNow() } catch {
-                return .failure(.couldNotSignIn(error.localizedDescription))
+                return .failure(wasStopped(error) ? .signInStopped : .couldNotSignIn(error.localizedDescription))
             }
         }
         let token: String
         do { token = try await signIn.validAccessToken() } catch {
-            return .failure(.couldNotSignIn(error.localizedDescription))
+            return .failure(wasStopped(error) ? .signInStopped : .couldNotSignIn(error.localizedDescription))
         }
         let message: MessageSignature
         do {
@@ -164,7 +183,9 @@ extension OvationGmail {
         for source in SignatureMarkup(html: message.html ?? "").pictureSources {
             switch await SignaturePictures.picture(at: source, fetch: pictures) {
             case .success(let picture): arrived[source] = picture
-            case .failure(let why): return .failure(.pictureDidNotLoad(source: source, why: why.words))
+            case .failure(let why):
+                return .failure(why.stopped
+                    ? .pictureStopped(source: source) : .pictureDidNotLoad(source: source, why: why.words))
             }
         }
         guard let signature = ReviewSignature(message: message, pictures: arrived) else {
@@ -188,6 +209,8 @@ enum SignaturePictures {
 
     struct Failure: Error, Equatable {
         let words: String
+        /// The fetch was stopped, in either shape a stopped request takes, rather than failing.
+        var stopped = false
     }
 
     /// The picture at an address a signature names: fetched where it is an https
@@ -203,7 +226,7 @@ enum SignaturePictures {
         let data: Data
         let response: URLResponse
         do { (data, response) = try await fetch(URLRequest(url: url)) } catch {
-            return .failure(Failure(words: error.localizedDescription))
+            return .failure(Failure(words: error.localizedDescription, stopped: OvationGmail.wasStopped(error)))
         }
         guard let status = (response as? HTTPURLResponse)?.statusCode else {
             return .failure(Failure(words: "the answer was not an HTTP response"))
