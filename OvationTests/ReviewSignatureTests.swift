@@ -172,18 +172,12 @@ struct SignatureMarkupTests {
 
     @Test("spacing in the source is one space, a named character is that character, and a break on an empty line is a blank line")
     func spacingEntitiesAndBlankLines() {
-        let drawn = SignatureMarkup(html: "<div>  Ada Marsh  &amp;\n   Co&#46; </div><br><div>&lt;x&gt;</div>")
+        let drawn = SignatureMarkup(html: "<div>  Ada&nbsp;Marsh  &amp;\n   Co&#46; </div><br><div>&lt;x&gt;</div>")
         #expect(drawn.blocks == [
-            .line([Self.words("Ada Marsh & Co.")]),
+            .line([Self.words("Ada\u{00A0}Marsh & Co.")]),
             .line([]),
             .line([Self.words("<x>")]),
         ])
-    }
-
-    @Test("a non breaking space is spacing like any other, as the email's plain text reads it, so the sheet and that text agree")
-    func nonBreakingSpacesAreSpacing() {
-        let drawn = SignatureMarkup(html: "<div>&nbsp;Ada&nbsp;Marsh&nbsp;&nbsp; \u{00A0}Photography&#160;</div>")
-        #expect(drawn.blocks == [.line([Self.words("Ada Marsh Photography")])])
     }
 
     @Test("blank lines before and after the signature are not part of it")

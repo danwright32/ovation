@@ -175,9 +175,8 @@ extension SignatureMarkup {
         private mutating func write(_ text: String) {
             for character in text {
                 // Spacing in the source is one space however much of it there is, and none
-                // at the start of a line. A non breaking space is spacing too, as the
-                // email's plain text part reads it, so the sheet shows what that part says.
-                if character.isWhitespace {
+                // at the start of a line. A non breaking space is a character like any other.
+                if character == " " || character == "\n" || character == "\t" || character == "\r" {
                     containers[containers.count - 1].spaceOwed = !containers[containers.count - 1].line.isEmpty
                     continue
                 }
