@@ -608,7 +608,8 @@ enum InvoiceMail {
     static let emptyMessage = "The message is empty. Nothing is sent without one."
 
     /// What the sheet says in the signature's place, and why Send is greyed, when the
-    /// signature Gmail holds could not be had (PRD 52k). Dan's wording, 2026-12-18.
+    /// signature Gmail holds could not be had (PRD 52k). It names only what failed,
+    /// because the Try again drawn beside it is the remedy.
     static let signatureDidNotLoad = "Your signature didn't load from Gmail."
 
     /// Why Send is greyed while the signature is being asked of Gmail (PRD 52j).
