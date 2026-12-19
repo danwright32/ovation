@@ -78,7 +78,7 @@ struct NewInvoiceScreenTests {
         let command = NewInvoiceCommand()
         let writes = Writes()
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let rail = ShellPresenter(selected: destination, rosterHasWork: { true })
         let root = RootView(
             presenter: LaunchPresenter(store: problems), store: problems,
@@ -116,7 +116,7 @@ struct NewInvoiceScreenTests {
         var made: [Client] = []
         for name in names {
             let client = Client(name: name, taxStatus: .notExempt)
-            client.email = "accounts@\(name.lowercased().filter(\.isLetter)).example"
+            client.setEmail("accounts@\(name.lowercased().filter(\.isLetter)).example")
             container.mainContext.insert(client)
             made.append(client)
         }

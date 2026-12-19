@@ -26,8 +26,8 @@ struct ClientImportTests {
         tax: TaxStatus = .neverRecorded
     ) -> Client {
         let client = Client(name: name, taxStatus: tax)
-        client.email = email
-        client.contractEmail = contract
+        client.setEmail(email)
+        client.setContractEmail(contract)
         client.downbeatClientID = downbeat
         return client
     }
@@ -154,6 +154,26 @@ struct ClientImportTests {
         #expect(made.isEmpty)
         #expect(store.count == 1)
         #expect(store[0].email == "new@example.com")
+    }
+
+    /// ovation#1017. An invoice sent to the old address went to this client, and
+    /// what tells a test invoice from a real one asks the client's own addresses.
+    @Test("addresses changed upstream reach the client, and the ones they replace are still its own")
+    func anAddressChangedUpstreamIsStillTheClientsOwn() {
+        let id = UUID()
+        var store = [Self.held("A choir", email: "old@example.com", contract: "treasurer@example.com",
+                               downbeat: id)]
+
+        _ = ClientImport.apply(
+            ClientImport.plan(for: [Self.row(id: id, name: "A choir", email: "new@example.com", contract: "")],
+                              against: store),
+            to: &store)
+
+        #expect(store[0].email == "new@example.com")
+        #expect(store[0].contractEmail == "")
+        #expect(store[0].pastAddresses == ["old@example.com", "treasurer@example.com"])
+        #expect(store[0].ownAddresses.areAmong(["old@example.com"]))
+        #expect(store[0].ownAddresses.areAmong(["treasurer@example.com"]))
     }
 
     /// Downbeat is where Dan maintains these, so a rename there reaches Ovation.

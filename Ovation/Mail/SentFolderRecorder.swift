@@ -35,6 +35,11 @@ struct InvoiceToCheck: Equatable, Sendable {
     let number: Int64
     /// More than one invoice carries it, so no reading can say which one went.
     let sharesItsNumber: Bool
+    /// The addresses of the client of the one invoice carrying the number: a
+    /// message in Gmail counts for it only where it was addressed to one of them
+    /// (ovation#1017, PRD 1g). None where the invoice has no client, and then no
+    /// message can count. None on a shared number, which is never read.
+    let client: ClientAddresses
 }
 
 /// An invoice whose send could not be determined, and since when.
@@ -64,7 +69,12 @@ actor SentFolderRecorder: SentFolderRecording {
         return carriers.keys.sorted().compactMap { number in
             let onIt = carriers[number] ?? []
             guard onIt.contains(where: Self.isUnsettled) else { return nil }
-            return InvoiceToCheck(number: number, sharesItsNumber: onIt.count > 1)
+            let nobody = ClientAddresses(fields: [])
+            // Bound first rather than read as `invoice.client?.member`: that form trips
+            // a compiler fault that depends on how files are batched (ovation#497).
+            let client = onIt.count == 1 ? onIt[0].client : nil
+            return InvoiceToCheck(number: number, sharesItsNumber: onIt.count > 1,
+                                  client: client?.ownAddresses ?? nobody)
         }
     }
 

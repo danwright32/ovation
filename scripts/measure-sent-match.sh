@@ -24,6 +24,12 @@
 # IT PRINTS IDS AND BOOLEANS, never a subject, address or snippet (docs/PRIVACY-FLOOR.md), and
 # scripts/test-output-privacy.sh holds it to that.
 #
+# IT DOES NOT JUDGE WHO A MESSAGE WAS ADDRESSED TO. The app also ignores a sent message not
+# addressed to the invoice's client (ovation#1017), from the To, Cc and Bcc headers the same
+# request returns. The probe is given numbers and reads no store, so it knows no client: a
+# number it reports as sent is one the app records as sent only where that message went to
+# the client.
+#
 # BUILT ON EVERY RUN, into a cache outside the repository, at the backstage revision the
 # committed Package.resolved pins and no other (--force-resolved-versions), so a moved tag cannot
 # change what a run measured. After the first build an unchanged probe rebuilds in seconds.
@@ -86,6 +92,7 @@ fi
 # matching code differs from that commit says it names none.
 COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
 CHANGED="$(git -C "${REPO_ROOT}" status --porcelain -- Ovation/Mail/SentFolderMatch.swift Ovation/Mail/SentMatchProbePass.swift \
+    Ovation/Domain/ClientAddresses.swift \
     Ovation/App/StoreLocation.swift Ovation/App/AppEnvironment.swift \
     scripts/measure-sent-match scripts/measure-sent-match.sh 2>/dev/null)"
 if [ -n "${CHANGED}" ]; then

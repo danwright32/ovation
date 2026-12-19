@@ -32,8 +32,8 @@ struct LaunchClientImportTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: name, taxStatus: .neverRecorded)
-        client.email = email
-        client.contractEmail = contract
+        client.setEmail(email)
+        client.setContractEmail(contract)
         client.downbeatClientID = id
         context.insert(client)
         try context.save()

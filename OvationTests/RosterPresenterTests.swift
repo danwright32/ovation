@@ -20,7 +20,7 @@ struct RosterPresenterTests {
 
     private static func client(_ name: String, tax: TaxStatus = .neverRecorded) -> Client {
         let c = Client(name: name, taxStatus: tax)
-        c.email = "\(name.lowercased())@example.example"
+        c.setEmail("\(name.lowercased())@example.example")
         return c
     }
 

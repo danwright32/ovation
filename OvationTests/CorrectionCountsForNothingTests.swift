@@ -88,7 +88,7 @@ struct CorrectionCountsForNothingTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "office@cedarhillyo.example"
+        client.setEmail("office@cedarhillyo.example")
         context.insert(client)
         let day = try #require(BusinessCalendar.day(forKey: "2026-05-20"))
         var made: [Invoice] = []

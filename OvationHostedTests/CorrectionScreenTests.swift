@@ -70,7 +70,7 @@ struct CorrectionScreenTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "office@cedarhillyo.example"
+        client.setEmail("office@cedarhillyo.example")
         context.insert(client)
         let prints = ServiceType(name: "Framed prints", role: .ordinary, defaultUnitAmount: Money(dollars: 90))
         context.insert(prints)
@@ -145,7 +145,7 @@ struct CorrectionScreenTests {
                                holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let roster = RosterPresenter(clients: [blocking], write: { _, _ in })
         let container = world.container
         return RootView(
