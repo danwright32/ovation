@@ -77,6 +77,9 @@ struct InvoiceScreenView: View {
     /// draft made from scratch, or nil where the caller has nowhere to put them, in
     /// which case the head says all three as text and offers no control.
     var changeFromScratch: ((FromScratchChange) -> Void)?
+    /// ovation#937. Takes the window to the Clients screen, which the client list
+    /// of a draft made from scratch offers when the store holds no client.
+    var openClients: (() -> Void)?
     /// Whether the panel the date of the work is typed into is open. Held here for
     /// the reason `anotherDateIsOpen` is: the panel floats over this whole screen.
     @State private var workDateIsOpen = false
@@ -227,6 +230,11 @@ struct InvoiceScreenView: View {
     /// Why the last Remind or Send a copy did not open the sheet, said beside it (L109).
     var refusedResend: String?
 
+    /// ovation#1015, PRD 13d. What the Edit menu runs for each of its entries the
+    /// foot also draws, the same closures the menu is given. AN ENTRY MISSING HERE
+    /// DRAWS ITS WORD UNPRESSABLE, where the menu greys it for the same reason.
+    var menuActions: [InvoiceEditCommand.Entry: () -> Void] = [:]
+
     /// ovation#556, PRD 51d and 51o. The history pane's state and its one control, or
     /// nil where the caller holds no pane, in which case no History word is drawn.
     var history: HistoryControls?
@@ -334,8 +342,9 @@ struct InvoiceScreenView: View {
         .overlay {
             // FLOATING, never a system sheet, which would hang from the title bar
             // (PRD 48a). Delete this draft reaches the whole window, as its settled
-            // design draws it. The asking panel, the payment sheet, the new service
-            // type panel and the another date panel reach this screen alone.
+            // design draws it, and so does a date panel, as its own does. The asking
+            // panel, the payment sheet and the new service type panel reach this
+            // screen alone.
             if let deletion, deletion.isOpen, let facts = presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
@@ -352,22 +361,21 @@ struct InvoiceScreenView: View {
                 Self.lineSheet(line, types: presenter.serviceTypes, change: change,
                                close: { lineBeingChanged = nil })
             } else if let day = shootDayBeingChanged, let change = changeTheCorrection {
-                Self.shootDaySheet(day, refused: refusedDate, change: change, close: cancelTheDate,
-                                   edited: dropTheRefusedDate)
+                Self.shootDaySheet(day, booked: presenter.bookings, refused: refusedDate,
+                                   change: change, close: cancelTheDate, edited: dropTheRefusedDate)
             } else if anotherDateIsOpen, presenter.mayEdit, let save = dueSetter,
                       let first = presenter.dueChoices.first {
-                FloatingSheet(below: 0, escape: cancelTheDate) {
-                    AnotherDatePanel(due: presenter.due, example: first.day, refused: refusedDate,
-                                     save: save, close: cancelTheDate, edited: dropTheRefusedDate)
-                }
+                Self.dateSheet(AnotherDatePanel(
+                    due: presenter.due, example: first.day, booked: presenter.bookings,
+                    refused: refusedDate, save: save, close: cancelTheDate,
+                    edited: dropTheRefusedDate))
             } else if workDateIsOpen, let head = presenter.fromScratch,
                       let change = changeFromScratch {
-                FloatingSheet(below: 0, escape: cancelTheDate) {
-                    AnotherDatePanel(asks: .workDay, due: head.workDay ?? "",
-                                     example: head.today, refused: refusedDate,
-                                     save: { change(.workDay($0)) },
-                                     close: cancelTheDate, edited: dropTheRefusedDate)
-                }
+                Self.dateSheet(AnotherDatePanel(
+                    asks: .workDay, due: head.workDay ?? "", example: head.today,
+                    booked: presenter.bookings, refused: refusedDate,
+                    save: { change(.workDay($0)) }, close: cancelTheDate,
+                    edited: dropTheRefusedDate))
             }
         }
         // A DATE PANEL CLOSES ON THE ANSWER, never on the press: a date that was
@@ -410,7 +418,7 @@ struct InvoiceScreenView: View {
     private func correctionBand(_ correcting: InvoiceScreenPresenter.Correcting) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(correcting.band)
+                Text(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
                     .font(.system(size: 13))
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
@@ -418,6 +426,7 @@ struct InvoiceScreenView: View {
                     ActionWord(word: word, size: 13, press: { resend(kind) }, treatment: .heldBack)
                         .fixedSize()
                 }
+                CorrectionTryAgain(correcting: correcting, controls: self.correcting)
             }
             if let refusedResend {
                 Text(refusedResend)
@@ -556,16 +565,24 @@ struct InvoiceScreenView: View {
     /// The panel that changes the day of one shoot of a correction, as this screen
     /// floats it.
     static func shootDaySheet(_ day: InvoiceScreenPresenter.Correcting.ShootDay,
+                              booked: [ClientBooking],
                               refused: String? = nil,
                               change: @escaping (CorrectionChange) -> Void,
                               close: @escaping () -> Void,
                               edited: @escaping () -> Void = {}) -> some View {
-        FloatingSheet(below: 0, escape: close) {
-            AnotherDatePanel(asks: .shootDay, due: day.day, example: day.example,
-                             refused: refused,
-                             save: { change(.shootDay(shoot: day.shoot, $0)) },
-                             close: close, edited: edited)
-        }
+        dateSheet(AnotherDatePanel(asks: .shootDay, due: day.day, example: day.example,
+                                   booked: booked, refused: refused,
+                                   save: { change(.shootDay(shoot: day.shoot, $0)) },
+                                   close: close, edited: edited))
+    }
+
+    /// A date panel as this screen floats it, whichever date it asks for: on the
+    /// asking panel's veil over the whole window, its top where the settled design
+    /// puts it. Named so the design score and the hosted tests draw the
+    /// composition the screen does.
+    static func dateSheet(_ panel: AnotherDatePanel) -> some View {
+        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(56), lift: .panel,
+                      escape: panel.close) { panel }
     }
 
     // MARK: asking for a date
@@ -864,7 +881,8 @@ struct InvoiceScreenView: View {
                 // is, because each word here is a control of its own and combining
                 // would swallow all three.
                 FromScratchHeading(client: presenter.client, head: head, change: change,
-                                   askForTheDate: { askForADate { workDateIsOpen = true } })
+                                   askForTheDate: { askForADate { workDateIsOpen = true } },
+                                   openClients: openClients)
                     // OFFERED THE ROOM BEFORE THE REST OF THE ROW. Its second row
                     // never shrinks, so where that row is the wider one the head
                     // reads as a fixed width, the row offers it an even share, and
@@ -1676,6 +1694,9 @@ struct InvoiceScreenView: View {
                            askAnotherDate: canAskAnotherDate
                                ? { askForADate { anotherDateIsOpen = true } } : nil)
             Spacer(minLength: 0)
+            // ovation#1015, PRD 13d. FIRST OF THE ACTIONS, whatever the foot's own.
+            FootMenuWords(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                          actions: menuActions)
             // THE FOOT DOES NOT REPEAT WHAT THE BODY IS ALREADY ANSWERING, which
             // the presenter decides, because a view deciding it could only be
             // checked by rendering (L605).
@@ -1745,11 +1766,7 @@ struct InvoiceScreenView: View {
     @ViewBuilder
     private var secondWord: some View {
         if let kind = presenter.footSecond {
-            Button(kind.footWord) { resend?(kind) }
-                .buttonStyle(WholeTarget())
-                .font(.system(size: 13))
-                .foregroundStyle(resend == nil ? OvationPalette.faint : OvationPalette.quiet)
-                .disabled(resend == nil)
+            QuietFootWord(word: kind.footWord, press: resend.map { resend in { resend(kind) } })
         }
     }
 

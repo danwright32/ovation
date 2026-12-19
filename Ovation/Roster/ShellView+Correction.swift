@@ -60,6 +60,10 @@ extension ShellView {
                 askAboutTheCorrection(.removeShoot(invoice, shoot: day.shoot, question: removal.question,
                                                    consequence: removal.consequence))
             })
+        if case .accepted = facts.foot {
+            controls.applying = held.acceptedApply
+            if applyAccepted != nil { controls.tryAgain = { applyTheAcceptedCorrection(pressed: true) } }
+        }
         guard reviewer != nil else { return controls }
         controls.review = {
             // WHY IT CANNOT BE SENT IS SAID UNDER THE QUESTION, with only Close,
@@ -100,6 +104,30 @@ extension ShellView {
         guard let write = writeDraft else { return }
         let refusal = await write(invoice, change)
         landed(on: invoice) { $0.refusedLine = refusal }
+    }
+
+    /// Puts on the charges of a correction Gmail accepted, where the invoice on
+    /// screen holds one whose charges are not on it (ovation#1018, PRD 11m and 11n):
+    /// by itself once each time the invoice is opened, and again at Try again.
+    ///
+    /// ONE TRY AT A TIME FROM THIS SCREEN, and the writer is safe to run beside
+    /// any other, the launch's pass included, since it reads the store's own
+    /// record of what is applied under the money write gate.
+    func applyTheAcceptedCorrection(pressed: Bool = false) {
+        guard let held = onScreen, let applyAccepted, held.presenter?.correction?.foot == .accepted,
+              held.acceptedApply != .trying, pressed || !held.acceptedApplyTried else { return }
+        let invoice = held.id
+        onScreen?.acceptedApplyTried = true
+        onScreen?.acceptedApply = .trying
+        Task {
+            let outcome = await applyAccepted(invoice)
+            landed(on: invoice) { held in
+                switch outcome {
+                case .applied: held.acceptedApply = nil
+                case .failed(let why, let at): held.acceptedApply = .failed(why, at: at)
+                }
+            }
+        }
     }
 
     /// Opens a correction's panel over the invoice it is about. The screen asks one

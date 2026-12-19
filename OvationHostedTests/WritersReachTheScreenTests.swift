@@ -229,6 +229,9 @@ struct WritersReachTheScreenTests {
         // draft writer. What the writer does with them is `DraftShootScreenTests`.
         presses.append(("draft line: Change", "writeDraft",
                         screen.editingDraft.map { editing in { editing.change(.removeLine(UUID())) } }))
+        // ovation#1015. The foot's Edit and resend, which the shell hands the same
+        // corrector as the menu's entry.
+        presses.append(("foot: Edit and resend", "writeCorrection", screen.menuActions[.editAndResend]))
         // ovation#96 and ovation#692. The Delete this draft panel's own button.
         // LAST, because a delete that lands leaves the invoice for the list.
         presses.append(("Delete this draft panel: Delete it", "writeDeletion",

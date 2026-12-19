@@ -21,6 +21,11 @@ extension InvoiceScreenView {
         /// Remove at the end of a shoot's row, which asks before the shoot comes
         /// off (ovation#992). Nil where nothing can ask.
         var askToRemoveShoot: ((InvoiceScreenPresenter.Correcting.ShootDay) -> Void)? = nil
+        /// Where Gmail accepted it and its charges are not on the invoice: how the
+        /// last try at putting them on went, or nil before any, and Try again,
+        /// nil where nothing can try (ovation#1018).
+        var applying: AcceptedApplyState? = nil
+        var tryAgain: (() -> Void)? = nil
     }
 
     /// What this screen does with a draft's lines and shoots (ovation#1053, PRD 11r),
@@ -40,7 +45,7 @@ extension InvoiceScreenView {
 /// THE ACTION THE FOOT IS FOR IS LAST AND THE QUIET WORD BEFORE IT, as on every
 /// other foot. Not sent, that is Discard correction and Review. A send Gmail never
 /// answered offers only Dan's two answers, in the same two places. One Gmail
-/// accepted offers nothing: its charges reach the invoice with nothing to press.
+/// accepted offers nothing here: Try again is in the band (PRD 11m).
 ///
 /// A WORD NOBODY CAN USE IS NOT DRAWN, so each is left out where nothing is behind
 /// it.
@@ -75,5 +80,24 @@ struct CorrectionFootWords: View {
             .buttonStyle(WholeTarget())
             .font(.system(size: 13))
             .foregroundStyle(OvationPalette.quiet)
+    }
+}
+
+/// Try again, in the band of a correction Gmail accepted whose charges are not on
+/// the invoice (ovation#1018, PRD 11m).
+///
+/// ONLY ONCE A TRY HAS FAILED. While one runs the band says so with nothing to
+/// press (PRD 11n), so a second press cannot start a second try.
+struct CorrectionTryAgain: View {
+    let correcting: InvoiceScreenPresenter.Correcting
+    let controls: InvoiceScreenView.CorrectionControls?
+
+    static let word = "Try again"
+
+    var body: some View {
+        if correcting.accepted != nil, case .failed? = controls?.applying, let tryAgain = controls?.tryAgain {
+            ActionWord(word: Self.word, size: 13, press: tryAgain, treatment: .heldBack)
+                .fixedSize()
+        }
     }
 }

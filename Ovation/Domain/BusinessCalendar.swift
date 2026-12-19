@@ -88,6 +88,20 @@ enum BusinessCalendar {
         return String(format: "%02d.%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
+    private static let timeOfDayFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "h:mm a"
+        return formatter
+    }()
+
+    /// The business clock time of an instant as a person reads it, "3:42 PM".
+    static func timeOfDay(for instant: Date) -> String {
+        timeOfDayFormatter.string(from: instant)
+    }
+
     /// One business day, from the key that names it, or nil where the key is not
     /// a calendar day.
     ///
@@ -119,6 +133,29 @@ enum BusinessCalendar {
     /// crosses part of a clock change day, which is 23 or 25 hours long.
     static func instant(_ instant: Date, movedBy days: Int) -> Date? {
         calendar.date(byAdding: .day, value: days, to: instant)
+    }
+
+    /// How many days after a Sunday a business day falls, 0 for a Sunday, or nil
+    /// where its key is not a calendar day.
+    static func daysAfterSunday(_ day: BusinessDate) -> Int? {
+        guard let start = startOfDay(forDayKey: day.dayKey) else { return nil }
+        return calendar.component(.weekday, from: start) - 1
+    }
+
+    /// "7:00 to 9:00 PM", the business clock times of two instants on a twelve
+    /// hour clock. The half of the day is written once where both share it.
+    static func clockSpan(from start: Date, to end: Date) -> String {
+        let from = twelveHour(start), until = twelveHour(end)
+        return from.half == until.half
+            ? "\(from.time) to \(until.time) \(until.half)"
+            : "\(from.time) \(from.half) to \(until.time) \(until.half)"
+    }
+
+    private static func twelveHour(_ instant: Date) -> (time: String, half: String) {
+        let parts = calendar.dateComponents([.hour, .minute], from: instant)
+        let hour = parts.hour ?? 0
+        return (String(format: "%d:%02d", hour % 12 == 0 ? 12 : hour % 12, parts.minute ?? 0),
+                hour < 12 ? "AM" : "PM")
     }
 
     /// Which business day an instant fell on, as an ORDERED NUMBER.

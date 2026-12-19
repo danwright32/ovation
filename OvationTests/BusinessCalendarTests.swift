@@ -99,6 +99,21 @@ struct BusinessCalendarTests {
         }
     }
 
+    @Test("when a correction's charges were last tried reads on the business clock, whatever the host's zone")
+    func lastTriedReadsOnTheBusinessClock() {
+        // 2026-05-28 21:26:40 UTC is 5:26 PM in America/New_York and 9:26 AM the
+        // next day in Auckland. The band names the day through this calendar, so
+        // its time must come from the same zone or the two halves disagree.
+        let tried = Date(timeIntervalSince1970: 1_780_003_600)
+        let accepted = InvoiceScreenPresenter.Correcting.Accepted(about: "invoice 1042", wentOut: " on 28 May")
+        withHostTimeZone("Pacific/Auckland") {
+            #expect(BusinessCalendar.timeOfDay(for: tried) == "5:26 PM")
+            #expect(accepted.band(.failed(.noRoomOnDisk, at: tried))
+                    == "Correction to invoice 1042 went out on 28 May. Ovation could not put its charges on the "
+                        + "invoice: there was no room left on the disk. Last tried 5:26 PM.")
+        }
+    }
+
     @Test("a day key round trips through the start of its own day, in either host zone")
     func dayKeysRoundTrip() {
         for zone in ["Pacific/Auckland", "UTC"] {

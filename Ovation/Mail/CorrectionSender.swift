@@ -265,6 +265,33 @@ actor CorrectionSender {
 
     private enum ApplyOutcome { case gone, noInvoice, applied }
 
+    /// Puts on the charges of the corrections Gmail accepted on one invoice, as
+    /// opening it and Try again do (ovation#1018, PRD 11m).
+    ///
+    /// SAFE TO RUN TWICE AT ONCE: it runs under the money write gate, and
+    /// `CorrectionApply` reads `appliedAt` in the context it writes, so a second
+    /// run, a press or the launch's pass, finds nothing left and saves nothing.
+    /// Nothing left to apply is answered as applied, since the invoice is then
+    /// drawn as sent.
+    func applyAccepted(on invoiceID: PersistentIdentifier, at now: Date,
+                       save: SettleSave? = nil) async -> AcceptedApplyOutcome {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+        do {
+            try modelContainer.saveUndoingOnFailure(using: save) { context in
+                guard let invoice = invoice(invoiceID, in: context) else { return {} }
+                for accepted in invoice.sentMessages where accepted.kind == .correction && accepted.appliedAt == nil {
+                    try CorrectionApply.apply(accepted, to: invoice, at: now, in: context)
+                }
+                return {}
+            }
+            return .applied
+        } catch {
+            return .failed(AcceptedApplyFailure(error), at: now)
+        }
+    }
+
     // MARK: the steps
 
     private struct Asked {
@@ -574,10 +601,18 @@ extension InvoiceMail {
     ///   - dueLine: the page's own line beside it, "by June 3, 2026" or
     ///     "paid May 25, 2026".
     ///   - alreadyPaid: whether money already on the invoice counts toward it.
+    ///   - comesToNothing: whether the corrected invoice comes to $0.00. With no
+    ///     money counted toward it, nothing is due, so the message gives no due
+    ///     date.
     ///   - held: the payment beyond the corrected total, which is held for the
     ///     client, or nil where there is none.
+    ///   - creditBack: where the corrected charges no longer hold the whole referral
+    ///     credit and hours go back to the client's bank, the hours the credit is
+    ///     now, nil where none of it stays, and the hours going back, each as a
+    ///     figure (ovation#1019). Nil where no hours go back.
     static func correctionMessage(replacing: String?, total: String, amountDue: String, dueLine: String,
-                                  paidInFull: Bool, alreadyPaid: Bool, held: String?,
+                                  paidInFull: Bool, alreadyPaid: Bool, comesToNothing: Bool, held: String?,
+                                  creditBack: (now: String?, back: String)? = nil,
                                   shoots: [String], signedBy: String?) -> String {
         let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let what = named.isEmpty ? "A corrected invoice" : "A corrected invoice for " + named.joined(separator: " and ")
@@ -587,13 +622,79 @@ extension InvoiceMail {
             figure = "It now comes to \(total) and was \(dueLine)."
         } else if alreadyPaid {
             figure = "It now comes to \(total), and \(amountDue) is still outstanding, due \(dueLine)."
+        } else if comesToNothing {
+            figure = "It now comes to \(total), so nothing is due."
         } else {
             figure = "It now comes to \(total) and is due \(dueLine)."
         }
         let kept = held.map { " The \($0) paid beyond that is being held for you." } ?? ""
-        return "Hello,\n\n\(what) is attached. \(replaces) \(figure)\(kept)\n\nThank you"
+        let credit = creditBack.map { credit in
+            credit.now.map { " The referral credit on it is now \($0) hours, and the other \(credit.back) hours "
+                + "are back in your referral balance." }
+                ?? " The referral credit no longer applies to it, and its \(credit.back) hours are back in "
+                + "your referral balance."
+        } ?? ""
+        return "Hello,\n\n\(what) is attached. \(replaces) \(figure)\(kept)\(credit)\n\nThank you"
             + (signedBy?.split(separator: " ").first.map { ",\n\($0)" } ?? "")
     }
+}
+
+/// Why the charges of a correction Gmail accepted could not be put on its invoice,
+/// read once from what the save threw (ovation#1018, PRD 11m), so Dan can tell
+/// whether pressing Try again can help.
+///
+/// ONLY WHAT WAS MEASURED IS NAMED. A save on a full disk was measured throwing
+/// SQLite's error 13 (looked for under any error wrapping it too); a store made read only after it
+/// opened still saved, and one locked by another connection waited rather than
+/// failing. So anything else is said as the store not being written, never guessed at.
+enum AcceptedApplyFailure: Equatable, Sendable {
+    case noRoomOnDisk
+    /// One of Ovation's own rules refused the apply, which pressing again cannot change.
+    case refusedByARule
+    case storeNotWritten
+
+    init(_ error: any Error) {
+        switch error {
+        case is CorrectionSettleRefusal, is CorrectedWriteRefusal, is CorrectionRefusal:
+            self = .refusedByARule
+            return
+        default:
+            break
+        }
+        var next: NSError? = error as NSError
+        while let reading = next {
+            if reading.domain == "NSSQLiteErrorDomain" && reading.code == Self.sqliteFull
+                || reading.userInfo["NSSQLiteErrorDomain"] as? Int == Self.sqliteFull {
+                self = .noRoomOnDisk
+                return
+            }
+            next = reading.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        self = .storeNotWritten
+    }
+
+    private static let sqliteFull = 13
+
+    /// What follows "Ovation could not put its charges on the invoice:".
+    var why: String {
+        switch self {
+        case .noRoomOnDisk: return "there was no room left on the disk"
+        case .refusedByARule: return "Ovation's own checks refused them"
+        case .storeNotWritten: return "the store could not be written"
+        }
+    }
+}
+
+/// What one try at putting an accepted correction's charges on came to.
+enum AcceptedApplyOutcome: Equatable, Sendable {
+    case applied
+    case failed(AcceptedApplyFailure, at: Date)
+}
+
+/// Where the invoice on screen is with putting an accepted correction's charges on.
+enum AcceptedApplyState: Equatable {
+    case trying
+    case failed(AcceptedApplyFailure, at: Date)
 }
 
 extension ProblemKind {
@@ -662,5 +763,27 @@ enum AcceptedCorrections {
     static func apply(over container: ModelContainer, problems: ProblemsStore, now: Date) async {
         await apply(pass: { try await CorrectionSender(modelContainer: container).applyAccepted(at: now) },
                     problems: problems, now: now)
+    }
+
+    /// One invoice's, as opening it and Try again do (ovation#1018). One that
+    /// succeeds resolves the problem a launch raised once the store holds no
+    /// accepted correction left unapplied, so the list does not go on saying it.
+    static func apply(_ invoice: PersistentIdentifier, over container: ModelContainer,
+                      problems: ProblemsStore, now: Date,
+                      save: CorrectionSender.SettleSave? = nil) async -> AcceptedApplyOutcome {
+        let outcome = await CorrectionSender(modelContainer: container)
+            .applyAccepted(on: invoice, at: now, save: save)
+        guard outcome == .applied else { return outcome }
+        let id = Problem.identity(kind: .acceptedCorrectionNotApplied, subject: nil)
+        guard problems.open.contains(where: { $0.id == id }) else { return outcome }
+        // A read that fails leaves the problem standing: it cannot be said that none is left.
+        let left = try? container.reading { context in
+            try context.fetch(FetchDescriptor<SentMessage>())
+                .contains { $0.kind == .correction && $0.appliedAt == nil }
+        }
+        if left == false {
+            _ = problems.resolve(id, because: "every accepted correction's charges were put on its invoice", now: now)
+        }
+        return outcome
     }
 }

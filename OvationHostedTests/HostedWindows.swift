@@ -48,8 +48,8 @@ enum HostedWindows {
     /// The running case's scope, set by `.leavesNoWindow` for the length of one case.
     @TaskLocal static var current: Scope?
 
-    /// Puts `window` up for the running case: never released on close, ordered
-    /// BACK far outside every display, and closed when the case ends.
+    /// Puts `window` up for the running case: never released on close, placed far
+    /// outside every display, ordered BACK, and closed when the case ends.
     ///
     /// NOT RELEASED ON CLOSE, and this is not tidiness. An NSWindow made in code
     /// releases itself when closed, which under ARC is a second release of an
@@ -61,10 +61,11 @@ enum HostedWindows {
     ///
     /// NEVER ORDERED FRONT, for the reason `OffscreenShot` gives: these run while
     /// Dan is working. A window never ordered in does not draw its layer backed
-    /// views, so it is ordered back where no display reaches.
+    /// views, so it is ordered back where no display reaches. It stays there only
+    /// because it is a `HostedWindow`, which says why.
     @MainActor
     @discardableResult
-    static func offscreen<Window: NSWindow>(_ window: Window) -> Window {
+    static func offscreen<Window: HostedWindow>(_ window: Window) -> Window {
         window.isReleasedWhenClosed = false
         window.setFrameOrigin(NSPoint(x: -30_000, y: -30_000))
         window.orderBack(nil)
@@ -181,6 +182,22 @@ enum HostedWindows {
         let content = window.contentView.map(named) ?? "no content"
         return "\(named(window)) \(window.windowNumber)\(title) holding \(content), at \(NSStringFromRect(window.frame))"
     }
+}
+
+/// The window a hosted case puts up, which AppKit leaves where it is put.
+///
+/// APPKIT PULLS A TITLED WINDOW BACK ONTO A DISPLAY, through `constrainFrameRect`,
+/// as it is ordered in and again whenever it is moved (ovation#1051). Measured
+/// 2026-12-18 on a plain NSWindow: one placed at (-30000, -30000) and then ordered
+/// back lay at the display's corner, {{0, 94}, {120, 104}}, and one ordered back
+/// first and moved there after lay across the display's left edge, {{-80, 22},
+/// {120, 104}}, by AppKit's frame and by the window server's. So this window
+/// declines the constraint, and lies wherever it is put, which
+/// `HostedWindowsTests` reads from both after it has been asked to become key,
+/// laid out and drawn. Its style is the caller's: the camera and the click harness need a
+/// titled window, and a borderless one cannot become key.
+class HostedWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// Closes every window a case put up however it ends, and fails a case that leaves

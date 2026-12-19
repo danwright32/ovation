@@ -44,6 +44,21 @@
 // reads its answer once, as soon as `click` returns. A window not ready by the
 // deadline is reported as not delivered, saying which of the two it lacked.
 //
+// AND ITS VIEW HAS TAKEN A PRESS, proved once per window before its first click
+// (ovation#1069). On the runner a window drawn and key for longer than
+// `keySettle` still kept the first press of a run from its hosting view: the
+// window was handed the press and the hosting view never was. Drawing is not
+// the signal: a control in a window just hosted answers no press for tens of
+// milliseconds after it has drawn, however often pressed. SwiftUI decides
+// which of its controls a press reaches before the hosting view's `mouseDown`
+// runs, so a press stopped there still runs the control under it, and a probe
+// cannot be sent at the caller's controls. So `host` lays a control of the harness's own over the content's
+// top left two points, where no case clicks, and before a window's first click
+// probe presses are sent there the way a click is, until that control answers
+// one. A view whose probe control answers none by the deadline is reported as
+// not delivered, and a click whose view lost probes first says how many, so the
+// loss stays counted rather than absorbed.
+//
 // EVERY CLICK RECORDS WHAT IT WAS MADE UNDER, and a case that counts presses
 // says it in its failure. A press can be posted, dequeued and sent and still
 // count 0 on a runner that cannot be watched, so the failure has to carry the
@@ -117,15 +132,37 @@ enum RealClick {
              as: conditions)
     }
 
-    /// A view that counts the presses handed to it.
+    /// A view that counts the presses handed to it, and the presses its probe
+    /// control answered.
     @MainActor protocol CountsPresses: AnyObject {
         var pressesSeen: Int { get }
+        var probe: ProbeTarget { get }
+    }
+
+    /// How many presses the harness's own probe control has answered.
+    @MainActor final class ProbeTarget {
+        fileprivate(set) var answered = 0
+    }
+
+    /// The side of the square the probe control covers, from the content's top
+    /// left corner.
+    nonisolated static let probeSide: CGFloat = 2
+
+    /// The probe control: clear, out of the key view loop and hidden from
+    /// assistive tools, so only a press at its corner finds it.
+    private static func probeControl(_ target: ProbeTarget) -> some View {
+        Button { target.answered += 1 } label: {
+            Color.clear.frame(width: probeSide, height: probeSide).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .accessibilityHidden(true)
     }
 
     /// A window that notes the presses AppKit hands it, so a click's
     /// facts can say whether the press reached the window at all and whether the
     /// window was key when it did.
-    final class RecordingWindow: NSWindow {
+    final class RecordingWindow: HostedWindow {
         fileprivate var pressesSeen = 0
         fileprivate var keyAtLastPress: Bool?
         override func sendEvent(_ event: NSEvent) {
@@ -138,14 +175,18 @@ enum RealClick {
     }
 
     /// The same, in a window the caller made.
-    static func host(_ view: some View, size: CGSize, in window: NSWindow,
+    static func host(_ view: some View, size: CGSize, in window: HostedWindow,
                      as conditions: Conditions = .current()) -> NSWindow {
         _ = watchingKey
         becameKey[ObjectIdentifier(window)] = nil
+        tookAPress.remove(ObjectIdentifier(window))
         record = []
         hostedAt = ProcessInfo.processInfo.systemUptime
-        window.contentView = RecordingHostingView(rootView: view.frame(width: size.width,
-                                                                       height: size.height))
+        let probe = ProbeTarget()
+        let hosting = RecordingHostingView(rootView: view.frame(width: size.width, height: size.height)
+            .overlay(alignment: .topLeading) { probeControl(probe) })
+        hosting.probe = probe
+        window.contentView = hosting
         HostedWindows.offscreen(window)
         // THE KEY WINDOW OF THE TEST APP, so a click in it is a click and never only
         // the first click that brings a window forward. This does not activate the
@@ -222,6 +263,7 @@ enum RealClick {
                 \(String(format: "%.2f", conditions.readyWithin)) s, because \(why)
                 """)
         }
+        let lostBeforeReady = try waitUntilViewTakesPresses(window, as: conditions, at: at)
         let waitedToBeReady = ProcessInfo.processInfo.systemUptime - readyStarted
         func event(_ type: NSEvent.EventType) -> NSEvent? {
             NSEvent.mouseEvent(
@@ -283,6 +325,7 @@ enum RealClick {
             outcome = .releaseTaken
         }
         facts.releaseTaken = outcome == .releaseTaken
+        facts.pressesLostBeforeReady = lostBeforeReady
         record.append(facts)
         return outcome
     }
@@ -313,6 +356,9 @@ enum RealClick {
         /// window can keep from it. Nil where the view does not record it.
         var pressReachedView: Bool?
         var releaseTaken = false
+        /// Probe presses that went unanswered before the window's probe control
+        /// answered one, counted only on a window's first click.
+        var pressesLostBeforeReady = 0
 
         var description: String {
             func said(_ value: Bool?) -> String { value.map { "\($0)" } ?? "not recorded" }
@@ -324,7 +370,9 @@ enum RealClick {
                 \(said(keyWhenWindowGotPress)), hit view \(hit), release taken \(releaseTaken), \
                 \(String(format: "%.2f", sinceHosted)) s after its window was hosted, \
                 \(sinceKey.map { String(format: "%.2f s after it became key", $0) } ?? "its window never key"), \
-                waited \(String(format: "%.2f", waitedToBeReady)) s for its window to be ready, \(sincePrevious)
+                waited \(String(format: "%.2f", waitedToBeReady)) s for its window to be ready, \
+                \(pressesLostBeforeReady > 0 ? "\(pressesLostBeforeReady) presses lost before its view took one, " : "")\
+                \(sincePrevious)
                 """
         }
     }
@@ -354,7 +402,9 @@ enum RealClick {
             not key, \(count { !$0.pressForThisWindow }) with the press addressed elsewhere, \
             \(count { $0.pressReachedWindow == false }) whose press never reached the window, \
             \(count { $0.pressReachedView == false }) whose press never reached the hosting view, \
-            \(count { $0.releaseTaken }) whose release was taken; hit views \(hits). Each: \(each)
+            \(count { $0.releaseTaken }) whose release was taken, \
+            \(record.map(\.pressesLostBeforeReady).reduce(0, +)) probe presses lost before its view took one; \
+            hit views \(hits). Each: \(each)
             """
     }
 
@@ -454,6 +504,85 @@ enum RealClick {
         return conditions.notReady(window)
     }
 
+    /// The windows whose probe control has answered a press since they were
+    /// hosted.
+    private static var tookAPress: Set<ObjectIdentifier> = []
+
+    /// Sends probe presses at `window`'s probe control until it answers one, once
+    /// per window, and returns how many it lost first. Throws where none is
+    /// answered by the deadline.
+    private static func waitUntilViewTakesPresses(_ window: NSWindow, as conditions: Conditions,
+                                                  at: String) throws -> Int {
+        let id = ObjectIdentifier(window)
+        if tookAPress.contains(id) { return 0 }
+        guard let content = window.contentView, let probe = (content as? CountsPresses)?.probe else {
+            throw NotDelivered(description: """
+                the click at \(at) was not delivered: \(name(window)) does not hold the hosting view `host` \
+                makes, so whether its view takes presses could not be proved
+                """)
+        }
+        let fromTop = probeSide / 2
+        let corner = content.convert(NSPoint(x: probeSide / 2,
+                                             y: content.isFlipped ? fromTop : content.bounds.height - fromTop),
+                                     to: nil)
+        let before = probe.answered
+        let giveUp = Date().addingTimeInterval(conditions.readyWithin)
+        var sent = 0
+        repeat {
+            sendProbe(at: corner, in: window)
+            sent += 1
+            // A probe answered on a later pass of the run loop counts, so each is
+            // given a moment before the next is sent.
+            let next = Date().addingTimeInterval(0.01)
+            while probe.answered == before && Date() < next {
+                RunLoop.current.run(mode: .default, before: next)
+            }
+        } while probe.answered == before && Date() < giveUp
+        guard probe.answered > before else {
+            throw NotDelivered(description: """
+                the click at \(at) was not delivered: \(name(window)) was not ready after waiting \
+                \(String(format: "%.2f", conditions.readyWithin)) s, because its view never took a press: \
+                \(sent) probe presses were sent to its probe control and none was answered; \(elsewhere())
+                """)
+        }
+        tookAPress.insert(id)
+        let lost = sent - 1
+        if !saidFirstProbe {
+            // The first window of a run is the one a cold runner lost a press in,
+            // so what its probe met is printed on a passing run too.
+            saidFirstProbe = true
+            print("""
+                RealClick: the run's first probed window, \(name(window)), took a press after losing \(lost), \
+                \(String(format: "%.3f", ProcessInfo.processInfo.systemUptime - hostedAt)) s after it was hosted
+                """)
+        }
+        return lost
+    }
+
+    private static var saidFirstProbe = false
+
+    /// One probe press and release at `point`, by the route a click takes.
+    private static func sendProbe(at point: NSPoint, in window: NSWindow) {
+        func event(_ type: NSEvent.EventType) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+        }
+        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+        NSApp.postEvent(down, atStart: false)
+        NSApp.postEvent(up, atStart: false)
+        if let press = NSApp.nextEvent(matching: .leftMouseDown, until: .distantPast,
+                                       inMode: .default, dequeue: true) {
+            NSApp.sendEvent(press)
+        }
+        if let release = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast,
+                                         inMode: .default, dequeue: true) {
+            NSApp.sendEvent(release)
+        }
+    }
+
     /// Seconds since `window` last became key, nil where it never did.
     static func sinceKey(_ window: NSWindow) -> TimeInterval? {
         becameKey[ObjectIdentifier(window)].map { ProcessInfo.processInfo.systemUptime - $0 }
@@ -478,6 +607,7 @@ enum RealClick {
     /// say whether the window passed the press on or kept it.
     final class RecordingHostingView<Content: View>: NSHostingView<Content>, CountsPresses {
         private(set) var pressesSeen = 0
+        fileprivate(set) var probe = ProbeTarget()
         override func mouseDown(with event: NSEvent) {
             pressesSeen += 1
             super.mouseDown(with: event)

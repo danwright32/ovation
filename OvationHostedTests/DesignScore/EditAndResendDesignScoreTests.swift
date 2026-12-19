@@ -283,7 +283,8 @@ struct EditAndResendDesignScoreTests {
     }
 
     private static func shootDaySheet(_ waiting: Waiting) throws -> some View {
-        InvoiceScreenView.shootDaySheet(try #require(waiting.facts.shootDays.first), change: { _ in }, close: {})
+        InvoiceScreenView.shootDaySheet(try #require(waiting.facts.shootDays.first), booked: waiting.screen.bookings,
+                                        change: { _ in }, close: {})
     }
 
     /// The panel each asking frame opens on, as `ShellView` builds it.
@@ -437,7 +438,7 @@ struct EditAndResendDesignScoreTests {
             return [DesignScoreCheck(
                 "D8",
                 ok: words.besides.first == "When the shoot was" && words.besides.contains("Shoot date")
-                    && words.buttons == ["Cancel", "Save"],
+                    && words.buttons.suffix(2) == ["Cancel", "Save"],
                 detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
         case "discard":
             let panel = try #require(try asking(draws, now: now))
