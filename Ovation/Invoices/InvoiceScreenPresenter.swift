@@ -483,6 +483,20 @@ final class InvoiceScreenPresenter {
     /// invoice already closed. The Edit menu offers the entry on the same test.
     let cancelling: Cancelling?
 
+    /// What pressing Delete test invoice finds (ovation#1017, PRD 1f).
+    struct DeletingTheTest: Equatable {
+        /// The number the question names.
+        let number: Int64?
+        /// Why it may not be deleted, in the writer's own sentence, or nil where the
+        /// panel asks. Read from `Invoice.whyItIsNotDeletedAsATest`, the rule the
+        /// writer itself applies, so the two cannot disagree.
+        let refusal: String?
+    }
+
+    /// Nil on every invoice that is not a test invoice. The Edit menu offers the
+    /// entry on the same test.
+    let deletingTheTest: DeletingTheTest?
+
     /// What a cancelled invoice says above its lines, "Cancelled 3 Oct 2026": the
     /// fact and the day, nothing else (Dan, ovation#47). Nil on any other invoice.
     let cancelledBand: String?
@@ -749,6 +763,10 @@ final class InvoiceScreenPresenter {
                          refusalKeepsTheQuestion: whyNotCancelled.map {
                              [.correctionIsWaiting, .correctionMayHaveGone, .correctionWentOut].contains($0)
                          } ?? false)
+            : nil
+        deletingTheTest = InvoiceEditCommand.offersToDeleteTheTestInvoice(editMenuFacts)
+            ? DeletingTheTest(number: invoice.number,
+                              refusal: invoice.whyItIsNotDeletedAsATest?.sentence)
             : nil
         if case .cancelled(let on, _) = invoice.closure {
             cancelledBand = ["Cancelled", BusinessCalendar.shortDate(on)]

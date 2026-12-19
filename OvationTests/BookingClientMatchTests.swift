@@ -10,8 +10,8 @@ struct BookingClientMatchTests {
         _ name: String, email: String = "", contract: String? = nil, downbeat: UUID? = nil
     ) -> Client {
         let client = Client(name: name, taxStatus: .notExempt)
-        client.email = email
-        client.contractEmail = contract
+        client.setEmail(email)
+        client.setContractEmail(contract)
         client.downbeatClientID = downbeat
         return client
     }

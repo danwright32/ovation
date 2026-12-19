@@ -25,7 +25,7 @@ struct InvoiceHistoryTests {
     private static func invoice(_ context: ModelContext, createdOn: BusinessDate? = day(-10),
                                 sent: Bool = true) -> Invoice {
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: day(-10),
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: createdOn)
@@ -258,7 +258,7 @@ struct InvoiceHistoryTests {
         let invoice = Self.invoice(context)
         Self.record(.invoice, on: invoice, dayOffset: -5, to: ["booker@example.com", "office@example.com"],
                     in: context)
-        invoice.client?.email = "someone.new@example.com"
+        invoice.client?.setEmail("someone.new@example.com")
 
         let history = InvoiceHistory(invoice)
 

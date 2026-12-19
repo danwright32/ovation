@@ -32,7 +32,7 @@ struct HeldMoneyPresenterTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: taxStatus)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         return World(container: container, context: context, client: client)
     }

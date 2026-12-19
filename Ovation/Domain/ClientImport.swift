@@ -136,8 +136,8 @@ enum ClientImport {
             switch action {
             case .create(let row):
                 let client = Client(name: row.displayName, taxStatus: status(of: row.isTaxExempt))
-                client.email = row.email
-                client.contractEmail = row.contractEmail
+                client.setEmail(row.email)
+                client.setContractEmail(row.contractEmail)
                 client.downbeatClientID = row.id
                 created.append(client)
                 held.append(client)
@@ -169,8 +169,8 @@ enum ClientImport {
     /// is only filled where Ovation has nothing.
     private static func refresh(_ client: Client, from row: DownbeatExport.Client) {
         client.name = row.displayName
-        client.email = row.email
-        client.contractEmail = row.contractEmail
+        client.setEmail(row.email)
+        client.setContractEmail(row.contractEmail)
 
         // LEARNING THE KEY. A client matched by address carries no Downbeat id
         // yet, and stamping it here is what makes every later run match on the

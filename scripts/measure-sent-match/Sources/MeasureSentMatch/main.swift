@@ -17,11 +17,14 @@
 // which was measured in a folder it could not write; `defaults read` answers from what
 // was stored.
 //
-// IT PRINTS IDS AND BOOLEANS. Each message is fetched restricted to its id, labelIds
-// and internalDate (`GmailRESTMailbox`), and nothing here prints even those beyond the
-// four booleans the doc names, so no subject, address or snippet can reach a terminal
-// (docs/PRIVACY-FLOOR.md). scripts/test-output-privacy.sh drives it with a client name
-// planted in a message Gmail should never have returned.
+// IT PRINTS IDS AND BOOLEANS. Each message is fetched restricted to its id, labelIds,
+// internalDate and its To, Cc and Bcc headers (`GmailRESTMailbox`), which the app
+// compares with a client's addresses (ovation#1017). The match reads them here too,
+// and hands the probe only whether a sent message carried one that could be read.
+// Nothing here prints even the rest beyond the booleans the doc names, so no
+// subject, address or snippet can reach a terminal (docs/PRIVACY-FLOOR.md).
+// scripts/test-output-privacy.sh drives it with a client name planted in a message
+// Gmail should never have returned.
 //
 // A RUN THAT COULD NOT READ GMAIL JUDGES NOTHING. Any reading that failed, partway or at
 // the start, ends the run with exit 3 and no marks, because a mark judged on the numbers
@@ -231,19 +234,25 @@ func failedToRead(_ verdict: SentFolderVerdict) -> String? {
     }
 }
 
-/// What the app's hourly check would record from this reading.
-func recorded(_ verdict: SentFolderVerdict) -> String {
+/// What the reading came to. NOT WHAT THE APP WOULD RECORD: the app also ignores a
+/// sent message that was not addressed to the invoice's client, and the probe asks
+/// about nobody.
+func cameTo(_ verdict: SentFolderVerdict) -> String {
     switch verdict {
     case .sentByUser: "sent"
     case .noSentMessage: "not sent"
     case .couldNotDetermine(.labelIdsMissing): "could not determine (a candidate has no labelIds)"
     case .couldNotDetermine(.sentMomentMissing): "could not determine (a sent candidate has no internalDate)"
     case .couldNotDetermine(.moreCandidatesThanRead): "could not determine (more matches than it reads in one pass)"
+    case .couldNotDetermine(.recipientsMissing): "could not determine (a sent candidate has no recipient it can read)"
     case .couldNotDetermine, .mailboxUnreachable: "nothing (Gmail could not be read)"
     }
 }
 
 func yes(_ value: Bool) -> String { value ? "yes" : "no" }
+
+/// A sent message's recipients, which a message not accepted as sent is never asked.
+func read(_ value: Bool?) -> String { value.map(yes) ?? "not asked" }
 
 func list(_ numbers: [Int64]) -> String {
     numbers.isEmpty ? "none" : numbers.map { String($0) }.joined(separator: ", ")
@@ -301,7 +310,12 @@ func run() async -> Never {
     var readings: [(list: ProbeList, reading: SentFolderReading)] = []
     for list in ProbeList.allCases {
         for number in lists[list] ?? [] {
-            let reading = await SentFolderMatch.read(number: number, from: reader)
+            // NOBODY IN PARTICULAR. The app also ignores a sent message not addressed
+            // to the invoice's client (ovation#1017); the probe is given numbers and
+            // reads no store, so it knows no client. What it can judge of that is
+            // whether each sent message came back with a recipient at all.
+            let reading = await SentFolderMatch.read(number: number, addressedTo: .notJudged,
+                                                     from: reader)
             if let failure = failedToRead(reading.verdict) {
                 finish(.couldNotRun, refusal: "COULD NOT RUN: \(failure) while reading invoice \(number), "
                     + "so nothing was judged and no mark is reported as met.")
@@ -313,11 +327,12 @@ func run() async -> Never {
     var out: [String] = []
     for (list, reading) in readings {
         out.append("\(list.title) \(reading.number): \(reading.candidates.count) candidates; "
-            + "the app would record: \(recorded(reading.verdict))")
+            + "with the addressee not judged, the reading came to: \(cameTo(reading.verdict))")
         for candidate in reading.candidates {
             out.append("  message \(candidate.messageID): labelIds \(yes(candidate.hasLabelIds)), "
                 + "SENT \(yes(candidate.carriesSent)), DRAFT \(yes(candidate.carriesDraft)), "
-                + "accepted as sent \(yes(candidate.acceptedAsSent))")
+                + "accepted as sent \(yes(candidate.acceptedAsSent)), "
+                + "recipients read \(read(candidate.recipientsRead))")
         }
     }
 
@@ -339,6 +354,7 @@ func run() async -> Never {
     let draftsAccepted = candidates.filter { $0.carriesDraft && $0.acceptedAsSent }.map(\.messageID)
     let draftsSeen = candidates.filter(\.carriesDraft).count
     let unlabelled = candidates.filter { !$0.hasLabelIds }.map(\.messageID)
+    let withoutRecipients = candidates.filter { $0.recipientsRead == false }.map(\.messageID)
     let short = ProbeList.allCases.filter { (lists[$0] ?? []).count < $0.fewestCases }
 
     out.append("Totals")
@@ -348,7 +364,8 @@ func run() async -> Never {
         out.append("  \(list.title): \(given.count) given, \(foundSent) with a candidate accepted as sent")
     }
     out.append("  candidates: \(candidates.count), carrying DRAFT: \(draftsSeen), "
-        + "DRAFT accepted as sent: \(draftsAccepted.count), without labelIds: \(unlabelled.count)")
+        + "DRAFT accepted as sent: \(draftsAccepted.count), without labelIds: \(unlabelled.count), "
+        + "sent with no recipient it could read: \(withoutRecipients.count)")
 
     var missed: [String] = []
     var unmeasured: [String] = []
@@ -364,6 +381,12 @@ func run() async -> Never {
          "accepted: \(draftsAccepted.isEmpty ? "none" : draftsAccepted.joined(separator: ", "))")
     mark("Labels present", unlabelled.isEmpty,
          "without labelIds: \(unlabelled.isEmpty ? "none" : unlabelled.joined(separator: ", "))")
+    // THE APP COUNTS A SENT MESSAGE ONLY BY WHO IT WAS ADDRESSED TO, so a mailbox
+    // that hands sent messages back without their recipients is one it records
+    // nothing from, however well the rest is judged.
+    mark("Recipients present", withoutRecipients.isEmpty,
+         "sent with no recipient it could read: "
+            + "\(withoutRecipients.isEmpty ? "none" : withoutRecipients.joined(separator: ", "))")
     if draftsSeen == 0 {
         out.append("  Drafts seen: UNMEASURED (no candidate carried DRAFT; make the draft control and run again)")
         unmeasured.append("Drafts seen")
@@ -384,6 +407,8 @@ func run() async -> Never {
         .map(\.reading.number)
     out.append("  numbers with more than one candidate accepted as sent: \(list(several))")
     out.append("  numbers with more matches than the app reads in one pass: \(list(tooMany))")
+    out.append("  who each sent message was addressed to: the probe knows no client, so a number "
+        + "found here is one the app records only where that message went to the invoice's client")
 
     // A MISSED MARK WINS OVER UNMEASURED: the miss is a finding whatever else is short.
     let code: ProbeExit
