@@ -1,5 +1,7 @@
-// ovation#951 and ovation#952, PRD 11a to 11h. What the invoice screen does with
-// the correction waiting on its invoice, and the words its foot carries for one
+// ovation#951, ovation#952 and ovation#1053, PRD 11a to 11h and 11r. What the
+// invoice screen does with the correction waiting on its invoice and with a
+// draft's lines and shoots, which are changed by the correction's rules, and the
+// words its foot carries for a correction
 // (`docs/design/settled/edit-and-resend.html`, D4 and the unsettled send).
 import SwiftUI
 
