@@ -78,8 +78,8 @@ struct ImportedStateTests {
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
         "Shoot": [
             "invoice": "the invoice that owns it, which is the row being stamped",
-            "bookedStartsAt": "written only by the booking drafter, so never on a shoot an import stamps",
-            "bookedEndsAt": "written only by the booking drafter, so never on a shoot an import stamps",
+            "bookedStartsAt": "written only on a shoot Ovation makes, by the booking drafter or a redraft copying one, so never on a shoot an import stamps",
+            "bookedEndsAt": "written only on a shoot Ovation makes, by the booking drafter or a redraft copying one, so never on a shoot an import stamps",
         ],
         "Payment": [
             "id": "its identity, which nothing edits",
