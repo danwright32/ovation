@@ -459,7 +459,8 @@ struct WholeRowTests {
 
         let said = error.map { "\($0)" } ?? ""
         #expect(made.value == 0 && refused.value > 0, "the case's conditions did not refuse every probe press")
-        #expect(said.contains("0 probe presses were sent to its probe control"),
+        // Anchored on the words before the count, so "10 probe presses" cannot pass for 0.
+        #expect(said.contains("never took a press: 0 probe presses were sent to its probe control"),
                 "the report counts presses AppKit never made as sent: \(said)")
         #expect(said.contains("\(refused.value) more were not sent, because AppKit made no mouse event for them"),
                 "the report does not say how many probe presses AppKit refused to make: \(said)")
