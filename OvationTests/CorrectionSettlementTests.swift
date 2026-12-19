@@ -109,18 +109,7 @@ struct CorrectionSettlementTests {
     /// applies it, the way the sender does in its one save.
     private static func apply(on invoice: Invoice, in world: CorrectionWorld,
                               at moment: Date = CorrectionWorld.now) throws -> SentMessage {
-        let context = ModelContext(world.container)
-        let id = invoice.persistentModelID
-        let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
-        let settlement = try #require(CorrectionSettlement(of: read))
-        let message = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: moment,
-                                  subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
-                                  document: nil, figures: settlement.figures)
-        context.insert(message)
-        message.invoice = read
-        #expect(try CorrectionApply.apply(message, to: read, at: moment, in: context))
-        try context.save()
-        return message
+        try world.applyCorrection(on: invoice, at: moment)
     }
 
     @Test("applying puts the correction's charges on the invoice, which keeps its number, payments and history")
@@ -263,5 +252,57 @@ struct CorrectionSettlementTests {
         let read = try world.reread(invoice)
         #expect(read.taxStatusCharged == .notExempt)
         #expect(read.total == .priced(CorrectionWorld.totalWithoutTheRehearsal))
+    }
+
+    // MARK: a correction to an invoice carrying a referral credit, ovation#1019
+
+    @Test("a waiting correction is settled under the credit standing on the invoice, kept within what it charges",
+          arguments: CreditedCorrection.allCases)
+    func theSettlementKeepsTheCreditWithinTheCharges(correction: CreditedCorrection) async throws {
+        let (world, invoice) = try await correction.waiting()
+
+        let settlement = try #require(CorrectionSettlement(of: try world.reread(invoice)))
+
+        #expect(settlement.charges.referralCredit?.hours == correction.creditAfter)
+        #expect(settlement.charges.referralCredit?.amount
+                == correction.creditAfter.map { Money.charge(for: $0, at: Money(dollars: 250)) })
+        #expect(settlement.prices.total == correction.totalAfter)
+        #expect(settlement.owed == correction.totalAfter)
+        #expect(try world.referralBalance() == correction.bankedBefore, "settling it moved the bank")
+    }
+
+    @Test("applying a correction leaves the credit its page said and moves the bank once, however often asked",
+          arguments: CreditedCorrection.allCases)
+    func applyingKeepsTheCreditAndMovesTheBankOnce(correction: CreditedCorrection) async throws {
+        let (world, invoice) = try await correction.waiting()
+        let waiting = try world.reread(invoice)
+        let settlement = try #require(CorrectionSettlement(of: waiting))
+        let sent = try InvoiceDocument(correcting: waiting, settlement: settlement,
+                                       correctedOn: CorrectionWorld.today, footer: .fixed)
+
+        let message = try Self.apply(on: invoice, in: world)
+
+        let applied = try world.reread(invoice)
+        #expect(applied.referralCredit?.hours == correction.creditAfter)
+        #expect(applied.total == .priced(correction.totalAfter))
+        #expect(try world.referralBalance() == correction.bankedAfter)
+        let after = try InvoiceDocument(invoice: applied, footer: .fixed)
+        #expect(Self.said(sent) == Self.said(after))
+        #expect(sent.figures == SentFigures(of: applied))
+
+        // Asked again, as a launch after the save or a second answer would.
+        let context = ModelContext(world.container)
+        let again = try #require(try context.fetch(FetchDescriptor<SentMessage>()).first { $0.id == message.id })
+        #expect(try CorrectionApply.apply(again, to: try #require(again.invoice),
+                                          at: CorrectionWorld.now.addingTimeInterval(60), in: context) == false)
+        #expect(!context.hasChanges)
+        #expect(try world.referralBalance() == correction.bankedAfter)
+        // The ledger and the invoice say one figure: the hours standing spent on the
+        // invoice are the hours its credit holds, so none was returned or spent twice.
+        #expect(try world.referralHoursSpent(on: invoice) == correction.creditAfter ?? .zero)
+        let returns = try ModelContext(world.container).fetch(FetchDescriptor<ReferralLedgerEntry>())
+            .filter { $0.hours > .zero && $0.earnedFromBookingKey == nil }
+        #expect(Hours(hundredths: returns.map(\.hours.hundredths).reduce(0, +)) == correction.bankedAfter)
+        #expect(returns.count == (correction.bankedAfter > .zero ? 1 : 0))
     }
 }
