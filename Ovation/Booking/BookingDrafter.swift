@@ -18,7 +18,8 @@
 // (ovation#457, ovation#467). Copying `startsAt` and `endsAt` onto the shoot
 // would price every invoice from Downbeat's placeholder, which is the one thing
 // both requirements forbid, and it is the easiest mapping in this file to write
-// by accident.
+// by accident. They are kept on the shoot as `bookedStartsAt` and `bookedEndsAt`
+// instead (ovation#1074), which only the date panel reads.
 //
 // DOING IT TWICE IS THE FAILURE THIS TYPE IS SHAPED AROUND. The queue is not
 // consumed, deliberately (Dan, 2026-09-21), so the same record is read again on
@@ -215,6 +216,10 @@ actor BookingDrafter {
                               when: ShootWhen.dayOnly(shootDay),
                               venue: record.booking.venueName)
             shoot.bookingKey = record.booking.id.uuidString
+            // KEPT APART FROM THE TIMES DAN BILLS (ovation#1074): the date panel says
+            // when the booking was for, and nothing prices a shoot from these.
+            shoot.bookedStartsAt = record.booking.startsAt
+            shoot.bookedEndsAt = record.booking.endsAt
             invoice.add(shoot)
 
             // THE LINE IS THERE WITH NO HOURS. `ReviewGate` refuses an invoice with

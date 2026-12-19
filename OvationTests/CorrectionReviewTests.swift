@@ -347,8 +347,8 @@ struct CorrectionReviewTests {
         #expect(screen.footAction == .correction)
     }
 
-    @Test("a correction Gmail accepted and Ovation has not applied says so, with nothing to press")
-    func anacceptedCorrectionSaysItFinishesAtLaunch() async throws {
+    @Test("a correction Gmail accepted and Ovation has not applied says Ovation could not put its charges on the invoice")
+    func anAcceptedCorrectionSaysOvationCouldNotPutItsChargesOn() async throws {
         let world = try CorrectionWorld()
         let invoice = try world.sentInvoice()
         try await world.correctByRemovingTheRehearsal(invoice)
