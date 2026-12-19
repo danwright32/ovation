@@ -183,6 +183,39 @@ struct CorrectionSettlementTests {
         #expect(try Self.apply(on: recorded, in: other).replacedFigures == nil)
     }
 
+    /// ovation#1003. An invoice billed in QuickBooks went out from somewhere else, so
+    /// no message and no PDF hold what the client was first told.
+    @Test("a corrected invoice billed in QuickBooks keeps the figures it was billed at with the correction")
+    func animportedInvoiceKeepsWhatItWasBilledAt() async throws {
+        let world = try CorrectionWorld()
+        let client = Client(name: "Ninth Street Players", taxStatus: .notExempt)
+        client.setEmail("booker@client.example")
+        world.context.insert(client)
+        let billed = try #require(BusinessCalendar.day(forKey: "2026-05-01"))
+        let invoice = Invoice.imported(number: 1_029, key: QuickBooksImportKey(sources: [.init(fileSHA256: "file", row: 2, rawRowSHA256: "row")]),
+                                       batch: UUID(), client: client, invoiceDate: billed,
+                                       dueDate: try #require(BusinessCalendar.day(forKey: "2026-05-15")))
+        world.context.insert(invoice)
+        invoice.add(LineItem.flat(Money(dollars: 960), describedAs: "Production photography"))
+        invoice.add(LineItem.flat(Money(dollars: 120), describedAs: "Headshots"))
+        invoice.recordSendState(.sent(route: .billedInQuickBooks, at: billed.instant))
+        try world.save()
+        let before = try #require(SentFigures(of: invoice))
+        let id = invoice.persistentModelID
+        try await world.corrector().open(id, on: CorrectionWorld.today)
+        try await world.corrector().change(id) { charges in
+            var less = charges
+            less.lines.removeLast()
+            return less
+        }
+
+        let message = try Self.apply(on: invoice, in: world)
+
+        #expect(message.replacedFigures == before)
+        #expect(before.total == Money(dollars: 1_080) + before.tax)
+        #expect(try world.reread(invoice).sentMessages.count == 1)
+    }
+
     @Test("an apply with no correction waiting is refused, and a message of another kind is not applied")
     func onlyACorrectionIsApplied() throws {
         let world = try CorrectionWorld()
