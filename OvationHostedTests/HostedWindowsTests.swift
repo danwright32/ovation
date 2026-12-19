@@ -4,8 +4,9 @@ import Testing
 import ViewInspector
 @testable import Ovation
 
-/// ovation#1043, ovation#1050. A window a case put up is closed however the case
-/// ends, and a window a case leaves open any other way fails that case by name.
+/// ovation#1043, ovation#1050, ovation#1056. A window a case put up is closed and
+/// released however the case ends, a window a case leaves open any other way fails
+/// that case by name, and so does a window it made that is still held once it ends.
 ///
 /// Each case runs a planted case through `HostedWindows.run`, the same scope
 /// `.leavesNoWindow` gives every hosted case, so what the guard records is caught
@@ -22,27 +23,50 @@ struct HostedWindowsTests {
                  backing: .buffered, defer: false)
     }
 
-    @Test("a window a case put up is closed once the case ends")
-    func aWindowPutUpIsClosed() async throws {
-        var hosted: NSWindow?
-        try await HostedWindows.run("the planted case") {
-            hosted = HostedWindows.offscreen(Self.window())
-            #expect(hosted?.isVisible == true, "the window was never put up, so its closing proves nothing")
+    /// A window that says when it is closed, so a case can learn it was closed
+    /// without holding it, which the guard would fail.
+    private final class NotingWindow: HostedWindow {
+        var onClose: () -> Void = {}
+        override func close() {
+            onClose()
+            super.close()
         }
-        #expect(hosted?.isVisible == false, "the window was still open after its case ended")
     }
 
-    @Test("a window a case put up is closed when the case throws before closing it")
+    private static func notingWindow(_ onClose: @escaping () -> Void) -> NotingWindow {
+        let window = NotingWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+        window.onClose = onClose
+        return window
+    }
+
+    @Test("a window a case put up is closed and released once the case ends")
+    func aWindowPutUpIsClosed() async throws {
+        var closed = false
+        weak var hosted: NSWindow?
+        try await HostedWindows.run("the planted case") {
+            hosted = HostedWindows.offscreen(Self.notingWindow { closed = true })
+            #expect(hosted?.isVisible == true, "the window was never put up, so its closing proves nothing")
+        }
+        #expect(closed, "the window was still open after its case ended")
+        #expect(hosted == nil, "the window was still in memory after its case ended")
+    }
+
+    @Test("a window a case put up is closed and released when the case throws before closing it")
     func aWindowPutUpIsClosedWhenTheCaseThrows() async throws {
-        var hosted: NSWindow?
+        var putUp = false
+        var closed = false
+        weak var hosted: NSWindow?
         await #expect(throws: Planted.self) {
             try await HostedWindows.run("the planted case") {
-                hosted = HostedWindows.offscreen(Self.window())
+                hosted = HostedWindows.offscreen(Self.notingWindow { closed = true })
+                putUp = hosted != nil
                 throw Planted()
             }
         }
-        #expect(hosted != nil, "the planted case put nothing up")
-        #expect(hosted?.isVisible == false, "a case that threw left its window open")
+        #expect(putUp, "the planted case put nothing up")
+        #expect(closed, "a case that threw left its window open")
+        #expect(hosted == nil, "a case that threw left its window in memory")
     }
 
     @Test("a window a case leaves open fails that case, by name, and is taken off screen")
@@ -71,7 +95,8 @@ struct HostedWindowsTests {
     func aWindowStillHeldFailsTheCase() async throws {
         var kept: HostedWindow?
         try await withKnownIssue("the planted case kept its window after it ended") {
-            try await HostedWindows.run("the planted case") {
+            // No wait: the window is held on purpose, so it is never released.
+            try await HostedWindows.run("the planted case", releaseDeadline: .zero) {
                 let window = HostedWindows.offscreen(Self.window())
                 window.title = "Kept"
                 kept = window

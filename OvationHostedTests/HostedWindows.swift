@@ -22,6 +22,15 @@
 // another case was running beside this one the issue names both, because either
 // could have opened it.
 //
+// AND A WINDOW STILL HELD ONCE THE CASE HAS ENDED FAILS IT, so closed windows do
+// not pile up in memory for the rest of the run (ovation#1056). AppKit can go on
+// holding a window after it is closed, and an autorelease pool round the close
+// does not release it; `HostedWindow` says which holds it avoids. So once a case's
+// windows are closed, the scope drops its own hold on them and waits, suspended
+// so the run loop can run, for every `HostedWindow` the case made to be released,
+// and records an issue against the case for each one still alive at the deadline,
+// naming it.
+//
 // TWO KINDS OF WINDOW ARE NOT A CASE'S, and are neither counted nor touched. The
 // app's own scene windows: the test host launches the app, whose main window can
 // first come up while a case is running, and ordering it out made the next look
@@ -39,6 +48,9 @@ enum HostedWindows {
     final class Scope {
         let test: String
         fileprivate(set) var windows: [NSWindow] = []
+        /// Every `HostedWindow` made while this case ran, held weakly, so one still
+        /// alive once the case has ended can be named.
+        fileprivate let made = NSHashTable<HostedWindow>.weakObjects()
         /// The other cases that were running at some moment while this one was.
         fileprivate var beside: Set<String> = []
 
@@ -80,10 +92,16 @@ enum HostedWindows {
         return window
     }
 
+    /// How long a case's closed windows are given to be released. A window nothing
+    /// holds goes within a pass of the run loop, so only a window something still
+    /// holds waits all of it.
+    static let releaseDeadline: Duration = .seconds(2)
+
     /// Runs one case under its own scope, then closes what it put up and fails it
-    /// for any other window it left open.
+    /// for any other window it left open and for any window it made still held.
     @MainActor
-    static func run(_ test: String, at location: SourceLocation = #_sourceLocation,
+    static func run(_ test: String, releaseDeadline: Duration = HostedWindows.releaseDeadline,
+                    at location: SourceLocation = #_sourceLocation,
                     _ body: () async throws -> Void) async throws {
         let scope = Scope(test: test)
         // A scope run inside another case's, as the guard's own suite does, is that
@@ -94,13 +112,15 @@ enum HostedWindows {
         }
         live.append(scope)
         let before = Set(openWindows().map(ObjectIdentifier.init))
+        var failure: (any Error)?
         do {
             try await $current.withValue(scope) { try await body() }
         } catch {
-            settle(scope, before: before, at: location)
-            throw error
+            failure = error
         }
         settle(scope, before: before, at: location)
+        await release(scope, within: releaseDeadline, at: location)
+        if let failure { throw failure }
     }
 
     /// The app's own main window, which the test host launches, waited for on the
@@ -163,6 +183,30 @@ enum HostedWindows {
         }
     }
 
+    /// Lets go of the case's windows, waits for every window it made to be
+    /// released, and fails the case for each one still alive at the deadline.
+    @MainActor
+    private static func release(_ scope: Scope, within deadline: Duration, at location: SourceLocation) async {
+        scope.windows = []
+        // Read inside a pool, so the array the table hands back holds nothing
+        // past the look.
+        func alive() -> [HostedWindow] { autoreleasepool { scope.made.allObjects } }
+        let clock = ContinuousClock()
+        let end = clock.now.advanced(by: deadline)
+        while !alive().isEmpty && clock.now < end {
+            // A cancelled case cannot suspend, and its time limit has already
+            // failed it, so what it still holds is not weighed.
+            do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
+        }
+        for window in alive() {
+            Issue.record("""
+                \(scope.test) still holds a window it made, \(deadline) after it ended: \(describe(window)). \
+                Something the case keeps (a static, a closure, a task still running) refers to it, so it stays \
+                in memory for the rest of the run.
+                """, sourceLocation: location)
+        }
+    }
+
     /// The window the view inspection library keeps for the whole run. Its content
     /// controller's type is private to the library, so its full name carries an
     /// unnamed context between the module and the type.
@@ -196,8 +240,40 @@ enum HostedWindows {
 /// `HostedWindowsTests` reads from both after it has been asked to become key,
 /// laid out and drawn. Its style is the caller's: the camera and the click harness need a
 /// titled window, and a borderless one cannot become key.
+///
+/// Each one is noted, weakly, by the case it is made in, so the case is failed if
+/// it is still held once the case has ended.
 class HostedWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+
+    override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask,
+                  backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool) {
+        super.init(contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
+        // The animation AppKit plays as a window closes holds the window until it
+        // ends, and in the test host a window held past its close is held for good
+        // (see `close`).
+        animationBehavior = .none
+        HostedWindows.current?.made.add(self)
+    }
+
+    /// Closes the window, then takes off the app's queue the events AppKit queued
+    /// for it, putting every other one back in the order it came.
+    ///
+    /// A WINDOW OFF EVERY DISPLAY GETS A WINDOW MOVED EVENT about a tenth of a
+    /// second after it is placed there, and once the test host's own event loop has
+    /// dispatched that event the window is never released. Taken off the queue
+    /// first, it holds nothing. Only AppKit's own kind of event is taken, so the
+    /// presses and releases `RealClick` posts and takes itself stay queued.
+    override func close() {
+        super.close()
+        var others: [NSEvent] = []
+        while let event = NSApp.nextEvent(matching: .appKitDefined, until: .distantPast, inMode: .default,
+                                          dequeue: true) {
+            if event.window === self { continue }
+            others.append(event)
+        }
+        for event in others { NSApp.postEvent(event, atStart: false) }
+    }
 }
 
 /// Closes every window a case put up however it ends, and fails a case that leaves
