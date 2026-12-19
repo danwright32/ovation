@@ -57,15 +57,15 @@ function sline(label, fig, cls) {
   return r;
 }
 
-// The money rows. Until the correction is sent the last row is what will be owed once it
-// is, so nothing here reads as a balance the client has been told about.
-function money(F, applied) {
+// The money rows. The correction has gone out in every frame, so the last row is what the
+// client has been told is outstanding.
+function money(F) {
   var sum = el("div", "invsum hasout");
   sum.append(sline("Subtotal", F.corrected.subtotal), sline(F.taxLabel, F.corrected.tax), sline("Total", F.corrected.total, "tot totline"));
   var pay = el("div", "sline payline");
   var paid = el("div", "heldlabel"); paid.append(el("span", null, "Paid " + F.paid.on + " by " + F.paid.method));
   pay.append(paid, el("div", "fig", "-" + F.paid.amount));
-  sum.append(pay, sline(applied ? "Outstanding" : "Owed once sent", F.owedOnceSent, "tot outline"));
+  sum.append(pay, sline("Outstanding", F.owedOnceSent, "tot outline"));
   return sum;
 }
 
@@ -122,14 +122,13 @@ function history(F) {
 }
 
 // The invoice the band sits on (kind "accepted") or the invoice once the charges are on it
-// (kind "sent", its history open). The money block's last line is Outstanding only once the
-// charges are on the invoice; while the band shows it still reads Owed once sent.
+// (kind "sent", its history open).
 function invoice(F, kind) {
   var applied = kind === "sent";
   var wrap = el("div", applied ? "panewrap paneopen" : "panewrap");
   var inv = el("div", "inv");
   var scroll = el("div", "corrscroll");
-  scroll.append(lines(F), money(F, applied));
+  scroll.append(lines(F), money(F));
   if (!applied) inv.append(band(F));
   inv.append(header(F, applied), scroll, foot(F, kind));
   wrap.append(inv);
@@ -146,9 +145,6 @@ function buildScreen(variant) {
   var F = window.DESIGN_FIXTURE;
   if (variant.state === "applied") return invoice(F, "sent");
   var root = invoice(F, "accepted");
-  root.querySelectorAll("div").forEach(function (n) {
-    if (n.childNodes.length === 1 && n.textContent === "Owed once sent") n.textContent = "Outstanding";
-  });
   if (variant.state === "trying") {
     root.querySelector(".corrband").replaceChildren(el("span", null, "Putting the charges of the correction to invoice "
       + F.number + " on the invoice."));
