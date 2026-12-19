@@ -74,7 +74,7 @@ struct MainWindowTitleTests {
     /// and hands back what its content drew. The camera the tokens' swatches are
     /// drawn through; the shell itself is photographed in the real window.
     private static func picture(of view: some View, size: NSSize) throws -> NSBitmapImageRep {
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable,
                                           .fullSizeContentView],
                               backing: .buffered, defer: false)

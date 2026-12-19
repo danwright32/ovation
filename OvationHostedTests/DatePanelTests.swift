@@ -280,7 +280,7 @@ struct DatePanelTests {
         .frame(width: size.width, height: size.height)
         .ovationWindowSpace()
         .onPreferenceChange(AnotherDatePanel.LaidKey.self) { seen.laid = $0 }
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = NSHostingView(rootView: shell)
         HostedWindows.offscreen(window)

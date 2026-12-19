@@ -77,6 +77,9 @@ struct InvoiceScreenView: View {
     /// draft made from scratch, or nil where the caller has nowhere to put them, in
     /// which case the head says all three as text and offers no control.
     var changeFromScratch: ((FromScratchChange) -> Void)?
+    /// ovation#937. Takes the window to the Clients screen, which the client list
+    /// of a draft made from scratch offers when the store holds no client.
+    var openClients: (() -> Void)?
     /// Whether the panel the date of the work is typed into is open. Held here for
     /// the reason `anotherDateIsOpen` is: the panel floats over this whole screen.
     @State private var workDateIsOpen = false
@@ -866,7 +869,8 @@ struct InvoiceScreenView: View {
                 // is, because each word here is a control of its own and combining
                 // would swallow all three.
                 FromScratchHeading(client: presenter.client, head: head, change: change,
-                                   askForTheDate: { askForADate { workDateIsOpen = true } })
+                                   askForTheDate: { askForADate { workDateIsOpen = true } },
+                                   openClients: openClients)
                     // OFFERED THE ROOM BEFORE THE REST OF THE ROW. Its second row
                     // never shrinks, so where that row is the wider one the head
                     // reads as a fixed width, the row offers it an even share, and

@@ -12,7 +12,9 @@
 // ON SCREEN, AND NOWHERE ANYBODY CAN SEE IT. A window that was never ordered in
 // does not draw its layer backed subviews, which is why the PDF page came out
 // empty (ovation#374); ordering it BACK at a position far outside every display
-// makes it draw without taking the front window.
+// makes it draw without taking the front window. It stays out there only because
+// it is a `HostedWindow`: AppKit pulled a plain one back to the display's corner
+// (ovation#1051).
 //
 // AND THE PDF PAGE IS STILL THE CAMERA'S DRAWING, NOT PDFKIT'S (ovation#374).
 // Ordering the window back did not make PDFKit draw into the cached display:
@@ -69,7 +71,7 @@ enum OffscreenShot {
         }
         .frame(width: size.width, height: size.height)
 
-        let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable],
                               backing: .buffered, defer: false)
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
