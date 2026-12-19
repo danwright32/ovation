@@ -3,7 +3,8 @@ import Testing
 import ViewInspector
 @testable import Ovation
 
-/// ovation#457. The one popup list, used twice.
+/// ovation#457. The one popup list every picker draws its choices with, and says
+/// why it has none with (ovation#937).
 ///
 /// THE DESIGN RECORD SAYS IT IS ONE OBJECT. `docs/design/invoice.html` builds the
 /// service types that hang off a line's description cell and the payment terms
@@ -12,7 +13,7 @@ import ViewInspector
 /// because the second copy is what makes the first stop being the single site
 /// (L370, L613).
 ///
-/// IT IS TESTED DIRECTLY, WHICH THE TERM LIST NEVER WAS. Both call sites present
+/// IT IS TESTED DIRECTLY, WHICH THE TERM LIST NEVER WAS. Every picker presents
 /// it inside a popover, and a popover is its own window that a view tree test
 /// cannot reach, so until this existed the list's rendering was checked nowhere
 /// and only the values behind it were (L442).
@@ -98,7 +99,7 @@ struct PopupListTests {
     // MARK: the trailing question
 
     /// THE THREE DOTS SAY A QUESTION IS COMING, which is the macOS convention and
-    /// is true at both call sites: each trailing entry opens a panel.
+    /// is true wherever a list offers one: each trailing entry opens a panel.
     @Test("the trailing entry is drawn when there is one")
     func thetrailingEntryIsDrawn() throws {
         let view = PopupList(choices: Self.types, whenEmpty: Self.none, asks: "New type...",

@@ -95,9 +95,9 @@ struct FromScratchHeading: View {
         })
     }
 
-    /// What the client list says with no client in it, settled with Dan on
-    /// 2026-12-18 (docs/design/settled/empty-pickers.html): Ovation never creates
-    /// a client here, so it says where clients come from.
+    /// What the client list says with no client in it
+    /// (docs/design/settled/empty-pickers.html): Ovation never creates a client
+    /// here, so it says where clients come from.
     static let noClients = "There are no clients yet. Ovation brings them across from Downbeat."
 
     /// Static so the list can be photographed at a studio's count: it hangs in a

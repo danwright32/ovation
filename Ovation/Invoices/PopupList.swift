@@ -15,8 +15,8 @@
 // required argument with no default, so no picker can be written that opens empty
 // and silent.
 //
-// IT SETS ITS OWN FACE RATHER THAN INHERITING. Both call sites sit inside
-// something with a face of its own, the foot being monospace, and the design
+// IT SETS ITS OWN FACE RATHER THAN INHERITING. A site can sit inside something
+// with a face of its own, the foot being monospace, and the design
 // record records the consequence of inheriting: the terms were silently drawn in
 // the wrong one. This screen's rule is words in Archivo and figures in the mono
 // face, and a list carries both.
@@ -59,7 +59,7 @@ struct PopupList: View {
     let whenEmpty: WhenEmpty
     /// The trailing entry's words, or nil where this list asks nothing.
     var asks: String?
-    /// What that entry does. Both call sites open a panel.
+    /// What that entry does. Each site that offers one opens a panel.
     var ask: (() -> Void)?
     let choose: (Choice) -> Void
 
