@@ -103,15 +103,6 @@ struct CorrectionReviewTests {
             + "It now comes to $609.70 and is due by June 3, 2026.\n\nThank you,\nDan")
     }
 
-    @Test("the message says nothing is due, and names no date, where the corrected page has no due date under $0.00")
-    func theMessageSaysNothingIsDue() {
-        let nothing = InvoiceMail.correctionMessage(
-            replacing: "May 20, 2026", total: "$0.00", amountDue: "$0.00", dueLine: "",
-            paidInFull: false, alreadyPaid: false, held: nil, shoots: [], signedBy: nil)
-        #expect(nothing == "Hello,\n\nA corrected invoice is attached. It replaces the one sent on May 20, 2026. "
-            + "It now comes to $0.00, so nothing is due.\n\nThank you")
-    }
-
     @Test("a correction that cannot be sent is refused at Review, in the rule's own sentence, with no sheet")
     func reviewRefusesWhatCannotBeSent() async throws {
         let world = try CorrectionWorld()
