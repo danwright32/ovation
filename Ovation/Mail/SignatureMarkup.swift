@@ -108,6 +108,7 @@ extension SignatureMarkup {
             "html", "li", "ol", "p", "pre", "section", "tbody", "tfoot", "thead", "ul",
         ]
         private static let neverClosed: Set<String> = ["br", "hr", "img", "input", "meta", "wbr"]
+        private static let spacing: Set<Unicode.Scalar> = [" ", "\n", "\t", "\r"]
 
         mutating func take(_ token: Token) {
             switch token {
@@ -176,7 +177,9 @@ extension SignatureMarkup {
             for character in text {
                 // Spacing in the source is one space however much of it there is, and none
                 // at the start of a line. A non breaking space is a character like any other.
-                if character == " " || character == "\n" || character == "\t" || character == "\r" {
+                // Read by scalar because a Windows line break is one Character equal to neither
+                // of its halves.
+                if character.unicodeScalars.allSatisfy(Self.spacing.contains) {
                     containers[containers.count - 1].spaceOwed = !containers[containers.count - 1].line.isEmpty
                     continue
                 }
