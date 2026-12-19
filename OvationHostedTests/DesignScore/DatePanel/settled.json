@@ -1,0 +1,132 @@
+{
+ "title": "Date panel",
+ "intro": "For Dan, dating the work on an invoice: every date panel on the invoice screen picks a day from a calendar beside a field that takes numbers only, and marks the days this client has a shoot booked (ovation#1010). Drawn inside the settled invoice window from invoice 1042, the Side by Side concert booked 29 Aug 2026. Settled by Dan in four rounds on 2026-12-18.",
+ "requirements": [
+  {
+   "number": "51u",
+   "text": "Every date panel on the invoice screen (the date of the work, when the shoot was, when this invoice is due) shows a calendar to the right of a date field that takes numbers only, month, day and year; picking a day fills the field and typing moves the calendar (ovation#1010)."
+  },
+  {
+   "number": "51v",
+   "text": "The calendar puts a dot on each day this invoice's client has a shoot booked. On a booked day the booking is named under the calendar, its name and its booked times; on a day with nothing booked nothing is written, and nothing explains the dots (ovation#1010)."
+  },
+  {
+   "number": "51w",
+   "text": "A date panel's hint and any refusal wrap inside the panel at every window width (ovation#1010)."
+  }
+ ],
+ "chrome": {
+  "captured": "invoice-chrome.html",
+  "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied",
+  "slot": "#mainslot",
+  "width": 1112
+ },
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "offer": "toolu_01DnsT4ePZrSyvduQ38HGpj5",
+  "chose": "ambitious"
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "The shoot's own day picked",
+   "width": 1112,
+   "variant": {
+    "place": "beside",
+    "marks": true,
+    "day": 29
+   }
+  },
+  {
+   "id": "f2",
+   "title": "A day with no booking picked",
+   "width": 1112,
+   "variant": {
+    "place": "beside",
+    "marks": true,
+    "day": 30,
+    "none": "quiet"
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "The calendar sits to the right of the date field, always open",
+   "why": "Round 1, 2026-12-18: Beside the field, over under the field and from a button.",
+   "requirement": "51u",
+   "frames": [
+    "f1",
+    "f2"
+   ],
+   "check": "The date panel shows the field holding the frame's picked day of August 2026 on the left and a calendar headed August 2026 on its right."
+  },
+  {
+   "id": "D2",
+   "decision": "The date field takes numbers only, as month, day and year",
+   "why": "Dan, 2026-12-16: the date should only accept numbers; a typed 1/31/2027 was refused for its shape.",
+   "requirement": "51u",
+   "frames": [
+    "f1"
+   ],
+   "check": "The date field reads 08 / 29 / 2026 in three numeric parts."
+  },
+  {
+   "id": "D3",
+   "decision": "Days this client has a shoot booked carry a dot",
+   "why": "Round 2, 2026-12-18: Dan picked the ambitious version, so a wrong shoot day is visible before it is saved.",
+   "requirement": "51v",
+   "frames": [
+    "f1",
+    "f2"
+   ],
+   "check": "The days 8, 22 and 29 of August carry a dot and no other day does."
+  },
+  {
+   "id": "D4",
+   "decision": "On a booked day the booking is named under the calendar, with its booked times",
+   "why": "Round 2, 2026-12-18, the ambitious version; the date is left out because the field already shows it.",
+   "requirement": "51v",
+   "frames": [
+    "f1"
+   ],
+   "check": "Under the calendar reads Side by Side concert, booked 7:00 to 9:00 PM."
+  },
+  {
+   "id": "D5",
+   "decision": "On a day with nothing booked nothing is written under the calendar, and nothing explains the dots anywhere",
+   "why": "Round 3, 2026-12-18, Dan's words: no words at all. not even the key for what the dots mean.",
+   "requirement": "51v",
+   "frames": [
+    "f2"
+   ],
+   "check": "No text appears under the calendar, and no line explains the dots."
+  },
+  {
+   "id": "D6",
+   "decision": "The due date and work date panels are the same component as the shoot date panel",
+   "why": "Dan, 2026-12-18 on #1010: every date panel gets the calendar.",
+   "requirement": "51u",
+   "verify": "elsewhere",
+   "provenBy": "#1010's hosted tests open each of the three date panels and find the calendar beside the numeric field"
+  },
+  {
+   "id": "D7",
+   "decision": "A hint or refusal in a date panel wraps inside the panel",
+   "why": "#1010: the refusal ran past the panel's right edge and Dan read half a sentence.",
+   "requirement": "51w",
+   "verify": "elsewhere",
+   "provenBy": "#1010's hosted test at the narrowest window width finds no sentence in a date panel cut off"
+  },
+  {
+   "id": "D8",
+   "decision": "The panel has no loading state",
+   "why": "Its bookings are read from Ovation's own store, which answers before the panel is drawn.",
+   "noCode": "Nothing loads, so there is nothing to draw while it does",
+   "verify": "picture"
+  }
+ ],
+ "exceptions": []
+}
