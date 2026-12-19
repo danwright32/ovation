@@ -461,7 +461,6 @@ struct CorrectionReviewTests {
 
     @Test("a launch that cannot apply an accepted correction says so, and a later one that can clears it")
     func thelaunchSaysWhatItCouldNotApply() async throws {
-        struct Refused: Error {}
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
 
         await AcceptedCorrections.apply(
@@ -475,8 +474,72 @@ struct CorrectionReviewTests {
         await AcceptedCorrections.apply(pass: { .init(applied: 1) }, problems: problems,
                                         now: CorrectionWorld.now.addingTimeInterval(86_400))
         #expect(!problems.open.contains { $0.kind == .acceptedCorrectionNotApplied })
+    }
 
-        await AcceptedCorrections.apply(pass: { throw Refused() }, problems: problems, now: CorrectionWorld.now)
+    @Test("a launch whose pass fails before it looks says it could not check, never that a correction went out")
+    func theLaunchSaysItCouldNotCheck() async throws {
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let unreadable = NSError(domain: "test", code: 1,
+                                 userInfo: [NSLocalizedDescriptionKey: "the store could not be read"])
+
+        await AcceptedCorrections.apply(pass: { throw unreadable }, problems: problems, now: CorrectionWorld.now)
+
+        #expect(!problems.all.contains { $0.kind == .acceptedCorrectionNotApplied })
+        let said = try #require(problems.open.first { $0.kind == .acceptedCorrectionsNotChecked })
+        #expect(said.sentence == "Ovation could not check at launch whether a correction that went out still "
+            + "needs its charges put on its invoice (the store could not be read). "
+            + "It will check again at the next launch.")
+    }
+
+    @Test("a launch that fails to check again keeps one could not check problem")
+    func theLaunchThatFailsAgainKeepsOne() async throws {
+        struct Unreadable: Error {}
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+
+        await AcceptedCorrections.apply(pass: { throw Unreadable() }, problems: problems, now: CorrectionWorld.now)
+        await AcceptedCorrections.apply(pass: { throw Unreadable() }, problems: problems,
+                                        now: CorrectionWorld.now.addingTimeInterval(86_400))
+
+        #expect(problems.all.filter { $0.kind == .acceptedCorrectionsNotChecked }.count == 1)
+        #expect(problems.open.filter { $0.kind == .acceptedCorrectionsNotChecked }.count == 1)
+    }
+
+    @Test("a failed check leaves a launch's earlier could not apply as it was said")
+    func aFailedCheckLeavesCouldNotApplyAlone() async throws {
+        struct Unreadable: Error {}
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        await AcceptedCorrections.apply(
+            pass: { .init(applied: 0, failed: [.init(invoice: "invoice 1042", reason: "It would not save.")]) },
+            problems: problems, now: CorrectionWorld.now)
+        let before = try #require(problems.open.first { $0.kind == .acceptedCorrectionNotApplied })
+
+        await AcceptedCorrections.apply(pass: { throw Unreadable() }, problems: problems,
+                                        now: CorrectionWorld.now.addingTimeInterval(86_400))
+
+        let after = try #require(problems.open.first { $0.kind == .acceptedCorrectionNotApplied })
+        #expect(after.sentence == before.sentence)
+        #expect(after.occurrences == 1)
+    }
+
+    @Test("a later launch that reads the corrections clears the could not check problem, whatever it finds")
+    func aLaterLaunchThatReadsClearsIt() async throws {
+        struct Unreadable: Error {}
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let id = Problem.identity(kind: .acceptedCorrectionsNotChecked, subject: nil)
+
+        await AcceptedCorrections.apply(pass: { throw Unreadable() }, problems: problems, now: CorrectionWorld.now)
+        await AcceptedCorrections.apply(pass: { .init(applied: 0) }, problems: problems,
+                                        now: CorrectionWorld.now.addingTimeInterval(86_400))
+        #expect(!problems.open.contains { $0.id == id })
+        #expect(problems.all.first { $0.id == id }?.resolutionReason
+            == "a later launch could check the corrections that went out")
+
+        await AcceptedCorrections.apply(pass: { throw Unreadable() }, problems: problems,
+                                        now: CorrectionWorld.now.addingTimeInterval(2 * 86_400))
+        await AcceptedCorrections.apply(
+            pass: { .init(applied: 0, failed: [.init(invoice: "invoice 1042", reason: "It would not save.")]) },
+            problems: problems, now: CorrectionWorld.now.addingTimeInterval(3 * 86_400))
+        #expect(!problems.open.contains { $0.id == id })
         #expect(problems.open.contains { $0.kind == .acceptedCorrectionNotApplied })
     }
 
