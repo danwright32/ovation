@@ -67,6 +67,7 @@ struct SentFolderCheckTests {
         SentFolderCheck(recorder: recorder ?? SentFolderRecorder(modelContainer: container),
                         mailbox: { access ?? mailbox.map(SentFolderMailbox.readable) ?? .notSignedIn },
                         problems: problems, now: now, mayRecord: probePassed,
+                        maySettleCorrections: probePassed,
                         invoicesPerPass: perPass, sleep: sleep)
     }
 
@@ -546,6 +547,15 @@ actor ReadsThatFail: SentFolderRecording {
 
     func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int {
         try await real.recordSharedNumber(number, now: now)
+    }
+
+    func correctionsToCheck() async throws -> [CorrectionToCheck] {
+        try await real.correctionsToCheck()
+    }
+
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+        -> CorrectionSender.FoundOutcome {
+        try await real.settleCorrection(lost, foundAt: foundAt, now: now)
     }
 }
 

@@ -23,6 +23,10 @@
 // so closing the duplicate frees the number and the next pass reads Gmail for the
 // invoice left on it.
 //
+// A LOST CORRECTION IS SETTLED BY THE CORRECTION SENDER (ovation#1002), the one
+// writer of a correction's send and its apply, under the money write gate the
+// apply needs. This lists the corrections to look for and hands it what was found.
+//
 // ASSUME IT RUNS TWICE, and beside Ovation's own send. Each write reads the invoice
 // afresh in a context of its own and acts only on the state it finds then, so a
 // second reading of the same finding, or one landing after the send settled, writes
@@ -50,6 +54,16 @@ struct StuckInvoice: Equatable, Sendable {
     let sharesItsNumber: Bool
 }
 
+/// A correction whose send Ovation never heard the answer to, to be looked for in
+/// Gmail's Sent folder (ovation#1002).
+struct CorrectionToCheck: Equatable, Sendable {
+    let invoice: PersistentIdentifier
+    let number: Int64
+    /// The attempt its send began: who it went to and when, which bound the
+    /// search, and which the settle must still find on the correction.
+    let attempt: SendAttempt
+}
+
 /// What `SentFolderCheck` reads and writes the store through, so a test can stand in a
 /// store whose reads fail.
 protocol SentFolderRecording: Sendable {
@@ -57,6 +71,9 @@ protocol SentFolderRecording: Sendable {
     func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) async throws -> Int
     func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int
     func stuck() async throws -> [StuckInvoice]
+    func correctionsToCheck() async throws -> [CorrectionToCheck]
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+        -> CorrectionSender.FoundOutcome
 }
 
 @ModelActor
@@ -130,6 +147,31 @@ actor SentFolderRecorder: SentFolderRecording {
                 return StuckInvoice(number: number, since: since, sharesItsNumber: (carriers[number] ?? 0) > 1)
             }
             .sorted { $0.number < $1.number }
+    }
+
+    /// Every correction whose send was begun and never settled, with what that send
+    /// carried, lowest invoice number first. One Dan answered for, or Gmail's
+    /// acceptance settled, is not listed.
+    func correctionsToCheck() throws -> [CorrectionToCheck] {
+        try modelContainer.reading { context in
+            try context.fetch(FetchDescriptor<InvoiceCorrection>()).compactMap { correction -> CorrectionToCheck? in
+                switch correction.sentStatus {
+                case .attempting, .couldNotDetermine: break
+                case .notSent, .sent: return nil
+                }
+                guard let attempt = correction.sendAttempt, let invoice = correction.invoice,
+                      let number = invoice.number else { return nil }
+                return CorrectionToCheck(invoice: invoice.persistentModelID, number: number, attempt: attempt)
+            }
+        }
+        .sorted { $0.number < $1.number }
+    }
+
+    /// Settles `lost`, found in Gmail's Sent folder at `foundAt`.
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+        -> CorrectionSender.FoundOutcome {
+        try await CorrectionSender(modelContainer: modelContainer)
+            .settleFoundInTheMailbox(lost.invoice, attempt: lost.attempt, foundAt: foundAt, now: now)
     }
 
     /// Open and numbered: the invoices a number is shared between.

@@ -42,8 +42,9 @@ protocol GmailMailboxReading: Sendable {
 
 /// Who a sent message must have been addressed to for it to count (PRD 1g).
 enum SentFolderAddressee: Equatable, Sendable {
-    /// The invoice's client. A sent message none of whose recipients is theirs is
-    /// ignored. What the app always asks with.
+    /// The invoice's client, or for a correction the addresses its own send went to.
+    /// A sent message none of whose recipients is theirs is ignored. What the app
+    /// always asks with.
     case client(ClientAddresses)
     /// Nobody in particular. The sent match probe's only, which is given numbers
     /// and reads no store. A sent message still has to carry a recipient that can
