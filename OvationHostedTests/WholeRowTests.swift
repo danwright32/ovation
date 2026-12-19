@@ -640,6 +640,7 @@ struct WholeRowTests {
         var taken: Set<String> = []
         var asked = 0
         let list = PopupList(choices: [PopupList.Choice(id: "rush", says: "Rush")],
+                             whenEmpty: .init(says: "There are no types yet."),
                              asks: "New type...", ask: { asked += 1 },
                              choose: { taken.insert($0.id) })
         let window = RealClick.host(list, size: CGSize(width: 186, height: 120))
@@ -655,6 +656,7 @@ struct WholeRowTests {
         var taken: Set<String> = []
         var asked = 0
         let list = PopupList(choices: [PopupList.Choice(id: "rush", says: "Rush")],
+                             whenEmpty: .init(says: "There are no types yet."),
                              asks: "New type...", ask: { asked += 1 },
                              choose: { taken.insert($0.id) })
         let window = RealClick.host(list, size: CGSize(width: 186, height: 120))

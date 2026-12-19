@@ -156,14 +156,27 @@ struct TypeChooser: View {
         .accessibilityLabel(chosen == nil ? "Choose a type" : "Type")
         .accessibilityValue(chosen ?? "")
         .popover(isPresented: $listIsOpen, arrowEdge: .bottom) {
-            PopupList(choices: types,
-                      asks: askNewType == nil ? nil : "New type...",
-                      ask: {
-                          listIsOpen = false
-                          askNewType?()
+            Self.list(types,
+                      askNewType: askNewType.map { ask in
+                          {
+                              listIsOpen = false
+                              ask()
+                          }
                       },
                       choose: choose)
         }
+    }
+
+    /// The types as the one list draws them, static so a test can open it with
+    /// nothing in it. A store can hold no type, and then the list says so above
+    /// the entry that makes one.
+    static func list(_ types: [PopupList.Choice], askNewType: (() -> Void)?,
+                     choose: @escaping (PopupList.Choice) -> Void) -> some View {
+        PopupList(choices: types,
+                  whenEmpty: .init(says: "There are no types yet."),
+                  asks: askNewType == nil ? nil : "New type...",
+                  ask: askNewType,
+                  choose: choose)
     }
 
     /// The chooser's face: bordered while it asks, shaded once it is answered.

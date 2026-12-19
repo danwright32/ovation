@@ -1146,6 +1146,8 @@ struct ShellView: View {
                     changeFromScratch: writeFromScratch == nil ? nil : { change in
                         Task { await changedFromScratch(change) }
                     },
+                    // The rail's own move to Clients, so the two cannot differ.
+                    openClients: { shell.go(to: .clients) },
                     answerTax: writeTaxStatus == nil ? nil : { client, status in
                         Task { await answered(client, status) }
                     },

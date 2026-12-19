@@ -317,6 +317,16 @@ struct ClientsView: View {
 
     // MARK: the standing payment terms (PRD 51j)
 
+    /// The payment terms as the one list draws them. Static so a test can open it
+    /// with nothing in it: it hangs in a popover, which no view tree test reaches.
+    /// `PaymentTerms.all` is a fixed list, so the sentence is never drawn today.
+    static func termList(_ rows: [PopupList.Choice],
+                         choose: @escaping (PopupList.Choice) -> Void) -> some View {
+        PopupList(choices: rows,
+                  whenEmpty: .init(says: "There are no payment terms to choose from."),
+                  choose: choose)
+    }
+
     @ViewBuilder
     private func termValue(_ page: ClientsPresenter.Page) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -328,7 +338,7 @@ struct ClientsView: View {
                         },
                         spoken: "Payment terms, \(page.paymentTerm.says)")
                 .popover(isPresented: $interaction.termsAreOpen, arrowEdge: .bottom) {
-                    PopupList(choices: PaymentTerms.all.map {
+                    Self.termList(PaymentTerms.all.map {
                         PopupList.Choice(id: $0.says, says: $0.says,
                                          isCurrent: $0 == page.paymentTerm)
                     }, choose: { choice in
