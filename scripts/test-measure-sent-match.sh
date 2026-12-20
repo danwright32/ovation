@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 38
+harness_begin "sent match probe tests" 46
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -43,6 +43,7 @@ fi
 SAME_FILES="$(python3 -B - <<'PY'
 import os
 pairs = [("SentFolderMatch.swift", "Ovation/Mail/SentFolderMatch.swift"),
+         ("ClientAddresses.swift", "Ovation/Domain/ClientAddresses.swift"),
          ("SentMatchProbePass.swift", "Ovation/Mail/SentMatchProbePass.swift"),
          ("StoreLocation.swift", "Ovation/App/StoreLocation.swift"),
          ("AppEnvironment.swift", "Ovation/App/AppEnvironment.swift")]
@@ -54,8 +55,8 @@ for name, app in pairs:
 print(same)
 PY
 )"
-check "the probe compiles the app's match, pass and sign in location, linked rather than copied (of 4)" \
-    "$SAME_FILES" "4"
+check "the probe compiles the app's match, the addresses it judges by, pass and sign in location, linked rather than copied (of 5)" \
+    "$SAME_FILES" "5"
 
 # THE PASS GOES WHERE THE INSTALLED APP READS IT: the app reads its standard defaults, which
 # for the installed build is the bundle identifier project.yml gives the app, and the probe
@@ -121,9 +122,10 @@ judge_on() {
 }
 
 # mailbox <file> <number:candidates>...
-# Candidates joined by +: S sent, D a draft, N a message with no labelIds field. X in place
-# of candidates is a Gmail that cannot be reached for that search, E one that answers 500.
-# A number not named has no candidates at all.
+# Candidates joined by +: S sent, to an address in its To header, R sent with no recipient
+# header at all, D a draft, N a message with no labelIds field. X in place of candidates is
+# a Gmail that cannot be reached for that search, E one that answers 500. A number not named
+# has no candidates at all.
 mailbox() {
     python3 -B - "$@" <<'PY'
 import json, sys
@@ -144,6 +146,9 @@ for spec in sys.argv[2:]:
         message = {"id": mid, "internalDate": "1700000000000"}
         if kind == "S":
             message["labelIds"] = ["SENT"]
+            message["payload"] = {"headers": [{"name": "To", "value": "Somebody <somebody@fixture.example>"}]}
+        elif kind == "R":
+            message["labelIds"] = ["SENT"]
         elif kind == "D":
             message["labelIds"] = ["DRAFT"]
         messages[mid] = message
@@ -162,6 +167,16 @@ check "every mark met is 0" "$MET_STATUS" "0"
 [ "$MET_STATUS" = "0" ] || head -n 20 <<< "$MET_OUT" | sed 's/^/        /'
 check "and it names the commit it was built from (1 = yes)" \
     "$(grep -c '^Probe built from commit ' <<< "$MET_OUT")" "1"
+# WHAT IT PRINTS BESIDE A NUMBER IS WHAT IT MEASURED. The probe knows no client, so it never
+# says what the app would record, which also depends on who the message was addressed to.
+check "it never claims what the app would record (0 = never)" \
+    "$(grep -c 'the app would record' <<< "$MET_OUT")" "0"
+check "and each number's reading says the addressee was not judged (of 8)" \
+    "$(grep -c -E '^[A-Z ]+ [0-9]+: [0-9]+ candidates; with the addressee not judged, ' <<< "$MET_OUT")" "8"
+check "a sent message says its recipients were read, and a draft that it was not asked (sent:draft)" \
+    "$(grep -c 'accepted as sent yes, recipients read yes$' <<< "$MET_OUT"):$(grep -c 'accepted as sent no, recipients read not asked$' <<< "$MET_OUT")" "5:1"
+check "and that every sent message carried a recipient is a mark it met (1 = yes)" \
+    "$(grep -c '^  Recipients present: met (sent with no recipient it could read: none)$' <<< "$MET_OUT")" "1"
 BUILT="$(xcrun swift build --package-path "$PACKAGE" --scratch-path "$BUILD" -c release --show-bin-path 2>/dev/null)/MeasureSentMatch"
 
 # 4: used wrongly, before anything is read.
@@ -208,6 +223,20 @@ mailbox "$WORK/unlabelled.json" 1201:S+D 1202:S+N 1203:S 1210:S 1211:S
 UNLABELLED="$(judge_on "$WORK/unlabelled.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; UNLABELLED_STATUS=$?
 check "a candidate with no labelIds is 1" "$UNLABELLED_STATUS" "1"
 check "and it is reported by id (1 = yes)" "$(grep -c 'Labels present: MISSED (without labelIds: m4)' <<< "$UNLABELLED")" "1"
+# THE APP COUNTS A SENT MESSAGE ONLY BY WHO IT WAS ADDRESSED TO, so a mailbox that returns
+# sent messages without their recipient headers is one the app records nothing from. A sent
+# message beside it that does carry them must not hide that.
+mailbox "$WORK/no-recipients.json" 1201:S+D 1202:S+R 1203:S 1210:S 1211:S
+NO_RECIPIENTS="$(judge_on "$WORK/no-recipients.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; NO_RECIPIENTS_STATUS=$?
+check "a sent message with no recipient that can be read is 1" "$NO_RECIPIENTS_STATUS" "1"
+check "and it is reported by id (1 = yes)" \
+    "$(grep -c 'Recipients present: MISSED (sent with no recipient it could read: m4)' <<< "$NO_RECIPIENTS")" "1"
+check "and its own line says its recipients were not read (1 = yes)" \
+    "$(grep -c '^  message m4: .*accepted as sent yes, recipients read no$' <<< "$NO_RECIPIENTS")" "1"
+mailbox "$WORK/only-no-recipients.json" 1201:S+D 1202:R 1203:S 1210:S 1211:S
+check "a number whose only sent message has no recipient is read as could not determine (1 = yes)" \
+    "$(judge_on "$WORK/only-no-recipients.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1 \
+        | grep -c ' 1202: 1 candidates; with the addressee not judged, the reading came to: could not determine (a sent candidate has no recipient it can read)$')" "1"
 
 # 2: UNMEASURED.
 check_exit "too few invoices sent from outside Ovation is 2" 2 \

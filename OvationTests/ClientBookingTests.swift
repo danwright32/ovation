@@ -69,6 +69,47 @@ struct ClientBookingTests {
         #expect(booked.first?.said == "Side by Side concert")
     }
 
+    @Test("a booking drafted with its booked times names them, though the shoot holds its day and no times to bill from")
+    func aDraftedBookingNamesItsBookedTimes() throws {
+        let world = try World()
+        let invoice = world.invoice("Side by Side concert", when: .dayOnly(try Self.day("2026-08-29")), booking: "A")
+        let shoot = try #require(invoice.shoots.first)
+        // 7:00 to 9:00 PM on 29 Aug in New York; the end is already 30 Aug in UTC.
+        shoot.bookedStartsAt = try Self.instant("2026-08-29T23:00:00Z")
+        shoot.bookedEndsAt = try Self.instant("2026-08-30T01:00:00Z")
+
+        let booked = ClientBooking.of(world.client)
+
+        #expect(booked == [ClientBooking(id: "A", day: try Self.day("2026-08-29"),
+                                         name: "Side by Side concert", times: "7:00 to 9:00 PM")])
+        #expect(booked.first?.said == "Side by Side concert, booked 7:00 to 9:00 PM")
+        #expect(shoot.shotFrom == nil && shoot.shotUntil == nil)
+    }
+
+    @Test("a shoot moved off the day it was booked for is named alone, not with times from another day")
+    func aMovedShootDropsItsBookedTimes() throws {
+        let world = try World()
+        let invoice = world.invoice("Side by Side concert", when: .dayOnly(try Self.day("2026-08-30")), booking: "A")
+        let shoot = try #require(invoice.shoots.first)
+        shoot.bookedStartsAt = try Self.instant("2026-08-29T23:00:00Z")
+        shoot.bookedEndsAt = try Self.instant("2026-08-30T01:00:00Z")
+
+        #expect(ClientBooking.of(world.client).first?.said == "Side by Side concert")
+    }
+
+    @Test("two drafted bookings on one day come in the order they were booked for")
+    func bookedTimesOrderOneDay() throws {
+        let world = try World()
+        let evening = world.invoice("Concert", when: .dayOnly(try Self.day("2026-08-22")), booking: "B")
+        let morning = world.invoice("Rehearsal", when: .dayOnly(try Self.day("2026-08-22")), booking: "C")
+        try #require(evening.shoots.first).bookedStartsAt = try Self.instant("2026-08-22T23:00:00Z")
+        try #require(evening.shoots.first).bookedEndsAt = try Self.instant("2026-08-23T00:00:00Z")
+        try #require(morning.shoots.first).bookedStartsAt = try Self.instant("2026-08-22T14:00:00Z")
+        try #require(morning.shoots.first).bookedEndsAt = try Self.instant("2026-08-22T15:00:00Z")
+
+        #expect(ClientBooking.of(world.client).map(\.id) == ["C", "B"])
+    }
+
     @Test("only shoots a booking made are marked: one typed onto an invoice made from scratch, another client's and one with no day are not")
     func onlyBookedShootsOfThisClient() throws {
         let world = try World()

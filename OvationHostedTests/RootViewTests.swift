@@ -263,7 +263,7 @@ struct RootViewTests {
         var clients: [Client] = []
         for i in 0..<count {
             let c = Client(name: "Client \(i)", taxStatus: .neverRecorded)
-            c.email = "c\(i)@example.example"
+            c.setEmail("c\(i)@example.example")
             clients.append(c)
         }
         return RosterPresenter(clients: clients, write: { _, _ in })

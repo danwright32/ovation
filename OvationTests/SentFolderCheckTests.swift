@@ -11,13 +11,19 @@ import Testing
 struct SentFolderCheckTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
-    private static let sentJSON = #"{"id":"m1","labelIds":["SENT"],"internalDate":"1794506400000"}"#
+    /// A message the mailbox sent to the address every invoice's client here has.
+    private static let sentJSON = sent(to: "booker@client.example")
+
+    private static func sent(to address: String) -> String {
+        #"{"id":"m1","labelIds":["SENT"],"internalDate":"1794506400000","payload":{"headers":[{"name":"To","value":"\#(address)"}]}}"#
+    }
 
     @discardableResult
     private static func add(_ status: SentStatus, number: Int64, to container: ModelContainer) throws
         -> PersistentIdentifier {
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        client.setEmail("booker@client.example")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography,
                               invoiceDate: BusinessCalendar.day(forKey: "2026-11-12"),
@@ -78,6 +84,25 @@ struct SentFolderCheckTests {
 
         #expect(try Self.status(id, in: container)
             == .sent(route: .foundInTheMailbox, at: Date(timeIntervalSince1970: 1_794_506_400)))
+    }
+
+    /// ovation#1017, PRD 1g. The test email left in Gmail Sent under a number a real
+    /// invoice later takes: found, really sent, and not the client's.
+    @Test("a pass ignores a sent message not addressed to the invoice's client: a draft stays a draft, and one it could not determine becomes a draft again")
+    func apassIgnoresAMessageToSomebodyElse() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let draft = try Self.add(.notSent, number: 1_123, to: container)
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.sent(to: "dan.own@icloud.example")])
+
+        await Self.check(container, mailbox: mailbox).pass()
+
+        #expect(try Self.status(draft, in: container) == .notSent)
+        #expect(await mailbox.messagesRead == ["m1"], "the message was never read, so nothing was judged")
+
+        let other = try OvationSchema.container(inMemory: true)
+        let unsure = try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: other)
+        await Self.check(other, mailbox: mailbox).pass()
+        #expect(try Self.status(unsure, in: other) == .notSent)
     }
 
     @Test("with no way to read Gmail, a pass reads nothing and writes nothing")
@@ -153,8 +178,8 @@ struct SentFolderCheckTests {
     }
 
     /// The steps the shared number sentence names, walked as Dan would: Mark unsent on
-    /// the duplicate, cancel it at once, and the next pass reads Gmail for the other.
-    @Test("following the shared number sentence at once frees the number for the next pass")
+    /// the duplicate, cancel it, and the next pass reads Gmail for the other.
+    @Test("following the shared number sentence back to back frees the number for the next pass")
     func followingTheSharedNumberSentenceEndsIt() async throws {
         let container = try OvationSchema.container(inMemory: true)
         let left = try Self.add(.notSent, number: 1_123, to: container)
@@ -173,23 +198,28 @@ struct SentFolderCheckTests {
             == .sent(route: .foundInTheMailbox, at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
 
-    /// Why the sentence says at once: the shared number rule cannot tell a draft Dan
-    /// has just marked unsent from any other, so a pass between the two steps makes
-    /// it could not determine again, and cancel refuses it until he marks it again.
-    @Test("a pass between Mark unsent and cancel puts the duplicate back to could not determine")
-    func aPassBetweenTheStepsUndoesMarkUnsent() async throws {
+    /// ovation#933. The sentence's steps work whenever the check runs: Ovation keeps
+    /// that Dan marked the duplicate unsent, so a pass between his two steps leaves
+    /// it a draft and cancel takes it.
+    @Test("a pass between Mark unsent and cancel leaves the duplicate a draft, and cancel then takes it")
+    func aPassBetweenTheStepsKeepsMarkUnsent() async throws {
         let container = try OvationSchema.container(inMemory: true)
-        try Self.add(.notSent, number: 1_123, to: container)
+        let left = try Self.add(.notSent, number: 1_123, to: container)
         let duplicate = try Self.add(.notSent, number: 1_123, to: container)
-        let check = Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:]))
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.sentJSON])
+        let check = Self.check(container, mailbox: mailbox)
         await check.pass()
 
         try await SendSettler(modelContainer: container).markNotSent(duplicate)
         await check.pass()
 
-        #expect(try Self.status(duplicate, in: container) == .couldNotDetermine(checkedAt: Self.noon))
-        #expect(SentFolderCheck.sentence(number: 1_123, sharesItsNumber: true)
-            .contains("then cancel it at once"))
+        #expect(try Self.status(duplicate, in: container) == .notSent)
+        try await InvoiceCloser(modelContainer: container).cancel(
+            duplicate, reason: "the duplicate", on: .stamping(Self.noon), now: Self.noon)
+        await check.pass()
+        #expect(try Self.status(left, in: container)
+            == .sent(route: .foundInTheMailbox, at: Date(timeIntervalSince1970: 1_794_506_400)))
+        #expect(!SentFolderCheck.sentence(number: 1_123, sharesItsNumber: true).contains("at once"))
     }
 
     @Test("a number on two invoices is decided from the store even with no way to read Gmail")
