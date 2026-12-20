@@ -536,6 +536,7 @@ struct CorrectionReviewTests {
 
         await AcceptedCorrections.apply(pass: { throw Unreadable() }, problems: problems,
                                         now: CorrectionWorld.now.addingTimeInterval(2 * 86_400))
+        #expect(problems.open.contains { $0.id == id })
         await AcceptedCorrections.apply(
             pass: { .init(applied: 0, failed: [.init(invoice: "invoice 1042", reason: "It would not save.")]) },
             problems: problems, now: CorrectionWorld.now.addingTimeInterval(3 * 86_400))
