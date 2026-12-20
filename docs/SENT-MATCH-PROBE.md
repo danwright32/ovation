@@ -128,6 +128,8 @@ could not read Gmail records nothing.
   those two booleans.
 - **A draft accepted, or a missing `labelIds` field**: the shared predicate or the requested
   format is wrong, and nothing ships on it until that is fixed in backstage.
+- **A miss under Recipients present**: Gmail did not return the To, Cc and Bcc headers, so
+  Ovation would record nothing from Gmail Sent. Nothing ships on that path until it does.
 - **UNMEASURED**: not a pass. Add the cases or the draft control and run again.
 
 ## How to run it again
