@@ -1,0 +1,327 @@
+import Foundation
+import SwiftData
+import Testing
+
+/// ovation#1002. The hourly Gmail check, whose first pass runs at launch, settling
+/// a correction whose send Ovation lost track of by finding it in Gmail's Sent
+/// folder with the correction's own search.
+///
+/// GMAIL IS A STAND IN answering each search by its query, so the invoice's search
+/// and the correction's cannot answer for each other. THE CLOCK IS INJECTED, so no
+/// case waits for real.
+@MainActor
+struct LostCorrectionSearchTests {
+
+    private typealias Fixture = CorrectionSenderTests
+
+    /// When Gmail says the lost correction went: just after its send began.
+    private static let foundAt = Fixture.later.addingTimeInterval(30)
+    /// When the check runs and when it was started, two hours after the send began.
+    private static let checkedAt = CorrectionWorld.now.addingTimeInterval(7_200)
+    private static let query = SentFolderMatch.correctionQuery(for: 1_042)
+
+    /// One message as Gmail answers it, sent to the correction's recipient unless
+    /// told otherwise.
+    private static func message(_ id: String, at moment: Date, to address: String = "booker@client.example",
+                                labels: [String] = ["SENT"]) -> String {
+        let millis = Int64(moment.timeIntervalSince1970 * 1_000)
+        let labelled = labels.map { "\"\($0)\"" }.joined(separator: ",")
+        return #"{"id":"\#(id)","labelIds":[\#(labelled)],"internalDate":"\#(millis)","payload":{"headers":[{"name":"To","value":"\#(address)"}]}}"#
+    }
+
+    /// The mailbox holding the lost correction, found by its own search.
+    private static func holdingTheCorrection() -> QueryMailbox {
+        QueryMailbox(answers: [query: ["c1"]], messages: ["c1": message("c1", at: foundAt)])
+    }
+
+    private static func check(_ world: CorrectionWorld, _ mailbox: QueryMailbox?,
+                              recorder: (any SentFolderRecording)? = nil,
+                              problems: ProblemsStore = ProblemsStore(journal: InMemoryProblemsJournal()),
+                              now: @escaping () -> Date = { checkedAt }, launchedAt: Date = checkedAt,
+                              perPass: Int = 50,
+                              correctionsPassed: @escaping @MainActor () -> Bool = { true }) -> SentFolderCheck {
+        SentFolderCheck(recorder: recorder ?? SentFolderRecorder(modelContainer: world.container),
+                        mailbox: { mailbox.map { .readable($0) } ?? .notSignedIn },
+                        problems: problems, now: now, mayRecord: { true },
+                        maySettleCorrections: correctionsPassed, launchedAt: launchedAt,
+                        invoicesPerPass: perPass, sleep: { _ in throw CancellationError() })
+    }
+
+    /// The lost correction is still waiting, unsettled, its charges not on the invoice.
+    private static func expectStillWaiting(_ invoice: Invoice, in world: CorrectionWorld,
+                                           charging before: InvoiceCharges) throws {
+        let read = try world.reread(invoice)
+        let correction = try #require(read.correction)
+        guard case .unconfirmed = correction.waiting else {
+            Issue.record("expected the correction still unconfirmed, got \(correction.sentStatus)")
+            return
+        }
+        #expect(read.charges == before)
+        #expect(try Fixture.corrections(on: invoice, in: world).isEmpty)
+    }
+
+    @Test("a lost correction found in Sent is applied once and recorded as found there, however many passes and launches find it")
+    func afoundCorrectionIsAppliedOnce() async throws {
+        let (world, invoice, sheet) = try await Fixture.unsettled()
+        let mailbox = Self.holdingTheCorrection()
+        let listedOnce = FirstListAgain(world.container)
+        let hourly = Self.check(world, mailbox, recorder: listedOnce)
+
+        await hourly.pass()
+        // The same list again, read before the first settle: the same message is
+        // found a second time.
+        await hourly.pass()
+        await Self.check(world, mailbox, now: { Self.checkedAt.addingTimeInterval(3_600) }).pass()
+
+        #expect(await listedOnce.outcomes == [.applied, .nothingToSettle])
+        #expect(await mailbox.queries == [Self.query, Self.query])
+        let read = try world.reread(invoice)
+        #expect(read.correction == nil)
+        #expect(read.charges == sheet.charges)
+        let messages = try Fixture.corrections(on: invoice, in: world)
+        #expect(messages.count == 1)
+        #expect(messages.first?.establishedBy == .foundInTheMailbox)
+        #expect(messages.first?.appliedAt == Self.checkedAt)
+        #expect(messages.first?.sentAt == Self.foundAt)
+    }
+
+    @Test("a search that matches nothing leaves the correction waiting")
+    func asearchThatMatchesNothingLeavesItWaiting() async throws {
+        let (world, invoice, _) = try await Fixture.unsettled()
+        let before = try world.reread(invoice).charges
+        let mailbox = QueryMailbox()
+
+        await Self.check(world, mailbox).pass()
+
+        #expect(await mailbox.queries == [Self.query])
+        try Self.expectStillWaiting(invoice, in: world, charging: before)
+    }
+
+    @Test("a search that matches only a message that is not the correction leaves it waiting",
+          arguments: ["an earlier correction", "a draft", "a message to somebody else", "the first send"])
+    func amessageThatIsNotTheCorrectionLeavesItWaiting(shape: String) async throws {
+        let (world, invoice, _) = try await Fixture.unsettled()
+        let before = try world.reread(invoice).charges
+        let mailbox: QueryMailbox
+        switch shape {
+        case "an earlier correction":
+            mailbox = QueryMailbox(answers: [Self.query: ["old"]],
+                                   messages: ["old": Self.message("old", at: CorrectionWorld.firstSentAt)])
+        case "a draft":
+            mailbox = QueryMailbox(answers: [Self.query: ["d1"]],
+                                   messages: ["d1": Self.message("d1", at: Self.foundAt, labels: ["DRAFT"])])
+        case "a message to somebody else":
+            mailbox = QueryMailbox(answers: [Self.query: ["t1"]],
+                                   messages: ["t1": Self.message("t1", at: Self.foundAt, to: "dan.own@icloud.example")])
+        default:
+            // The invoice's own search would find its first send; the correction's never asks it.
+            mailbox = QueryMailbox(answers: [SentFolderMatch.query(for: 1_042): ["i1"]],
+                                   messages: ["i1": Self.message("i1", at: Self.foundAt)])
+        }
+
+        await Self.check(world, mailbox).pass()
+
+        try Self.expectStillWaiting(invoice, in: world, charging: before)
+    }
+
+    @Test("a Gmail that cannot be reached settles nothing")
+    func anunreachableGmailSettlesNothing() async throws {
+        let (world, invoice, _) = try await Fixture.unsettled()
+        let before = try world.reread(invoice).charges
+
+        await Self.check(world, QueryMailbox(unreachable: true)).pass()
+
+        try Self.expectStillWaiting(invoice, in: world, charging: before)
+    }
+
+    @Test("until the sent match probe has passed for corrections, the check does not look for a lost correction")
+    func beforeTheCorrectionsPassNothingIsSearched() async throws {
+        let (world, invoice, _) = try await Fixture.unsettled()
+        let before = try world.reread(invoice).charges
+        let mailbox = Self.holdingTheCorrection()
+        let throwaway = try ThrowawayDefaults()
+        let pass = SentMatchProbePass(defaults: throwaway.defaults)
+        pass.record(at: Self.checkedAt)
+        let check = Self.check(world, mailbox, correctionsPassed: { pass.hasPassedForCorrections })
+
+        await check.pass()
+
+        #expect(await mailbox.queries.isEmpty, "the invoice pass alone let the correction be searched")
+        try Self.expectStillWaiting(invoice, in: world, charging: before)
+
+        pass.recordForCorrections(at: Self.checkedAt)
+        await check.pass()
+
+        #expect(try world.reread(invoice).correction == nil)
+    }
+
+    @Test("a send begun since the check started is looked for only once it cannot still be under way")
+    func asendBegunThisSessionWaitsUntilItCannotBeUnderWay() async throws {
+        let (world, invoice, sheet) = try await Fixture.unsettled()
+        let before = try world.reread(invoice).charges
+        let mailbox = Self.holdingTheCorrection()
+        let clock = HandClock(Fixture.later.addingTimeInterval(SentFolderCheck.sendUnderWayAtMost - 1))
+        let check = Self.check(world, mailbox, now: { clock.now }, launchedAt: Fixture.later.addingTimeInterval(-60))
+
+        await check.pass()
+
+        #expect(await mailbox.queries.isEmpty)
+        try Self.expectStillWaiting(invoice, in: world, charging: before)
+
+        clock.now = Fixture.later.addingTimeInterval(SentFolderCheck.sendUnderWayAtMost)
+        await check.pass()
+
+        #expect(try world.reread(invoice).charges == sheet.charges)
+    }
+
+    @Test("a send begun before this launch is looked for at once, however recent")
+    func asendLostBeforeTheLaunchIsSearchedAtOnce() async throws {
+        let (world, invoice, sheet) = try await Fixture.unsettled()
+        let launch = Fixture.later.addingTimeInterval(60)
+
+        await Self.check(world, Self.holdingTheCorrection(), now: { launch }, launchedAt: launch).pass()
+
+        #expect(try world.reread(invoice).charges == sheet.charges)
+    }
+
+    @Test("a correction Dan answered for is not looked for, and stays recorded as his answer")
+    func acorrectionDanAnsweredIsNotSearched() async throws {
+        let (world, invoice, _) = try await Fixture.unsettled()
+        try await CorrectionSender(modelContainer: world.container)
+            .itWentOut(invoice.persistentModelID, now: CorrectionWorld.now.addingTimeInterval(600))
+        let mailbox = Self.holdingTheCorrection()
+
+        await Self.check(world, mailbox).pass()
+
+        #expect(await mailbox.queries.isEmpty)
+        #expect(try Fixture.corrections(on: invoice, in: world).map(\.establishedBy) == [.danSaidSo])
+    }
+
+    @Test("a pass looks for at most its bound of lost corrections, and the next pass takes up the rest")
+    func apassIsBounded() async throws {
+        let (world, invoice, _) = try await Fixture.unsettled()
+        let attempt = try #require(try world.reread(invoice).correction?.sendAttempt)
+        let listed = [1_201, 1_202, 1_203].map {
+            CorrectionToCheck(invoice: invoice.persistentModelID, number: $0, attempt: attempt)
+        }
+        let mailbox = QueryMailbox()
+        let check = Self.check(world, mailbox, recorder: Listing(world.container, corrections: listed), perPass: 2)
+
+        await check.pass()
+        #expect(await mailbox.queries.count == 2)
+        await check.pass()
+
+        #expect(Set(await mailbox.queries) == Set([1_201, 1_202, 1_203].map { SentFolderMatch.correctionQuery(for: $0) }))
+    }
+
+    @Test("a pass that cannot read the lost corrections raises it, rather than taking it for none")
+    func afailedCorrectionsReadIsRaised() async throws {
+        let (world, _, _) = try await Fixture.unsettled()
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+
+        await Self.check(world, QueryMailbox(), recorder: Listing(world.container, corrections: nil),
+                         problems: problems).pass()
+
+        let raised = problems.open.filter { $0.kind == .sendCheckCouldNotReadInvoices }
+        #expect(raised.count == 1)
+        #expect(raised.first?.sentence.contains("the store is locked") == true)
+    }
+}
+
+/// A mailbox answering each search from its own list, recording what it was asked.
+actor QueryMailbox: GmailMailboxReading {
+    private let answers: [String: [String]]
+    private let messages: [String: String]
+    private let unreachable: Bool
+    private(set) var queries: [String] = []
+
+    init(answers: [String: [String]] = [:], messages: [String: String] = [:], unreachable: Bool = false) {
+        self.answers = answers
+        self.messages = messages
+        self.unreachable = unreachable
+    }
+
+    func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {
+        queries.append(query)
+        if unreachable { throw GmailReadFailure.unreachable }
+        return SentFolderSearchPage(messageIDs: Array((answers[query] ?? []).prefix(maxResults)), hasMore: false)
+    }
+
+    func message(_ id: String) async throws -> Data {
+        guard let json = messages[id] else { throw GmailReadFailure.answered(status: 404) }
+        return Data(json.utf8)
+    }
+}
+
+/// The real recorder, but every pass is handed the lost corrections the first pass
+/// read, so a later pass finds a correction an earlier one already settled.
+actor FirstListAgain: SentFolderRecording {
+    private let real: SentFolderRecorder
+    private var first: [CorrectionToCheck]?
+    private(set) var outcomes: [CorrectionSender.FoundOutcome] = []
+
+    init(_ container: ModelContainer) { real = SentFolderRecorder(modelContainer: container) }
+
+    func correctionsToCheck() async throws -> [CorrectionToCheck] {
+        if let first { return first }
+        let read = try await real.correctionsToCheck()
+        first = read
+        return read
+    }
+
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+        -> CorrectionSender.FoundOutcome {
+        let outcome = try await real.settleCorrection(lost, foundAt: foundAt, now: now)
+        outcomes.append(outcome)
+        return outcome
+    }
+
+    func numbersToCheck() async throws -> [InvoiceToCheck] { try await real.numbersToCheck() }
+    func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) async throws -> Int {
+        try await real.record(verdict, number: number, now: now)
+    }
+    func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int {
+        try await real.recordSharedNumber(number, now: now)
+    }
+    func stuck() async throws -> [StuckInvoice] { try await real.stuck() }
+}
+
+/// The real recorder, listing the lost corrections it is given, or failing to read
+/// them where it is given none.
+actor Listing: SentFolderRecording {
+    struct Unreadable: LocalizedError { var errorDescription: String? { "the store is locked" } }
+
+    private let real: SentFolderRecorder
+    private let corrections: [CorrectionToCheck]?
+
+    init(_ container: ModelContainer, corrections: [CorrectionToCheck]?) {
+        real = SentFolderRecorder(modelContainer: container)
+        self.corrections = corrections
+    }
+
+    func correctionsToCheck() async throws -> [CorrectionToCheck] {
+        guard let corrections else { throw Unreadable() }
+        return corrections
+    }
+
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+        -> CorrectionSender.FoundOutcome {
+        try await real.settleCorrection(lost, foundAt: foundAt, now: now)
+    }
+
+    func numbersToCheck() async throws -> [InvoiceToCheck] { try await real.numbersToCheck() }
+    func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) async throws -> Int {
+        try await real.record(verdict, number: number, now: now)
+    }
+    func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int {
+        try await real.recordSharedNumber(number, now: now)
+    }
+    func stuck() async throws -> [StuckInvoice] { try await real.stuck() }
+}
+
+/// A moment a case moves by hand.
+@MainActor
+private final class HandClock {
+    var now: Date
+    init(_ now: Date) { self.now = now }
+}

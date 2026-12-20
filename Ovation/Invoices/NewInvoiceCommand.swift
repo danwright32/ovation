@@ -54,7 +54,8 @@ final class NewInvoiceCommand {
             let why = whyItCannotRun(container: container)
                 ?? "Ovation could not start a new invoice and cannot say why, which is a "
                  + "fault in Ovation."
-            _ = problems.raise(kind: .newInvoiceNotMade, subject: nil, sentence: why, now: now)
+            _ = problems.raise(kind: .newInvoiceNotMade, subject: nil, sentence: why, now: now,
+                               ifOpenAndRead: .showAgain)
             return nil
         }
         return Task { @MainActor in
@@ -67,7 +68,7 @@ final class NewInvoiceCommand {
             } catch {
                 _ = problems.raise(kind: .newInvoiceNotMade, subject: nil,
                                    sentence: "A new invoice could not be made: \(error)",
-                                   now: now)
+                                   now: now, ifOpenAndRead: .showAgain)
             }
         }
     }

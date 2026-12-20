@@ -34,6 +34,9 @@ struct ClientsView: View {
     var writeTerm: ((PersistentIdentifier, PaymentTerm) async -> String?)?
     /// Saying a shared address is correct.
     var acknowledgeShared: ((PersistentIdentifier) async -> String?)?
+    /// Removing an address the client used before (PRD 38d). Nil where nothing
+    /// can write, and then Remove is drawn with nothing to press.
+    var removePastAddress: ((PersistentIdentifier, String) async -> String?)?
     /// Opening an invoice from its row in the client's history, on the invoice
     /// screen the invoice list opens (PRD 13c). Nil where nothing can open one,
     /// and then a row is its facts alone, with no chevron promising a way in.
@@ -57,7 +60,7 @@ struct ClientsView: View {
     /// way to reach what its `@State` does (see `Inspection`).
     let inspection = Inspection<Self>()
 
-    enum Saving: Equatable { case tax, term, shared }
+    enum Saving: Equatable { case tax, term, shared, pastAddress(String) }
 
     /// The names column, the design record's fixed 240.
     static let namesWidth = OvationWindow.clientNamesWidth
@@ -90,6 +93,10 @@ struct ClientsView: View {
         // a refusal, none of which move the focus on their own.
         .onChange(of: interaction.asking?.sentence) { _, said in
             if let said { announce(said) }
+        }
+        .onChange(of: interaction.removing) { _, address in
+            let line = presenter.page(for: selected)?.usedBefore.first { $0.address == address }
+            if let asked = line?.asking { announce(asked) }
         }
         .onChange(of: saving) { _, now in
             if now != nil { announce("Saving") }
@@ -185,6 +192,9 @@ struct ClientsView: View {
                             .foregroundStyle(OvationPalette.faint)
                     }
                 }
+                if !page.usedBefore.isEmpty {
+                    usedBefore(page)
+                }
                 if let bookedBy = page.bookedBy {
                     fact("Booked by") { Text(bookedBy).foregroundStyle(OvationPalette.ink) }
                 }
@@ -222,14 +232,7 @@ struct ClientsView: View {
     }
 
     private func fact(_ label: String, @ViewBuilder value: () -> some View) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text(label)
-                .foregroundStyle(OvationPalette.faint)
-                .frame(width: 128, alignment: .leading)
-            value()
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 13.5))
+        ClientFact(label: label, value: value)
     }
 
     @ViewBuilder
@@ -256,6 +259,37 @@ struct ClientsView: View {
         }
     }
 
+    // MARK: addresses used before (ovation#1055, PRD 38d, 38e)
+
+    /// The addresses the client used before, each with its Remove, which asks first
+    /// in its line (`ClientUsedBefore`), so only the second Remove writes.
+    private func usedBefore(_ page: ClientsPresenter.Page) -> some View {
+        var savingAddress: String?
+        if case .pastAddress(let address) = saving { savingAddress = address }
+        return ClientUsedBefore(
+            lines: page.usedBefore, removing: interaction.removing, saving: savingAddress,
+            pressRemove: removePastAddress == nil || saving != nil ? nil : { address in
+                interaction.pressRemove(address)
+                refused = nil
+            },
+            confirm: removePress(on: page),
+            keep: { interaction.keepAddress() })
+    }
+
+    /// The second Remove: the write, with Saving on the line until it lands.
+    private func removePress(on page: ClientsPresenter.Page) -> (() -> Void)? {
+        guard let removePastAddress, saving == nil else { return nil }
+        return {
+            guard let address = interaction.confirmRemove() else { return }
+            saving = .pastAddress(address)
+            refused = nil
+            Task {
+                refused = await removePastAddress(page.storeID, address)
+                saving = nil
+            }
+        }
+    }
+
     // MARK: the sales tax, corrected here (ovation#482, PRD 51j1)
 
     /// THE VALUE IS THE CONTROL (Dan, 2026-09-26, "Follow the terms precedent"):
@@ -277,7 +311,7 @@ struct ClientsView: View {
                     }
                 }
             }
-            if saving == .tax { savingWord }
+            if saving == .tax { Self.savingWord }
         }
     }
 
@@ -353,11 +387,12 @@ struct ClientsView: View {
                         }
                     })
                 }
-            if saving == .term { savingWord }
+            if saving == .term { Self.savingWord }
         }
     }
 
-    private var savingWord: some View {
+    /// Said beside the thing a write in flight changes.
+    static var savingWord: some View {
         Text("Saving")
             .font(.system(size: 12))
             .foregroundStyle(OvationPalette.quiet)
@@ -368,7 +403,7 @@ struct ClientsView: View {
     private func sharedAddress(_ page: ClientsPresenter.Page) -> some View {
         SharedAddressNotice(said: page.sharedSaid, open: { selected = $0 }) {
             if saving == .shared {
-                savingWord
+                Self.savingWord
             } else {
                 ActionWord(word: "That is correct", size: 12.5,
                            press: acknowledgeShared == nil || saving != nil ? nil : {

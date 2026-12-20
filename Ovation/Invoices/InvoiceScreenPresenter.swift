@@ -512,6 +512,22 @@ final class InvoiceScreenPresenter {
     /// correction's, and every figure the client was told is read from the invoice.
     let correction: Correcting?
 
+    /// The question Remove asks before a shoot comes off, and what it changes.
+    struct ShootRemoval: Equatable {
+        let question: String
+        /// The lines that come off with it and the total that is left, worked out
+        /// from what the correction or the draft holds now.
+        let consequence: String
+        /// Whether the answers say what happens to the shoot's booking, which only a
+        /// draft's shoot from a booking asks (ovation#1053, PRD 11s).
+        var asksAboutItsBooking = false
+    }
+
+    /// What Remove at the end of each shoot's row of a draft asks, by the shoot's id
+    /// in the draft's charges (ovation#1053, PRD 11r). Empty on anything but an
+    /// unsent draft, and without the only shoot, which stays.
+    let draftRemovals: [UUID: ShootRemoval]
+
     struct Correcting: Equatable {
         /// One shoot's day, with the word that changes it.
         struct ShootDay: Identifiable, Equatable {
@@ -526,14 +542,6 @@ final class InvoiceScreenPresenter {
             /// What Remove at the end of its row asks, or nil where the shoot is
             /// the correction's only one, which stays (ovation#992, PRD 11l).
             var removal: ShootRemoval?
-        }
-
-        /// The question Remove asks before a shoot comes off, and what it changes.
-        struct ShootRemoval: Equatable {
-            let question: String
-            /// The lines that come off with it and the total that is left, worked
-            /// out from what the correction holds now.
-            let consequence: String
         }
 
         /// Above the client's name: that this is a correction and is not sent, and
@@ -638,9 +646,11 @@ final class InvoiceScreenPresenter {
         let waiting = invoice.correction
         let drawn = waiting.map { Drawn($0, on: invoice) } ?? Drawn(invoice)
         let mayChange = waiting.map { !$0.sendMayHaveGone } ?? false
+        // A DRAFT IS CHANGED BY THE CORRECTION'S OWN CONTROLS (ovation#1053, PRD 11r).
+        let draftMayChange = waiting == nil && invoice.sentStatus == .notSent && invoice.closure == nil
         shoot = Self.shootLine(drawn)
         lines = Self.rows(of: drawn) { line in
-            guard mayChange, line.shootID == nil else { return nil }
+            guard mayChange || draftMayChange, line.shootID == nil else { return nil }
             // The figure's formatter writes no sign, and a field that dropped one
             // would turn an amount taken off into a charge on Save.
             func typed(_ money: Money) -> String { (money < .zero ? "-" : "") + PDFText.amount(money) }
@@ -738,6 +748,11 @@ final class InvoiceScreenPresenter {
         correction = waiting.map {
             Self.correcting($0, on: invoice, drawn: drawn, sends: standing, today: today)
         }
+        draftRemovals = draftMayChange
+            ? drawn.charges.shoots.reduce(into: [:]) { found, shoot in
+                found[shoot.id] = Self.removal(of: shoot, from: drawn.charges, onADraft: true)
+            }
+            : [:]
         fromScratch = invoice.isADraftFromScratch
             ? FromScratchHead(
                 clients: clients.map { read in
@@ -967,7 +982,7 @@ final class InvoiceScreenPresenter {
                     shoot: timed.shoot.id, name: timed.shoot.name,
                     day: day.flatMap(BusinessCalendar.shortDate) ?? "",
                     example: day ?? today,
-                    removal: removal(of: timed.shoot, from: drawn.charges))
+                    removal: removal(of: timed.shoot, from: drawn.charges, onADraft: false))
             } : [],
             discardQuestion: CorrectInvoice.discardQuestion(number: invoice.number),
             discardConsequence: CorrectInvoice.discardConsequence(number: invoice.number, total: told),
@@ -980,14 +995,18 @@ final class InvoiceScreenPresenter {
             accepted: accepted)
     }
 
-    /// What Remove asks of one shoot (D24): the shoot and its date, every line that
-    /// comes off with it, and the total left. Nil where the rule keeps the shoot.
+    /// What Remove asks of one shoot (D24, D29, D33): the shoot and its date, every
+    /// line that comes off with it, and the total left, and on a draft, of a shoot
+    /// from a booking, that the booking is then billed nowhere unless Dan says so.
+    /// Nil where the rule keeps the shoot.
     ///
-    /// ASKED OF THE SAME RULE THE CORRECTOR RUNS, `InvoiceCharges.removingShoot`,
+    /// ASKED OF THE SAME RULE THE WRITERS RUN, `InvoiceCharges.removingShoot`,
     /// so the lines named and the total said are the ones Remove the shoot leaves.
-    private static func removal(of shoot: InvoiceCharges.Shoot,
-                                from charges: InvoiceCharges) -> Correcting.ShootRemoval? {
+    private static func removal(of shoot: InvoiceCharges.Shoot, from charges: InvoiceCharges,
+                                onADraft: Bool) -> ShootRemoval? {
         guard let left = try? charges.removingShoot(shoot.id) else { return nil }
+        let from = onADraft ? "this draft" : "the correction"
+        let asksAboutItsBooking = onADraft && shoot.bookingKey != nil
         let date = shoot.when.flatMap { BusinessCalendar.shortDate($0.day) }
         let going = charges.lines.filter { $0.shootID == shoot.id }.map { line -> String in
             guard let hours = charges.billedHours(of: line) else { return line.summary }
@@ -996,16 +1015,19 @@ final class InvoiceScreenPresenter {
         }
         let lines: String
         switch going.count {
-        case 0: lines = "Nothing it prices comes off the correction"
-        case 1: lines = "Its line, \(going[0]), comes off the correction"
+        case 0: lines = "Nothing it prices comes off \(from)"
+        case 1: lines = "Its line, \(going[0]), comes off \(from)"
         default:
             lines = "Its lines, \(going.dropLast().joined(separator: ", ")) and \(going.last ?? ""), "
-                + "come off the correction"
+                + "come off \(from)"
         }
         let total = priceOrNil(left.pricing.total).map { ", and the total becomes \($0)." }
             ?? ", and its total is worked out once every shoot left has its times."
-        return Correcting.ShootRemoval(question: "Remove \(shoot.name)\(date.map { ", \($0)" } ?? "")?",
-                                       consequence: lines + total)
+        let consequence = asksAboutItsBooking
+            ? "It came from a booking. \(lines)\(total) Its booking is then billed nowhere unless you say so."
+            : lines + total
+        return ShootRemoval(question: "Remove \(shoot.name)\(date.map { ", \($0)" } ?? "")?",
+                            consequence: consequence, asksAboutItsBooking: asksAboutItsBooking)
     }
 
     /// THE ROUNDING IS NEVER SILENT, AND IT SAYS WHICH RULE MOVED THE FIGURE, which

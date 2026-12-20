@@ -504,6 +504,25 @@ struct CorrectionReviewTests {
         #expect(problems.open.filter { $0.kind == .acceptedCorrectionsNotChecked }.count == 1)
     }
 
+    @Test("a later launch that cannot check for a new reason updates a read could not check problem and leaves it read")
+    func aReadCouldNotCheckTakesTheNewReasonQuietly() async throws {
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let first = NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "the first reason"])
+        let second = NSError(domain: "test", code: 2, userInfo: [NSLocalizedDescriptionKey: "the second reason"])
+        let later = CorrectionWorld.now.addingTimeInterval(86_400)
+        await AcceptedCorrections.apply(pass: { throw first }, problems: problems, now: CorrectionWorld.now)
+        let raised = try #require(problems.open.first { $0.kind == .acceptedCorrectionsNotChecked })
+        _ = problems.acknowledge(raised.id, now: CorrectionWorld.now)
+
+        await AcceptedCorrections.apply(pass: { throw second }, problems: problems, now: later)
+
+        let after = try #require(problems.open.first { $0.kind == .acceptedCorrectionsNotChecked })
+        #expect(after.sentence == AcceptedCorrections.couldNotCheck(reason: "the second reason"))
+        #expect(after.lastRaised == later)
+        #expect(after.occurrences == 2)
+        #expect(after.acknowledgedAt == CorrectionWorld.now)
+    }
+
     @Test("a failed check leaves a launch's earlier could not apply as it was said")
     func aFailedCheckLeavesCouldNotApplyAlone() async throws {
         struct Unreadable: Error {}
