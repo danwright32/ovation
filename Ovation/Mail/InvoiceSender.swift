@@ -230,8 +230,8 @@ actor InvoiceSender {
     /// What a reminder is threaded with: the message that carried the version the
     /// client holds, the send that issued the invoice or the correction applied since
     /// (ovation#1003), where Ovation recorded both its thread and its Message-ID
-    /// (ovation#596). An invoice
-    /// sent before version 7 has neither, and its reminder starts a thread of its own
+    /// (ovation#596). An invoice with no such message recorded (sent before messages
+    /// were kept, or from outside Ovation) has neither, and its reminder starts a thread of its own
     /// rather than replying onto a guess. A copy starts its own thread, since it may go
     /// to someone who was not on the first message.
     static func threading(_ kind: InvoiceMailKind,
@@ -510,9 +510,10 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     /// the client holds, exactly as it went,
     /// read from its record rather than composed again (Dan, 2026-09-28), because Gmail
     /// joins a message to a thread only when the subjects match, and an invoice's
-    /// shoots can be renamed after it went. Where no issuing send was recorded (an
-    /// invoice sent before schema version 7) there is no thread to join, so it keeps
-    /// its own "Reminder: Invoice 1123, Autumn Evensong".
+    /// shoots can be renamed after it went. Where no message carrying that version
+    /// was recorded (an invoice sent before messages were kept, or sent from outside
+    /// Ovation) there is no thread to join, so it keeps its own
+    /// "Reminder: Invoice 1123, Autumn Evensong".
     ///
     /// A COPY KEEPS ITS OWN, "Copy: Invoice 1123, Autumn Evensong", since it may go to
     /// someone who was not on the first message.
@@ -611,7 +612,8 @@ enum InvoiceMail {
     static let emptyMessage = "The message is empty. Nothing is sent without one."
 
     /// What the sheet says in the signature's place, and why Send is greyed, when the
-    /// signature Gmail holds could not be had (PRD 52k). Dan's wording, 2026-12-18.
+    /// signature Gmail holds could not be had (PRD 52k). It names only what failed,
+    /// because the Try again drawn beside it is the remedy.
     static let signatureDidNotLoad = "Your signature didn't load from Gmail."
 
     /// Why Send is greyed while the signature is being asked of Gmail (PRD 52j).
