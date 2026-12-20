@@ -59,18 +59,27 @@
 # also checks out with persist-credentials: false; the reset here keeps the
 # script right from any directory, whoever runs it.
 #
+# THE MEASURE-SENT-MATCH PROBE PINS THE SAME VERSION (ovation#1081). The probe
+# (scripts/measure-sent-match/Package.swift) is a Swift package of its own, so
+# project.yml's pin does not reach it, and the judgment of whether mail was sent
+# lives in backstage: a probe on another version measures a different judgment
+# than the app sends with. The two exact versions differing is REFUSED, naming both. Its
+# Package.resolved is held to the app's revision by test-measure-sent-match.sh.
+#
 # FOUR OUTCOMES, one per exit code, each with its own sentence (L11, L184):
 #
 #   0  the pin is the newest release backstage has published. Nothing to do
 #   1  REFUSED: the pinned version is not a published tag at all, so a fresh
-#      checkout cannot resolve it. Takes precedence over 3
-#   2  CANNOT MEASURE: the pin or the tag listing could not be read, or the
-#      listing held no release version. Never reported as current (L98)
+#      checkout cannot resolve it, or the probe pins another version than
+#      project.yml. Takes precedence over 3
+#   2  CANNOT MEASURE: the pin, the probe's pin or the tag listing could not be
+#      read, or the listing held no release version. Never reported as current (L98)
 #   3  backstage has published a release NEWER than the pin
 #
 # Seams, so its suite reaches no network and no real project (L2, L291):
 #
 #   OVATION_PROJECT_SPEC            the project.yml the pin is read from
+#   OVATION_SENT_MATCH_MANIFEST     the probe's Package.swift its pin is read from
 #   OVATION_BACKSTAGE_TAGS_COMMAND  a command printing what `git ls-remote --tags`
 #                                   prints. Defaults to asking github.com, which
 #                                   in CI is authenticated by
@@ -82,6 +91,7 @@ set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SPEC="${OVATION_PROJECT_SPEC:-$REPO_ROOT/project.yml}"
+PROBE_MANIFEST="${OVATION_SENT_MATCH_MANIFEST:-$REPO_ROOT/scripts/measure-sent-match/Package.swift}"
 TAGS_COMMAND="${OVATION_BACKSTAGE_TAGS_COMMAND:-}"
 FETCH_SLEEP="${OVATION_BACKSTAGE_FETCH_SLEEP:-sleep}"
 REMOTE="https://github.com/danwright32/backstage"
@@ -132,6 +142,35 @@ if ! [[ "$pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     echo "    exactVersion of the form 0.5.0, so there is no single pinned version to"
     echo "    compare. A range is not a pin (ovation#437), and none is guessed from one."
     exit 2
+fi
+
+# THE PROBE'S PIN MUST BE THE APP'S (ovation#1081). Read from the backstage
+# dependency line only: another package's exact pin and a comment quoting one are
+# not it (L237). Asked before the listing, because it is a fact about this tree
+# and holds on a day the listing cannot be read.
+if [ ! -f "$PROBE_MANIFEST" ]; then
+    echo "CANNOT MEASURE: there is no Package.swift at $PROBE_MANIFEST, so there is no"
+    echo "    pin of the measure-sent-match probe to compare with project.yml's ${pin}."
+    exit 2
+fi
+# The first exact: on the line is the dependency's own; a trailing comment comes after
+# it, and the url's own // rules out cutting the line at a comment marker.
+probe_pin="$(grep -F 'danwright32/backstage' "$PROBE_MANIFEST" | grep -vE '^[[:space:]]*//' \
+    | head -n 1 | grep -oE 'exact:[[:space:]]*"[^"]*"' | head -n 1 \
+    | sed -nE 's/exact:[[:space:]]*"([^"]*)"/\1/p')"
+if ! [[ "$probe_pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    echo "CANNOT MEASURE: the backstage dependency in the measure-sent-match probe's"
+    echo "    Package.swift carries no exact version of the form 0.5.0, so there is no"
+    echo "    pin to compare with project.yml's ${pin}. A range is not a pin, and none is"
+    echo "    guessed from one."
+    exit 2
+fi
+if [ "$probe_pin" != "$pin" ]; then
+    echo "REFUSED: project.yml pins backstage ${pin}, and the measure-sent-match probe"
+    echo "    (scripts/measure-sent-match/Package.swift) pins ${probe_pin}. The probe then"
+    echo "    judges sent mail with a different Gmail package than the app sends with."
+    echo "    Move the probe's exact version and its Package.resolved to ${pin}."
+    exit 1
 fi
 
 # A FEW ATTEMPTS, NOT ONE, for check-runner-xcode.sh's reason (ovation#380): a
@@ -222,7 +261,8 @@ if [ "$holds_pin" = "no" ]; then
 fi
 
 if [ -z "$newer" ]; then
-    echo "backstage ${pin} is the newest release published, so the pin is current."
+    echo "backstage ${pin} is the newest release published, so the pin is current,"
+    echo "    and the measure-sent-match probe pins the same version."
     exit 0
 fi
 

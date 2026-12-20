@@ -14,7 +14,8 @@
 // where the message went survives, and it is not read at all.
 //
 // A SHARED NUMBER IS A REFUSAL, NEVER A PICK (L521), and as ovation#45 decided, it
-// writes could not determine on every unsettled draft on it. It is DECIDED FROM THE
+// writes could not determine on every unsettled draft on it, except a draft Dan
+// marked unsent while his answers stand (below). It is DECIDED FROM THE
 // STORE, before Gmail is asked and whether or not Gmail can be read
 // (`recordSharedNumber`): no message could say which of two invoices went, so the
 // mailbox has nothing to add. The table above is about what a reading of Gmail
@@ -22,6 +23,14 @@
 // CARRIES ITS NUMBER (Dan, ovation#45): a canceled or deleted one is never sent again,
 // so closing the duplicate frees the number and the next pass reads Gmail for the
 // invoice left on it.
+//
+// DAN'S MARK UNSENT IS LEFT AS HE GAVE IT (Dan, ovation#933). Neither the shared
+// number rule nor a reading that could not tell makes a draft he marked unsent
+// could not determine again, so the sentence's two steps, Mark unsent and then
+// cancel, work whenever a pass lands between them. A sent message the mailbox shows
+// still marks it sent, since he can be wrong about whether it went. And where he has
+// marked EVERY invoice on a shared number unsent, the rule still holds them all:
+// nothing then accounts for the number, and each draft could be sent with it.
 //
 // ASSUME IT RUNS TWICE, and beside Ovation's own send. Each write reads the invoice
 // afresh in a context of its own and acts only on the state it finds then, so a
@@ -35,6 +44,11 @@ struct InvoiceToCheck: Equatable, Sendable {
     let number: Int64
     /// More than one invoice carries it, so no reading can say which one went.
     let sharesItsNumber: Bool
+    /// The addresses of the client of the one invoice carrying the number: a
+    /// message in Gmail counts for it only where it was addressed to one of them
+    /// (ovation#1017, PRD 1g). None where the invoice has no client, and then no
+    /// message can count. None on a shared number, which is never read.
+    let client: ClientAddresses
 }
 
 /// An invoice whose send could not be determined, and since when.
@@ -64,7 +78,12 @@ actor SentFolderRecorder: SentFolderRecording {
         return carriers.keys.sorted().compactMap { number in
             let onIt = carriers[number] ?? []
             guard onIt.contains(where: Self.isUnsettled) else { return nil }
-            return InvoiceToCheck(number: number, sharesItsNumber: onIt.count > 1)
+            let nobody = ClientAddresses(fields: [])
+            // Bound first rather than read as `invoice.client?.member`: that form trips
+            // a compiler fault that depends on how files are batched (ovation#497).
+            let client = onIt.count == 1 ? onIt[0].client : nil
+            return InvoiceToCheck(number: number, sharesItsNumber: onIt.count > 1,
+                                  client: client?.ownAddresses ?? nobody)
         }
     }
 
@@ -76,10 +95,11 @@ actor SentFolderRecorder: SentFolderRecording {
         guard verdict != .mailboxUnreachable else { return 0 }
         return try modelContainer.saveUndoingOnFailure { context in
             let onIt = try Self.carriers(of: number, in: context)
+            let answersStand = Self.dansAnswersStand(on: onIt)
             var changed = 0
             for invoice in onIt where Self.isUnsettled(invoice) {
-                let next = onIt.count > 1 ? Self.unsure(from: invoice.sentStatus, now: now)
-                    : Self.next(from: invoice.sentStatus, given: verdict, now: now)
+                let next = onIt.count > 1 ? Self.unsure(invoice, answersStand: answersStand, now: now)
+                    : Self.next(invoice, given: verdict, now: now)
                 guard let next, next != invoice.sentStatus else { continue }
                 invoice.recordSendState(next)
                 changed += 1
@@ -89,15 +109,17 @@ actor SentFolderRecorder: SentFolderRecording {
     }
 
     /// Writes the shared number rule for `number`, decided from the store before Gmail
-    /// is asked: every unsettled draft on it becomes could not determine. Returns how
-    /// many invoices changed.
+    /// is asked: every unsettled draft on it becomes could not determine, except one
+    /// Dan marked unsent while `dansAnswersStand` holds. Returns how many invoices
+    /// changed.
     func recordSharedNumber(_ number: Int64, now: Date) throws -> Int {
         try modelContainer.saveUndoingOnFailure { context in
             let onIt = try Self.carriers(of: number, in: context)
             guard onIt.count > 1 else { return { 0 } }
+            let answersStand = Self.dansAnswersStand(on: onIt)
             var changed = 0
             for invoice in onIt where Self.isUnsettled(invoice) {
-                guard let next = Self.unsure(from: invoice.sentStatus, now: now) else { continue }
+                guard let next = Self.unsure(invoice, answersStand: answersStand, now: now) else { continue }
                 invoice.recordSendState(next)
                 changed += 1
             }
@@ -143,22 +165,36 @@ actor SentFolderRecorder: SentFolderRecording {
         }
     }
 
-    private static func next(from current: SentStatus, given verdict: SentFolderVerdict,
+    /// What a reading writes on the only open invoice carrying its number.
+    private static func next(_ invoice: Invoice, given verdict: SentFolderVerdict,
                              now: Date) -> SentStatus? {
         switch verdict {
         case .sentByUser(_, let at): return .sent(route: .foundInTheMailbox, at: at)
-        case .couldNotDetermine: return unsure(from: current, now: now)
+        case .couldNotDetermine: return unsure(invoice, answersStand: true, now: now)
         case .noSentMessage:
-            if case .couldNotDetermine = current { return .notSent }
+            if case .couldNotDetermine = invoice.sentStatus { return .notSent }
             return nil
         case .mailboxUnreachable: return nil
         }
     }
 
-    /// Could not determine, for a draft only. One already unsure keeps the moment it
+    /// Whether Dan's Mark unsent answers on a number stand: always on an invoice alone
+    /// on it, and on a shared one only while something on it is not his answer (see
+    /// the header). `onIt` is every open invoice carrying the number.
+    ///
+    /// DECIDED ONCE, BEFORE ANY WRITE, because writing could not determine on one
+    /// invoice ends its answer, and a rule asked again afterward would see a carrier
+    /// that no longer looks answered and keep the next one.
+    private static func dansAnswersStand(on onIt: [Invoice]) -> Bool {
+        onIt.count == 1 || onIt.contains { !$0.notSentIsDansAnswer }
+    }
+
+    /// Could not determine, for a draft only, and never for one Dan marked unsent
+    /// while his answers on its number stand. One already unsure keeps the moment it
     /// became so, which is what "stuck over a day" is measured from.
-    private static func unsure(from current: SentStatus, now: Date) -> SentStatus? {
-        guard case .notSent = current else { return nil }
+    private static func unsure(_ invoice: Invoice, answersStand: Bool, now: Date) -> SentStatus? {
+        guard case .notSent = invoice.sentStatus else { return nil }
+        if invoice.notSentIsDansAnswer, answersStand { return nil }
         return .couldNotDetermine(checkedAt: now)
     }
 }

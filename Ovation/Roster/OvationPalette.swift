@@ -49,6 +49,9 @@ enum OvationPalette {
     /// so a destructive word drawn in it reads as the thing to press. About 6:1 on
     /// the page, clear of the level text needs.
     static let harm = Color(hex: 0x8C4A3C)
+    /// A sentence saying something Ovation needed did not arrive, `.sigheld` in
+    /// `docs/design/settled/review-signature.html`. About 9:1 on the page.
+    static let refusal = Color(hex: 0x7A2E20)
 
     // Ink, in the four weights the design uses.
     static let ink = Color(hex: 0x1F1812)

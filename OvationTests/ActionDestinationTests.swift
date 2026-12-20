@@ -61,7 +61,8 @@ struct ActionDestinationTests {
     func everyotherWordHasNowhereToGo() {
         let live = [InvoiceListPresenter.Action.addHours, InvoiceListPresenter.Action.addALine,
                     InvoiceListPresenter.Action.markUnsent,
-                    InvoiceListPresenter.Action.send, InvoiceListPresenter.Action.remind]
+                    InvoiceListPresenter.Action.send, InvoiceListPresenter.Action.remind,
+                    InvoiceListPresenter.Action.review, InvoiceListPresenter.Action.didItGo]
         let expected = Set(InvoiceListPresenter.Action.all).subtracting(live)
 
         let nowhere = Set(InvoiceListPresenter.Action.all
@@ -111,7 +112,7 @@ struct ActionDestinationTests {
         #expect(InvoiceListPresenter.Action.all == [
             "Send", "Remind", "Mark cleared", "Mark unsent",
             "Use it here", "Add date", "Add hours", "Add tax status", "Add a line",
-            "Choose",
+            "Choose", "Review", "Did it go?",
         ])
     }
 

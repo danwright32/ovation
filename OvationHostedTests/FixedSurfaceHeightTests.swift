@@ -164,15 +164,21 @@ struct FixedSurfaceHeightTests {
     /// drawn, the red one and the due date's, and nobody is named as passed over.
     /// OVERRIDDEN: the send goes to the client's own override, so only the due date band
     /// is drawn and the rail names who booked it. Both have an empty message, which
-    /// adds the line saying what Send is waiting on.
+    /// adds the line saying what Send is waiting on, and a signature longer than its
+    /// place, which is that place at its tallest (ovation#1012).
     @Test("the review sheet fits its fixed part in each of its two tallest states",
           arguments: [true, false])
     func theReviewSheetFitsItsTallestStates(redirected: Bool) async throws {
         let day = Date(timeIntervalSince1970: 1_790_000_000)
         let review = try await ReviewSheetShotTests.review(
             redirected: redirected, dueToday: true, day: day,
-            overrideAddress: redirected ? nil : "accounts@example.com")
+            overrideAddress: redirected ? nil : "accounts@example.com",
+            signature: HostedSignatures.loadsALongOne)
         review.message = ""
+        guard case .loaded = review.signature else {
+            Issue.record("the signature is part of the tallest state, and it is \(review.signature)")
+            return
+        }
         #expect(review.whySendIsWaiting != nil, "the waiting line is part of the tallest state")
         #expect(review.presenter.dueDateWarning != nil, "the due date band is part of the tallest state")
         #expect((review.destinationWarning != nil) == redirected)

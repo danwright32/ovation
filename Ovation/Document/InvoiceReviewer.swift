@@ -27,7 +27,9 @@ final class InvoiceReviewer {
     private let footer: () -> InvoiceFooter
     private let launch: () -> LaunchCutoff
     private let settingsFile: URL?
-    private let makeSender: @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>
+    private let makeSender: MakeSender
+    private let loadSignature: SignatureLoad
+    private let everySecond: SignatureTick
     private let clock: @Sendable () -> Date
     private let saveRecord: InvoiceSender.RecordSave?
     private let saveCorrection: CorrectionSender.SettleSave?
@@ -36,8 +38,12 @@ final class InvoiceReviewer {
     /// - Parameters:
     ///   - settingsFile: where the sending settings live, or nil in a build that must never
     ///     send (a Debug build, a disposable launch), which is its own answer at Send.
-    ///   - makeSender: Gmail for these settings, or why it cannot be had. Asked only at the
-    ///     press, after everything else has been answered.
+    ///   - makeSender: Gmail for these settings, signing with the signature the sheet
+    ///     showed, or why it cannot be had. Asked only at the press, after everything
+    ///     else has been answered.
+    ///   - loadSignature: the signature Gmail holds, asked once as each review opens
+    ///     and again when Dan presses Try again (PRD 52i to 52k).
+    ///   - everySecond: what a review counts a slow ask by, which only a test replaces.
     ///   - launch: the launch day as Settings holds it, read again at the press, so a
     ///     day confirmed or changed while the sheet is open is the one the send is judged by.
     ///   - saveRecord: how a reminder's or a copy's record is saved, which only a test
@@ -48,9 +54,13 @@ final class InvoiceReviewer {
     ///     launch that may not touch anything real, which refuses at Send
     ///     (ovation#949). The app passes its live folder; a caller that leaves this out gets a
     ///     reviewer whose every send refuses.
+    typealias MakeSender = @MainActor (SendingSettings, MessageSignature) async -> Result<SendingRoute, SenderUnavailable>
+
     init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
          launch: @escaping () -> LaunchCutoff, settingsFile: URL?,
-         makeSender: @escaping @MainActor (SendingSettings) async -> Result<SendingRoute, SenderUnavailable>,
+         makeSender: @escaping MakeSender,
+         loadSignature: @escaping SignatureLoad,
+         everySecond: @escaping SignatureTick = InvoiceReview.everyRealSecond,
          documentsRoot: URL? = nil,
          clock: @escaping @Sendable () -> Date,
          saveRecord: InvoiceSender.RecordSave? = nil,
@@ -61,6 +71,8 @@ final class InvoiceReviewer {
         self.launch = launch
         self.settingsFile = settingsFile
         self.makeSender = makeSender
+        self.loadSignature = loadSignature
+        self.everySecond = everySecond
         self.documentsRoot = documentsRoot
         self.clock = clock
         self.saveRecord = saveRecord
@@ -128,13 +140,13 @@ final class InvoiceReviewer {
                                               shoots: shoots, signedBy: signedBy)
             case .reminder:
                 subject = InvoiceMailKind.reminder.subject(number: number, shoots: shoots,
-                                                           onto: numbered.issuingMessage)
+                                                           onto: numbered.messageOfTheVersionHeld)
                 message = InvoiceMail.reminderMessage(amountDue: document.amountDue,
                                                       dueLine: document.dueLine,
                                                       shoots: shoots, signedBy: signedBy)
             case .copy:
                 subject = InvoiceMailKind.copy.subject(number: number, shoots: shoots,
-                                                       onto: numbered.issuingMessage)
+                                                       onto: numbered.messageOfTheVersionHeld)
                 message = InvoiceMail.copyMessage(amountDue: document.amountDue, dueLine: document.dueLine,
                                                   paidInFull: isPaid, shoots: shoots, signedBy: signedBy)
             }
@@ -153,6 +165,8 @@ final class InvoiceReviewer {
                 // that made it and turned Send into a silent no-op.
                 send: { review in await self.send(review, footer: footer) },
                 settle: { review in await self.markNotSent(review.invoiceID) },
+                loadSignature: loadSignature,
+                clock: clock, everySecond: everySecond,
                 kind: kind))
         } catch {
             if let taken { try? await InvoiceNumberAllocator(modelContainer: container).release(taken, from: invoiceID) }
@@ -222,6 +236,8 @@ final class InvoiceReviewer {
                 // A correction's unsettled send is answered on the invoice, where
                 // both answers are, never from the sheet.
                 settle: { _ in nil },
+                loadSignature: loadSignature,
+                clock: clock, everySecond: everySecond,
                 // The correction's own charges, which the send compares with what is
                 // waiting; the page draws the settlement's, credit trimmed.
                 correcting: .init(charges: correction.charges, correctedOn: correctedOn)))
@@ -280,6 +296,7 @@ final class InvoiceReviewer {
     /// Closes a review. A number taken HERE is handed back only while nothing has been sent
     /// or is in flight, which the allocator itself refuses otherwise.
     func close(_ review: InvoiceReview) async {
+        review.stopLoadingSignature()
         guard let taken = review.numberTakenHere else { return }
         try? await InvoiceNumberAllocator(modelContainer: container).release(taken, from: review.invoiceID)
     }
@@ -288,6 +305,12 @@ final class InvoiceReviewer {
     static let footerChanged = "The invoice settings changed after this was opened, so nothing was sent. Close it and review it again."
 
     private func send(_ review: InvoiceReview, footer opened: InvoiceFooter) async {
+        // NOTHING GOES WITHOUT THE SIGNATURE THE SHEET SHOWED (PRD 52k), and what goes
+        // is that value, never one read again here: Dan approved the one on screen.
+        guard case .loaded(let signature) = review.signature else {
+            review.state = .refused(InvoiceMail.signatureDidNotLoad)
+            return
+        }
         // THE FOOTER IS ASKED AGAIN AT THE PRESS (L567). The page was drawn with the one
         // read at the open, so any change since, complete or not, means what would go
         // out is not what the settings now say; the gate below then judges that footer.
@@ -318,7 +341,7 @@ final class InvoiceReviewer {
         review.state = .working(since: clock())
         // BUILT, NOT CONNECTED: the send makes it ready only after its own refusals.
         let route: SendingRoute
-        switch await makeSender(settings) {
+        switch await makeSender(settings, signature.message) {
         case .success(let made): route = made
         case .failure(let unavailable):
             review.state = .refused(unavailable.sentence)
@@ -392,6 +415,17 @@ final class InvoiceReview: Identifiable {
     /// Where the message will actually go, which the sheet lists (L64).
     let goingTo: [String]
     var state: ReviewSendState = .ready
+    /// The signature every email carries under its message (PRD 52i), and where the
+    /// asking of Gmail for it has got to.
+    private(set) var signature: ReviewSignatureState = .loading
+    /// The whole seconds the signature has been asked for, counted while it loads.
+    private(set) var signatureWaited = 0
+    private let loadSignature: SignatureLoad
+    private let clock: @Sendable () -> Date
+    private let everySecond: SignatureTick
+    private var signatureAsk: Task<Void, Never>?
+    private var signatureCount: Task<Void, Never>?
+    private var waitingToSend = false
     private let performSend: @MainActor (InvoiceReview) async -> Void
     private let performSettle: @MainActor (InvoiceReview) async -> String?
 
@@ -404,6 +438,8 @@ final class InvoiceReview: Identifiable {
          subject: String, message: String, destinationWarning: String?, goingTo: [String],
          send: @escaping @MainActor (InvoiceReview) async -> Void,
          settle: @escaping @MainActor (InvoiceReview) async -> String?,
+         loadSignature: @escaping SignatureLoad,
+         clock: @escaping @Sendable () -> Date, everySecond: @escaping SignatureTick,
          kind: InvoiceMailKind? = nil, correcting: Correcting? = nil) {
         self.invoiceID = invoiceID
         self.kind = kind
@@ -417,16 +453,93 @@ final class InvoiceReview: Identifiable {
         self.goingTo = goingTo
         self.performSend = send
         self.performSettle = settle
+        self.loadSignature = loadSignature
+        self.clock = clock
+        self.everySecond = everySecond
+        // Opening a sheet never opens a browser, so this ask may not sign in.
+        askForSignature(mayAskToSignIn: false)
+    }
+
+    /// What the sheet says under the box while the message is empty, or nil.
+    var whyMessageIsWaiting: String? {
+        message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? InvoiceMail.emptyMessage : nil
     }
 
     /// The one thing Send is waiting on, or nil when it may be pressed.
     var whySendIsWaiting: String? {
-        message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? InvoiceMail.emptyMessage : nil
+        if let whyMessageIsWaiting { return whyMessageIsWaiting }
+        switch signature {
+        case .loading: return InvoiceMail.waitingOnSignature
+        case .didNotLoad: return InvoiceMail.signatureDidNotLoad
+        case .loaded: return nil
+        }
     }
+
+    /// What the sheet says under the signature's bars once the asking has gone on
+    /// long enough to look stalled, or nil (PRD 52j).
+    var signatureStillLoading: String? {
+        signature == .loading ? InvoiceMail.stillLoadingSignature(seconds: signatureWaited) : nil
+    }
+
+    /// The tick a running app counts a slow ask by.
+    static let everyRealSecond: SignatureTick = { try await Task.sleep(for: .seconds(1)) }
 
     func send() async {
         if case .working = state { return }
+        // SEND WAITS ON THE SIGNATURE (PRD 52j), one press at a time: a second
+        // press arriving during the wait is the first one again, never a second send.
+        guard !waitingToSend else { return }
+        waitingToSend = true
+        await signatureSettled()
+        waitingToSend = false
         await performSend(self)
+    }
+
+    /// Asks Gmail for the signature again after it did not load (PRD 52k). Dan
+    /// pressed this, so this ask may open a browser to sign in.
+    func tryLoadingSignatureAgain() {
+        guard signature == .didNotLoad else { return }
+        askForSignature(mayAskToSignIn: true)
+    }
+
+    /// Returns once no ask for the signature is in flight.
+    func signatureSettled() async {
+        await signatureAsk?.value
+    }
+
+    /// Stops an ask still in flight, for a sheet that closed before Gmail answered.
+    func stopLoadingSignature() {
+        signatureAsk?.cancel()
+        signatureCount?.cancel()
+    }
+
+    private func askForSignature(mayAskToSignIn: Bool) {
+        signatureAsk?.cancel()
+        signatureCount?.cancel()
+        signature = .loading
+        signatureWaited = 0
+        let load = loadSignature
+        // THE SECONDS ARE READ OFF THE CLOCK, never added up from the ticks: a tick
+        // only says when to look, so a late one cannot make the count run slow.
+        let asked = clock()
+        let count = Task { [weak self, clock, everySecond] in
+            while !Task.isCancelled {
+                do { try await everySecond() } catch { return }
+                guard let self, !Task.isCancelled else { return }
+                self.signatureWaited = max(0, Int(clock().timeIntervalSince(asked)))
+            }
+        }
+        signatureCount = count
+        signatureAsk = Task { [weak self] in
+            let result = await load(mayAskToSignIn)
+            count.cancel()
+            // A stopped ask answers nothing: its sheet is gone.
+            guard let self, !Task.isCancelled else { return }
+            switch result {
+            case .success(let loaded): self.signature = .loaded(loaded)
+            case .failure: self.signature = .didNotLoad
+            }
+        }
     }
 
     /// Back to the sheet after a refusal, for another try. Only a refusal: an accepted or
@@ -481,6 +594,15 @@ final class InvoiceReview: Identifiable {
     }
 }
 
+/// Where the asking of Gmail for the signature has got to (PRD 52i to 52k). Why it
+/// did not load is not kept: the sheet says one sentence for every cause, and the
+/// load writes the cause to the log.
+enum ReviewSignatureState: Equatable {
+    case loading
+    case loaded(ReviewSignature)
+    case didNotLoad
+}
+
 /// Where the send has got to. Working, sent, refused and unsettled are visibly different
 /// states, and working carries when it started so the sheet can count the seconds and it
 /// can never look stalled (PRD 33, the design record's sending states).
@@ -527,7 +649,7 @@ extension InvoiceMail {
         let what = named.isEmpty ? "The invoice" : "The invoice for " + named.joined(separator: " and ")
         let due = dueLine.isEmpty ? "" : " and is due \(dueLine)"
         return "Hello,\n\n\(what) is attached. It comes to \(amountDue)\(due).\n\nThank you"
-            + signature(signedBy)
+            + signOff(signedBy)
     }
 
     /// ovation#548. The reminder the sheet starts from, which Dan edits in place and
@@ -540,7 +662,7 @@ extension InvoiceMail {
         let what = named.isEmpty ? "the invoice" : "the invoice for " + named.joined(separator: " and ")
         let due = dueLine.isEmpty ? "" : ", and was due \(dueLine)"
         return "Hello,\n\nA reminder about \(what), attached again here. "
-            + "\(amountDue) is still outstanding\(due).\n\nThank you" + signature(signedBy)
+            + "\(amountDue) is still outstanding\(due).\n\nThank you" + signOff(signedBy)
     }
 
     /// ovation#548. The copy the sheet starts from. A paid invoice says it was paid,
@@ -557,11 +679,13 @@ extension InvoiceMail {
             figure = paidInFull ? "It came to \(amountDue) and was \(dueLine)."
                                 : "It comes to \(amountDue) and is due \(dueLine)."
         }
-        return "Hello,\n\nA copy of \(what) is attached. \(figure)\n\nThank you" + signature(signedBy)
+        return "Hello,\n\nA copy of \(what) is attached. \(figure)\n\nThank you" + signOff(signedBy)
     }
 
     /// ",\nDan", from the first word of the sending name, or nothing where there is none.
-    private static func signature(_ signedBy: String?) -> String {
+    /// The message's own closing words, which Dan can edit: the signature Gmail holds
+    /// goes under the whole message and is not this (PRD 52i).
+    private static func signOff(_ signedBy: String?) -> String {
         signedBy?.split(separator: " ").first.map { ",\n\($0)" } ?? ""
     }
 }

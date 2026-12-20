@@ -61,7 +61,7 @@ struct WritersReachTheScreenTests {
     private static func draft() throws -> Draft {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let type = ServiceType(name: "Rush turnaround", role: .ordinary,
                                defaultUnitAmount: Money(dollars: 150))
@@ -98,7 +98,7 @@ struct WritersReachTheScreenTests {
     ) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let roster = RosterPresenter(clients: [blocking], write: { _, _ in })
         return RootView(
             presenter: LaunchPresenter(store: store), store: store,
@@ -265,7 +265,12 @@ struct WritersReachTheScreenTests {
     /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
     /// the panel from the menu's action and presses it, from RootView down, and the
     /// case above counts it.
-    private static let askingPanelWriters: Set<String> = ["writeCancellation"]
+    ///
+    /// ovation#1017. And the write reached through the asking panel on a TEST
+    /// invoice, one whose sends all missed its client, which this suite's draft is
+    /// not either. `DeleteTestInvoicePanelTests` opens that panel the same way and
+    /// presses Delete it, from RootView down.
+    private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion"]
 
     @Test("the Clients screen is given the tax status, payment terms and shared address writes")
     func theclientsScreenIsGivenItsWrites() async throws {
@@ -915,7 +920,8 @@ struct WritersReachTheScreenTests {
         let container = draft.context.container
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
                                        clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
@@ -1010,7 +1016,8 @@ struct WritersReachTheScreenTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
                                        launch: { .beforeAnyFixture }, settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
                                                    spying: false, reviewer: reviewer))
@@ -1045,10 +1052,11 @@ struct WritersReachTheScreenTests {
         defer { gate.open() }
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
                                        launch: { .beforeAnyFixture }, settingsFile: settings,
-                                       makeSender: { _ in
+                                       makeSender: { _, _ in
                                            await gate.wait()
                                            return .failure(SenderUnavailable(sentence: "Gmail could not be reached."))
                                        },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
         let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
                                                    spying: false, reviewer: reviewer))
@@ -1119,13 +1127,14 @@ struct WritersReachTheScreenTests {
         let today = Self.today
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
                                        settingsFile: nil,
-                                       makeSender: { _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
                                        clock: { noon })
         let command = NewInvoiceCommand()
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
-        blocking.email = "c0@example.example"
+        blocking.setEmail("c0@example.example")
         let root = RootView(
             presenter: LaunchPresenter(store: store), store: store,
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
@@ -1234,9 +1243,11 @@ struct WritersReachTheScreenTests {
         #expect(Set(kept) == ["onScreen",
                               // The window's own: which row and which client are
                               // selected, the review floating over either screen,
-                              // and what the list asked and was refused.
+                              // what the list asked and was refused, and what it
+                              // says was done to an invoice that is gone
+                              // (ovation#1017), which opening any invoice clears.
                               "selectedClient", "selectedInvoice", "openReview",
-                              "reviewOnScreen", "settling", "refusedOnTheList"],
+                              "reviewOnScreen", "settling", "refusedOnTheList", "doneOnTheList"],
                 "the shell keeps \(kept.sorted())")
     }
 

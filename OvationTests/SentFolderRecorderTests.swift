@@ -22,9 +22,12 @@ struct SentFolderRecorderTests {
 
     @discardableResult
     private static func add(_ status: SentStatus, number: Int64? = 1_123, to container: ModelContainer,
-                            heldByAReview: Bool = false, closed: Bool = false) throws -> PersistentIdentifier {
+                            heldByAReview: Bool = false, closed: Bool = false,
+                            email: String = "", contractEmail: String? = nil) throws -> PersistentIdentifier {
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        client.setEmail(email)
+        client.setContractEmail(contractEmail)
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography,
                               invoiceDate: BusinessCalendar.day(forKey: "2026-11-12"),
@@ -48,6 +51,8 @@ struct SentFolderRecorderTests {
     }
 
     private static func container() throws -> ModelContainer { try OvationSchema.container(inMemory: true) }
+
+    private static let nobody = ClientAddresses(fields: [])
 
     private static let found = SentFolderVerdict.sentByUser(messageID: "m1", at: sentAt)
     private static let unsure = SentFolderVerdict.couldNotDetermine(.labelIdsMissing(messageID: "m1"))
@@ -175,7 +180,7 @@ struct SentFolderRecorderTests {
         let sent = try Self.add(.sent(route: .billedInQuickBooks, at: Self.noon), to: container)
         let recorder = SentFolderRecorder(modelContainer: container)
 
-        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_123, sharesItsNumber: true)])
+        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_123, sharesItsNumber: true, client: Self.nobody)])
         #expect(try await recorder.record(Self.found, number: 1_123, now: Self.noon) == 1)
         #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
         #expect(try Self.status(sent, in: container) == .sent(route: .billedInQuickBooks, at: Self.noon))
@@ -192,6 +197,48 @@ struct SentFolderRecorderTests {
 
         #expect(try await SentFolderRecorder(modelContainer: container).numbersToCheck().map(\.number)
             == [1_125, 1_130])
+    }
+
+    /// ovation#1017, PRD 1g: the pass judges a message against these, so both of
+    /// the client's addresses travel with the number.
+    @Test("a number to check carries its client's own addresses, both of them, and none where two invoices share it")
+    func anumberToCheckCarriesItsClientsAddresses() async throws {
+        let container = try Self.container()
+        try Self.add(.notSent, number: 1_130, to: container,
+                     email: "Booker@Client.example", contractEmail: "accounts@client.example")
+        try Self.add(.notSent, number: 1_131, to: container, email: "one@client.example")
+        try Self.add(.notSent, number: 1_131, to: container, email: "two@client.example")
+
+        let toCheck = try await SentFolderRecorder(modelContainer: container).numbersToCheck()
+
+        #expect(toCheck == [
+            InvoiceToCheck(number: 1_130, sharesItsNumber: false,
+                           client: ClientAddresses(fields: ["booker@client.example", "accounts@client.example"])),
+            InvoiceToCheck(number: 1_131, sharesItsNumber: true, client: Self.nobody),
+        ])
+        #expect(toCheck[0].client.areAmong(["ACCOUNTS@client.example"]))
+        #expect(!toCheck[1].client.areAmong(["one@client.example"]))
+    }
+
+    /// A message Gmail holds from before the client moved was still sent to the
+    /// client, so the address it went to travels with the number too.
+    @Test("a number to check carries an address its client has since left, read back from the store")
+    func anumberToCheckCarriesAnAddressTheClientLeft() async throws {
+        let container = try Self.container()
+        try Self.add(.notSent, number: 1_130, to: container, email: "booker@client.example")
+        do {
+            let context = ModelContext(container)
+            let client = try #require(try context.fetch(FetchDescriptor<Client>()).first)
+            client.setEmail("new.booker@client.example")
+            try context.save()
+        }
+
+        let toCheck = try await SentFolderRecorder(modelContainer: container).numbersToCheck()
+
+        #expect(toCheck == [
+            InvoiceToCheck(number: 1_130, sharesItsNumber: false,
+                           client: ClientAddresses(fields: ["new.booker@client.example", "booker@client.example"])),
+        ])
     }
 
     @Test("what is stuck is every invoice could not determine, with the moment it became so")
@@ -226,8 +273,8 @@ struct SentFolderRecorderTests {
         try Self.add(.notSent, number: 1_126, to: container, closed: true)
         let recorder = SentFolderRecorder(modelContainer: container)
 
-        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_125, sharesItsNumber: false),
-                                                       InvoiceToCheck(number: 1_126, sharesItsNumber: false)])
+        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_125, sharesItsNumber: false, client: Self.nobody),
+                                                       InvoiceToCheck(number: 1_126, sharesItsNumber: false, client: Self.nobody)])
         #expect(try await recorder.record(.noSentMessage, number: 1_126, now: Self.noon) == 0)
         #expect(try await recorder.recordSharedNumber(1_126, now: Self.noon) == 0)
         #expect(try Self.status(draft, in: container) == .notSent)
@@ -258,6 +305,100 @@ struct SentFolderRecorderTests {
 
         #expect(try await SentFolderRecorder(modelContainer: container).recordSharedNumber(1_123, now: Self.noon) == 2)
         #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
+    }
+
+    /// Dan's Mark unsent, through the one route that records it as his answer.
+    private static func markUnsent(_ id: PersistentIdentifier, in container: ModelContainer) async throws {
+        try await SendSettler(modelContainer: container).markNotSent(id)
+    }
+
+    /// ovation#933. The shared number sentence asks Dan to Mark unsent the one that
+    /// was not sent and then cancel it, and cancel refuses an unsure send, so a pass
+    /// between his two steps must leave his answer as he gave it.
+    @Test("an invoice Dan marked unsent keeps his answer on a number another invoice shares, whatever the reading",
+          arguments: ["shared number rule", "sent message", "could not determine"])
+    func dansAnswerHoldsOnASharedNumber(writer: String) async throws {
+        let container = try Self.container()
+        let left = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        let duplicate = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(duplicate, in: container)
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let later = Self.noon.addingTimeInterval(3_600)
+
+        let changed = writer == "shared number rule"
+            ? try await recorder.recordSharedNumber(1_123, now: later)
+            : try await recorder.record(writer == "sent message" ? Self.found : Self.unsure, number: 1_123, now: later)
+
+        #expect(changed == 0)
+        #expect(try Self.status(duplicate, in: container) == .notSent)
+        #expect(try Self.status(left, in: container) == .couldNotDetermine(checkedAt: Self.noon))
+        #expect(try await recorder.stuck() == [StuckInvoice(number: 1_123, since: Self.noon, sharesItsNumber: true)])
+    }
+
+    /// The non shared sentence tells Dan "If it never went, mark it unsent", which a
+    /// reading that still cannot tell would otherwise undo within the hour.
+    @Test("an invoice Dan marked unsent keeps his answer against a reading that could not determine")
+    func dansAnswerHoldsAgainstAnUnsureReading() async throws {
+        let container = try Self.container()
+        let id = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(id, in: container)
+
+        #expect(try await SentFolderRecorder(modelContainer: container)
+            .record(Self.unsure, number: 1_123, now: Self.noon.addingTimeInterval(3_600)) == 0)
+        #expect(try Self.status(id, in: container) == .notSent)
+    }
+
+    /// Dan can be wrong about whether it went, and Gmail showing the message is what
+    /// settles that, so his answer never hides a send the mailbox shows.
+    @Test("a sent message found in the mailbox still marks it sent after Dan said it was not")
+    func asentMessageOverridesDansAnswer() async throws {
+        let container = try Self.container()
+        let id = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(id, in: container)
+
+        #expect(try await SentFolderRecorder(modelContainer: container)
+            .record(Self.found, number: 1_123, now: Self.noon) == 1)
+        #expect(try Self.status(id, in: container) == .sent(route: .foundInTheMailbox, at: Self.sentAt))
+    }
+
+    /// His answer was about the send that was in question. A later send of the same
+    /// invoice is a new question, so a send state recorded after it ends the answer.
+    @Test("a send recorded after Dan's answer ends it, so the shared number rule applies again")
+    func alaterSendEndsDansAnswer() async throws {
+        let container = try Self.container()
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        let duplicate = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(duplicate, in: container)
+        do {
+            // Sent again, and Gmail refused it outright, which makes it a draft again.
+            let context = ModelContext(container)
+            let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+                .first { $0.persistentModelID == duplicate })
+            invoice.recordSendState(Self.attempt)
+            invoice.recordSendState(.notSent)
+            try context.save()
+        }
+        let later = Self.noon.addingTimeInterval(3_600)
+
+        #expect(try await SentFolderRecorder(modelContainer: container).recordSharedNumber(1_123, now: later) == 1)
+        #expect(try Self.status(duplicate, in: container) == .couldNotDetermine(checkedAt: later))
+    }
+
+    /// L521: a shared number is a refusal, never a pick. Dan's answer on one of them
+    /// leaves the number to the other; an answer on every one of them leaves it on
+    /// open drafts that could each be sent, so the rule still holds them.
+    @Test("when Dan marked every invoice on a shared number unsent, the number is still refused")
+    func everyCarrierMarkedUnsentIsStillRefused() async throws {
+        let container = try Self.container()
+        let first = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        let second = try Self.add(.couldNotDetermine(checkedAt: Self.noon), to: container)
+        try await Self.markUnsent(first, in: container)
+        try await Self.markUnsent(second, in: container)
+        let later = Self.noon.addingTimeInterval(3_600)
+
+        #expect(try await SentFolderRecorder(modelContainer: container).recordSharedNumber(1_123, now: later) == 2)
+        #expect(try Self.status(first, in: container) == .couldNotDetermine(checkedAt: later))
+        #expect(try Self.status(second, in: container) == .couldNotDetermine(checkedAt: later))
     }
 
     @Test("a Gmail that could not be read writes nothing even on a number two invoices share")

@@ -168,13 +168,13 @@ struct GmailSenderSetupTests {
 
     @Test("a build that does not reach Gmail says so")
     func abuildWithoutGmailSaysSo() {
-        let result = OvationGmail.sender(for: Self.settings, connection: { nil })
+        let result = OvationGmail.sender(for: Self.settings, signature: Self.signature, connection: { nil })
         #expect(Self.refusal(result) == "This build of Ovation does not reach Gmail, so nothing was sent.")
     }
 
     @Test("a connection that cannot be set up says so")
     func asetupFailureSaysSo() {
-        let result = OvationGmail.sender(for: Self.settings,
+        let result = OvationGmail.sender(for: Self.settings, signature: Self.signature,
                                          connection: { throw FakeConnection.Failure.broken })
         #expect(Self.refusal(result)?.hasPrefix("Gmail could not be set up") == true)
         #expect(Self.refusal(result)?.hasSuffix("so nothing was sent.") == true)
@@ -183,14 +183,14 @@ struct GmailSenderSetupTests {
     @Test("building the sender connects nothing, however unconnected Gmail is")
     func buildingConnectsNothing() {
         let gmail = FakeConnection(connected: false, connectFails: false)
-        _ = OvationGmail.sender(for: Self.settings, connection: { gmail })
+        _ = OvationGmail.sender(for: Self.settings, signature: Self.signature, connection: { gmail })
         #expect(gmail.connects == 0)
     }
 
     @Test("making a Gmail not yet connected ready connects it once")
     func readyConnectsOnce() async throws {
         let gmail = FakeConnection(connected: false, connectFails: false)
-        let route = try OvationGmail.sender(for: Self.settings, connection: { gmail }).get()
+        let route = try OvationGmail.sender(for: Self.settings, signature: Self.signature, connection: { gmail }).get()
         #expect(await route.ready() == nil)
         #expect(gmail.connects == 1)
     }
@@ -198,7 +198,7 @@ struct GmailSenderSetupTests {
     @Test("a connect that fails says so, and it was tried exactly once")
     func afailedConnectSaysSo() async throws {
         let gmail = FakeConnection(connected: false, connectFails: true)
-        let route = try OvationGmail.sender(for: Self.settings, connection: { gmail }).get()
+        let route = try OvationGmail.sender(for: Self.settings, signature: Self.signature, connection: { gmail }).get()
         let why = await route.ready()
         #expect(why?.sentence.hasPrefix("Gmail could not be connected") == true)
         #expect(gmail.connects == 1)
@@ -207,13 +207,47 @@ struct GmailSenderSetupTests {
     @Test("a Gmail already connected is not asked to connect again")
     func aconnectedGmailIsLeftAlone() async throws {
         let gmail = FakeConnection(connected: true, connectFails: false)
-        let route = try OvationGmail.sender(for: Self.settings, connection: { gmail }).get()
+        let route = try OvationGmail.sender(for: Self.settings, signature: Self.signature, connection: { gmail }).get()
         #expect(await route.ready() == nil)
         #expect(gmail.connects == 0)
     }
 
+    /// ovation#1012. The mail is read back from the request Gmail would have been
+    /// posted, so this is about what a client's mail program is handed, not about
+    /// a value the sender was given.
+    @Test("the mail the sender posts carries the signature it was built with, HTML untouched and words in the plain part")
+    func theSignatureIsInTheMail() async throws {
+        let posted = SeenRequests()
+        let gmail = FakeConnection(connected: true, connectFails: false)
+        let signature = try SignatureFixtures.signature.message
+        let route = try OvationGmail.sender(
+            for: Self.settings, signature: signature, connection: { gmail },
+            fetch: { request in
+                posted.record(request)
+                return (Data(#"{"id":"m1","threadId":"t1"}"#.utf8), try SignatureFixtures.answer(200, to: request))
+            }).get()
+        let mail = try #require(OutgoingMail(to: ["booker@client.example"], subject: "Invoice 7",
+                                             body: "Hello,\n\nThank you,\nAda"))
+
+        _ = try? await route.sender.send(mail)
+
+        let raw = try Self.rawMessage(posted.all.first { $0.httpMethod == "POST" })
+        #expect(raw.contains(try #require(signature.html)))
+        #expect(raw.contains("Thank you,\nAda\n\n" + signature.plainText))
+    }
+
+    /// The message as Gmail was posted it, decoded from the request's `raw` field.
+    static func rawMessage(_ request: URLRequest?) throws -> String {
+        let body = try #require(request?.httpBody)
+        let field = try #require((try JSONSerialization.jsonObject(with: body) as? [String: Any])?["raw"] as? String)
+        var base64 = field.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        while base64.count % 4 != 0 { base64.append("=") }
+        return String(decoding: try #require(Data(base64Encoded: base64)), as: UTF8.self)
+    }
+
     private static let settings = SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example",
                                                   destination: .clients)
+    private static let signature = MessageSignature(plainText: "Ada Marsh", html: "<b>Ada Marsh</b>")
 
     private static func refusal(_ result: Result<SendingRoute, SenderUnavailable>) -> String? {
         if case .failure(let why) = result { return why.sentence }
@@ -233,14 +267,24 @@ final class FakeConnection: GmailSignIn {
         self.connectFails = connectFails
     }
 
+    /// Thrown by the next connect or token request in place of their own answer.
+    var connectThrows: (any Error)?
+    var tokenThrows: (any Error)?
+
     func connectNow() async throws {
         connects += 1
+        if let connectThrows { throw connectThrows }
         if connectFails { throw Failure.broken }
         isConnected = true
     }
 
-    func validAccessToken() async throws -> String { "token" }
-    func signalAuthExpired() throws {}
+    func validAccessToken() async throws -> String {
+        if let tokenThrows { throw tokenThrows }
+        return "token"
+    }
+    /// How often it was told its access is no longer honored.
+    private(set) var expirySignals = 0
+    func signalAuthExpired() throws { expirySignals += 1 }
 }
 
 /// ovation#577. What backstage 0.5.0 changed that Ovation's own send path meets.
@@ -371,7 +415,8 @@ struct BackstageGrantTests {
             let manager = try Self.manager(in: folder, reply: nil)
             let settings = SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example",
                                            destination: .clients)
-            let route = try OvationGmail.sender(for: settings, connection: { manager }).get()
+            let route = try OvationGmail.sender(for: settings, signature: SignatureFixtures.signature.message,
+                                                connection: { manager }).get()
 
             let why = await route.ready()
 

@@ -39,7 +39,7 @@ struct InvoiceResendTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = container.mainContext
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-        invoice.client?.email = "booker@client.example"
+        invoice.client?.setEmail("booker@client.example")
         invoice.number = 1_123
         for shoot in invoice.shoots {
             shoot.shotFrom = ClockTime("19:00")
@@ -392,7 +392,8 @@ struct InvoiceResendTests {
         -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
-                               makeSender: { _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
+                               loadSignature: SignatureFixtures.loads,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
                                clock: { noon }, saveRecord: saveRecord)
     }
@@ -610,6 +611,44 @@ struct InvoiceResendTests {
         #expect(mail.threadId == "thread-first")
         #expect(mail.inReplyTo == "<first@messages.example>")
         #expect(mail.references == "<first@messages.example>")
+    }
+
+    /// The correction applied after the first send, recorded as its send records it.
+    private static func recordAppliedCorrection(_ id: PersistentIdentifier, in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        let corrected = SentMessage(kind: .correction, recipients: ["booker@client.example"],
+                                    sentAt: firstSent.addingTimeInterval(3_600),
+                                    subject: correctedAsItWent, gmailThreadID: "thread-corrected",
+                                    messageID: "<corrected@messages.example>", document: nil, figures: nil)
+        corrected.establishedBy = .gmailAccepted
+        corrected.appliedAt = firstSent.addingTimeInterval(3_600)
+        context.insert(corrected)
+        corrected.invoice = invoice
+        try context.save()
+    }
+
+    private static let correctedAsItWent = "Corrected invoice 1123, Autumn Evensong (as it went)"
+
+    /// ovation#1003. The client holds the corrected version, so a reminder is about it.
+    @Test("a reminder after a correction replies onto the corrected email's thread, Message-ID and subject")
+    func areminderAfterACorrectionRepliesOntoIt() async throws {
+        let (container, id) = try Self.sent()
+        try Self.recordIssuingSend(id, in: container)
+        try Self.recordAppliedCorrection(id, in: container)
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        _ = await Self.resend(.reminder, id, in: container, gmail: gmail)
+
+        let mail = try #require(gmail.sent.first)
+        #expect(mail.threadId == "thread-corrected")
+        #expect(mail.inReplyTo == "<corrected@messages.example>")
+        #expect(mail.references == "<corrected@messages.example>")
+        #expect(mail.subject == "Re: " + Self.correctedAsItWent)
+
+        let review = try await Self.reviewer(container, settings: try Self.settingsFile())
+            .open(id, as: .reminder).get()
+        #expect(review.subject == "Re: " + Self.correctedAsItWent, "the sheet shows another subject than the one sent")
     }
 
     @Test("a copy starts its own thread, even where the invoice's send was recorded")

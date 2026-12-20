@@ -146,7 +146,11 @@ final class SentFolderCheck {
         if recording { sayWhetherGmailCanBeSetUp(access) }
         if case .readable(let mailbox) = access, !readable.isEmpty {
             for invoice in turn(of: readable) {
-                let verdict = await SentFolderMatch.read(number: invoice.number, from: mailbox).verdict
+                // ONLY A MESSAGE ADDRESSED TO THE INVOICE'S CLIENT COUNTS (PRD 1g), so a
+                // test email left in Gmail under this number settles nothing.
+                let verdict = await SentFolderMatch.read(number: invoice.number,
+                                                         addressedTo: .client(invoice.client),
+                                                         from: mailbox).verdict
                 if verdict == .mailboxUnreachable { break }
                 guard recording else { continue }
                 // A WRITE THAT FAILED IS READ AGAIN NEXT PASS, which rereads the
@@ -249,17 +253,15 @@ final class SentFolderCheck {
     /// What Dan reads. It claims only what was measured: Gmail did not show either way.
     /// A shared number is never read from Gmail. Canceling the invoice that was not
     /// sent frees the number (Dan, ovation#45); cancel refuses a send Ovation has not
-    /// settled, which the shared number rule writes, so Mark unsent comes first.
+    /// settled, which the shared number rule writes, so Mark unsent comes first. The
+    /// check leaves Dan's Mark unsent standing (`SentFolderRecorder`), so a pass
+    /// between his two steps does not undo the first.
     static func sentence(number: Int64, sharesItsNumber: Bool) -> String {
-        // The store keeps no mark that Dan said an invoice did not go, so a check
-        // that runs between his two steps makes the duplicate unsure again and
-        // cancel refuses it. Hence at once.
         if sharesItsNumber {
             return "Invoice \(String(number))'s number is also on another invoice, so Ovation cannot "
                 + "tell from Gmail which of them went to the client, and does not check Gmail for it. "
                 + "Of the invoices numbered \(String(number)), Mark unsent on the one that was not sent, "
-                + "then cancel it at once, before the hourly check marks it unsure again; "
-                + "the next check then reads Gmail for the other. "
+                + "then cancel it; the next check then reads Gmail for the other. "
                 + "Until then neither can be changed or sent again."
         }
         return "For over a day, Ovation has not been able to tell from Gmail whether invoice \(String(number)) "
