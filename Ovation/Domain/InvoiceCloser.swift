@@ -94,9 +94,12 @@ enum CancellationRefusal: Error, Equatable {
             return .alreadyClosed(on: closure.closedOn.dayKey)
         }
 
-        // ASKED BEFORE EVERY OTHER RULE, because it is the one Dan clears himself:
-        // an answer about money or the tax year would send him elsewhere while his
-        // own unsent edit is what stands in the way.
+        // ASKED BEFORE EVERY OTHER RULE, because a correction that is not settled
+        // makes the invoice's charges provisional: an answer about money or the tax
+        // year would be about charges that may still change. What clears it differs
+        // with the state: Dan discards a waiting one, says on the invoice whether a
+        // possible send went out, and a send that went out waits for its charges to
+        // be put on.
         if let correction = invoice.correction {
             switch correction.sentStatus {
             case .notSent: return .correctionIsWaiting
@@ -378,7 +381,9 @@ actor InvoiceCloser {
     /// invoice date would print terms nobody agreed. The shoots keep their own days.
     ///
     /// COPIED THROUGH THE INVOICE'S CHARGES, so every shoot and line field the value
-    /// carries reaches the draft without a second list of them here. The referral
+    /// carries reaches the draft without a second list of them here. A shoot's
+    /// booked start and end are the one exception: they are kept out of the charges
+    /// so nothing prices from them, and are carried below by hand. The referral
     /// credit is left off: putting it on the draft also spends it in the ledger, and
     /// that is `carryReferralCredit`'s, in the same save.
     private func redraft(of invoice: Invoice, on day: BusinessDate, in context: ModelContext) -> Invoice {
@@ -393,7 +398,13 @@ actor InvoiceCloser {
 
         let types = Dictionary(invoice.lineItems.compactMap(\.serviceType).map { ($0.id, $0) },
                                uniquingKeysWith: { first, _ in first })
-        draft.addCopies(of: charges, serviceTypes: types)
+        let copies = draft.addCopies(of: charges, serviceTypes: types)
+        // The booked times are no charge, so the charges do not carry them; each
+        // copy takes them from the shoot it was read from.
+        for shoot in invoice.shoots {
+            copies[shoot.id]?.bookedStartsAt = shoot.bookedStartsAt
+            copies[shoot.id]?.bookedEndsAt = shoot.bookedEndsAt
+        }
 
         invoice.replacedBy = draft
         return draft

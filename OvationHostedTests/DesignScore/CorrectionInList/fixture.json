@@ -1,0 +1,10 @@
+{
+ "from": "docs/design/invoice-list.html's own row for Ninth Street Players, invoice 1029, sent and 12 days unpaid, with a correction to it (ovation#1003)",
+ "row": {
+  "c": "Ninth Street Players",
+  "s": "The Winter Guest",
+  "d": "2 Aug 2026",
+  "n": "1029",
+  "a": "960.00"
+ }
+}

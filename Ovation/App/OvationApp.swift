@@ -53,6 +53,8 @@ struct OvationApp: App {
     /// settled, once the store opens and then hourly. Held for the life of the window,
     /// because its loop lives as long as it does.
     @State private var sentFolderCheck: SentFolderCheck?
+    /// ovation#1003. Raises a correction whose send stays unconfirmed for an hour.
+    @State private var unconfirmedCorrections: UnconfirmedCorrections?
     #if DEBUG
     /// ovation#318 B5. Which review sheet sample is on screen, in the Debug build
     /// only. Real invoices reach the sheet with ovation#42.
@@ -433,6 +435,7 @@ struct OvationApp: App {
         var list: InvoiceListSource?
         var placing: HeldMoneyPass?
         var checking: SentFolderCheck?
+        var unconfirmed: UnconfirmedCorrections?
         if let container = openedStore.container {
             // ovation#362. Before any screen has the store, so no review is open yet.
             await AbandonedReviewNumbers.giveBack(over: container, problems: store, now: Date())
@@ -464,6 +467,7 @@ struct OvationApp: App {
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
             checking = SentFolderCheck(over: container, problems: store, now: Date.init,
                                            probePass: SentMatchProbePass(defaults: .standard))
+            unconfirmed = UnconfirmedCorrections(over: container, problems: store, now: Date.init)
         }
         opened = openedStore.container
         roster = rosterPair?.roster
@@ -471,6 +475,7 @@ struct OvationApp: App {
         invoiceList = list
         heldMoneyPass = placing
         sentFolderCheck = checking
+        unconfirmedCorrections = unconfirmed
         presenter.refresh()
         checking?.start()
     }
@@ -781,8 +786,9 @@ struct OvationApp: App {
                      },
                      // ovation#1017, PRD 1f. Deleting a test invoice outright, with
                      // the PDFs kept for its sends, from the folder the sender keeps
-                     // them in. Nil in a launch that may touch nothing real, where the
-                     // delete says the files stayed.
+                     // them in. Nil only where there is no store. Where the documents
+                     // folder is unknown the writer is still given and runs with no
+                     // folder, so its sentence says the kept PDFs stayed.
                      writeTestInvoiceDeletion: opened.map { container in
                          { invoice in
                              await DeleteTestInvoice.run(on: invoice, container: container,

@@ -29,7 +29,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV14 {
+extension OvationSchemaV16 {
     @Model
     final class Client {
         var id: UUID = UUID()
@@ -377,4 +377,4 @@ extension OvationSchemaV14 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Client = OvationSchemaV14.Client
+typealias Client = OvationSchemaV16.Client
