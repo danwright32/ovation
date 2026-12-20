@@ -74,7 +74,7 @@ struct ImportedStateTests {
             "correction": "a record of its own, which the revert names as a reason to leave the invoice",
             "replacedBy": "set only by a cancellation, which the stamped closure already shows",
             "replaces": "set only on a draft Ovation made, which no import stamps",
-            "notSentIsDansAnswer": "false as imported, true only while sentStatus is the not sent Mark unsent wrote, which no stamped sentStatus is, and ended by any later send state; no writer takes an imported invoice off sent (the two cases below)",
+            "notSentIsDansAnswer": "false as imported, true only while sentStatus is the not sent Mark unsent wrote, which no stamped sentStatus is, and ended by any later send state, so the stamp no longer matches while the answer stands, whichever writer moved it (the second case below)",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
         "Shoot": [
@@ -139,7 +139,7 @@ struct ImportedStateTests {
         try #require(try QuickBooksImportFixture.invoices(in: container).first)
     }
 
-    @Test("no writer takes an imported invoice off sent, so Mark unsent never reaches one, and a revert and reimport carry no answer")
+    @Test("Mark unsent and the Sent folder check leave an imported invoice as stamped, and a revert and reimport carry no answer")
     func markUnsentNeverReachesAnImportedInvoice() async throws {
         let (container, batch) = try await Self.importedAlone()
         let imported = try Self.theInvoice(in: container)
@@ -190,7 +190,8 @@ struct ImportedStateTests {
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
         let id = invoice.persistentModelID
         let stamped = invoice.sentStatus
-        // Standing in for a writer that takes an imported invoice off sent, which none does today.
+        // Moves the invoice off sent as any writer might, so the stamp is seen to
+        // catch the answer whichever writer made it possible.
         invoice.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
         try context.save()
         try await SendSettler(modelContainer: container).markNotSent(id)
