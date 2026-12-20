@@ -294,32 +294,37 @@ actor TestInvoiceDeleter {
                 saving save: (@Sendable (ModelContext) throws -> Void)? = nil,
                 readingBack: ReadBack? = nil)
         async throws -> TestInvoiceDeletion {
+        // THE GATE COVERS THE REFUSAL READS AND THE ONE SAVE, and is let go once the
+        // save has landed or thrown: the read back and the file removals below write
+        // no money, so a payment queued behind them would wait on disk work.
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
-        defer { gate.unlock() }
+        let gone: Gone
+        do {
+            defer { gate.unlock() }
+            gone = try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> Gone in
+                guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                    .first(where: { $0.persistentModelID == invoiceID }) else {
+                    throw TestInvoiceRefusal.noSuchInvoice
+                }
+                if let refusal = invoice.whyItIsNotDeletedAsATest { throw refusal }
 
-        let gone = try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> Gone in
-            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
-                .first(where: { $0.persistentModelID == invoiceID }) else {
-                throw TestInvoiceRefusal.noSuchInvoice
+                let gone = Gone(number: invoice.number, stableID: invoice.id, kept: invoice.keptDocuments)
+
+                // EVERY ROW IS DELETED BY NAME, not left to the relationships' cascade,
+                // so what goes is what this lists and a rule changed on the model
+                // cannot quietly leave rows behind or take more.
+                if let correction = invoice.correction {
+                    correction.lines.forEach { context.delete($0) }
+                    correction.shoots.forEach { context.delete($0) }
+                    context.delete(correction)
+                }
+                invoice.sentMessages.forEach { context.delete($0) }
+                invoice.lineItems.forEach { context.delete($0) }
+                invoice.shoots.forEach { context.delete($0) }
+                context.delete(invoice)
+                return { gone }
             }
-            if let refusal = invoice.whyItIsNotDeletedAsATest { throw refusal }
-
-            let gone = Gone(number: invoice.number, stableID: invoice.id, kept: invoice.keptDocuments)
-
-            // EVERY ROW IS DELETED BY NAME, not left to the relationships' cascade,
-            // so what goes is what this lists and a rule changed on the model
-            // cannot quietly leave rows behind or take more.
-            if let correction = invoice.correction {
-                correction.lines.forEach { context.delete($0) }
-                correction.shoots.forEach { context.delete($0) }
-                context.delete(correction)
-            }
-            invoice.sentMessages.forEach { context.delete($0) }
-            invoice.lineItems.forEach { context.delete($0) }
-            invoice.shoots.forEach { context.delete($0) }
-            context.delete(invoice)
-            return { gone }
         }
 
         // READ BACK, in a context that never held the delete: the save is a request

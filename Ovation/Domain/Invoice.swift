@@ -200,7 +200,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV15 {
+extension OvationSchemaV16 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -289,6 +289,27 @@ extension OvationSchemaV15 {
         /// reading its client's status. PRIVATE TO SET, so the compiler is the guard
         /// rather than a scan (L613).
         private(set) var sentStatus: SentStatus = SentStatus.notSent
+
+        /// Whether `sentStatus` reads not sent because Dan said so with Mark unsent,
+        /// rather than because nothing has been judged (ovation#933, schema version 16).
+        ///
+        /// WHAT IT IS FOR. The hourly Gmail check writes could not determine on a
+        /// draft whose number another invoice carries, or whose reading could not
+        /// tell, and cancel refuses an unsettled send. Without this, a check landing
+        /// between Mark unsent and cancel undid the first step. The check reads it
+        /// and leaves his answer alone (`SentFolderRecorder`), except that a message
+        /// Gmail shows was sent still settles it: he can be wrong about whether it
+        /// went, and the mailbox is what says so.
+        ///
+        /// SET ONLY BY `recordDansAnswerNotSent`, and ENDED BY ANY SEND STATE
+        /// RECORDED AFTER IT, through `recordSendState(_:)`: his answer was about the
+        /// send that was in question, and a later send is a new question. PRIVATE TO
+        /// SET, so the compiler keeps writes to those two methods;
+        /// `SendSettlerTests` scans that only `SendSettler` calls the first.
+        ///
+        /// FALSE ON EVERY INVOICE FROM BEFORE VERSION 16: nothing recorded then whose
+        /// answer a not sent was.
+        private(set) var notSentIsDansAnswer: Bool = false
 
         /// The client's sales tax status when this invoice went out, or nil while it
         /// has not (ovation#482, PRD 51j1, schema version 6).
@@ -653,11 +674,22 @@ extension OvationSchemaV15 {
             // record an attempt and leave the number looking like a review's to
             // give back. Going back to not sent does not restore it: see the field.
             numberHeldByAReview = false
+            // Compared first, because assigning a stored value its own value still
+            // marks the invoice changed.
+            if notSentIsDansAnswer { notSentIsDansAnswer = false }
             if status == .notSent {
                 taxStatusWhenSent = nil
             } else {
                 _ = stampSentTaxStatusIfMissing()
             }
+        }
+
+        /// Dan's Mark unsent: the send in question did not go, and the hourly Gmail
+        /// check is to leave that answer as he gave it. Called only by `SendSettler`,
+        /// by the convention `notSentIsDansAnswer` describes.
+        func recordDansAnswerNotSent() {
+            recordSendState(.notSent)
+            notSentIsDansAnswer = true
         }
 
         /// The client's recorded status, which `SentTaxStamping` stamps from
@@ -827,6 +859,6 @@ extension OvationSchemaV15 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV15.Invoice
+typealias Invoice = OvationSchemaV16.Invoice
 
-extension OvationSchemaV15.Invoice: SentTaxStamping {}
+extension OvationSchemaV16.Invoice: SentTaxStamping {}
