@@ -785,6 +785,9 @@ enum AcceptedApplyState: Equatable {
 extension ProblemKind {
     /// A correction Gmail accepted could not be put on its invoice at launch.
     static let acceptedCorrectionNotApplied = ProblemKind("corrections.accepted-not-applied")
+    /// The launch pass failed before it could read which accepted corrections are
+    /// still to be put on their invoices, so it says nothing about any of them.
+    static let acceptedCorrectionsNotChecked = ProblemKind("corrections.accepted-not-checked")
 }
 
 /// The launch's one call into finishing the corrections Gmail accepted and the
@@ -825,12 +828,30 @@ enum AcceptedCorrections {
         return said.isEmpty ? nil : said.joined(separator: " ")
     }
 
+    /// What is said when the pass failed before it could read which corrections are
+    /// still to be put on: nothing is known about any of them, so none is named.
+    static func couldNotCheck(reason: String) -> String {
+        "Ovation could not check at launch whether a correction that went out still needs its charges put on "
+            + "its invoice (\(reason)). It will check again at the next launch."
+    }
+
     /// One pass with its work supplied, which is how the suite makes one fail.
+    ///
+    /// A PASS THAT THREW IS NOT A CORRECTION THAT FAILED: it is raised under its own
+    /// kind, anything an earlier pass said stays as it was, and the next pass that
+    /// returns has read them all, so it clears the could not check problem whatever
+    /// it found. One already open is not raised again, so a notice Dan has read
+    /// stays read.
     static func apply(pass: () async throws -> CorrectionSender.Finished,
                       problems: ProblemsStore, now: Date) async {
         let id = Problem.identity(kind: .acceptedCorrectionNotApplied, subject: nil)
+        let unchecked = Problem.identity(kind: .acceptedCorrectionsNotChecked, subject: nil)
         do {
             let finished = try await pass()
+            if problems.open.contains(where: { $0.id == unchecked }) {
+                _ = problems.resolve(unchecked, because: "a later launch could check the corrections that went out",
+                                     now: now)
+            }
             if let left = leftUnapplied(finished) {
                 _ = problems.raise(kind: .acceptedCorrectionNotApplied, subject: nil, sentence: left, now: now)
                 return
@@ -839,8 +860,9 @@ enum AcceptedCorrections {
                 _ = problems.resolve(id, because: "a later launch applied every accepted correction", now: now)
             }
         } catch {
-            _ = problems.raise(kind: .acceptedCorrectionNotApplied, subject: nil,
-                               sentence: couldNotApply([]), now: now)
+            guard !problems.open.contains(where: { $0.id == unchecked }) else { return }
+            _ = problems.raise(kind: .acceptedCorrectionsNotChecked, subject: nil,
+                               sentence: couldNotCheck(reason: error.localizedDescription), now: now)
         }
     }
 
