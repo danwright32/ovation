@@ -127,6 +127,7 @@ struct WritersReachTheScreenTests {
             writeDeletion: writeDeletion
                 ?? (spying ? { _, _ in heard.record("writeDeletion"); return nil } : nil),
             writeCorrection: spying ? { _, _ in heard.record("writeCorrection"); return nil } : nil,
+            writeDraft: spying ? { _, _ in heard.record("writeDraft"); return nil } : nil,
             clients: ClientsPresenter(clients: [draft.client]),
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
@@ -225,6 +226,10 @@ struct WritersReachTheScreenTests {
         // the corrector's changes do on a sent invoice is `CorrectionScreenTests`.
         presses.append(("Edit menu: Edit and resend", "writeCorrection",
                         edits.editAndResend.map { correct in { correct(invoice) } }))
+        // ovation#1053. A draft's own Change and Remove, which the shell hands the
+        // draft writer. What the writer does with them is `DraftShootScreenTests`.
+        presses.append(("draft line: Change", "writeDraft",
+                        screen.editingDraft.map { editing in { editing.change(.removeLine(UUID())) } }))
         // ovation#1015. The foot's Edit and resend, which the shell hands the same
         // corrector as the menu's entry.
         presses.append(("foot: Edit and resend", "writeCorrection", screen.menuActions[.editAndResend]))

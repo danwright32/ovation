@@ -804,6 +804,15 @@ struct OvationApp: App {
                                                       container: container, now: Date())
                          }
                      },
+                     // ovation#1053, PRD 11r and 11s. A draft's lines and shoots,
+                     // changed by the correction's rules through the draft's own
+                     // writer. The clock is read here and nowhere deeper.
+                     writeDraft: opened.map { container in
+                         { invoice, change in
+                             await DraftChargesWriter.run(change, on: invoice,
+                                                          container: container, now: Date())
+                         }
+                     },
                      // ovation#1018, PRD 11m. Putting on an accepted correction's
                      // charges when its invoice opens and at Try again. The clock
                      // read here is the time the band says it last tried.
