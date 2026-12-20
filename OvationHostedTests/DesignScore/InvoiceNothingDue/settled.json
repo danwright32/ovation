@@ -1,0 +1,45 @@
+{
+ "title": "Ovation, the invoice page when a correction comes to nothing",
+ "intro": "For the client reading a corrected invoice that comes to $0.00 with nothing paid on it, such as one a referral credit now covers (ovation#1059). Drawn on the settled invoice page from ovation#1019's corrected invoice 1042. Dan chose Amount due $0.00 with no date by picker on 2026-12-18, saw it on the page in one round and approved it the same day.",
+ "requirements": [
+  {
+   "number": "11t",
+   "text": "When an invoice comes to $0.00 with nothing paid, its page reads Amount due $0.00 with no date under it, matching the message's \"so nothing is due\"; an invoice with money owed keeps its date, and one paid in full keeps Paid in full (ovation#1059)."
+  }
+ ],
+ "chrome": {
+  "captured": "pdf-chrome.html",
+  "from": "docs/design/invoice-pdf.html's page code drawing ovation#1019's corrected invoice 1042, captured headless at 816 wide on 2026-12-18; the amount due box emptied",
+  "slot": "#dueslot",
+  "width": 816
+ },
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "none": "The change is one line taken off the page, chosen by Dan between three wordings on 2026-12-18; no wider version of it exists, so the build gets an offer with no bigger version."
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "A correction that comes to nothing",
+   "width": 816,
+   "variant": {
+    "date": false
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "When nothing is due the page reads Amount due $0.00 with no date under it",
+   "why": "Dan, 2026-12-18 (picker on ovation#1059): a date is a demand, and nothing is being demanded, so the page agrees with the message.",
+   "requirement": "11t",
+   "frames": [
+    "f1"
+   ],
+   "check": "The amount due box reads Amount due over $0.00, with no line under the amount."
+  }
+ ],
+ "exceptions": []
+}
