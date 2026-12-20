@@ -93,8 +93,10 @@ struct ReferralCredit: Equatable, Hashable, Codable, Sendable {
     /// THE RATE IT WAS APPLIED AT, NOT THE INVOICE'S RATE NOW (ovation#1042). The
     /// hours were spent at the applied rate, so the hours given back must buy back
     /// exactly the dollars taken off; the draft's rate can have moved since. The
-    /// cut amount is rounded as the credit's own
-    /// amount was, so a credit cut at its own rate prices as `Money.charge` would.
+    /// cut amount is the stored amount scaled to the hours kept and rounded half
+    /// away from zero. That rounds a second time, so where the stored amount was
+    /// itself rounded (a rate that does not divide evenly into hundredths of an
+    /// hour), it can differ by a cent from pricing the kept hours at the rate.
     func cutToFit(within charges: Money) -> ReferralCredit? {
         if amount <= charges { return self }
         let fits = Self.mostHundredths(costing: amount.cents, per: hours.hundredths, within: charges)
