@@ -446,6 +446,12 @@ struct OvationApp: App {
             // draft from scratch a quit left with no client and nothing on it is open
             // on no screen.
             await BlankDraftsLeftAtQuit.discard(over: container, problems: store, now: Date())
+            // ovation#1119. A launch that may touch nothing real has no documents
+            // folder, and so nothing kept to look for.
+            if let documentsRoot = DocumentStore.liveRoot() {
+                await MissingSentPDFs.check(over: container, documentsRoot: documentsRoot, problems: store,
+                                            now: Date())
+            }
             rosterPair = RosterLaunch.presenters(
                 fetchClients: { try container.reading { try $0.fetch(FetchDescriptor<Client>()) } },
                 write: RosterPresenter.writer(over: container),

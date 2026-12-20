@@ -164,6 +164,25 @@ struct MissingSentPDFsTests {
         #expect(Self.open(.sentPDFsMissing, in: problems).isEmpty)
     }
 
+    /// READ FROM THE SOURCE, because the launch runs inside the app's own scene, which
+    /// this target does not build. It says the call is there, before any screen has
+    /// the store and under the live documents folder; the tests above say what it does.
+    @Test("the launch looks for missing sent PDFs once the store has opened, in the live documents folder")
+    func theLaunchLooks() throws {
+        let app = URL(fileURLWithPath: "\(#filePath)")
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Ovation/App/OvationApp.swift")
+        let source = try String(contentsOf: app, encoding: .utf8)
+        let opened = try #require(source.range(of: "if let container = openedStore.container {"),
+                                  "the launch's opened store branch was not found")
+        let firstScreen = try #require(source.range(of: "rosterPair = RosterLaunch.presenters(",
+                                                    range: opened.upperBound..<source.endIndex))
+        let launch = source[opened.upperBound..<firstScreen.lowerBound]
+        #expect(launch.contains("if let documentsRoot = DocumentStore.liveRoot() {"))
+        #expect(launch.contains("await MissingSentPDFs.check(over: container, documentsRoot: documentsRoot, problems: store,"),
+                "the launch does not look for missing sent PDFs before the first screen has the store")
+    }
+
     @Test("a later look that can read the folder clears the problem saying it could not")
     func aLaterLookClearsTheUncheckedProblem() async throws {
         let world = try World(removingTheReminders: false)
