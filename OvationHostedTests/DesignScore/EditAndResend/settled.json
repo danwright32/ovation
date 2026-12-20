@@ -1,6 +1,6 @@
 {
  "title": "Ovation, correcting a sent invoice",
- "intro": "For Dan, correcting an invoice the client already has: it is corrected in place, keeps its number and its payments, and the client gets the corrected copy (ovation#46). Drawn inside the settled invoice window and on the settled PDF page, from invoice 1042, sent on 12 Sep for 555.26 and paid in full, whose correction ends the shoot half an hour later, at 9:00 PM, taking it to 691.36. Settled over seven rounds on 2026-12-14 (ovation#948). Approved by Dan. Three frames added on 2026-12-16 for a line billed by the hour and for removing a shoot (ovation#995, #992), each settled in a round of its own and approved by Dan.",
+ "intro": "For Dan, correcting an invoice the client already has: it is corrected in place, keeps its number and its payments, and the client gets the corrected copy (ovation#46). Drawn inside the settled invoice window and on the settled PDF page, from invoice 1042, sent on 12 Sep for 555.26 and paid in full, whose correction ends the shoot half an hour later, at 9:00 PM, taking it to 691.36. Settled over seven rounds on 2026-12-14 (ovation#948). Approved by Dan. Three frames added on 2026-12-16 for a line billed by the hour and for removing a shoot (ovation#995, #992), each settled in a round of its own and approved by Dan. Three frames added on 2026-12-18 for a draft with two shoots (ovation#1053), settled in two rounds and approved by Dan; the two-shoot correction's fixture was corrected then, to a sent total of 1,099.64, paid in full. The earlier rounds were under the versions Dan picked on offers toolu_01Bjorvn8PyfBJBwzciCmji4 and toolu_013QSdvgzfVL4a5HoBmXKHZ5.",
  "requirements": [
   {
    "number": "11a",
@@ -49,6 +49,14 @@
   {
    "number": "11l",
    "text": "On an invoice with several shoots each shoot's row ends with Remove, which asks first, naming the shoot and its date, the line that comes off and the total it becomes, with Keep it and Remove the shoot; the header names the first shoot and how many more (ovation#992)."
+  },
+  {
+   "number": "11r",
+   "text": "On a draft with several shoots each shoot's row ends with Remove and each written line carries Change, as on a correction, including the hours panel for a line billed by the hour; a draft shows no band, no payment and no owed line (ovation#1053)."
+  },
+  {
+   "number": "11s",
+   "text": "Removing a shoot that came from a booking asks in one question, naming the shoot and its date, the line that comes off and the total it becomes, and saying its booking is then billed nowhere unless Dan says so, with Keep it, Bill it on its own invoice and Never bill it; Bill it on its own invoice moves the shoot to a new draft of its own, and Never bill it records that its booking is never billed (ovation#1053)."
   }
  ],
  "chromes": [
@@ -71,7 +79,8 @@
  "styles": "screen.css",
  "fixture": "fixture.json",
  "howFar": {
-  "none": "The job's bigger version, corrections in place that keep every PDF the client got, was already picked by Dan on offer toolu_01Bjorvn8PyfBJBwzciCmji4, which covers #948 to #953; each round here settled one part of that version. The rounds for #992 and #995 settled parts of the version Dan picked on offer toolu_013QSdvgzfVL4a5HoBmXKHZ5, drafts and corrections sharing one editor."
+  "offer": "toolu_01UHRteT42SzaLzkKDFwDqyp",
+  "chose": "expected"
  },
  "frames": [
   {
@@ -207,6 +216,33 @@
    "width": 1112,
    "variant": {
     "frame": "removeconfirm"
+   }
+  },
+  {
+   "id": "f16",
+   "title": "A draft with two shoots",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "draft": "shoots"
+   }
+  },
+  {
+   "id": "f17",
+   "title": "Asking about a booked shoot's booking",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "draft": "ask"
+   }
+  },
+  {
+   "id": "f18",
+   "title": "Changing a line billed by the hour, on a draft",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "draft": "hourpanel"
    }
   }
  ],
@@ -469,6 +505,81 @@
     "f15"
    ],
    "check": "The header reads \"Side by Side concert, 29 Aug 2026 and 1 more\"."
+  },
+  {
+   "id": "D27",
+   "decision": "On a draft with several shoots each shoot's row ends with Remove and each written line carries Change, as on a correction",
+   "why": "Dan picked the version that covers drafts too (2026-12-17), so a draft is edited with the correction's controls.",
+   "requirement": "11r",
+   "frames": [
+    "f16",
+    "f17"
+   ],
+   "check": "Each of the two shoot rows ends with a Remove button, and Gallery prints and Album design each carry Change."
+  },
+  {
+   "id": "D28",
+   "decision": "A draft's money block ends at Total, with no band above the client's name",
+   "why": "Nothing has been sent or paid on a draft, so there is no sent version to name and nothing owed yet.",
+   "requirement": "11r",
+   "frames": [
+    "f16"
+   ],
+   "check": "The money block reads Subtotal 1,135.00, Sales tax 100.73 and Total 1,235.73 with nothing under Total, and no band sits above the client's name."
+  },
+  {
+   "id": "D29",
+   "decision": "Removing a shoot that came from a booking asks about its booking in the same question: Remove Side by Side matinee, 30 Aug 2026? It came from a booking. Its line, 2 hours for 500.00, comes off this draft, and the total becomes 691.36. Its booking is then billed nowhere unless you say so.",
+   "why": "Round 1 on 2026-12-18 (ovation#1053): In the same question, so the shoot never comes off with its booking undecided.",
+   "requirement": "11s",
+   "frames": [
+    "f17"
+   ],
+   "check": "The question reads \"Remove Side by Side matinee, 30 Aug 2026?\" over \"It came from a booking. Its line, 2 hours for 500.00, comes off this draft, and the total becomes 691.36. Its booking is then billed nowhere unless you say so.\""
+  },
+  {
+   "id": "D30",
+   "decision": "The question's buttons are Keep it, Bill it on its own invoice, then Never bill it, drawn as harm",
+   "why": "Round 2 on 2026-12-18 (ovation#1053): As asked, the three answers without moving it to another open draft.",
+   "requirement": "11s",
+   "frames": [
+    "f17"
+   ],
+   "check": "The question's buttons read Keep it, Bill it on its own invoice, then Never bill it, and Never bill it is drawn in the harm style."
+  },
+  {
+   "id": "D31",
+   "decision": "Bill it on its own invoice takes the shoot off this draft and makes a new draft for the same client holding that shoot alone, still linked to its booking",
+   "why": "The booking is a promise to the client, so the shoot is still billed, just not on this invoice.",
+   "requirement": "11s",
+   "verify": "elsewhere",
+   "provenBy": "ovation#1053's test that answers Bill it on its own invoice and finds a new draft holding that shoot alone, linked to its booking"
+  },
+  {
+   "id": "D32",
+   "decision": "Never bill it takes the shoot off and records that its booking is never billed, so it is not offered for billing again",
+   "why": "Only Dan can release the client from a booking, and this answer is him doing so.",
+   "requirement": "11s",
+   "verify": "elsewhere",
+   "provenBy": "ovation#1053's test that answers Never bill it and finds the booking recorded as never billed and not offered for billing"
+  },
+  {
+   "id": "D33",
+   "decision": "Removing a shoot on a draft that did not come from a booking asks the correction's question, with this draft in place of the correction, and Keep it and Remove the shoot",
+   "why": "With no booking there is nothing to decide about one, so the question is the correction's.",
+   "requirement": "11s",
+   "verify": "elsewhere",
+   "provenBy": "ovation#1053's test that removes a shoot with no booking from a draft"
+  },
+  {
+   "id": "D34",
+   "decision": "Change on a line billed by the hour on a draft opens the correction's hours panel",
+   "why": "One editor for drafts and corrections, as Dan picked on 2026-12-17.",
+   "requirement": "11r",
+   "frames": [
+    "f18"
+   ],
+   "check": "The panel reads Change Editing, with Hours 2 and Rate 75.00 side by side and Amount 150.00 under them."
   }
  ],
  "exceptions": []

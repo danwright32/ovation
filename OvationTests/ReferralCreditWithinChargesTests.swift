@@ -126,12 +126,6 @@ struct ReferralCreditWithinChargesTests {
 
         var testDescription: String { rawValue }
 
-        /// TAKING A SHOOT AWAY IS NOT SAVED ON A DRAFT: `Invoice.write` refuses a
-        /// value missing one of the invoice's shoots, and only a correction offers
-        /// it (ovation#992). Should a draft ever save it, `write` asks the rule and
-        /// this case's figures are the ones it must meet.
-        var isRefusedOnADraft: Bool { self == .removingShoot }
-
         /// The hours the change leaves the credit unable to hold, worked out by
         /// hand from the fixture rather than read back.
         var excess: Hours {
@@ -171,9 +165,10 @@ struct ReferralCreditWithinChargesTests {
                 try await times.moveShoot(draft.shortShoot, to: try #require(BusinessCalendar.day(forKey: "2026-11-13")),
                                           on: day)
             case .removingShoot:
-                try await Suite.writeBack(draft) { charges, _, context in
-                    try charges.removingShoot(Suite.uuid(of: draft.shortShoot, as: Shoot.self, in: context, \.id))
-                }
+                let shoot = try Suite.uuid(of: draft.shortShoot, as: Shoot.self,
+                                           in: ModelContext(draft.container), \.id)
+                try await DraftChargesWriter(modelContainer: draft.container)
+                    .make(.charges(.removeShoot(shoot)), on: draft.invoice, day: day)
             case .chargingLine:
                 try await Suite.writeBack(draft) { charges, _, context in
                     let rush = try Suite.uuid(of: draft.rush, as: LineItem.self, in: context, \.id)
@@ -196,12 +191,6 @@ struct ReferralCreditWithinChargesTests {
         #expect(try Self.read(draft.invoice, in: draft.container).referralCredit?.hours == Self.creditApplied)
         #expect(try Self.balance(draft.client, in: draft.container) == Self.bankedAfterApplying)
 
-        if change.isRefusedOnADraft {
-            await #expect(throws: InvoiceChargesRefusal.notWrittenHere) { try await change.make(on: draft) }
-            #expect(try Self.read(draft.invoice, in: draft.container).referralCredit?.hours == Self.creditApplied)
-            #expect(try Self.balance(draft.client, in: draft.container) == Self.bankedAfterApplying)
-            return
-        }
         try await change.make(on: draft)
 
         let invoice = try Self.read(draft.invoice, in: draft.container)
