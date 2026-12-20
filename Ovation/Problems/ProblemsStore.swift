@@ -16,6 +16,16 @@ final class ProblemsStore {
     private var problems: [String: Problem] = [:]
     private var order: [String] = []
     private var journalHasFailed = false
+    /// When this session last wrote each problem to the journal. Empty after a load,
+    /// so the first repeat of a launch is always written.
+    private var lastWritten: [String: Date] = [:]
+
+    /// A quiet repeat that leaves the sentence as it was changes only the count
+    /// and the time, so it is written at most this often per problem. The journal
+    /// is append only and checks repeat hourly, so writing every one grows it by
+    /// a record an hour for as long as a condition lasts. On a reload the count
+    /// and time can be behind by up to this much; neither is read out to Dan.
+    static let quietRewriteInterval: TimeInterval = 86_400
 
     init(journal: ProblemsJournal) {
         self.journal = journal
@@ -46,8 +56,11 @@ final class ProblemsStore {
         let id = Problem.identity(kind: kind, subject: subject)
 
         var problem: Problem
+        var unwritten = false
         if var existing = problems[id] {
             let staysRead = existing.isOpen && ifOpenAndRead == .updateQuietly
+            unwritten = staysRead && existing.sentence == sentence
+                && lastWritten[id].map { now.timeIntervalSince($0) < Self.quietRewriteInterval } == true
             existing.occurrences += 1
             existing.lastRaised = now
             existing.sentence = sentence
@@ -63,7 +76,7 @@ final class ProblemsStore {
         }
 
         problems[id] = problem
-        record(.raised, problem, now: now)
+        if !unwritten { record(.raised, problem, now: now) }
         return problem
     }
 
@@ -132,6 +145,7 @@ final class ProblemsStore {
 
         problems = [:]
         order = []
+        lastWritten = [:]
         for record in records {
             if problems[record.problem.id] == nil { order.append(record.problem.id) }
             problems[record.problem.id] = record.problem
@@ -161,6 +175,7 @@ final class ProblemsStore {
     private func record(_ action: ProblemJournalAction, _ problem: Problem, now: Date) {
         do {
             try journal.append(ProblemJournalRecord(action: action, problem: problem))
+            lastWritten[problem.id] = now
         } catch {
             noteJournalFailure(now: now)
         }

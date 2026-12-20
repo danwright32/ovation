@@ -352,6 +352,25 @@ struct SentFolderCheckTests {
         #expect(after.acknowledgedAt == later)
     }
 
+    @Test("a day of hourly passes over a stuck invoice leaves the problems journal the same length")
+    func hourlyPassesOverAStuckInvoiceDoNotGrowTheJournal() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: container)
+        let journal = InMemoryProblemsJournal()
+        let problems = ProblemsStore(journal: journal)
+        let later = Self.noon.addingTimeInterval(SentFolderCheck.stuckAfter + 60)
+        await Self.check(container, mailbox: nil, problems: problems, now: { later }).pass()
+        let written = journal.appended.count
+
+        for hour in 1...23 {
+            let moment = later.addingTimeInterval(TimeInterval(hour) * 3_600)
+            await Self.check(container, mailbox: nil, problems: problems, now: { moment }).pass()
+        }
+
+        #expect(journal.appended.count == written)
+        #expect(Self.openProblems(problems).first?.occurrences == 24)
+    }
+
     @Test("a read could not set up Gmail notice takes the next pass's reason and stays read")
     func areadSetUpNoticeTakesTheNewReasonQuietly() async throws {
         let container = try OvationSchema.container(inMemory: true)

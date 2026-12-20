@@ -227,6 +227,61 @@ struct ProblemsStoreTests {
         #expect(reloaded.needingPresentation.isEmpty)
     }
 
+    @Test("hourly quiet repeats of an unchanged open problem add nothing to the journal within a day")
+    func quietRepeatsOfAnUnchangedProblemDoNotGrowTheJournal() throws {
+        let journal = InMemoryProblemsJournal()
+        let store = ProblemsStore(journal: journal)
+        store.raise(kind: .foreignStore, subject: "s", sentence: "same", now: at(0),
+                    ifOpenAndRead: .updateQuietly)
+        let id = try #require(store.open.first?.id)
+        store.acknowledge(id, now: at(1))
+        let written = journal.appended.count
+
+        for hour in 1...23 {
+            store.raise(kind: .foreignStore, subject: "s", sentence: "same", now: at(hour * 3_600),
+                        ifOpenAndRead: .updateQuietly)
+        }
+
+        #expect(journal.appended.count == written)
+        #expect(store.open.first?.occurrences == 24)
+        #expect(store.open.first?.lastRaised == at(23 * 3_600))
+    }
+
+    @Test("a quiet repeat is written when its sentence changes, or a day after the last write")
+    func quietRepeatsAreWrittenOnNewsOrDaily() throws {
+        let journal = InMemoryProblemsJournal()
+        let store = ProblemsStore(journal: journal)
+        store.raise(kind: .foreignStore, subject: "s", sentence: "same", now: at(0),
+                    ifOpenAndRead: .updateQuietly)
+        let first = journal.appended.count
+
+        store.raise(kind: .foreignStore, subject: "s", sentence: "new reason", now: at(3_600),
+                    ifOpenAndRead: .updateQuietly)
+        #expect(journal.appended.count == first + 1)
+
+        store.raise(kind: .foreignStore, subject: "s", sentence: "new reason", now: at(3_600 + 86_400),
+                    ifOpenAndRead: .updateQuietly)
+        #expect(journal.appended.count == first + 2)
+        #expect(journal.appended.last?.problem.occurrences == 3)
+    }
+
+    @Test("the first quiet repeat after a reload is written, so a once a launch count survives the next launch")
+    func theFirstQuietRepeatOfALaunchIsWritten() throws {
+        let journal = InMemoryProblemsJournal()
+        let earlier = ProblemsStore(journal: journal)
+        earlier.raise(kind: .foreignStore, subject: "s", sentence: "same", now: at(0),
+                      ifOpenAndRead: .updateQuietly)
+
+        let later = ProblemsStore(journal: journal)
+        later.load(now: at(60))
+        later.raise(kind: .foreignStore, subject: "s", sentence: "same", now: at(60),
+                    ifOpenAndRead: .updateQuietly)
+
+        let reloaded = ProblemsStore(journal: journal)
+        reloaded.load(now: at(120))
+        #expect(reloaded.open.first?.occurrences == 2)
+    }
+
     @Test("acknowledging or resolving something that is not there is refused, not ignored")
     func anUnknownIdentityIsRefused() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
