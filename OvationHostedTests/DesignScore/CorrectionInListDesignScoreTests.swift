@@ -152,7 +152,7 @@ struct CorrectionInListDesignScoreTests {
         let unconfirmed = try row(over: container)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         _ = problems.raise(kind: .exportWritten, subject: "year-end-export-2026", sentence: "The 2026 export was written.",
-                           now: handed.addingTimeInterval(-86_400))
+                           now: handed.addingTimeInterval(-86_400), ifOpenAndRead: .showAgain)
         await UnconfirmedCorrections(read: UnconfirmedCorrections.reading(container), problems: problems,
                                      now: { handed.addingTimeInterval(3_601) }).pass()
         return Screens(uncorrected: uncorrected, notSent: notSent, unconfirmed: unconfirmed,

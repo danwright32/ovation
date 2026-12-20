@@ -87,7 +87,7 @@ struct RosterPassRenderTests {
 
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         _ = problems.raise(kind: .backupFailed, subject: "b",
-                           sentence: "No backup folder has been chosen yet.", now: Date())
+                           sentence: "No backup folder has been chosen yet.", now: Date(), ifOpenAndRead: .showAgain)
 
         let view = ShellView(
             shell: ShellPresenter(selected: .roster, rosterHasWork: { true }),

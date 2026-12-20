@@ -27,9 +27,9 @@ struct LaunchPresenterTests {
         // condition has to be counted and then shown, never dropped.
         let (store, presenter) = make()
         store.raise(kind: .foreignStore, subject: "s", sentence: "the store is not ours",
-                    now: at(10))
+                    now: at(10), ifOpenAndRead: .showAgain)
         store.raise(kind: .backupFailed, subject: "b", sentence: "the backup did not verify",
-                    now: at(11))
+                    now: at(11), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         #expect(presenter.showing?.kind == .foreignStore)
@@ -52,8 +52,8 @@ struct LaunchPresenterTests {
         // showing has changed, so replacing one notice with another leaves the
         // previous content on screen. The view keys on this.
         let (store, presenter) = make()
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
-        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         let first = presenter.showing?.id
@@ -71,11 +71,11 @@ struct LaunchPresenterTests {
         // honour. Replacing what somebody is reading mid sentence is how a
         // refusal gets dismissed unread.
         let (store, presenter) = make()
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
         presenter.refresh()
         let showingBefore = presenter.showing?.id
 
-        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11))
+        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         #expect(presenter.showing?.id == showingBefore)
@@ -92,17 +92,17 @@ struct LaunchPresenterTests {
         // happens again on the next check. Without this rule the backup notice
         // is yanked away mid sentence by something he has already read once.
         let (store, presenter) = make()
-        store.raise(kind: .foreignStore, subject: "s", sentence: "the older one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "the older one", now: at(10), ifOpenAndRead: .showAgain)
         presenter.refresh()
         presenter.dismiss(now: at(11))
 
-        store.raise(kind: .backupFailed, subject: "b", sentence: "the newer one", now: at(12))
+        store.raise(kind: .backupFailed, subject: "b", sentence: "the newer one", now: at(12), ifOpenAndRead: .showAgain)
         presenter.refresh()
         #expect(presenter.showing?.sentence == "the newer one")
 
         // The older condition recurs. It is earlier in raise order, so a
         // presenter that simply took the head of the queue would switch to it.
-        store.raise(kind: .foreignStore, subject: "s", sentence: "the older one", now: at(13))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "the older one", now: at(13), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         #expect(presenter.showing?.sentence == "the newer one")
@@ -115,8 +115,8 @@ struct LaunchPresenterTests {
         // presenter must not keep displaying it, and what replaces it is a
         // different identity rather than new text in the same box.
         let (store, presenter) = make()
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
-        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11), ifOpenAndRead: .showAgain)
         presenter.refresh()
         let first = try! #require(presenter.showing?.id)
 
@@ -133,7 +133,7 @@ struct LaunchPresenterTests {
         // notice that clears (L126). The modal is a shortcut into the list, never
         // the only place the condition is visible.
         let (store, presenter) = make()
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         presenter.dismiss(now: at(11))
@@ -152,8 +152,8 @@ struct LaunchPresenterTests {
     @Test("the oldest condition is shown first, so the order is the order they happened")
     func theOrderIsRaiseOrder() {
         let (store, presenter) = make()
-        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(10))
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(11))
+        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(11), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         #expect(presenter.showing?.kind == .backupFailed)
