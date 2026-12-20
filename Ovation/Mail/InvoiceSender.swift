@@ -227,9 +227,11 @@ actor InvoiceSender {
                            document: kept, figures: figures)
     }
 
-    /// What a reminder is threaded with: the send that issued the invoice, where
-    /// Ovation recorded both its thread and its Message-ID (ovation#596). An invoice
-    /// sent before version 7 has neither, and its reminder starts a thread of its own
+    /// What a reminder is threaded with: the message that carried the version the
+    /// client holds, the send that issued the invoice or the correction applied since
+    /// (ovation#1003), where Ovation recorded both its thread and its Message-ID
+    /// (ovation#596). An invoice with no such message recorded (sent before messages
+    /// were kept, or from outside Ovation) has neither, and its reminder starts a thread of its own
     /// rather than replying onto a guess. A copy starts its own thread, since it may go
     /// to someone who was not on the first message.
     static func threading(_ kind: InvoiceMailKind,
@@ -296,15 +298,15 @@ actor InvoiceSender {
             guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return .refused(InvoiceMail.emptyMessage)
             }
-            // A REMINDER REPLIES ONTO THE SEND THAT ISSUED THE INVOICE, where Ovation
-            // recorded it (ovation#596); a copy starts its own thread.
-            let thread = Self.threading(kind, onto: invoice.issuingMessage)
+            // A REMINDER REPLIES ONTO THE MESSAGE OF THE VERSION THE CLIENT HOLDS, where
+            // Ovation recorded it (ovation#596, ovation#1003); a copy starts its own thread.
+            let thread = Self.threading(kind, onto: invoice.messageOfTheVersionHeld)
             guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
                                                   mimeType: "application/pdf", data: render.bytes),
                   let mail = OutgoingMail(to: recipients,
                                           subject: kind.subject(number: number,
                                                                 shoots: invoice.shoots.map(\.name),
-                                                                onto: invoice.issuingMessage),
+                                                                onto: invoice.messageOfTheVersionHeld),
                                           body: message, attachments: [attachment],
                                           inReplyTo: thread?.inReplyTo, references: thread?.references,
                                           threadId: thread?.threadId)
@@ -504,12 +506,14 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     /// The subject this message goes under, asked by the review sheet and by the send
     /// alike, so the sheet shows exactly what is sent (L64).
     ///
-    /// A REMINDER REPLIES: "Re: " and the issuing send's subject exactly as it went,
+    /// A REMINDER REPLIES: "Re: " and the subject of the message carrying the version
+    /// the client holds, exactly as it went,
     /// read from its record rather than composed again (Dan, 2026-09-28), because Gmail
     /// joins a message to a thread only when the subjects match, and an invoice's
-    /// shoots can be renamed after it went. Where no issuing send was recorded (an
-    /// invoice sent before schema version 7) there is no thread to join, so it keeps
-    /// its own "Reminder: Invoice 1123, Autumn Evensong".
+    /// shoots can be renamed after it went. Where no message carrying that version
+    /// was recorded (an invoice sent before messages were kept, or sent from outside
+    /// Ovation) there is no thread to join, so it keeps its own
+    /// "Reminder: Invoice 1123, Autumn Evensong".
     ///
     /// A COPY KEEPS ITS OWN, "Copy: Invoice 1123, Autumn Evensong", since it may go to
     /// someone who was not on the first message.
@@ -608,7 +612,8 @@ enum InvoiceMail {
     static let emptyMessage = "The message is empty. Nothing is sent without one."
 
     /// What the sheet says in the signature's place, and why Send is greyed, when the
-    /// signature Gmail holds could not be had (PRD 52k). Dan's wording, 2026-12-18.
+    /// signature Gmail holds could not be had (PRD 52k). It names only what failed,
+    /// because the Try again drawn beside it is the remedy.
     static let signatureDidNotLoad = "Your signature didn't load from Gmail."
 
     /// Why Send is greyed while the signature is being asked of Gmail (PRD 52j).

@@ -219,6 +219,30 @@ struct DocumentStore {
         return Self.hash(of: data) == reference.sha256 ? (.verified, data) : (.mismatch, nil)
     }
 
+    // MARK: removing
+
+    /// Removes the file a reference names (ovation#1017).
+    ///
+    /// THE CALLER HAS ALREADY ESTABLISHED THAT NOTHING POINTS AT IT. A path is its
+    /// content's hash, so two records can name one file, and this cannot know of
+    /// either; `TestInvoiceDeleter` asks the store what it still references first.
+    ///
+    /// A FILE ALREADY GONE IS NOT A FAILURE, because what was asked for is true. A
+    /// path that does not name a place inside the documents folder is refused, as
+    /// every read refuses it, so a wrong record cannot remove a file elsewhere.
+    func remove(_ reference: DocumentReference) throws {
+        guard let url = url(for: reference) else {
+            throw DocumentStoreError.pathRefused(reference.relativePath)
+        }
+        guard fileManager.fileExists(atPath: url.path) else { return }
+        do {
+            try fileManager.removeItem(at: url)
+        } catch {
+            throw DocumentStoreError.couldNotRemove(reference.relativePath,
+                                                    error.localizedDescription)
+        }
+    }
+
     // MARK: what the backup has to be able to walk
 
     /// Every file under the documents root, as relative paths, sorted.

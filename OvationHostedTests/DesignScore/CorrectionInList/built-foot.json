@@ -1,0 +1,21 @@
+{
+  "chrome": {
+    "captured": "foot-chrome.png",
+    "from": "frame f3 of docs/design/settled/correction-in-list.html, drawn by chrome-picture.mjs at 1120 wide with what #footslot holds hidden; its box measured [49,917.84375,165,19.375], rounded to whole pixels",
+    "slot": [
+      49,
+      918,
+      165,
+      19
+    ],
+    "window": [
+      28,
+      47,
+      1064,
+      1008
+    ],
+    "windowRadius": 10,
+    "width": 1120
+  },
+  "fixture": "fixture.json"
+}
