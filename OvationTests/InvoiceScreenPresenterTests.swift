@@ -40,7 +40,7 @@ struct InvoiceScreenPresenterTests {
         rate: Int64? = 250
     ) throws -> Invoice {
         let client = Client(name: name, taxStatus: taxStatus)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)

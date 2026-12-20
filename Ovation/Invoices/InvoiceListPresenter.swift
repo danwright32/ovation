@@ -367,11 +367,17 @@ final class InvoiceListPresenter {
         /// from scratch chooses its client, so the row and the control it leads to
         /// cannot come to name the one act two ways.
         static let chooseAClient = "Choose"
+        /// ovation#1003, PRD 11p. A sent invoice whose correction is not sent: the
+        /// invoice foot's own word for sending it, so the two cannot drift apart.
+        static let review = CorrectionFootWords.review
+        /// ovation#1003, PRD 11p. A sent invoice whose correction's send Ovation
+        /// cannot confirm, which only Dan's answer on the invoice settles.
+        static let didItGo = "Did it go?"
 
         /// Every word, in one list, so what follows cannot be asked about a word
         /// nobody added to it (L41, L113).
         static let all = [send, remind, markCleared, markUnsent, useItHere,
-                          addDate, addHours, addTaxStatus, addALine, chooseAClient]
+                          addDate, addHours, addTaxStatus, addALine, chooseAClient, review, didItGo]
 
         /// Where pressing this word takes you, or nil where nothing does what the
         /// word says yet (ovation#450).
@@ -419,9 +425,13 @@ final class InvoiceListPresenter {
         ///                      On any other invoice no screen offers it: a booked
         ///                      invoice's client is its booking's. Like `Add date`,
         ///                      its answer depends on the row it is on.
+        ///   `Review`           the invoice screen, whose foot sends the
+        ///                      correction (ovation#1003). LIVE.
+        ///   `Did it go?`       the invoice screen, whose foot holds Dan's two
+        ///                      answers about the send (ovation#1003). LIVE.
         static func destination(of action: String, onADraftFromScratch: Bool) -> Destination? {
             switch action {
-            case addHours, addALine: return .theInvoiceScreen
+            case addHours, addALine, review, didItGo: return .theInvoiceScreen
             case addDate, chooseAClient: return onADraftFromScratch ? .theInvoiceScreen : nil
             case markUnsent: return .settleTheSend
             case send: return .theReviewSheet
@@ -473,8 +483,8 @@ final class InvoiceListPresenter {
                 ? invoice.number.map(String.init) ?? "draft"
                 : "draft",
             amount: amount(invoice),
-            action: action(for: invoice, band: band),
-            age: age(of: standing, in: band),
+            action: correctionWord(for: invoice) ?? action(for: invoice, band: band),
+            age: correctionWord(for: invoice) == nil ? age(of: standing, in: band) : nil,
             shootNames: shoots.map(\.name),
             isADraftFromScratch: invoice.isADraftFromScratch)
     }
@@ -558,6 +568,18 @@ final class InvoiceListPresenter {
         // WAITING ON THEM, NOT ON DAN. Chasing is what the overdue band offers, and
         // offering it here would make every sent invoice a task the day it went.
         case .sentAwaitingPayment, .paidOrCleared: return nil
+        }
+    }
+
+    /// The step a correction waiting on this invoice needs from Dan, which the row
+    /// says in place of its age and its usual action (PRD 11p), or nil where none
+    /// does. One Gmail accepted needs nothing from him: its charges go on by
+    /// themselves, and the problems list says it where they cannot.
+    private static func correctionWord(for invoice: Invoice) -> String? {
+        switch invoice.correction?.waiting {
+        case .notSent?: return Action.review
+        case .unconfirmed?: return Action.didItGo
+        case .accepted?, nil: return nil
         }
     }
 

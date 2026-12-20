@@ -140,6 +140,64 @@ struct SendSettlerTests {
         #expect(SendSettleRefusal.noSuchInvoice.sentence == "That invoice is no longer there, so nothing changed.")
     }
 
+    /// ovation#933. The hourly Gmail check leaves Dan's answer alone, so the store has
+    /// to know it was his.
+    @Test("Mark unsent records the draft as Dan's answer", arguments: ["attempting", "could not determine"])
+    func markUnsentIsRecordedAsDansAnswer(state: String) async throws {
+        let status = state == "attempting" ? Self.attempt : .couldNotDetermine(checkedAt: Self.noon)
+        let (container, id) = try Self.invoice(status)
+        #expect(try Self.read(id, in: container).notSentIsDansAnswer == false)
+
+        try await SendSettler(modelContainer: container).markNotSent(id)
+
+        #expect(try Self.read(id, in: container).notSentIsDansAnswer)
+    }
+
+    /// His answer was about the send in question; any send state recorded after it,
+    /// a draft again from another route included, is a new question.
+    @Test("any send state recorded after Dan's answer ends it", arguments: [
+        "attempting", "sent", "could not determine", "not sent",
+    ])
+    func alaterSendStateEndsDansAnswer(state: String) async throws {
+        let (container, id) = try Self.invoice(.couldNotDetermine(checkedAt: Self.noon))
+        try await SendSettler(modelContainer: container).markNotSent(id)
+
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        invoice.recordSendState(state == "attempting" ? Self.attempt
+            : state == "sent" ? .sent(route: .ovationSentIt, at: Self.noon)
+            : state == "could not determine" ? .couldNotDetermine(checkedAt: Self.noon) : .notSent)
+        try context.save()
+
+        #expect(try Self.read(id, in: container).notSentIsDansAnswer == false)
+    }
+
+    /// SWIFT CANNOT LIMIT A METHOD TO ONE OTHER FILE, so "only Mark unsent records
+    /// Dan's answer" is a convention, and this is what holds it. A second caller would
+    /// make the hourly check leave alone a draft Dan never answered for.
+    @Test("only SendSettler records a not sent as Dan's answer, anywhere in the app")
+    func onlyTheSettlerRecordsDansAnswer() throws {
+        #expect(try Self.callers(of: "recordDansAnswerNotSent") == ["SendSettler.swift"])
+        // The control: a scan that read nothing would find no callers of anything.
+        #expect(try Self.callers(of: "markNotSent").count >= 1)
+    }
+
+    /// The app's source files calling `name(`, by file name, the declaration aside.
+    private static func callers(of name: String, _ file: StaticString = #filePath) throws -> Set<String> {
+        let root = URL(fileURLWithPath: "\(file)").deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Ovation")
+        var found: Set<String> = []
+        let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+        while let url = walker?.nextObject() as? URL {
+            guard url.pathExtension == "swift" else { continue }
+            let text = try String(contentsOf: url, encoding: .utf8)
+            let calls = text.components(separatedBy: "\(name)(").count - 1
+            let declarations = text.components(separatedBy: "func \(name)(").count - 1
+            if calls > declarations { found.insert(url.lastPathComponent) }
+        }
+        return found
+    }
+
     /// WHAT THE CONFIRMATION SAYS is derived from the invoice it acts on (L180), and
     /// names both halves of the consequence: what changes, and the risk Dan takes.
     @Test("the confirmation names the number it keeps and the risk of sending twice")

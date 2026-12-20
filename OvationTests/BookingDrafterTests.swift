@@ -88,7 +88,7 @@ struct BookingDrafterTests {
         let context = ModelContext(container)
         let client = Client(name: "Ashgrove Chamber Players", taxStatus: .notExempt)
         client.downbeatClientID = downbeatID
-        client.email = "booking@ashgrove.example"
+        client.setEmail("booking@ashgrove.example")
         context.insert(client)
         try context.save()
         return client
@@ -177,6 +177,28 @@ struct BookingDrafterTests {
         #expect(shoot.shotFrom == nil, "the booking's placeholder start was priced from")
         #expect(shoot.shotUntil == nil, "the booking's placeholder end was priced from")
         #expect(invoice.isUnpriced, "a draft arrived already priced, which PRD 3c forbids")
+    }
+
+    /// THE BOOKED TIMES ARE KEPT APART (ovation#1074), for the date panel to say
+    /// when the booking was for, while the times Dan bills stay his to type.
+    @Test("the shoot keeps the booking's start and end as booked times, and the times it bills from stay unset")
+    func theshootKeepsItsBookedTimesApart() async throws {
+        let container = try Self.store()
+        let record = try Self.record()
+        try Self.knownClient(in: container, downbeatID: record.client.id)
+
+        _ = try await BookingDrafter(modelContainer: container)
+            .draft(from: record, at: Pricing.standardHourlyRate, on: Self.draftedOn, launchDay: Self.launchedEarlier)
+
+        let invoice = try #require(try Self.invoices(in: container).first)
+        let shoot = try #require(invoice.orderedShoots.first)
+        #expect(shoot.bookedStartsAt == record.booking.startsAt, "the booking's start was not kept")
+        #expect(shoot.bookedEndsAt == record.booking.endsAt, "the booking's end was not kept")
+        #expect(shoot.when == .dayOnly(try #require(shoot.day)), "the booked times were written into the shoot's day")
+        #expect(shoot.shotFrom == nil, "the booked start was copied into the start Dan bills")
+        #expect(shoot.shotUntil == nil, "the booked end was copied into the end Dan bills")
+        #expect(shoot.billedHours == nil)
+        #expect(invoice.isUnpriced, "the booked times priced the draft")
     }
 
     /// AND THE LINE IS THERE WITH NO HOURS, which is the shape the rest of the
@@ -573,7 +595,7 @@ struct BookingDrafterTests {
         let context = ModelContext(container)
         // Same display name, no Downbeat identifier, a different address.
         let namesake = Client(name: record.client.displayName, taxStatus: .notExempt)
-        namesake.email = "someone@elsewhere.example"
+        namesake.setEmail("someone@elsewhere.example")
         context.insert(namesake)
         try context.save()
 
