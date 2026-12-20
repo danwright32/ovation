@@ -599,6 +599,13 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
             return "That change is not one Ovation makes this way, so nothing was saved."
         }
     }
+
+    /// What a draft's screen says. A draft has no correction to discard and is
+    /// deleted rather than canceled, so its only shoot names that step instead.
+    var draftSentence: String {
+        guard self == .onlyShoot else { return sentence }
+        return "This is the draft's only shoot, so it stays. If the shoot did not happen, delete the draft."
+    }
 }
 
 extension Invoice {

@@ -183,6 +183,19 @@ struct DraftChargesWriterTests {
         #expect(try world.invoices().count == 1)
     }
 
+    @Test("the only shoot refused on a draft says to delete the draft, since a draft has no correction to discard")
+    func theOnlyShootOnADraftSaysDeleteTheDraft() async throws {
+        let world = try World(matineeBooked: false)
+        try await world.make(.charges(.removeShoot(try world.shoot("Side by Side matinee").id)))
+        let concert = try world.shoot("Side by Side concert")
+
+        for change in [DraftChange.charges(.removeShoot(concert.id)), .bookedShoot(concert.id, .billOnItsOwn)] {
+            let refused = await DraftChargesWriter.run(change, on: world.id, container: world.container,
+                                                       now: Date(timeIntervalSince1970: 1_791_302_400))
+            #expect(refused == "This is the draft's only shoot, so it stays. If the shoot did not happen, delete the draft.")
+        }
+    }
+
     // MARK: a booked shoot, with its booking decided
 
     @Test("Bill it on its own invoice moves the shoot and its line, unchanged, to a new draft for the same client")
