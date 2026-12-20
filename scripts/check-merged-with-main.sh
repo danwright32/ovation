@@ -140,12 +140,16 @@ fi
 
 git_here() { clean_git -C "${REPO_ROOT}" "$@"; }
 
+shallow_without_main() {
+    echo "CANNOT MEASURE: this is a shallow clone with no ${MAIN_REF}, which is how CI checks"
+    echo "    out a pull request, already merged with main. There is no main here to merge with."
+    exit 2
+}
+
 if [ -z "${OVATION_MERGE_WITH:-}" ]; then
     if [ "$(git_here rev-parse --is-shallow-repository 2>/dev/null)" = "true" ] \
        && ! git_here rev-parse --verify --quiet "${MAIN_REF}^{commit}" >/dev/null; then
-        echo "CANNOT MEASURE: this is a shallow clone with no ${MAIN_REF}, which is how CI checks"
-        echo "    out a pull request, already merged with main. There is no main here to merge with."
-        exit 2
+        shallow_without_main
     fi
     # No prompt can be answered inside a push, so git is told not to ask.
     if ! FETCH_SAID="$(GIT_TERMINAL_PROMPT=0 git_here fetch --quiet --no-tags --no-write-fetch-head origin main 2>&1 < /dev/null)"; then
@@ -159,9 +163,7 @@ fi
 
 if ! MAIN_SHA="$(git_here rev-parse --verify --quiet "${MAIN_REF}^{commit}")"; then
     if [ "$(git_here rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then
-        echo "CANNOT MEASURE: this is a shallow clone with no ${MAIN_REF}, which is how CI checks"
-        echo "    out a pull request, already merged with main. There is no main here to merge with."
-        exit 2
+        shallow_without_main
     fi
     echo "REFUSED: there is no ${MAIN_REF} in this clone, so the branch could not be merged with it"
     echo "    and nothing was checked on the merged tree. Fetch it: git fetch origin main"
