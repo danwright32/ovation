@@ -429,6 +429,21 @@ struct ClientsPresenterTests {
         #expect(lines.map(\.amount) == ["no price"])
     }
 
+    /// ovation#983, Dan 2026-12-16: a total below zero reads as the invoice list reads it.
+    @Test("an invoice below zero shows its minus on the client's page, as the invoice list does")
+    func anInvoiceBelowZeroShowsItsMinus() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Thornbury Youth Theatre")
+        let invoice = Self.invoice(context, for: client, number: nil, dayKey: nil,
+                                   amount: Money(dollars: 375))
+        invoice.add(LineItem.flat(Money(dollars: -500), describedAs: "Correction"))
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        // -125.00 and -11.09 of tax at 8.875%.
+        let lines = try #require(presenter.pages[client.id]).invoices
+        #expect(lines.map(\.amount) == ["-136.09"])
+    }
+
     /// ovation#1000. Its tax is not a price either, so it is not counted as having
     /// charged one.
     @Test("a sent invoice with no price is not counted as one that charged tax")

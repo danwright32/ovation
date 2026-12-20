@@ -8,9 +8,9 @@
 // rule, each tested against cases of its own, agree on the day they are written
 // and then drift, and the page a client receives is where it would show (L26).
 //
-// THE INVOICE SCREEN WRITES FIGURES DIFFERENTLY, on purpose: no dollar sign and a
-// fixed two decimals. That is a formatter for Dan's own screen, and this one
-// belongs to the PDF alone, so neither is reused for the other.
+// DAN'S OWN SCREENS WRITE FIGURES THROUGH IT TOO, with no dollar sign
+// (`signed(_, dollarSign: false)`), so a figure is grouped and signed one way
+// on the page and on every screen.
 //
 // NOTHING HERE ASKS THE HOST FOR A LOCALE. A figure or a month name rendered under
 // the Mac's own settings changes with those settings, and the page is what ships
@@ -21,16 +21,27 @@ enum PDFText {
 
     /// "$1,234.56", and "-$250.00" below zero, with the minus before the dollar sign.
     static func money(_ value: Money) -> String {
-        (value.cents < 0 ? "-$" : "$") + amount(value)
+        signed(value, dollarSign: true)
+    }
+
+    /// A figure that can fall below zero, an invoice's total above all, as every
+    /// screen and the PDF write it: the true value, with its minus before any
+    /// dollar sign. "-1,234.56", or "-$1,234.56" on the page.
+    ///
+    /// ONE SIGN RULE EVERYWHERE (Dan, 2026-12-16, ovation#983): a total below zero
+    /// shows its true negative everywhere it is shown. The screens write figures
+    /// without a dollar sign and the page with one, so the caller says which,
+    /// and the minus is decided here alone. `amount` drops it, so a surface writing a
+    /// total through `amount` prints a credit as a charge.
+    static func signed(_ value: Money, dollarSign: Bool) -> String {
+        (value.cents < 0 ? "-" : "") + (dollarSign ? "$" : "") + amount(value)
     }
 
     /// "1,234.56": the figure alone, with no currency sign and no minus.
     ///
-    /// THE INVOICE LIST SHOWS THE FIGURE WITHOUT A SIGN (`docs/design/invoice-list.html`),
-    /// and it groups its thousands exactly as the page does. This exists so there
-    /// is ONE implementation of that grouping rather than two that agree on the day
-    /// they are written: sharing the rule while copying the code is not sharing it
-    /// (L370). `money` is now this plus a sign.
+    /// THE ONE IMPLEMENTATION OF THE GROUPING, which `signed` and `money` build on,
+    /// so the screens group thousands exactly as the page does. It drops the minus,
+    /// so a figure that can fall below zero goes through `signed`.
     static func amount(_ value: Money) -> String {
         let magnitude = value.cents.magnitude
         let cents = magnitude % 100

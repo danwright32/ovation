@@ -389,9 +389,16 @@ struct InvoiceDocument: Equatable, Sendable {
         // Money already applied sits BELOW the total (PRD 14k), and the page then
         // ends on what is still owed: Total, Payments received, Balance due (Dan,
         // 2026-09-14, ovation#167, chosen by looking at four wordings).
-        if figures.paid > .zero {
+        //
+        // A TOTAL BELOW ZERO ENDS THE SAME WAY with nothing applied (Dan,
+        // 2026-12-16, ovation#983): the total is printed as it is, as the list and
+        // the invoice screen show it, and what is owed beneath it reads $0.00
+        // (ovation#959). One `Total due` row cannot carry both figures.
+        if figures.paid > .zero || figures.total < .zero {
             rows.append(["Total", PDFText.money(figures.total)])
-            rows.append(["Payments received", PDFText.money(-figures.paid)])
+            if figures.paid > .zero {
+                rows.append(["Payments received", PDFText.money(-figures.paid)])
+            }
             // STILL `Balance due` when nothing is left owed (Dan, 2026-09-20,
             // ovation#326), chosen against repeating `Paid in full` from the
             // head, against `Nothing outstanding`, and against ending on
@@ -405,8 +412,8 @@ struct InvoiceDocument: Equatable, Sendable {
             // of their account.
             rows.append(["Balance due", PDFText.money(figures.owed)])
         } else {
-            // With nothing applied this is the total, except that a total below
-            // nothing reads $0.00 here as it does at the head.
+            // Nothing applied and a total at or above zero: all of it is owed, so
+            // the total and what is owed are one figure.
             rows.append(["Total due", PDFText.money(figures.owed)])
         }
         return rows

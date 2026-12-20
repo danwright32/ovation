@@ -18,11 +18,7 @@ struct InvoiceChargesTests {
     private static let today = BusinessDate.stamping(Date(timeIntervalSince1970: 1_794_531_600))
 
     private static func cents(_ written: String) throws -> Int64 {
-        let digits = written.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")
-        let negative = digits.hasPrefix("-")
-        let number = try #require(Double(negative ? String(digits.dropFirst()) : digits), "\(written) is not money")
-        let value = Int64((number * 100).rounded())
-        return negative ? -value : value
+        try InvoiceFixtures.cents(printed: written)
     }
 
     @Test("every design fixture prices through the value to the money rows the design draws",
@@ -198,7 +194,7 @@ struct InvoiceChargesTests {
         invoice.add(stray)
         if invoice.dueDate == nil { invoice.dueDate = invoice.invoiceDate }
         let charges = invoice.charges
-        let expected = charges.lines.map { PDFText.amount(charges.amount(of: $0)) }
+        let expected = charges.lines.map { PDFText.signed(charges.amount(of: $0), dollarSign: false) }
         #expect(Money.sum(of: charges.lines.map(charges.amount(of:))) == invoice.pricing.charged)
 
         let page = try InvoiceDocument(invoice: invoice, footer: .fixed, numberIfUnissued: 1)
