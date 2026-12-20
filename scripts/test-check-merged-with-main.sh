@@ -112,8 +112,8 @@ on_main "$R1" "an unrelated change (#12)"
 printf 'beta\n' > "$R1/app/b.txt"
 on_branch "$R1" "use beta"
 
-check "the branch passes its own check, so only the merge can refuse it" \
-    "$(cd "$R1" && ./scripts/check-banned.sh >/dev/null 2>&1; echo $?)" "0"
+check_exit "the branch passes its own check, so only the merge can refuse it" \
+    0 bash -c 'cd "$1" && ./scripts/check-banned.sh' check-banned "$R1"
 mkdir -p "$WORK/tmp1"
 OUT1="$(run_check "$R1" TMPDIR="$WORK/tmp1")"; ST1=$?
 check "a branch breaking a rule only main holds is refused" "$ST1" "1"

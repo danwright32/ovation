@@ -258,7 +258,7 @@ for name in ${NAMES[@]+"${NAMES[@]}"}; do
         echo "${LIST} marks it merged and the merged tree has no executable scripts/${name}." > "${RESULTS}/${name}.out"
         continue
     fi
-    ( cd "${WORKTREE}" && env "${CHILD_ENV[@]}" "./scripts/${name}" > "${RESULTS}/${name}.out" 2>&1 < /dev/null
+    ( cd "${WORKTREE}" && env "${CHILD_ENV[@]}" "./scripts/${name}" > "${RESULTS}/${name}.out" 2>&1 < /dev/null  # never empty: it starts with the git variables it unsets
       echo $? > "${RESULTS}/${name}.status" ) &
 done
 wait
