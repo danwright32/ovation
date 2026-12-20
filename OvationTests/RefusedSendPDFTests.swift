@@ -148,8 +148,7 @@ struct RefusedSendPDFTests {
             locked.unlock()
 
             guard case .refused(let sentence) = outcome else { Issue.record("got \(outcome)"); return }
-            #expect(sentence.hasSuffix(" The copy of its PDF is left in Ovation's documents folder."),
-                    "said: \(sentence)")
+            #expect(sentence.hasSuffix(SendPDF.leftBehind), "said: \(sentence)")
             #expect(try documents.store.allFiles().count == 1)
         }
     }
