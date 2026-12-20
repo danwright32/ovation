@@ -27,6 +27,12 @@ final class CorrectionWorld {
         context = ModelContext(container)
     }
 
+    /// The same world over a store the case made, for a case reading the store on disk.
+    init(container: ModelContainer) {
+        self.container = container
+        context = ModelContext(container)
+    }
+
     func corrector() -> InvoiceCorrector { InvoiceCorrector(modelContainer: container) }
     func save() throws { try context.save() }
 
