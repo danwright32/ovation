@@ -106,7 +106,7 @@ struct InvoiceChargesTests {
     }
 
     @Test("a change writing back cannot carry is refused, and the invoice is left as it was", arguments: [
-        "a referral credit", "a tax status", "a new line", "a shoot taken away", "a line relinked",
+        "a referral credit", "a tax status", "a new line", "a shoot taken away from under its line", "a line relinked",
     ])
     func aChangeItCannotCarryIsRefused(change: String) throws {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
@@ -121,7 +121,7 @@ struct InvoiceChargesTests {
         case "a new line":
             changed.lines.append(InvoiceCharges.Line(id: UUID(), summary: "Preview images", hours: nil,
                                                      unitAmount: .zero, serviceTypeID: nil, shootID: nil))
-        case "a shoot taken away": changed.shoots.removeAll()
+        case "a shoot taken away from under its line": changed.shoots.removeAll()
         default: changed.lines[0].shootID = nil
         }
 

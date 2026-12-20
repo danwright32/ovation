@@ -143,7 +143,7 @@ struct RailFootTests {
     func aProblemHasItsShortName() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let raised = store.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                                 sentence: "The 2026 export is written.", now: at(1))
+                                 sentence: "The 2026 export is written.", now: at(1), ifOpenAndRead: .showAgain)
         #expect(raised.shortName == "2026 export written")
     }
 
@@ -157,10 +157,10 @@ struct RailFootTests {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let may = store.raise(kind: .archiveNoLongerVerifies,
                               subject: "Ovation-backup-2026-05-30-210000",
-                              sentence: "may", now: at(1))
+                              sentence: "may", now: at(1), ifOpenAndRead: .showAgain)
         let september = store.raise(kind: .archiveNoLongerVerifies,
                                     subject: "Ovation-backup-2026-09-17-210000",
-                                    sentence: "september", now: at(2))
+                                    sentence: "september", now: at(2), ifOpenAndRead: .showAgain)
 
         #expect(may.shortName(among: store.open) == "Bad backup, 30 May")
         #expect(september.shortName(among: store.open) == "Bad backup, 17 Sep")
@@ -171,9 +171,9 @@ struct RailFootTests {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let only = store.raise(kind: .archiveNoLongerVerifies,
                                subject: "Ovation-backup-2026-05-30-210000",
-                               sentence: "only", now: at(1))
+                               sentence: "only", now: at(1), ifOpenAndRead: .showAgain)
         // Another open problem of a DIFFERENT kind is not a second broken backup.
-        _ = store.raise(kind: .backupsAreStale, subject: "store", sentence: "stale", now: at(2))
+        _ = store.raise(kind: .backupsAreStale, subject: "store", sentence: "stale", now: at(2), ifOpenAndRead: .showAgain)
 
         #expect(only.shortName(among: store.open) == "Old backup broken")
     }
@@ -183,10 +183,10 @@ struct RailFootTests {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let settled = store.raise(kind: .archiveNoLongerVerifies,
                                   subject: "Ovation-backup-2026-05-30-210000",
-                                  sentence: "settled", now: at(1))
+                                  sentence: "settled", now: at(1), ifOpenAndRead: .showAgain)
         let standing = store.raise(kind: .archiveNoLongerVerifies,
                                    subject: "Ovation-backup-2026-09-17-210000",
-                                   sentence: "standing", now: at(2))
+                                   sentence: "standing", now: at(2), ifOpenAndRead: .showAgain)
         _ = store.resolve(settled.id, because: "the backup was checked again and verifies",
                           now: at(3))
 
@@ -212,10 +212,10 @@ struct RailFootTests {
     func noDayKeepsThePlainName() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let renamed = store.raise(kind: .archiveNoLongerVerifies, subject: "My old backup",
-                                  sentence: "renamed", now: at(1))
+                                  sentence: "renamed", now: at(1), ifOpenAndRead: .showAgain)
         let dated = store.raise(kind: .archiveNoLongerVerifies,
                                 subject: "Ovation-backup-2026-09-17-210000",
-                                sentence: "dated", now: at(2))
+                                sentence: "dated", now: at(2), ifOpenAndRead: .showAgain)
 
         #expect(renamed.shortName(among: store.open) == "Old backup broken")
         #expect(dated.shortName(among: store.open) == "Bad backup, 17 Sep")
@@ -241,9 +241,9 @@ struct RailFootTests {
     func sameDayBackupsShareALine() throws {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         store.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-090000",
-                    sentence: "The morning one.", now: at(1))
+                    sentence: "The morning one.", now: at(1), ifOpenAndRead: .showAgain)
         store.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-210000",
-                    sentence: "The evening one.", now: at(2))
+                    sentence: "The evening one.", now: at(2), ifOpenAndRead: .showAgain)
 
         let lines = RailFoot.lines(for: store.open)
         #expect(lines.shown.count == 1)
@@ -260,9 +260,9 @@ struct RailFootTests {
     func differentDaysKeepTheirLines() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         store.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-210000",
-                    sentence: "may", now: at(1))
+                    sentence: "may", now: at(1), ifOpenAndRead: .showAgain)
         store.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-31-210000",
-                    sentence: "may again", now: at(2))
+                    sentence: "may again", now: at(2), ifOpenAndRead: .showAgain)
 
         let names = RailFoot.lines(for: store.open).shown.map { $0.shortName(among: store.open) }
         #expect(names == ["Bad backup, 31 May", "Bad backup, 30 May"])
@@ -274,12 +274,12 @@ struct RailFootTests {
     func theGroupingAgreesWithEachName() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         store.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-090000",
-                    sentence: "a", now: at(1))
+                    sentence: "a", now: at(1), ifOpenAndRead: .showAgain)
         store.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-210000",
-                    sentence: "b", now: at(2))
-        store.raise(kind: .archiveNoLongerVerifies, subject: "renamed by hand", sentence: "c", now: at(3))
-        store.raise(kind: .backupsAreStale, subject: "store", sentence: "d", now: at(4))
-        store.raise(kind: .exportWritten, subject: "year-end-export-2026", sentence: "e", now: at(5))
+                    sentence: "b", now: at(2), ifOpenAndRead: .showAgain)
+        store.raise(kind: .archiveNoLongerVerifies, subject: "renamed by hand", sentence: "c", now: at(3), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupsAreStale, subject: "store", sentence: "d", now: at(4), ifOpenAndRead: .showAgain)
+        store.raise(kind: .exportWritten, subject: "year-end-export-2026", sentence: "e", now: at(5), ifOpenAndRead: .showAgain)
 
         let grouping = RailFoot.Grouping(store.open)
         for problem in store.open {
@@ -295,9 +295,9 @@ struct RailFootTests {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         for (index, file) in ["a.json", "b.json", "c.json"].enumerated() {
             store.raise(kind: .bookingRecordUnreadable, subject: file,
-                        sentence: "\(file) cannot be read.", now: at(index + 1))
+                        sentence: "\(file) cannot be read.", now: at(index + 1), ifOpenAndRead: .showAgain)
         }
-        store.raise(kind: .backupsAreStale, subject: "store", sentence: "stale", now: at(0))
+        store.raise(kind: .backupsAreStale, subject: "store", sentence: "stale", now: at(0), ifOpenAndRead: .showAgain)
 
         let lines = RailFoot.lines(for: store.open)
         #expect(lines.shown.map { lines.grouping.name(of: $0) }
@@ -317,7 +317,7 @@ struct RailFootTests {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         for (index, file) in ["a.json", "b.json"].enumerated() {
             store.raise(kind: .bookingDraftAlsoBilledInQuickBooks, subject: file,
-                        sentence: "\(file) has a draft.", now: at(index + 1))
+                        sentence: "\(file) has a draft.", now: at(index + 1), ifOpenAndRead: .showAgain)
         }
 
         let lines = RailFoot.lines(for: store.open)
@@ -329,8 +329,8 @@ struct RailFootTests {
     @Test("a kind that does not share a line keeps one line per problem")
     func otherKindsDoNotShare() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        store.raise(kind: .backupsAreStale, subject: "a", sentence: "a", now: at(1))
-        store.raise(kind: .backupsAreStale, subject: "b", sentence: "b", now: at(2))
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "a", now: at(1), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupsAreStale, subject: "b", sentence: "b", now: at(2), ifOpenAndRead: .showAgain)
         #expect(RailFoot.lines(for: store.open).shown.count == 2)
     }
 
@@ -347,10 +347,10 @@ struct RailFootTests {
     @Test("newest first, at most two, then and N more")
     func newestFirstAtMostTwo() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        store.raise(kind: .backupsAreStale, subject: "a", sentence: "oldest", now: at(10))
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "oldest", now: at(10), ifOpenAndRead: .showAgain)
         store.raise(kind: .exportWritten, subject: "year-end-export-2026", sentence: "newest",
-                    now: at(30))
-        store.raise(kind: .rosterUnreadable, subject: "c", sentence: "middle", now: at(20))
+                    now: at(30), ifOpenAndRead: .showAgain)
+        store.raise(kind: .rosterUnreadable, subject: "c", sentence: "middle", now: at(20), ifOpenAndRead: .showAgain)
 
         let lines = RailFoot.lines(for: store.open)
 
@@ -363,11 +363,45 @@ struct RailFootTests {
     @Test("a standing problem raised again moves back to the top")
     func raisedAgainIsNewest() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        store.raise(kind: .backupsAreStale, subject: "a", sentence: "standing", now: at(10))
-        store.raise(kind: .rosterUnreadable, subject: "c", sentence: "other", now: at(20))
-        store.raise(kind: .backupsAreStale, subject: "a", sentence: "standing", now: at(30))
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "standing", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .rosterUnreadable, subject: "c", sentence: "other", now: at(20), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "standing", now: at(30), ifOpenAndRead: .showAgain)
 
         #expect(RailFoot.lines(for: store.open).shown.map(\.sentence) == ["standing", "other"])
+    }
+
+    @Test("a read problem updated quietly keeps its place, and one shown again moves to the top")
+    func aQuietUpdateKeepsItsPlace() throws {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        let quiet = store.raise(kind: .backupsAreStale, subject: "a", sentence: "first reason", now: at(10),
+                                ifOpenAndRead: .updateQuietly)
+        store.raise(kind: .rosterUnreadable, subject: "c", sentence: "other", now: at(20), ifOpenAndRead: .showAgain)
+        store.acknowledge(quiet.id, now: at(21))
+
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "second reason", now: at(30),
+                    ifOpenAndRead: .updateQuietly)
+        #expect(RailFoot.lines(for: store.open).shown.map(\.sentence) == ["other", "second reason"])
+
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "third reason", now: at(40),
+                    ifOpenAndRead: .showAgain)
+        #expect(RailFoot.lines(for: store.open).shown.map(\.sentence) == ["third reason", "other"])
+    }
+
+    @Test("a quietly updated problem keeps its place after a relaunch")
+    func aQuietUpdateKeepsItsPlaceAcrossAReload() throws {
+        let journal = InMemoryProblemsJournal()
+        let store = ProblemsStore(journal: journal)
+        let quiet = store.raise(kind: .backupsAreStale, subject: "a", sentence: "first reason", now: at(10),
+                                ifOpenAndRead: .updateQuietly)
+        store.raise(kind: .rosterUnreadable, subject: "c", sentence: "other", now: at(20), ifOpenAndRead: .showAgain)
+        store.acknowledge(quiet.id, now: at(21))
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "second reason", now: at(30),
+                    ifOpenAndRead: .updateQuietly)
+
+        let reloaded = ProblemsStore(journal: journal)
+        reloaded.load(now: at(60))
+
+        #expect(RailFoot.lines(for: reloaded.open).shown.map(\.sentence) == ["other", "second reason"])
     }
 
     /// Read and unread look the same (Dan, 2026-09-26): what stays after reading is a
@@ -376,9 +410,9 @@ struct RailFootTests {
     func readStandingStaysReadNoticeGoes() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let standing = store.raise(kind: .backupsAreStale, subject: "a", sentence: "standing",
-                                   now: at(10))
+                                   now: at(10), ifOpenAndRead: .showAgain)
         let notice = store.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                                 sentence: "notice", now: at(20))
+                                 sentence: "notice", now: at(20), ifOpenAndRead: .showAgain)
         store.acknowledge(standing.id, now: at(21))
         store.acknowledge(notice.id, now: at(22))
 

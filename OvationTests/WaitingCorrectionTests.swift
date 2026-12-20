@@ -126,7 +126,7 @@ struct WaitingCorrectionTests {
         #expect(ProblemKind.correctionSendUnconfirmed.shortName(subject: raised.subject) == "Send unconfirmed")
     }
 
-    @Test("a notice Dan has read is not raised again by the next pass")
+    @Test("a notice Dan has read stays read through the next pass")
     func areadNoticeStaysRead() async throws {
         let (world, _) = try await Self.corrected()
         try Self.unconfirmed(world, since: CorrectionWorld.now)
@@ -168,7 +168,8 @@ struct WaitingCorrectionTests {
     func anunreadablePassIsSaid() async throws {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let now = CorrectionWorld.now
-        _ = problems.raise(kind: .correctionSendUnconfirmed, subject: "1042", sentence: "kept", now: now)
+        _ = problems.raise(kind: .correctionSendUnconfirmed, subject: "1042", sentence: "kept", now: now,
+                           ifOpenAndRead: .showAgain)
         struct Unreadable: Error {}
 
         await UnconfirmedCorrections(read: { throw Unreadable() }, problems: problems, now: { now }).pass()
@@ -180,6 +181,52 @@ struct WaitingCorrectionTests {
 
         #expect(!problems.open.contains { $0.kind == .correctionsUnchecked })
         #expect(Self.unconfirmedProblems(problems).isEmpty)
+    }
+
+    @Test("a read could not look notice takes the next pass's reason and stays read")
+    func areadUncheckedNoticeTakesTheNewReasonQuietly() async throws {
+        struct Unreadable: LocalizedError {
+            let reason: String
+            var errorDescription: String? { reason }
+        }
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let now = CorrectionWorld.now
+        let anHourOn = now.addingTimeInterval(3_600)
+        await UnconfirmedCorrections(read: { throw Unreadable(reason: "the first reason") }, problems: problems,
+                                     now: { now }).pass()
+        let id = try #require(problems.open.first { $0.kind == .correctionsUnchecked }).id
+        _ = problems.acknowledge(id, now: now)
+
+        await UnconfirmedCorrections(read: { throw Unreadable(reason: "the second reason") }, problems: problems,
+                                     now: { anHourOn }).pass()
+
+        let after = try #require(problems.open.first { $0.kind == .correctionsUnchecked })
+        #expect(after.sentence == UnconfirmedCorrections.uncheckedSentence(reason: "the second reason"))
+        #expect(after.lastRaised == anHourOn)
+        #expect(after.occurrences == 2)
+        #expect(after.acknowledgedAt == now)
+    }
+
+    @Test("a read unconfirmed send notice takes what the next pass says of it and stays read")
+    func areadUnconfirmedNoticeTakesTheNewSentenceQuietly() async throws {
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let handed = CorrectionWorld.now
+        let later = handed.addingTimeInterval(7_200)
+        let anHourOn = later.addingTimeInterval(3_600)
+        let before = UnconfirmedCorrections.Unconfirmed(number: 1042, client: "Cedar Hill", since: handed)
+        let renamed = UnconfirmedCorrections.Unconfirmed(number: 1042, client: "Cedar Hill Youth Orchestra",
+                                                          since: handed)
+        await UnconfirmedCorrections(read: { [before] }, problems: problems, now: { later }).pass()
+        let id = try #require(Self.unconfirmedProblems(problems).first).id
+        _ = problems.acknowledge(id, now: later)
+
+        await UnconfirmedCorrections(read: { [renamed] }, problems: problems, now: { anHourOn }).pass()
+
+        let after = try #require(Self.unconfirmedProblems(problems).first)
+        #expect(after.sentence == UnconfirmedCorrections.sentence(renamed))
+        #expect(after.lastRaised == anHourOn)
+        #expect(after.occurrences == 2)
+        #expect(after.acknowledgedAt == later)
     }
 
     // MARK: all three at once

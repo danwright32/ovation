@@ -49,7 +49,7 @@ struct RailFootShotTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         _ = problems.raise(kind: .backupsAreStale, subject: "store",
                            sentence: "Your work on 2026-09-23 is in no backup: the newest was "
-                               + "taken on 2026-09-20.", now: Self.at(1))
+                               + "taken on 2026-09-20.", now: Self.at(1), ifOpenAndRead: .showAgain)
         try OffscreenShot.capture(Self.shell(problems), size: Self.size, scheme: .light,
                                   to: directory.appending(path: "foot-one.png"))
 
@@ -58,13 +58,13 @@ struct RailFootShotTests {
             sentence: "The 2026 export is written: income.csv, expenses.csv, manifest.json in "
                 + "/Users/someone/Library/Application Support/Ovation/exports. Every row was "
                 + "read back off the disk and reconciled against a second reading of the store "
-                + "before this was said.", now: Self.at(2))
+                + "before this was said.", now: Self.at(2), ifOpenAndRead: .showAgain)
         try OffscreenShot.capture(Self.shell(problems), size: Self.size, scheme: .light,
                                   to: directory.appending(path: "foot-two.png"))
 
         _ = problems.raise(kind: .storeVersionNotRecorded, subject: "store",
                            sentence: "Ovation could not record which version of itself opened "
-                               + "this database.", now: Self.at(3))
+                               + "this database.", now: Self.at(3), ifOpenAndRead: .showAgain)
         try OffscreenShot.capture(Self.shell(problems), size: Self.size, scheme: .light,
                                   to: directory.appending(path: "foot-three.png"))
 
@@ -94,11 +94,11 @@ struct RailFootShotTests {
         _ = problems.raise(kind: .archiveNoLongerVerifies,
                            subject: "Ovation-backup-2026-05-30-210000",
                            sentence: "The backup from 30 May 2026 no longer checks out.",
-                           now: Self.at(1))
+                           now: Self.at(1), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .archiveNoLongerVerifies,
                            subject: "Ovation-backup-2026-09-28-210000",
                            sentence: "The backup from 28 Sep 2026 no longer checks out.",
-                           now: Self.at(2))
+                           now: Self.at(2), ifOpenAndRead: .showAgain)
         for scheme in [ColorScheme.light, .dark] {
             try OffscreenShot.capture(Self.shell(problems), size: Self.size, scheme: scheme,
                                       to: directory.appending(

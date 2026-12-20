@@ -136,4 +136,58 @@ struct ClientAddressesTests {
             == ClientAddresses(fields: ["first@client.example", "second@client.example",
                                         "third@client.example"]))
     }
+
+    // MARK: used before, and removing one (ovation#1055, PRD 38d)
+
+    @Test("the addresses a client used before are the ones it left and does not hold again, in the order it left them")
+    func usedBeforeLeavesOutWhatTheClientHoldsAgain() {
+        let client = Self.client(email: "first@client.example", contractEmail: "accounts@client.example")
+
+        client.setEmail("second@client.example")
+        client.setEmail("first@client.example")
+        client.setContractEmail("treasurer@client.example")
+
+        #expect(client.pastAddresses
+                == ["first@client.example", "second@client.example", "accounts@client.example"])
+        #expect(client.addressesUsedBefore == ["second@client.example", "accounts@client.example"])
+        #expect(Self.client(email: "booker@client.example").addressesUsedBefore.isEmpty)
+    }
+
+    @Test("removing an address used before takes it off the client's own addresses, whatever its case, and leaves the rest")
+    func removingAnAddressUsedBefore() {
+        let client = Self.client(email: "booker@client.example")
+        client.setEmail("dan.own@icloud.example")
+        client.setEmail("treasurer@client.example")
+
+        #expect(client.forgetPastAddress(" Dan.Own@iCloud.example "))
+
+        #expect(client.pastAddresses == ["booker@client.example"])
+        #expect(!client.ownAddresses.areAmong(["dan.own@icloud.example"]))
+        #expect(client.ownAddresses.areAmong(["booker@client.example"]))
+        #expect(client.email == "treasurer@client.example")
+    }
+
+    @Test("removing the last address used before leaves none known")
+    func removingTheLastLeavesNone() {
+        let client = Self.client(email: "dan.own@icloud.example")
+        client.setEmail("booker@client.example")
+
+        #expect(client.forgetPastAddress("dan.own@icloud.example"))
+
+        #expect(client.pastAddresses == nil)
+        #expect(client.addressesUsedBefore.isEmpty)
+    }
+
+    @Test("an address the client holds now, or never had, is not removed, and nothing changes",
+          arguments: ["booker@client.example", "first@client.example", "stranger@elsewhere.example"])
+    func onlyAnAddressUsedBeforeIsRemoved(address: String) {
+        let client = Self.client(email: "first@client.example")
+        client.setEmail("booker@client.example")
+        client.setContractEmail("first@client.example")
+
+        #expect(!client.forgetPastAddress(address))
+
+        #expect(client.pastAddresses == ["first@client.example"])
+        #expect(client.ownAddresses.areAmong([address]) == (address != "stranger@elsewhere.example"))
+    }
 }
