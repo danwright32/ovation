@@ -74,9 +74,14 @@ struct ImportedStateTests {
             "correction": "a record of its own, which the revert names as a reason to leave the invoice",
             "replacedBy": "set only by a cancellation, which the stamped closure already shows",
             "replaces": "set only on a draft Ovation made, which no import stamps",
+            "notSentIsDansAnswer": "false as imported, and set only by moving the stamped sentStatus to not sent",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
-        "Shoot": ["invoice": "the invoice that owns it, which is the row being stamped"],
+        "Shoot": [
+            "invoice": "the invoice that owns it, which is the row being stamped",
+            "bookedStartsAt": "written only on a shoot Ovation makes, by the booking drafter or a redraft copying one, so never on a shoot an import stamps",
+            "bookedEndsAt": "written only on a shoot Ovation makes, by the booking drafter or a redraft copying one, so never on a shoot an import stamps",
+        ],
         "Payment": [
             "id": "its identity, which nothing edits",
             "importKey": "provenance, written once by the import",

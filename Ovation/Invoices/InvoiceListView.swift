@@ -74,7 +74,7 @@ struct InvoiceListView: View {
     /// The column widths, from the design record's own `--cols`. Named here once
     /// so the header and every row are laid out by one declaration and cannot
     /// drift apart (L553).
-    private enum Column {
+    fileprivate enum Column {
         static let shootDate: CGFloat = 152
         static let number: CGFloat = 44
         static let amount: CGFloat = 88
@@ -230,7 +230,9 @@ struct InvoiceListView: View {
                         waitingHead(heldMoney)
                     }
                     ForEach(band.rows) { row in
-                        line(row, idle: Self.isIdle(band.band))
+                        InvoiceListLine(row: row, idle: Self.isIdle(band.band),
+                                        shootUnderneath: shootUnderneath, selected: $selected,
+                                        open: open, settle: settle, review: review, remind: remind)
                             .id(row.invoiceID)
                     }
                     // THE WAITING BAND HAS TO END. It sits at the TOP, so without
@@ -262,7 +264,62 @@ struct InvoiceListView: View {
         .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.ruleSoft) }
     }
 
-    private func line(_ row: InvoiceListPresenter.Row, idle: Bool) -> some View {
+    // MARK: what the words are
+
+    /// The idle bands, drawn quieter. PRD section 6 gives them air rather than a
+    /// label: there is nothing to do about any of them today.
+    static func isIdle(_ band: InvoiceBand) -> Bool {
+        switch band {
+        case .draftShootAhead, .paidOrCleared: return true
+        case .toPlace, .checkNotClearedAfterSevenDays, .draftShootToday, .overdue,
+             .draftNeedsSending, .checkNotCleared, .sayWhetherItWasSent,
+             .sentAwaitingPayment: return false
+        }
+    }
+
+    /// Whether the amount column is holding a word rather than a figure.
+    static func isWord(_ amount: String) -> Bool {
+        amount.first.map { !$0.isNumber } ?? true
+    }
+
+    /// "+1 shoot", "+2 shoots". Singular and plural are separate, because
+    /// "+1 shoots" is the kind of line that makes a person stop trusting the rest
+    /// of the screen.
+    static func moreShoots(_ count: Int) -> String {
+        "+\(count) " + (count == 1 ? "shoot" : "shoots")
+    }
+
+    /// One sentence per row for a screen reader, in the order the line reads.
+    static func spoken(_ row: InvoiceListPresenter.Row) -> String {
+        var said = [row.client, row.shoot]
+        if row.otherShoots > 0 { said.append(moreShoots(row.otherShoots)) }
+        said.append(row.shootDate)
+        said.append(row.number == "draft" ? "draft" : "invoice \(row.number)")
+        said.append(row.amount)
+        if let age = row.age { said.append("\(age) past due") }
+        if let action = row.action { said.append(action) }
+        return said.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+}
+
+/// One row of the invoice list: the client and shoot, the shoot's date, the number,
+/// the amount, and the age and action at its end. Its own view so a row can be drawn
+/// alone, as the design score draws it (ovation#1003).
+struct InvoiceListLine: View {
+    fileprivate typealias Column = InvoiceListView.Column
+
+    let row: InvoiceListPresenter.Row
+    let idle: Bool
+    /// Whether the client, the shoot and any further shoots each take a line,
+    /// which the list decides from its own width.
+    let shootUnderneath: Bool
+    @Binding var selected: PersistentIdentifier?
+    var open: ((PersistentIdentifier) -> Void)?
+    var settle: ((PersistentIdentifier) -> Void)?
+    var review: ((PersistentIdentifier) -> Void)?
+    var remind: ((PersistentIdentifier) -> Void)?
+
+    var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
             who(row, idle: idle)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -284,10 +341,10 @@ struct InvoiceListView: View {
             // cannot afford. A word in this column is drawn quieter so it is not
             // read as a figure.
             Text(row.amount)
-                .font(.system(size: 13.5, weight: Self.isWord(row.amount) ? .regular : .medium,
+                .font(.system(size: 13.5, weight: InvoiceListView.isWord(row.amount) ? .regular : .medium,
                               design: .monospaced))
                 .monospacedDigit()
-                .foregroundStyle(idle || Self.isWord(row.amount)
+                .foregroundStyle(idle || InvoiceListView.isWord(row.amount)
                                  ? OvationPalette.quiet : OvationPalette.ink)
                 .frame(width: Column.amount, alignment: .trailing)
 
@@ -314,7 +371,7 @@ struct InvoiceListView: View {
         // READ AS ONE LINE, because that is what it is (PRD 47). Five separate
         // labels would be read out as five unrelated fragments.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Self.spoken(row))
+        .accessibilityLabel(InvoiceListView.spoken(row))
         .accessibilityAddTraits(selected == row.invoiceID ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -373,7 +430,7 @@ struct InvoiceListView: View {
     @ViewBuilder
     private func furtherShoots(_ row: InvoiceListPresenter.Row) -> some View {
         if row.otherShoots > 0 {
-            Text(Self.moreShoots(row.otherShoots))
+            Text(InvoiceListView.moreShoots(row.otherShoots))
                 .font(.system(size: 11.5, design: .monospaced))
                 .foregroundStyle(OvationPalette.faint)
                 .fixedSize()
@@ -457,43 +514,6 @@ struct InvoiceListView: View {
         guard InvoiceListPresenter.Action.destination(of: action, onADraftFromScratch: row.isADraftFromScratch) == nil
         else { return nil }
         return "there is no screen for this yet"
-    }
-
-    // MARK: what the words are
-
-    /// The idle bands, drawn quieter. PRD section 6 gives them air rather than a
-    /// label: there is nothing to do about any of them today.
-    static func isIdle(_ band: InvoiceBand) -> Bool {
-        switch band {
-        case .draftShootAhead, .paidOrCleared: return true
-        case .toPlace, .checkNotClearedAfterSevenDays, .draftShootToday, .overdue,
-             .draftNeedsSending, .checkNotCleared, .sayWhetherItWasSent,
-             .sentAwaitingPayment: return false
-        }
-    }
-
-    /// Whether the amount column is holding a word rather than a figure.
-    private static func isWord(_ amount: String) -> Bool {
-        amount.first.map { !$0.isNumber } ?? true
-    }
-
-    /// "+1 shoot", "+2 shoots". Singular and plural are separate, because
-    /// "+1 shoots" is the kind of line that makes a person stop trusting the rest
-    /// of the screen.
-    static func moreShoots(_ count: Int) -> String {
-        "+\(count) " + (count == 1 ? "shoot" : "shoots")
-    }
-
-    /// One sentence per row for a screen reader, in the order the line reads.
-    static func spoken(_ row: InvoiceListPresenter.Row) -> String {
-        var said = [row.client, row.shoot]
-        if row.otherShoots > 0 { said.append(moreShoots(row.otherShoots)) }
-        said.append(row.shootDate)
-        said.append(row.number == "draft" ? "draft" : "invoice \(row.number)")
-        said.append(row.amount)
-        if let age = row.age { said.append("\(age) past due") }
-        if let action = row.action { said.append(action) }
-        return said.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

@@ -836,8 +836,9 @@ check "and none when the file cannot be read at all" \
         "$(shasum -a 256 "$BOOKINGS" | cut -d' ' -f1)" 2>&1)")" "clean"
 
 # The sent match probe, ovation#41. It reads Dan's real mailbox, asking Gmail for each
-# message's id, labels and date only. The fixture mailbox carries a name in the fields Gmail
-# should never have returned, and a name is typed in place of an invoice number, so both the
+# message's id, labels, date and recipient headers only (ovation#1017). The fixture mailbox
+# carries an address in a recipient header and a name in a field Gmail should never have
+# returned, and a name is typed in place of an invoice number, so both the
 # reading and the refusal are judged. Both name a domain for the pass, which a run over a
 # stand in must, or the probe refuses before reading and the check measures nothing. On a machine that cannot build the probe it refuses
 # before reading, which prints nothing either; scripts/test-measure-sent-match.sh, on the

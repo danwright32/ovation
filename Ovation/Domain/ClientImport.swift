@@ -148,8 +148,8 @@ enum ClientImport {
             switch action {
             case .create(let row):
                 let client = Client(name: row.displayName, taxStatus: status(of: row.isTaxExempt))
-                client.email = row.email
-                client.contractEmail = row.contractEmail
+                client.setEmail(row.email)
+                client.setContractEmail(row.contractEmail)
                 client.downbeatClientID = row.id
                 created.append(client)
                 held.append(client)
@@ -183,7 +183,8 @@ enum ClientImport {
     /// differed. With `writing` false it only answers, which is how `plan` asks.
     ///
     /// A field is assigned only where it differs, because SwiftData records an
-    /// assignment of the value a field already holds as a change.
+    /// assignment of the value a field already holds as a change. The two
+    /// addresses go through their setters, which keep the address replaced.
     @discardableResult
     private static func refresh(_ client: Client, from row: DownbeatExport.Client,
                                 writing: Bool) -> Bool {
@@ -196,8 +197,14 @@ enum ClientImport {
         }
 
         take(\.name, row.displayName)
-        take(\.email, row.email)
-        take(\.contractEmail, Optional(row.contractEmail))
+        if client.email != row.email {
+            differs = true
+            if writing { client.setEmail(row.email) }
+        }
+        if client.contractEmail != Optional(row.contractEmail) {
+            differs = true
+            if writing { client.setContractEmail(row.contractEmail) }
+        }
 
         // LEARNING THE KEY. A client matched by address carries no Downbeat id
         // yet, and stamping it here is what makes every later run match on the

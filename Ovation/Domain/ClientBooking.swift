@@ -11,9 +11,10 @@ struct ClientBooking: Equatable, Identifiable, Sendable {
     /// The day the invoice screen writes for the shoot.
     let day: BusinessDate
     let name: String
-    /// "7:00 to 9:00 PM", or nil where the store holds the booking's day and no
-    /// times, which is every shoot drafted from a booking until the drafter keeps
-    /// the booked start and end (ovation#1074).
+    /// "7:00 to 9:00 PM", from the booked start and end the drafter keeps
+    /// (ovation#1074), or nil where the store holds the booking's day and no
+    /// times: every shoot drafted before schema version 15, and one moved off the
+    /// day it was booked for.
     let times: String?
 
     /// What is written under the calendar on this booking's day.
@@ -32,7 +33,13 @@ struct ClientBooking: Equatable, Identifiable, Sendable {
                 guard let key = shoot.bookingKey, let when = shoot.when else { return nil }
                 var times: String?
                 var starts = when.day.instant
-                if case .timed(let startsAt, let endsAt) = when {
+                // Only on the day they were booked for: a shoot Dan moved to another
+                // day would otherwise be written up with times that day never had.
+                if let booked = shoot.bookedStartsAt, let until = shoot.bookedEndsAt,
+                   BusinessCalendar.dayKey(for: booked) == when.day.dayKey {
+                    times = BusinessCalendar.clockSpan(from: booked, to: until)
+                    starts = booked
+                } else if case .timed(let startsAt, let endsAt) = when {
                     times = BusinessCalendar.clockSpan(from: startsAt.instant, to: endsAt)
                     starts = startsAt.instant
                 }

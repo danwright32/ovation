@@ -19,7 +19,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV13 {
+extension OvationSchemaV16 {
 
     @Model
     final class InvoiceCorrection {
@@ -252,6 +252,32 @@ extension OvationSchemaV13 {
     }
 }
 
-typealias InvoiceCorrection = OvationSchemaV13.InvoiceCorrection
-typealias CorrectionShoot = OvationSchemaV13.CorrectionShoot
-typealias CorrectionLine = OvationSchemaV13.CorrectionLine
+typealias InvoiceCorrection = OvationSchemaV16.InvoiceCorrection
+typealias CorrectionShoot = OvationSchemaV16.CorrectionShoot
+typealias CorrectionLine = OvationSchemaV16.CorrectionLine
+
+extension InvoiceCorrection {
+
+    /// Where a correction is on its way to settling, the one answer the invoice's
+    /// band, its row in the invoice list and the problems list each read, so no two
+    /// of them can name one correction's state two ways (ovation#1003).
+    enum Waiting: Equatable {
+        /// Not handed to Gmail, or put back after it did not go out.
+        case notSent
+        /// Handed to Gmail at `since`, and Gmail's answer is not known.
+        case unconfirmed(since: Date)
+        /// Gmail accepted it at `at`, and its charges are not on the invoice yet.
+        case accepted(at: Date)
+    }
+
+    var waiting: Waiting {
+        switch sentStatus {
+        case .notSent: return .notSent
+        case .attempting(let attempt): return .unconfirmed(since: attempt.startedAt)
+        // The attempt is kept beside the state; a state with none kept is dated
+        // by the look that could not settle it, the one moment recorded.
+        case .couldNotDetermine(let checkedAt): return .unconfirmed(since: attemptBegun?.startedAt ?? checkedAt)
+        case .sent(_, let at): return .accepted(at: at)
+        }
+    }
+}

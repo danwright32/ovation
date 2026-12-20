@@ -1,0 +1,454 @@
+import SwiftData
+import SwiftUI
+import Testing
+import ViewInspector
+@testable import Ovation
+
+/// ovation#1017, PRD 1f. Deleting a test invoice, driven the way Dan drives it: the
+/// invoice opened from its row, the Edit menu's action pressed, and the asking
+/// panel answered, against a real store with the real writer.
+///
+/// IT STARTS AT `RootView`, for the reason `WritersReachTheScreenTests` gives: the
+/// writer travels from the app through `RootView` and `ShellView` as a closure, and
+/// a layer that forgets it draws exactly the screen of a launch that cannot write.
+/// That suite counts `writeTestInvoiceDeletion` among RootView's writers and leaves
+/// the pressing of it to this one, because it is reached through a panel on an
+/// invoice whose sends all missed its client.
+///
+/// What the panel says at each step, as a value, is
+/// `OvationTests/DeleteTestInvoiceTests.swift`. This holds that the value reaches
+/// the screen, in order, and that pressing its words does what they say.
+@MainActor
+@Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
+struct DeleteTestInvoicePanelTests {
+
+    private static let noon = Date(timeIntervalSince1970: 1_794_531_600)  // 12 Nov 2026
+    private static let today = BusinessDate.stamping(noon)
+
+    /// Which invoices the writer was asked to delete.
+    @MainActor
+    final class Heard {
+        var deleted: [PersistentIdentifier] = []
+    }
+
+    /// One sent invoice in a store that lives as long as the test.
+    struct World {
+        let container: ModelContainer
+        let context: ModelContext
+        let invoice: Invoice
+        var id: PersistentIdentifier { invoice.persistentModelID }
+
+        func count() throws -> Int {
+            try ModelContext(container).fetchCount(FetchDescriptor<Invoice>())
+        }
+
+        func sentRecords() throws -> Int {
+            try ModelContext(container).fetchCount(FetchDescriptor<SentMessage>())
+        }
+    }
+
+    /// Invoice 1042, sent once to `recipient`. Its client's address is
+    /// booker@example.com, so the default is a send that missed the client.
+    private static func world(sentTo recipient: String = "dan.own@icloud.example",
+                              bookingKey: String? = nil) throws -> World {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        client.setEmail("booker@example.com")
+        context.insert(client)
+        let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        invoice.dueDate = .stamping(noon.addingTimeInterval(14 * 86_400))
+        context.insert(invoice)
+        let shoot = Shoot(name: "Autumn Evensong", when: .dayOnly(today), venue: "St Anne's")
+        shoot.bookingKey = bookingKey
+        invoice.add(shoot)
+        invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                    describedAs: "Photography", for: shoot))
+        invoice.number = 1_042
+        let message = SentMessage(kind: .invoice, recipients: [recipient], sentAt: noon,
+                                  subject: "Invoice 1042", gmailThreadID: nil, messageID: nil,
+                                  document: nil, figures: nil)
+        context.insert(message)
+        message.invoice = invoice
+        invoice.recordSendState(.sent(route: .ovationSentIt, at: noon))
+        try context.save()
+        return World(container: container, context: context, invoice: invoice)
+    }
+
+    /// The writer the app gives the window: the real one, which also says what it
+    /// was asked for. No documents folder, as a launch under test has none.
+    private static func realWriter(_ world: World, _ heard: Heard)
+        -> (PersistentIdentifier) async -> DeleteTestInvoice.Outcome {
+        { invoice in
+            heard.deleted.append(invoice)
+            return await DeleteTestInvoice.run(on: invoice, container: world.container, documentsRoot: nil)
+        }
+    }
+
+    /// The window the app builds, reading each screen from the store afresh as the
+    /// app's own source does, with the deletion writer given or absent.
+    private static func window(
+        _ world: World, edits: InvoiceEditCommand,
+        writer: ((PersistentIdentifier) async -> DeleteTestInvoice.Outcome)?,
+        cancelling: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)? = nil,
+        newInvoice: NewInvoiceCommand? = nil,
+        reviewer: InvoiceReviewer? = nil
+    ) -> RootView {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
+        blocking.setEmail("c0@example.example")
+        let roster = RosterPresenter(clients: [blocking], write: { _, _ in })
+        let container = world.container
+        return RootView(
+            presenter: LaunchPresenter(store: store), store: store,
+            roster: roster,
+            shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
+            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today),
+            openInvoice: { id in
+                let reader = ModelContext(container)
+                guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
+                    .first(where: { $0.persistentModelID == id }) else { return nil }
+                return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: today, documentsRoot: nil)
+            },
+            writeCancellation: cancelling,
+            writeTestInvoiceDeletion: writer,
+            edits: edits,
+            reviewer: reviewer,
+            newInvoice: newInvoice)
+    }
+
+    private static func shell(of root: RootView) throws -> ShellView {
+        try root.inspect().find(ShellView.self).actualView()
+    }
+
+    /// Opens the invoice from its row, as Dan does.
+    private static func open(_ world: World, in shell: ShellView) async throws {
+        let id = world.id
+        try await shell.inspection.inspect { view in
+            let list = try view.find(InvoiceListView.self).actualView()
+            let open = try #require(list.open, "the list was given no way to open a row")
+            open(id)
+        }
+    }
+
+    /// What is on screen now, read again each time because the shell rebuilds the
+    /// screen after every write.
+    @MainActor
+    final class Seen {
+        var panel: AskingPanelContent?
+        var words: [String] = []
+        var texts: [String] = []
+        /// The invoice screen's state, or nil where no invoice is on screen.
+        var state: String?
+        var listIsShowing = false
+        /// Whether the list's foot draws the sentence a delete came to.
+        var listSaysItWasDeleted = false
+    }
+
+    static let deletedSentence = "Test invoice 1042 deleted."
+
+    private static func look(at shell: ShellView) async throws -> Seen {
+        let seen = Seen()
+        try await shell.inspection.inspect { view in
+            if let panel = try? view.find(AskingPanel.self) {
+                seen.panel = try panel.actualView().content
+                seen.words = panel.findAll(ViewType.Button.self)
+                    .compactMap { try? $0.labelView().text().string() }
+                seen.texts = panel.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            }
+            if let screen = try? view.find(InvoiceScreenView.self) {
+                seen.state = try screen.actualView().presenter.state
+            }
+            seen.listIsShowing = (try? view.find(InvoiceListView.self)) != nil
+            seen.listSaysItWasDeleted = (try? view.find(text: deletedSentence)) != nil
+        }
+        return seen
+    }
+
+    /// Waits, at a bound, for what a press starts in a task of its own.
+    private static func wait(in shell: ShellView, until done: (Seen) -> Bool) async throws -> Seen {
+        var seen = try await look(at: shell)
+        for _ in 0..<300 where !done(seen) {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            seen = try await look(at: shell)
+        }
+        return seen
+    }
+
+    private static func press(_ word: String, in shell: ShellView) async throws {
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: word).tap()
+        }
+    }
+
+    /// The window on screen with the invoice open and the menu's action pressed.
+    private static func asked(
+        _ world: World, edits: InvoiceEditCommand,
+        writer: ((PersistentIdentifier) async -> DeleteTestInvoice.Outcome)?,
+        newInvoice: NewInvoiceCommand? = nil
+    ) async throws -> ShellView {
+        let shell = try shell(of: window(world, edits: edits, writer: writer, newInvoice: newInvoice))
+        ViewHosting.host(view: shell)
+        try await open(world, in: shell)
+        #expect(InvoiceEditCommand.offersToDeleteTheTestInvoice(edits.open),
+                "the menu was not told a test invoice is open, so it draws no Delete test invoice")
+        let ask = try #require(edits.deleteTestInvoice,
+                               "the menu was given nothing to run for Delete test invoice")
+        ask(world.id)
+        return shell
+    }
+
+    // MARK: D2 to D4, the panel
+
+    @Test("Delete test invoice opens the panel titled Delete test invoice 1042? with its one sentence, and Keep it then Delete it")
+    func thePanelAsksTheSettledQuestion() async throws {
+        let world = try Self.world()
+        let shell = try await Self.asked(world, edits: InvoiceEditCommand(),
+                                         writer: Self.realWriter(world, Heard()))
+        defer { ViewHosting.expel() }
+
+        let seen = try await Self.wait(in: shell) { $0.panel != nil }
+        #expect(seen.words == ["Keep it", "Delete it"])
+        #expect(seen.texts == ["Delete test invoice 1042?", "It and its sent email record are removed for good.",
+                               "Keep it", "Delete it"],
+                "the panel says something besides its title, its sentence and its buttons")
+        #expect(seen.panel?.actions.last?.look == .destructive, "Delete it is not drawn as the word that destroys")
+        #expect(try world.count() == 1, "asking deleted something")
+    }
+
+    @Test("Keep it closes the panel, the writer is asked for nothing and the invoice stays on screen")
+    func keepItWritesNothing() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let shell = try await Self.asked(world, edits: InvoiceEditCommand(),
+                                         writer: Self.realWriter(world, heard))
+        defer { ViewHosting.expel() }
+        _ = try await Self.wait(in: shell) { $0.panel != nil }
+
+        try await Self.press("Keep it", in: shell)
+
+        let seen = try await Self.wait(in: shell) { $0.panel == nil }
+        #expect(seen.panel == nil, "Keep it left the panel open")
+        #expect(seen.state == "Invoice 1042")
+        #expect(heard.deleted.isEmpty)
+        #expect(try world.count() == 1)
+        #expect(try world.sentRecords() == 1)
+    }
+
+    // MARK: Delete it
+
+    @Test("Delete it removes the invoice and its sent record, returns to the list, and the list says Test invoice 1042 deleted.")
+    func deleteItRemovesAndReturnsToTheList() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let edits = InvoiceEditCommand()
+        let shell = try await Self.asked(world, edits: edits, writer: Self.realWriter(world, heard))
+        defer { ViewHosting.expel() }
+        let before = try await Self.wait(in: shell) { $0.panel != nil }
+        #expect(before.state == "Invoice 1042", "no invoice was on screen, so leaving it proves nothing")
+        #expect(!before.listSaysItWasDeleted, "the list said so before anything was deleted")
+
+        try await Self.press("Delete it", in: shell)
+
+        let seen = try await Self.wait(in: shell) { $0.listSaysItWasDeleted }
+        #expect(heard.deleted == [world.id])
+        #expect(try world.count() == 0, "the invoice is still in the store")
+        #expect(try world.sentRecords() == 0, "its sent email record is still in the store")
+        #expect(seen.panel == nil, "the panel stayed open over nothing")
+        #expect(seen.state == nil, "the deleted invoice is still on screen")
+        #expect(seen.listIsShowing, "the screen did not return to the list")
+        #expect(seen.listSaysItWasDeleted, "the list does not say what was done")
+        #expect(edits.open == nil, "the Edit menu still describes the deleted invoice")
+    }
+
+    @Test("a refusal left on the list by an earlier press gives way to the delete's sentence, so the list says the invoice was deleted")
+    func anEarlierRefusalGivesWayToTheDelete() async throws {
+        let world = try Self.world()
+        let edits = InvoiceEditCommand()
+        let noon = Self.noon
+        let reviewer = InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
+                                       settingsFile: nil,
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
+                                       documentsRoot: nil, clock: { noon })
+        let shell = try Self.shell(of: Self.window(world, edits: edits,
+                                                   writer: Self.realWriter(world, Heard()), reviewer: reviewer))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        let elsewhere = ModelContext(try OvationSchema.container(inMemory: true))
+        let gone = Client(name: "Gone", taxStatus: .notExempt)
+        elsewhere.insert(gone)
+        try elsewhere.save()
+        let refusal = SendSettleRefusal.noSuchInvoice.sentence
+        try await shell.inspection.inspect { view in
+            let list = try view.find(InvoiceListView.self).actualView()
+            let settle = try #require(list.settle, "the list was given no Mark unsent")
+            settle(gone.persistentModelID)
+        }
+        let refused = try await Self.wait(in: shell) { _ in true }
+        var refusalShown = false
+        try await shell.inspection.inspect { view in refusalShown = (try? view.find(text: refusal)) != nil }
+        #expect(refusalShown, "no refusal was on the list, so what follows proves nothing")
+        #expect(!refused.listSaysItWasDeleted)
+
+        try await Self.open(world, in: shell)
+        let ask = try #require(edits.deleteTestInvoice, "the menu was given nothing to run for Delete test invoice")
+        ask(world.id)
+        _ = try await Self.wait(in: shell) { $0.panel != nil }
+        try await Self.press("Delete it", in: shell)
+
+        let seen = try await Self.wait(in: shell) { $0.listSaysItWasDeleted }
+        #expect(try world.count() == 0, "the invoice is still in the store")
+        #expect(seen.listIsShowing, "the screen did not return to the list")
+        #expect(seen.listSaysItWasDeleted, "the old refusal is still said where the delete's sentence belongs")
+    }
+
+    // MARK: where it is not offered
+
+    @Test("on an invoice that went to its client the menu draws no entry, and its action opens no panel")
+    func arealInvoiceIsNeverAsked() async throws {
+        let world = try Self.world(sentTo: "Booker@Example.com")
+        let heard = Heard()
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(world, edits: edits, writer: Self.realWriter(world, heard)))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+        let opened = try await Self.look(at: shell)
+        try #require(opened.state == "Invoice 1042", "the invoice did not open, so nothing was judged")
+
+        #expect(!InvoiceEditCommand.offersToDeleteTheTestInvoice(edits.open),
+                "the menu offers to delete an invoice its client received")
+        edits.deleteTestInvoice?(world.id)
+
+        let seen = try await Self.look(at: shell)
+        #expect(seen.panel == nil, "a real invoice was asked about being deleted")
+        #expect(heard.deleted.isEmpty)
+        #expect(try world.count() == 1)
+    }
+
+    // MARK: refusals
+
+    @Test("on a test invoice made for a booking, the panel opens on the refusal's own sentence with only Close, and nothing is written")
+    func abookingIsRefusedInThePanel() async throws {
+        let world = try Self.world(bookingKey: "cedar-hill-2026-11-12")
+        let heard = Heard()
+        let shell = try await Self.asked(world, edits: InvoiceEditCommand(),
+                                         writer: Self.realWriter(world, heard))
+        defer { ViewHosting.expel() }
+
+        let seen = try await Self.wait(in: shell) { $0.panel != nil }
+        #expect(seen.texts == [
+            "This invoice was made for a booking, so it is not deleted: the booking would be left with "
+                + "no invoice against it. Cancel it instead. Nothing has been changed.",
+            "Close",
+        ])
+        #expect(seen.words == ["Close"])
+
+        try await Self.press("Close", in: shell)
+        let after = try await Self.wait(in: shell) { $0.panel == nil }
+        #expect(after.panel == nil)
+        #expect(after.state == "Invoice 1042")
+        #expect(heard.deleted.isEmpty, "a refused invoice still reached the writer")
+        #expect(try world.count() == 1)
+    }
+
+    @Test("a refusal the writer makes after the question is said in the same panel with only Close, over the invoice")
+    func aLateRefusalIsSaidInThePanel() async throws {
+        let world = try Self.world()
+        let sentence = TestInvoiceRefusal.carriesMoney.sentence
+        let shell = try await Self.asked(world, edits: InvoiceEditCommand(),
+                                         writer: { _ in .refused(sentence) })
+        defer { ViewHosting.expel() }
+        _ = try await Self.wait(in: shell) { $0.panel != nil }
+
+        try await Self.press("Delete it", in: shell)
+
+        let seen = try await Self.wait(in: shell) { $0.words == ["Close"] }
+        #expect(seen.texts == [sentence, "Close"])
+        #expect(seen.state == "Invoice 1042", "a refused delete left the invoice")
+        #expect(!seen.listSaysItWasDeleted)
+    }
+
+    // MARK: one question at a time
+
+    @Test("while the cancel panel is open the delete entry opens nothing over it, and the reverse")
+    func onePanelAtATime() async throws {
+        let world = try Self.world()
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(
+            world, edits: edits, writer: Self.realWriter(world, Heard()),
+            cancelling: { _, _ in .refused("not asked in this test") }))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+        let cancel = try #require(edits.cancelInvoice, "the menu was given nothing to run for Cancel this invoice")
+        let delete = try #require(edits.deleteTestInvoice)
+
+        cancel(world.id)
+        let cancelPanel = try await Self.wait(in: shell) { $0.panel != nil }
+        try #require(cancelPanel.panel?.title == "Cancel invoice 1042?", "the cancel panel never opened")
+        delete(world.id)
+        let stillCancel = try await Self.look(at: shell)
+        #expect(stillCancel.panel?.title == "Cancel invoice 1042?", "the delete panel replaced the cancel panel")
+
+        try await Self.press("Keep it", in: shell)
+        _ = try await Self.wait(in: shell) { $0.panel == nil }
+        delete(world.id)
+        let deletePanel = try await Self.wait(in: shell) { $0.panel != nil }
+        try #require(deletePanel.panel?.title == "Delete test invoice 1042?", "the delete panel never opened")
+        cancel(world.id)
+        let stillDelete = try await Self.look(at: shell)
+        #expect(stillDelete.panel?.title == "Delete test invoice 1042?", "the cancel panel replaced the delete panel")
+        #expect(try world.count() == 1)
+    }
+
+    // MARK: New invoice (ovation#914)
+
+    @Test("while the delete panel is open New invoice is refused with the reason, and the refusal stops when the panel closes")
+    func newInvoiceIsRefusedOverThePanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let command = NewInvoiceCommand()
+        let shell = try await Self.asked(world, edits: InvoiceEditCommand(),
+                                         writer: Self.realWriter(world, heard), newInvoice: command)
+        defer { ViewHosting.expel() }
+        let asking = try await Self.wait(in: shell) { $0.panel != nil }
+        try #require(asking.panel != nil, "the delete panel never opened, so nothing below is judged")
+        for _ in 0..<300 where command.whyTheScreenIsBusy == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(command.whyItCannotRun(container: world.container)
+                == "The Delete test invoice panel is open. Close it before starting a new invoice.")
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        #expect(command.press(now: Self.noon, container: world.container, problems: problems) == nil)
+        #expect(try world.count() == 1, "a draft was made under an open panel")
+        let under = try await Self.look(at: shell)
+        #expect(under.panel != nil, "the press closed the panel")
+        #expect(heard.deleted.isEmpty, "the press reached the deletion writer")
+
+        try await Self.press("Keep it", in: shell)
+        for _ in 0..<300 where command.whyTheScreenIsBusy != nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(command.whyItCannotRun(container: world.container) == nil)
+    }
+
+    // MARK: a launch with no store
+
+    @Test("with no deletion writer the menu is given no action, and pressing nothing opens no panel")
+    func noWriterNoAction() async throws {
+        let world = try Self.world()
+        let edits = InvoiceEditCommand()
+        let shell = try Self.shell(of: Self.window(world, edits: edits, writer: nil))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await Self.open(world, in: shell)
+
+        let seen = try await Self.look(at: shell)
+        #expect(seen.state == "Invoice 1042", "the invoice did not open, so nothing was judged")
+        #expect(edits.deleteTestInvoice == nil)
+        #expect(seen.panel == nil)
+    }
+}

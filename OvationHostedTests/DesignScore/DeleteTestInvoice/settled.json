@@ -1,0 +1,26 @@
+{
+  "title": "Ovation, deleting a test invoice",
+  "intro": "A test invoice, one never sent to its client's own address, can be deleted outright from the Edit menu, and a test email left in Gmail Sent can never match a real invoice. Settled with Dan on 2026-12-16 in one round (ovation#1017), which chose one sentence naming what goes over the question alone and over adding the number's reuse.",
+  "requirements": [
+    {"number": "1f", "text": "An invoice whose every send went to an address that is neither its client's email nor contract email is a test invoice. The Edit menu offers Delete test invoice for it, which asks first and then removes the invoice, its lines, its sent records and kept PDFs for good, freeing its number when it was the newest."},
+    {"number": "1g", "text": "Ovation's reading of Gmail Sent ignores a message not addressed to the invoice's client, so a test email can never be matched to a real invoice."}
+  ],
+  "chrome": {"captured": "chrome.html", "from": "docs/design/invoice.html at de9baee, the sent state with nothing held, an asking panel open, drawn headless at 1180 wide on 2026-12-13; the panel's slot emptied (the cancel panel's own capture)", "slot": "#askslot", "width": 1112},
+  "builder": "builder.js",
+  "styles": "screen.css",
+  "fixture": "fixture.json",
+  "howFar": {"offer": "toolu_016tDBSBLtWLptZFZR8noAMr", "chose": "ambitious"},
+  "frames": [
+    {"id": "f1", "title": "Asking before deleting a test invoice", "width": 1112, "variant": {"says": "removed"}}
+  ],
+  "decisions": [
+    {"id": "D1", "decision": "Delete test invoice is offered in the Edit menu only for an invoice never sent to its client's email or contract email", "why": "Any send that reached the client makes it a real invoice; a never sent draft already has Delete draft.", "requirement": "1f", "verify": "elsewhere", "provenBy": "The test invoice recognizer's unit tests: client address, contract address, mixed recipients, never sent (ovation#1017)"},
+    {"id": "D2", "decision": "The panel's title is Delete test invoice 1042?", "why": "Named like the settled Cancel panel, with the number it acts on.", "requirement": "1f", "frames": ["f1"], "check": "The panel's heading reads Delete test invoice 1042?"},
+    {"id": "D3", "decision": "One sentence under the title says the invoice and its sent email record are removed for good", "why": "Chosen by looking against the title alone and against adding the number's reuse: a delete cannot be undone, so its consequence is said once.", "requirement": "1f", "frames": ["f1"], "check": "The panel's one sentence reads It and its sent email record are removed for good."},
+    {"id": "D4", "decision": "Keep it, then Delete it in the harm color, last", "why": "The same order and treatment as the settled Cancel panel, so the destructive answer looks destructive.", "requirement": "1f", "frames": ["f1"], "check": "The panel's buttons are Keep it then Delete it, and Delete it is drawn in the harm color"},
+    {"id": "D5", "decision": "Deleting removes the invoice, its lines, sent records and kept PDFs, and frees its number when it was the newest", "why": "Dan, 2026-12-16: the test ones need to be fully deleted.", "requirement": "1f", "verify": "elsewhere", "provenBy": "The delete's unit tests: every row and file gone, the next number reused (ovation#1017)"},
+    {"id": "D6", "decision": "Gmail Sent messages not addressed to the client are ignored", "why": "The test email Invoice 1123 stays in Gmail Sent and would otherwise match the real 1123.", "requirement": "1g", "verify": "elsewhere", "provenBy": "The Gmail sent match's unit tests (ovation#1017)"},
+    {"id": "D7", "decision": "No loading state", "why": "The panel opens on what the invoice screen already holds; nothing is fetched.", "noCode": "Nothing loads, so there is nothing to draw while it does.", "verify": "picture"}
+  ],
+  "exceptions": []
+}

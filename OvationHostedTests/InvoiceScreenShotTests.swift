@@ -241,7 +241,7 @@ struct InvoiceScreenShotTests {
         let client = Client(name: "Cedar Hill Youth Orchestra",
                             taxStatus: state == .waitingOnTheTaxStatus
                                 ? .neverRecorded : .notExempt)
-        client.email = "booker@example.com"
+        client.setEmail("booker@example.com")
         context.insert(client)
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity,

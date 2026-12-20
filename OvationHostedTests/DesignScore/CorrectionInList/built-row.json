@@ -1,0 +1,21 @@
+{
+  "chrome": {
+    "captured": "row-chrome.png",
+    "from": "frame f1 of docs/design/settled/correction-in-list.html, drawn by chrome-picture.mjs at 1120 wide with what #rowslot holds hidden; its box measured [236,476.0625,856,40.25], rounded to whole pixels",
+    "slot": [
+      236,
+      476,
+      856,
+      40
+    ],
+    "window": [
+      28,
+      47,
+      1064,
+      1008
+    ],
+    "windowRadius": 10,
+    "width": 1120
+  },
+  "fixture": "fixture.json"
+}
