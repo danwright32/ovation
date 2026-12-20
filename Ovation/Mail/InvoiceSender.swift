@@ -22,7 +22,8 @@
 // Then Gmail, and the answer is recorded BY ITS CLASS rather than by its cause (L35):
 //
 //   accepted            sent, observed, at the moment Gmail answered
-//   Gmail said no       back to a draft: an answer came, and it was that nothing went
+//   Gmail said no       back to a draft: an answer came, and it was that nothing went,
+//                       so the PDF is taken back once that is saved (`SendPDF`)
 //   no answer at all    left attempting: the message may have gone, so it can neither
 //                       be sent again nor have its number handed back without a person
 //                       (Dan, 2026-09-21: he may clear it, never assert it)
@@ -128,19 +129,13 @@ actor InvoiceSender {
             // and kept at all, so the PDF the client gets is the one Ovation holds
             // whatever happens to the record after Gmail answers (ovation#949). The
             // attempt names it, so a send Gmail never answers still points at the page
-            // the client may hold.
-            let documents = DocumentStore(root: documentsRoot)
-            let keptNoting: DocumentStore.Kept
-            do {
-                keptNoting = try documents.storeNoting(render.bytes, extension: "pdf")
-            } catch {
-                return .refused(InvoiceMail.notKept(error))
+            // the client may hold. What becomes of it on a refusal is `SendPDF`'s rule.
+            let pdf: SendPDF
+            switch SendPDF.keep(render.bytes, in: documentsRoot) {
+            case .failure(let notKept): return .refused(notKept.sentence)
+            case .success(let made): pdf = made
             }
-            let kept = keptNoting.reference
-            // THE PDF GOES WITH AN ATTEMPT THAT WAS NEVER SAVED: nothing names it then.
-            func refusedTakingBack(_ sentence: String) -> InvoiceSendOutcome {
-                Self.refused(sentence, takingBack: keptNoting, from: documents)
-            }
+            let kept = pdf.reference
             // RECORDED THROUGH THE INVOICE, so the attempt also records the tax status
             // the render was taken under (ovation#482, PRD 51j1): what went out is what
             // it says, whatever the client's page later corrects.
@@ -167,12 +162,12 @@ actor InvoiceSender {
                     return {}
                 }
             } catch RecordNotWritten.removed {
-                return refusedTakingBack("That invoice is no longer there, so nothing was sent.")
+                return .refused(pdf.refused("That invoice is no longer there, so nothing was sent."))
             } catch RecordNotWritten.underway(let sentence) {
                 // Left: the send under way kept the same page, so its attempt can name this file.
                 return .refused(sentence)
             } catch {
-                return refusedTakingBack("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)")
+                return .refused(pdf.refused("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)"))
             }
 
             // 3. GMAIL, and the answer by its class.
@@ -180,10 +175,11 @@ actor InvoiceSender {
             do {
                 receipt = try await sender.send(mail)
             } catch let refusal as GmailSendError {
-                return settle(invoiceID, as: .notSent, then: .refused(Self.sentence(for: refusal)))
+                return backToDraft(invoiceID, saying: Self.sentence(for: refusal), pdf: pdf)
             } catch let refusal as MailSenderError {
-                return settle(invoiceID, as: .notSent,
-                              then: .refused("\(refusal.localizedDescription) Nothing was sent, and this is still a draft."))
+                return backToDraft(invoiceID,
+                                   saying: "\(refusal.localizedDescription) Nothing was sent, and this is still a draft.",
+                                   pdf: pdf)
             } catch {
                 // NO ANSWER. Left attempting, deliberately: the message may have gone.
                 return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether it went. It will not be sent again until that is settled.")
@@ -197,18 +193,6 @@ actor InvoiceSender {
                           recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
                                                   receipt: receipt, kept: kept, figures: render.figures),
                           then: .sent(at: sentAt, to: recipients))
-        }
-    }
-
-    /// A refusal that also takes back the PDF kept for a send nothing will record,
-    /// or says the copy is left where it could not be taken back.
-    private static func refused(_ sentence: String, takingBack kept: DocumentStore.Kept,
-                                from documents: DocumentStore) -> InvoiceSendOutcome {
-        do {
-            try documents.takeBack(kept)
-            return .refused(sentence)
-        } catch {
-            return .refused(sentence + " The copy of its PDF is left in Ovation's documents folder.")
         }
     }
 
@@ -325,25 +309,21 @@ actor InvoiceSender {
             if let unavailable = await route.ready() {
                 return .refused(unavailable.sentence)
             }
-            let documents = DocumentStore(root: documentsRoot)
-            let keptNoting: DocumentStore.Kept
-            do {
-                keptNoting = try documents.storeNoting(render.bytes, extension: "pdf")
-            } catch {
-                return .refused(InvoiceMail.notKept(error))
+            let pdf: SendPDF
+            switch SendPDF.keep(render.bytes, in: documentsRoot) {
+            case .failure(let notKept): return .refused(notKept.sentence)
+            case .success(let made): pdf = made
             }
-            let kept = keptNoting.reference
-            // GMAIL SAID NO, so nothing went and no record will name the PDF.
-            func refusedTakingBack(_ sentence: String) -> InvoiceSendOutcome {
-                Self.refused(sentence, takingBack: keptNoting, from: documents)
-            }
+            let kept = pdf.reference
+            // GMAIL SAID NO, so nothing went, and with nothing written before the call
+            // no record names the PDF.
             let receipt: SentReceipt
             do {
                 receipt = try await sender.send(mail)
             } catch let refusal as GmailSendError {
-                return refusedTakingBack(Self.resentSentence(for: refusal))
+                return .refused(pdf.refused(Self.resentSentence(for: refusal)))
             } catch let refusal as MailSenderError {
-                return refusedTakingBack("\(refusal.localizedDescription) Nothing was sent.")
+                return .refused(pdf.refused("\(refusal.localizedDescription) Nothing was sent."))
             } catch {
                 return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether the \(kind.noun) went. Look in Gmail's Sent folder before sending it again.")
             }
@@ -414,19 +394,38 @@ actor InvoiceSender {
                         recording message: SentMessage? = nil,
                         then outcome: InvoiceSendOutcome) -> InvoiceSendOutcome {
         do {
-            try modelContainer.saveUndoingOnFailure { context in
-                guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
-                invoice.recordSendState(status)
-                if let message {
-                    context.insert(message)
-                    message.invoice = invoice
-                }
-                return {}
-            }
+            try record(invoiceID, as: status, recording: message)
             return outcome
         } catch {
-            return .couldNotTell("Gmail answered, and Ovation could not record the answer: \(error.localizedDescription). It will not be sent again until that is settled.")
+            return Self.answerNotRecorded(error)
         }
+    }
+
+    /// Gmail said no, so the invoice goes back to a draft, and the PDF its attempt
+    /// named is taken back once that is saved (`SendPDF`).
+    private func backToDraft(_ invoiceID: PersistentIdentifier, saying sentence: String,
+                             pdf: SendPDF) -> InvoiceSendOutcome {
+        switch pdf.refused(sentence, onceSaved: { try record(invoiceID, as: .notSent) }) {
+        case .success(let said): return .refused(said)
+        case .failure(let error): return Self.answerNotRecorded(error)
+        }
+    }
+
+    private func record(_ invoiceID: PersistentIdentifier, as status: SentStatus,
+                        recording message: SentMessage? = nil) throws {
+        try modelContainer.saveUndoingOnFailure { context in
+            guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
+            invoice.recordSendState(status)
+            if let message {
+                context.insert(message)
+                message.invoice = invoice
+            }
+            return {}
+        }
+    }
+
+    private static func answerNotRecorded(_ error: any Error) -> InvoiceSendOutcome {
+        .couldNotTell("Gmail answered, and Ovation could not record the answer: \(error.localizedDescription). It will not be sent again until that is settled.")
     }
 
     /// Why a first send cannot start from this state, or nil from a draft.
