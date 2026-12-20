@@ -6,8 +6,9 @@ import Testing
 /// ovation#1017, PRD 1f. Which invoice is a test invoice, and what deleting one
 /// removes, refuses and reports.
 ///
-/// THE STORE IS ON DISK wherever a kept PDF is in play, because whether a file is
-/// still pointed at is read from the store's own file, as the app reads it.
+/// THE STORE IS ON DISK only where a test reads what the store file still points
+/// at, because the app reads that from the store's own file. The cases that stub
+/// that read use an in memory store.
 @MainActor
 struct TestInvoiceDeleterTests {
 
@@ -260,7 +261,7 @@ struct TestInvoiceDeleterTests {
     @Test("with no documents folder, or a store that cannot say what it still points at, no file is removed and each is reported")
     func nothingIsRemovedOnAGuess() async throws {
         try await ScratchStore.with("delete-test-no-check") { url in
-            let container = try OvationSchema.container(at: url)
+            let container = try OvationSchema.container(inMemory: true)
             let documents = Self.documents(beside: url)
             let context = ModelContext(container)
             let one = try documents.store(Data("one".utf8), extension: "pdf")

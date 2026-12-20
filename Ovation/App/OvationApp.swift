@@ -779,8 +779,9 @@ struct OvationApp: App {
                      },
                      // ovation#1017, PRD 1f. Deleting a test invoice outright, with
                      // the PDFs kept for its sends, from the folder the sender keeps
-                     // them in. Nil in a launch that may touch nothing real, where the
-                     // delete says the files stayed.
+                     // them in. Nil only where there is no store. Where the documents
+                     // folder is unknown the writer is still given and runs with no
+                     // folder, so its sentence says the kept PDFs stayed.
                      writeTestInvoiceDeletion: opened.map { container in
                          { invoice in
                              await DeleteTestInvoice.run(on: invoice, container: container,
