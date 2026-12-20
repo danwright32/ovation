@@ -261,7 +261,7 @@ struct TestInvoiceDeleterTests {
     @Test("with no documents folder, or a store that cannot say what it still points at, no file is removed and each is reported")
     func nothingIsRemovedOnAGuess() async throws {
         try await ScratchStore.with("delete-test-no-check") { url in
-            let container = try OvationSchema.container(at: url)
+            let container = try OvationSchema.container(inMemory: true)
             let documents = Self.documents(beside: url)
             let context = ModelContext(container)
             let one = try documents.store(Data("one".utf8), extension: "pdf")
