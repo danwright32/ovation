@@ -20,7 +20,7 @@
 check-ported-artifacts.sh	merged	Reads the Ported-From lines in the tree's files and asks the sibling checkouts about each commit they name. The siblings are this Mac's, so the merged run is told where they live, as the branch run finds them.
 check-hooks-path.sh	excluded	Reads this clone's git config, which is not a file in any tree.
 check-custody-not-staged.sh	excluded	Reads the index and the history of every ref, which a tree written to a folder does not have.
-check-identity-leaks.sh	merged	Walks the tree's files for identities derived from this Mac's live data, so on the merged tree it reads main's files under the merged rules. The slowest check, measured at about 70 s on either tree, so the merged run starts every check at once.
+check-identity-leaks.sh	merged	Walks the tree's files for identities derived from this Mac's live data, so on the merged tree it reads main's files under the merged rules. The slowest check on either tree, so the merged run starts every check at once.
 check-forbidden-constructs.sh	merged	Reads the app's Swift sources and tests in the tree.
 check-isolation-floor.sh	merged	Reads the app's Swift sources in the tree.
 check-schema-registered.sh	merged	Reads the model types and the schema in the tree.

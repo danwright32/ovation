@@ -23,11 +23,9 @@
 # --write-tree` of HEAD and origin/main, made a commit with commit-tree and
 # checked out as a detached worktree of this clone in a scratch folder (no
 # checkout hook runs: it is added with --no-checkout and written by read-tree).
-# A WORKTREE, NOT A COPY, measured: the first version wrote the tree into a
-# repository of its own, and check-plan-claims.sh refused there, because the
-# sibling install check it runs finds Overture beside this clone's PRIMARY
-# checkout, which it asks git for, and a separate repository has none. As a
-# worktree, every question a check asks git about where it lives is answered as
+# A WORKTREE, NOT A COPY: the sibling install check check-plan-claims.sh runs
+# finds Overture beside this clone's PRIMARY checkout, which it asks git for,
+# and a separate repository has none. As a worktree, every question a check asks git about where it lives is answered as
 # it is for the branch, and git ls-files works for check-prd-citations.sh.
 # merge-tree and commit-tree write objects into this clone's store, which git
 # collects as unreferenced. The worktree is removed from git's list and the
@@ -66,9 +64,9 @@
 # on the branch and not on the merged tree means the merged run broke something,
 # and a gap it made must not read as a check that went unrun for a known reason.
 #
-# THE CHECKS RUN AT ONCE. The identity guard alone takes about 70 s on either
-# tree (measured 2026-12-20, its own derivation, not the walk), and the rest
-# about 20 s in a row, so they are started together and reported in gate order.
+# THE CHECKS RUN AT ONCE. The identity guard is the slowest of them on either
+# tree, and run in a row the rest would wait behind it, so they are started
+# together and reported in gate order.
 #
 # EACH CHECK RUNS WITH NO INHERITED GIT_DIR and no OVATION_ seam but the two
 # that say where this Mac's sibling checkouts live. git exports GIT_DIR to its

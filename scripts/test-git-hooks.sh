@@ -37,7 +37,7 @@ REPO_ROOT="$PWD"
 # THE MERGE WITH MAIN IS POINTED AT HEAD in the cases that run the real gate on
 # this checkout (ovation#1068), so it answers SKIPPED. Those cases measure the
 # suite command; merging with a main that has moved would run every file check a
-# second time per case, about 70 s each, and make their outcome depend on what
+# second time per case and make their outcome depend on what
 # main holds today. The merged run has its own cases below and its own suite.
 hook() {
     env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK \
