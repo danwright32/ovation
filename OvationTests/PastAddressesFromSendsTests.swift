@@ -158,11 +158,12 @@ struct PastAddressesFromSendsTests {
     /// A version 16 store holding Drayton, which now goes to its office and whose
     /// one invoice went to Dan, to a test address and to its treasurer; then opened
     /// as the app opens it.
-    private static func versionSixteenStore(at url: URL) throws -> ModelContainer {
+    private static func versionSixteenStore(at url: URL, usedBefore: [String]? = nil) throws -> ModelContainer {
         try EarlierVersionStore.write(OvationSchemaV16.self, at: url) { context in
             let client = OvationSchemaV16.Client()
             client.name = "Drayton Wind Ensemble"
             client.email = "office@draytonarts.example"
+            client.pastAddresses = usedBefore
             let invoice = OvationSchemaV16.Invoice()
             invoice.number = 1_101
             invoice.client = client
@@ -221,6 +222,42 @@ struct PastAddressesFromSendsTests {
             let later = try await writer.findPastAddressesFromSends(notTheClients: { .success(Self.mine) })
             #expect(later == .read(clients: 1, learned: 1))
         }
+    }
+
+    @Test("an address Dan removes while the client's sends wait to be read is not put back when they are read, and nothing of the removal is kept after")
+    func removedWhileWaitingStaysRemoved() async throws {
+        try await ScratchStore.with("past-from-sends-removed-waiting") { url in
+            let container = try Self.versionSixteenStore(at: url, usedBefore: ["treasurer@draytonarts.example"])
+            let writer = ClientStandingWriter(modelContainer: container)
+            let refusal = SendingSettingsRefusal.noFile(path: "/nowhere/sending.json")
+
+            let waiting = try await writer.findPastAddressesFromSends(notTheClients: { .failure(refusal) })
+            #expect(waiting == .waitingForSettings(refusal))
+            let client = try Self.drayton(container)
+            #expect(client.addressesUsedBefore == ["treasurer@draytonarts.example"])
+            try await writer.removePastAddress(" Treasurer@DraytonArts.example", from: client.persistentModelID)
+            #expect(try Self.drayton(container).pastAddressesRemovedWhileSendsUnread
+                    == ["treasurer@draytonarts.example"])
+
+            let later = try await writer.findPastAddressesFromSends(notTheClients: { .success(Self.mine) })
+            #expect(later == .read(clients: 1, learned: 0))
+            let read = try Self.drayton(container)
+            #expect(read.addressesUsedBefore.isEmpty, "a removed address came back")
+            #expect(read.pastAddressesFoundFromSends == nil)
+            #expect(read.pastAddressesRemovedWhileSendsUnread == nil)
+            #expect(!read.sendsStillToReadForPastAddresses)
+        }
+    }
+
+    @Test("an address Dan removes once the client's sends are read is not recorded as removed while they waited")
+    func removedAfterReadingIsNotRecorded() throws {
+        let context = try Self.store()
+        let client = Self.client("office@draytonarts.example", in: context)
+        Self.invoice(for: client, sentTo: [["treasurer@draytonarts.example"]], in: context)
+        _ = client.findPastAddressesFromSends(skipping: Self.mine)
+
+        #expect(client.forgetPastAddress("treasurer@draytonarts.example"))
+        #expect(client.pastAddressesRemovedWhileSendsUnread == nil)
     }
 
     @Test("a client whose sends all went to addresses it holds is read without asking for the sending settings")

@@ -95,6 +95,16 @@ extension OvationSchemaV17 {
         /// `findPastAddressesFromSends`.
         private(set) var sendsStillToReadForPastAddresses: Bool = true
 
+        /// The past addresses Dan removed while this client's sends were still to
+        /// be read, normalized as `pastAddresses` holds them (schema version 17).
+        ///
+        /// KEPT SO THE READ CANNOT PUT ONE BACK. The read waits while the sending
+        /// settings cannot be read, and Remove stays pressable meanwhile; a send to
+        /// a removed address would otherwise teach it again. The read skips each,
+        /// and clears this in the write that records the client read. Nil
+        /// whenever the sends have been read.
+        private(set) var pastAddressesRemovedWhileSendsUnread: [String]?
+
         /// That a shared address was looked at and found correct, recorded against
         /// the ADDRESS it was given for.
         ///
