@@ -45,7 +45,7 @@ enum RosterLaunch {
                     + "of it: \(error). Until it can, it cannot tell you which clients are "
                     + "missing a sales tax status, and an invoice for one of them will still "
                     + "refuse to send.",
-                now: now)
+                now: now, ifOpenAndRead: .showAgain)
             return nil
         }
 

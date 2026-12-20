@@ -121,6 +121,8 @@ struct ShellView: View {
     /// status is `writeTaxStatus`, the one write every screen that asks it uses.
     var writePaymentTerm: ((PersistentIdentifier, PaymentTerm) async -> String?)?
     var acknowledgeSharedAddress: ((PersistentIdentifier) async -> String?)?
+    /// ovation#1055. Removing an address a client used before.
+    var writePastAddressRemoval: ((PersistentIdentifier, String) async -> String?)?
 
     /// What the Edit menu is allowed to offer about the invoice on screen. The
     /// menu is declared on the app, outside every view, so this is how what is
@@ -1321,6 +1323,7 @@ struct ShellView: View {
                 ClientsView(presenter: clients, selected: $selectedClient,
                             writeTax: writeTaxStatus, writeTerm: writePaymentTerm,
                             acknowledgeShared: acknowledgeSharedAddress,
+                            removePastAddress: writePastAddressRemoval,
                             open: openInvoice == nil ? nil : { id in openOnTheInvoiceScreen(id) })
             } else {
                 clientsCouldNotBeRead
@@ -1487,8 +1490,8 @@ enum RailFoot {
     static func newestFirst(_ open: [Problem]) -> [Problem] {
         open.enumerated()
             .sorted { a, b in
-                a.element.lastRaised != b.element.lastRaised
-                    ? a.element.lastRaised > b.element.lastRaised
+                a.element.placedAt != b.element.placedAt
+                    ? a.element.placedAt > b.element.placedAt
                     : a.offset > b.offset
             }
             .map(\.element)

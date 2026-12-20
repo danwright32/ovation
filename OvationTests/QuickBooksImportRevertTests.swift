@@ -345,6 +345,8 @@ struct QuickBooksImportRevertTests {
         "Ovation/Domain/ClientStandingWriter.swift#setPaymentTerm": "writes a client, never an invoice's rows",
         "Ovation/Domain/ClientStandingWriter.swift#acknowledgeSharedAddress":
             "writes a client, never an invoice's rows",
+        "Ovation/Domain/ClientStandingWriter.swift#removePastAddress":
+            "writes a client's past addresses, never an invoice's rows",
         "Ovation/Domain/ClientTaxStatusWriter.swift#setTaxStatus": "writes a client, never an invoice's rows",
         "Ovation/Domain/ReferralLedger.swift#earn":
             "writes an earning against a client and a booking, never an invoice, and nothing in the app calls it",

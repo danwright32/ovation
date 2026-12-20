@@ -1,4 +1,4 @@
-// ovation#568, PRD 51j and 38c. The two facts about a client that its page on
+// ovation#568, PRD 51j, 38c and 38d. The facts about a client that its page on
 // the Clients screen records, apart from the tax status (`ClientTaxStatusWriter`).
 //
 // A SCREEN NEVER WRITES, AN ACTOR DOES (PRD 51l, ovation#440), the shape every
@@ -18,6 +18,11 @@
 // a warning but I should be allowed to dismiss it as correct"). Recorded against
 // the ADDRESS it was given for, by `Client.acknowledgeSharedAddress(on:)`, so a
 // changed address asks again.
+//
+// AN ADDRESS USED BEFORE, REMOVED (PRD 38d, ovation#1055). Only Dan removes one, on
+// the second Remove of the client's page; the write refuses an address the client
+// no longer lists as used before, so a stale page or a second press changes
+// nothing and says so.
 import Foundation
 import SwiftData
 
@@ -43,6 +48,18 @@ actor ClientStandingWriter {
         }
     }
 
+    /// Takes an address this client used before off its list, so a send that went
+    /// only there counts as a test send.
+    func removePastAddress(_ address: String, from clientID: PersistentIdentifier) throws {
+        try modelContainer.saveUndoingOnFailure { context in
+            let client = try Self.find(clientID, in: context)
+            guard client.forgetPastAddress(address) else {
+                throw ClientStandingRefusal.notAnAddressUsedBefore
+            }
+            return {}
+        }
+    }
+
     /// FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since the screen
     /// read it, and the subscript traps on that.
     private static func find(_ id: PersistentIdentifier, in context: ModelContext) throws -> Client {
@@ -57,11 +74,14 @@ actor ClientStandingWriter {
 enum ClientStandingRefusal: Error, Equatable, CaseIterable {
     case noSuchClient
     case notATerm
+    case notAnAddressUsedBefore
 
     var sentence: String {
         switch self {
         case .noSuchClient: return "That client is no longer there, so nothing was saved."
         case .notATerm: return "That is not one of the four terms, so nothing was saved."
+        case .notAnAddressUsedBefore:
+            return "That address is no longer one this client used before, so nothing was removed."
         }
     }
 }

@@ -131,6 +131,7 @@ struct WritersReachTheScreenTests {
             clients: ClientsPresenter(clients: [draft.client]),
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
+            writePastAddressRemoval: spying ? { _, _ in heard.record("writePastAddressRemoval"); return nil } : nil,
             edits: edits, reviewer: reviewer,
             writeFromScratch: spying ? { _, _ in heard.record("writeFromScratch"); return nil } : nil,
             openFile: openFile)
@@ -264,7 +265,8 @@ struct WritersReachTheScreenTests {
 
     /// ovation#568. The writes that reach the Clients screen rather than the invoice
     /// screen, pressed by the case below and counted by the one above.
-    private static let clientsScreenWriters: Set<String> = ["writePaymentTerm", "acknowledgeSharedAddress"]
+    private static let clientsScreenWriters: Set<String> = ["writePaymentTerm", "acknowledgeSharedAddress",
+                                                            "writePastAddressRemoval"]
 
     /// ovation#47. The write reached through the asking panel on a SENT invoice, which
     /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
@@ -277,7 +279,7 @@ struct WritersReachTheScreenTests {
     /// presses Delete it, from RootView down.
     private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion"]
 
-    @Test("the Clients screen is given the tax status, payment terms and shared address writes")
+    @Test("the Clients screen is given the tax status, payment terms, shared address and past address removal writes")
     func theclientsScreenIsGivenItsWrites() async throws {
         let draft = try Self.draft()
         let heard = Heard()
@@ -292,6 +294,8 @@ struct WritersReachTheScreenTests {
              screen.writeTerm.map { w in { _ = await w(client, PaymentTerms.standard) } }),
             ("That is correct", "acknowledgeSharedAddress",
              screen.acknowledgeShared.map { w in { _ = await w(client) } }),
+            ("Remove, asked", "writePastAddressRemoval",
+             screen.removePastAddress.map { w in { _ = await w(client, "old@example.example") } }),
         ]
         #expect(Set(presses.map(\.writer)).isSuperset(of: Self.clientsScreenWriters))
         for (control, writer, press) in presses {
@@ -902,7 +906,7 @@ struct WritersReachTheScreenTests {
         _ = try await Self.open(draft, in: shell)
 
         let notice = shell.problems.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                                          sentence: "The 2026 export is written.", now: Self.noon)
+                                          sentence: "The 2026 export is written.", now: Self.noon, ifOpenAndRead: .showAgain)
         try await shell.inspection.inspect { view in
             try view.find(text: "2026 export written")
             let reads = try view.findAll(ViewType.Button.self)
