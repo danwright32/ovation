@@ -74,7 +74,7 @@ struct ImportedStateTests {
             "correction": "a record of its own, which the revert names as a reason to leave the invoice",
             "replacedBy": "set only by a cancellation, which the stamped closure already shows",
             "replaces": "set only on a draft Ovation made, which no import stamps",
-            "notSentIsDansAnswer": "false as imported, and set only by moving the stamped sentStatus to not sent",
+            "notSentIsDansAnswer": "false as imported, true only while sentStatus is the not sent Mark unsent wrote, which no stamped sentStatus is, and ended by any later send state, so the stamp no longer matches while the answer stands, whichever writer moved it (the second case below)",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
         "Shoot": [
@@ -121,5 +121,94 @@ struct ImportedStateTests {
         #expect(!ImportedState.agree(stored: nil, computed: "v1:abc"))
         #expect(ImportedState.agree(stored: "v1:abc", computed: "v1:abc"))
         #expect(!ImportedState.agree(stored: "v1:abc", computed: "v1:abd"))
+    }
+
+    // MARK: Dan's Mark unsent answer, which the stamp leaves out (ovation#1112)
+
+    private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
+
+    private static func importedAlone() async throws -> (ModelContainer, UUID) {
+        let container = try QuickBooksImportFixture.store()
+        let batch = UUID()
+        try await QuickBooksImportFixture.write(QuickBooksImportFixture.run([.init(number: "1041")]),
+                                                into: container, batch: batch)
+        return (container, batch)
+    }
+
+    private static func theInvoice(in container: ModelContainer) throws -> Invoice {
+        try #require(try QuickBooksImportFixture.invoices(in: container).first)
+    }
+
+    @Test("Mark unsent and the Sent folder check leave an imported invoice as stamped, and a revert and reimport carry no answer")
+    func markUnsentNeverReachesAnImportedInvoice() async throws {
+        let (container, batch) = try await Self.importedAlone()
+        let imported = try Self.theInvoice(in: container)
+        let id = imported.persistentModelID
+        let stamped = imported.sentStatus
+        guard case .sent(route: .billedInQuickBooks, _) = stamped else {
+            Issue.record("the import stamped \(stamped), not billed in QuickBooks, so these cases test another shape")
+            return
+        }
+
+        await #expect(throws: SendSettleRefusal.invoiceWasSent) {
+            try await SendSettler(modelContainer: container).markNotSent(id)
+        }
+        let recorder = SentFolderRecorder(modelContainer: container)
+        #expect(try await recorder.numbersToCheck().isEmpty, "the hourly Gmail check reads an imported invoice")
+        let verdicts: [SentFolderVerdict] = [.sentByUser(messageID: "m1", at: Self.noon), .noSentMessage,
+                                              .couldNotDetermine(.gmailFailed(status: 500))]
+        for verdict in verdicts {
+            #expect(try await recorder.record(verdict, number: 1_041, now: Self.noon) == 0,
+                    "the Sent folder check moved an imported invoice on \(verdict)")
+        }
+
+        let after = try Self.theInvoice(in: container)
+        #expect(after.sentStatus == stamped)
+        #expect(!after.notSentIsDansAnswer)
+        #expect(ImportedState.matches(after.importedFingerprint, after))
+
+        let outcome = try await InvoiceNumberAllocator(modelContainer: container)
+            .revertImport(batch, takeVerifiedBackup: { URL(fileURLWithPath: "/nonexistent/backup-1112") })
+        guard case .reverted(let invoices, _, _) = outcome else {
+            Issue.record("expected the untouched batch to revert, got \(outcome)")
+            return
+        }
+        #expect(invoices == 1)
+        try await QuickBooksImportFixture.write(QuickBooksImportFixture.run([.init(number: "1041")]), into: container)
+        let again = try Self.theInvoice(in: container)
+        #expect(!again.notSentIsDansAnswer, "an invoice imported again came back carrying an answer it was never given")
+        #expect(ImportedState.matches(again.importedFingerprint, again))
+    }
+
+    /// The second half of the reason the stamp leaves the answer out: were a later
+    /// writer to take an imported invoice off sent, the answer still could not differ
+    /// while the stamp matches.
+    @Test("Dan's answer stands only while the stamped sent status has moved, and whatever moves it back ends the answer")
+    func dansAnswerNeverStandsBehindAMatchingStamp() async throws {
+        let (container, _) = try await Self.importedAlone()
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        let id = invoice.persistentModelID
+        let stamped = invoice.sentStatus
+        // Moves the invoice off sent as any writer might, so the stamp is seen to
+        // catch the answer whichever writer made it possible.
+        invoice.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+        try context.save()
+        try await SendSettler(modelContainer: container).markNotSent(id)
+
+        let answered = try Self.theInvoice(in: container)
+        #expect(answered.notSentIsDansAnswer)
+        #expect(!ImportedState.matches(answered.importedFingerprint, answered),
+                "Dan's answer stands while the stamp still matches, so a revert would delete it")
+
+        let restoring = ModelContext(container)
+        let back = try #require(try restoring.fetch(FetchDescriptor<Invoice>()).first)
+        back.recordSendState(stamped)
+        try restoring.save()
+
+        let restored = try Self.theInvoice(in: container)
+        #expect(ImportedState.matches(restored.importedFingerprint, restored))
+        #expect(!restored.notSentIsDansAnswer,
+                "the stamp matches again while Dan's answer still stands, so a revert would delete it")
     }
 }
