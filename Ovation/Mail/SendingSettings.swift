@@ -16,6 +16,12 @@
 //     {"fromName": "...", "fromEmail": "...", "destination": "test", "testAddress": "..."}
 //     {"fromName": "...", "fromEmail": "...", "destination": "clients"}
 //
+// Either shape may also carry `"pastTestAddresses": ["...", ...]`, the test addresses
+// used before. The launch pass that fills clients' past addresses (ovation#1054) reads
+// it, with `fromEmail` and with `testAddress` WHATEVER the destination says, as
+// addresses that are Dan's and never a client's. That is a reading of its own: a send
+// under "clients" is still never redirected.
+//
 // ONE VALUE NAMES WHERE IT GOES. `SendDestination` is handed to both the review sheet
 // and the sender, so what Dan approves and where the message goes cannot disagree
 // (L64, L455), and a redirected send is recorded as one on the attempt (ovation#460).

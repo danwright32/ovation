@@ -25,8 +25,10 @@
 // nothing and says so.
 //
 // ADDRESSES FOUND FROM SENDS (PRD 38f, ovation#1054). Once, at the first launch of
-// version 17, each client from before it learns the addresses its sends went to,
-// each marked found from a send, so a wrong one can be removed like any other.
+// version 17 whose pass reads the sending settings and saves, each client from
+// before it learns the addresses its sends went to, each marked found from a send,
+// so a wrong one can be removed like any other. A launch that cannot read the
+// settings, or whose save fails, writes nothing and leaves every client to the next.
 import Foundation
 import SwiftData
 
