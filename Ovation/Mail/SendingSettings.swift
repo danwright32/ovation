@@ -31,25 +31,12 @@ struct SendingSettings: Equatable, Sendable {
     /// Every field is required and a blank one is a missing one: a half-filled template
     /// is what a present, empty field looks like (L67, L138, L688).
     static func read(from url: URL) -> Result<SendingSettings, SendingSettingsRefusal> {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return .failure(.noFile(path: url.path))
-        }
         let object: [String: Any]
-        do {
-            let data = try Data(contentsOf: url)
-            guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-                return .failure(.unreadable(detail: "it is not a JSON object"))
-            }
-            object = parsed
-        } catch {
-            return .failure(.unreadable(detail: error.localizedDescription))
+        switch Self.object(at: url) {
+        case .success(let read): object = read
+        case .failure(let refusal): return .failure(refusal)
         }
-
-        func field(_ name: String) -> String? {
-            guard let value = (object[name] as? String)?
-                .trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
-            return value
-        }
+        func field(_ name: String) -> String? { Self.field(name, in: object) }
 
         guard let fromName = field("fromName") else { return .failure(.missing(field: "fromName")) }
         guard let fromEmail = field("fromEmail") else { return .failure(.missing(field: "fromEmail")) }
@@ -74,6 +61,72 @@ struct SendingSettings: Equatable, Sendable {
             // "clients" is the typo that would otherwise send a test to a real client.
             return .failure(.unknownDestination(destination))
         }
+    }
+
+    /// Every address in the file that is Dan's rather than a client's, normalized as
+    /// client addresses are compared, or why the file does not say (ovation#1054):
+    /// `fromEmail`, `testAddress` WHATEVER `destination` says, and each address in an
+    /// optional `pastTestAddresses` list, where Dan names test addresses he used
+    /// before.
+    ///
+    /// A READING OF ITS OWN, so the test address is read under "clients" here and a
+    /// send can still never be redirected under "clients" by `read`. Only `fromEmail`
+    /// is required. A value present and not an address refuses the whole file
+    /// rather than being left out, since an address left out here can be learned
+    /// as a client's.
+    static func addressesThatAreNotClients(from url: URL) -> Result<Set<String>, SendingSettingsRefusal> {
+        let object: [String: Any]
+        switch Self.object(at: url) {
+        case .success(let read): object = read
+        case .failure(let refusal): return .failure(refusal)
+        }
+        func address(_ value: String) -> String? {
+            let normalized = ClientAddresses.normalized(value)
+            return isOneAddress(normalized) ? normalized : nil
+        }
+
+        guard let fromEmail = field("fromEmail", in: object) else { return .failure(.missing(field: "fromEmail")) }
+        guard let from = address(fromEmail) else { return .failure(.notAnAddress(field: "fromEmail")) }
+        var addresses: Set<String> = [from]
+        if object["testAddress"] != nil {
+            guard let test = field("testAddress", in: object).flatMap(address) else {
+                return .failure(.notAnAddress(field: "testAddress"))
+            }
+            addresses.insert(test)
+        }
+        if let listed = object["pastTestAddresses"] {
+            guard let values = listed as? [String] else {
+                return .failure(.notAnAddress(field: "pastTestAddresses"))
+            }
+            for value in values {
+                guard let past = address(value) else { return .failure(.notAnAddress(field: "pastTestAddresses")) }
+                addresses.insert(past)
+            }
+        }
+        return .success(addresses)
+    }
+
+    /// The file as a JSON object, or why it is not one.
+    private static func object(at url: URL) -> Result<[String: Any], SendingSettingsRefusal> {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            return .failure(.noFile(path: url.path))
+        }
+        do {
+            let data = try Data(contentsOf: url)
+            guard let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                return .failure(.unreadable(detail: "it is not a JSON object"))
+            }
+            return .success(parsed)
+        } catch {
+            return .failure(.unreadable(detail: error.localizedDescription))
+        }
+    }
+
+    /// A field's text, trimmed, or nil where it is absent, not text or blank.
+    private static func field(_ name: String, in object: [String: Any]) -> String? {
+        guard let value = (object[name] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        return value
     }
 
     /// One address the send path can take: exactly one `@` and no whitespace, the same
@@ -119,7 +172,7 @@ enum SendDestination: Equatable, Sendable {
 }
 
 /// Why there are no sending settings. Each needs something different from Dan (L11).
-enum SendingSettingsRefusal: Error, Equatable {
+enum SendingSettingsRefusal: Error, Equatable, Sendable {
     case noFile(path: String)
     case unreadable(detail: String)
     case missing(field: String)

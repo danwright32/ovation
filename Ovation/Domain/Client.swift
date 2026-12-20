@@ -29,7 +29,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV16 {
+extension OvationSchemaV17 {
     @Model
     final class Client {
         var id: UUID = UUID()
@@ -74,6 +74,27 @@ extension OvationSchemaV16 {
         /// through `forgetPastAddress` (PRD 38d).
         private(set) var pastAddresses: [String]?
 
+        /// The past addresses Ovation found from this client's sends rather than
+        /// had entered, normalized as `pastAddresses` holds them (schema version 17).
+        ///
+        /// KEPT SO A WRONG ONE CAN BE TRACED. Found from sends made before past
+        /// addresses were kept, each is a guess that the send went to the client,
+        /// and its line on the client's page says so (PRD 38f) so Dan can remove
+        /// one that was not. An address is taken off when it is removed and when a
+        /// field is set to it, since it is then entered.
+        private(set) var pastAddressesFoundFromSends: [String]?
+
+        /// Whether this client's sends are still to be read for addresses it used
+        /// before (schema version 17).
+        ///
+        /// DECLARED TRUE SO THE MIGRATION SETS IT on every client a version 16 store
+        /// held, in the same write that makes the store version 17. A client made
+        /// since starts false in `init`: every address its fields leave is kept as
+        /// it leaves, so its sends have nothing to teach, and reading them could
+        /// put back an address Dan removed. Read once, and set false, by
+        /// `findPastAddressesFromSends`.
+        private(set) var sendsStillToReadForPastAddresses: Bool = true
+
         /// That a shared address was looked at and found correct, recorded against
         /// the ADDRESS it was given for.
         ///
@@ -115,6 +136,7 @@ extension OvationSchemaV16 {
         init(name: String, taxStatus: TaxStatus) {
             self.name = name
             self.taxStatus = taxStatus
+            self.sendsStillToReadForPastAddresses = false
         }
 
         /// Money Ovation is holding on this client's behalf: what arrived, less what
@@ -266,7 +288,64 @@ extension OvationSchemaV16 {
             guard addressesUsedBefore.contains(forgotten) else { return false }
             let kept = (pastAddresses ?? []).filter { $0 != forgotten }
             pastAddresses = kept.isEmpty ? nil : kept
+            unmarkFound([forgotten])
             return true
+        }
+
+        /// Whether `address`, one of `addressesUsedBefore`, was found from a send
+        /// rather than entered.
+        func pastAddressWasFoundFromASend(_ address: String) -> Bool {
+            (pastAddressesFoundFromSends ?? []).contains(ClientAddresses.normalized(address))
+        }
+
+        /// The invoices that are this client's: every one but a deleted draft.
+        var invoicesKept: [Invoice] {
+            invoices.filter {
+                if case .deleted = $0.closure { return false }
+                return true
+            }
+        }
+
+        /// The addresses this client's kept invoices were sent to that it does not
+        /// hold and `notTheClients` does not name, normalized, once each, in the
+        /// order they were first sent to.
+        func addressesItsSendsWentToElsewhere(skipping notTheClients: Set<String>) -> [String] {
+            let held = ownAddresses.own
+            var found: [String] = []
+            let messages = invoicesKept.flatMap(\.sentMessages).sorted { $0.sentAt < $1.sentAt }
+            for address in messages.flatMap(\.recipients).map(ClientAddresses.normalized)
+            where !address.isEmpty && !held.contains(address) && !notTheClients.contains(address)
+                && !found.contains(address) {
+                found.append(address)
+            }
+            return found
+        }
+
+        /// Adds to the addresses this client used before each address its sends went
+        /// to that it does not hold, leaving out every address `notTheClients` names
+        /// (Dan's own and his test addresses, normalized), marks each as found from
+        /// a send, and records that its sends have been read. Returns the addresses
+        /// added.
+        ///
+        /// SAFE TO RUN AGAIN: an address it added is held from then on, so a second
+        /// run adds nothing and, once read, writes nothing.
+        func findPastAddressesFromSends(skipping notTheClients: Set<String>) -> [String] {
+            let learned = addressesItsSendsWentToElsewhere(skipping: notTheClients)
+            if !learned.isEmpty {
+                pastAddresses = (pastAddresses ?? []) + learned
+                pastAddressesFoundFromSends = (pastAddressesFoundFromSends ?? []) + learned
+            }
+            if sendsStillToReadForPastAddresses { sendsStillToReadForPastAddresses = false }
+            return learned
+        }
+
+        /// Takes the found from a send mark off each of `addresses`, normalized,
+        /// writing only where one carried it.
+        private func unmarkFound(_ addresses: Set<String>) {
+            guard let marked = pastAddressesFoundFromSends,
+                  marked.contains(where: addresses.contains) else { return }
+            let kept = marked.filter { !addresses.contains($0) }
+            pastAddressesFoundFromSends = kept.isEmpty ? nil : kept
         }
 
         // MARK: changing where the client is reached
@@ -274,6 +353,7 @@ extension OvationSchemaV16 {
         /// Records a new address for whoever booked, keeping the one it replaces.
         func setEmail(_ value: String) {
             keep(whatIsLeftOf: email, by: value)
+            unmarkFound(ClientAddresses(fields: [value]).own)
             email = value
         }
 
@@ -281,6 +361,7 @@ extension OvationSchemaV16 {
         /// address it replaces.
         func setContractEmail(_ value: String?) {
             keep(whatIsLeftOf: contractEmail, by: value)
+            unmarkFound(ClientAddresses(fields: [value]).own)
             contractEmail = value
         }
 
@@ -377,4 +458,4 @@ extension OvationSchemaV16 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Client = OvationSchemaV16.Client
+typealias Client = OvationSchemaV17.Client

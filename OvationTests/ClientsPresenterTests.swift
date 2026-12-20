@@ -592,6 +592,28 @@ struct ClientsPresenterTests {
                                        "Remove it? Its 2 invoices will count as test sends."])
     }
 
+    @Test("an address found from a send says so after its count, and only that address is carried as found (PRD 38f)")
+    func afoundAddressSaysSo() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Drayton Wind Ensemble", email: "dan@danwrightphoto.example")
+        client.setEmail("office@draytonarts.example")
+        for number: Int64 in [1_102, 1_103] {
+            Self.send(Self.invoice(context, for: client, number: number, dayKey: "2026-02-10"),
+                      to: ["treasurer@draytonarts.example"], in: context)
+        }
+        _ = client.findPastAddressesFromSends(skipping: ["dan@danwrightphoto.example"])
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()),
+                                         sendingAddress: "dan@danwrightphoto.example")
+
+        let used = try #require(presenter.pages[client.id]).usedBefore
+        #expect(used.map(\.address) == ["dan@danwrightphoto.example", "treasurer@draytonarts.example"])
+        #expect(used.map(\.found) == [false, true])
+        #expect(used.map(\.said) == ["Your own address, no invoices", "2 invoices, found from a send"])
+        #expect(ClientsPresenter.said(invoices: 0, isYourOwn: false, found: true) == "No invoices, found from a send")
+        #expect(ClientsPresenter.said(invoices: 1, isYourOwn: true, found: true)
+                == "Your own address, 1 invoice, found from a send")
+    }
+
     @Test("with no sending address known, no address is said to be Dan's own")
     func noSendingAddressNamesNone() throws {
         let context = try Self.store()

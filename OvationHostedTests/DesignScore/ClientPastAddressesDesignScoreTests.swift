@@ -33,12 +33,22 @@ struct ClientPastAddressesFixture: Decodable {
         let sent: String
         /// Why it looks like a mistake, where it does.
         let why: String?
+        /// Whether Ovation found it from a send rather than had it entered.
+        let found: Bool?
+
+        /// What its line says after the address: why it looks like a mistake, the
+        /// count, then that it was found from a send.
+        var said: String {
+            (why.map { $0 + ", " } ?? "") + sent + (found == true ? ", found from a send" : "")
+        }
     }
     let past: [Past]
 }
 
 /// Drayton, whose invoices went to each past address of the fixture as many times
-/// as its line says, and now go to its office.
+/// as its line says, and now go to its office. A past address the fixture marks
+/// found was never entered: Ovation finds it from those sends, as it does once at
+/// launch for a client from before version 17.
 @MainActor
 struct ClientPastAddressesWorld {
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
@@ -52,7 +62,7 @@ struct ClientPastAddressesWorld {
         container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: ClientHistoryWorld.clientName, taxStatus: .exempt)
-        for past in fixture.past { client.setEmail(past.addr) }
+        for past in fixture.past where past.found != true { client.setEmail(past.addr) }
         client.setEmail("office@draytonarts.example")
         context.insert(client)
         var number: Int64 = 1_100
@@ -74,9 +84,10 @@ struct ClientPastAddressesWorld {
                 invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.noon))
             }
         }
-        try context.save()
         // Dan's sending address is the one the fixture says is his own.
         let sending = fixture.past.first { $0.why == "Your own address" }?.addr
+        _ = client.findPastAddressesFromSends(skipping: Set(sending.map { [ClientAddresses.normalized($0)] } ?? []))
+        try context.save()
         presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()),
                                      sendingAddress: sending)
         self.client = client.id
@@ -141,8 +152,10 @@ struct ClientPastAddressesDesignScoreTests {
                                   detail: "after Invoices go to the page reads \(after.map { Array($0.prefix(3)) } ?? []), and the fact lists \(addresses.filter { drawn.texts.contains($0) })")
         switch frame {
         case "f1":
-            let said = fixture.past.map { ($0.why.map { $0 + ", " } ?? "") + $0.sent }
+            let said = fixture.past.map(\.said)
             let own = drawn.texts.filter { $0.contains("Your own address") }
+            let foundSaid = drawn.texts.filter { $0.contains("found from a send") }
+            let found = fixture.past.first { $0.found == true }
             return [
                 d1,
                 DesignScoreCheck("D2", ok: said.allSatisfy { drawn.texts.contains($0) } && drawn.removes == addresses.count,
@@ -150,6 +163,10 @@ struct ClientPastAddressesDesignScoreTests {
                 DesignScoreCheck("D4", ok: own == ["Your own address, 1 invoice"]
                                      && drawn.texts.firstIndex(of: own.first ?? "") == drawn.texts.firstIndex(of: addresses[0]).map { $0 + 1 },
                                  detail: "Your own address is said on \(own)"),
+                DesignScoreCheck("D7", ok: foundSaid == ["2 invoices, found from a send"]
+                                     && drawn.texts.firstIndex(of: foundSaid.first ?? "")
+                                         == found.flatMap { drawn.texts.firstIndex(of: $0.addr) }.map { $0 + 1 },
+                                 detail: "found from a send is said on \(foundSaid), after \(found?.addr ?? "no address the fixture marks found")"),
             ]
         default:
             let asked = "Remove it? Its 1 invoice will count as a test send."
@@ -189,7 +206,8 @@ struct ClientPastAddressesDesignScoreTests {
     func drawsTheSettledStates() throws {
         let fixture = try Self.fixture()
         let world = try ClientPastAddressesWorld(fixture)
-        #expect(world.lines.map(\.said) == fixture.past.map { ($0.why.map { $0 + ", " } ?? "") + $0.sent })
+        #expect(world.lines.map(\.said) == fixture.past.map(\.said))
+        #expect(world.lines.map(\.found) == fixture.past.map { $0.found == true })
 
         var failed: [String] = []
         var drawn: [String: Drawn] = [:]
@@ -200,11 +218,18 @@ struct ClientPastAddressesDesignScoreTests {
         }
         #expect(failed.isEmpty)
         // A check that passes on every frame decides nothing, so each frame's own
-        // checks are held to fail on the other frame.
+        // checks are held to fail on the other frame. D7 is the exception, like D1:
+        // the line not asking keeps its words while the first asks, so it is held
+        // to fail on a client with no address found from a send instead.
         let rest = try #require(drawn["f1"])
         let asking = try #require(drawn["f2"])
         #expect(Self.checks("f2", rest, fixture).filter { $0.id == "D3" }.allSatisfy { !$0.ok })
-        #expect(Self.checks("f1", asking, fixture).filter { $0.id != "D1" }.allSatisfy { !$0.ok })
+        #expect(Self.checks("f1", asking, fixture).filter { $0.id != "D1" && $0.id != "D7" }.allSatisfy { !$0.ok })
+        let entered = ClientPastAddressesFixture(past: fixture.past.map {
+            .init(addr: $0.addr, sent: $0.sent, why: $0.why, found: nil)
+        })
+        let unmarked = try Drawn(try ClientPastAddressesWorld(entered), "f1")
+        #expect(Self.checks("f1", unmarked, fixture).filter { $0.id == "D7" }.allSatisfy { !$0.ok })
     }
 
     @Test("the Used before fact as built, at rest and asking, drawn for the design score")
