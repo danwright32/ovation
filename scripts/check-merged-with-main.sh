@@ -76,8 +76,8 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-. "${HERE}/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked."; exit 1; }
-require_lib "${HERE}/lib/repo-git.sh" || exit 1
+. "${HERE}/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked."; exit 2; }
+require_lib "${HERE}/lib/repo-git.sh"
 . "${HERE}/lib/repo-git.sh"
 
 REPO_ROOT="${OVATION_REPO_ROOT:-$(dirname "${HERE}")}"
