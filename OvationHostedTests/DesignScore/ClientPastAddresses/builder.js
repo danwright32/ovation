@@ -1,4 +1,4 @@
-// Draws the client's past addresses as settled for ovation#1055 and ovation#1054. The one variable is how an
+// Draws the client's past addresses as settled for ovation#1055. The one variable is how an
 // address Ovation found from an invoice already sent, rather than one entered, is marked on its line.
 function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x !== undefined) n.textContent = x; return n; }
 
