@@ -1,0 +1,55 @@
+# Which of the push gate's checks also run on the branch merged with origin/main,
+# and why each one does or does not. ovation#1068.
+#
+# scripts/check-merged-with-main.sh reads this file FROM THE MERGED TREE, so a
+# check main added, with main's line for it here, runs on the merged tree on the
+# first push after it lands, without the branch knowing about it.
+#
+# EVERY gate_check in scripts/git-hooks/pre-push has exactly one line here, and
+# every line here names one. `check-merged-with-main.sh --classify-only` says
+# which do not, the suite test-check-merged-with-main.sh holds the real files to
+# it, and the merged run refuses a merged tree that breaks it, so a check added to
+# the gate cannot be left out without somebody writing down why.
+#
+# Three tab separated columns: the check, relative to scripts/; `merged` or
+# `excluded`; and the reason, which both roles need. A check is `merged` when
+# everything it judges is a committed file, with this Mac's own data (siblings,
+# the live store, an installed skill) read the same way on either tree. It is
+# `excluded` when what it judges is not in a tree at all: git's own state, a
+# generated or built product, or the working tree itself.
+check-ported-artifacts.sh	merged	Reads the Ported-From lines in the tree's files and asks the sibling checkouts about each commit they name. The siblings are this Mac's, so the merged run is told where they live, as the branch run finds them.
+check-hooks-path.sh	excluded	Reads this clone's git config, which is not a file in any tree.
+check-custody-not-staged.sh	excluded	Reads the index and the history of every ref, which a tree written to a folder does not have.
+check-identity-leaks.sh	merged	Walks the tree's files for identities derived from this Mac's live data, so on the merged tree it reads main's files under the merged rules. The slowest check on either tree, so the merged run starts every check at once.
+check-forbidden-constructs.sh	merged	Reads the app's Swift sources and tests in the tree.
+check-isolation-floor.sh	merged	Reads the app's Swift sources in the tree.
+check-schema-registered.sh	merged	Reads the model types and the schema in the tree.
+check-writers-wired.sh	merged	Reads the app's Swift sources in the tree.
+check-durable-records.sh	merged	Reads the scripts in the tree and its exemptions file beside them.
+check-problem-kinds-raised.sh	merged	Reads the app's Swift sources in the tree.
+check-motion-owner.sh	merged	Reads the app's Swift sources in the tree.
+check-invoice-footer-source.sh	merged	Reads the invoice page's Swift sources in the tree.
+check-waiting-sentences-agree.sh	merged	Reads the app's sentences and the design record in the tree.
+check-one-action-word.sh	merged	Reads the app's Swift sources in the tree.
+check-one-tax-chip.sh	merged	Reads the app's Swift sources and the design files in the tree.
+check-whole-target.sh	merged	Reads the app's Swift sources in the tree.
+check-hosted-time-limits.sh	merged	Reads the hosted test sources in the tree.
+check-migration-stages.sh	merged	Reads the migration plan's Swift sources in the tree.
+check-design-self-contained.sh	merged	Reads the design files in the tree.
+check-design-rules-inline.sh	merged	Reads the design files and docs/design/rules/ in the tree.
+check-design-measurements-marked.sh	merged	Reads the design record in the tree.
+check-design-terms-agree.sh	merged	Reads two design files in the tree.
+check-prd-citations.sh	merged	Lists the tree's files with git ls-files and reads them, which is why the merged tree is written as a git work tree with an index.
+check-plan-claims.sh	merged	Reads the plan in the tree and the sibling checkouts it cites. The siblings are this Mac's, so the merged run is told where they live.
+check-design-shell-inline.sh	merged	Reads the design files and docs/design/shell/ in the tree.
+check-design-embedded-page.sh	merged	Reads two design files in the tree.
+check-design-dead-rules.sh	merged	Reads the design files in the tree.
+check-design-shared-components.sh	merged	Reads the design files in the tree.
+check-settled-designs.sh	merged	Reads the settled designs and vendored tools in the tree, and the design rounds skill installed on this Mac, which is the same for either tree.
+check-app-icon-current.sh	merged	Redraws the committed artwork and compares it with the committed icon catalog. Needs Pillow on this Mac, as the branch run does.
+check-xcode-project-current.sh	excluded	Reads the generated Ovation.xcodeproj, which is not committed, so a merged tree has none to read.
+check-package-resolution.sh	excluded	Compares the file on disk with HEAD's copy, a question about the working tree; a tree written out of git always agrees with itself.
+check-launch-sequence-wired.sh	merged	Reads the app's entry point in the tree.
+check-review-samples-absent.sh	excluded	Reads the built Release product, which only a build makes.
+check-ci-workflow.sh	merged	Reads the workflow files in the tree.
+check-merged-with-main.sh	excluded	It is this check, the one that runs the others on the merged tree.
