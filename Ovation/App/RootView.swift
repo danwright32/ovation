@@ -93,11 +93,13 @@ struct RootView: View {
     /// this launch has no store to write to.
     var applyAccepted: ((PersistentIdentifier) async -> AcceptedApplyOutcome)?
 
-    /// ovation#568. The Clients screen and its two writes of its own, passed through
+    /// ovation#568. The Clients screen and the writes of its own, passed through
     /// for the same reason as the rest: this view reaches no store of its own.
     var clients: ClientsPresenter?
     var writePaymentTerm: ((PersistentIdentifier, PaymentTerm) async -> String?)?
     var acknowledgeSharedAddress: ((PersistentIdentifier) async -> String?)?
+    /// ovation#1055. Removing an address a client used before.
+    var writePastAddressRemoval: ((PersistentIdentifier, String) async -> String?)?
 
     var edits: InvoiceEditCommand?
     /// ovation#42. The review of a real invoice, as one value. Nil where this launch
@@ -164,6 +166,7 @@ struct RootView: View {
                       applyAccepted: applyAccepted,
                       clients: clients, writePaymentTerm: writePaymentTerm,
                       acknowledgeSharedAddress: acknowledgeSharedAddress,
+                      writePastAddressRemoval: writePastAddressRemoval,
                       edits: edits, reviewer: reviewer,
                       writeFromScratch: writeFromScratch, newInvoice: newInvoice,
                       openFile: openFile)

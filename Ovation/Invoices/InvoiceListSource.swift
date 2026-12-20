@@ -118,6 +118,8 @@ final class InvoiceListSource {
     /// PDF that looks untouched need not be read and hashed again for it.
     private let keptPDFs = InvoiceHistory.KeptPDFVerdicts()
     private let now: () -> Date
+    /// The address Dan's sends are from, or nil where it is not known.
+    private let sendingAddress: () -> String?
     private var notices: StoreWriteNotices?
 
     /// - Parameters:
@@ -127,10 +129,15 @@ final class InvoiceListSource {
     ///     decided against a day (PRD 46), so an app left open overnight would go
     ///     on banding against the day it was opened and an invoice would fall due
     ///     with the screen never saying so (L175, L74).
+    ///   - sendingAddress: the address Dan's sends are from, which the Clients
+    ///     screen names on a client's address used before (PRD 38e). Read at every
+    ///     read, as `now` is, so a sending settings file written while the app is
+    ///     open is seen at the next write.
     ///   - readInvoices, readServiceTypes, readClients: parameters only so a test
     ///     can make one of a screen's reads fail, which a real store cannot be
     ///     asked to do.
     init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date,
+         sendingAddress: @escaping () -> String? = { nil },
          readingFrom: ModelContainer? = nil,
          readInvoices: @escaping (ModelContext) throws -> [Invoice]
              = { try $0.fetch(FetchDescriptor<Invoice>()) },
@@ -145,6 +152,7 @@ final class InvoiceListSource {
         self.readClients = readClients
         self.problems = problems
         self.now = now
+        self.sendingAddress = sendingAddress
         reread()
     }
 
@@ -156,7 +164,8 @@ final class InvoiceListSource {
     convenience init(
         over container: ModelContainer,
         problems: ProblemsStore,
-        now: @escaping () -> Date
+        now: @escaping () -> Date,
+        sendingAddress: @escaping () -> String? = { nil }
     ) {
         self.init(
             read: {
@@ -167,6 +176,7 @@ final class InvoiceListSource {
             },
             problems: problems,
             now: now,
+            sendingAddress: sendingAddress,
             readingFrom: container)
         notices = StoreWriteNotices(container: container) { [weak self] in
             self?.reread()
@@ -221,7 +231,7 @@ final class InvoiceListSource {
         made.queryChanged = { [weak self] words in self?.query = words }
         list = made
         heldMoney = Self.heldMoneyLine(store.clients)
-        clients = ClientsPresenter(clients: store.clients)
+        clients = ClientsPresenter(clients: store.clients, sendingAddress: sendingAddress())
 
         // A READ THAT WORKED IS PROOF THE INVOICES ARE READABLE, which is the whole
         // of what the notice claimed. It is settled here for the same reason the
