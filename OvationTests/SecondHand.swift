@@ -10,13 +10,16 @@ final class SecondHand {
     struct NothingIsCounting: Error {}
 
     private let time: OSAllocatedUnfairLock<Date>
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var waiting: [(id: Int, continuation: CheckedContinuation<Void, Never>)] = []
     private var arrivals = 0
     private var stopped = false
 
     init(from start: Date) {
         time = OSAllocatedUnfairLock(initialState: start)
     }
+
+    /// How many ticks are waiting on the hand, so a test can act once one is.
+    var ticksWaiting: Int { waiting.count }
 
     /// The clock, which may be read from anywhere.
     nonisolated var now: @Sendable () -> Date {
@@ -28,8 +31,22 @@ final class SecondHand {
     func tick() async throws {
         if stopped { throw CancellationError() }
         arrivals += 1
-        await withCheckedContinuation { waiting.append($0) }
+        let id = arrivals
+        // The handler runs off the main actor, so it hops back to let this one tick
+        // go; the continuation is in `waiting` by then, as appending it is the work
+        // the main actor is busy with when a cancellation arrives first.
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { waiting.append((id, $0)) }
+        } onCancel: {
+            Task { @MainActor in self.letGo(id) }
+        }
         if stopped || Task.isCancelled { throw CancellationError() }
+    }
+
+    /// Lets one waiting tick return, where `pass` or `stop` has not already.
+    private func letGo(_ id: Int) {
+        guard let at = waiting.firstIndex(where: { $0.id == id }) else { return }
+        waiting.remove(at: at).continuation.resume()
     }
 
     /// Moves the clock on and lets every waiting tick return, then returns once
@@ -42,14 +59,14 @@ final class SecondHand {
         let next = arrivals + 1
         let taken = waiting
         waiting = []
-        taken.forEach { $0.resume() }
+        taken.forEach { $0.continuation.resume() }
         try await arrivals(reach: next)
     }
 
     /// Ends every tick still waiting. Each test that makes a hand stops it.
     func stop() {
         stopped = true
-        waiting.forEach { $0.resume() }
+        waiting.forEach { $0.continuation.resume() }
         waiting = []
     }
 

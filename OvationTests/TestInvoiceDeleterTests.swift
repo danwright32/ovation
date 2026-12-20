@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftData
 import Testing
 
@@ -546,6 +547,44 @@ struct TestInvoiceDeleterTests {
             }
 
             #expect(documents.verify(kept) == .verified)
+        }
+    }
+
+    @Test("a money write queued behind a delete takes the gate once the delete's save lands, not after its file cleanup")
+    func amoneyWriteIsNotKeptWaitingOnFiles() async throws {
+        try await ScratchStore.with("delete-test-gate-released") { url in
+            let documents = Self.documents(beside: url)
+            let container = try OvationSchema.container(inMemory: true)
+            let context = ModelContext(container)
+            let kept = try documents.store(Data("the test invoice".utf8), extension: "pdf")
+            let test = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]], keeping: [kept])
+            try context.save()
+            let itsRow = test.persistentModelID
+
+            // The gate is held here first, so the delete and then the writer are
+            // queued in that order, and the unlock below hands it to the delete.
+            let gate = MoneyWriteGates.gate(for: container)
+            await gate.lock()
+            let queuedDuringCleanup = OSAllocatedUnfairLock(initialState: [Int]())
+            let deleting = Task {
+                try await TestInvoiceDeleter(modelContainer: container).delete(
+                    itsRow, documentsRoot: documents.root,
+                    stillReferenced: {
+                        queuedDuringCleanup.withLock { $0.append(gate.waiting) }
+                        return []
+                    })
+            }
+            await InvoiceSenderTests.hold(until: { gate.waiting == 1 }, waiting: "the delete to queue")
+            let writer = Task { await gate.lock(); gate.unlock() }
+            await InvoiceSenderTests.hold(until: { gate.waiting == 2 }, waiting: "the writer to queue")
+            gate.unlock()
+
+            let done = try await deleting.value
+            await writer.value
+
+            #expect(done == TestInvoiceDeletion(number: 1_123, filesRemoved: 1, filesLeft: [:]))
+            #expect(queuedDuringCleanup.withLock { $0 } == [0],
+                    "the writer was still queued while the delete cleaned up its files")
         }
     }
 
