@@ -44,6 +44,11 @@ struct ClientUsedBefore: View {
     /// The second Remove, or nil where it cannot be pressed.
     var confirm: (() -> Void)?
     var keep: () -> Void = {}
+    /// Where each part of a line at rest was drawn, in the fact's own space. Nil in
+    /// the app; a test reads it to prove which part gives way when a line is short.
+    var placed: ((PastAddressPart, CGRect) -> Void)?
+
+    private static var space: String { "used before" }
 
     /// The line box each line stands centered in: the settled design's 20.92 point
     /// line at 13.5 points, and its 20.1 for the question's 13, on whole points.
@@ -59,15 +64,18 @@ struct ClientUsedBefore: View {
                     } else {
                         HStack(alignment: .firstTextBaseline, spacing: 12) {
                             address(line)
+                                .modifier(ReportsPlacement(key: .address(line.address), in: Self.space, to: placed))
                             if saving == line.address {
                                 ClientsView.savingWord
                             } else {
                                 Text(line.said)
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(OvationPalette.faint)
+                                    .modifier(ReportsPlacement(key: .said(line.address), in: Self.space, to: placed))
                                 ActionWord(word: "Remove", size: 12.5,
                                            press: pressRemove.map { press in { press(line.address) } },
                                            spoken: "Remove \(line.address)")
+                                    .modifier(ReportsPlacement(key: .remove(line.address), in: Self.space, to: placed))
                             }
                         }
                         .frame(minHeight: Self.lineHeight)
@@ -75,6 +83,7 @@ struct ClientUsedBefore: View {
                 }
             }
         }
+        .coordinateSpace(name: Self.space)
     }
 
     private func address(_ line: ClientsPresenter.PastAddress) -> some View {
@@ -110,4 +119,13 @@ struct ClientUsedBefore: View {
             }
         }
     }
+}
+
+
+/// One part of a past address's line at rest whose placement a test can ask about,
+/// keyed by the line's address.
+enum PastAddressPart: Hashable {
+    case address(String)
+    case said(String)
+    case remove(String)
 }

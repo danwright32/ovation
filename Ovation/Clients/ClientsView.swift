@@ -781,13 +781,12 @@ enum SharedAddressNoticeMetrics {
 /// Reports where a view was drawn, in a named space, to a test that asked; with
 /// nobody asking it adds nothing, so the app pays nothing for the test's seam
 /// (review of #644).
-private struct ReportsPlacement: ViewModifier {
-    let key: SharedAddressNoticePart
+struct ReportsPlacement<Key>: ViewModifier {
+    let key: Key
     let space: String
-    let report: ((SharedAddressNoticePart, CGRect) -> Void)?
+    let report: ((Key, CGRect) -> Void)?
 
-    init(key: SharedAddressNoticePart, in space: String,
-         to report: ((SharedAddressNoticePart, CGRect) -> Void)?) {
+    init(key: Key, in space: String, to report: ((Key, CGRect) -> Void)?) {
         self.key = key
         self.space = space
         self.report = report

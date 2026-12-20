@@ -106,7 +106,7 @@ struct ClientPastAddressesDesignScoreTests {
         try DesignScoreSpec("\(folder)/built-\(frame).json")
     }
 
-    private static func fixture() throws -> ClientPastAddressesFixture {
+    static func fixture() throws -> ClientPastAddressesFixture {
         try spec("f1").fixture(ClientPastAddressesFixture.self)
     }
 
