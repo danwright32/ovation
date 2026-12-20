@@ -10,10 +10,13 @@ import Testing
 /// (`setValue(_:forKey:)`) are not read: `writes(of:in:file:)` is where a pattern
 /// for them would go.
 ///
-/// A WRITE IS ATTRIBUTED TO THE NEAREST `func` OR `init` ABOVE IT, after comments
-/// are removed, which is the function it sits in for every shape the app writes
-/// these fields in. A write above every function is attributed to none, so no
-/// claim can name it.
+/// A WRITE IS ATTRIBUTED TO THE INNERMOST `func` OR `init` WHOSE BODY IT SITS IN,
+/// found by following braces outside comments and string literals. A closure
+/// inside that body counts as the function's. A write in no function body (an
+/// accessor such as `set` or `didSet`, a property's initializer closure, code at
+/// file level) is attributed to none, so no claim can name it and it fails. A
+/// declaration whose `{` is not on the line its parameters close on is read as
+/// having no body, which fails its writes rather than passing them.
 enum FieldWriterScan {
 
     /// One direct write: where it is, the function it is in, and the field written.
@@ -72,11 +75,22 @@ enum FieldWriterScan {
                 try! NSRegularExpression(pattern: "&[A-Za-z0-9_$.\\[\\]?!]*(?<![A-Za-z0-9_$])\(field)(?![A-Za-z0-9_$])"),
             ])
         }
-        var function: String?
+        // One entry per open brace: the function whose body it opens, or nil for any
+        // other brace (a type, an accessor, a closure, a statement's block).
+        var braces: [String?] = []
+        var pending: String?
+        var parens = 0
         var found: [Write] = []
-        for (index, line) in uncommented(text).components(separatedBy: "\n").enumerated() {
-            if let declared = declaredFunction(in: line) { function = declared }
+        for (index, line) in codeOnly(text).components(separatedBy: "\n").enumerated() {
             let range = NSRange(line.startIndex..., in: line)
+            var declarations: [Int: String] = [:]
+            for match in functionDeclaration.matches(in: line, range: range) {
+                for group in [1, 2] {
+                    if let name = Range(match.range(at: group), in: line) {
+                        declarations[match.range.location] = String(line[name])
+                    }
+                }
+            }
             var onLine: [(column: Int, field: String)] = []
             for (name, expressions) in patterns {
                 for expression in expressions {
@@ -87,11 +101,36 @@ enum FieldWriterScan {
                     }
                 }
             }
-            for write in onLine.sorted(by: { $0.column < $1.column }) {
-                found.append(Write(file: file, line: index + 1, function: function, field: write.field))
+            onLine.sort { $0.column < $1.column }
+            var next = onLine[...]
+            // Columns are UTF-16 offsets, which is what the matches report.
+            for (column, unit) in line.utf16.enumerated() {
+                while let write = next.first, write.column <= column {
+                    found.append(Write(file: file, line: index + 1, function: Self.enclosing(braces), field: write.field))
+                    next.removeFirst()
+                }
+                if let name = declarations[column] { pending = name }
+                switch unit {
+                case 0x7B: braces.append(pending); pending = nil
+                case 0x7D: _ = braces.popLast()
+                case 0x28: parens += 1
+                case 0x29: parens = max(0, parens - 1)
+                default: break
+                }
             }
+            for write in next {
+                found.append(Write(file: file, line: index + 1, function: Self.enclosing(braces), field: write.field))
+            }
+            // A declaration whose line ends outside its parameters with no body
+            // opened (a protocol's requirement) names nothing that follows.
+            if parens == 0 { pending = nil }
         }
         return found
+    }
+
+    /// The innermost function body among the open braces, or nil outside every one.
+    private static func enclosing(_ braces: [String?]) -> String? {
+        braces.last { $0 != nil } ?? nil
     }
 
     /// Whether the text before a match ends in the keyword that makes it a new
@@ -105,28 +144,34 @@ enum FieldWriterScan {
     private static let functionDeclaration = try! NSRegularExpression(
         pattern: "(?<![A-Za-z0-9_$.])(?:func\\s+([A-Za-z_][A-Za-z0-9_]*)|(init)\\s*[?!]?\\s*[(<])")
 
-    private static func declaredFunction(in line: String) -> String? {
-        guard let match = functionDeclaration.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) else {
-            return nil
-        }
-        for group in [1, 2] {
-            if let name = Range(match.range(at: group), in: line) { return String(line[name]) }
-        }
-        return nil
-    }
-
-    /// The text with every comment blanked to spaces, newlines kept so line numbers
-    /// hold. A string literal is followed within its line, so `//` or `/*` inside
-    /// one opens no comment.
-    private static func uncommented(_ text: String) -> String {
+    /// The text with every comment and the inside of every string literal blanked
+    /// to spaces, the quotes and newlines kept so columns and line numbers hold. A
+    /// single line string ends at its line; a `"""` string runs to the next `"""`.
+    private static func codeOnly(_ text: String) -> String {
         var out = String.UnicodeScalarView()
         var inBlock = false
         var inString = false
+        var inMultiline = false
         var inLineComment = false
         var characters = Array(text.unicodeScalars)[...]
+        func opensThree(_ first: Unicode.Scalar) -> Bool {
+            first == "\"" && characters.prefix(2).elementsEqual(["\"", "\""])
+        }
         while let character = characters.popFirst() {
             let next = characters.first
-            if character == "\n" {
+            if inMultiline {
+                if opensThree(character) {
+                    inMultiline = false
+                    characters.removeFirst(2)
+                    out.append(contentsOf: "\"\"\"".unicodeScalars)
+                } else if character == "\\", let escaped = next {
+                    characters.removeFirst()
+                    out.append(" ")
+                    out.append(escaped == "\n" ? "\n" : " ")
+                } else {
+                    out.append(character == "\n" ? "\n" : " ")
+                }
+            } else if character == "\n" {
                 inString = false
                 inLineComment = false
                 out.append(character)
@@ -141,13 +186,19 @@ enum FieldWriterScan {
                     out.append(" ")
                 }
             } else if inString {
-                out.append(character)
                 if character == "\\", let escaped = next, escaped != "\n" {
-                    out.append(escaped)
                     characters.removeFirst()
+                    out.append(contentsOf: "  ".unicodeScalars)
                 } else if character == "\"" {
                     inString = false
+                    out.append(character)
+                } else {
+                    out.append(" ")
                 }
+            } else if opensThree(character) {
+                inMultiline = true
+                characters.removeFirst(2)
+                out.append(contentsOf: "\"\"\"".unicodeScalars)
             } else if character == "/", next == "/" {
                 inLineComment = true
                 out.append(" ")
@@ -275,6 +326,106 @@ struct FieldWriterScanTests {
         """
         let writes = FieldWriterScan.writes(of: ["replacedBy"], in: text, file: "Domain/X.swift")
         #expect(writes.map(\.function) == [nil, "third"])
+    }
+
+    @Test("a write in a computed property's setter after a function is in no function")
+    func asetterIsInNoFunction() {
+        let text = """
+        struct Holder {
+            func first() {
+                count = 1
+            }
+            var thing: Invoice? {
+                get { nil }
+                set { invoice.replacedBy = newValue }
+            }
+        }
+        """
+        #expect(FieldWriterScan.writes(of: ["replacedBy"], in: text, file: "Domain/X.swift").map(\.function) == [nil])
+    }
+
+    @Test("a write in a didSet after a function is in no function")
+    func adidSetIsInNoFunction() {
+        let text = """
+        final class Holder {
+            func first() {}
+            var flag = false {
+                didSet { invoice.replacedBy = nil }
+            }
+        }
+        """
+        #expect(FieldWriterScan.writes(of: ["replacedBy"], in: text, file: "Domain/X.swift").map(\.function) == [nil])
+    }
+
+    @Test("a write in a property's initializer closure after an init is in no function")
+    func aninitializerClosureIsInNoFunction() {
+        let text = """
+        final class Holder {
+            init() {}
+            lazy var made: Invoice = {
+                let draft = Invoice()
+                draft.replaces = original
+                return draft
+            }()
+        }
+        """
+        #expect(FieldWriterScan.writes(of: ["replaces"], in: text, file: "Domain/X.swift").map(\.function) == [nil])
+    }
+
+    @Test("a write after a function's closing brace is not in that function")
+    func awriteAfterAFunctionIsNotInIt() {
+        let text = """
+        func redraft() {
+            invoice.replacedBy = draft
+        }
+        let after: Void = { invoice.replacedBy = nil }()
+        """
+        #expect(FieldWriterScan.writes(of: ["replacedBy"], in: text, file: "Domain/X.swift").map(\.function)
+                == ["redraft", nil])
+    }
+
+    @Test("a write in a closure nested in a function is in that function")
+    func anestedClosureIsInItsFunction() {
+        let text = """
+        func redraft() {
+            copies.forEach { copy in
+                context.perform {
+                    copy.bookedStartsAt = start
+                }
+            }
+            let later = { invoice.replacedBy = draft }
+        }
+        """
+        #expect(FieldWriterScan.writes(of: ["bookedStartsAt", "replacedBy"], in: text, file: "Domain/X.swift")
+                .map(\.function) == ["redraft", "redraft"])
+    }
+
+    @Test("a brace in a string or a comment does not end a function, and a signature may span lines")
+    func abraceInAStringDoesNotEndAFunction() {
+        let text = """
+        func redraft(of invoice: Invoice,
+                     on day: BusinessDate) -> Invoice {
+            let note = "closing } inside a string"
+            // a } in a comment
+            let page = \"\"\"
+            }
+            \"\"\"
+            invoice.replacedBy = draft
+        }
+        """
+        #expect(FieldWriterScan.writes(of: ["replacedBy"], in: text, file: "Domain/X.swift").map(\.function)
+                == ["redraft"])
+    }
+
+    @Test("a function declared with no body, as a protocol does, names nothing after it")
+    func abodilessDeclarationNamesNothing() {
+        let text = """
+        protocol Writes {
+            func write()
+        }
+        let later: Void = { invoice.replacedBy = draft }()
+        """
+        #expect(FieldWriterScan.writes(of: ["replacedBy"], in: text, file: "Domain/X.swift").map(\.function) == [nil])
     }
 
     @Test("the writers a reason names are read from its backticks, and a bare field name is not one")
