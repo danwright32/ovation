@@ -429,6 +429,21 @@ struct ClientsPresenterTests {
         #expect(lines.map(\.amount) == ["no price"])
     }
 
+    /// ovation#983, Dan 2026-12-16: a total below zero reads as the invoice list reads it.
+    @Test("an invoice below zero shows its minus on the client's page, as the invoice list does")
+    func anInvoiceBelowZeroShowsItsMinus() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Thornbury Youth Theatre")
+        let invoice = Self.invoice(context, for: client, number: nil, dayKey: nil,
+                                   amount: Money(dollars: 375))
+        invoice.add(LineItem.flat(Money(dollars: -500), describedAs: "Correction"))
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        // -125.00 and -11.09 of tax at 8.875%.
+        let lines = try #require(presenter.pages[client.id]).invoices
+        #expect(lines.map(\.amount) == ["-136.09"])
+    }
+
     /// ovation#1000. Its tax is not a price either, so it is not counted as having
     /// charged one.
     @Test("a sent invoice with no price is not counted as one that charged tax")
@@ -548,6 +563,120 @@ struct ClientsPresenterTests {
         #expect(question.sentence == "1 invoice already sent to this client was not charged sales tax, "
                 + "and stay as they were sent. Drafts and every invoice from now on will be Not exempt.")
     }
+
+    // MARK: used before (ovation#1055, PRD 38d and 38e)
+
+    private static func send(_ invoice: Invoice, to recipients: [String], in context: ModelContext) {
+        let message = SentMessage(kind: .invoice, recipients: recipients, sentAt: noon, subject: "Invoice",
+                                  gmailThreadID: nil, messageID: nil, document: nil, figures: nil)
+        context.insert(message)
+        message.invoice = invoice
+        sent(invoice)
+    }
+
+    /// Drayton, whose invoices went first to Dan's own address by mistake, then to
+    /// its treasurer, and now go to its office.
+    private static func drayton(_ context: ModelContext) -> Client {
+        let client = Self.client(context, "Drayton Wind Ensemble", email: "dan@danwrightphoto.example")
+        client.setEmail("treasurer@draytonarts.example")
+        client.setEmail("office@draytonarts.example")
+        return client
+    }
+
+    @Test("a client's page lists each address it used before, in the order it left them, with how many of its invoices went to each and which is Dan's own sending address")
+    func usedBeforeIsListed() throws {
+        let context = try Self.store()
+        let client = Self.drayton(context)
+        let test = Self.invoice(context, for: client, number: 1_101, dayKey: "2026-01-10")
+        Self.send(test, to: ["dan@danwrightphoto.example"], in: context)
+        Self.send(test, to: ["Dan@DanWrightPhoto.example"], in: context)
+        for number: Int64 in [1_102, 1_103] {
+            Self.send(Self.invoice(context, for: client, number: number, dayKey: "2026-02-10"),
+                      to: ["treasurer@draytonarts.example"], in: context)
+        }
+        Self.send(Self.invoice(context, for: client, number: 1_104, dayKey: "2026-03-10"),
+                  to: ["office@draytonarts.example"], in: context)
+        Self.invoice(context, for: client, number: nil, dayKey: nil)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()),
+                                         sendingAddress: " DAN@danwrightphoto.example")
+
+        let used = try #require(presenter.pages[client.id]).usedBefore
+        #expect(used.map(\.address) == ["dan@danwrightphoto.example", "treasurer@draytonarts.example"])
+        #expect(used.map(\.said) == ["Your own address, 1 invoice", "2 invoices"])
+        #expect(used.map(\.asking) == ["Remove it? Its 1 invoice will count as a test send.",
+                                       "Remove it? Its 2 invoices will count as test sends."])
+    }
+
+    @Test("with no sending address known, no address is said to be Dan's own")
+    func noSendingAddressNamesNone() throws {
+        let context = try Self.store()
+        let client = Self.drayton(context)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let used = try #require(presenter.pages[client.id]).usedBefore
+        #expect(used.map(\.said) == ["No invoices", "No invoices"])
+        #expect(!used.contains { $0.said.contains("Your own address") })
+    }
+
+    @Test("an address no invoice went to says so, on its line and when asked about")
+    func anaddressNoInvoiceWentTo() throws {
+        let context = try Self.store()
+        let client = Self.drayton(context)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()),
+                                         sendingAddress: "dan@danwrightphoto.example")
+
+        let used = try #require(presenter.pages[client.id]).usedBefore
+        #expect(used.map(\.said) == ["Your own address, no invoices", "No invoices"])
+        #expect(used.map(\.asking) == ["Remove it? No invoice went to it.", "Remove it? No invoice went to it."])
+    }
+
+    @Test("an invoice whose send to the address also reached another of the client's addresses is not said to become a test send")
+    func asendThatAlsoReachedTheClientStaysReal() throws {
+        let context = try Self.store()
+        let client = Self.drayton(context)
+        Self.send(Self.invoice(context, for: client, number: 1_102, dayKey: "2026-02-10"),
+                  to: ["treasurer@draytonarts.example", "office@draytonarts.example"], in: context)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+        let alone = try #require(presenter.pages[client.id]).usedBefore[1]
+        #expect(alone.said == "1 invoice")
+        #expect(alone.asking == "Remove it? Its invoice also went to another of the client's addresses, "
+                + "so it will not count as a test send.")
+
+        for number: Int64 in [1_103, 1_104] {
+            Self.send(Self.invoice(context, for: client, number: number, dayKey: "2026-03-10"),
+                      to: ["treasurer@draytonarts.example"], in: context)
+        }
+        let some = try #require(ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+            .pages[client.id]).usedBefore[1]
+        #expect(some.said == "3 invoices")
+        #expect(some.asking == "Remove it? 2 of its 3 invoices will count as test sends; "
+                + "the other also went to another of the client's addresses.")
+    }
+
+    @Test("an invoice sent to the address and, in a message of its own, to another of the client's addresses is not said to become a test send")
+    func aseparateSendToAnotherAddressKeepsTheInvoiceReal() throws {
+        let context = try Self.store()
+        let client = Self.drayton(context)
+        let invoice = Self.invoice(context, for: client, number: 1_102, dayKey: "2026-02-10")
+        Self.send(invoice, to: ["treasurer@draytonarts.example"], in: context)
+        Self.send(invoice, to: ["office@draytonarts.example"], in: context)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let line = try #require(presenter.pages[client.id]).usedBefore[1]
+        #expect(line.said == "1 invoice")
+        #expect(line.asking == "Remove it? Its invoice also went to another of the client's addresses, "
+                + "so it will not count as a test send.")
+    }
+
+    @Test("a client that never moved lists nothing used before")
+    func aclientThatNeverMovedListsNothing() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Calder Street Theatre")
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()),
+                                         sendingAddress: "calderstreettheatre@client.example")
+
+        #expect(try #require(presenter.pages[client.id]).usedBefore.isEmpty)
+    }
 }
 
 /// ovation#482. What the presses on a client's page do, as a value (PRD 51j1).
@@ -599,5 +728,29 @@ struct ClientPageInteractionTests {
         var state = ClientPageInteraction()
         #expect(state.pressAnswer(.notExempt, on: try Self.page(.neverRecorded)) == .notExempt)
         #expect(state.asking == nil)
+    }
+
+    @Test("Remove on an address used before asks first, and only its second Remove names the address to remove (ovation#1055)")
+    func removeAsksFirst() {
+        var state = ClientPageInteraction()
+        state.pressRemove("dan@danwrightphoto.example")
+        #expect(state.removing == "dan@danwrightphoto.example")
+
+        #expect(state.confirmRemove() == "dan@danwrightphoto.example")
+        #expect(state.removing == nil)
+        #expect(state.confirmRemove() == nil, "a second press removes nothing more")
+    }
+
+    @Test("Keep closes the question and removes nothing, and Remove on another address moves the question to it")
+    func keepRemovesNothing() {
+        var state = ClientPageInteraction()
+        state.pressRemove("dan@danwrightphoto.example")
+        state.pressRemove("treasurer@draytonarts.example")
+        #expect(state.removing == "treasurer@draytonarts.example")
+
+        state.keepAddress()
+
+        #expect(state.removing == nil)
+        #expect(state.confirmRemove() == nil)
     }
 }

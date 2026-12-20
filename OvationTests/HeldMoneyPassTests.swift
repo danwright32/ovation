@@ -102,4 +102,35 @@ struct HeldMoneyPassTests {
 
         #expect(!problems.open.contains { $0.kind == .heldMoneyNotPlaced })
     }
+
+    @Test("a later pass that fails for a new reason updates a read problem and leaves it read")
+    func areadProblemTakesTheNewReasonQuietly() async throws {
+        struct Refused: Error, CustomStringConvertible {
+            let description: String
+        }
+        final class Plan: @unchecked Sendable { var reason = "the first reason" }
+        final class Clock: @unchecked Sendable {
+            var now: Date
+            init(_ now: Date) { self.now = now }
+        }
+        let plan = Plan()
+        let clock = Clock(Self.noon)
+        let anHourOn = Self.noon.addingTimeInterval(3_600)
+        let problems = Self.problems()
+        let pass = HeldMoneyPass(place: { _ in throw Refused(description: plan.reason) },
+                                 problems: problems, now: { clock.now })
+        await pass.pass()
+        let id = try #require(problems.open.first { $0.kind == .heldMoneyNotPlaced }).id
+        _ = problems.acknowledge(id, now: Self.noon)
+
+        plan.reason = "the second reason"
+        clock.now = anHourOn
+        await pass.pass()
+
+        let after = try #require(problems.open.first { $0.kind == .heldMoneyNotPlaced })
+        #expect(after.sentence.contains("the second reason"))
+        #expect(after.lastRaised == anHourOn)
+        #expect(after.occurrences == 2)
+        #expect(after.acknowledgedAt == Self.noon)
+    }
 }

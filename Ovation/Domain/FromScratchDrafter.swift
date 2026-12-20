@@ -292,7 +292,7 @@ enum BlankDraftsLeftAtQuit {
             }
         } catch {
             _ = problems.raise(kind: .blankDraftsNotDiscarded, subject: nil,
-                               sentence: couldNotDiscard, now: now)
+                               sentence: couldNotDiscard, now: now, ifOpenAndRead: .showAgain)
         }
     }
 

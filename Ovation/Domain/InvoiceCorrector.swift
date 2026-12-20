@@ -135,6 +135,71 @@ enum CorrectionChange: Equatable, Sendable {
     /// (ovation#992).
     case removeShoot(UUID)
     case discard
+
+    /// The service type the change charges a line as, where it names one.
+    var chargedAs: PersistentIdentifier? {
+        switch self {
+        case .addLine(let type, _): return type
+        case .line(_, let type, _), .hourlyLine(_, let type, _, _): return type
+        case .open, .startTime, .endTime, .shootDay, .dueDate, .removeLine, .removeShoot, .discard: return nil
+        }
+    }
+}
+
+extension InvoiceCharges {
+
+    /// These charges after one change the invoice screen asks for, each by the rule
+    /// kept for it, so a correction and a draft are changed by the same rules.
+    /// `type` is the service type `change.chargedAs` names, read in the writer's own
+    /// context. Opening and discarding change no charges and are refused.
+    func applying(_ change: CorrectionChange, chargedAs type: ServiceType?) throws -> InvoiceCharges {
+        switch change {
+        case .startTime(let shoot, let time):
+            return try settingStart(time, ofShoot: shoot)
+        case .endTime(let shoot, let time):
+            return try settingEnd(time, ofShoot: shoot)
+        case .shootDay(let shoot, let moved):
+            return try movingShoot(shoot, to: moved)
+        case .dueDate(let due):
+            return try dueOn(due)
+        case .addLine(_, let amount):
+            guard let type else { throw InvoiceLineRefusal.noSuchServiceType }
+            return try addingLine(UUID(), summary: type.name, unitAmount: amount, serviceTypeID: type.id)
+        case .line(let line, _, let amount):
+            guard let was = lines.first(where: { $0.id == line }) else { throw InvoiceChargesRefusal.noSuchLine }
+            return try chargingLine(line, as: type?.name ?? was.summary,
+                                    serviceTypeID: type?.id ?? was.serviceTypeID, unitAmount: amount)
+        case .hourlyLine(let line, _, let hours, let rate):
+            guard let was = lines.first(where: { $0.id == line }) else { throw InvoiceChargesRefusal.noSuchLine }
+            let summary = type?.name ?? was.summary
+            // CHARGED AS ITS TYPE FIRST AND GIVEN ITS HOURS SECOND, so the rules
+            // for what a line's hours may become are `editingLine`'s alone: a
+            // flat line handed hours is refused there, not turned hourly here.
+            return try chargingLine(line, as: summary, serviceTypeID: type?.id ?? was.serviceTypeID,
+                                    unitAmount: rate)
+                .editingLine(line, summary: summary, hours: hours, unitAmount: rate)
+        case .removeLine(let line):
+            return try removingLine(line)
+        case .removeShoot(let shoot):
+            return try removingShoot(shoot)
+        case .open, .discard:
+            throw InvoiceChargesRefusal.notWrittenHere
+        }
+    }
+}
+
+extension ServiceType {
+
+    /// The service type a line is to be charged as, refused by `InvoiceLineWriter`'s
+    /// own names where it is gone or retired, since a retired type names work no
+    /// longer offered.
+    static func chargeable(_ typeID: PersistentIdentifier, in context: ModelContext) throws -> ServiceType {
+        guard let type = try context.fetch(FetchDescriptor<ServiceType>())
+            .first(where: { $0.persistentModelID == typeID })
+        else { throw InvoiceLineRefusal.noSuchServiceType }
+        guard type.retiredOn == nil else { throw InvoiceLineRefusal.serviceTypeIsRetired }
+        return type
+    }
 }
 
 /// The one writer of a correction: it opens one, changes what it charges and
@@ -186,14 +251,14 @@ actor InvoiceCorrector {
     /// The same, with the service type a line is to be charged as read in the
     /// write's own context, so a type retired since the press is refused.
     private func change(_ invoiceID: PersistentIdentifier, chargingAs typeID: PersistentIdentifier?,
-                        _ change: (InvoiceCharges, (id: UUID, name: String)?) throws -> InvoiceCharges)
+                        _ change: (InvoiceCharges, ServiceType?) throws -> InvoiceCharges)
     async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
         try modelContainer.saveUndoingOnFailure { context in
-            let type = try typeID.map { try Self.chargeable($0, in: context) }
+            let type = try typeID.map { try ServiceType.chargeable($0, in: context) }
             let invoice = try fetchInvoice(invoiceID, in: context)
             guard let correction = invoice.correction else { throw CorrectionRefusal.noCorrectionWaiting }
             guard !correction.sendMayHaveGone else { throw CorrectionRefusal.sendMayHaveGone }
@@ -236,60 +301,12 @@ actor InvoiceCorrector {
             try await open(invoiceID, on: day)
         case .discard:
             try await discard(invoiceID)
-        case .startTime(let shoot, let time):
-            try await self.change(invoiceID) { try $0.settingStart(time, ofShoot: shoot) }
-        case .endTime(let shoot, let time):
-            try await self.change(invoiceID) { try $0.settingEnd(time, ofShoot: shoot) }
-        case .shootDay(let shoot, let moved):
-            try await self.change(invoiceID) { try $0.movingShoot(shoot, to: moved) }
-        case .dueDate(let due):
-            try await self.change(invoiceID) { try $0.dueOn(due) }
-        case .addLine(let typeID, let amount):
-            let added = UUID()
-            try await self.change(invoiceID, chargingAs: typeID) { charges, type in
-                guard let type else { throw InvoiceLineRefusal.noSuchServiceType }
-                return try charges.addingLine(added, summary: type.name, unitAmount: amount, serviceTypeID: type.id)
+        case .startTime, .endTime, .shootDay, .dueDate, .addLine, .line, .hourlyLine, .removeLine,
+             .removeShoot:
+            try await self.change(invoiceID, chargingAs: change.chargedAs) { charges, type in
+                try charges.applying(change, chargedAs: type)
             }
-        case .line(let line, let typeID, let amount):
-            try await self.change(invoiceID, chargingAs: typeID) { charges, type in
-                guard let was = charges.lines.first(where: { $0.id == line }) else {
-                    throw InvoiceChargesRefusal.noSuchLine
-                }
-                return try charges.chargingLine(line, as: type?.name ?? was.summary,
-                                                serviceTypeID: type?.id ?? was.serviceTypeID,
-                                                unitAmount: amount)
-            }
-        case .hourlyLine(let line, let typeID, let hours, let rate):
-            try await self.change(invoiceID, chargingAs: typeID) { charges, type in
-                guard let was = charges.lines.first(where: { $0.id == line }) else {
-                    throw InvoiceChargesRefusal.noSuchLine
-                }
-                let summary = type?.name ?? was.summary
-                // CHARGED AS ITS TYPE FIRST AND GIVEN ITS HOURS SECOND, so the rules
-                // for what a line's hours may become are `editingLine`'s alone: a
-                // flat line handed hours is refused there, not turned hourly here.
-                return try charges
-                    .chargingLine(line, as: summary, serviceTypeID: type?.id ?? was.serviceTypeID,
-                                  unitAmount: rate)
-                    .editingLine(line, summary: summary, hours: hours, unitAmount: rate)
-            }
-        case .removeLine(let line):
-            try await self.change(invoiceID) { try $0.removingLine(line) }
-        case .removeShoot(let shoot):
-            try await self.change(invoiceID) { try $0.removingShoot(shoot) }
         }
-    }
-
-    /// The service type a line is to be charged as, by the id and the name a line
-    /// carries, refused by `InvoiceLineWriter`'s own names where it is gone or
-    /// retired, since a retired type names work no longer offered.
-    private static func chargeable(_ typeID: PersistentIdentifier,
-                                   in context: ModelContext) throws -> (id: UUID, name: String) {
-        guard let type = try context.fetch(FetchDescriptor<ServiceType>())
-            .first(where: { $0.persistentModelID == typeID })
-        else { throw InvoiceLineRefusal.noSuchServiceType }
-        guard type.retiredOn == nil else { throw InvoiceLineRefusal.serviceTypeIsRetired }
-        return (type.id, type.name)
     }
 
     // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the invoice may have been removed

@@ -37,7 +37,7 @@ enum AbandonedReviewNumbers {
             let swept = try await sweep()
             guard swept.kept.values.allSatisfy(\.keptByRule) else {
                 _ = problems.raise(kind: .reviewNumbersNotReleased, subject: nil,
-                                   sentence: couldNotRelease, now: now)
+                                   sentence: couldNotRelease, now: now, ifOpenAndRead: .showAgain)
                 return
             }
             if problems.open.contains(where: { $0.id == id }) {
@@ -46,7 +46,7 @@ enum AbandonedReviewNumbers {
             }
         } catch {
             _ = problems.raise(kind: .reviewNumbersNotReleased, subject: nil,
-                               sentence: couldNotRelease, now: now)
+                               sentence: couldNotRelease, now: now, ifOpenAndRead: .showAgain)
         }
     }
 

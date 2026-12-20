@@ -60,10 +60,11 @@ struct EditAndResendDesignScoreTests {
     static let settledPath = "OvationHostedTests/DesignScore/EditAndResend/settled.json"
 
     /// The decisions built and checked here. Every other decision of the settled
-    /// design is scored unmet until a check is written for it.
+    /// design is scored unmet until a check is written for it. D31 to D33 are
+    /// verified elsewhere, by `DraftChargesWriterTests` and `DraftScreenPresenterTests`.
     static let builtHere = ["D1", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
                             "D11", "D12", "D13", "D14", "D15", "D21", "D22", "D23", "D24",
-                            "D25", "D26"]
+                            "D25", "D26", "D27", "D28", "D29", "D30", "D34"]
 
     /// What the settled design's own spec says of its frames and decisions.
     @MainActor
@@ -82,10 +83,12 @@ struct EditAndResendDesignScoreTests {
                 with: Data(contentsOf: repository.appending(path: EditAndResendDesignScoreTests.settledPath)))
                 as? [String: Any])
             let listed = try #require(read["frames"] as? [[String: Any]])
+            // A draft's frame is named by its builder's `draft` variant (ovation#1053).
             frames = listed.compactMap { frame in
-                guard let id = frame["id"] as? String,
-                      let draws = (frame["variant"] as? [String: Any])?["frame"] as? String else { return nil }
-                return (id, draws)
+                guard let id = frame["id"] as? String, let variant = frame["variant"] as? [String: Any]
+                else { return nil }
+                if let draws = variant["frame"] as? String { return (id, draws) }
+                return (variant["draft"] as? String).map { (id, "draft-\($0)") }
             }
             widths = listed.compactMap { $0["width"] as? Int }
             var checked: [String: [String]] = [:]
@@ -113,6 +116,45 @@ struct EditAndResendDesignScoreTests {
         /// The same correction on an invoice that also covers the next day's
         /// matinee, as f14 and f15 draw (ovation#992).
         let many: InvoiceScreenPresenter
+        /// A draft for the concert and the matinee, which came from a booking, as
+        /// f16 and f17 draw, and the same with two hours of Editing at 75.00 in place
+        /// of Album design, as f18 draws (ovation#1053).
+        let draft: InvoiceScreenPresenter
+        let draftHourly: InvoiceScreenPresenter
+    }
+
+    /// The fixture's client's unsent draft for the concert, 7:00 to 9:00 PM, and the
+    /// next day's matinee, 2:00 to 4:00 PM, which came from a booking.
+    private static func draftOfTwoShoots(editing: Bool) throws -> InvoiceScreenPresenter {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        context.insert(client)
+        let invoice = Invoice(client: client, kind: .photography,
+                              invoiceDate: BusinessCalendar.day(forKey: "2026-08-29"),
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        invoice.dueDate = BusinessCalendar.day(forKey: "2026-09-12")
+        context.insert(invoice)
+        let shoots = [("Side by Side concert", "2026-08-29", "19:00", "21:00", "Concert photography"),
+                      ("Side by Side matinee", "2026-08-30", "14:00", "16:00", "Matinee photography")]
+        for (name, day, from, until, line) in shoots {
+            let shoot = Shoot(name: name, when: .dayOnly(try #require(BusinessCalendar.day(forKey: day))),
+                              venue: "Cedar Hill Arts Center")
+            shoot.shotFrom = ClockTime(from)
+            shoot.shotUntil = ClockTime(until)
+            invoice.add(shoot)
+            invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 250), describedAs: line, for: shoot))
+        }
+        invoice.orderedShoots.last?.bookingKey = UUID().uuidString
+        invoice.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
+        invoice.add(editing
+            ? LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 75), describedAs: hourlyLine)
+            : LineItem.flat(Money(dollars: 75), describedAs: "Album design"))
+        try context.save()
+        return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                      today: CorrectionScreenTests.today,
+                                      serviceTypes: try context.fetch(FetchDescriptor<ServiceType>()),
+                                      documentsRoot: nil)
     }
 
     /// The fixture's invoice, built by `CorrectionScreenTests.world` with what is
@@ -177,7 +219,9 @@ struct EditAndResendDesignScoreTests {
                        maybe: maybe,
                        earlierYear: try #require(refused, "the correction to the earlier year was not refused"),
                        hourly: try await endingAtNine(editing: true),
-                       many: try await endingAtNine(matinee: true))
+                       many: try await endingAtNine(matinee: true),
+                       draft: try draftOfTwoShoots(editing: false),
+                       draftHourly: try draftOfTwoShoots(editing: true))
     }
 
     /// The invoice screen as the shell gives it a correction to work on: the one
@@ -194,6 +238,24 @@ struct EditAndResendDesignScoreTests {
             asking: asking.map { .init(panel: $0, press: { _ in }, escape: nil) },
             correcting: .init(change: { _ in }, askToDiscard: {}, review: {},
                               askWentOut: {}, askDidNotGoOut: {}, askToRemoveShoot: { _ in }))
+    }
+
+    /// A draft's screen as the shell gives it the draft's controls.
+    private static func draftScreen(_ presenter: InvoiceScreenPresenter,
+                                    asking: AskingPanelContent? = nil) -> InvoiceScreenView {
+        InvoiceScreenView(
+            presenter: presenter, close: {}, resend: { _ in },
+            asking: asking.map { .init(panel: $0, press: { _ in }, escape: nil) },
+            editingDraft: .init(change: { _ in }, askToRemoveShoot: { _, _ in }))
+    }
+
+    /// The question Remove asks of the draft's matinee, as `ShellView` builds it.
+    private static func removeBookedShoot(_ now: Waiting) throws -> AskingPanelContent {
+        let matinee = try #require(now.draft.shoots.last, "the draft has no second shoot")
+        let removal = try #require(now.draft.draftRemovals[matinee.charged], "the matinee offers no Remove")
+        return CorrectionAsking.removeDraftShoot(now.id, shoot: matinee.charged, question: removal.question,
+                                                 consequence: removal.consequence,
+                                                 booked: removal.asksAboutItsBooking).panel
     }
 
     private static func lineSheet(_ waiting: Waiting, _ fixture: EditAndResendFixture) throws -> some View {
@@ -274,6 +336,13 @@ struct EditAndResendDesignScoreTests {
             return AnyView(screen(now.many))
         case "removeconfirm":
             return AnyView(screen(now.many, asking: try removeShoot(now)))
+        case "draft-shoots":
+            return AnyView(draftScreen(now.draft))
+        case "draft-ask":
+            return AnyView(draftScreen(now.draft, asking: try removeBookedShoot(now)))
+        case "draft-hourpanel":
+            let sheet = try lineSheet(on: now.draftHourly, named: hourlyLine)
+            return AnyView(ZStack { draftScreen(now.draftHourly); sheet })
         default:
             return nil
         }
@@ -478,6 +547,55 @@ struct EditAndResendDesignScoreTests {
                     && panel.actions.last?.look == .destructive,
                 detail: "its buttons read \(asked.buttons), the last drawn \(String(describing: panel.actions.last?.look))"))
             return checks
+        case "draft-shoots", "draft-ask":
+            let words = try Words(draftScreen(now.draft))
+            let removes = words.spoken.filter { $0.hasPrefix("Remove ") }
+            let changes = words.spoken.filter { $0.hasPrefix("Change ") }
+            var checks = [DesignScoreCheck(
+                "D27",
+                ok: removes == ["Remove \(fixture.shootName)", "Remove Side by Side matinee"]
+                    && words.buttons.filter { $0 == "Remove" }.count == 2
+                    && changes == ["Change \(fixture.extra.name)", "Change \(fixture.second.name)"],
+                detail: "the Remove buttons are spoken as \(removes) and the Change buttons as \(changes)")]
+            if draws == "draft-shoots" {
+                let labels = now.draft.money.map(\.label)
+                let banded = words.texts.contains { $0.hasPrefix("Correction to") }
+                checks.append(DesignScoreCheck(
+                    "D28",
+                    ok: labels == ["Subtotal", "Sales tax, 8.875%", "Total"]
+                        && words.follows("Subtotal", "1,135.00") && words.follows("Sales tax, 8.875%", "100.73")
+                        && words.follows("Total", "1,235.73") && now.draft.correction == nil && !banded,
+                    detail: "the money rows are \(labels) reading \(now.draft.money.map(\.value)); a band is drawn: \(banded)"))
+                return checks
+            }
+            let panel = try removeBookedShoot(now)
+            let asked = try Words(AskingPanel(content: panel, press: { _ in }))
+            checks.append(DesignScoreCheck(
+                "D29",
+                ok: asked.besides == ["Remove Side by Side matinee, 30 Aug 2026?",
+                                      "It came from a booking. Its line, 2 hours for 500.00, comes off this draft, "
+                                        + "and the total becomes \(fixture.many.afterRemoval). Its booking is then "
+                                        + "billed nowhere unless you say so."],
+                detail: "besides its buttons the question reads \(asked.besides)"))
+            checks.append(DesignScoreCheck(
+                "D30",
+                ok: asked.buttons == ["Keep it", "Bill it on its own invoice", "Never bill it"]
+                    && panel.actions.last?.look == .destructive,
+                detail: "its buttons read \(asked.buttons), the last drawn \(String(describing: panel.actions.last?.look))"))
+            return checks
+        case "draft-hourpanel":
+            let sheet = try lineSheet(on: now.draftHourly, named: hourlyLine)
+            let words = try Words(sheet)
+            let fields = try sheet.inspect().findAll(ViewType.TextField.self)
+            let labels = fields.compactMap { try? $0.accessibilityLabel().string() }
+            let typed = fields.compactMap { try? $0.input() }
+            let order = ["Change \(hourlyLine)", "Hours", "Rate", "Amount 150.00"]
+                .map { words.besides.firstIndex(of: $0) ?? -1 }
+            return [DesignScoreCheck(
+                "D34",
+                ok: labels == ["Hours", "Rate"] && typed == ["2", "75.00"] && !order.contains(-1)
+                    && order == order.sorted(),
+                detail: "the fields are \(labels) holding \(typed); besides its buttons the panel reads \(words.besides)")]
         default:
             return []
         }
@@ -493,7 +611,7 @@ struct EditAndResendDesignScoreTests {
 
         let settled = try Settled(beside: spec)
         #expect(settled.fixture == spec.fixtureURL.lastPathComponent)
-        #expect(settled.frames.map(\.id) == (1...15).map { "f\($0)" })
+        #expect(settled.frames.map(\.id) == (1...18).map { "f\($0)" })
         // f12 is the corrected PDF page, drawn at the page's own width.
         #expect(settled.widths.enumerated().allSatisfy { $0.offset == 11 || $0.element == Int(spec.chromeSize.width) })
         #expect(Self.builtHere.allSatisfy { id in settled.decisions.values.contains { $0.contains(id) } },

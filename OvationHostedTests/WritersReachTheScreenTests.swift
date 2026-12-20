@@ -127,9 +127,11 @@ struct WritersReachTheScreenTests {
             writeDeletion: writeDeletion
                 ?? (spying ? { _, _ in heard.record("writeDeletion"); return nil } : nil),
             writeCorrection: spying ? { _, _ in heard.record("writeCorrection"); return nil } : nil,
+            writeDraft: spying ? { _, _ in heard.record("writeDraft"); return nil } : nil,
             clients: ClientsPresenter(clients: [draft.client]),
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
+            writePastAddressRemoval: spying ? { _, _ in heard.record("writePastAddressRemoval"); return nil } : nil,
             edits: edits, reviewer: reviewer,
             writeFromScratch: spying ? { _, _ in heard.record("writeFromScratch"); return nil } : nil,
             openFile: openFile)
@@ -224,6 +226,10 @@ struct WritersReachTheScreenTests {
         // the corrector's changes do on a sent invoice is `CorrectionScreenTests`.
         presses.append(("Edit menu: Edit and resend", "writeCorrection",
                         edits.editAndResend.map { correct in { correct(invoice) } }))
+        // ovation#1053. A draft's own Change and Remove, which the shell hands the
+        // draft writer. What the writer does with them is `DraftShootScreenTests`.
+        presses.append(("draft line: Change", "writeDraft",
+                        screen.editingDraft.map { editing in { editing.change(.removeLine(UUID())) } }))
         // ovation#1015. The foot's Edit and resend, which the shell hands the same
         // corrector as the menu's entry.
         presses.append(("foot: Edit and resend", "writeCorrection", screen.menuActions[.editAndResend]))
@@ -259,7 +265,8 @@ struct WritersReachTheScreenTests {
 
     /// ovation#568. The writes that reach the Clients screen rather than the invoice
     /// screen, pressed by the case below and counted by the one above.
-    private static let clientsScreenWriters: Set<String> = ["writePaymentTerm", "acknowledgeSharedAddress"]
+    private static let clientsScreenWriters: Set<String> = ["writePaymentTerm", "acknowledgeSharedAddress",
+                                                            "writePastAddressRemoval"]
 
     /// ovation#47. The write reached through the asking panel on a SENT invoice, which
     /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
@@ -272,7 +279,7 @@ struct WritersReachTheScreenTests {
     /// presses Delete it, from RootView down.
     private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion"]
 
-    @Test("the Clients screen is given the tax status, payment terms and shared address writes")
+    @Test("the Clients screen is given the tax status, payment terms, shared address and past address removal writes")
     func theclientsScreenIsGivenItsWrites() async throws {
         let draft = try Self.draft()
         let heard = Heard()
@@ -287,6 +294,8 @@ struct WritersReachTheScreenTests {
              screen.writeTerm.map { w in { _ = await w(client, PaymentTerms.standard) } }),
             ("That is correct", "acknowledgeSharedAddress",
              screen.acknowledgeShared.map { w in { _ = await w(client) } }),
+            ("Remove, asked", "writePastAddressRemoval",
+             screen.removePastAddress.map { w in { _ = await w(client, "old@example.example") } }),
         ]
         #expect(Set(presses.map(\.writer)).isSuperset(of: Self.clientsScreenWriters))
         for (control, writer, press) in presses {
@@ -897,7 +906,7 @@ struct WritersReachTheScreenTests {
         _ = try await Self.open(draft, in: shell)
 
         let notice = shell.problems.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                                          sentence: "The 2026 export is written.", now: Self.noon)
+                                          sentence: "The 2026 export is written.", now: Self.noon, ifOpenAndRead: .showAgain)
         try await shell.inspection.inspect { view in
             try view.find(text: "2026 export written")
             let reads = try view.findAll(ViewType.Button.self)
