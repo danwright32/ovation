@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 115
+harness_begin "git hooks tests" 118
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -33,8 +33,15 @@ REPO_ROOT="$PWD"
 
 # Invoke the hook with every documented escape hatch STRIPPED, so a suite run
 # from a shell that has one set cannot silently switch off what it is measuring.
+#
+# THE MERGE WITH MAIN IS POINTED AT HEAD in the cases that run the real gate on
+# this checkout (ovation#1068), so it answers SKIPPED. Those cases measure the
+# suite command; merging with a main that has moved would run every file check a
+# second time per case, about 70 s each, and make their outcome depend on what
+# main holds today. The merged run has its own cases below and its own suite.
 hook() {
     env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK \
+        OVATION_MERGE_WITH=HEAD \
         OVATION_HOOK_TEST_COMMAND="$1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1
 }
 
@@ -46,7 +53,7 @@ hook() {
 # meaningless. That is the check working correctly.
 hook_without_siblings() {
     env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK \
-        OVATION_SIBLING_ROOT="$WORK/no-siblings" \
+        OVATION_SIBLING_ROOT="$WORK/no-siblings" OVATION_MERGE_WITH=HEAD \
         OVATION_HOOK_TEST_COMMAND="$1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1
 }
 
@@ -183,7 +190,7 @@ check "and it announces itself rather than being silent" \
 #    dropped, this assertion goes red rather than the suite quietly measuring a
 #    hook with its checks switched off (downbeat#433, L259).
 # What the hook said is kept and shown on a failure, never discarded (ovation#540).
-SELF_SAID="$(SKIP_TEST_RUN=1 env OVATION_HOOK_TEST_COMMAND="exit 1" bash -c '
+SELF_SAID="$(SKIP_TEST_RUN=1 env OVATION_MERGE_WITH=HEAD OVATION_HOOK_TEST_COMMAND="exit 1" bash -c '
     env -u SKIP_TEST_RUN "'"$REPO_ROOT/$HOOK"'" < /dev/null' 2>&1)"; SELF=$?
 check "the escape hatch is stripped before the hook is measured" \
     "$([ "$SELF" -ne 0 ] && echo refused || printf 'allowed, and the hook said:\n%s' "$SELF_SAID")" "refused"
@@ -874,5 +881,35 @@ check "a project that does not say where its products are is named as that" \
     "$([ "$ST309B" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT309B" | grep -c 'did not say where')" "refused:2"
 check "and it gives the command that regenerates the project" \
     "$(printf '%s' "$OUT309B" | grep -c 'bash scripts/regenerate-xcode-project.sh')" "1"
+
+# ---------------------------------------------------------------------------
+# A RULE ONLY MAIN HOLDS IS REFUSED AT PUSH (ovation#1068).
+#
+# The real gate and the real merged run over a staged tree: main makes the
+# forbidden constructs check refuse a file the branch adds, so every check passes
+# on the branch, and the push is refused naming the check once the branch is
+# merged with origin/main. The real list of which checks run there is copied in,
+# so this is the classification the gate ships with.
+# ---------------------------------------------------------------------------
+P1068="$(stage_tree gate1068 0)"
+cp "$REPO_ROOT/scripts/check-merged-with-main.sh" "$P1068/scripts/check-merged-with-main.sh"
+cp "$REPO_ROOT/scripts/merged-tree-checks.tsv" "$P1068/scripts/merged-tree-checks.tsv"
+cp "$REPO_ROOT/scripts/lib/repo-git.sh" "$P1068/scripts/lib/repo-git.sh"
+(
+    cd "$P1068" && git config commit.gpgsign false && git add scripts && git commit -qm base \
+        && git branch feature \
+        && printf '#!/bin/bash\ncd "$(dirname "$0")/.." || exit 4\n[ -e app/x.txt ] && { echo "RULE FROM MAIN: app/x.txt"; exit 1; }\nexit 0\n' \
+            > scripts/check-forbidden-constructs.sh \
+        && git add scripts && git commit -qm "a rule only main holds (#1065)" \
+        && git update-ref refs/remotes/origin/main main && git checkout -q feature \
+        && mkdir -p app && printf 'x\n' > app/x.txt && git add app && git commit -qm "the branch's file"
+) >/dev/null 2>&1
+OUT1068="$(hook_from_tree_in "$P1068" "$P1068")"; ST1068=$?
+check "a branch that breaks a rule only main holds is refused at push, the check named" \
+    "$([ "$ST1068" -ne 0 ] && echo refused || echo allowed):$(printf '%s' "$OUT1068" | grep -c '^FAILS ON THE MERGED TREE: check-forbidden-constructs.sh')" "refused:1"
+check "and the main commit that brought the rule is named" \
+    "$(printf '%s' "$OUT1068" | grep -c '(#1065)$')" "1"
+check "and the gate refuses in its own words before the suite is paid for" \
+    "$(printf '%s' "$OUT1068" | grep -c 'the branch merged with origin/main fails a check above'):$(printf '%s' "$OUT1068" | grep -c 'SUITE-FROM-')" "1:0"
 
 harness_end

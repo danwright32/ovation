@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 158
+harness_begin "output privacy tests" 160
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1694,5 +1694,33 @@ check "and a guard run that sets every source is not" \
     "$(printf '%s' "$SEAMS_SCANNED" | grep -c 'test-clean.sh')" "0"
 check "every suite that runs the identity guard points every source at a fixture" \
     "$(unfixtured_guard_runs "scripts")" ""
+
+# ---------------------------------------------------------------------------
+# THE MERGED TREE RUN (ovation#1068). It prints which main commit a branch
+# breaks, and a commit subject is free text, so it prints the commit's short id,
+# date and pull request number and never the subject. Here main's subject and
+# the file it refuses carry the fabricated names, and its fixture check prints
+# the path only, so anything else that reached the output came from the run.
+# ---------------------------------------------------------------------------
+MERGED_TREE="$WORK/merged-tree"
+mkdir -p "$MERGED_TREE/scripts/git-hooks" "$MERGED_TREE/app"
+printf '#!/bin/bash\ncd "$(dirname "$0")/.." || exit 4\n[ -e app/rule ] && [ -e app/b.txt ] && { echo "REFUSED: app/b.txt"; exit 1; }\nexit 0\n' \
+    > "$MERGED_TREE/scripts/check-rule.sh"
+chmod +x "$MERGED_TREE/scripts/check-rule.sh"
+printf 'gate_check check-rule.sh "x."\ngate_check check-merged-with-main.sh "y."\n' > "$MERGED_TREE/scripts/git-hooks/pre-push"
+printf 'check-rule.sh\tmerged\tReads app/.\ncheck-merged-with-main.sh\texcluded\tIt is this check.\n' \
+    > "$MERGED_TREE/scripts/merged-tree-checks.tsv"
+(
+    cd "$MERGED_TREE" && git init -q -b main && git config user.email t@t && git config user.name t \
+        && git config commit.gpgsign false && git add -A && git commit -qm base && git branch feature \
+        && printf '%s\n' "$CLIENT" > app/rule && git add -A && git commit -qm "Rule for $CLIENT at $VENUE (#7)" \
+        && git update-ref refs/remotes/origin/main main && git checkout -q feature \
+        && printf '%s at %s\n' "$CLIENT" "$VENUE" > app/b.txt && git add -A && git commit -qm "Add $CLIENT"
+) >/dev/null 2>&1
+MERGED_OUT="$(env -u OVATION_MERGE_WITH -u OVATION_GATE_UNMEASURED OVATION_REPO_ROOT="$MERGED_TREE" ./scripts/check-merged-with-main.sh 2>&1)"
+check "the merged tree run prints no identity from main's commit or the file it refuses" \
+    "$(leaks_in "$MERGED_OUT")" "clean"
+check "and it really did refuse, naming the commit by its pull request" \
+    "$(printf '%s' "$MERGED_OUT" | grep -c '^REFUSED'):$(printf '%s' "$MERGED_OUT" | grep -c '(#7)$')" "1:1"
 
 harness_end
