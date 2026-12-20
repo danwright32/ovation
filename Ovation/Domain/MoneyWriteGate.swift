@@ -35,6 +35,10 @@
 // `QuickBooksImportRevertTests` scans for any writer that neither takes it nor is
 // named there with the reason it cannot reach an imported row.
 //
+// IT ALSO EXCLUDES A TAKE BACK OF A KEPT PDF FROM A SAVE OF A RECORD NAMING ONE
+// (ovation#1119). `DocumentStore.takeBack` asks for a `Held` this gate is held by,
+// so a caller cannot remove a file without holding it.
+//
 // IT IS PER STORE, NOT GLOBAL. Two containers are two independent sets of money,
 // and a process wide gate would serialize a suite's parallel tests against each
 // other for no reason, which is a shared mutable object several tests touch
@@ -62,7 +66,24 @@ import SwiftData
 final class MoneyWriteGate: @unchecked Sendable {
     private struct Waiting {
         var busy = false
-        var queue: [CheckedContinuation<Void, Never>] = []
+        /// Counts each taking of the gate, so a `Held` from an earlier turn is told
+        /// from the one holding it now.
+        var turn: UInt64 = 0
+        var queue: [CheckedContinuation<UInt64, Never>] = []
+    }
+
+    /// What `lock()` hands back: which taking of this gate it was. A step that must
+    /// run under the gate asks `isHeld(by:)` with it, and cannot make one itself.
+    struct Held: Sendable {
+        fileprivate let gate: MoneyWriteGate
+        fileprivate let turn: UInt64
+    }
+
+    /// Whether `held` is the taking that holds this gate now: false once it has
+    /// been let go, and false for another gate's.
+    func isHeld(by held: Held) -> Bool {
+        guard held.gate === self else { return false }
+        return state.withLock { $0.busy && $0.turn == held.turn }
     }
 
     private let state = OSAllocatedUnfairLock(initialState: Waiting())
@@ -78,28 +99,32 @@ final class MoneyWriteGate: @unchecked Sendable {
     var waiting: Int { state.withLock { $0.queue.count } }
 
     /// Waits until nothing else is writing money, then takes the gate.
-    func lock() async {
-        let mine = state.withLock { waiting -> Bool in
-            if waiting.busy { return false }
+    @discardableResult
+    func lock() async -> Held {
+        let mine = state.withLock { waiting -> UInt64? in
+            if waiting.busy { return nil }
             waiting.busy = true
-            return true
+            waiting.turn += 1
+            return waiting.turn
         }
-        if mine { return }
-        await withCheckedContinuation { continuation in
-            let handOver = state.withLock { waiting -> CheckedContinuation<Void, Never>? in
+        if let mine { return Held(gate: self, turn: mine) }
+        let turn = await withCheckedContinuation { (continuation: CheckedContinuation<UInt64, Never>) in
+            let handOver = state.withLock { waiting -> UInt64? in
                 // TAKEN AGAIN INSIDE THE CONTINUATION, because the holder can
                 // have finished between the two reads above and this one. Left
                 // unchecked, a caller that arrived in that window would be
                 // queued behind a gate nobody holds and would never be resumed.
                 if !waiting.busy {
                     waiting.busy = true
-                    return continuation
+                    waiting.turn += 1
+                    return waiting.turn
                 }
                 waiting.queue.append(continuation)
                 return nil
             }
-            handOver?.resume()
+            if let handOver { continuation.resume(returning: handOver) }
         }
+        return Held(gate: self, turn: turn)
     }
 
     /// Hands the gate to whoever is next, or leaves it free.
@@ -107,14 +132,15 @@ final class MoneyWriteGate: @unchecked Sendable {
     /// SYNCHRONOUS ON PURPOSE, so `defer { gate.unlock() }` covers a throw, an
     /// early return and a refusal without any caller having to remember.
     func unlock() {
-        let next = state.withLock { waiting -> CheckedContinuation<Void, Never>? in
+        let next = state.withLock { waiting -> (CheckedContinuation<UInt64, Never>, UInt64)? in
             if waiting.queue.isEmpty {
                 waiting.busy = false
                 return nil
             }
-            return waiting.queue.removeFirst()
+            waiting.turn += 1
+            return (waiting.queue.removeFirst(), waiting.turn)
         }
-        next?.resume()
+        if let (continuation, turn) = next { continuation.resume(returning: turn) }
     }
 }
 

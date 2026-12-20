@@ -25,14 +25,18 @@ struct DocumentStoreTests {
     }
 
     @Test("a file just written can be taken back, and one that was already there is left")
-    func onlyANewFileIsTakenBack() throws {
+    func onlyANewFileIsTakenBack() async throws {
         let scratch = try Scratch()
         let store = DocumentStore(root: scratch.root)
+        let records = try OvationSchema.container(inMemory: true)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let bytes = Data("a corrected invoice".utf8)
 
         let first = try store.storeNoting(bytes, extension: "pdf")
         #expect(!first.wasAlreadyThere)
-        try store.takeBack(first)
+        try store.takeBack(first, unlessNamedIn: records, holding: held)
         #expect(store.verify(first.reference) == .absent)
 
         // Kept by an earlier record, then stored again by a writer whose own
@@ -40,14 +44,18 @@ struct DocumentStoreTests {
         let earlier = try store.store(bytes, extension: "pdf")
         let again = try store.storeNoting(bytes, extension: "pdf")
         #expect(again.wasAlreadyThere)
-        try store.takeBack(again)
+        try store.takeBack(again, unlessNamedIn: records, holding: held)
         #expect(store.verify(earlier) == .verified)
     }
 
     @Test("a damaged file rewritten in place counts as already there, so it is never taken back")
-    func aRepairedFileIsNotTakenBack() throws {
+    func aRepairedFileIsNotTakenBack() async throws {
         let scratch = try Scratch()
         let store = DocumentStore(root: scratch.root)
+        let records = try OvationSchema.container(inMemory: true)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let bytes = Data("a corrected invoice".utf8)
         let earlier = try store.store(bytes, extension: "pdf")
         let url = try #require(store.url(for: earlier))
@@ -56,7 +64,7 @@ struct DocumentStoreTests {
 
         let repaired = try store.storeNoting(bytes, extension: "pdf")
         #expect(repaired.wasAlreadyThere)
-        try store.takeBack(repaired)
+        try store.takeBack(repaired, unlessNamedIn: records, holding: held)
 
         #expect(store.verify(earlier) == .verified)
     }

@@ -27,6 +27,7 @@
 // file but storing no hash for it (L11).
 import CryptoKit
 import Foundation
+import SwiftData
 
 /// Where a document is and what it must contain. One value, because a path and
 /// the hash that proves it are one fact and a call site holding them separately
@@ -168,8 +169,26 @@ struct DocumentStore {
     /// written earlier, and removing it would take that record's document. Such a
     /// file is left, and so is anything else: the harmless mistake is a file
     /// nothing names.
-    func takeBack(_ kept: Kept) throws {
+    ///
+    /// AND ONLY A FILE NO RECORD IN `records` NAMES, asked under that store's write
+    /// gate, which `held` must be the taking of. Another send of the same page can
+    /// have found this file and saved a record naming it, and every record naming a
+    /// kept PDF is saved under that gate, so none can land between the question and
+    /// the removal. A file named is left, and a gate not held or records that could
+    /// not be read throw with the file left.
+    func takeBack(_ kept: Kept, unlessNamedIn records: ModelContainer,
+                  holding held: MoneyWriteGate.Held) throws {
         guard !kept.wasAlreadyThere else { return }
+        guard MoneyWriteGates.gate(for: records).isHeld(by: held) else {
+            throw DocumentStoreError.gateNotHeld(kept.reference.relativePath)
+        }
+        let named: Set<String>
+        do {
+            named = try records.reading { try NamedDocuments.paths(in: $0) }
+        } catch {
+            throw DocumentStoreError.recordsUnreadable(kept.reference.relativePath, error.localizedDescription)
+        }
+        guard !named.contains(kept.reference.relativePath) else { return }
         guard let url = url(for: kept.reference) else {
             throw DocumentStoreError.pathRefused(kept.reference.relativePath)
         }
@@ -309,4 +328,8 @@ enum DocumentStoreError: Error, Equatable {
     case pathRefused(String)
     case couldNotWrite(String, String)
     case couldNotRemove(String, String)
+    /// A take back asked without holding the store's write gate, so nothing was removed.
+    case gateNotHeld(String)
+    /// What the store's records name could not be read, so nothing was removed.
+    case recordsUnreadable(String, String)
 }

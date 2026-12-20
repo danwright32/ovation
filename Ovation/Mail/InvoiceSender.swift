@@ -131,7 +131,7 @@ actor InvoiceSender {
             // attempt names it, so a send Gmail never answers still points at the page
             // the client may hold. What becomes of it on a refusal is `SendPDF`'s rule.
             let pdf: SendPDF
-            switch SendPDF.keep(render.bytes, in: documentsRoot) {
+            switch SendPDF.keep(render.bytes, in: documentsRoot, namedIn: modelContainer) {
             case .failure(let notKept): return .refused(notKept.sentence)
             case .success(let made): pdf = made
             }
@@ -145,11 +145,13 @@ actor InvoiceSender {
                                       startedAt: clock(), document: kept)
             // UNDER THE GATE EVERY WRITER OF AN INVOICE'S ROWS TAKES, so two senders
             // cannot both read the invoice as a draft before either saves its attempt.
-            // Released before Gmail is called.
+            // A refusal here takes the PDF back under it too (`SendPDF`). Released
+            // before Gmail is called.
+            let gate = MoneyWriteGates.gate(for: modelContainer)
+            let held = await gate.lock()
+            let refusedBeforeGmail: String?
             do {
-                let gate = MoneyWriteGates.gate(for: modelContainer)
-                await gate.lock()
-                defer { gate.unlock() }
+                try pdf.keepAgain(holding: held)
                 try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
                     guard let written = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
                     // ASKED AGAIN IN THE WRITE: another press can have started a send
@@ -161,23 +163,28 @@ actor InvoiceSender {
                     if let beforeSavingAttempt { await beforeSavingAttempt() }
                     return {}
                 }
+                refusedBeforeGmail = nil
+            } catch let notKept as SendPDF.NotKept {
+                refusedBeforeGmail = notKept.sentence
             } catch RecordNotWritten.removed {
-                return .refused(pdf.refused("That invoice is no longer there, so nothing was sent."))
+                refusedBeforeGmail = pdf.refused("That invoice is no longer there, so nothing was sent.", holding: held)
             } catch RecordNotWritten.underway(let sentence) {
                 // Left: the send under way kept the same page, so its attempt can name this file.
-                return .refused(sentence)
+                refusedBeforeGmail = sentence
             } catch {
-                return .refused(pdf.refused("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)"))
+                refusedBeforeGmail = pdf.refused("The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)", holding: held)
             }
+            gate.unlock()
+            if let refusedBeforeGmail { return .refused(refusedBeforeGmail) }
 
             // 3. GMAIL, and the answer by its class.
             let receipt: SentReceipt
             do {
                 receipt = try await sender.send(mail)
             } catch let refusal as GmailSendError {
-                return backToDraft(invoiceID, saying: Self.sentence(for: refusal), pdf: pdf)
+                return await backToDraft(invoiceID, saying: Self.sentence(for: refusal), pdf: pdf)
             } catch let refusal as MailSenderError {
-                return backToDraft(invoiceID,
+                return await backToDraft(invoiceID,
                                    saying: "\(refusal.localizedDescription) Nothing was sent, and this is still a draft.",
                                    pdf: pdf)
             } catch {
@@ -310,20 +317,21 @@ actor InvoiceSender {
                 return .refused(unavailable.sentence)
             }
             let pdf: SendPDF
-            switch SendPDF.keep(render.bytes, in: documentsRoot) {
+            switch SendPDF.keep(render.bytes, in: documentsRoot, namedIn: modelContainer) {
             case .failure(let notKept): return .refused(notKept.sentence)
             case .success(let made): pdf = made
             }
             let kept = pdf.reference
             // GMAIL SAID NO, so nothing went, and with nothing written before the call
-            // no record names the PDF.
+            // no record of this send names the PDF. Another send of the same page may
+            // have, which the take back asks (`SendPDF`).
             let receipt: SentReceipt
             do {
                 receipt = try await sender.send(mail)
             } catch let refusal as GmailSendError {
-                return .refused(pdf.refused(Self.resentSentence(for: refusal)))
+                return .refused(await pdf.refused(Self.resentSentence(for: refusal)))
             } catch let refusal as MailSenderError {
-                return .refused(pdf.refused("\(refusal.localizedDescription) Nothing was sent."))
+                return .refused(await pdf.refused("\(refusal.localizedDescription) Nothing was sent."))
             } catch {
                 return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether the \(kind.noun) went. Look in Gmail's Sent folder before sending it again.")
             }
@@ -336,8 +344,15 @@ actor InvoiceSender {
             // a QuickBooks import revert to have removed it, and a record pointed at a
             // removed invoice would be saved against nothing. Never held across Gmail.
             let gate = MoneyWriteGates.gate(for: modelContainer)
-            await gate.lock()
+            let held = await gate.lock()
             defer { gate.unlock() }
+            // KEPT AGAIN BEFORE THE RECORD NAMING IT, since a refused send of the same
+            // page can have taken the file back while this one was with Gmail. Where
+            // that write fails the message still went, so it is recorded all the same,
+            // and the launch's look for missing PDFs names it (`MissingSentPDFs`).
+            do {
+                try pdf.keepAgain(holding: held)
+            } catch {}
             // TWO OUTCOMES, NEVER ONE (L11): a read that failed says it failed and why,
             // and only a read that worked and found nothing says the invoice is gone.
             do {
@@ -402,10 +417,13 @@ actor InvoiceSender {
     }
 
     /// Gmail said no, so the invoice goes back to a draft, and the PDF its attempt
-    /// named is taken back once that is saved (`SendPDF`).
+    /// named is taken back once that is saved (`SendPDF`), both under the write gate.
     private func backToDraft(_ invoiceID: PersistentIdentifier, saying sentence: String,
-                             pdf: SendPDF) -> InvoiceSendOutcome {
-        switch pdf.refused(sentence, onceSaved: { try record(invoiceID, as: .notSent) }) {
+                             pdf: SendPDF) async -> InvoiceSendOutcome {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        let held = await gate.lock()
+        defer { gate.unlock() }
+        switch pdf.refused(sentence, holding: held, onceSaved: { try record(invoiceID, as: .notSent) }) {
         case .success(let said): return .refused(said)
         case .failure(let error): return Self.answerNotRecorded(error)
         }
