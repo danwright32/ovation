@@ -5,7 +5,8 @@ import Testing
 /// writes against the writers a claim names (ovation#1121).
 ///
 /// A DIRECT WRITE is an assignment (`a.field = x`, `a?.field = x`, or a bare
-/// `field = x` inside the type), a `field.toggle()`, or `&a.field` passed in out.
+/// `field = x` inside the type), each field of a tuple assigned on one line
+/// (`(a.field, b.other) = (x, y)`), a `field.toggle()`, or `&a.field` passed in out.
 /// Writes through a key path (`a[keyPath: \.field] = x`) or by name
 /// (`setValue(_:forKey:)`) are not read: `writes(of:in:file:)` is where a pattern
 /// for them would go.
@@ -73,6 +74,7 @@ enum FieldWriterScan {
                 try! NSRegularExpression(pattern: "(?<![A-Za-z0-9_$])\(field)\\s*=(?!=)"),
                 try! NSRegularExpression(pattern: "(?<![A-Za-z0-9_$])\(field)\\s*\\.toggle\\s*\\("),
                 try! NSRegularExpression(pattern: "&[A-Za-z0-9_$.\\[\\]?!]*(?<![A-Za-z0-9_$])\(field)(?![A-Za-z0-9_$])"),
+                try! NSRegularExpression(pattern: "(?<![A-Za-z0-9_$])\(field)\\s*(?:,[^=]*)?\\)\\s*=(?!=)"),
             ])
         }
         // One entry per open brace: the function whose body it opens, or nil for any
@@ -295,6 +297,20 @@ struct FieldWriterScanTests {
         #expect(writes.first?.writer == FieldWriterScan.Writer(file: "Invoice", function: "init"))
     }
 
+    @Test("each field a tuple assignment writes is a write, and a tuple compared is not")
+    func atupleAssignmentWritesEachField() {
+        let text = """
+        func swap() {
+            (invoice.replacedBy, draft.replaces) = (draft, invoice)
+            if (invoice.replacedBy, draft.replaces) == (nil, nil) { return }
+            use(invoice.replacedBy, draft.replaces)
+        }
+        """
+        let writes = FieldWriterScan.writes(of: ["replaces", "replacedBy"], in: text, file: "Domain/X.swift")
+        #expect(writes.map(\.field) == ["replacedBy", "replaces"])
+        #expect(Self.lines(writes) == [2, 2])
+    }
+
     @Test("a read, a comparison, a declaration, a label, a local of the same name and a comment are not writes")
     func aReadIsNotAWrite() {
         let text = """
@@ -313,7 +329,7 @@ struct FieldWriterScanTests {
         #expect(FieldWriterScan.writes(of: names, in: text, file: "Domain/X.swift").isEmpty)
     }
 
-    @Test("a write is put in the function above it, never one named in a comment, and in none above every function")
+    @Test("a write is put in the function whose body it sits in, never one named in a comment, and in none outside every body")
     func awriteIsPutInItsFunction() {
         let text = """
         let early = { invoice.replacedBy = nil }
