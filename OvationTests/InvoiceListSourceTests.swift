@@ -310,6 +310,24 @@ struct InvoiceListSourceTests {
     /// AND IT DOES NOT KEEP THE LAST GOOD ANSWER EITHER. A stale list of rows that
     /// may no longer exist, drawn exactly like a current one, is the defect this
     /// issue is about wearing a different hat.
+    /// A re-read runs after every committed write, so while the read keeps failing
+    /// each write repeats the notice; the list already shows it could not be read.
+    @Test("a re-read that keeps throwing leaves a notice Dan has read as read")
+    func arepeatedFailedRereadStaysRead() throws {
+        let problems = Self.problems()
+        let source = InvoiceListSource(
+            read: { throw CocoaError(.fileReadUnknown) },
+            problems: problems, now: { Self.noon })
+        defer { source.stop() }
+        let raised = try #require(problems.open.first { $0.kind == .invoicesUnreadable })
+        #expect(problems.acknowledge(raised.id, now: Self.noon))
+
+        source.reread()
+
+        let after = try #require(problems.open.first { $0.kind == .invoicesUnreadable })
+        #expect(after.acknowledgedAt != nil, "a repeat driven by a write showed the read notice again")
+    }
+
     @Test("a re-read that throws raises the problem and draws no list")
     func afailedRereadRaises() throws {
         var readFails = false

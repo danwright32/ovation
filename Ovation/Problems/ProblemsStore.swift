@@ -24,7 +24,9 @@ final class ProblemsStore {
     /// and the time, so it is written at most this often per problem. The journal
     /// is append only and checks repeat hourly, so writing every one grows it by
     /// a record an hour for as long as a condition lasts. On a reload the count
-    /// and time can be behind by up to this much; neither is read out to Dan.
+    /// and time can be behind by up to this much. The count is not shown, and the
+    /// time places a problem in the list only for a record written before
+    /// `lastSurfaced` existed.
     static let quietRewriteInterval: TimeInterval = 86_400
 
     init(journal: ProblemsJournal) {

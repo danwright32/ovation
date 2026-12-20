@@ -194,7 +194,9 @@ final class InvoiceListSource {
                 sentence: "Ovation opened its database but could not read the invoices out "
                     + "of it: \(error). The invoice list is the only way to reach an invoice, "
                     + "so until this is fixed nothing can be sent, chased or marked paid.",
-                now: moment, ifOpenAndRead: .showAgain)
+                // Every committed write re-reads, and the list itself shows it could
+                // not be read, so a repeat updates the notice without showing it again.
+                now: moment, ifOpenAndRead: .updateQuietly)
             return
         }
 

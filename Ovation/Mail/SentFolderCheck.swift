@@ -31,14 +31,15 @@
 //
 // A SIGN IN THAT CANNOT EVEN BE BUILT IS RAISED, not taken for no sign in: one is
 // Dan's to renew at the next Send, the other leaves every pass reading nothing until
-// somebody looks, so it is raised once and clears itself when a pass can build one.
+// somebody looks, so it is raised, updated quietly by each pass that still cannot
+// build one, and clears itself when a pass can.
 //
 // A STORE THAT CANNOT BE READ IS RAISED THE SAME WAY, whether or not the probe has
 // passed, since it is no claim about Gmail: such a pass settles nothing, keeps every
 // notice it raised before, and the next pass that reads the invoices clears it.
 //
 // THE PROBLEM IT RAISES CLEARS ITSELF. An invoice could not determine for over a day
-// is raised once, by number, and every pass resolves the problem for any invoice no
+// is raised by number, and every pass resolves the problem for any invoice no
 // longer stuck, because the pass re-checks the whole condition anyway (the problems
 // list's convention, as `HeldMoneyPass`). An open problem is updated quietly, so a
 // notice Dan has read stays read while its reason, time and count stay current.
