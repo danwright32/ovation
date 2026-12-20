@@ -128,7 +128,7 @@ struct ShellViewTests {
     func anOpenProblemIsNamedWithRead() throws {
         let problems = Self.noProblems()
         _ = problems.raise(kind: .backupsAreStale, subject: "b",
-                           sentence: "Your work on 2026-09-23 is in no backup.", now: Self.at(1))
+                           sentence: "Your work on 2026-09-23 is in no backup.", now: Self.at(1), ifOpenAndRead: .showAgain)
 
         let view = Self.shell(problems)
 
@@ -144,9 +144,9 @@ struct ShellViewTests {
     @Test("two open things are each named with their own Read, newest first, and nothing counts them")
     func twoAreEachNamed() throws {
         let problems = Self.noProblems()
-        _ = problems.raise(kind: .backupsAreStale, subject: "b", sentence: "older", now: Self.at(1))
+        _ = problems.raise(kind: .backupsAreStale, subject: "b", sentence: "older", now: Self.at(1), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                           sentence: "newer", now: Self.at(2))
+                           sentence: "newer", now: Self.at(2), ifOpenAndRead: .showAgain)
 
         let view = Self.shell(problems)
         let words = try Self.texts(in: view)
@@ -162,10 +162,10 @@ struct ShellViewTests {
     @Test("a third open thing is not named, and the foot says and 1 more")
     func aThirdIsCountedAsMore() throws {
         let problems = Self.noProblems()
-        _ = problems.raise(kind: .backupsAreStale, subject: "b", sentence: "one", now: Self.at(1))
-        _ = problems.raise(kind: .rosterUnreadable, subject: "r", sentence: "two", now: Self.at(2))
+        _ = problems.raise(kind: .backupsAreStale, subject: "b", sentence: "one", now: Self.at(1), ifOpenAndRead: .showAgain)
+        _ = problems.raise(kind: .rosterUnreadable, subject: "r", sentence: "two", now: Self.at(2), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .exportFailed, subject: "year-end-export-2026",
-                           sentence: "three", now: Self.at(3))
+                           sentence: "three", now: Self.at(3), ifOpenAndRead: .showAgain)
 
         let words = try Self.texts(in: Self.shell(problems))
 
@@ -184,7 +184,7 @@ struct ShellViewTests {
     func nothingOpenKeepsTheLookingLine() throws {
         let problems = Self.noProblems()
         let read = problems.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                                  sentence: "done", now: Self.at(1))
+                                  sentence: "done", now: Self.at(1), ifOpenAndRead: .showAgain)
         problems.acknowledge(read.id, now: Self.at(2))
 
         let words = try Self.texts(in: Self.shell(problems))
@@ -199,9 +199,9 @@ struct ShellViewTests {
     func pressingReadOpensThatOne() throws {
         let problems = Self.noProblems()
         let older = problems.raise(kind: .backupsAreStale, subject: "b", sentence: "older",
-                                   now: Self.at(1))
+                                   now: Self.at(1), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                           sentence: "newer", now: Self.at(2))
+                           sentence: "newer", now: Self.at(2), ifOpenAndRead: .showAgain)
         let presenter = ShellPresenter(selected: .invoices, rosterHasWork: { false })
         let view = Self.shell(problems, presenter: presenter)
 
@@ -234,7 +234,7 @@ struct ShellViewTests {
     func readingANoticeClosesIt() throws {
         let problems = Self.noProblems()
         let notice = problems.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                                    sentence: "The 2026 export is written.", now: Self.at(1))
+                                    sentence: "The 2026 export is written.", now: Self.at(1), ifOpenAndRead: .showAgain)
         let presenter = ShellPresenter(selected: .invoices, rosterHasWork: { false })
         presenter.read(notice.id)
         let view = Self.shell(problems, presenter: presenter)
@@ -252,7 +252,7 @@ struct ShellViewTests {
     func aReadStandingProblemStays() throws {
         let problems = Self.noProblems()
         let standing = problems.raise(kind: .backupsAreStale, subject: "b", sentence: "behind",
-                                      now: Self.at(1))
+                                      now: Self.at(1), ifOpenAndRead: .showAgain)
         let presenter = ShellPresenter(selected: .invoices, rosterHasWork: { false })
         presenter.read(standing.id)
         let view = Self.shell(problems, presenter: presenter)
@@ -308,10 +308,10 @@ struct ShellViewTests {
         let problems = Self.noProblems()
         _ = problems.raise(kind: .archiveNoLongerVerifies,
                            subject: "Ovation-backup-2026-05-30-210000",
-                           sentence: "the May backup", now: Self.at(1))
+                           sentence: "the May backup", now: Self.at(1), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .archiveNoLongerVerifies,
                            subject: "Ovation-backup-2026-09-17-210000",
-                           sentence: "the September backup", now: Self.at(2))
+                           sentence: "the September backup", now: Self.at(2), ifOpenAndRead: .showAgain)
 
         let words = try Self.texts(in: Self.shell(problems))
         #expect(words.contains("Bad backup, 30 May"))
@@ -330,9 +330,9 @@ struct ShellViewTests {
     func readingASharedLineReadsEveryMember() throws {
         let problems = Self.noProblems()
         _ = problems.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-090000",
-                           sentence: "The morning one.", now: Self.at(1))
+                           sentence: "The morning one.", now: Self.at(1), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-210000",
-                           sentence: "The evening one.", now: Self.at(2))
+                           sentence: "The evening one.", now: Self.at(2), ifOpenAndRead: .showAgain)
         let words = try Self.texts(in: Self.shell(problems))
         #expect(words.filter { $0 == "Bad backup, 30 May" }.count == 1)
 
@@ -351,9 +351,9 @@ struct ShellViewTests {
     func theMoreListGroupsLikeTheFoot() throws {
         let problems = Self.noProblems()
         _ = problems.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-090000",
-                           sentence: "The morning one.", now: Self.at(1))
+                           sentence: "The morning one.", now: Self.at(1), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .archiveNoLongerVerifies, subject: "Ovation-backup-2026-05-30-210000",
-                           sentence: "The evening one.", now: Self.at(2))
+                           sentence: "The evening one.", now: Self.at(2), ifOpenAndRead: .showAgain)
         final class Read { var ids: [Problem.ID] = [] }
         let read = Read()
         let list = FootReadingList(problems: problems, read: { read.ids.append($0.id) })
@@ -373,11 +373,11 @@ struct ShellViewTests {
     func theThirdIsReachableThroughMore() throws {
         let problems = Self.noProblems()
         let oldest = problems.raise(kind: .backupsAreStale, subject: "b",
-                                    sentence: "the oldest sentence", now: Self.at(1))
+                                    sentence: "the oldest sentence", now: Self.at(1), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .rosterUnreadable, subject: "r", sentence: "the middle sentence",
-                           now: Self.at(2))
+                           now: Self.at(2), ifOpenAndRead: .showAgain)
         _ = problems.raise(kind: .exportFailed, subject: "year-end-export-2026",
-                           sentence: "the newest sentence", now: Self.at(3))
+                           sentence: "the newest sentence", now: Self.at(3), ifOpenAndRead: .showAgain)
         let presenter = ShellPresenter(selected: .invoices, rosterHasWork: { false })
         let view = Self.shell(problems, presenter: presenter)
 

@@ -1,0 +1,50 @@
+{
+ "invoices": [
+  {
+   "n": "1131",
+   "s": "Autumn gala",
+   "d": "14 Nov 2026",
+   "amt": "1,088.75",
+   "w": "Sent, unpaid"
+  },
+  {
+   "n": "1128",
+   "s": "Holiday matinee",
+   "d": "1 Nov 2026",
+   "amt": "544.38",
+   "w": "Cancelled"
+  },
+  {
+   "n": "1126",
+   "s": "Studio portraits",
+   "d": "2 Oct 2026",
+   "amt": "816.56",
+   "w": "Paid"
+  },
+  {
+   "n": "1119",
+   "s": "Spring showcase",
+   "d": "18 May 2026",
+   "amt": "1,360.94",
+   "w": "Paid"
+  },
+  {
+   "n": "1112",
+   "s": "Winter matinee",
+   "d": "9 Feb 2026",
+   "amt": "680.47",
+   "w": "Paid"
+  }
+ ],
+ "past": [
+  {
+   "addr": "dan@danwrightphoto.example",
+   "sent": "1 invoice",
+   "why": "Your own address"
+  },
+  {
+   "addr": "treasurer@draytonarts.example",
+   "sent": "2 invoices"
+  }
+ ]
+}

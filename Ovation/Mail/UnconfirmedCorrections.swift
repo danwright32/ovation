@@ -13,8 +13,8 @@
 // hour old, the oldest not yet raised, and otherwise every hour.
 //
 // THE PROBLEM IT RAISES CLEARS ITSELF, the problems list's convention for a
-// condition the pass re-checks whole each time. One already open is not raised
-// again, so a notice Dan has read stays read.
+// condition the pass re-checks whole each time. One already open is updated
+// quietly, so a notice Dan has read stays read while what it says stays current.
 import Foundation
 import SwiftData
 
@@ -118,10 +118,9 @@ final class UnconfirmedCorrections {
         do {
             waiting = try read()
         } catch {
-            if !problems.open.contains(where: { $0.id == unchecked }) {
-                _ = problems.raise(kind: .correctionsUnchecked, subject: nil,
-                                   sentence: Self.uncheckedSentence(reason: error.localizedDescription), now: moment)
-            }
+            _ = problems.raise(kind: .correctionsUnchecked, subject: nil,
+                               sentence: Self.uncheckedSentence(reason: error.localizedDescription), now: moment,
+                               ifOpenAndRead: .updateQuietly)
             return nil
         }
         if problems.open.contains(where: { $0.id == unchecked }) {
@@ -135,10 +134,8 @@ final class UnconfirmedCorrections {
             _ = problems.resolve(problem.id, because: "the correction to invoice \(subject) settled", now: moment)
         }
         for unconfirmed in due {
-            let id = Problem.identity(kind: .correctionSendUnconfirmed, subject: Self.subject(unconfirmed))
-            guard !problems.open.contains(where: { $0.id == id }) else { continue }
             _ = problems.raise(kind: .correctionSendUnconfirmed, subject: Self.subject(unconfirmed),
-                               sentence: Self.sentence(unconfirmed), now: moment)
+                               sentence: Self.sentence(unconfirmed), now: moment, ifOpenAndRead: .updateQuietly)
         }
         return Self.nextLook(after: moment, among: waiting)
     }

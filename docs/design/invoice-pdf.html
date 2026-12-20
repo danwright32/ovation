@@ -649,7 +649,11 @@ function buildPage(inv) {
   var due = mk("div", "due");
   due.append(mk("div", "lbl", settled ? "Paid in full" : "Amount due"));
   due.append(mk("div", "big", money(settled ? t.total : owedNow)));
-  due.append(mk("div", "muted", settled ? "paid " + inv.paidOn : "by " + inv.due));
+  /* NOTHING OWED AND NOTHING PAID IS NOT A DEMAND (Dan, 2026-12-18, PRD 11t,
+     ovation#1059): Amount due $0.00 stands with no date under it, as the
+     message says nothing is due. Money owed keeps its date. */
+  var nothingDue = !settled && owedNow === 0 && !((inv.paid || 0) > 0);
+  if (!nothingDue) due.append(mk("div", "muted", settled ? "paid " + inv.paidOn : "by " + inv.due));
   head.append(due);
   pad.append(head);
 

@@ -193,18 +193,21 @@ struct InvoiceChargesSchemaTests {
         }
     }
 
-    /// The carried attributes a draft's charges never change through `write`, each
-    /// with the reason, so writing a value that changes one is refused rather than
-    /// carried. Every other carried attribute must make the round trip.
+    /// The carried attributes `write` refuses to change in the leg named, each with
+    /// the reason, so writing a value that changes one that way is refused rather
+    /// than carried. Every other carried attribute must make the round trip.
     static let writeRefuses: [String: (leg: Leg, reason: String)] = [
         "Invoice.referralCredit": (.restoring, "a referral credit is applied and taken back by the referral ledger"),
         "Invoice.taxStatusWhenSent": (.restoring, "the status the tax is charged under is fixed when the invoice is sent"),
-        "Invoice.shoots": (.restoring, "a shoot is added or removed with its booking, never by editing charges"),
+        // Writing the earlier charges removes the added shoot, which has no booking
+        // and which write may take off (ovation#1053); writing the changed charges
+        // would add it, which it may not.
+        "Invoice.shoots": (.changing, "a shoot is added with its booking, never by editing charges"),
         // Writing the earlier charges removes the added line, which write may do;
         // writing the changed charges would add it, which it may not.
         "Invoice.lineItems": (.changing, "a line is added through the line writer, which picks its service type"),
         "LineItem.id": (.restoring, "a line keeps its identity, so a value naming an unknown line names nothing here"),
-        "LineItem.serviceType": (.restoring, "a line's service type is chosen as the line is made"),
+        "LineItem.serviceType": (.restoring, "a line's service type changes only to one the caller supplies, which this round trip does not"),
         "LineItem.shoot": (.restoring, "a line's shoot is linked as the line is made"),
         "Shoot.id": (.restoring, "a shoot keeps its identity, so a value naming an unknown shoot names nothing here"),
     ]
