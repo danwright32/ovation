@@ -183,6 +183,9 @@ struct DocumentStore {
         guard let url = url(for: kept.reference) else {
             throw DocumentStoreError.pathRefused(kept.reference.relativePath)
         }
+        // A file already gone is taken back, as a write kept again that failed
+        // leaves it, so it is never said to be left behind.
+        guard fileManager.fileExists(atPath: url.path) else { return }
         do {
             try fileManager.removeItem(at: url)
         } catch {

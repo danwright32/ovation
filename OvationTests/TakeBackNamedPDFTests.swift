@@ -201,6 +201,20 @@ struct TakeBackNamedPDFTests {
         #expect(documents.store.verify(found.reference) == .absent)
     }
 
+    @Test("a refused send whose PDF is already gone, as after a keep again that could not write, says nothing is left behind")
+    func aPDFAlreadyGoneIsNotSaidLeft() async throws {
+        let records = try OvationSchema.container(inMemory: true)
+        let documents = ScratchDocuments()
+        let pdf = try SendPDF.keep(Data("%PDF-1.7 one page".utf8), in: documents.root, namedIn: records).get()
+        let url = try #require(documents.store.url(for: pdf.reference))
+        try FileManager.default.removeItem(at: url)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
+
+        #expect(pdf.refused("Nothing was sent.", holding: held) == "Nothing was sent.")
+    }
+
     @Test("a removal leaves a file that a saved record names, and answers that it is not gone",
           arguments: Namer.allCases)
     func aNamedFileIsNotRemoved(_ namer: Namer) async throws {
