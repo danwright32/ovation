@@ -105,6 +105,10 @@ struct ShellView: View {
     /// sentence where it changed nothing. Nil where this launch has no store to
     /// write to, and then the Edit menu has no action and the screen no controls.
     var writeCorrection: ((PersistentIdentifier, CorrectionChange) async -> String?)?
+    /// ovation#1053, PRD 11r and 11s. One change to the draft on screen, answering
+    /// with a sentence where it changed nothing. Nil where this launch has no store
+    /// to write to, and then the draft's lines and shoots carry no Change or Remove.
+    var writeDraft: ((PersistentIdentifier, DraftChange) async -> String?)?
     /// ovation#1018, PRD 11m. Putting on the charges of a correction Gmail accepted
     /// on one invoice, which opening it and Try again do. Nil where nothing can write.
     var applyAccepted: ((PersistentIdentifier) async -> AcceptedApplyOutcome)?
@@ -117,6 +121,8 @@ struct ShellView: View {
     /// status is `writeTaxStatus`, the one write every screen that asks it uses.
     var writePaymentTerm: ((PersistentIdentifier, PaymentTerm) async -> String?)?
     var acknowledgeSharedAddress: ((PersistentIdentifier) async -> String?)?
+    /// ovation#1055. Removing an address a client used before.
+    var writePastAddressRemoval: ((PersistentIdentifier, String) async -> String?)?
 
     /// What the Edit menu is allowed to offer about the invoice on screen. The
     /// menu is declared on the app, outside every view, so this is how what is
@@ -1267,6 +1273,7 @@ struct ShellView: View {
                     history: historyControls(for: held),
                     asking: askingControls(for: held),
                     correcting: correctionControls(for: held),
+                    editingDraft: draftControls(for: held),
                     inspection: screenInspection)
                 // THE SCREEN IS THE INVOICE'S, NOT THIS PLACE IN THE WINDOW'S. One
                 // invoice can take another's place without the list between them
@@ -1316,6 +1323,7 @@ struct ShellView: View {
                 ClientsView(presenter: clients, selected: $selectedClient,
                             writeTax: writeTaxStatus, writeTerm: writePaymentTerm,
                             acknowledgeShared: acknowledgeSharedAddress,
+                            removePastAddress: writePastAddressRemoval,
                             open: openInvoice == nil ? nil : { id in openOnTheInvoiceScreen(id) })
             } else {
                 clientsCouldNotBeRead

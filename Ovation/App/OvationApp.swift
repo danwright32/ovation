@@ -456,7 +456,14 @@ struct OvationApp: App {
             // context's write, and a held one is one change away from dirty. The
             // list only ever reads, so it makes a fresh context per read and sees
             // whatever is committed.
-            list = InvoiceListSource(over: container, problems: store, now: Date.init)
+            // ovation#1055, PRD 38e. The address Dan's sends are from, so a
+            // client's address used before that is his own says so. Where the
+            // sending settings cannot be read, no line says it.
+            list = InvoiceListSource(over: container, problems: store, now: Date.init,
+                                     sendingAddress: {
+                                         StoreLocation.liveSendingSettingsFile()
+                                             .flatMap { try? SendingSettings.read(from: $0).get().fromEmail }
+                                     })
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
             checking = SentFolderCheck(over: container, problems: store, now: Date.init,
                                            probePass: SentMatchProbePass(defaults: .standard))
@@ -797,6 +804,15 @@ struct OvationApp: App {
                                                       container: container, now: Date())
                          }
                      },
+                     // ovation#1053, PRD 11r and 11s. A draft's lines and shoots,
+                     // changed by the correction's rules through the draft's own
+                     // writer. The clock is read here and nowhere deeper.
+                     writeDraft: opened.map { container in
+                         { invoice, change in
+                             await DraftChargesWriter.run(change, on: invoice,
+                                                          container: container, now: Date())
+                         }
+                     },
                      // ovation#1018, PRD 11m. Putting on an accepted correction's
                      // charges when its invoice opens and at Try again. The clock
                      // read here is the time the band says it last tried.
@@ -834,6 +850,19 @@ struct OvationApp: App {
                                  return refusal.sentence
                              } catch {
                                  return "That could not be saved: \(error)"
+                             }
+                         }
+                     },
+                     writePastAddressRemoval: opened.map { container in
+                         { client, address in
+                             do {
+                                 try await ClientStandingWriter(modelContainer: container)
+                                     .removePastAddress(address, from: client)
+                                 return nil
+                             } catch let refusal as ClientStandingRefusal {
+                                 return refusal.sentence
+                             } catch {
+                                 return "That address could not be removed: \(error)"
                              }
                          }
                      },

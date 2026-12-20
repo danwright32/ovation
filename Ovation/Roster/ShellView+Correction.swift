@@ -1,6 +1,7 @@
 // Correcting a sent invoice from the invoice screen (ovation#951, ovation#952): the
 // changes to a waiting correction, its asking panel, Review, and Dan's two answers
-// about a send Gmail never answered.
+// about a send Gmail never answered. A draft's lines and shoots are changed through
+// the same controls and panel (ovation#1053).
 import SwiftData
 import SwiftUI
 
@@ -81,6 +82,30 @@ extension ShellView {
         return controls
     }
 
+    /// What the screen does with the lines and shoots of the draft it shows, or nil
+    /// where a correction waits, the invoice was sent, or this launch cannot write
+    /// one (ovation#1053, PRD 11r).
+    func draftControls(for held: OnScreen) -> InvoiceScreenView.DraftControls? {
+        guard writeDraft != nil, let screen = held.presenter, screen.correction == nil, screen.mayEdit
+        else { return nil }
+        let invoice = held.id
+        return InvoiceScreenView.DraftControls(
+            change: { change in Task { await drafted(invoice, .charges(change)) } },
+            askToRemoveShoot: { shoot, removal in
+                askAboutTheCorrection(.removeDraftShoot(invoice, shoot: shoot, question: removal.question,
+                                                        consequence: removal.consequence,
+                                                        booked: removal.asksAboutItsBooking))
+            })
+    }
+
+    /// One change to the draft, written and read back. A line's refusal is said
+    /// under the table, as a correction's is.
+    private func drafted(_ invoice: PersistentIdentifier, _ change: DraftChange) async {
+        guard let write = writeDraft else { return }
+        let refusal = await write(invoice, change)
+        landed(on: invoice) { $0.refusedLine = refusal }
+    }
+
     /// Puts on the charges of a correction Gmail accepted, where the invoice on
     /// screen holds one whose charges are not on it (ovation#1018, PRD 11m and 11n):
     /// by itself once each time the invoice is opened, and again at Try again.
@@ -122,16 +147,18 @@ extension ShellView {
             onScreen?.correctionAsking = asking
         case .close:
             onScreen?.correctionAsking = nil
-        case .discard, .wentOut, .didNotGoOut, .removeShoot:
+        case .discard, .wentOut, .didNotGoOut, .removeShoot, .bookedShoot:
             onScreen?.correctionAsking = asking
-            Task { await answeredTheCorrectionPanel(of: asking.invoice, effect) }
+            Task { await answeredTheCorrectionPanel(of: asking, effect) }
         }
     }
 
     /// Does what the panel's word asked, then re-reads the invoice, so the screen
     /// shows what the answer left or stays on the panel saying why nothing changed.
-    private func answeredTheCorrectionPanel(of invoice: PersistentIdentifier,
+    /// A question about a draft is answered by the draft's writer.
+    private func answeredTheCorrectionPanel(of asked: CorrectionAsking,
                                             _ effect: CorrectionAsking.Effect) async {
+        let invoice = asked.invoice
         let refusal: String?
         switch effect {
         case .wentOut:
@@ -143,9 +170,15 @@ extension ShellView {
         case .discard:
             guard let write = writeCorrection else { return }
             refusal = await write(invoice, .discard)
+        case .removeShoot(let shoot) where asked.onADraft:
+            guard let write = writeDraft else { return }
+            refusal = await write(invoice, .charges(.removeShoot(shoot)))
         case .removeShoot(let shoot):
             guard let write = writeCorrection else { return }
             refusal = await write(invoice, .removeShoot(shoot))
+        case .bookedShoot(let shoot, let answer):
+            guard let write = writeDraft else { return }
+            refusal = await write(invoice, .bookedShoot(shoot, answer))
         case .nothing, .close:
             return
         }

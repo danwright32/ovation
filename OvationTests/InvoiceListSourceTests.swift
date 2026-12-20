@@ -102,6 +102,29 @@ struct InvoiceListSourceTests {
         #expect(after.query == "Cedar")
     }
 
+    /// ovation#1055, PRD 38e. The sending address is read at every reading, as the
+    /// clock is, so a sending settings file written while the app is open is seen
+    /// at the next write rather than at the next launch.
+    @Test("the Clients screen says which address used before is Dan's sending address, as read at each reading")
+    func theSendingAddressIsReadEachTime() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let client = Self.client(context)
+        client.setEmail("dan@danwrightphoto.example")
+        client.setEmail("office@cedarhill.example")
+        var sending: String?
+        let source = InvoiceListSource(
+            read: { (invoices: try context.fetch(FetchDescriptor<Invoice>()),
+                     clients: try context.fetch(FetchDescriptor<Client>())) },
+            problems: Self.problems(), now: { Self.noon }, sendingAddress: { sending })
+        #expect(try #require(source.clients?.pages[client.id]).usedBefore.map(\.said) == ["No invoices"])
+
+        sending = "dan@danwrightphoto.example"
+        source.reread()
+
+        #expect(try #require(source.clients?.pages[client.id]).usedBefore.map(\.said)
+                == ["Your own address, no invoices"])
+    }
+
     /// ovation#685 (L1019). The open invoice is read again when the list's reading
     /// changes, so every re-read a write causes must give a reading the screen has
     /// not seen, including once the list before it has been freed and its memory
