@@ -400,7 +400,8 @@ extension InvoiceCharges {
     /// the price follows the shoots left.
     ///
     /// THE LAST SHOOT STAYS. An invoice whose only shoot did not happen is
-    /// cancelled, and taking the shoot off would leave an invoice for nothing.
+    /// canceled, or deleted while it is a draft, and taking the shoot off would
+    /// leave an invoice for nothing.
     ///
     /// THE DATES STAY AS THEY ARE, the invoice date and the due date both: a shoot
     /// that did not happen does not change when the invoice was issued.
