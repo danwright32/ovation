@@ -114,8 +114,8 @@ struct MissingSentPDFsTests {
         #expect(problems.all.contains { $0.kind == .sentPDFsMissing && $0.resolvedAt != nil })
     }
 
-    @Test("a problem already open about the same sends is not raised again, so one read stays read")
-    func anOpenProblemIsNotRaisedAgain() async throws {
+    @Test("a problem already read about the same sends is counted again and stays read")
+    func theSameMissingPDFsStayRead() async throws {
         let world = try World(removingTheReminders: true)
         let problems = Self.problems()
         await world.check(problems)
@@ -125,8 +125,25 @@ struct MissingSentPDFsTests {
         await world.check(problems)
 
         let again = try #require(Self.open(.sentPDFsMissing, in: problems).first)
-        #expect(again.occurrences == 1)
+        #expect(again.occurrences == 2)
         #expect(again.acknowledgedAt != nil)
+    }
+
+    @Test("a problem already read is shown again once it names different sends")
+    func differentMissingPDFsAreShownAgain() async throws {
+        let world = try World(removingTheReminders: true)
+        let problems = Self.problems()
+        await world.check(problems)
+        let raised = try #require(Self.open(.sentPDFsMissing, in: problems).first)
+        problems.acknowledge(raised.id, now: Self.now)
+
+        // The first send's PDF goes missing too, so the sentence names two sends.
+        try world.remove(world.first)
+        await world.check(problems)
+
+        let again = try #require(Self.open(.sentPDFsMissing, in: problems).first)
+        #expect(again.sentence != raised.sentence)
+        #expect(again.acknowledgedAt == nil)
     }
 
     @Test("a folder that cannot be looked in is its own problem, and the missing one stays as it was")

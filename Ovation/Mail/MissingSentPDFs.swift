@@ -47,10 +47,11 @@ enum MissingSentPDFs {
         do {
             missing = try read()
         } catch {
-            if !problems.open.contains(where: { $0.id == unchecked }) {
-                _ = problems.raise(kind: .sentPDFsUnchecked, subject: nil,
-                                   sentence: uncheckedSentence(reason: reason(error)), now: now)
-            }
+            // Each launch finds the same condition, so a read problem stays read
+            // and its sentence says the reason this launch met.
+            _ = problems.raise(kind: .sentPDFsUnchecked, subject: nil,
+                               sentence: uncheckedSentence(reason: reason(error)), now: now,
+                               ifOpenAndRead: .updateQuietly)
             return
         }
         if problems.open.contains(where: { $0.id == unchecked }) {
@@ -66,9 +67,11 @@ enum MissingSentPDFs {
             }
             return
         }
+        // The same missing PDFs stay read; a different set is shown again, since it
+        // names a file Dan has not been told about.
         let said = sentence(missing)
-        guard open?.sentence != said else { return }
-        _ = problems.raise(kind: .sentPDFsMissing, subject: nil, sentence: said, now: now)
+        _ = problems.raise(kind: .sentPDFsMissing, subject: nil, sentence: said, now: now,
+                           ifOpenAndRead: open?.sentence == said ? .updateQuietly : .showAgain)
     }
 
     /// Every sent message in `records` naming a PDF that is not in `documentsRoot`.
