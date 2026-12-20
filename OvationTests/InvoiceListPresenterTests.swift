@@ -689,6 +689,30 @@ struct InvoiceListPresenterTests {
         #expect(row.amount == "comped")
     }
 
+    /// ovation#983, Dan 2026-12-16: a total below zero shows its true negative, the
+    /// same on the list, the invoice screen and the PDF. $375 of charges and a
+    /// correction of minus $500, taxed at 8.875%: -125.00 and -11.09 of tax.
+    @Test("a draft below zero shows its true negative total, which the lines the invoice screen prints add up to")
+    func aDraftBelowZeroShowsItsTrueNegative() throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Thornbury Youth Theatre")
+        let draft = Self.invoice(context, for: client, shoot: Self.today, amount: 375)
+        draft.add(LineItem.flat(Money(dollars: -500), describedAs: "Correction"))
+        try #require(draft.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
+
+        let row = try #require(Self.present([draft]).bands.flatMap(\.rows).first)
+        #expect(row.amount == "-136.09")
+
+        // The list prints no lines of its own, so its figure is added up from the
+        // lines Dan reads when he opens the row.
+        let screen = InvoiceScreenPresenter(invoice: draft, footer: .fixed, launch: .beforeAnyFixture,
+                                            today: Self.today, serviceTypes: [], documentsRoot: nil)
+        let lines = try screen.lines.map { try InvoiceFixtures.cents(printed: $0.amount) }.reduce(0, +)
+        let tax = try #require(screen.money.first { $0.label.hasPrefix("Sales tax") })
+        #expect(try InvoiceFixtures.cents(printed: row.amount)
+                == lines + (try InvoiceFixtures.cents(printed: tax.value)))
+    }
+
     // MARK: a check not cleared 7 days after it was recorded (ovation#546)
 
     /// A sent invoice paid in full by a check recorded that many days before today.

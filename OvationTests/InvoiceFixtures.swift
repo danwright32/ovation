@@ -87,6 +87,17 @@ enum InvoiceFixtures {
 
     static func cents(_ dollars: Double) -> Int64 { Int64((dollars * 100).rounded()) }
 
+    /// A figure as a surface prints it, "-$1,234.56" on the page or "-1,234.56" on
+    /// the screen and the list, read back as cents. A test adding up printed
+    /// figures judges what a person reads, which an unsigned figure would fail.
+    static func cents(printed written: String) throws -> Int64 {
+        let digits = written.replacingOccurrences(of: "$", with: "").replacingOccurrences(of: ",", with: "")
+        let negative = digits.hasPrefix("-")
+        let number = try #require(Double(negative ? String(digits.dropFirst()) : digits), "\(written) is not money")
+        let value = Int64((number * 100).rounded())
+        return negative ? -value : value
+    }
+
     /// "December 5, 2026" as noon on that day in New York, so the business day is
     /// that day whatever the host's zone (L39).
     static func businessDate(_ written: String) throws -> BusinessDate {

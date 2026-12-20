@@ -102,6 +102,8 @@ struct InvoiceDocument: Equatable, Sendable {
 
     let amountDueLabel: String
     let amountDue: String
+    /// "by June 3, 2026", "paid May 25, 2026", or empty where nothing is owed and
+    /// nothing was paid, and the page draws no line.
     let dueLine: String
     /// Label and value pairs: Bill to, Invoice, Issued.
     let strip: [[String]]
@@ -301,7 +303,9 @@ struct InvoiceDocument: Equatable, Sendable {
             // What is still owed, which is the total unless money is already
             // applied (Dan, 2026-09-14, ovation#167).
             amountDue = PDFText.money(figures.owed)
-            dueLine = "by " + due
+            // NOTHING OWED AND NOTHING PAID IS NOT A DEMAND (Dan, 2026-12-18, PRD
+            // 11t): the head stops at $0.00, as the message says nothing is due.
+            dueLine = figures.owed == .zero && figures.paid == .zero ? "" : "by " + due
         }
         strip = [["Bill to", source.clientName], ["Invoice", String(source.number)], ["Issued", issued]]
         title = "Invoice"
@@ -385,9 +389,16 @@ struct InvoiceDocument: Equatable, Sendable {
         // Money already applied sits BELOW the total (PRD 14k), and the page then
         // ends on what is still owed: Total, Payments received, Balance due (Dan,
         // 2026-09-14, ovation#167, chosen by looking at four wordings).
-        if figures.paid > .zero {
+        //
+        // A TOTAL BELOW ZERO ENDS THE SAME WAY with nothing applied (Dan,
+        // 2026-12-16, ovation#983): the total is printed as it is, as the list and
+        // the invoice screen show it, and what is owed beneath it reads $0.00
+        // (ovation#959). One `Total due` row cannot carry both figures.
+        if figures.paid > .zero || figures.total < .zero {
             rows.append(["Total", PDFText.money(figures.total)])
-            rows.append(["Payments received", PDFText.money(-figures.paid)])
+            if figures.paid > .zero {
+                rows.append(["Payments received", PDFText.money(-figures.paid)])
+            }
             // STILL `Balance due` when nothing is left owed (Dan, 2026-09-20,
             // ovation#326), chosen against repeating `Paid in full` from the
             // head, against `Nothing outstanding`, and against ending on
@@ -401,8 +412,8 @@ struct InvoiceDocument: Equatable, Sendable {
             // of their account.
             rows.append(["Balance due", PDFText.money(figures.owed)])
         } else {
-            // With nothing applied this is the total, except that a total below
-            // nothing reads $0.00 here as it does at the head.
+            // Nothing applied and a total at or above zero: all of it is owed, so
+            // the total and what is owed are one figure.
             rows.append(["Total due", PDFText.money(figures.owed)])
         }
         return rows

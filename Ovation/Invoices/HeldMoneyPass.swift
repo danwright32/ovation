@@ -17,7 +17,8 @@
 // A PASS THAT FAILS IS SAID (L10, L13). It raises a problem naming what went
 // wrong, and the next pass that works resolves it, because the pass re-checks the
 // whole condition anyway and a notice about a condition that has cleared is noise
-// (the problems list resolves itself).
+// (the problems list resolves itself). A failure while one is open updates it
+// quietly, because every write starts a pass and a notice Dan has read stays read.
 import Foundation
 import SwiftData
 
@@ -83,7 +84,7 @@ final class HeldMoneyPass {
                 sentence: "Ovation could not check whether a client's held money belongs on "
                     + "their one open invoice: \(error). Nothing was moved, so each invoice "
                     + "still shows what it owes, and Ovation tries again after the next change.",
-                now: moment)
+                now: moment, ifOpenAndRead: .updateQuietly)
         }
     }
 }

@@ -14,10 +14,10 @@ struct CorrectionSenderTests {
     private typealias FakeGmail = InvoiceSenderTests.FakeGmail
     private typealias Readiness = InvoiceSenderTests.Readiness
 
-    private static let later = CorrectionWorld.now.addingTimeInterval(4)
+    static let later = CorrectionWorld.now.addingTimeInterval(4)
     private static let settings = SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example",
                                                   destination: .clients)
-    private static let recipients = ["booker@client.example"]
+    static let recipients = ["booker@client.example"]
 
     /// A save that fails its first `failures` calls, which an in memory store
     /// never does by itself. It also records, for every context it is handed,
@@ -41,7 +41,7 @@ struct CorrectionSenderTests {
 
     /// What the review sheet would hold for the correction as the store has it: a
     /// stand in page carrying the settlement's own figures, and what it charged.
-    private static func reviewed(_ invoice: Invoice, in world: CorrectionWorld)
+    static func reviewed(_ invoice: Invoice, in world: CorrectionWorld)
     throws -> (render: RenderedInvoice, charges: InvoiceCharges) {
         let read = try world.reread(invoice)
         let settlement = try #require(CorrectionSettlement(of: read))
@@ -71,11 +71,11 @@ struct CorrectionSenderTests {
             saveBegun: begun, saveSettled: save)
     }
 
-    private static func corrections(on invoice: Invoice, in world: CorrectionWorld) throws -> [SentMessage] {
+    static func corrections(on invoice: Invoice, in world: CorrectionWorld) throws -> [SentMessage] {
         try world.reread(invoice).orderedSentMessages.filter { $0.kind == .correction }
     }
 
-    private static func held(in world: CorrectionWorld) throws -> Money {
+    static func held(in world: CorrectionWorld) throws -> Money {
         try #require(try ModelContext(world.container).fetch(FetchDescriptor<Payment>()).first).unallocated
     }
 
@@ -464,7 +464,7 @@ struct CorrectionSenderTests {
     // MARK: Dan's two answers
 
     /// A correction whose send Gmail never answered.
-    private static func unsettled(paying dollars: Int64 = 700) async throws
+    static func unsettled(paying dollars: Int64 = 700) async throws
     -> (world: CorrectionWorld, invoice: Invoice, sheet: (render: RenderedInvoice, charges: InvoiceCharges)) {
         let world = try CorrectionWorld()
         let invoice = try world.sentInvoice()
@@ -556,6 +556,129 @@ struct CorrectionSenderTests {
         #expect(message.figures == sheet.render.figures)
         #expect(message.document?.sha256 == sheet.render.sha256)
         #expect(try Self.held(in: world) == Money(cents: 9_030))
+    }
+
+    // MARK: found in Gmail's Sent folder (ovation#1002)
+
+    /// The attempt the lost send began, as a search for it carries it.
+    private static func attempt(on invoice: Invoice, in world: CorrectionWorld) throws -> SendAttempt {
+        try #require(try world.reread(invoice).correction?.sendAttempt)
+    }
+
+    @Test("a correction found in Sent is recorded as found there, at Gmail's moment, and applied once however often it is found")
+    func afoundCorrectionIsAppliedOnce() async throws {
+        let (world, invoice, sheet) = try await Self.unsettled()
+        let attempt = try Self.attempt(on: invoice, in: world)
+        let found = Self.later.addingTimeInterval(30)
+        let settled = CorrectionWorld.now.addingTimeInterval(3_600)
+        let sender = CorrectionSender(modelContainer: world.container)
+
+        let first = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
+                                                             foundAt: found, now: settled)
+        let again = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
+                                                             foundAt: found, now: settled.addingTimeInterval(3_600))
+
+        #expect(first == .applied)
+        #expect(again == .nothingToSettle)
+        let read = try world.reread(invoice)
+        #expect(read.charges == sheet.charges)
+        #expect(read.correction == nil)
+        let messages = try Self.corrections(on: invoice, in: world)
+        #expect(messages.count == 1, "a second find recorded a second message")
+        let message = try #require(messages.first)
+        #expect(message.establishedBy == .foundInTheMailbox)
+        #expect(message.appliedAt == settled)
+        #expect(message.sentAt == found, "dated by Gmail, the moment observed")
+        #expect(message.sentOn.dayKey == BusinessDate.stamping(Self.later).dayKey, "the day is the page's")
+        #expect(message.recipients == Self.recipients)
+        #expect(message.figures == sheet.render.figures)
+        #expect(message.document?.sha256 == sheet.render.sha256)
+        #expect(try Self.held(in: world) == Money(cents: 9_030))
+    }
+
+    @Test("a correction Dan said went out stays recorded as his answer, and a later find records nothing")
+    func dansAnswerStaysHis() async throws {
+        let (world, invoice, _) = try await Self.unsettled()
+        let attempt = try Self.attempt(on: invoice, in: world)
+        let sender = CorrectionSender(modelContainer: world.container)
+        try await sender.itWentOut(invoice.persistentModelID, now: CorrectionWorld.now.addingTimeInterval(600))
+
+        let outcome = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
+                                                               foundAt: Self.later.addingTimeInterval(30),
+                                                               now: CorrectionWorld.now.addingTimeInterval(3_600))
+
+        #expect(outcome == .nothingToSettle)
+        let messages = try Self.corrections(on: invoice, in: world)
+        #expect(messages.map(\.establishedBy) == [.danSaidSo])
+    }
+
+    @Test("a correction Dan said did not go out stays unsent, whatever Sent shows")
+    func dansNoStands() async throws {
+        let (world, invoice, _) = try await Self.unsettled()
+        let attempt = try Self.attempt(on: invoice, in: world)
+        let before = try world.reread(invoice).charges
+        let sender = CorrectionSender(modelContainer: world.container)
+        try await sender.itDidNotGoOut(invoice.persistentModelID)
+
+        let outcome = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
+                                                               foundAt: Self.later.addingTimeInterval(30),
+                                                               now: CorrectionWorld.now.addingTimeInterval(3_600))
+
+        #expect(outcome == .nothingToSettle)
+        let read = try world.reread(invoice)
+        #expect(read.correction?.sentStatus == .notSent)
+        #expect(read.charges == before)
+        #expect(try Self.corrections(on: invoice, in: world).isEmpty)
+    }
+
+    @Test("a message from before the send began, or a find for another attempt, settles nothing")
+    func afindThatIsNotThisSendSettlesNothing() async throws {
+        let (world, invoice, _) = try await Self.unsettled()
+        let attempt = try Self.attempt(on: invoice, in: world)
+        let before = try world.reread(invoice).charges
+        let another = SendAttempt(destination: attempt.destination, wasRedirected: false, renderSHA256: "other",
+                                  startedAt: attempt.startedAt, document: attempt.document)
+        let sender = CorrectionSender(modelContainer: world.container)
+        let settled = CorrectionWorld.now.addingTimeInterval(3_600)
+
+        let earlier = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
+                                                               foundAt: attempt.startedAt.addingTimeInterval(-1),
+                                                               now: settled)
+        let other = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: another,
+                                                             foundAt: Self.later.addingTimeInterval(30), now: settled)
+
+        #expect(earlier == .nothingToSettle)
+        #expect(other == .nothingToSettle)
+        #expect(try world.reread(invoice).charges == before)
+        #expect(try Self.corrections(on: invoice, in: world).isEmpty)
+    }
+
+    @Test("a find whose apply cannot be saved is still recorded as found, and the launch's pass applies it")
+    func afindWhoseApplyFailsIsKept() async throws {
+        let (world, invoice, sheet) = try await Self.unsettled()
+        let attempt = try Self.attempt(on: invoice, in: world)
+        let found = Self.later.addingTimeInterval(30)
+        let failing = FailingSave(failures: 1)
+
+        let outcome = try await CorrectionSender(modelContainer: world.container)
+            .settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt, foundAt: found,
+                                     now: CorrectionWorld.now.addingTimeInterval(3_600), save: failing.save)
+
+        guard case .foundNotApplied = outcome else {
+            Issue.record("expected found and not applied, got \(outcome)")
+            return
+        }
+        let waiting = try #require(try world.reread(invoice).correction)
+        #expect(waiting.sentStatus == .sent(route: .foundInTheMailbox, at: found))
+        let message = try #require(try Self.corrections(on: invoice, in: world).first)
+        #expect(message.establishedBy == .foundInTheMailbox)
+        #expect(message.appliedAt == nil)
+
+        let launch = CorrectionWorld.now.addingTimeInterval(7_200)
+        let finished = try await CorrectionSender(modelContainer: world.container).applyAccepted(at: launch)
+        #expect(finished.applied == 1)
+        #expect(try world.reread(invoice).charges == sheet.charges)
+        #expect(try Self.corrections(on: invoice, in: world).map(\.appliedAt) == [launch])
     }
 
     @Test("It did not go out from that state leaves nothing of the send on the correction")
