@@ -217,6 +217,7 @@ extension ProblemKind {
         .heldMoneyNotPlaced: "Held money stuck",
         .reviewNumbersNotReleased: "Numbers still held",
         .acceptedCorrectionNotApplied: "Correction pending",
+        .acceptedCorrectionsNotChecked: "Charges unchecked",
         .correctionSendUnconfirmed: "Send unconfirmed",
         .correctionsUnchecked: "Corrections unread",
         .blankDraftsNotDiscarded: "Blank draft kept",
