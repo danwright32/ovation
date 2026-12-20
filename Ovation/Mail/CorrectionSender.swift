@@ -14,7 +14,8 @@
 //   accepted            the message and the apply in ONE save. Where that save
 //                       fails, the acceptance is saved alone and the launch applies
 //                       it; where that fails too it is left attempting, for Dan.
-//   Gmail said no       the correction goes back to not sent, as it was
+//   Gmail said no       the correction goes back to not sent, as it was, and its
+//                       PDF is taken back once that is saved (`SendPDF`)
 //   no answer at all    left attempting: the client may hold it, so it is neither
 //                       changed nor sent again until Dan says which
 //
@@ -113,9 +114,10 @@ actor CorrectionSender {
         do {
             receipt = try await sender.send(begun.mail)
         } catch let refusal as GmailSendError {
-            return await backToUnsent(invoiceID, saying: Self.sentence(for: refusal))
+            return await backToUnsent(invoiceID, saying: Self.sentence(for: refusal), pdf: begun.pdf)
         } catch let refusal as MailSenderError {
-            return await backToUnsent(invoiceID, saying: "\(refusal.localizedDescription) " + Self.stillWaiting)
+            return await backToUnsent(invoiceID, saying: "\(refusal.localizedDescription) " + Self.stillWaiting,
+                                      pdf: begun.pdf)
         } catch {
             // NO ANSWER. Left attempting, deliberately: the correction may have gone.
             return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell "
@@ -402,7 +404,7 @@ actor CorrectionSender {
     private struct Begun {
         let recipients: [String]
         let mail: OutgoingMail
-        let kept: DocumentReference
+        let pdf: SendPDF
         let figures: SentFigures
         /// When the attempt was written, on the day the page says it was corrected.
         let startedAt: Date
@@ -498,16 +500,14 @@ actor CorrectionSender {
         case .failure(let refusal): return .failure(refusal)
         case .success(let made): prepared = made
         }
-        let documents = DocumentStore(root: prepared.documentsRoot)
-        let kept: DocumentStore.Kept
-        do {
-            kept = try documents.storeNoting(asked.render.bytes, extension: "pdf")
-        } catch {
-            return .failure(Refused(InvoiceMail.notKept(error)))
+        let pdf: SendPDF
+        switch SendPDF.keep(asked.render.bytes, in: prepared.documentsRoot) {
+        case .failure(let notKept): return .failure(Refused(notKept.sentence))
+        case .success(let made): pdf = made
         }
         let attempt = SendAttempt(destination: prepared.recipients,
                                   wasRedirected: asked.settings.destination.isRedirected,
-                                  renderSHA256: asked.render.sha256, startedAt: now, document: kept.reference)
+                                  renderSHA256: asked.render.sha256, startedAt: now, document: pdf.reference)
         do {
             try modelContainer.saveUndoingOnFailure(using: save) { context in
                 // ASKED AGAIN IN THE CONTEXT THE ATTEMPT IS WRITTEN INTO, so what is
@@ -523,32 +523,30 @@ actor CorrectionSender {
             // THE PDF GOES WITH THE ATTEMPT THAT WAS TO NAME IT. The file is kept
             // first so that no saved attempt ever names a PDF that is not on disk,
             // which leaves this one failure holding a file nothing names.
-            var said = (error as? Refused)?.sentence
-                ?? "The send could not be recorded before it started, so nothing was sent"
-            do {
-                try documents.takeBack(kept)
-            } catch {
-                said += ", and the copy of its PDF is left in Ovation's documents folder"
-            }
-            if error is Refused { return .failure(Refused(said)) }
-            return .failure(Refused(said + ": " + error.localizedDescription))
+            let said = (error as? Refused)?.sentence
+                ?? "The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)"
+            return .failure(Refused(pdf.refused(said)))
         }
-        return .success(Begun(recipients: prepared.recipients, mail: prepared.mail, kept: kept.reference,
+        return .success(Begun(recipients: prepared.recipients, mail: prepared.mail, pdf: pdf,
                               figures: asked.render.figures, startedAt: now))
     }
 
-    /// Gmail said no, so nothing went: the correction is not sent, as it was.
-    private func backToUnsent(_ invoiceID: PersistentIdentifier, saying sentence: String) async -> InvoiceSendOutcome {
+    /// Gmail said no, so nothing went: the correction is not sent, as it was, and the
+    /// PDF its attempt named is taken back once that is saved (`SendPDF`).
+    private func backToUnsent(_ invoiceID: PersistentIdentifier, saying sentence: String,
+                              pdf: SendPDF) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
-        do {
+        let notSent = pdf.refused(sentence, onceSaved: {
             try modelContainer.saveUndoingOnFailure { context in
                 invoice(invoiceID, in: context)?.correction?.recordSendState(.notSent)
                 return {}
             }
-            return .refused(sentence)
-        } catch {
+        })
+        switch notSent {
+        case .success(let said): return .refused(said)
+        case .failure(let error):
             return .couldNotTell("\(sentence) Ovation could not record that (\(error.localizedDescription)), "
                 + "so the invoice still says it may have gone out. Answer It did not go out there.")
         }
@@ -568,7 +566,7 @@ actor CorrectionSender {
             }
             let accepted = InvoiceSender.message(.correction, to: begun.recipients, at: sentAt,
                                                  subject: begun.mail.subject, receipt: receipt,
-                                                 kept: begun.kept, figures: begun.figures)
+                                                 kept: begun.pdf.reference, figures: begun.figures)
             accepted.establishedBy = .gmailAccepted
             // THE DAY IS THE PAGE'S, not the day Gmail answered: a send begun just
             // before midnight is accepted after it, and the invoice must go on
