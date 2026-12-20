@@ -75,10 +75,10 @@ final class SentFolderCheck {
 
     static let interval: Duration = .seconds(3_600)
     /// How long a correction's send begun in this session may still be waiting on
-    /// Gmail. Each of Gmail's calls gives up after 30 seconds (backstage's
-    /// `GmailNetworking`), so a send begun longer ago than this has ended, and one
-    /// left unsettled was lost. A send begun before the check started was lost
-    /// with the session it began in.
+    /// Gmail. It must stay longer than the longest a send can take, which ends with
+    /// the timeouts of its Gmail calls (backstage's `GmailNetworking`): a send begun
+    /// longer ago than this has then ended, and one left unsettled was lost. A send
+    /// begun before the check started was lost with the session it began in.
     static let sendUnderWayAtMost: TimeInterval = 600
     /// How long an invoice may stay could not determine before it is raised.
     static let stuckAfter: TimeInterval = 86_400
