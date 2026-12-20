@@ -363,7 +363,8 @@ enum DocumentStoreError: Error, Equatable {
     case pathRefused(String)
     case couldNotWrite(String, String)
     case couldNotRemove(String, String)
-    /// A take back asked without holding the store's write gate, so nothing was removed.
+    /// A take back or removal asked without holding the store's write gate, so
+    /// nothing was removed.
     case gateNotHeld(String)
     /// What the store's records name could not be read, so nothing was removed.
     case recordsUnreadable(String, String)

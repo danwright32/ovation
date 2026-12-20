@@ -55,7 +55,7 @@ enum MissingSentPDFs {
             return
         }
         if problems.open.contains(where: { $0.id == unchecked }) {
-            _ = problems.resolve(unchecked, because: "a later launch could look in the documents folder", now: now)
+            _ = problems.resolve(unchecked, because: "a later launch could check the sent PDFs", now: now)
         }
 
         let id = Problem.identity(kind: .sentPDFsMissing, subject: nil)

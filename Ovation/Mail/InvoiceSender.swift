@@ -165,7 +165,9 @@ actor InvoiceSender {
                 }
                 refusedBeforeGmail = nil
             } catch let notKept as SendPDF.NotKept {
-                refusedBeforeGmail = notKept.sentence
+                // Nothing names the file this send wrote earlier, so it goes as any
+                // refusal's does.
+                refusedBeforeGmail = pdf.refused(notKept.sentence, holding: held)
             } catch RecordNotWritten.removed {
                 refusedBeforeGmail = pdf.refused("That invoice is no longer there, so nothing was sent.", holding: held)
             } catch RecordNotWritten.underway(let sentence) {
