@@ -423,11 +423,7 @@ struct ClientsPresenter: Equatable {
     /// The client's invoices, newest first, undated drafts at the top. A deleted
     /// draft is not one of them.
     private static func lines(of client: Client) -> [InvoiceLine] {
-        client.invoices
-            .filter {
-                if case .deleted = $0.closure { return false }
-                return true
-            }
+        client.invoicesKept
             .sorted { a, b in
                 let left = a.invoiceDate?.dayKey ?? "9999"
                 let right = b.invoiceDate?.dayKey ?? "9999"
