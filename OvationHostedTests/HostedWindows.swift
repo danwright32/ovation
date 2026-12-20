@@ -106,7 +106,9 @@ enum HostedWindows {
     static let releaseDeadline: Duration = .seconds(2)
 
     /// Runs one case under its own scope, then closes what it put up and fails it
-    /// for any other window it left open and for any window it made still held.
+    /// for any other window it left open and for any window it made still held,
+    /// except one AppKit handed its window moved event, which macOS holds itself
+    /// and which is reported through `report` instead.
     @MainActor
     static func run(_ test: String, releaseDeadline: Duration = HostedWindows.releaseDeadline,
                     report: (String) -> Void = { print($0) },
@@ -261,7 +263,8 @@ enum HostedWindows {
 /// titled window, and a borderless one cannot become key.
 ///
 /// Each one is noted, weakly, by the case it is made in, so the case is failed if
-/// it is still held once the case has ended.
+/// it is still held once the case has ended, unless AppKit handed it its window
+/// moved event, when it is reported instead.
 class HostedWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
@@ -306,7 +309,9 @@ class HostedWindow: NSWindow {
 }
 
 /// Closes every window a case put up however it ends, and fails a case that leaves
-/// any other window open. Carried by every hosted suite.
+/// any other window open or any `HostedWindow` it made still held once released,
+/// apart from one AppKit handed its window moved event, which is reported. Carried
+/// by every hosted suite.
 struct LeavesNoWindow: SuiteTrait, TestTrait, TestScoping {
     var isRecursive: Bool { true }
 
@@ -323,6 +328,7 @@ struct LeavesNoWindow: SuiteTrait, TestTrait, TestScoping {
 
 extension Trait where Self == LeavesNoWindow {
     /// Closes every window a case put up however it ends, and fails a case that
-    /// leaves any other window open.
+    /// leaves any other window open or any `HostedWindow` it made still held, apart
+    /// from one AppKit handed its window moved event, which is reported.
     static var leavesNoWindow: Self { LeavesNoWindow() }
 }
