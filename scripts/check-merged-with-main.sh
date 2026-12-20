@@ -20,13 +20,19 @@
 # added inside an existing check is the rule that judges.
 #
 # HOW THE MERGE IS MADE, without touching the working tree: `git merge-tree
-# --write-tree` of HEAD and origin/main, whose result is written into a scratch
-# folder as a git work tree of its own. It borrows this clone's objects through
-# an alternates file and holds nothing else of it: no refs, no hooks, no
-# config. It has an index because check-prd-citations.sh lists files with git
-# ls-files. merge-tree writes the merged blobs and trees into this clone's
-# object store, which is the one lasting trace, and git's own collection of
-# unreferenced objects removes them. The folder is removed on every exit.
+# --write-tree` of HEAD and origin/main, made a commit with commit-tree and
+# checked out as a detached worktree of this clone in a scratch folder (no
+# checkout hook runs: it is added with --no-checkout and written by read-tree).
+# A WORKTREE, NOT A COPY, measured: the first version wrote the tree into a
+# repository of its own, and check-plan-claims.sh refused there, because the
+# sibling install check it runs finds Overture beside this clone's PRIMARY
+# checkout, which it asks git for, and a separate repository has none. As a
+# worktree, every question a check asks git about where it lives is answered as
+# it is for the branch, and git ls-files works for check-prd-citations.sh.
+# merge-tree and commit-tree write objects into this clone's store, which git
+# collects as unreferenced. The worktree is removed from git's list and the
+# folder deleted on every exit; a run killed outright leaves an entry that
+# `git worktree prune` clears.
 #
 # IT DOES NOT FETCH. origin/main is whatever this clone last fetched, and the
 # commit it merged with is printed. A fetch would move a ref every worktree of
@@ -62,8 +68,8 @@
 #
 # EACH CHECK RUNS WITH NO INHERITED GIT_DIR and no OVATION_ seam but the two
 # that say where this Mac's sibling checkouts live. git exports GIT_DIR to its
-# hooks, and an inherited one beats the scratch tree's own .git, and a seam set
-# for the branch run would point a check back at the branch.
+# hooks, and an inherited one beats the scratch worktree's own .git, and a seam
+# set for the branch run would point a check back at the branch.
 #
 # Seams: OVATION_REPO_ROOT, the clone to judge; OVATION_MERGE_WITH, the ref to
 # merge with, origin/main unless set.
@@ -190,17 +196,32 @@ if [ -z "${SCRATCH}" ] || [ ! -d "${SCRATCH}" ]; then
     echo "REFUSED: no scratch folder could be made to write the merged tree into."
     exit 4
 fi
-cleanup() { [ -n "${SCRATCH}" ] && [ -d "${SCRATCH}" ] && rm -rf "${SCRATCH}"; }
-trap cleanup EXIT
-WORKTREE="${SCRATCH}/tree"
+WORKTREE="${SCRATCH}/$(basename "${SCRATCH}")"
 RESULTS="${SCRATCH}/results"
+ADDED=""
+cleanup() {
+    if [ -n "${ADDED}" ] && ! clean_git -C "${REPO_ROOT}" worktree remove --force "${WORKTREE}" >/dev/null 2>&1; then
+        echo "NOTE: the scratch worktree ${WORKTREE} could not be removed from git's list;"
+        echo "    git worktree prune clears it once the folder is gone."
+    fi
+    [ -n "${SCRATCH}" ] && [ -d "${SCRATCH}" ] && rm -rf "${SCRATCH}"
+}
+trap cleanup EXIT
 mkdir -p "${RESULTS}"
 
-OBJECTS="$(git_here rev-parse --path-format=absolute --git-path objects)"
-if ! clean_git init -q -b merged "${WORKTREE}" >/dev/null 2>&1 \
-   || ! printf '%s\n' "${OBJECTS}" > "${WORKTREE}/.git/objects/info/alternates" \
-   || ! clean_git -C "${WORKTREE}" read-tree --reset -u "${TREE}"; then
-    echo "REFUSED: the merged tree ${TREE} could not be written into ${SCRATCH}."
+# The merge as a commit, so the tree can be checked out as a worktree. Its
+# identity is the gate's and it is never signed: nothing names it, and git
+# collects it with the rest of what merge-tree wrote.
+if ! COMMIT="$(git_here -c user.name="Ovation push gate" -c user.email="push-gate@localhost" \
+        commit-tree --no-gpg-sign -p "${HEAD_SHA}" -p "${MAIN_SHA}" \
+        -m "The branch merged with ${MAIN_REF}, for the push gate" "${TREE}")" \
+   || ! git_here worktree add --detach --no-checkout -q "${WORKTREE}" "${COMMIT}" >/dev/null 2>&1; then
+    echo "REFUSED: the merged tree ${TREE} could not be made into a worktree at ${WORKTREE}."
+    exit 4
+fi
+ADDED=1
+if ! clean_git -C "${WORKTREE}" read-tree --reset -u HEAD; then
+    echo "REFUSED: the merged tree ${TREE} could not be written into ${WORKTREE}."
     exit 4
 fi
 
@@ -219,8 +240,9 @@ while IFS= read -r name; do
     fi
 done < <(grep -oE "${GATE_RE}" "${WORKTREE}/${GATE}" | awk '{print $2}')
 
-# What the checks inherit: no git location and no tree seam, but where this
-# Mac's siblings are, as the branch run would find them.
+# What the checks inherit: no git location and no tree seam. The two seams
+# that say where this Mac's siblings are describe the machine, not a tree, so
+# they pass through as the branch run had them.
 CHILD_ENV=(-u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE -u GIT_OBJECT_DIRECTORY
            -u GIT_COMMON_DIR -u GIT_NAMESPACE -u GIT_ALTERNATE_OBJECT_DIRECTORIES -u GIT_PREFIX)
 while IFS= read -r var; do
@@ -229,12 +251,6 @@ while IFS= read -r var; do
         OVATION_*) CHILD_ENV+=(-u "${var}") ;;
     esac
 done < <(compgen -e)
-if [ -z "${OVATION_SIBLING_ROOT:-}" ] && SIBLINGS="$(sibling_root "${REPO_ROOT}" 2>/dev/null)"; then
-    CHILD_ENV+=("OVATION_SIBLING_ROOT=${SIBLINGS}")
-fi
-if [ -z "${OVATION_SIBLING_SEARCH_ROOTS:-}" ] && SEARCH="$(sibling_search_roots "${REPO_ROOT}" 2>/dev/null)"; then
-    CHILD_ENV+=("OVATION_SIBLING_SEARCH_ROOTS=${SEARCH}")
-fi
 
 for name in ${NAMES[@]+"${NAMES[@]}"}; do
     if [ ! -x "${WORKTREE}/scripts/${name}" ]; then

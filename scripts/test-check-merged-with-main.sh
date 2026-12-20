@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "merged with main tests" 33
+harness_begin "merged with main tests" 35
 
 CHECK="scripts/check-merged-with-main.sh"
 require_target "$CHECK"
@@ -37,6 +37,7 @@ write_fixture_scripts() {
 cd "$(dirname "$0")/.." || exit 4
 files="$(git ls-files app)"
 echo "scanned $(printf '%s\n' "$files" | grep -c .) tracked file(s) under app"
+echo "common $(git rev-parse --path-format=absolute --git-common-dir)"
 found=0
 while IFS= read -r word; do
     [ -n "$word" ] || continue
@@ -134,6 +135,13 @@ check "and the check classified as excluded never ran on the merged tree" \
     "$(printf '%s\n' "$OUT1" | grep -c 'check-machine.sh')" "0"
 check "and the scratch folder it wrote the merged tree into is gone afterwards" \
     "$(ls -A "$WORK/tmp1" | grep -c .)" "0"
+check "and so is its entry in git's list of worktrees" \
+    "$(git -C "$R1" worktree list | grep -c .)" "1"
+# A check that asks git where its checkout lives (the sibling checks find Downbeat
+# and Overture beside the PRIMARY checkout that way) must be told this clone's,
+# never the scratch folder's.
+check "and a check asking git where its repository lives is told this clone's" \
+    "$(printf '%s\n' "$OUT1" | grep -cxF "    | common $(git -C "$R1" rev-parse --path-format=absolute --git-common-dir)")" "1"
 
 # git exports GIT_DIR to its hooks. Every git question here and in the checks it
 # runs must still be about the repository and tree it names.
