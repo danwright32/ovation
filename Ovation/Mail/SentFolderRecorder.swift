@@ -14,7 +14,8 @@
 // where the message went survives, and it is not read at all.
 //
 // A SHARED NUMBER IS A REFUSAL, NEVER A PICK (L521), and as ovation#45 decided, it
-// writes could not determine on every unsettled draft on it. It is DECIDED FROM THE
+// writes could not determine on every unsettled draft on it, except a draft Dan
+// marked unsent while his answers stand (below). It is DECIDED FROM THE
 // STORE, before Gmail is asked and whether or not Gmail can be read
 // (`recordSharedNumber`): no message could say which of two invoices went, so the
 // mailbox has nothing to add. The table above is about what a reading of Gmail
@@ -108,8 +109,9 @@ actor SentFolderRecorder: SentFolderRecording {
     }
 
     /// Writes the shared number rule for `number`, decided from the store before Gmail
-    /// is asked: every unsettled draft on it becomes could not determine. Returns how
-    /// many invoices changed.
+    /// is asked: every unsettled draft on it becomes could not determine, except one
+    /// Dan marked unsent while `dansAnswersStand` holds. Returns how many invoices
+    /// changed.
     func recordSharedNumber(_ number: Int64, now: Date) throws -> Int {
         try modelContainer.saveUndoingOnFailure { context in
             let onIt = try Self.carriers(of: number, in: context)
