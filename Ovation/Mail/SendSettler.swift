@@ -36,8 +36,9 @@ actor SendSettler {
             // A correction holds the tax status the invoice went out with, and a draft
             // follows its client's instead, so the two would stop agreeing.
             guard invoice.correction == nil else { throw SendSettleRefusal.correctionIsWaiting }
-            // A DRAFT AGAIN, so it follows its client's tax status again (ovation#482).
-            invoice.recordSendState(.notSent)
+            // A DRAFT AGAIN, so it follows its client's tax status again (ovation#482),
+            // recorded as his answer so the hourly Gmail check leaves it (ovation#933).
+            invoice.recordDansAnswerNotSent()
             return {}
         }
     }
