@@ -217,6 +217,7 @@ extension ProblemKind {
         .heldMoneyNotPlaced: "Held money stuck",
         .reviewNumbersNotReleased: "Numbers still held",
         .acceptedCorrectionNotApplied: "Correction pending",
+        .acceptedCorrectionsNotChecked: "Charges unchecked",
         .correctionSendUnconfirmed: "Send unconfirmed",
         .correctionsUnchecked: "Corrections unread",
         .blankDraftsNotDiscarded: "Blank draft kept",
@@ -391,6 +392,13 @@ struct Problem: Identifiable, Equatable, Codable, Sendable {
     let firstRaised: Date
     var lastRaised: Date
     var occurrences: Int
+    /// When it last came up to be shown: raised new, shown again or reopened. A
+    /// quiet update leaves it, so the problem keeps its place in the list. Nil on
+    /// a record written before it existed, which is placed by `lastRaised`.
+    var lastSurfaced: Date? = nil
+
+    /// Where the list places it, newest first.
+    var placedAt: Date { lastSurfaced ?? lastRaised }
 
     /// Dan has seen it. It stops being presented at launch and stays in the list.
     var acknowledgedAt: Date?

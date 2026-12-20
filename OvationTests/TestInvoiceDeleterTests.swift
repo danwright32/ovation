@@ -6,8 +6,9 @@ import Testing
 /// ovation#1017, PRD 1f. Which invoice is a test invoice, and what deleting one
 /// removes, refuses and reports.
 ///
-/// THE STORE IS ON DISK wherever a kept PDF is in play, because whether a file is
-/// still pointed at is read from the store's own file, as the app reads it.
+/// THE STORE IS ON DISK only where a test reads what the store file still points
+/// at, because the app reads that from the store's own file. The cases that stub
+/// that read use an in memory store.
 @MainActor
 struct TestInvoiceDeleterTests {
 
@@ -72,6 +73,29 @@ struct TestInvoiceDeleterTests {
                 "changing the client's \(changed) made a real invoice read as a test invoice")
         #expect(!sentToTheOneThatChanged.isATestInvoice)
         #expect(toDan.isATestInvoice, "a send to somebody else became the client's when the client moved")
+    }
+
+    @Test("once an address the client used before is removed, an invoice sent only there is a test invoice, and one that also reached the client is not (ovation#1055)")
+    func removingAnAddressUsedBeforeMakesItsSendsTests() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let mistaken = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
+        let together = Self.invoice(in: context, number: 1_124, sentTo: [[Self.dansOwn, "accounts@client.example"]])
+        for invoice in [mistaken, together] {
+            let client = try #require(invoice.client)
+            client.setEmail(Self.dansOwn)
+            client.setEmail("booker@client.example")
+        }
+        #expect(mistaken.whyItIsNotATestInvoice == .reachedTheClient,
+                "the address the client used before did not count as the client's")
+
+        for invoice in [mistaken, together] {
+            #expect(try #require(invoice.client).forgetPastAddress(Self.dansOwn))
+        }
+
+        #expect(mistaken.isATestInvoice)
+        #expect(together.whyItIsNotATestInvoice == .reachedTheClient)
+        // The Sent folder match asks the same addresses (`SentFolderRecorder`).
+        #expect(!(try #require(mistaken.client)).ownAddresses.areAmong([Self.dansOwn]))
     }
 
     @Test("an invoice never sent is not a test invoice")
@@ -282,7 +306,7 @@ struct TestInvoiceDeleterTests {
     @Test("with no documents folder, or a store that cannot say what it still points at, no file is removed and each is reported")
     func nothingIsRemovedOnAGuess() async throws {
         try await ScratchStore.with("delete-test-no-check") { url in
-            let container = try OvationSchema.container(at: url)
+            let container = try OvationSchema.container(inMemory: true)
             let documents = Self.documents(beside: url)
             let context = ModelContext(container)
             let one = try documents.store(Data("one".utf8), extension: "pdf")

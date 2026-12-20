@@ -65,6 +65,22 @@ and counts each apart:
   never stand in for the list above.
 - **KNOWN NOT SENT**: numbers of numbered drafts Dan confirms never went.
 
+**A correction's own search, and a fourth list** (ovation#1002, Dan's Q4 on ovation#952). A
+correction Ovation began sending and never heard back about is settled by the hourly check
+when the correction's own search finds it in Sent: `SentFolderMatch.readCorrection`, the
+phrase `Corrected invoice <number>` in Sent and Drafts, judged as above. The app also counts
+only a message sent after that correction's send began, to an address it went to; the probe
+knows neither, so it asks from any moment and about nobody. It is measured only where the
+fourth list is given:
+
+- **CORRECTED BY OVATION** (`--corrected`, optional): numbers of invoices Ovation sent a
+  correction for that went. The correction's search must find a sent message for each.
+
+Given it, the correction's search is also run for every number in the three lists above,
+which must therefore be invoices never corrected, and it must find no sent message for any of
+them: that is the measure of the first send, whose subject is the same phrase without
+`Corrected`, never answering for a correction.
+
 **The draft control.** Unless the mailbox already holds an abandoned draft for one of the
 sent numbers, Dan makes one by hand before the run: a new Gmail draft whose subject is
 `Invoice <one sent number>`, left unsent. Without at least one draft candidate, the
@@ -84,6 +100,11 @@ Each mark is decided from the totals the probe prints.
 | Labels present | candidate responses with no `labelIds` field | zero (each one is reported by id) |
 | Recipients present | candidates accepted as sent whose To, Cc and Bcc headers carried no address that could be read | zero (each one is reported by id) |
 | Enough cases | numbers given in each list, counted apart | at least 3 SENT FROM OUTSIDE OVATION, at least 2 SENT BY OVATION, at least 3 KNOWN NOT SENT, or UNMEASURED |
+| Correction found | CORRECTED BY OVATION numbers whose correction search has at least one candidate accepted as sent | every one of them (zero misses); judged only where the list is given |
+| Correction told apart | numbers of the three lists above whose correction search has any candidate accepted as sent | zero; judged only where CORRECTED BY OVATION is given |
+
+The candidates of a correction search are held to Drafts refused, Labels present and
+Recipients present, and counted toward Drafts seen, as every other candidate is.
 
 No count of Ovation's own sends makes up for too few sent from outside it: the control
 and the outside lists are never added together.
@@ -111,6 +132,14 @@ it. The key and the domain live in `Ovation/Mail/SentMatchProbePass.swift`, whic
 and the probe compiles through a symlink. A missed mark, an UNMEASURED run, or a run that
 could not read Gmail records nothing.
 
+**A lost correction waits on a pass of its own** (ovation#1002). The hourly check settles a
+lost correction from Gmail only once a run given CORRECTED BY OVATION numbers has met every
+mark, its two about the correction's search included. That run records a second key beside the
+first, `mail.sent-match-probe.corrections-passed-at`, read back the same way, and prints
+`Recorded the corrections' pass where Ovation reads it`. A run given none records the first key
+only and prints `Corrections: not measured`, and until a run records the second, a lost
+correction stays waiting for Dan's answer on the invoice.
+
 ## What each outcome decides (the plan's kill conditions)
 
 - **Every mark met**: the found in the mailbox route ships as PRD 5.10a writes it, and the
@@ -128,6 +157,8 @@ could not read Gmail records nothing.
   those two booleans.
 - **A draft accepted, or a missing `labelIds` field**: the shared predicate or the requested
   format is wrong, and nothing ships on it until that is fixed in backstage.
+- **A miss under Recipients present**: Gmail did not return the To, Cc and Bcc headers, so
+  Ovation would record nothing from Gmail Sent. Nothing ships on that path until it does.
 - **UNMEASURED**: not a pass. Add the cases or the draft control and run again.
 
 ## How to run it again
@@ -136,7 +167,10 @@ The command, its exit codes and its header are the probe's own (`scripts/measure
 ovation#41; named `measure-` so `scripts/test-output-privacy.sh` counts it among the scripts it
 must cover). Each list is invoice numbers separated by commas, or `""` for none:
 
-    bash scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
+    bash scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers> \
+        --corrected <numbers>
+
+`--corrected` may be left out, which leaves the correction's search unmeasured (above).
 
 What the reading came to beside each number is reported and not judged. It is the reading
 with the addressee not judged, so it is not what the app would record: the app also ignores a
@@ -150,7 +184,7 @@ outcome (L11):
 | 2 | UNMEASURED: every mark that could be judged was met, but a case count or the draft control is short |
 | 3 | could not run: Gmail could not be read, there is no sign in, or the probe did not build, so nothing was judged |
 | 4 | used wrongly: an argument is missing or malformed, or a run over a stand in for Gmail names no domain for its pass |
-| 5 | every mark met, but the pass could not be recorded where Ovation reads it, so the app still records nothing |
+| 5 | every mark met, but the pass, or the corrections' pass, could not be recorded where Ovation reads it |
 
 **A missed mark wins over UNMEASURED.** A run that misses a mark and is also short of cases
 exits 1, because the miss is a finding whatever else is short, and an exit of 2 would hide it

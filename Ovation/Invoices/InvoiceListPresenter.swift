@@ -535,10 +535,12 @@ final class InvoiceListPresenter {
         // drafted because a corporate client's accounts payable needs the
         // paperwork, and a bare 0.00 in a column of money reads as a fault.
         if total == .zero { return "comped" }
+        // A TOTAL BELOW ZERO KEEPS ITS MINUS, written as the screen and the page
+        // write it (Dan, 2026-12-16, ovation#983).
         guard invoice.paymentState == .partlyPaid else {
-            return PDFText.amount(total)
+            return PDFText.signed(total, dollarSign: false)
         }
-        return PDFText.amount(due) + " owed of " + PDFText.amount(total)
+        return PDFText.amount(due) + " owed of " + PDFText.signed(total, dollarSign: false)
     }
 
     /// The exact thing to do about this row, or nil where the band means there is

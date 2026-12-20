@@ -278,3 +278,5 @@ test-package-resolution.sh	suite
 design-score.sh	tool	Run by a person, or the session working in a design milestone, to score a settled screen as built against its settled design and, with --pr, post the score on the pull request (ovation#760). It needs the shared Playwright and the app build, so no gate can run it. test-design-score.sh covers its order, stops and exit code with stand ins for both.
 test-design-score.sh	suite	
 test-settled-designs.sh	suite	
+check-merged-with-main.sh	gated	Run by the push gate, last of its checks. Runs every gate check scripts/merged-tree-checks.tsv marks merged on the branch merged with origin/main, written into a scratch folder, and names the check and the main commit the branch breaks, so a rule main gained after the branch was cut is caught at push rather than in CI (ovation#1068). test-check-merged-with-main.sh drives every outcome over throwaway repositories, and holds the real gate to the list.
+test-check-merged-with-main.sh	suite	

@@ -49,15 +49,18 @@ enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case correction
 }
 
-/// What a correction's message rests on: Gmail accepting it, or Dan saying it went
-/// after a send Ovation never heard the answer to. Kept apart so no reader takes
-/// his answer for a send Ovation saw. Its raw value is stored.
+/// What a correction's message rests on: Gmail accepting it, the message found in
+/// Gmail's Sent folder after a send Ovation never heard the answer to, or Dan
+/// saying it went. Kept apart so no reader takes his answer for a send Ovation
+/// saw. Its raw value is stored.
 enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
     case gmailAccepted = "gmail-accepted"
+    /// Seen in Gmail's Sent folder by the correction's own search (ovation#1002).
+    case foundInTheMailbox = "found-in-the-mailbox"
     case danSaidSo = "dan-said-so"
 }
 
-extension OvationSchemaV15 {
+extension OvationSchemaV16 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -137,4 +140,4 @@ extension SentMessageKind {
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV15.SentMessage
+typealias SentMessage = OvationSchemaV16.SentMessage

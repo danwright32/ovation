@@ -126,7 +126,7 @@ struct InvoiceDocumentTests {
                     "\(name): the discount")
             #expect(row("Payments received") == (figures.paid == .zero ? nil : PDFText.money(-figures.paid)),
                     "\(name): what was paid")
-            if figures.paid == .zero {
+            if figures.paid == .zero && figures.total >= .zero {
                 #expect(row("Total due") == PDFText.money(figures.total), "\(name): the total")
                 #expect(figures.owed == figures.total, "\(name): with nothing paid, all of it is owed")
             } else {
@@ -190,7 +190,8 @@ struct InvoiceDocumentTests {
 
     /// A referral credit larger than the charges takes the total below nothing.
     /// That invoice may not be sent, but its page is still drawn for review, and
-    /// it must not ask for a negative amount at either end.
+    /// it must not ask for a negative amount at either end. Its total is still
+    /// printed as it is (ovation#983), so the foot ends on what is owed beneath it.
     @Test("an invoice whose total is below nothing says $0.00 due at the head and the foot alike")
     func belowNothingHeadAndFootAgree() throws {
         let context = try Self.store()
@@ -203,7 +204,36 @@ struct InvoiceDocumentTests {
 
         #expect(document.amountDueLabel == "Amount due")
         #expect(document.amountDue == "$0.00")
-        #expect(document.money.last == ["Total due", "$0.00"])
+        #expect(document.money.last == ["Balance due", "$0.00"])
+    }
+
+    /// ovation#983, Dan 2026-12-16: a total below zero shows its true negative, the
+    /// same on the list, the invoice screen and the page. The ordinary $250.00 shoot
+    /// with a correction of minus $500.00: a subtotal of -$250.00, -$22.19 of tax,
+    /// and -$272.19. What is owed still reads $0.00 (ovation#959, ovation#971), so
+    /// the foot prints the total and then what is owed, as it does once money is
+    /// applied, rather than one row standing for both.
+    @Test("a draft below zero prints its true negative total, its lines add up to it, and it owes $0.00")
+    func belowZeroLinesAddUpToTheTotal() throws {
+        let context = try Self.store()
+        let invoice = try Self.ordinary(context)
+        invoice.add(LineItem.flat(Money(dollars: -500), describedAs: "Correction"))
+        try #require(invoice.total.price.map { $0 < .zero } == true, "the fixture no longer totals below zero")
+
+        let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
+        func row(_ label: String) throws -> Int64 {
+            let printed = try #require(document.money.first { $0.first == label }?.last, "no \(label) row")
+            return try InvoiceFixtures.cents(printed: printed)
+        }
+        let taxRow = try #require(document.money.first { $0.first?.hasPrefix("Sales tax") ?? false }?.last)
+
+        #expect(document.money.first { $0.first == "Total" } == ["Total", "-$272.19"])
+        let lines = try document.items.map { try InvoiceFixtures.cents(printed: try #require($0.last)) }
+            .reduce(0, +)
+        #expect(try row("Subtotal") == lines)
+        #expect(try row("Total") == lines + (try InvoiceFixtures.cents(printed: taxRow)))
+        #expect(document.amountDue == "$0.00")
+        #expect(document.money.last == ["Balance due", "$0.00"])
     }
 
     @Test("an invoice below zero with a deposit on it is never headed Paid in full, and says $0.00 due")
@@ -220,6 +250,39 @@ struct InvoiceDocumentTests {
         #expect(document.amountDueLabel == "Amount due")
         #expect(document.amountDue == "$0.00")
         #expect(document.money.last == ["Balance due", "$0.00"])
+    }
+
+    /// PRD 11t (ovation#1059). A date is a demand, and nothing is being demanded, so
+    /// the head says Amount due $0.00 and stops, as the message says nothing is due.
+    @Test("an invoice that comes to $0.00 with nothing paid reads Amount due $0.00 with no date under it")
+    func nothingDueHasNoDate() throws {
+        let context = try Self.store()
+        let comped = try InvoiceFixtures.invoice("Comped, zero", in: context)
+        // ovation#1019's case: a referral credit covering every charge, nothing paid.
+        let covered = try InvoiceFixtures.invoice("Tax exempt", in: context)
+        covered.referralCredit = ReferralCredit(hours: Hours(hundredths: 100), at: Money(dollars: 250),
+                                                earnedFrom: nil)
+        try #require(covered.total.price == Money.zero, "the fixture no longer comes to exactly nothing")
+
+        for invoice in [comped, covered] {
+            try #require(invoice.amountPaid == .zero, "the fixture has money on it")
+            let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
+            #expect(document.amountDueLabel == "Amount due")
+            #expect(document.amountDue == "$0.00")
+            #expect(document.dueLine == "")
+        }
+    }
+
+    @Test("an invoice with money owed keeps its due date, and one paid in full keeps the day it was paid")
+    func owedAndPaidKeepTheirLine() throws {
+        let context = try Self.store()
+        let owed = try InvoiceDocument(invoice: try Self.ordinary(context), footer: .fixed)
+        let paid = try InvoiceDocument(invoice: try InvoiceFixtures.invoice("Paid in full", in: context),
+                                       footer: .fixed)
+
+        #expect(owed.dueLine == "by November 8, 2026")
+        #expect(paid.amountDueLabel == "Paid in full")
+        #expect(paid.dueLine == "paid February 12, 2027")
     }
 
     @Test("an invoice with money still owed states what is owed as its amount due at the head and the foot")

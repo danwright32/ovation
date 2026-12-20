@@ -16,6 +16,18 @@ final class ProblemsStore {
     private var problems: [String: Problem] = [:]
     private var order: [String] = []
     private var journalHasFailed = false
+    /// When this session last wrote each problem to the journal. Empty after a load,
+    /// so the first repeat of a launch is always written.
+    private var lastWritten: [String: Date] = [:]
+
+    /// A quiet repeat that leaves the sentence as it was changes only the count
+    /// and the time, so it is written at most this often per problem. The journal
+    /// is append only and checks repeat hourly, so writing every one grows it by
+    /// a record an hour for as long as a condition lasts. On a reload the count
+    /// and time can be behind by up to this much. The count is not shown, and the
+    /// time places a problem in the list only for a record written before
+    /// `lastSurfaced` existed.
+    static let quietRewriteInterval: TimeInterval = 86_400
 
     init(journal: ProblemsJournal) {
         self.journal = journal
@@ -36,29 +48,53 @@ final class ProblemsStore {
     ///
     /// Raising a resolved condition REOPENS it: resolution is a statement about a
     /// moment, not a promise about the future.
+    ///
+    /// `ifOpenAndRead` has no default, so every raiser decides what a repeat of a
+    /// problem Dan has already read does, and none keeps a stale sentence by
+    /// skipping the raise to avoid showing it again.
     @discardableResult
-    func raise(kind: ProblemKind, subject: String?, sentence: String, now: Date) -> Problem {
+    func raise(kind: ProblemKind, subject: String?, sentence: String, now: Date,
+               ifOpenAndRead: RepeatOfRead) -> Problem {
         let id = Problem.identity(kind: kind, subject: subject)
 
         var problem: Problem
+        var unwritten = false
         if var existing = problems[id] {
+            let staysRead = existing.isOpen && ifOpenAndRead == .updateQuietly
+            unwritten = staysRead && existing.sentence == sentence
+                && lastWritten[id].map { now.timeIntervalSince($0) < Self.quietRewriteInterval } == true
+            if staysRead {
+                existing.lastSurfaced = existing.placedAt
+            } else {
+                existing.acknowledgedAt = nil
+                existing.lastSurfaced = now
+            }
             existing.occurrences += 1
             existing.lastRaised = now
             existing.sentence = sentence
             existing.resolvedAt = nil
             existing.resolutionReason = nil
-            existing.acknowledgedAt = nil
             problem = existing
         } else {
             problem = Problem(id: id, kind: kind, subject: subject, sentence: sentence,
-                              firstRaised: now, lastRaised: now, occurrences: 1,
+                              firstRaised: now, lastRaised: now, occurrences: 1, lastSurfaced: now,
                               acknowledgedAt: nil, resolvedAt: nil, resolutionReason: nil)
             order.append(id)
         }
 
         problems[id] = problem
-        record(.raised, problem, now: now)
+        if !unwritten { record(.raised, problem, now: now) }
         return problem
+    }
+
+    /// What raising a problem that is still open and already read does to it.
+    /// A problem that is closed, resolved or closed by being read, is reopened
+    /// and shown either way.
+    enum RepeatOfRead {
+        /// Its sentence, time and count change, and it stays read.
+        case updateQuietly
+        /// It is shown again, as if new.
+        case showAgain
     }
 
     /// Dan has seen it. It stops being presented and stays in the list.
@@ -116,6 +152,7 @@ final class ProblemsStore {
 
         problems = [:]
         order = []
+        lastWritten = [:]
         for record in records {
             if problems[record.problem.id] == nil { order.append(record.problem.id) }
             problems[record.problem.id] = record.problem
@@ -145,6 +182,7 @@ final class ProblemsStore {
     private func record(_ action: ProblemJournalAction, _ problem: Problem, now: Date) {
         do {
             try journal.append(ProblemJournalRecord(action: action, problem: problem))
+            lastWritten[problem.id] = now
         } catch {
             noteJournalFailure(now: now)
         }

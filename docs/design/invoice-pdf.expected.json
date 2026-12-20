@@ -184,7 +184,7 @@
           {"kind": "Photography", "shoot": "Company showcase", "venue": "Yarrow Street Studios", "date": "January 9, 2027", "hours": 1, "rate": 0, "amount": 0}
         ]
       },
-      "head": {"label": "Amount due", "amount": "$0.00", "due": "by January 23, 2027"},
+      "head": {"label": "Amount due", "amount": "$0.00", "due": ""},
       "strip": [
         ["Bill to", "Yarrow Street Collective"],
         ["Invoice", "1127"],

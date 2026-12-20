@@ -8,6 +8,8 @@
 //   accepted              kept: the message recorded names it
 //   no answer at all      kept: the attempt names it, and the client may hold it
 //   refused, anywhere     taken back: nothing went, so nothing will name it
+//   refused as underway   kept: the send already under way kept the same page,
+//                         so its attempt can name this file
 //
 // TAKEN BACK ONLY ONCE NOTHING NAMES IT. A send that saved an attempt naming the PDF
 // saves its not sent state first, and the file goes only once that save is through.
