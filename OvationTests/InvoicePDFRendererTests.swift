@@ -182,6 +182,20 @@ struct InvoicePDFRendererTests {
         }
     }
 
+    /// PRD 11t (ovation#1059). Read from the file, because an empty line handed to the
+    /// renderer could still be drawn as something.
+    @Test("a page that comes to $0.00 with nothing paid prints no due date, and a page with money owed prints its own")
+    func nothingDuePrintsNoDate() throws {
+        func words(_ label: String) throws -> String {
+            let pdf = try #require(PDFDocument(data: try Self.render(label)))
+            return (pdf.string ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let comped = try words("Comped, zero")
+        #expect(comped.contains("$0.00"))
+        #expect(!comped.contains("January 23, 2027"), "the comped page still prints its due date")
+        #expect(try words("Ordinary").contains("by November 8, 2026"))
+    }
+
     /// Plan A4: every line item reads in order on one line. Found by position, not by the
     /// whole page's reading order: each row's description is located on the page, and the
     /// text in a full width band at that height must hold the row's cells left to right.

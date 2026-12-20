@@ -250,7 +250,7 @@ struct InvoiceCorrectorTests {
         #expect(InvoiceChargesRefusal.onlyShoot.sentence.contains("cancel the invoice"))
     }
 
-    @Test("Remove shoot from the screen takes the shoot and its line off the correction, and never the only shoot")
+    @Test("Remove shoot from the screen takes the shoot and its line off the correction, and never the only shoot, which says to cancel the invoice")
     func theScreenRemovesAShoot() async throws {
         let world = try World()
         let invoice = world.sentInvoice()
@@ -269,6 +269,8 @@ struct InvoiceCorrectorTests {
         await #expect(throws: InvoiceChargesRefusal.onlyShoot) {
             try await world.corrector().make(.removeShoot(concert.id), on: id, day: World.today)
         }
+        #expect(await CorrectInvoice.run(.removeShoot(concert.id), on: id, container: world.container, now: World.now)
+                    == "This is the invoice's only shoot, so it stays. If the shoot did not happen, discard the correction and cancel the invoice.")
         #expect(try #require(try world.reread(invoice).correction).charges == held)
         #expect(try world.reread(invoice).charges == sent, "the sent invoice moved")
     }

@@ -684,7 +684,7 @@ extension InvoiceMail {
     ///   - amountDue: the page's own figure: what is still owed, or the total where
     ///     it is paid in full.
     ///   - dueLine: the page's own line beside it, "by June 3, 2026" or
-    ///     "paid May 25, 2026".
+    ///     "paid May 25, 2026", or empty where the page draws none.
     ///   - alreadyPaid: whether money already on the invoice counts toward it.
     ///   - comesToNothing: whether the corrected invoice comes to $0.00. With no
     ///     money counted toward it, nothing is due, so the message gives no due
@@ -708,6 +708,7 @@ extension InvoiceMail {
         } else if alreadyPaid {
             figure = "It now comes to \(total), and \(amountDue) is still outstanding, due \(dueLine)."
         } else if comesToNothing {
+            // The page draws no due date here either (PRD 11t).
             figure = "It now comes to \(total), so nothing is due."
         } else {
             figure = "It now comes to \(total) and is due \(dueLine)."

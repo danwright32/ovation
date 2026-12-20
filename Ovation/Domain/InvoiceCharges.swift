@@ -400,7 +400,8 @@ extension InvoiceCharges {
     /// the price follows the shoots left.
     ///
     /// THE LAST SHOOT STAYS. An invoice whose only shoot did not happen is
-    /// cancelled, and taking the shoot off would leave an invoice for nothing.
+    /// canceled, or deleted while it is a draft, and taking the shoot off would
+    /// leave an invoice for nothing.
     ///
     /// THE DATES STAY AS THEY ARE, the invoice date and the due date both: a shoot
     /// that did not happen does not change when the invoice was issued.
@@ -598,6 +599,13 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
         case .notWrittenHere:
             return "That change is not one Ovation makes this way, so nothing was saved."
         }
+    }
+
+    /// What a draft's screen says. A draft has no correction to discard and is
+    /// deleted rather than canceled, so its only shoot names that step instead.
+    var draftSentence: String {
+        guard self == .onlyShoot else { return sentence }
+        return "This is the draft's only shoot, so it stays. If the shoot did not happen, delete the draft."
     }
 }
 
