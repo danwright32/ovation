@@ -237,9 +237,11 @@ final class SentFolderCheck {
                 sentSince: correction.attempt.startedAt, from: mailbox).verdict
             if verdict == .mailboxUnreachable { break }
             guard case .sentByUser(_, let at) = verdict else { continue }
-            // A WRITE THAT FAILED IS LOOKED FOR AGAIN NEXT PASS, and found again, so
+            // A SAVE THAT THREW IS LOOKED FOR AGAIN NEXT PASS, and found again, so
             // the finding is not lost; the correction stays waiting, and is raised
-            // in the problems list, until then.
+            // in the problems list, until then. One found but not applied is already
+            // recorded as sent, and the launch's pass or opening the invoice puts its
+            // charges on, so no outcome needs anything more here.
             _ = try? await recorder.settleCorrection(correction, foundAt: at, now: now())
         }
         return nil

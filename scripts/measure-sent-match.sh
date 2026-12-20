@@ -50,7 +50,8 @@
 #      so nothing was judged
 #   4  used wrongly: an argument is missing or malformed, or a run over a stand in names no
 #      domain for its pass
-#   5  every mark met, but the pass could not be recorded where Ovation reads it
+#   5  every mark met, but the pass, or the corrections' pass, could not be recorded where
+#      Ovation reads it
 #
 # Seams, for scripts/test-measure-sent-match.sh only:
 #

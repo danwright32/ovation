@@ -152,7 +152,7 @@ struct SentFolderMatchTests {
                                                            sentSince: Self.attemptBegan, from: mailbox)
 
         #expect(reading.verdict == .noSentMessage)
-        #expect(reading.candidates.map(\.acceptedAsSent) == [true], "the earlier correction was never read")
+        #expect(reading.candidates.map(\.acceptedAsSent) == [true], "the earlier correction was not read and accepted as sent, so nothing shows the send's start set it aside")
     }
 
     @Test("a correction left as a draft, or sent to somebody else, finds nothing",
