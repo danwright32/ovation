@@ -301,7 +301,7 @@ struct ImportedStateTests {
 
     /// Two imported invoices, 1041 paid in full and 1042 unpaid, after Cancel and
     /// redraft was pressed on each: the first is refused for its money, the second
-    /// is cancelled. Answers with the store and the draft the second press made.
+    /// is canceled. Answers with the store and the draft the second press made.
     private static func cancelAndRedraftBothImported() async throws -> (ModelContainer, PersistentIdentifier) {
         let container = try QuickBooksImportFixture.store()
         try await QuickBooksImportFixture.write(
@@ -331,13 +331,13 @@ struct ImportedStateTests {
         #expect(refused.replacedBy == nil, "a refused cancellation linked a draft")
         #expect(ImportedState.matches(refused.importedFingerprint, refused))
 
-        let cancelled = try #require(invoices.first { $0.number == 1_042 })
-        #expect(cancelled.replacedBy?.persistentModelID == draftID)
-        guard case .cancelled = cancelled.closure else {
-            Issue.record("the redraft left the imported invoice \(String(describing: cancelled.closure)), not cancelled")
+        let canceled = try #require(invoices.first { $0.number == 1_042 })
+        #expect(canceled.replacedBy?.persistentModelID == draftID)
+        guard case .cancelled = canceled.closure else {
+            Issue.record("the redraft left the imported invoice \(String(describing: canceled.closure)), not canceled")
             return
         }
-        #expect(!ImportedState.matches(cancelled.importedFingerprint, cancelled),
+        #expect(!ImportedState.matches(canceled.importedFingerprint, canceled),
                 "replacedBy was set while the stamp still matches, so a revert would delete the redraft's link")
     }
 
