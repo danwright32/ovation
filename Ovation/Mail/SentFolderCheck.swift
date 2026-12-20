@@ -4,10 +4,18 @@
 // AT LAUNCH AND EVERY HOUR WHILE THE APP IS OPEN. An invoice sent from Spark is only
 // ever found by reading Gmail, and a reading that could not answer may answer later.
 //
+// A LOST CORRECTION IS LOOKED FOR IN THE SAME PASS (ovation#1002, Dan's Q4 on
+// ovation#952): one whose send Ovation began and never heard the answer to, from a
+// crash, a quit or a Gmail that did not answer. Gmail drops the Message-ID Ovation
+// sets, so only the correction's own search can find it, and one found is settled as
+// found, by the correction sender. Not before the sent match probe has also measured
+// that search on this Mac (`SentMatchProbePass.hasPassedForCorrections`), and not
+// while the send may still be under way in this session (`sendUnderWayAtMost`).
+//
 // WHAT ONE PASS COSTS GMAIL, stated so it can be checked against the quota: at most
-// `invoicesPerPass` numbers, each one search and at most `SentFolderMatch.candidatesRead`
-// message reads, one call at a time. A pass over more numbers than that takes up the
-// rest on the next.
+// `invoicesPerPass` numbers and as many lost corrections, each one search and at most
+// `SentFolderMatch.candidatesRead` message reads, one call at a time. A pass over more
+// than that takes up the rest on the next.
 //
 // A PASS THAT CANNOT READ GMAIL WRITES NOTHING FROM GMAIL (Dan, ovation#45): no sign
 // in for the read scope, or a Gmail that cannot be reached, says nothing about any
@@ -66,6 +74,12 @@ final class SentFolderCheck {
     typealias Sleep = @Sendable (Duration) async throws -> Void
 
     static let interval: Duration = .seconds(3_600)
+    /// How long a correction's send begun in this session may still be waiting on
+    /// Gmail. It must stay longer than the longest a send can take, which ends with
+    /// the timeouts of its Gmail calls (backstage's `GmailNetworking`): a send begun
+    /// longer ago than this has then ended, and one left unsettled was lost. A send
+    /// begun before the check started was lost with the session it began in.
+    static let sendUnderWayAtMost: TimeInterval = 600
     /// How long an invoice may stay could not determine before it is raised.
     static let stuckAfter: TimeInterval = 86_400
     static let invoicesPerPass = 50
@@ -76,15 +90,23 @@ final class SentFolderCheck {
     private let now: () -> Date
     /// Whether the sent match probe has passed on this Mac, read at the start of each pass.
     private let mayRecord: @MainActor () -> Bool
+    /// Whether it has also measured a correction's own search, read the same way.
+    private let maySettleCorrections: @MainActor () -> Bool
+    /// When the check started, which a correction's send begun earlier was lost before.
+    private let launchedAt: Date
     private let perPass: Int
     private let sleep: Sleep
     /// Where the next pass starts in the list of numbers, so a list longer than one
     /// pass is read in turn rather than its head over and over.
     private var nextStart = 0
+    /// The same, in the list of lost corrections.
+    private var nextCorrectionStart = 0
     private var running: Task<Void, Never>?
 
+    /// - Parameter launchedAt: when the check started, by default the moment it is made.
     init(recorder: any SentFolderRecording, mailbox: @escaping Mailbox, problems: ProblemsStore,
          now: @escaping () -> Date, mayRecord: @escaping @MainActor () -> Bool,
+         maySettleCorrections: @escaping @MainActor () -> Bool, launchedAt: Date? = nil,
          invoicesPerPass: Int = SentFolderCheck.invoicesPerPass,
          sleep: @escaping Sleep = { try await Task.sleep(for: $0) }) {
         self.recorder = recorder
@@ -92,6 +114,8 @@ final class SentFolderCheck {
         self.problems = problems
         self.now = now
         self.mayRecord = mayRecord
+        self.maySettleCorrections = maySettleCorrections
+        self.launchedAt = launchedAt ?? now()
         self.perPass = max(1, invoicesPerPass)
         self.sleep = sleep
     }
@@ -102,7 +126,8 @@ final class SentFolderCheck {
                      probePass: SentMatchProbePass) {
         self.init(recorder: SentFolderRecorder(modelContainer: container),
                   mailbox: { OvationGmail.mailbox(connection: { try OvationGmail.authManager() }) },
-                  problems: problems, now: now, mayRecord: { probePass.hasPassed })
+                  problems: problems, now: now, mayRecord: { probePass.hasPassed },
+                  maySettleCorrections: { probePass.hasPassedForCorrections })
     }
 
     /// Starts the loop, once: a pass now, then one every hour until `stop()`.
@@ -144,18 +169,26 @@ final class SentFolderCheck {
         let readable = numbers.filter { !$0.sharesItsNumber }
         let access = mailbox()
         if recording { sayWhetherGmailCanBeSetUp(access) }
-        if case .readable(let mailbox) = access, !readable.isEmpty {
-            for invoice in turn(of: readable) {
+        if case .readable(let mailbox) = access {
+            var reachable = true
+            for invoice in Self.turn(of: readable, from: &nextStart, taking: perPass) {
                 // ONLY A MESSAGE ADDRESSED TO THE INVOICE'S CLIENT COUNTS (PRD 1g), so a
                 // test email left in Gmail under this number settles nothing.
                 let verdict = await SentFolderMatch.read(number: invoice.number,
                                                          addressedTo: .client(invoice.client),
                                                          from: mailbox).verdict
-                if verdict == .mailboxUnreachable { break }
+                if verdict == .mailboxUnreachable {
+                    reachable = false
+                    break
+                }
                 guard recording else { continue }
                 // A WRITE THAT FAILED IS READ AGAIN NEXT PASS, which rereads the
                 // invoice from scratch, so the finding is not lost.
                 _ = try? await recorder.record(verdict, number: invoice.number, now: now())
+            }
+            if reachable, recording, maySettleCorrections(),
+               let error = await settleLostCorrections(from: mailbox) {
+                unreadable = unreadable ?? error
             }
         }
         if let error = await sayWhatIsStuck(waitingOnTheProbe: !recording) { unreadable = unreadable ?? error }
@@ -175,12 +208,48 @@ final class SentFolderCheck {
         }
     }
 
-    /// This pass's share of the numbers, starting where the last pass stopped.
-    private func turn(of numbers: [InvoiceToCheck]) -> [InvoiceToCheck] {
-        let start = nextStart % numbers.count
-        let count = min(perPass, numbers.count)
-        nextStart = start + count
-        return (0..<count).map { numbers[(start + $0) % numbers.count] }
+    /// This pass's share of `items`, starting where the last pass stopped.
+    private static func turn<Item>(of items: [Item], from next: inout Int, taking perPass: Int) -> [Item] {
+        guard !items.isEmpty else { return [] }
+        let start = next % items.count
+        let count = min(perPass, items.count)
+        next = start + count
+        return (0..<count).map { items[(start + $0) % items.count] }
+    }
+
+    /// Looks for each lost correction with its own search, and hands the correction
+    /// sender each one found. A read of the corrections that failed is handed back.
+    ///
+    /// ONLY A MESSAGE THE CORRECTION'S OWN SEND COULD BE COUNTS: really sent, to one
+    /// of the addresses that send went to, at or after the moment it began. Nothing
+    /// else writes anything, so a search that matched nothing, or matched another
+    /// message, leaves the correction waiting.
+    private func settleLostCorrections(from mailbox: any GmailMailboxReading) async -> (any Error)? {
+        let listed: [CorrectionToCheck]
+        do { listed = try await recorder.correctionsToCheck() } catch { return error }
+        let moment = now()
+        let lost = listed.filter { Self.mayBeLost($0.attempt, now: moment, launchedAt: launchedAt) }
+        for correction in Self.turn(of: lost, from: &nextCorrectionStart, taking: perPass) {
+            let verdict = await SentFolderMatch.readCorrection(
+                number: correction.number,
+                addressedTo: .client(ClientAddresses(fields: correction.attempt.destination)),
+                sentSince: correction.attempt.startedAt, from: mailbox).verdict
+            if verdict == .mailboxUnreachable { break }
+            guard case .sentByUser(_, let at) = verdict else { continue }
+            // A SAVE THAT THREW IS LOOKED FOR AGAIN NEXT PASS, and found again, so
+            // the finding is not lost; the correction stays waiting, and is raised
+            // in the problems list, until then. One found but not applied is already
+            // recorded as sent, and the launch's pass or opening the invoice puts its
+            // charges on, so no outcome needs anything more here.
+            _ = try? await recorder.settleCorrection(correction, foundAt: at, now: now())
+        }
+        return nil
+    }
+
+    /// Whether a send begun at `attempt.startedAt` has ended unsettled, rather than
+    /// still waiting on Gmail in this session.
+    static func mayBeLost(_ attempt: SendAttempt, now: Date, launchedAt: Date) -> Bool {
+        attempt.startedAt < launchedAt || now.timeIntervalSince(attempt.startedAt) >= sendUnderWayAtMost
     }
 
     private func sayWhetherGmailCanBeSetUp(_ access: SentFolderMailbox) {
