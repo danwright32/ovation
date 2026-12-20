@@ -194,7 +194,7 @@ struct InvoiceChargesTests {
         invoice.add(stray)
         if invoice.dueDate == nil { invoice.dueDate = invoice.invoiceDate }
         let charges = invoice.charges
-        let expected = charges.lines.map { PDFText.amount(charges.amount(of: $0)) }
+        let expected = charges.lines.map { PDFText.signed(charges.amount(of: $0), dollarSign: false) }
         #expect(Money.sum(of: charges.lines.map(charges.amount(of:))) == invoice.pricing.charged)
 
         let page = try InvoiceDocument(invoice: invoice, footer: .fixed, numberIfUnissued: 1)

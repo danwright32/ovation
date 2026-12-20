@@ -126,7 +126,7 @@ struct InvoiceDocumentTests {
                     "\(name): the discount")
             #expect(row("Payments received") == (figures.paid == .zero ? nil : PDFText.money(-figures.paid)),
                     "\(name): what was paid")
-            if figures.paid == .zero {
+            if figures.paid == .zero && figures.total >= .zero {
                 #expect(row("Total due") == PDFText.money(figures.total), "\(name): the total")
                 #expect(figures.owed == figures.total, "\(name): with nothing paid, all of it is owed")
             } else {

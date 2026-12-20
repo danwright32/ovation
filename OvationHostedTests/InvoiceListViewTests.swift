@@ -498,7 +498,7 @@ struct InvoiceListViewTests {
 
     // MARK: a figure or a word in the amount column
 
-    /// ovation#983, Dan 2026-12-19: a total below zero is a figure like any other
+    /// ovation#983, Dan 2026-12-16: a total below zero is a figure like any other
     /// total and is drawn as one, never in the quieter style of a word.
     @Test("a total below zero is drawn as a figure, and only words are drawn as words")
     func aTotalBelowZeroIsAFigure() {
