@@ -1,0 +1,14 @@
+{
+  "chrome": {
+    "captured": "chrome-f1.png",
+    "from": "frame f1 of docs/design/settled/client-past-addresses.html, drawn by chrome-picture.mjs at 1168 wide with .pastfact hidden",
+    "slot": [
+      524,
+      253,
+      568,
+      46
+    ],
+    "width": 1168
+  },
+  "fixture": "fixture.json"
+}

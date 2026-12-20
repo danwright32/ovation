@@ -315,9 +315,82 @@ function correctedPDF(F) {
   return holder;
 }
 
+// A draft with two shoots (ovation#1053): the correction's shoot rows and line controls, on a
+// draft, with no band, no payment and no owed line. Remove on a shoot that came from a booking
+// asks about its booking in the same question.
+function draftHeader(F) {
+  var hd = el("div", "invhd");
+  var who = el("div");
+  var shoot = el("div", "invshoot");
+  var more = F.shoots.length > 1 ? " and " + (F.shoots.length - 1) + " more" : "";
+  shoot.append(el("span", null, F.shoots[0].name + ", " + F.shoots[0].date + more));
+  who.append(el("h5", null, F.client), shoot);
+  var ht = el("div", "hdrtimes manytimes");
+  F.shoots.forEach(function (s) { ht.append(shootRow(F, s, "row")); });
+  who.append(ht);
+  var right = el("div", "hdright");
+  right.append(el("div", "invstate", "Draft"), button("History", "histbtn"));
+  hd.append(who, right);
+  return hd;
+}
+
+function draftMoney(T) {
+  var sum = el("div", "invsum");
+  sum.append(sline("Subtotal", T.subtotal), sline(window.DESIGN_FIXTURE.taxLabel, T.tax), sline("Total", T.total, "tot totline"));
+  return sum;
+}
+
+function draftFoot(F) {
+  var f = el("div", "invfoot");
+  var when = el("div", "invwhen");
+  var pop = el("span", "popwrap");
+  pop.append(button(F.due, "duebtn"));
+  when.append(el("span", null, "Dated " + F.dated + ", due "), pop);
+  var acts = el("div", "acts");
+  var w = el("div", "sendwrap"); w.append(el("div", "invact", "Review"));
+  acts.append(w);
+  f.append(when, acts);
+  return f;
+}
+
+function draftInvoice(G, totals, bandEl, overlay) {
+  var wrap = el("div", "panewrap");
+  var inv = el("div", "inv");
+  var scroll = el("div", "corrscroll");
+  scroll.append(manyLines(G), draftMoney(totals));
+  if (bandEl) inv.append(bandEl);
+  inv.append(draftHeader(G), scroll, draftFoot(G));
+  wrap.append(inv);
+  var pane = el("aside", "hpane"); pane.append(el("h6", null, "History")); wrap.append(pane);
+  var root = el("div", "corrroot");
+  root.append(wrap);
+  if (overlay) root.append(overlay);
+  return root;
+}
+
+function draftFrame(variant) {
+  var F = window.DESIGN_FIXTURE;
+  var G = JSON.parse(JSON.stringify(F));
+  G.shoots = F.many.shoots;
+  var M = G.shoots[1];
+  switch (variant.draft) {
+    case "shoots": return draftInvoice(G, F.many.corrected, null, null);
+    case "ask":
+      return draftInvoice(G, F.many.corrected, null, ask("Remove " + M.name + ", " + M.date + "?",
+        "It came from a booking. Its line, 2 hours for 500.00, comes off this draft, and the total becomes "
+        + F.many.afterRemoval + ". Its booking is then billed nowhere unless you say so.",
+        [["Keep it"], ["Bill it on its own invoice"], ["Never bill it", "go harm"]]));
+    case "hourpanel":
+      G.second = F.hourly.line;
+      return draftInvoice(G, F.draftHourly.corrected, null, hourPanel(G));
+  }
+  throw new Error("No draft frame called " + variant.draft);
+}
+
 function buildScreen(variant) {
   var F = window.DESIGN_FIXTURE;
   var N = F.number;
+  if (variant.draft) return draftFrame(variant);
   switch (variant.frame) {
     case "waiting": return invoice(F, "waiting");
     case "linepanel": return invoice(F, "waiting", linePanel(F));
@@ -353,7 +426,7 @@ function buildScreen(variant) {
       var G = JSON.parse(JSON.stringify(F));
       G.shoots = F.many.shoots; G.corrected.subtotal = F.many.corrected.subtotal;
       G.corrected.tax = F.many.corrected.tax; G.corrected.total = F.many.corrected.total;
-      G.owedOnceSent = F.many.owed;
+      G.owedOnceSent = F.many.owed; G.sentTotal = F.many.sentTotal; G.paid.amount = F.many.paid;
       if (variant.frame === "removeshoot") return manyInvoice(G, "row");
       var M = G.shoots[1];
       return manyInvoice(G, "row", ask("Remove " + M.name + ", " + M.date + "?",

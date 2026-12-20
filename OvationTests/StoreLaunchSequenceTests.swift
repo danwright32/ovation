@@ -221,7 +221,7 @@ struct StoreLaunchSequenceTests {
         // The second condition, raised the way a later phase will raise it.
         _ = world.store.raise(kind: .backupsAreStale, subject: world.storeURL.path,
                               sentence: "The newest archive is older than your data.",
-                              now: world.instant)
+                              now: world.instant, ifOpenAndRead: .showAgain)
 
         let backupProblems = world.store.open.filter { $0.kind.rawValue.hasPrefix("backup.") }
         #expect(backupProblems.count == 2)
@@ -254,7 +254,7 @@ struct StoreLaunchSequenceTests {
         let world = try World()
         let raised = world.store.raise(
             kind: .backupFolderNotChosen, subject: "backups",
-            sentence: "No backup folder has been chosen yet.", now: world.instant)
+            sentence: "No backup folder has been chosen yet.", now: world.instant, ifOpenAndRead: .showAgain)
         #expect(world.store.open.contains { $0.id == raised.id })
 
         let resolved = world.store.resolve(raised.id,
@@ -308,7 +308,7 @@ struct StoreLaunchSequenceTests {
         let world = try World()
         _ = world.store.raise(kind: .backupFolderNotChosen, subject: "backups",
                               sentence: "No backup folder has been chosen yet.",
-                              now: world.instant)
+                              now: world.instant, ifOpenAndRead: .showAgain)
 
         _ = await world.sequence.run(now: world.instant)
 
@@ -331,7 +331,7 @@ struct StoreLaunchSequenceTests {
         })
         _ = world.store.raise(kind: .backupFolderNotChosen, subject: "backups",
                               sentence: "No backup folder has been chosen yet.",
-                              now: world.instant)
+                              now: world.instant, ifOpenAndRead: .showAgain)
 
         _ = await world.sequence.run(now: world.instant)
 
@@ -496,7 +496,7 @@ struct StoreLaunchSequenceTests {
     func aStillRunningNoticeClearsOnceTheBackupIsThere() async throws {
         let world = try World(backup: { _ in .alreadyTakenToday(URL(fileURLWithPath: "/dev/null")) })
         _ = world.store.raise(kind: .backupStillRunning, subject: world.storeURL.path,
-                              sentence: "an earlier launch stopped waiting", now: world.instant)
+                              sentence: "an earlier launch stopped waiting", now: world.instant, ifOpenAndRead: .showAgain)
 
         _ = await world.sequence.run(now: world.instant.addingTimeInterval(60))
 
@@ -700,7 +700,7 @@ struct StoreLaunchSequenceTests {
         for kind in [ProblemKind.unreadableStore, .unidentifiableStore, .storeVersionUnreadable,
                      .storeFromANewerVersion, .foreignStore, .storeIsNotADatabase] {
             _ = world.store.raise(kind: kind, subject: world.storeURL.path,
-                                  sentence: "an earlier launch refused", now: world.instant)
+                                  sentence: "an earlier launch refused", now: world.instant, ifOpenAndRead: .showAgain)
         }
 
         let outcome = await world.sequence.run(now: world.instant.addingTimeInterval(60))
@@ -715,7 +715,7 @@ struct StoreLaunchSequenceTests {
     func aRefusalResolvesNothing() async throws {
         let world = try World(checkpoint: { _ in .failed(detail: "database is locked") })
         _ = world.store.raise(kind: .foreignStore, subject: world.storeURL.path,
-                              sentence: "an earlier launch refused", now: world.instant)
+                              sentence: "an earlier launch refused", now: world.instant, ifOpenAndRead: .showAgain)
 
         _ = await world.sequence.run(now: world.instant.addingTimeInterval(60))
 
@@ -728,9 +728,9 @@ struct StoreLaunchSequenceTests {
     func aBackupResolvesEarlierBackupFailures() async throws {
         let world = try World()
         _ = world.store.raise(kind: .backupCouldNotBeWritten, subject: world.storeURL.path,
-                              sentence: "the disk was full", now: world.instant)
+                              sentence: "the disk was full", now: world.instant, ifOpenAndRead: .showAgain)
         _ = world.store.raise(kind: .backupFailed, subject: world.storeURL.path,
-                              sentence: "did not verify", now: world.instant)
+                              sentence: "did not verify", now: world.instant, ifOpenAndRead: .showAgain)
 
         _ = await world.sequence.run(now: world.instant.addingTimeInterval(86_400))
 

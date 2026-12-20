@@ -187,7 +187,7 @@ final class YearEndExportCommand {
                 ?? "Ovation could not run the year end export and cannot say why, "
                  + "which is a fault in Ovation rather than in the export."
             _ = problems.raise(kind: .exportCouldNotBeRun, subject: "year-end-export",
-                               sentence: why, now: now)
+                               sentence: why, now: now, ifOpenAndRead: .showAgain)
             afterwards()
             return
         }
@@ -222,7 +222,7 @@ final class YearEndExportCommand {
         let subject = "year-end-export-\(year)"
         _ = problems.raise(kind: kind(for: outcome), subject: subject,
                            sentence: sentence(for: outcome, year: year, directory: directory),
-                           now: now)
+                           now: now, ifOpenAndRead: .showAgain)
 
         switch outcome {
         case .wrote, .wroteButTheRunWasNotRecorded:
@@ -235,7 +235,7 @@ final class YearEndExportCommand {
                 }
             } else {
                 _ = problems.raise(kind: .exportPDFsLeftOut, subject: subject,
-                                   sentence: leftOutProblem(leftOut, year: year), now: now)
+                                   sentence: leftOutProblem(leftOut, year: year), now: now, ifOpenAndRead: .showAgain)
             }
         case .refused, .failed:
             break
