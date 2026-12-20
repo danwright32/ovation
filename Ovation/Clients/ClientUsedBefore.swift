@@ -68,14 +68,22 @@ struct ClientUsedBefore: View {
                             if saving == line.address {
                                 ClientsView.savingWord
                             } else {
+                                // THE ADDRESS GIVES WAY, in its middle: the system face
+                                // draws a found line wider than the settled 428 point
+                                // column, and only the address stays readable cut short.
+                                // Remove outranks the count, so a column too narrow for
+                                // both still keeps the control whole.
                                 Text(line.said)
                                     .font(.system(size: 12.5))
                                     .foregroundStyle(OvationPalette.faint)
+                                    .lineLimit(1)
                                     .modifier(ReportsPlacement(key: .said(line.address), in: Self.space, to: placed))
+                                    .layoutPriority(1)
                                 ActionWord(word: "Remove", size: 12.5,
                                            press: pressRemove.map { press in { press(line.address) } },
                                            spoken: "Remove \(line.address)")
                                     .modifier(ReportsPlacement(key: .remove(line.address), in: Self.space, to: placed))
+                                    .layoutPriority(2)
                             }
                         }
                         .frame(minHeight: Self.lineHeight)
