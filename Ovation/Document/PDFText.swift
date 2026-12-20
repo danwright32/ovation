@@ -8,9 +8,9 @@
 // rule, each tested against cases of its own, agree on the day they are written
 // and then drift, and the page a client receives is where it would show (L26).
 //
-// THE INVOICE SCREEN WRITES FIGURES DIFFERENTLY, on purpose: no dollar sign and a
-// fixed two decimals. That is a formatter for Dan's own screen, and this one
-// belongs to the PDF alone, so neither is reused for the other.
+// DAN'S OWN SCREENS WRITE FIGURES THROUGH IT TOO, with no dollar sign
+// (`signed(_, dollarSign: false)`), so a figure is grouped and signed one way
+// on the page and on every screen.
 //
 // NOTHING HERE ASKS THE HOST FOR A LOCALE. A figure or a month name rendered under
 // the Mac's own settings changes with those settings, and the page is what ships
