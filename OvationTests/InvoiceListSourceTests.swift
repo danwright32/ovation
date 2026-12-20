@@ -326,6 +326,24 @@ struct InvoiceListSourceTests {
 
     // MARK: a read that fails
 
+    /// A re-read runs after every committed write, so while the read keeps failing
+    /// each write repeats the notice; the list already shows it could not be read.
+    @Test("a re-read that keeps throwing leaves a notice Dan has read as read")
+    func arepeatedFailedRereadStaysRead() throws {
+        let problems = Self.problems()
+        let source = InvoiceListSource(
+            read: { throw CocoaError(.fileReadUnknown) },
+            problems: problems, now: { Self.noon })
+        defer { source.stop() }
+        let raised = try #require(problems.open.first { $0.kind == .invoicesUnreadable })
+        #expect(problems.acknowledge(raised.id, now: Self.noon))
+
+        source.reread()
+
+        let after = try #require(problems.open.first { $0.kind == .invoicesUnreadable })
+        #expect(after.acknowledgedAt != nil, "a repeat driven by a write showed the read notice again")
+    }
+
     /// A FAILED RE-READ IS NOT AN EMPTY LIST, for the same reason a failed read at
     /// launch is not: this screen's empty state says everything is paid, and a
     /// list drawn empty because the fetch threw says that too (L10, L215).

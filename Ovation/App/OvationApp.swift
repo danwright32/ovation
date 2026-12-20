@@ -115,7 +115,7 @@ struct OvationApp: App {
         if let sentence = SecondInstance.sentence(for: secondInstance),
            case .standingAsideFor(let pid, _) = secondInstance {
             _ = store.raise(kind: .secondRunningCopy, subject: String(pid),
-                            sentence: sentence, now: Date())
+                            sentence: sentence, now: Date(), ifOpenAndRead: .showAgain)
         }
 
         // THE LAUNCH SEQUENCE RUNS HERE, BEFORE THE PRESENTER REFRESHES, so a
@@ -362,7 +362,7 @@ struct OvationApp: App {
                             sentence: "Ovation could not read its record of past exports at "
                                 + "\(url.path): \(error.localizedDescription). Until it can, it "
                                 + "cannot tell you when an export was last run.",
-                            now: now)
+                            now: now, ifOpenAndRead: .showAgain)
                         return []
                     }
                     if loaded.skipped > 0 {
@@ -372,7 +372,7 @@ struct OvationApp: App {
                                 + "exports could not be read. The runs they describe are lost "
                                 + "from that history, and a staleness notice may name an older "
                                 + "run than the one that actually happened.",
-                            now: now)
+                            now: now, ifOpenAndRead: .showAgain)
                     }
                     return ExportRunLog.notices(
                         from: loaded.runs, now: now,

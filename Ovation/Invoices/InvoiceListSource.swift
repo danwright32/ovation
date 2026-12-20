@@ -204,7 +204,9 @@ final class InvoiceListSource {
                 sentence: "Ovation opened its database but could not read the invoices out "
                     + "of it: \(error). The invoice list is the only way to reach an invoice, "
                     + "so until this is fixed nothing can be sent, chased or marked paid.",
-                now: moment)
+                // Every committed write re-reads, and the list itself shows it could
+                // not be read, so a repeat updates the notice without showing it again.
+                now: moment, ifOpenAndRead: .updateQuietly)
             return
         }
 
@@ -295,7 +297,7 @@ final class InvoiceListSource {
                     sentence: "Ovation opened its database but could not read the invoice out of it "
                         + "when it was chosen: \(error). Until this is fixed that invoice cannot be "
                         + "opened, so it cannot be sent, chased or marked paid.",
-                    now: now())
+                    now: now(), ifOpenAndRead: .showAgain)
                 return nil
             }
             // ovation#457. THE TYPES COME FROM THE SAME READ AS THE INVOICE, because
@@ -318,7 +320,7 @@ final class InvoiceListSource {
                     sentence: "Ovation opened its database but could not read the service types out "
                         + "of it: \(error). Every line is added as one of them, so until this is fixed "
                         + "the invoice on screen cannot have a line added.",
-                    now: now())
+                    now: now(), ifOpenAndRead: .showAgain)
             }
             // ovation#914. THE CLIENTS COME FROM THAT READ TOO, and only a draft made
             // from scratch reads them: its client is chosen from the ones the store
@@ -343,7 +345,7 @@ final class InvoiceListSource {
                             + "of it: \(error). A new invoice's client is chosen from them, so until "
                             + "this is fixed the invoice on screen cannot be given a client, or have "
                             + "its client changed.",
-                        now: now())
+                        now: now(), ifOpenAndRead: .showAgain)
                 }
             }
             return InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: launch,

@@ -287,7 +287,7 @@ struct SentFolderCheckTests {
 
         let raised = problems.open.filter { $0.kind == .gmailCouldNotBeSetUp }
         #expect(raised.count == 1)
-        #expect(raised.first?.occurrences == 1)
+        #expect(raised.first?.occurrences == 2)
         #expect(raised.first?.sentence.contains("the client file is unusable") == true)
         #expect(try Self.status(draft, in: container) == .notSent)
     }
@@ -334,22 +334,85 @@ struct SentFolderCheckTests {
         #expect(problems.all.first { $0.kind == .sendCouldNotBeDetermined }?.resolutionReason != nil)
     }
 
-    @Test("an open problem is not raised again every hour, so a notice Dan has read stays read")
-    func anopenProblemIsNotRaisedAgain() async throws {
+    @Test("the next hour's pass updates a stuck invoice's read notice and leaves it read")
+    func areadStuckNoticeIsUpdatedQuietly() async throws {
         let container = try OvationSchema.container(inMemory: true)
         try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: container)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let later = Self.noon.addingTimeInterval(SentFolderCheck.stuckAfter + 60)
-        let check = Self.check(container, mailbox: nil, problems: problems, now: { later })
-        await check.pass()
+        let anHourOn = later.addingTimeInterval(3_600)
+        await Self.check(container, mailbox: nil, problems: problems, now: { later }).pass()
         let id = try #require(Self.openProblems(problems).first).id
         problems.acknowledge(id, now: later)
 
-        await check.pass()
+        await Self.check(container, mailbox: nil, problems: problems, now: { anHourOn }).pass()
 
         let after = try #require(Self.openProblems(problems).first)
-        #expect(after.occurrences == 1)
+        #expect(after.occurrences == 2)
+        #expect(after.lastRaised == anHourOn)
         #expect(after.acknowledgedAt == later)
+    }
+
+    @Test("a day of hourly passes over a stuck invoice leaves the problems journal the same length")
+    func hourlyPassesOverAStuckInvoiceDoNotGrowTheJournal() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.couldNotDetermine(checkedAt: Self.noon), number: 1_123, to: container)
+        let journal = InMemoryProblemsJournal()
+        let problems = ProblemsStore(journal: journal)
+        let later = Self.noon.addingTimeInterval(SentFolderCheck.stuckAfter + 60)
+        await Self.check(container, mailbox: nil, problems: problems, now: { later }).pass()
+        let written = journal.appended.count
+
+        for hour in 1...23 {
+            let moment = later.addingTimeInterval(TimeInterval(hour) * 3_600)
+            await Self.check(container, mailbox: nil, problems: problems, now: { moment }).pass()
+        }
+
+        #expect(journal.appended.count == written)
+        #expect(Self.openProblems(problems).first?.occurrences == 24)
+    }
+
+    @Test("a read could not set up Gmail notice takes the next pass's reason and stays read")
+    func areadSetUpNoticeTakesTheNewReasonQuietly() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.notSent, number: 1_123, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let anHourOn = Self.noon.addingTimeInterval(3_600)
+        await Self.check(container, mailbox: nil, access: .couldNotSetUp(reason: "the first reason"),
+                         problems: problems).pass()
+        let id = try #require(problems.open.first { $0.kind == .gmailCouldNotBeSetUp }).id
+        problems.acknowledge(id, now: Self.noon)
+
+        await Self.check(container, mailbox: nil, access: .couldNotSetUp(reason: "the second reason"),
+                         problems: problems, now: { anHourOn }).pass()
+
+        let after = try #require(problems.open.first { $0.kind == .gmailCouldNotBeSetUp })
+        #expect(after.sentence == SentFolderCheck.couldNotSetUpSentence(reason: "the second reason"))
+        #expect(after.lastRaised == anHourOn)
+        #expect(after.occurrences == 2)
+        #expect(after.acknowledgedAt == Self.noon)
+    }
+
+    @Test("a read could not read the invoices notice takes the next pass's reason and stays read")
+    func areadCouldNotReadNoticeTakesTheNewReasonQuietly() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try Self.add(.notSent, number: 1_123, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let anHourOn = Self.noon.addingTimeInterval(3_600)
+        let reads = ReadsThatFail(container, failing: [])
+        await reads.fail([.numbers], saying: "the first reason")
+        await Self.check(container, mailbox: nil, recorder: reads, problems: problems).pass()
+        let id = try #require(problems.open.first { $0.kind == .sendCheckCouldNotReadInvoices }).id
+        problems.acknowledge(id, now: Self.noon)
+
+        await reads.fail([.numbers], saying: "the second reason")
+        await Self.check(container, mailbox: nil, recorder: reads, problems: problems, now: { anHourOn }).pass()
+
+        let after = try #require(problems.open.first { $0.kind == .sendCheckCouldNotReadInvoices })
+        #expect(after.sentence == SentFolderCheck.couldNotReadSentence(reason: "the second reason"))
+        #expect(after.lastRaised == anHourOn)
+        #expect(after.occurrences == 2)
+        #expect(after.acknowledgedAt == Self.noon)
     }
 
     @Test("the check runs at launch and then every hour, and never waits for real")
@@ -498,7 +561,7 @@ struct SentFolderCheckTests {
 
         let raised = problems.open.filter { $0.kind == .sendCheckCouldNotReadInvoices }
         #expect(raised.count == 1)
-        #expect(raised.first?.occurrences == 1)
+        #expect(raised.first?.occurrences == 2)
         #expect(raised.first?.sentence.contains("the store is locked") == true)
         #expect(Self.openProblems(problems).map(\.subject) == ["1123"])
     }
@@ -524,10 +587,14 @@ struct SentFolderCheckTests {
 /// cannot be read, which the in memory store cannot be made to be.
 actor ReadsThatFail: SentFolderRecording {
     enum Read: CaseIterable, Sendable { case numbers, stuck }
-    struct Unreadable: LocalizedError { var errorDescription: String? { "the store is locked" } }
+    struct Unreadable: LocalizedError {
+        let reason: String
+        var errorDescription: String? { reason }
+    }
 
     private let real: SentFolderRecorder
     private var failing: Set<Read>
+    private var reason = "the store is locked"
 
     init(_ container: ModelContainer, failing: Set<Read>) {
         real = SentFolderRecorder(modelContainer: container)
@@ -536,13 +603,18 @@ actor ReadsThatFail: SentFolderRecording {
 
     func fail(_ reads: Set<Read>) { failing = reads }
 
+    func fail(_ reads: Set<Read>, saying reason: String) {
+        failing = reads
+        self.reason = reason
+    }
+
     func numbersToCheck() async throws -> [InvoiceToCheck] {
-        if failing.contains(.numbers) { throw Unreadable() }
+        if failing.contains(.numbers) { throw Unreadable(reason: reason) }
         return try await real.numbersToCheck()
     }
 
     func stuck() async throws -> [StuckInvoice] {
-        if failing.contains(.stuck) { throw Unreadable() }
+        if failing.contains(.stuck) { throw Unreadable(reason: reason) }
         return try await real.stuck()
     }
 

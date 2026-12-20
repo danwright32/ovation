@@ -840,8 +840,8 @@ enum AcceptedCorrections {
     /// A PASS THAT THREW IS NOT A CORRECTION THAT FAILED: it is raised under its own
     /// kind, anything an earlier pass said stays as it was, and the next pass that
     /// returns has read them all, so it clears the could not check problem whatever
-    /// it found. One already open is not raised again, so a notice Dan has read
-    /// stays read.
+    /// it found. One already open takes the new reason quietly, so a notice Dan has
+    /// read stays read and still says why the latest launch could not check.
     static func apply(pass: () async throws -> CorrectionSender.Finished,
                       problems: ProblemsStore, now: Date) async {
         let id = Problem.identity(kind: .acceptedCorrectionNotApplied, subject: nil)
@@ -853,16 +853,17 @@ enum AcceptedCorrections {
                                      now: now)
             }
             if let left = leftUnapplied(finished) {
-                _ = problems.raise(kind: .acceptedCorrectionNotApplied, subject: nil, sentence: left, now: now)
+                _ = problems.raise(kind: .acceptedCorrectionNotApplied, subject: nil, sentence: left, now: now,
+                                   ifOpenAndRead: .showAgain)
                 return
             }
             if problems.open.contains(where: { $0.id == id }) {
                 _ = problems.resolve(id, because: "a later launch applied every accepted correction", now: now)
             }
         } catch {
-            guard !problems.open.contains(where: { $0.id == unchecked }) else { return }
             _ = problems.raise(kind: .acceptedCorrectionsNotChecked, subject: nil,
-                               sentence: couldNotCheck(reason: error.localizedDescription), now: now)
+                               sentence: couldNotCheck(reason: error.localizedDescription), now: now,
+                               ifOpenAndRead: .updateQuietly)
         }
     }
 

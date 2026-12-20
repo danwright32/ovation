@@ -164,7 +164,7 @@ struct StoreLaunchSequence {
             let sentence = StoreSchemaGuard.refusalSentence(for: verdict, at: storeURL.path)
                 ?? "The store at \(storeURL.path) could not be identified."
             _ = problems.raise(kind: kind(for: verdict), subject: storeURL.path,
-                               sentence: sentence, now: now)
+                               sentence: sentence, now: now, ifOpenAndRead: .showAgain)
             return .refused(step: .identify, detail: sentence)
         }
 
@@ -198,7 +198,7 @@ struct StoreLaunchSequence {
             let sentence = "The store could not be consolidated before backing up, "
                 + "so the backup was not taken: \(detail). Nothing has been opened or changed."
             _ = problems.raise(kind: .unreadableStore, subject: storeURL.path,
-                               sentence: sentence, now: now)
+                               sentence: sentence, now: now, ifOpenAndRead: .showAgain)
             return .refused(step: .checkpoint, detail: detail)
         }
 
@@ -306,7 +306,7 @@ struct StoreLaunchSequence {
                         }
                         if let condition = Self.retentionCondition(for: retention) {
                             _ = problems.raise(kind: condition.kind, subject: storeURL.path,
-                                               sentence: condition.sentence, now: now)
+                                               sentence: condition.sentence, now: now, ifOpenAndRead: .showAgain)
                         }
                     }
                     // Nothing to say. A notice on the commonest case is one Dan
@@ -333,13 +333,13 @@ struct StoreLaunchSequence {
                         kind: noBackup.kind, subject: storeURL.path,
                         sentence: noBackup.cause + " It has upgraded this build's data without "
                             + "a backup, so nothing from before the upgrade has been kept.",
-                        now: now)
+                        now: now, ifOpenAndRead: .showAgain)
                 }
             } else if let noBackup {
                 let then: WithoutABackup = opensRewriteTheStore ? .refusedTheUpgrade : .openedAnyway
                 let sentence = Self.sentence(for: noBackup, then: then)
                 _ = problems.raise(kind: noBackup.kind, subject: storeURL.path,
-                                   sentence: sentence, now: now)
+                                   sentence: sentence, now: now, ifOpenAndRead: .showAgain)
                 if then == .refusedTheUpgrade {
                     return .refused(step: .backup, detail: sentence)
                 }
@@ -357,18 +357,18 @@ struct StoreLaunchSequence {
                 _ = problems.raise(
                     kind: .backupFolderIsEmpty, subject: storeURL.path,
                     sentence: "A backup folder is chosen and holds no backups at all. "
-                        + "Nothing has been copied out of Ovation yet.", now: now)
+                        + "Nothing has been copied out of Ovation yet.", now: now, ifOpenAndRead: .showAgain)
             case .stale(let newest, let changed):
                 _ = problems.raise(
                     kind: .backupsAreStale, subject: storeURL.path,
                     sentence: "Your work on \(BusinessCalendar.dayKey(for: changed)) is in no "
                         + "backup: the newest was taken on "
-                        + "\(BusinessCalendar.dayKey(for: newest)).", now: now)
+                        + "\(BusinessCalendar.dayKey(for: newest)).", now: now, ifOpenAndRead: .showAgain)
             case .cannotTell(let detail):
                 _ = problems.raise(
                     kind: .backupCurrencyCouldNotBeJudged, subject: storeURL.path,
                     sentence: "Whether the backups are up to date could not be judged: "
-                        + "\(detail).", now: now)
+                        + "\(detail).", now: now, ifOpenAndRead: .showAgain)
             }
 
             // ONE OLDER ARCHIVE, CHECKED AGAIN (ovation#233). Its own kind,
@@ -408,7 +408,7 @@ struct StoreLaunchSequence {
             let sentence = "The store was identified as Ovation's and still would not open: "
                 + "\(error.localizedDescription)"
             _ = problems.raise(kind: .unreadableStore, subject: storeURL.path,
-                               sentence: sentence, now: now)
+                               sentence: sentence, now: now, ifOpenAndRead: .showAgain)
             return .refused(step: .identify, detail: sentence)
         }
 
@@ -439,7 +439,7 @@ struct StoreLaunchSequence {
                     + "database: \(error.localizedDescription). It opened normally, but until "
                     + "this is written Ovation cannot warn you if an older build opens it later, "
                     + "which would remove anything a newer one added.",
-                now: now)
+                now: now, ifOpenAndRead: .showAgain)
         }
 
         // 6. SEED, and it is LAST for two reasons rather than one. There is no
@@ -467,7 +467,7 @@ struct StoreLaunchSequence {
                 sentence: "Ovation could not write its starting service type list into a new "
                     + "store: \(error.localizedDescription). It opened anyway, and the service "
                     + "type picker on a new invoice will be empty until a type is added.",
-                now: now)
+                now: now, ifOpenAndRead: .showAgain)
         }
 
         // 7. BRING THE CLIENT ROSTER ACROSS (ovation#208).
@@ -489,7 +489,7 @@ struct StoreLaunchSequence {
         onStep?(.readingClients)
         for notice in importClients(container) {
             _ = problems.raise(kind: notice.kind, subject: notice.subject,
-                               sentence: notice.sentence, now: now)
+                               sentence: notice.sentence, now: now, ifOpenAndRead: .showAgain)
         }
 
         // 8. SAY WHAT IS TRUE ABOUT THE EXPORT (ovation#64). Both notices reach
@@ -502,7 +502,7 @@ struct StoreLaunchSequence {
         // it answers is about what the store holds.
         for notice in exportNotices(container, now) {
             _ = problems.raise(kind: notice.kind, subject: notice.subject,
-                               sentence: notice.sentence, now: now)
+                               sentence: notice.sentence, now: now, ifOpenAndRead: .showAgain)
         }
 
         onOpened(container)
@@ -529,7 +529,7 @@ struct StoreLaunchSequence {
             }
             if raisingOnlyWhatIsNew, standing?.sentence == sentence { return }
             _ = problems.raise(kind: .archiveNoLongerVerifies, subject: name,
-                               sentence: sentence, now: now)
+                               sentence: sentence, now: now, ifOpenAndRead: .showAgain)
         case .verified(let name):
             resolveArchiveProblems(about: name,
                                    because: "the backup was checked again and verifies",
