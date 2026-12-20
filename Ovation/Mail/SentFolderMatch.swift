@@ -42,8 +42,9 @@ protocol GmailMailboxReading: Sendable {
 
 /// Who a sent message must have been addressed to for it to count (PRD 1g).
 enum SentFolderAddressee: Equatable, Sendable {
-    /// The invoice's client. A sent message none of whose recipients is theirs is
-    /// ignored. What the app always asks with.
+    /// The invoice's client, or for a correction the addresses its own send went to.
+    /// A sent message none of whose recipients is theirs is ignored. What the app
+    /// always asks with.
     case client(ClientAddresses)
     /// Nobody in particular. The sent match probe's only, which is given numbers
     /// and reads no store. A sent message still has to carry a recipient that can
@@ -134,17 +135,45 @@ enum SentFolderMatch {
         #"{in:sent in:drafts} "Invoice \#(number)""#
     }
 
+    /// How a correction's own subject names it (`InvoiceMail.correctedSubject`),
+    /// Sent and Drafts both, as `query(for:)`. The first send's subject is "Invoice"
+    /// and the number, which this phrase does not match, so the version the client
+    /// held before cannot answer for its correction.
+    static func correctionQuery(for number: Int64) -> String {
+        #"{in:sent in:drafts} "Corrected invoice \#(number)""#
+    }
+
     /// Reads Gmail for one invoice number. A message counts as the invoice's send
     /// only where the mailbox really sent it, it carries a recipient that can be
     /// read and, for `.client`, one of them is that client.
     static func read(number: Int64, addressedTo addressee: SentFolderAddressee,
                      from mailbox: any GmailMailboxReading) async -> SentFolderReading {
+        await read(query(for: number), number: number, sentSince: nil, addressedTo: addressee, from: mailbox)
+    }
+
+    /// Reads Gmail for the correction to one invoice whose send began at
+    /// `sentSince` (ovation#1002), judged as `read` judges an invoice's send.
+    ///
+    /// A MESSAGE SENT BEFORE THE SEND BEGAN IS NOT THIS CORRECTION: it is an
+    /// earlier correction to the same invoice, under the same subject. Gmail's
+    /// moment is compared with the Mac's, so a Mac clock running ahead of Gmail's by
+    /// more than the send took leaves the correction unfound and waiting for Dan's
+    /// answer, the harmless side.
+    static func readCorrection(number: Int64, addressedTo addressee: SentFolderAddressee, sentSince: Date,
+                               from mailbox: any GmailMailboxReading) async -> SentFolderReading {
+        await read(correctionQuery(for: number), number: number, sentSince: sentSince, addressedTo: addressee,
+                   from: mailbox)
+    }
+
+    private static func read(_ query: String, number: Int64, sentSince: Date?,
+                             addressedTo addressee: SentFolderAddressee,
+                             from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         func ending(_ candidates: [SentFolderCandidate], _ verdict: SentFolderVerdict) -> SentFolderReading {
             SentFolderReading(number: number, candidates: candidates, verdict: verdict)
         }
         let page: SentFolderSearchPage
         do {
-            page = try await mailbox.search(query(for: number), maxResults: candidatesRead)
+            page = try await mailbox.search(query, maxResults: candidatesRead)
         } catch {
             return ending([], verdict(for: error))
         }
@@ -204,6 +233,7 @@ enum SentFolderMatch {
             return ending(candidates, .couldNotDetermine(.sentMomentMissing(messageID: undated.id)))
         }
         let dated = sent.compactMap { found in found.at.map { (id: found.id, at: $0) } }
+            .filter { found in sentSince.map { found.at >= $0 } ?? true }
         if let earliest = dated.min(by: { $0.at < $1.at }) {
             return ending(candidates, .sentByUser(messageID: earliest.id, at: earliest.at))
         }
