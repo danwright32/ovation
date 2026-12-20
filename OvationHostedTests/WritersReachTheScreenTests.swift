@@ -897,7 +897,7 @@ struct WritersReachTheScreenTests {
         _ = try await Self.open(draft, in: shell)
 
         let notice = shell.problems.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                                          sentence: "The 2026 export is written.", now: Self.noon)
+                                          sentence: "The 2026 export is written.", now: Self.noon, ifOpenAndRead: .showAgain)
         try await shell.inspection.inspect { view in
             try view.find(text: "2026 export written")
             let reads = try view.findAll(ViewType.Button.self)

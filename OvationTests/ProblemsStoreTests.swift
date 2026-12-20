@@ -14,7 +14,7 @@ struct ProblemsStoreTests {
         store.raise(kind: .foreignStore,
                     subject: "/tmp/Ovation/Ovation.store",
                     sentence: "The database at /tmp/Ovation/Ovation.store belongs to another app.",
-                    now: at(10))
+                    now: at(10), ifOpenAndRead: .showAgain)
 
         #expect(store.open.count == 1)
         #expect(store.open.first?.kind == .foreignStore)
@@ -27,8 +27,8 @@ struct ProblemsStoreTests {
         // with copies of one condition, and a panel nobody can read is a panel
         // nobody reads.
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        store.raise(kind: .foreignStore, subject: "same", sentence: "first", now: at(10))
-        store.raise(kind: .foreignStore, subject: "same", sentence: "first", now: at(20))
+        store.raise(kind: .foreignStore, subject: "same", sentence: "first", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .foreignStore, subject: "same", sentence: "first", now: at(20), ifOpenAndRead: .showAgain)
 
         #expect(store.open.count == 1)
         #expect(store.open.first?.occurrences == 2)
@@ -39,8 +39,8 @@ struct ProblemsStoreTests {
     @Test("the same kind about a different subject is a different problem")
     func theSubjectIsPartOfTheIdentity() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        store.raise(kind: .backupFailed, subject: "backup-1", sentence: "one", now: at(10))
-        store.raise(kind: .backupFailed, subject: "backup-2", sentence: "two", now: at(11))
+        store.raise(kind: .backupFailed, subject: "backup-1", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupFailed, subject: "backup-2", sentence: "two", now: at(11), ifOpenAndRead: .showAgain)
 
         #expect(store.open.count == 2)
     }
@@ -52,10 +52,10 @@ struct ProblemsStoreTests {
         // persists is worse than one that never clears at all.
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         store.raise(kind: .backupFailed, subject: "b", sentence: "the backup could not be read",
-                    now: at(10))
+                    now: at(10), ifOpenAndRead: .showAgain)
 
         store.raise(kind: .exportStale, subject: "2026", sentence: "no export for 40 days",
-                    now: at(20))
+                    now: at(20), ifOpenAndRead: .showAgain)
 
         #expect(store.open.count == 2)
     }
@@ -65,7 +65,7 @@ struct ProblemsStoreTests {
     @Test("acknowledging stops a problem being presented, and leaves it in the list")
     func acknowledgingIsNotResolving() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
         let id = try! #require(store.open.first?.id)
 
         store.acknowledge(id, now: at(11))
@@ -83,7 +83,7 @@ struct ProblemsStoreTests {
     func aReportClosesOnceRead() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         store.raise(kind: .clientImportBroughtClientsAcross, subject: "downbeat-roster",
-                    sentence: "brought across", now: at(10))
+                    sentence: "brought across", now: at(10), ifOpenAndRead: .showAgain)
         let id = try! #require(store.open.first?.id)
 
         store.acknowledge(id, now: at(11))
@@ -99,7 +99,7 @@ struct ProblemsStoreTests {
     func aStandingConditionStaysOpenOnceRead() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         store.raise(kind: .clientImportNeedsAnAnswer, subject: "downbeat-roster-unmatched",
-                    sentence: "needs you", now: at(10))
+                    sentence: "needs you", now: at(10), ifOpenAndRead: .showAgain)
         let id = try! #require(store.open.first?.id)
 
         store.acknowledge(id, now: at(11))
@@ -110,7 +110,7 @@ struct ProblemsStoreTests {
     @Test("resolving records WHY, because a problem that vanished without a reason is not resolved")
     func resolvingCarriesItsReason() {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
         let id = try! #require(store.open.first?.id)
 
         store.resolve(id, because: "Dan moved the foreign file aside", now: at(12))
@@ -127,15 +127,104 @@ struct ProblemsStoreTests {
         // future. If the condition happens again it is open again, and the record
         // says it has happened twice.
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
         let id = try! #require(store.open.first?.id)
         store.resolve(id, because: "moved aside", now: at(12))
 
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(20))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(20), ifOpenAndRead: .showAgain)
 
         #expect(store.open.count == 1)
         #expect(store.open.first?.occurrences == 2)
         #expect(store.open.first?.resolvedAt == nil)
+    }
+
+    // MARK: a repeat of a problem already read (ovation#1115)
+
+    @Test("updating quietly keeps a read problem read while its sentence, time and count move on")
+    func aQuietUpdateKeepsTheReadMark() throws {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        store.raise(kind: .foreignStore, subject: "s", sentence: "first reason", now: at(10),
+                    ifOpenAndRead: .updateQuietly)
+        let id = try #require(store.open.first?.id)
+        store.acknowledge(id, now: at(11))
+
+        store.raise(kind: .foreignStore, subject: "s", sentence: "second reason", now: at(20),
+                    ifOpenAndRead: .updateQuietly)
+
+        let after = try #require(store.open.first)
+        #expect(after.sentence == "second reason")
+        #expect(after.lastRaised == at(20))
+        #expect(after.firstRaised == at(10))
+        #expect(after.occurrences == 2)
+        #expect(after.acknowledgedAt == at(11))
+        #expect(store.needingPresentation.isEmpty)
+    }
+
+    @Test("showing again makes a read problem need presenting once more")
+    func showAgainClearsTheReadMark() throws {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        store.raise(kind: .foreignStore, subject: "s", sentence: "first reason", now: at(10),
+                    ifOpenAndRead: .showAgain)
+        let id = try #require(store.open.first?.id)
+        store.acknowledge(id, now: at(11))
+
+        store.raise(kind: .foreignStore, subject: "s", sentence: "second reason", now: at(20),
+                    ifOpenAndRead: .showAgain)
+
+        #expect(store.open.first?.acknowledgedAt == nil)
+        #expect(store.needingPresentation.map(\.sentence) == ["second reason"])
+    }
+
+    @Test("updating quietly still reopens and shows a resolved problem, since resolution was about a moment")
+    func aQuietUpdateReopensAResolvedProblem() throws {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        store.raise(kind: .foreignStore, subject: "s", sentence: "first reason", now: at(10),
+                    ifOpenAndRead: .updateQuietly)
+        let id = try #require(store.open.first?.id)
+        store.acknowledge(id, now: at(11))
+        store.resolve(id, because: "moved aside", now: at(12))
+
+        store.raise(kind: .foreignStore, subject: "s", sentence: "second reason", now: at(20),
+                    ifOpenAndRead: .updateQuietly)
+
+        #expect(store.open.first?.resolvedAt == nil)
+        #expect(store.open.first?.acknowledgedAt == nil)
+        #expect(store.needingPresentation.map(\.sentence) == ["second reason"])
+    }
+
+    @Test("updating quietly still reopens and shows a report that closed when it was read")
+    func aQuietUpdateReopensAReportClosedByReading() throws {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        store.raise(kind: .exportWritten, subject: "2026", sentence: "first export", now: at(10),
+                    ifOpenAndRead: .updateQuietly)
+        let id = try #require(store.open.first?.id)
+        store.acknowledge(id, now: at(11))
+        #expect(store.open.isEmpty)
+
+        store.raise(kind: .exportWritten, subject: "2026", sentence: "second export", now: at(20),
+                    ifOpenAndRead: .updateQuietly)
+
+        #expect(store.open.map(\.sentence) == ["second export"])
+        #expect(store.needingPresentation.map(\.sentence) == ["second export"])
+    }
+
+    @Test("a quiet update survives a reload, so the next launch does not show it again")
+    func aQuietUpdateReplaysFromTheJournal() throws {
+        let journal = InMemoryProblemsJournal()
+        let first = ProblemsStore(journal: journal)
+        first.raise(kind: .foreignStore, subject: "s", sentence: "first reason", now: at(10),
+                    ifOpenAndRead: .updateQuietly)
+        let id = try #require(first.open.first?.id)
+        first.acknowledge(id, now: at(11))
+        first.raise(kind: .foreignStore, subject: "s", sentence: "second reason", now: at(20),
+                    ifOpenAndRead: .updateQuietly)
+
+        let reloaded = ProblemsStore(journal: journal)
+        reloaded.load(now: at(30))
+
+        #expect(reloaded.open.first?.sentence == "second reason")
+        #expect(reloaded.open.first?.acknowledgedAt == at(11))
+        #expect(reloaded.needingPresentation.isEmpty)
     }
 
     @Test("acknowledging or resolving something that is not there is refused, not ignored")
@@ -151,7 +240,7 @@ struct ProblemsStoreTests {
     func theJournalRecordsEveryChange() {
         let journal = InMemoryProblemsJournal()
         let store = ProblemsStore(journal: journal)
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
         let id = try! #require(store.open.first?.id)
         store.acknowledge(id, now: at(11))
         store.resolve(id, because: "moved aside", now: at(12))
@@ -164,8 +253,8 @@ struct ProblemsStoreTests {
     func theJournalReplays() {
         let journal = InMemoryProblemsJournal()
         let first = ProblemsStore(journal: journal)
-        first.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
-        first.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11))
+        first.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
+        first.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11), ifOpenAndRead: .showAgain)
         let id = try! #require(first.open.first?.id)
         first.acknowledge(id, now: at(12))
 
@@ -264,7 +353,7 @@ struct ProblemsStoreTests {
         let journal = RefusingProblemsJournal()
         let store = ProblemsStore(journal: journal)
 
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
 
         // The condition that was being reported is still open. The store also
         // raises one about the journal, which the next case is about, so this
@@ -277,7 +366,7 @@ struct ProblemsStoreTests {
         // Otherwise the one failure nobody hears about is the failure of the
         // thing that exists to make failures heard.
         let store = ProblemsStore(journal: RefusingProblemsJournal())
-        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
 
         #expect(store.open.contains { $0.kind == .problemsJournalUnwritable })
     }
@@ -285,8 +374,8 @@ struct ProblemsStoreTests {
     @Test("the journal's own failure is raised once, not once per problem")
     func theJournalFailureDoesNotStorm() {
         let store = ProblemsStore(journal: RefusingProblemsJournal())
-        store.raise(kind: .foreignStore, subject: "a", sentence: "one", now: at(10))
-        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11))
+        store.raise(kind: .foreignStore, subject: "a", sentence: "one", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupFailed, subject: "b", sentence: "two", now: at(11), ifOpenAndRead: .showAgain)
 
         #expect(store.open.filter { $0.kind == .problemsJournalUnwritable }.count == 1)
     }

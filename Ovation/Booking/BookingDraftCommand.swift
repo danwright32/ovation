@@ -144,7 +144,7 @@ final class BookingDraftCommand {
                 ?? "Ovation could not read the booking queue and cannot say why, "
                  + "which is a fault in Ovation rather than in the queue."
             _ = problems.raise(kind: .bookingDraftRefused, subject: "booking-queue",
-                               sentence: why, now: now)
+                               sentence: why, now: now, ifOpenAndRead: .showAgain)
             afterwards()
             return
         }
@@ -155,7 +155,7 @@ final class BookingDraftCommand {
             let finished = Date()
             for said in report.sentences {
                 _ = problems.raise(kind: said.kind, subject: said.subject,
-                                   sentence: said.sentence, now: finished)
+                                   sentence: said.sentence, now: finished, ifOpenAndRead: .showAgain)
             }
             progress = .finished(at: finished, said: report.summary)
             afterwards()

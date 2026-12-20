@@ -32,8 +32,8 @@
 // THE PROBLEM IT RAISES CLEARS ITSELF. An invoice could not determine for over a day
 // is raised once, by number, and every pass resolves the problem for any invoice no
 // longer stuck, because the pass re-checks the whole condition anyway (the problems
-// list's convention, as `HeldMoneyPass`). An open problem is not raised again, so a
-// notice Dan has read stays read.
+// list's convention, as `HeldMoneyPass`). An open problem is updated quietly, so a
+// notice Dan has read stays read while its reason, time and count stay current.
 import Foundation
 import SwiftData
 
@@ -167,10 +167,9 @@ final class SentFolderCheck {
         let id = Problem.identity(kind: .sendCheckCouldNotReadInvoices, subject: nil)
         let open = problems.open.contains { $0.id == id }
         if let failure {
-            guard !open else { return }
             _ = problems.raise(kind: .sendCheckCouldNotReadInvoices, subject: nil,
                                sentence: Self.couldNotReadSentence(reason: failure.localizedDescription),
-                               now: moment)
+                               now: moment, ifOpenAndRead: .updateQuietly)
         } else if open {
             _ = problems.resolve(id, because: "the hourly check could read the invoices again", now: moment)
         }
@@ -190,9 +189,9 @@ final class SentFolderCheck {
         let open = problems.open.contains { $0.id == id }
         switch access {
         case .couldNotSetUp(let reason):
-            guard !open else { return }
             _ = problems.raise(kind: .gmailCouldNotBeSetUp, subject: nil,
-                               sentence: Self.couldNotSetUpSentence(reason: reason), now: moment)
+                               sentence: Self.couldNotSetUpSentence(reason: reason), now: moment,
+                               ifOpenAndRead: .updateQuietly)
         case .readable, .notSignedIn:
             guard open else { return }
             _ = problems.resolve(id, because: "the Gmail sign in could be set up again", now: moment)
@@ -240,12 +239,11 @@ final class SentFolderCheck {
                                  now: moment)
         }
         for invoice in overADay {
-            let id = Problem.identity(kind: kind, subject: String(invoice.number))
-            guard !problems.open.contains(where: { $0.id == id }) else { continue }
             let sentence = waitingOnTheProbe
                 ? Self.waitingSentence(number: invoice.number)
                 : Self.sentence(number: invoice.number, sharesItsNumber: invoice.sharesItsNumber)
-            _ = problems.raise(kind: kind, subject: String(invoice.number), sentence: sentence, now: moment)
+            _ = problems.raise(kind: kind, subject: String(invoice.number), sentence: sentence, now: moment,
+                               ifOpenAndRead: .updateQuietly)
         }
         return nil
     }

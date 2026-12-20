@@ -36,18 +36,24 @@ final class ProblemsStore {
     ///
     /// Raising a resolved condition REOPENS it: resolution is a statement about a
     /// moment, not a promise about the future.
+    ///
+    /// `ifOpenAndRead` has no default, so every raiser decides what a repeat of a
+    /// problem Dan has already read does, and none keeps a stale sentence by
+    /// skipping the raise to avoid showing it again.
     @discardableResult
-    func raise(kind: ProblemKind, subject: String?, sentence: String, now: Date) -> Problem {
+    func raise(kind: ProblemKind, subject: String?, sentence: String, now: Date,
+               ifOpenAndRead: RepeatOfRead) -> Problem {
         let id = Problem.identity(kind: kind, subject: subject)
 
         var problem: Problem
         if var existing = problems[id] {
+            let staysRead = existing.isOpen && ifOpenAndRead == .updateQuietly
             existing.occurrences += 1
             existing.lastRaised = now
             existing.sentence = sentence
             existing.resolvedAt = nil
             existing.resolutionReason = nil
-            existing.acknowledgedAt = nil
+            if !staysRead { existing.acknowledgedAt = nil }
             problem = existing
         } else {
             problem = Problem(id: id, kind: kind, subject: subject, sentence: sentence,
@@ -59,6 +65,16 @@ final class ProblemsStore {
         problems[id] = problem
         record(.raised, problem, now: now)
         return problem
+    }
+
+    /// What raising a problem that is still open and already read does to it.
+    /// A problem that is closed, resolved or closed by being read, is reopened
+    /// and shown either way.
+    enum RepeatOfRead {
+        /// Its sentence, time and count change, and it stays read.
+        case updateQuietly
+        /// It is shown again, as if new.
+        case showAgain
     }
 
     /// Dan has seen it. It stops being presented and stays in the list.

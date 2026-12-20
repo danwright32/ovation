@@ -17,7 +17,7 @@ struct RootViewTests {
     func theNoticeRendersTheCurrentCondition() throws {
         let (store, presenter) = make()
         store.raise(kind: .foreignStore, subject: "s",
-                    sentence: "The database belongs to another app.", now: at(10))
+                    sentence: "The database belongs to another app.", now: at(10), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         let view = RootView(presenter: presenter, store: store, now: { at(11) })
@@ -30,8 +30,8 @@ struct RootViewTests {
     @Test("with two conditions, the notice says one more is waiting")
     func theNoticeCountsWhatIsBehindIt() throws {
         let (store, presenter) = make()
-        store.raise(kind: .foreignStore, subject: "s", sentence: "the first", now: at(10))
-        store.raise(kind: .backupFailed, subject: "b", sentence: "the second", now: at(11))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "the first", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupFailed, subject: "b", sentence: "the second", now: at(11), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         let view = RootView(presenter: presenter, store: store, now: { at(12) })
@@ -51,8 +51,8 @@ struct RootViewTests {
         // so a surface that never updates in place would have passed too. The
         // view is hosted once and inspected again after the tap.
         let (store, presenter) = make()
-        store.raise(kind: .foreignStore, subject: "s", sentence: "the first", now: at(10))
-        store.raise(kind: .backupFailed, subject: "b", sentence: "the second", now: at(11))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "the first", now: at(10), ifOpenAndRead: .showAgain)
+        store.raise(kind: .backupFailed, subject: "b", sentence: "the second", now: at(11), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         let view = RootView(presenter: presenter, store: store, now: { at(12) })
@@ -80,7 +80,7 @@ struct RootViewTests {
         // A condition that persists in the data must not be reachable only from a
         // notice that clears (L126).
         let (store, presenter) = make()
-        store.raise(kind: .foreignStore, subject: "s", sentence: "the only one", now: at(10))
+        store.raise(kind: .foreignStore, subject: "s", sentence: "the only one", now: at(10), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         let view = RootView(presenter: presenter, store: store, now: { at(11) })
@@ -165,7 +165,7 @@ struct RootViewTests {
     func anUnreadNoticeAtLaunchIsInTheFoot() throws {
         let (store, presenter) = make()
         store.raise(kind: .exportWritten, subject: "year-end-export-2026",
-                    sentence: "The 2026 export is written.", now: at(10))
+                    sentence: "The 2026 export is written.", now: at(10), ifOpenAndRead: .showAgain)
         presenter.refresh()
         #expect(presenter.showing != nil, "the fixture has an unread notice")
 
@@ -199,7 +199,7 @@ struct RootViewTests {
         #expect(throws: Never.self) { try view.inspect().find(ShellView.self) }
 
         store.raise(kind: .bookingsDrafted, subject: "booking-queue",
-                    sentence: "2 booking(s) from the queue are now drafts.", now: at(12))
+                    sentence: "2 booking(s) from the queue are now drafts.", now: at(12), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         #expect(throws: Never.self) { try view.inspect().find(ShellView.self) }
@@ -250,7 +250,7 @@ struct RootViewTests {
     func noShellStillShowsTheNotice() throws {
         let (store, presenter) = make()
         store.raise(kind: .foreignStore, subject: "s",
-                    sentence: "The database belongs to another app.", now: at(10))
+                    sentence: "The database belongs to another app.", now: at(10), ifOpenAndRead: .showAgain)
         presenter.refresh()
 
         let view = RootView(presenter: presenter, store: store, now: { at(11) })
