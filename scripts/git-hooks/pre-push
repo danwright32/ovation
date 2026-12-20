@@ -531,6 +531,8 @@ gate_check check-ci-workflow.sh "the CI workflow has drifted from what it is for
 # one the branch measured and the merged tree could not is refused there.
 export OVATION_GATE_UNMEASURED="${UNMEASURED:-}"
 gate_check check-merged-with-main.sh "the branch merged with origin/main fails a check above, or does not merge cleanly."
+# Only that check reads it; the suites started below must not inherit the gate's reading.
+unset OVATION_GATE_UNMEASURED
 
 # THE LIVE DATA BRACKET IS NOT RUN HERE. It is a bracket around the test run
 # rather than a check that can be answered on its own: it snapshots before and

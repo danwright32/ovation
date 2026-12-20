@@ -72,7 +72,8 @@ SH
 }
 
 # A repository with one base commit on main and a branch `feature` cut from it,
-# checked out, with a bare repository beside it as origin, holding main. The
+# main still checked out (on_main and on_branch check out what they commit to),
+# with a bare repository beside it as origin, holding main. The
 # check fetches main from origin before it merges, so origin is a real remote.
 new_repo() {
     [ -n "$WORK" ] || exit 1

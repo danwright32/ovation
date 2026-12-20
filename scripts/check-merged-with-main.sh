@@ -92,36 +92,38 @@ GATE="scripts/git-hooks/pre-push"
 GATE_RE='^gate_check +check-[a-z-]+\.(sh|py)'
 
 # Every way <root>'s gate and list disagree, one line each; returns 1 on any.
+#
+# Callers capture this with $(...), so it reads through no process substitution
+# and leaves no child running: on macOS's bash 3.2 such a child's exit can cut
+# the captured output short, and a refusal would then list nothing. Every
+# pipeline here is itself captured, which waits for it.
 classify_problems() {
-    local root="$1" gated listed bad=0
+    local root="$1" gated listed entries shape twice unmatched problems
     if [ ! -f "${root}/${GATE}" ]; then echo "there is no ${GATE} to read"; return 1; fi
     if [ ! -f "${root}/${LIST}" ]; then echo "there is no ${LIST} to read"; return 1; fi
     gated="$(grep -oE "${GATE_RE}" "${root}/${GATE}" | awk '{print $2}' | sort)"
     if [ -z "${gated}" ]; then echo "no gate_check line was read from ${GATE}"; return 1; fi
-    local entries
     entries="$(grep -v '^#' "${root}/${LIST}" | grep -v '^[[:space:]]*$')"
     listed="$(printf '%s\n' "${entries}" | cut -f1 | sort)"
-    local line
-    while IFS= read -r line; do
-        [ -n "${line}" ] || continue
-        echo "${line}"; bad=1
-    done < <(printf '%s\n' "${entries}" | awk -F'\t' '
+    shape="$(printf '%s\n' "${entries}" | awk -F'\t' '
         NF != 3 { print "a line of the list is not three tab separated columns: " $1; next }
         $2 != "merged" && $2 != "excluded" { print $1 " has the role \"" $2 "\", which is neither merged nor excluded"; next }
-        $3 ~ /^[[:space:]]*$/ { print $1 " is listed with no reason" }')
-    while IFS= read -r line; do
-        [ -n "${line}" ] || continue
-        echo "listed more than once: ${line}"; bad=1
-    done < <(printf '%s\n' "${listed}" | uniq -d)
-    while IFS= read -r line; do
-        [ -n "${line}" ] || continue
-        echo "not classified as merged or excluded: ${line}"; bad=1
-    done < <(comm -23 <(printf '%s\n' "${gated}" | sort -u) <(printf '%s\n' "${listed}" | sort -u))
-    while IFS= read -r line; do
-        [ -n "${line}" ] || continue
-        echo "names no gate check in ${GATE}: ${line}"; bad=1
-    done < <(comm -13 <(printf '%s\n' "${gated}" | sort -u) <(printf '%s\n' "${listed}" | sort -u))
-    return "${bad}"
+        $3 ~ /^[[:space:]]*$/ { print $1 " is listed with no reason" }')"
+    twice="$(printf '%s\n' "${listed}" | uniq -d | grep -v '^$' | sed 's/^/listed more than once: /')"
+    unmatched="$( { printf '%s\n' "${gated}" | sed 's/^/G /'; printf '%s\n' "${listed}" | sed 's/^/L /'; } \
+        | awk -v gate="${GATE}" '
+            $1 == "G" && $2 != "" { g[$2] = 1 }
+            $1 == "L" && $2 != "" { l[$2] = 1 }
+            END {
+                for (n in g) if (!(n in l)) print "not classified as merged or excluded: " n
+                for (n in l) if (!(n in g)) print "names no gate check in " gate ": " n
+            }' | sort)"
+    problems="$(printf '%s\n%s\n%s\n' "${shape}" "${twice}" "${unmatched}" | grep -v '^$')"
+    if [ -n "${problems}" ]; then
+        printf '%s\n' "${problems}"
+        return 1
+    fi
+    return 0
 }
 
 if [ "${1:-}" = "--classify-only" ]; then
