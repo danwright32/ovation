@@ -16,15 +16,15 @@ struct PastAddressesFromSendsTests {
     }
 
     /// An invoice for `client` sent once to each list of recipients, in order, an
-    /// hour apart.
+    /// hour apart, the first at `start`.
     @discardableResult
-    private static func invoice(for client: Client, sentTo sends: [[String]],
+    private static func invoice(for client: Client, sentTo sends: [[String]], from start: Date = noon,
                                 in context: ModelContext) -> Invoice {
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: .stamping(noon),
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
         context.insert(invoice)
         for (hour, recipients) in sends.enumerated() {
-            let at = noon.addingTimeInterval(Double(hour) * 3_600)
+            let at = start.addingTimeInterval(Double(hour) * 3_600)
             let message = SentMessage(kind: .invoice, recipients: recipients, sentAt: at, subject: "Invoice",
                                       gmailThreadID: nil, messageID: nil, document: nil, figures: nil)
             context.insert(message)
@@ -49,7 +49,7 @@ struct PastAddressesFromSendsTests {
         let client = Self.client("office@draytonarts.example", in: context)
         Self.invoice(for: client, sentTo: [[" Treasurer@DraytonArts.example"]], in: context)
         Self.invoice(for: client, sentTo: [["director@draytonarts.example", "treasurer@draytonarts.example"]],
-                     in: context)
+                     from: Self.noon.addingTimeInterval(86_400), in: context)
 
         let learned = client.findPastAddressesFromSends(skipping: Self.mine)
 
@@ -57,6 +57,19 @@ struct PastAddressesFromSendsTests {
         #expect(client.addressesUsedBefore == learned)
         #expect(learned.allSatisfy(client.pastAddressWasFoundFromASend))
         #expect(!client.sendsStillToReadForPastAddresses)
+    }
+
+    @Test("messages sent at the same moment are read in the order of their ids, not the order the store hands them back")
+    func sameMomentSendsReadInIdOrder() throws {
+        let context = try Self.store()
+        let client = Self.client("office@draytonarts.example", in: context)
+        let first = Self.invoice(for: client, sentTo: [["treasurer@draytonarts.example"]], in: context)
+        let second = Self.invoice(for: client, sentTo: [["director@draytonarts.example"]], in: context)
+        first.sentMessages.first?.id = UUID(uuidString: "00000000-0000-0000-0000-000000000002")!
+        second.sentMessages.first?.id = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+
+        #expect(client.findPastAddressesFromSends(skipping: Self.mine)
+                == ["director@draytonarts.example", "treasurer@draytonarts.example"])
     }
 
     @Test("Dan's own sending address and his test addresses are never learned, however they are written")

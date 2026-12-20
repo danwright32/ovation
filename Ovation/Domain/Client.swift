@@ -308,11 +308,15 @@ extension OvationSchemaV17 {
 
         /// The addresses this client's kept invoices were sent to that it does not
         /// hold and `notTheClients` does not name, normalized, once each, in the
-        /// order they were first sent to.
+        /// order they were first sent to. Messages sent at the same moment are taken
+        /// in the order of their ids, since the store keeps a relationship in no
+        /// order and the list must come out the same on every launch.
         func addressesItsSendsWentToElsewhere(skipping notTheClients: Set<String>) -> [String] {
             let held = ownAddresses.own
             var found: [String] = []
-            let messages = invoicesKept.flatMap(\.sentMessages).sorted { $0.sentAt < $1.sentAt }
+            let messages = invoicesKept.flatMap(\.sentMessages).sorted {
+                ($0.sentAt, $0.id.uuidString) < ($1.sentAt, $1.id.uuidString)
+            }
             for address in messages.flatMap(\.recipients).map(ClientAddresses.normalized)
             where !address.isEmpty && !held.contains(address) && !notTheClients.contains(address)
                 && !found.contains(address) {
