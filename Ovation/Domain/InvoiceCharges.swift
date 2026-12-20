@@ -147,9 +147,11 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
 
     /// THE ONE RULE FOR A REFERRAL CREDIT AGAINST THE CHARGES IT SITS INSIDE
     /// (ovation#1006): the credit as it is where its amount fits within what is
-    /// charged, otherwise cut to the most hours that fit at the invoice's rate,
-    /// and nil where none do. Applying a credit caps it the same way
-    /// (`ReferralCredit.mostThatFits`); this asks again after the charges change.
+    /// charged, otherwise cut to the most hours that fit at the rate the credit
+    /// was applied at (`ReferralCredit.cutToFit`, ovation#1042), and nil where
+    /// none do. Applying a credit caps it at the invoice's rate by the same
+    /// arithmetic (`ReferralCredit.mostThatFits`); this asks again after the
+    /// charges change.
     ///
     /// AN UNPRICED INVOICE KEEPS ITS CREDIT. A shoot waiting on a time charges its
     /// line's rate alone, a figure nobody priced, and cutting to it would hand
@@ -157,10 +159,7 @@ struct InvoiceCharges: Equatable, Hashable, Sendable {
     /// that prices the invoice asks this again.
     var referralCreditThatFits: ReferralCredit? {
         guard let credit = referralCredit, !isUnpriced else { return referralCredit }
-        let charged = pricing.charged
-        if credit.amount <= charged { return credit }
-        let fits = min(credit.hours, ReferralCredit.mostThatFits(in: charged, at: hourlyRate))
-        return credit.cut(to: fits, at: hourlyRate)
+        return credit.cutToFit(within: pricing.charged)
     }
 
     /// These charges with the credit `referralCreditThatFits` leaves: what an

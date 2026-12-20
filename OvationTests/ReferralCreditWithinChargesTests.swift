@@ -382,6 +382,89 @@ struct ReferralCreditWithinChargesTests {
             .filter { $0.spentOnInvoiceID == invoiceID }.isEmpty)
     }
 
+    // MARK: a cut credit keeps the rate it was applied at (ovation#1042)
+
+    /// Charges of one flat line of `charged` at `rate`, holding `credit`.
+    private static func charges(_ charged: Money, at rate: Money, holding credit: ReferralCredit?) -> InvoiceCharges {
+        InvoiceCharges(kind: .photography, invoiceDate: nil, dueDate: nil, hourlyRate: rate,
+                       taxRate: .newYorkCity, taxStatus: nil, discount: nil, referralCredit: credit,
+                       shoots: [],
+                       lines: [InvoiceCharges.Line(id: UUID(), summary: "Photography", hours: nil,
+                                                   unitAmount: charged, serviceTypeID: nil, shootID: nil)])
+    }
+
+    @Test("a credit applied at $250 and cut on a draft now at $300 gives back hours at $250")
+    func aCutCreditKeepsTheRateItWasAppliedAt() throws {
+        let credit = try #require(ReferralCredit(hours: Hours(hundredths: 420), at: Money(dollars: 250),
+                                                 earnedFrom: nil))
+
+        let cut = try #require(Self.charges(Money(dollars: 800), at: Money(dollars: 300), holding: credit)
+            .referralCreditThatFits)
+
+        #expect(cut.hours == Hours(hundredths: 320))
+        #expect(cut.amount == Money(dollars: 800))
+    }
+
+    /// THE AWKWARD RATES ARE THE POINT: an amount that is not a whole number of
+    /// cents per hundredth rounds, and the cut must round the same way the credit
+    /// did without ever passing the charges. Every charge in cents below each
+    /// credit is asked, at a current rate unlike any of them.
+    @Test("a cut credit is the most hundredths that fit at its own amount per hour, never a penny over the charges",
+          arguments: [(8_750, 777), (13_333, 101), (25_000, 420), (9_999, 1)] as [(Int64, Int64)])
+    func aCutCreditIsTheMostThatFitsAtItsOwnRate(rateCents: Int64, hundredths: Int64) throws {
+        let credit = try #require(ReferralCredit(hours: Hours(hundredths: hundredths),
+                                                 at: Money(cents: rateCents), earnedFrom: nil))
+        let amount = credit.amount.cents
+        var wrong: [String] = []
+        for charged in Int64(0)..<amount {
+            let cut = Self.charges(Money(cents: charged), at: Money(cents: 19_999), holding: credit)
+                .referralCreditThatFits
+            let h = cut?.hours.hundredths ?? 0
+            let proportional = Rounding.halfAwayFromZero(amount * h, over: hundredths)
+            let next = Rounding.halfAwayFromZero(amount * (h + 1), over: hundredths)
+            if (cut?.amount.cents ?? 0) != proportional || proportional > charged
+                || (h < hundredths && next <= charged) || h >= hundredths || (cut != nil && h == 0) {
+                wrong.append("\(charged)c: \(h) hundredths for \(cut?.amount.cents ?? 0)c")
+            }
+            if wrong.count > 5 { break }
+        }
+        #expect(wrong.isEmpty, "\(wrong)")
+    }
+
+    @Test("a credit at the draft's own rate is cut exactly as before")
+    func aCreditAtTheCurrentRateCutsAsBefore() throws {
+        let rate = Money(dollars: 250)
+        let credit = try #require(ReferralCredit(hours: Hours(hundredths: 420), at: rate, earnedFrom: nil))
+        var wrong: [Int64] = []
+        for charged in stride(from: Int64(1), to: credit.amount.cents, by: 7) {
+            let before = ReferralCredit.mostThatFits(in: Money(cents: charged), at: rate)
+            let cut = Self.charges(Money(cents: charged), at: rate, holding: credit).referralCreditThatFits
+            if cut?.hours ?? .zero != before || cut?.amount ?? .zero != Money.charge(for: before, at: rate) {
+                wrong.append(charged)
+            }
+        }
+        #expect(wrong.isEmpty, "charges in cents cut differently: \(wrong.prefix(5))")
+    }
+
+    @Test("a draft whose rate rose after its credit was applied banks the hours cut at the applied rate")
+    func aDraftWhoseRateRoseBanksHoursAtTheAppliedRate() async throws {
+        let draft = try await Self.draft()
+        try await Self.writeBack(draft) { charges, _, _ in
+            var raised = charges
+            raised.hourlyRate = Money(dollars: 300)
+            return raised
+        }
+        #expect(try Self.read(draft.invoice, in: draft.container).referralCredit?.hours == Self.creditApplied)
+
+        try await Change.settingEnd.make(on: draft)
+
+        let invoice = try Self.read(draft.invoice, in: draft.container)
+        #expect(invoice.hourlyRate == Money(dollars: 300))
+        #expect(invoice.referralCredit?.hours == Hours(hundredths: 320))
+        #expect(invoice.referralCredit?.amount == Money(dollars: 800))
+        #expect(try Self.balance(draft.client, in: draft.container) == Hours(hundredths: 680))
+    }
+
     // MARK: no change is left out
 
     private static func source(_ file: StaticString = #filePath) throws -> String {

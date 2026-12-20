@@ -2,11 +2,17 @@
 # Probe 6: can an invoice sent outside Ovation be found in Gmail and told apart from a draft.
 #
 #     scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
+#                                   [--corrected <numbers>]
 #
 # ovation#41, for ovation#45's found in the mailbox route. The pass marks live in
 # docs/SENT-MATCH-PROBE.md and are fixed before any run. It is given three lists: invoices Dan
 # sent from Spark or Gmail itself, invoices Ovation sent, and numbered drafts that never went.
 # Each list is numbers separated by commas, or "" for none.
+#
+# A FOURTH LIST, OPTIONAL, MEASURES A CORRECTION'S OWN SEARCH (ovation#1002): invoices Ovation
+# sent a correction for that went. With them, every mark met also records the pass the app's
+# hourly check waits on before it settles a lost correction from Gmail; without them that pass
+# is not recorded, and the run says so.
 #
 # IT RUNS THE APP'S OWN MATCH. The Swift package in scripts/measure-sent-match/ compiles
 # Ovation/Mail/SentFolderMatch.swift through a symlink, never a copy, so a mark met here is met
@@ -44,7 +50,8 @@
 #      so nothing was judged
 #   4  used wrongly: an argument is missing or malformed, or a run over a stand in names no
 #      domain for its pass
-#   5  every mark met, but the pass could not be recorded where Ovation reads it
+#   5  every mark met, but the pass, or the corrections' pass, could not be recorded where
+#      Ovation reads it
 #
 # Seams, for scripts/test-measure-sent-match.sh only:
 #
