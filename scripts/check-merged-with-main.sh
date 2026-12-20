@@ -201,7 +201,7 @@ case "${MERGE_STATUS}" in
         echo "The commits on ${MAIN_REF} since the merge base that touched them:"
         # shellcheck disable=SC2046
         main_commits $(printf '%s\n' "${CONFLICTED}") | sed 's/^/    /'
-        echo "Merge or rebase onto ${MAIN_REF}, settle the conflicts, then push again."
+        echo "Merge ${MAIN_REF} into the branch, settle the conflicts, then push again."
         exit 1
         ;;
     *)
@@ -349,7 +349,7 @@ done
 echo "${PASSED} of ${#NAMES[@]} merged check(s) passed on the branch merged with ${MAIN_REF} ${MAIN_SHORT} (merge base $(git_here rev-parse --short "${BASE}")), in ${SECONDS} s."
 if [ "${FAILED}" -gt 0 ]; then
     echo "REFUSED: ${FAILED} check(s) fail on the branch merged with ${MAIN_REF}."
-    echo "    Merge or rebase onto ${MAIN_REF} and fix what the check names, then push again."
+    echo "    Merge ${MAIN_REF} into the branch and fix what the check names, then push again."
     exit 1
 fi
 exit 0
