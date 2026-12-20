@@ -34,10 +34,14 @@
 # folder deleted on every exit; a run killed outright leaves an entry that
 # `git worktree prune` clears.
 #
-# IT DOES NOT FETCH. origin/main is whatever this clone last fetched, and the
-# commit it merged with is printed. A fetch would move a ref every worktree of
-# this clone shares, from inside another session's push, and would turn an
-# offline push into a refusal about the network.
+# MAIN IS FETCHED FIRST (`git fetch origin main`), so the merge is with main as
+# it is now. Merged with this clone's last fetched origin/main, a rule main
+# gained since that fetch was missed, which is the case this exists for. A
+# fetch that fails is refused (4) in its own words, never judged on the last
+# fetched main: the push needs the network anyway. It moves origin/main for
+# every worktree of this clone, which is the ref moving forward to where it
+# already is on GitHub. With OVATION_MERGE_WITH set, that ref is used as it
+# stands and nothing is fetched.
 #
 # THE OUTCOMES, in the gate's own codes (scripts/git-hooks/pre-push):
 #   0  every merged check passed; or origin/main is already in the branch, so the
@@ -52,9 +56,9 @@
 #      pass; or the merged tree's gate and list disagree.
 #   2  a shallow clone with no origin/main. That is CI's pull request checkout,
 #      which is the merged tree already, and nothing here could answer.
-#   4  this machine should have been able to answer and could not: no
-#      origin/main in a full clone, no common history, merge-tree or writing the
-#      scratch tree failed.
+#   4  this machine should have been able to answer and could not: the fetch of
+#      main failed, the ref to merge with is missing, no common history,
+#      merge-tree or writing the scratch tree failed.
 #
 # A CHECK UNMEASURED ON THE MERGED TREE (its declared code, 2 unless the gate
 # line names another) is allowed and named only when the branch run could not
@@ -133,6 +137,23 @@ if [ "${1:-}" = "--classify-only" ]; then
 fi
 
 git_here() { clean_git -C "${REPO_ROOT}" "$@"; }
+
+if [ -z "${OVATION_MERGE_WITH:-}" ]; then
+    if [ "$(git_here rev-parse --is-shallow-repository 2>/dev/null)" = "true" ] \
+       && ! git_here rev-parse --verify --quiet "${MAIN_REF}^{commit}" >/dev/null; then
+        echo "CANNOT MEASURE: this is a shallow clone with no ${MAIN_REF}, which is how CI checks"
+        echo "    out a pull request, already merged with main. There is no main here to merge with."
+        exit 2
+    fi
+    # No prompt can be answered inside a push, so git is told not to ask.
+    if ! FETCH_SAID="$(GIT_TERMINAL_PROMPT=0 git_here fetch --quiet --no-tags --no-write-fetch-head origin main 2>&1 < /dev/null)"; then
+        echo "REFUSED: main could not be fetched from origin, so the branch was not merged with"
+        echo "    main as it is now, and nothing was checked on a merged tree. git said:"
+        printf '%s\n' "${FETCH_SAID}" | sed 's/^/    /'
+        echo "    Push again once git fetch origin main works from this checkout."
+        exit 4
+    fi
+fi
 
 if ! MAIN_SHA="$(git_here rev-parse --verify --quiet "${MAIN_REF}^{commit}")"; then
     if [ "$(git_here rev-parse --is-shallow-repository 2>/dev/null)" = "true" ]; then

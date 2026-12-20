@@ -896,12 +896,12 @@ cp "$REPO_ROOT/scripts/check-merged-with-main.sh" "$P1068/scripts/check-merged-w
 cp "$REPO_ROOT/scripts/merged-tree-checks.tsv" "$P1068/scripts/merged-tree-checks.tsv"
 cp "$REPO_ROOT/scripts/lib/repo-git.sh" "$P1068/scripts/lib/repo-git.sh"
 (
-    cd "$P1068" && git config commit.gpgsign false && git add scripts && git commit -qm base \
+    git init -q --bare -b main "$P1068.git" && cd "$P1068" && git remote add origin "$P1068.git" && git config commit.gpgsign false && git add scripts && git commit -qm base \
         && git branch feature \
         && printf '#!/bin/bash\ncd "$(dirname "$0")/.." || exit 4\n[ -e app/x.txt ] && { echo "RULE FROM MAIN: app/x.txt"; exit 1; }\nexit 0\n' \
             > scripts/check-forbidden-constructs.sh \
         && git add scripts && git commit -qm "a rule only main holds (#1065)" \
-        && git update-ref refs/remotes/origin/main main && git checkout -q feature \
+        && git -C "$P1068.git" fetch -q "$P1068" main:main && git checkout -q feature \
         && mkdir -p app && printf 'x\n' > app/x.txt && git add app && git commit -qm "the branch's file"
 ) >/dev/null 2>&1
 OUT1068="$(hook_from_tree_in "$P1068" "$P1068")"; ST1068=$?

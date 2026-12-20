@@ -1718,11 +1718,11 @@ printf 'check-rule.sh\tmerged\tReads app/.\ncheck-merged-with-main.sh\texcluded\
 # app/ is made again on the branch: checking it out removes the folder main's
 # only file in it sat in.
 (
-    cd "$MERGED_TREE" && git init -q -b main && git config user.email t@t && git config user.name t \
+    git init -q --bare -b main "$MERGED_TREE.git" && cd "$MERGED_TREE" && git init -q -b main && git remote add origin "$MERGED_TREE.git" && git config user.email t@t && git config user.name t \
         && git config commit.gpgsign false && git add -A && git commit -qm base && git branch feature \
         && mkdir -p app && printf '%s\n' "$CLIENT" > app/rule && git add -A \
         && git commit -qm "Rule for $CLIENT at $VENUE (#7)" \
-        && git update-ref refs/remotes/origin/main main && git checkout -q feature \
+        && git -C "$MERGED_TREE.git" fetch -q "$MERGED_TREE" main:main && git checkout -q feature \
         && mkdir -p app && printf '%s at %s\n' "$CLIENT" "$VENUE" > app/b.txt && git add -A \
         && git commit -qm "Add $CLIENT"
 ) >/dev/null 2>&1

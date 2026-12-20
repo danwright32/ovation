@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "merged with main tests" 35
+harness_begin "merged with main tests" 38
 
 CHECK="scripts/check-merged-with-main.sh"
 require_target "$CHECK"
@@ -72,22 +72,26 @@ SH
 }
 
 # A repository with one base commit on main and a branch `feature` cut from it,
-# checked out. origin/main is a plain ref, which is all the check reads.
+# checked out, with a bare repository beside it as origin, holding main. The
+# check fetches main from origin before it merges, so origin is a real remote.
 new_repo() {
     [ -n "$WORK" ] || exit 1
-    local r="$WORK/$1"; rm -rf "$r"; mkdir -p "$r"
+    local r="$WORK/$1"; rm -rf "$r" "$r.git"; mkdir -p "$r"
+    git init -q --bare -b main "$r.git" >/dev/null 2>&1
     ( cd "$r" && git init -q -b main && git config user.email t@t && git config user.name t \
-        && git config commit.gpgsign false ) >/dev/null 2>&1
+        && git config commit.gpgsign false && git remote add origin "$r.git" ) >/dev/null 2>&1
     write_fixture_scripts "$r"
-    ( cd "$r" && git add -A && git commit -qm base && git branch feature ) >/dev/null 2>&1
+    ( cd "$r" && git add -A && git commit -qm base && git branch feature \
+        && git -C "$r.git" fetch -q "$r" main:main && git -C "$r" fetch -q origin ) >/dev/null 2>&1
     printf '%s' "$r"
 }
 
-# Commit on main, then point origin/main at main and go back to the branch.
+# Commit on main, bring it into origin (a fetch into the bare repository, which
+# is what a push would leave there), and go back to the branch.
 on_main() {
     local r="$1" msg="$2"
     ( cd "$r" && git checkout -q main && git add -A && git commit -qm "$msg" \
-        && git update-ref refs/remotes/origin/main main && git checkout -q feature ) >/dev/null 2>&1
+        && git -C "$r.git" fetch -q "$r" main:main && git -C "$r" fetch -q origin && git checkout -q feature ) >/dev/null 2>&1
 }
 on_branch() {
     ( cd "$1" && git checkout -q feature && git add -A && git commit -qm "$2" ) >/dev/null 2>&1
@@ -202,7 +206,6 @@ check "and no check is reported as passed" \
 # 4. NOTHING TO MERGE: origin/main already in the branch, which it says.
 # ---------------------------------------------------------------------------
 R4="$(new_repo uptodate)"
-( cd "$R4" && git update-ref refs/remotes/origin/main main ) >/dev/null 2>&1
 printf 'beta\n' > "$R4/app/b.txt"
 on_branch "$R4" "branch ahead"
 OUT4="$(run_check "$R4")"; ST4=$?
@@ -213,11 +216,35 @@ check "and it says the merge was skipped and why, rather than passing silently" 
 # ---------------------------------------------------------------------------
 # 5. FAIL LOUD when the question cannot be asked.
 # ---------------------------------------------------------------------------
-R5="$(new_repo nomain)"
+# MAIN IS FETCHED FIRST, so a rule main gained since this clone last fetched is
+# judged too. Another clone pushes the rule to origin after this one's last
+# fetch, so this clone's origin/main is still the base and, read as it stands,
+# says there is nothing to merge.
+R5F="$(new_repo stale)"
+printf 'beta\n' > "$R5F/app/b.txt"
+on_branch "$R5F" "use beta"
+OTHER="$WORK/stale-other"
+git clone -q "$R5F.git" "$OTHER" >/dev/null 2>&1
+( cd "$OTHER" && git config user.email t@t && git config user.name t && git config commit.gpgsign false \
+    && printf 'alpha\nbeta\n' > scripts/banned.txt && git add -A && git commit -qm "ban beta elsewhere (#51)" \
+    && git -C "$R5F.git" fetch -q "$OTHER" main:main ) >/dev/null 2>&1
+check "the fixture's own origin/main is still the base, so only a fetch can see the rule" \
+    "$(cd "$R5F" && git merge-base --is-ancestor refs/remotes/origin/main HEAD && echo stale || echo moved)" "stale"
+OUT5F="$(run_check "$R5F")"; ST5F=$?
+check "a rule pushed to main after this clone's last fetch is caught at push, the check named" \
+    "$ST5F:$(printf '%s\n' "$OUT5F" | grep -c '^FAILS ON THE MERGED TREE: check-banned.sh')" "1:1"
+check "and the commit that brought it is named, by its pull request" \
+    "$(printf '%s\n' "$OUT5F" | grep -c '(#51)$')" "1"
+
+# A FETCH THAT FAILS is its own refusal, never a pass on the last fetched main.
+R5="$(new_repo nofetch)"
+printf 'fine\n' > "$R5/app/b.txt"
+on_branch "$R5" "add b"
+( cd "$R5" && git remote set-url origin "$WORK/no-such-remote.git" ) >/dev/null 2>&1
 OUT5="$(run_check "$R5")"; ST5=$?
-check "a full clone with no origin/main is refused as a fault here, its 4" "$ST5" "4"
-check "and it says origin/main is missing and how to fetch it" \
-    "$(printf '%s\n' "$OUT5" | grep -c 'no origin/main'):$(printf '%s\n' "$OUT5" | grep -c 'git fetch origin main')" "1:1"
+check "a fetch of main that fails is refused as a fault here, its 4" "$ST5" "4"
+check "and it says main could not be fetched, rather than judging the last fetched main" \
+    "$(printf '%s\n' "$OUT5" | grep -c '^REFUSED: main could not be fetched from origin'):$(printf '%s\n' "$OUT5" | grep -c 'SKIPPED')" "1:0"
 
 # A shallow clone with no origin/main is CI's pull request checkout, which is
 # already the merged tree; nothing here can answer, and it says so (its 2).
