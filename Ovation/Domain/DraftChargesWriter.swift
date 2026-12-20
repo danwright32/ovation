@@ -44,6 +44,8 @@ actor DraftChargesWriter {
         do {
             try await DraftChargesWriter(modelContainer: container).make(change, on: invoice, day: .stamping(now))
             return nil
+        } catch let refusal as InvoiceChargesRefusal {
+            return refusal.draftSentence
         } catch {
             return CorrectInvoice.sentence(for: error, changed: "the draft")
         }
