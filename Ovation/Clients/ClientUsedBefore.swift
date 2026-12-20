@@ -129,7 +129,6 @@ struct ClientUsedBefore: View {
     }
 }
 
-
 /// One part of a past address's line at rest whose placement a test can ask about,
 /// keyed by the line's address.
 enum PastAddressPart: Hashable {
