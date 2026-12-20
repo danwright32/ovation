@@ -19,3 +19,7 @@
 .shootrow { align-items: baseline; }
 .shootrow .shootname { color: var(--ink); }
 .shootrow .removeshoot { margin-left: 6px; }
+
+.corrband .heldback + .heldback { margin-left: 12px; }
+
+.corrask .panelacts button { white-space: nowrap; }

@@ -186,19 +186,104 @@ actor CorrectionSender {
                 guard let attempt = correction.sendAttempt else {
                     throw CorrectionSettleRefusal.nothingKeptOfTheSend
                 }
-                let said = SentMessage(
-                    kind: .correction, recipients: attempt.destination, sentAt: attempt.startedAt,
-                    subject: invoice.number.map {
-                        InvoiceMail.correctedSubject(number: $0, shoots: correction.charges.shoots.map(\.name))
-                    },
-                    gmailThreadID: nil, messageID: nil,
-                    document: attempt.document, figures: correction.figuresSent)
-                said.establishedBy = .danSaidSo
-                context.insert(said)
-                said.invoice = invoice
+                let said = Self.message(of: attempt, on: invoice, sentAt: attempt.startedAt, by: .danSaidSo,
+                                        in: context)
                 try CorrectionApply.apply(said, to: invoice, at: now, in: context)
             }
             return {}
+        }
+    }
+
+    /// The message a send Ovation never heard the answer to is recorded as, once
+    /// something establishes that it went, inserted on `invoice`.
+    ///
+    /// THE MESSAGE IS THE ATTEMPT'S: who it was addressed to, the PDF kept before
+    /// the call and the figures that page said, since Gmail's answer, which would
+    /// have carried the rest, never arrived. THE DAY IS THE PAGE'S, the day the
+    /// attempt began, whatever moment `sentAt` is.
+    private static func message(of attempt: SendAttempt, on invoice: Invoice, sentAt: Date,
+                                by evidence: SendEvidence, in context: ModelContext) -> SentMessage {
+        let correction = invoice.correction
+        let made = SentMessage(
+            kind: .correction, recipients: attempt.destination, sentAt: sentAt,
+            subject: invoice.number.map {
+                InvoiceMail.correctedSubject(number: $0, shoots: correction?.charges.shoots.map(\.name) ?? [])
+            },
+            gmailThreadID: nil, messageID: nil,
+            document: attempt.document, figures: correction?.figuresSent)
+        made.establishedBy = evidence
+        made.sentOn = .stamping(attempt.startedAt)
+        context.insert(made)
+        made.invoice = invoice
+        return made
+    }
+
+    // MARK: found in Gmail's Sent folder (ovation#1002)
+
+    /// What settling a correction found in Gmail's Sent folder came to.
+    enum FoundOutcome: Equatable, Sendable {
+        /// Recorded as found and its charges put on the invoice.
+        case applied
+        /// Recorded as found; its charges could not be put on the invoice, for the
+        /// reason given, and the launch's pass or opening the invoice tries again.
+        case foundNotApplied(String)
+        /// Nothing was written: the correction is gone or applied, Dan has answered
+        /// for it, or the send found is not the attempt that was searched for.
+        case nothingToSettle
+    }
+
+    /// Settles a correction whose send Ovation never heard the answer to, once its
+    /// own search found it in Gmail's Sent folder at `foundAt`.
+    ///
+    /// RECORDED AS FOUND, NEVER AS DAN'S ANSWER OR AS GMAIL ACCEPTING IT, and
+    /// applied in the same save, so the second find, a launch or a press of It went
+    /// out each find either all of it or none.
+    ///
+    /// ONLY THE ATTEMPT THAT WAS SEARCHED FOR. The correction must still be waiting
+    /// on that same attempt, unanswered, and the message must have gone after it
+    /// began: one Dan answered for in the meantime keeps his answer, and one sent
+    /// again since is another send.
+    ///
+    /// WHERE THE APPLY CANNOT BE SAVED, WHAT WAS FOUND IS SAVED ALONE, as Gmail's
+    /// acceptance is: the correction is then recorded as sent and its charges are
+    /// put on by the launch or by opening the invoice.
+    func settleFoundInTheMailbox(_ invoiceID: PersistentIdentifier, attempt searched: SendAttempt,
+                                 foundAt: Date, now: Date, save: SettleSave? = nil) async throws -> FoundOutcome {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        /// What was found, written onto whatever the store holds now, or nil where
+        /// nothing waits to be settled by it.
+        func recordFound(in context: ModelContext) -> (Invoice, SentMessage)? {
+            guard let invoice = invoice(invoiceID, in: context), let correction = invoice.correction else {
+                return nil
+            }
+            switch correction.sentStatus {
+            case .attempting, .couldNotDetermine: break
+            case .notSent, .sent: return nil
+            }
+            guard let attempt = correction.sendAttempt, attempt == searched, foundAt >= attempt.startedAt else {
+                return nil
+            }
+            let found = Self.message(of: attempt, on: invoice, sentAt: foundAt, by: .foundInTheMailbox, in: context)
+            correction.recordSendState(.sent(route: .foundInTheMailbox, at: foundAt))
+            return (invoice, found)
+        }
+
+        let whyNotApplied: String
+        do {
+            return try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> FoundOutcome in
+                guard let (invoice, found) = recordFound(in: context) else { return { .nothingToSettle } }
+                try CorrectionApply.apply(found, to: invoice, at: now, in: context)
+                return { .applied }
+            }
+        } catch {
+            whyNotApplied = Self.sentence(for: error)
+        }
+        return try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> FoundOutcome in
+            guard recordFound(in: context) != nil else { return { .nothingToSettle } }
+            return { .foundNotApplied(whyNotApplied) }
         }
     }
 
@@ -599,7 +684,7 @@ extension InvoiceMail {
     ///   - amountDue: the page's own figure: what is still owed, or the total where
     ///     it is paid in full.
     ///   - dueLine: the page's own line beside it, "by June 3, 2026" or
-    ///     "paid May 25, 2026".
+    ///     "paid May 25, 2026", or empty where the page draws none.
     ///   - alreadyPaid: whether money already on the invoice counts toward it.
     ///   - comesToNothing: whether the corrected invoice comes to $0.00. With no
     ///     money counted toward it, nothing is due, so the message gives no due
@@ -623,6 +708,7 @@ extension InvoiceMail {
         } else if alreadyPaid {
             figure = "It now comes to \(total), and \(amountDue) is still outstanding, due \(dueLine)."
         } else if comesToNothing {
+            // The page draws no due date here either (PRD 11t).
             figure = "It now comes to \(total), so nothing is due."
         } else {
             figure = "It now comes to \(total) and is due \(dueLine)."
@@ -755,8 +841,8 @@ enum AcceptedCorrections {
     /// A PASS THAT THREW IS NOT A CORRECTION THAT FAILED: it is raised under its own
     /// kind, anything an earlier pass said stays as it was, and the next pass that
     /// returns has read them all, so it clears the could not check problem whatever
-    /// it found. One already open is not raised again, so a notice Dan has read
-    /// stays read.
+    /// it found. One already open takes the new reason quietly, so a notice Dan has
+    /// read stays read and still says why the latest launch could not check.
     static func apply(pass: () async throws -> CorrectionSender.Finished,
                       problems: ProblemsStore, now: Date) async {
         let id = Problem.identity(kind: .acceptedCorrectionNotApplied, subject: nil)
@@ -768,16 +854,17 @@ enum AcceptedCorrections {
                                      now: now)
             }
             if let left = leftUnapplied(finished) {
-                _ = problems.raise(kind: .acceptedCorrectionNotApplied, subject: nil, sentence: left, now: now)
+                _ = problems.raise(kind: .acceptedCorrectionNotApplied, subject: nil, sentence: left, now: now,
+                                   ifOpenAndRead: .showAgain)
                 return
             }
             if problems.open.contains(where: { $0.id == id }) {
                 _ = problems.resolve(id, because: "a later launch applied every accepted correction", now: now)
             }
         } catch {
-            guard !problems.open.contains(where: { $0.id == unchecked }) else { return }
             _ = problems.raise(kind: .acceptedCorrectionsNotChecked, subject: nil,
-                               sentence: couldNotCheck(reason: error.localizedDescription), now: now)
+                               sentence: couldNotCheck(reason: error.localizedDescription), now: now,
+                               ifOpenAndRead: .updateQuietly)
         }
     }
 

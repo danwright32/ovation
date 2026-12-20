@@ -1,0 +1,5 @@
+{
+ "from": "ovation#1019's test case creditedAndCorrected: invoice 1042, 560.00 of services, a referral credit of 560.00, nothing paid, corrected May 28, 2026, due June 3, 2026",
+ "amountDue": "$0.00",
+ "dueLine": "by June 3, 2026"
+}

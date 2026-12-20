@@ -147,6 +147,10 @@ struct InvoiceScreenShotTests {
         /// that puts a second control line into the money block, where the
         /// figures have the most to keep lined up against one right edge.
         case discounted
+        /// ovation#983. A draft below zero: $375 of charges and a correction of
+        /// minus $500, so the correction line, the subtotal, the tax and the total
+        /// are drawn with their minus (Dan, 2026-12-16).
+        case belowZero
         /// ovation#510. Sent and owed: the foot offers Record a payment.
         case sentAndOwed
         /// And the payment sheet open over it, floating centred (PRD 48a, 51m).
@@ -268,6 +272,9 @@ struct InvoiceScreenShotTests {
         }
         if state == .discounted {
             invoice.discount = Discount(percentBasisPoints: 1_000)
+        }
+        if state == .belowZero {
+            invoice.add(LineItem.flat(Money(dollars: -500), describedAs: "Correction"))
         }
         if state == .theBusiestItGets {
             invoice.add(LineItem.flat(Money(dollars: 150), describedAs: "Rush turnaround"))

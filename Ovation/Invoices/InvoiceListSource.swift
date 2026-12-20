@@ -118,6 +118,8 @@ final class InvoiceListSource {
     /// PDF that looks untouched need not be read and hashed again for it.
     private let keptPDFs = InvoiceHistory.KeptPDFVerdicts()
     private let now: () -> Date
+    /// The address Dan's sends are from, or nil where it is not known.
+    private let sendingAddress: () -> String?
     private var notices: StoreWriteNotices?
 
     /// - Parameters:
@@ -127,10 +129,15 @@ final class InvoiceListSource {
     ///     decided against a day (PRD 46), so an app left open overnight would go
     ///     on banding against the day it was opened and an invoice would fall due
     ///     with the screen never saying so (L175, L74).
+    ///   - sendingAddress: the address Dan's sends are from, which the Clients
+    ///     screen names on a client's address used before (PRD 38e). Read at every
+    ///     read, as `now` is, so a sending settings file written while the app is
+    ///     open is seen at the next write.
     ///   - readInvoices, readServiceTypes, readClients: parameters only so a test
     ///     can make one of a screen's reads fail, which a real store cannot be
     ///     asked to do.
     init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date,
+         sendingAddress: @escaping () -> String? = { nil },
          readingFrom: ModelContainer? = nil,
          readInvoices: @escaping (ModelContext) throws -> [Invoice]
              = { try $0.fetch(FetchDescriptor<Invoice>()) },
@@ -145,6 +152,7 @@ final class InvoiceListSource {
         self.readClients = readClients
         self.problems = problems
         self.now = now
+        self.sendingAddress = sendingAddress
         reread()
     }
 
@@ -156,7 +164,8 @@ final class InvoiceListSource {
     convenience init(
         over container: ModelContainer,
         problems: ProblemsStore,
-        now: @escaping () -> Date
+        now: @escaping () -> Date,
+        sendingAddress: @escaping () -> String? = { nil }
     ) {
         self.init(
             read: {
@@ -167,6 +176,7 @@ final class InvoiceListSource {
             },
             problems: problems,
             now: now,
+            sendingAddress: sendingAddress,
             readingFrom: container)
         notices = StoreWriteNotices(container: container) { [weak self] in
             self?.reread()
@@ -194,7 +204,9 @@ final class InvoiceListSource {
                 sentence: "Ovation opened its database but could not read the invoices out "
                     + "of it: \(error). The invoice list is the only way to reach an invoice, "
                     + "so until this is fixed nothing can be sent, chased or marked paid.",
-                now: moment)
+                // Every committed write re-reads, and the list itself shows it could
+                // not be read, so a repeat updates the notice without showing it again.
+                now: moment, ifOpenAndRead: .updateQuietly)
             return
         }
 
@@ -221,7 +233,7 @@ final class InvoiceListSource {
         made.queryChanged = { [weak self] words in self?.query = words }
         list = made
         heldMoney = Self.heldMoneyLine(store.clients)
-        clients = ClientsPresenter(clients: store.clients)
+        clients = ClientsPresenter(clients: store.clients, sendingAddress: sendingAddress())
 
         // A READ THAT WORKED IS PROOF THE INVOICES ARE READABLE, which is the whole
         // of what the notice claimed. It is settled here for the same reason the
@@ -285,7 +297,7 @@ final class InvoiceListSource {
                     sentence: "Ovation opened its database but could not read the invoice out of it "
                         + "when it was chosen: \(error). Until this is fixed that invoice cannot be "
                         + "opened, so it cannot be sent, chased or marked paid.",
-                    now: now())
+                    now: now(), ifOpenAndRead: .showAgain)
                 return nil
             }
             // ovation#457. THE TYPES COME FROM THE SAME READ AS THE INVOICE, because
@@ -308,7 +320,7 @@ final class InvoiceListSource {
                     sentence: "Ovation opened its database but could not read the service types out "
                         + "of it: \(error). Every line is added as one of them, so until this is fixed "
                         + "the invoice on screen cannot have a line added.",
-                    now: now())
+                    now: now(), ifOpenAndRead: .showAgain)
             }
             // ovation#914. THE CLIENTS COME FROM THAT READ TOO, and only a draft made
             // from scratch reads them: its client is chosen from the ones the store
@@ -333,7 +345,7 @@ final class InvoiceListSource {
                             + "of it: \(error). A new invoice's client is chosen from them, so until "
                             + "this is fixed the invoice on screen cannot be given a client, or have "
                             + "its client changed.",
-                        now: now())
+                        now: now(), ifOpenAndRead: .showAgain)
                 }
             }
             return InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: launch,

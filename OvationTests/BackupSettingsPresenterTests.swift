@@ -84,7 +84,7 @@ struct BackupSettingsPresenterTests {
         let world = try World()
         _ = world.problems.raise(kind: .backupFolderNotChosen, subject: "backups",
                                  sentence: "No backup folder has been chosen yet.",
-                                 now: world.instant)
+                                 now: world.instant, ifOpenAndRead: .showAgain)
         #expect(world.problems.open.contains { $0.kind == .backupFolderNotChosen })
 
         _ = world.presenter.choose()
@@ -99,7 +99,7 @@ struct BackupSettingsPresenterTests {
         let world = try World()
         _ = world.problems.raise(kind: .backupFolderNotChosen, subject: "backups",
                                  sentence: "No backup folder has been chosen yet.",
-                                 now: world.instant)
+                                 now: world.instant, ifOpenAndRead: .showAgain)
         world.panelAnswers = world.dataDirectory
 
         _ = world.presenter.choose()
