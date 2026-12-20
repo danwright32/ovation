@@ -340,8 +340,8 @@ struct ClientsPresenter: Equatable {
     ///
     /// AN INVOICE BECOMES A TEST ONLY WHERE NONE OF ITS SENDS REACHES WHAT IS LEFT,
     /// every send on it and not only those to this address, as
-    /// `Invoice.whyItIsNotATestInvoice` judges; a send naming no recipient keeps it
-    /// real there, so it does here.
+    /// `Invoice.whyItIsNotATestInvoice` judges. A send naming no recipient is left
+    /// to that delete, which refuses it by name, since no sentence here can say it.
     private static func usedBefore(by client: Client, sendingAddress: String?) -> [PastAddress] {
         let invoices = client.invoices.filter {
             if case .deleted = $0.closure { return false }
@@ -354,7 +354,7 @@ struct ClientsPresenter: Equatable {
             let wentThere = invoices.filter { $0.sentMessages.contains { there.areAmong($0.recipients) } }
             let went = wentThere.count
             let becomeTests = wentThere.filter { invoice in
-                !invoice.sentMessages.contains { $0.recipients.isEmpty || rest.areAmong($0.recipients) }
+                !invoice.sentMessages.contains { rest.areAmong($0.recipients) }
             }.count
             return PastAddress(address: address,
                                said: said(invoices: went, isYourOwn: address == sendingAddress),
