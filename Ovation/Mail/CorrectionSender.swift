@@ -775,7 +775,8 @@ enum AcceptedCorrections {
                 _ = problems.resolve(id, because: "a later launch applied every accepted correction", now: now)
             }
         } catch {
-            guard !problems.open.contains(where: { $0.id == unchecked }) else { return }
+            // Raised again on every failed launch, so the list says the latest reason
+            // and how many launches could not check; it is still one problem.
             _ = problems.raise(kind: .acceptedCorrectionsNotChecked, subject: nil,
                                sentence: couldNotCheck(reason: error.localizedDescription), now: now)
         }
