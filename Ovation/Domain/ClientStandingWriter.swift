@@ -73,7 +73,8 @@ actor ClientStandingWriter {
     /// ONE SAVE FOR EVERY CLIENT, the addresses and the record that each was read
     /// together, so a run stopped part way leaves every client still to be read
     /// and the next launch reads them as if for the first time. A client once read
-    /// is never read again, so an address Dan removes is never put back.
+    /// is never read again, and the read skips every address Dan removed while it
+    /// waited, so an address Dan removes is never put back.
     ///
     /// THE SETTINGS ARE ASKED FOR ONLY WHERE A SEND WENT SOMEWHERE THE CLIENT DOES
     /// NOT HOLD. Where they cannot be read nothing is written, since without them

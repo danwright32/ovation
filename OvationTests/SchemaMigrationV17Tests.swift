@@ -3,7 +3,8 @@ import SwiftData
 import Testing
 
 /// ovation#1054. Version 17 records which of a client's past addresses were found
-/// from its sends, and whether its sends are still to be read for them. A real
+/// from its sends, whether its sends are still to be read for them, and which past
+/// addresses Dan removed while they were. A real
 /// version 16 store, written through version 16's own frozen classes, opens under
 /// version 17 with every row it held, and every client in it waits to be read once.
 ///
@@ -41,6 +42,7 @@ struct SchemaMigrationV17Tests {
             #expect(client.addressesUsedBefore == ["booker@calderstreet.example"])
             #expect(client.sendsStillToReadForPastAddresses, "a client from before version 17 arrived already read")
             #expect(client.pastAddressesFoundFromSends == nil)
+            #expect(client.pastAddressesRemovedWhileSendsUnread == nil)
             let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
             #expect(invoice.number == 1_123)
             #expect(invoice.sentMessages.map(\.recipients) == [["treasurer@calderstreet.example"]])

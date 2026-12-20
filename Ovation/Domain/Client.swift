@@ -299,6 +299,10 @@ extension OvationSchemaV17 {
             let kept = (pastAddresses ?? []).filter { $0 != forgotten }
             pastAddresses = kept.isEmpty ? nil : kept
             unmarkFound([forgotten])
+            if sendsStillToReadForPastAddresses {
+                let removed = pastAddressesRemovedWhileSendsUnread ?? []
+                if !removed.contains(forgotten) { pastAddressesRemovedWhileSendsUnread = removed + [forgotten] }
+            }
             return true
         }
 
@@ -337,18 +341,20 @@ extension OvationSchemaV17 {
 
         /// Adds to the addresses this client used before each address its sends went
         /// to that it does not hold, leaving out every address `notTheClients` names
-        /// (Dan's own and his test addresses, normalized), marks each as found from
-        /// a send, and records that its sends have been read. Returns the addresses
-        /// added.
+        /// (Dan's own and his test addresses, normalized) and every address Dan
+        /// removed while the sends waited, marks each as found from a send, and
+        /// records that its sends have been read. Returns the addresses added.
         ///
         /// SAFE TO RUN AGAIN: an address it added is held from then on, so a second
         /// run adds nothing and, once read, writes nothing.
         func findPastAddressesFromSends(skipping notTheClients: Set<String>) -> [String] {
-            let learned = addressesItsSendsWentToElsewhere(skipping: notTheClients)
+            let removed = Set(pastAddressesRemovedWhileSendsUnread ?? [])
+            let learned = addressesItsSendsWentToElsewhere(skipping: notTheClients.union(removed))
             if !learned.isEmpty {
                 pastAddresses = (pastAddresses ?? []) + learned
                 pastAddressesFoundFromSends = (pastAddressesFoundFromSends ?? []) + learned
             }
+            if pastAddressesRemovedWhileSendsUnread != nil { pastAddressesRemovedWhileSendsUnread = nil }
             if sendsStillToReadForPastAddresses { sendsStillToReadForPastAddresses = false }
             return learned
         }

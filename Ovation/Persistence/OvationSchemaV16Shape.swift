@@ -18,8 +18,9 @@
 //
 // THE DIFFERENCE FROM VERSION 15 is whether an invoice's not sent is Dan's own
 // answer, `Invoice.notSentIsDansAnswer` (ovation#933). The difference from version
-// 17 is the absence of `Client.pastAddressesFoundFromSends` and
-// `Client.sendsStillToReadForPastAddresses` (ovation#1054).
+// 17 is the absence of `Client.pastAddressesFoundFromSends`,
+// `Client.sendsStillToReadForPastAddresses` and
+// `Client.pastAddressesRemovedWhileSendsUnread` (ovation#1054).
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation every older
 // copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`, `SentStatus`,

@@ -745,12 +745,13 @@ enum OvationSchemaV16: VersionedSchema {
 }
 
 /// Version 17: version 16 plus which of a client's past addresses Ovation found
-/// from its sends, and whether its sends are still to be read for them
-/// (ovation#1054).
+/// from its sends, whether its sends are still to be read for them, and which past
+/// addresses Dan removed while they were (ovation#1054).
 ///
-/// TWO ADDED FIELDS ON A CLIENT, so the stage below is lightweight, measured in
-/// `SchemaMigrationV17Tests`. `Client.pastAddressesFoundFromSends` is optional and
-/// arrives empty. `Client.sendsStillToReadForPastAddresses` is declared true, so
+/// THREE ADDED FIELDS ON A CLIENT, so the stage below is lightweight, measured in
+/// `SchemaMigrationV17Tests`. `Client.pastAddressesFoundFromSends` and
+/// `Client.pastAddressesRemovedWhileSendsUnread` are optional and arrive empty.
+/// `Client.sendsStillToReadForPastAddresses` is declared true, so
 /// EVERY CLIENT A VERSION 16 STORE HELD ARRIVES WITH IT TRUE, set by the migration
 /// itself in the one write that moves the store to version 17: there is no moment
 /// at which the store is version 17 and a client from before it is not marked. A
@@ -896,7 +897,7 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             // `OvationSchemaV16`. `SchemaMigrationV16Tests` carries a real version 15
             // store across.
             .lightweight(fromVersion: OvationSchemaV15.self, toVersion: OvationSchemaV16.self),
-            // TWO ADDED FIELDS ON A CLIENT (ovation#1054), so lightweight, and every
+            // THREE ADDED FIELDS ON A CLIENT (ovation#1054), so lightweight, and every
             // existing client arrives with its sends still to be read for past
             // addresses: see `OvationSchemaV17`. `SchemaMigrationV17Tests` carries a
             // real version 16 store across.
