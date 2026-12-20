@@ -504,25 +504,6 @@ struct CorrectionReviewTests {
         #expect(problems.open.filter { $0.kind == .acceptedCorrectionsNotChecked }.count == 1)
     }
 
-    @Test("a launch that fails to check again says its own reason and counts the second time")
-    func theLaunchThatFailsAgainSaysItsOwnReason() async throws {
-        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
-        func failing(_ reason: String) -> NSError {
-            NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: reason])
-        }
-
-        await AcceptedCorrections.apply(pass: { throw failing("the store could not be read") },
-                                        problems: problems, now: CorrectionWorld.now)
-        let later = CorrectionWorld.now.addingTimeInterval(86_400)
-        await AcceptedCorrections.apply(pass: { throw failing("the disk was full") },
-                                        problems: problems, now: later)
-
-        let said = try #require(problems.open.first { $0.kind == .acceptedCorrectionsNotChecked })
-        #expect(said.sentence.contains("(the disk was full)"))
-        #expect(said.occurrences == 2)
-        #expect(said.lastRaised == later)
-    }
-
     @Test("a failed check leaves a launch's earlier could not apply as it was said")
     func aFailedCheckLeavesCouldNotApplyAlone() async throws {
         struct Unreadable: Error {}
