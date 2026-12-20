@@ -40,7 +40,7 @@ struct SendPDF {
     static let leftBehind = " The copy of its PDF is left in Ovation's documents folder."
 
     private let documents: DocumentStore
-    private let kept: DocumentStore.Kept
+    private var kept: DocumentStore.Kept
     private let bytes: Data
     private let records: ModelContainer
 
@@ -64,12 +64,17 @@ struct SendPDF {
     /// Keeps the page again, under the gate `held` holds, for a send that kept it
     /// before taking the gate: a refused send of the same page can have taken the
     /// file back since. A file still there is left as it is. Throws a `NotKept`.
-    func keepAgain(holding held: MoneyWriteGate.Held) throws {
+    ///
+    /// A FILE WRITTEN AGAIN IS THIS SEND'S FROM THEN ON, so a refusal after it takes
+    /// the file back, where before it would have left one it found already there.
+    mutating func keepAgain(holding held: MoneyWriteGate.Held) throws {
         guard MoneyWriteGates.gate(for: records).isHeld(by: held) else {
             throw NotKept(sentence: InvoiceMail.notKept(DocumentStoreError.gateNotHeld(reference.relativePath)))
         }
         do {
-            _ = try documents.storeNoting(bytes, extension: "pdf")
+            let again = try documents.storeNoting(bytes, extension: "pdf")
+            kept = DocumentStore.Kept(reference: kept.reference,
+                                      wasAlreadyThere: kept.wasAlreadyThere && again.wasAlreadyThere)
         } catch {
             throw NotKept(sentence: InvoiceMail.notKept(error))
         }

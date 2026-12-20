@@ -163,7 +163,7 @@ struct MissingSentPDFsTests {
         let unchecked = Self.open(.sentPDFsUnchecked, in: problems)
         #expect(unchecked.count == 1)
         #expect(unchecked.first?.sentence.hasPrefix(
-            "Ovation could not look in its documents folder for the PDFs kept of sent invoices (") == true)
+            "Ovation could not check the PDFs kept of sent invoices (") == true)
         #expect(unchecked.first?.sentence.hasSuffix(
             "), so it cannot say whether any is missing. It looks again at the next launch.") == true)
         #expect(Self.open(.sentPDFsMissing, in: problems).count == 1, "an unread folder cleared the missing PDF")

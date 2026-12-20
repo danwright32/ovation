@@ -182,6 +182,25 @@ struct TakeBackNamedPDFTests {
         #expect(documents.store.verify(kept.reference) == .absent)
     }
 
+    @Test("a send that found its page already kept, then kept it again after another send took it back, takes it back when refused")
+    func aPageKeptAgainIsTakenBackOnRefusal() async throws {
+        let records = try OvationSchema.container(inMemory: true)
+        let documents = ScratchDocuments()
+        let page = Data("%PDF-1.7 one page".utf8)
+        let wrote = try SendPDF.keep(page, in: documents.root, namedIn: records).get()
+        var found = try SendPDF.keep(page, in: documents.root, namedIn: records).get()
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
+
+        _ = wrote.refused("refused", holding: held)
+        #expect(documents.store.verify(found.reference) == .absent)
+        try found.keepAgain(holding: held)
+        _ = found.refused("refused", holding: held)
+
+        #expect(documents.store.verify(found.reference) == .absent)
+    }
+
     @Test("a removal leaves a file that a saved record names, and answers that it is not gone",
           arguments: Namer.allCases)
     func aNamedFileIsNotRemoved(_ namer: Namer) async throws {

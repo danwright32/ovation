@@ -130,7 +130,7 @@ actor InvoiceSender {
             // whatever happens to the record after Gmail answers (ovation#949). The
             // attempt names it, so a send Gmail never answers still points at the page
             // the client may hold. What becomes of it on a refusal is `SendPDF`'s rule.
-            let pdf: SendPDF
+            var pdf: SendPDF
             switch SendPDF.keep(render.bytes, in: documentsRoot, namedIn: modelContainer) {
             case .failure(let notKept): return .refused(notKept.sentence)
             case .success(let made): pdf = made
@@ -316,7 +316,7 @@ actor InvoiceSender {
             if let unavailable = await route.ready() {
                 return .refused(unavailable.sentence)
             }
-            let pdf: SendPDF
+            var pdf: SendPDF
             switch SendPDF.keep(render.bytes, in: documentsRoot, namedIn: modelContainer) {
             case .failure(let notKept): return .refused(notKept.sentence)
             case .success(let made): pdf = made

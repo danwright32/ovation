@@ -36,8 +36,9 @@
 // named there with the reason it cannot reach an imported row.
 //
 // IT ALSO EXCLUDES A TAKE BACK OF A KEPT PDF FROM A SAVE OF A RECORD NAMING ONE
-// (ovation#1119). `DocumentStore.takeBack` asks for a `Held` this gate is held by,
-// so a caller cannot remove a file without holding it.
+// (ovation#1119). Every removal of a kept file, `DocumentStore.takeBack` and
+// `DocumentStore.remove`, asks for a `Held` this gate is held by, so a caller
+// cannot remove a file without holding it.
 //
 // IT IS PER STORE, NOT GLOBAL. Two containers are two independent sets of money,
 // and a process wide gate would serialize a suite's parallel tests against each

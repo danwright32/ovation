@@ -3,8 +3,8 @@
 //
 // ONE PROBLEM FOR ALL OF THEM, which clears itself at the launch that finds none
 // missing, the problems list's convention for a condition re-checked whole each time.
-// One already open saying the same is not raised again, so a notice Dan has read stays
-// read; a different set of sends raises it again with the new list.
+// One already read saying the same stays read when it is raised again; a different
+// set of sends is shown again with the new list.
 //
 // A LOOK THAT FAILED IS NOT A FOLDER WITH NOTHING MISSING, nor one with everything
 // missing: a documents folder that is not there or cannot be searched, or sent
@@ -100,7 +100,7 @@ enum MissingSentPDFs {
     }
 
     static func uncheckedSentence(reason: String) -> String {
-        "Ovation could not look in its documents folder for the PDFs kept of sent invoices (\(reason)), "
+        "Ovation could not check the PDFs kept of sent invoices (\(reason)), "
             + "so it cannot say whether any is missing. It looks again at the next launch."
     }
 
