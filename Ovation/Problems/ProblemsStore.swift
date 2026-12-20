@@ -61,16 +61,21 @@ final class ProblemsStore {
             let staysRead = existing.isOpen && ifOpenAndRead == .updateQuietly
             unwritten = staysRead && existing.sentence == sentence
                 && lastWritten[id].map { now.timeIntervalSince($0) < Self.quietRewriteInterval } == true
+            if staysRead {
+                existing.lastSurfaced = existing.placedAt
+            } else {
+                existing.acknowledgedAt = nil
+                existing.lastSurfaced = now
+            }
             existing.occurrences += 1
             existing.lastRaised = now
             existing.sentence = sentence
             existing.resolvedAt = nil
             existing.resolutionReason = nil
-            if !staysRead { existing.acknowledgedAt = nil }
             problem = existing
         } else {
             problem = Problem(id: id, kind: kind, subject: subject, sentence: sentence,
-                              firstRaised: now, lastRaised: now, occurrences: 1,
+                              firstRaised: now, lastRaised: now, occurrences: 1, lastSurfaced: now,
                               acknowledgedAt: nil, resolvedAt: nil, resolutionReason: nil)
             order.append(id)
         }

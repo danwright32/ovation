@@ -370,6 +370,40 @@ struct RailFootTests {
         #expect(RailFoot.lines(for: store.open).shown.map(\.sentence) == ["standing", "other"])
     }
 
+    @Test("a read problem updated quietly keeps its place, and one shown again moves to the top")
+    func aQuietUpdateKeepsItsPlace() throws {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        let quiet = store.raise(kind: .backupsAreStale, subject: "a", sentence: "first reason", now: at(10),
+                                ifOpenAndRead: .updateQuietly)
+        store.raise(kind: .rosterUnreadable, subject: "c", sentence: "other", now: at(20), ifOpenAndRead: .showAgain)
+        store.acknowledge(quiet.id, now: at(21))
+
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "second reason", now: at(30),
+                    ifOpenAndRead: .updateQuietly)
+        #expect(RailFoot.lines(for: store.open).shown.map(\.sentence) == ["other", "second reason"])
+
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "third reason", now: at(40),
+                    ifOpenAndRead: .showAgain)
+        #expect(RailFoot.lines(for: store.open).shown.map(\.sentence) == ["third reason", "other"])
+    }
+
+    @Test("a quietly updated problem keeps its place after a relaunch")
+    func aQuietUpdateKeepsItsPlaceAcrossAReload() throws {
+        let journal = InMemoryProblemsJournal()
+        let store = ProblemsStore(journal: journal)
+        let quiet = store.raise(kind: .backupsAreStale, subject: "a", sentence: "first reason", now: at(10),
+                                ifOpenAndRead: .updateQuietly)
+        store.raise(kind: .rosterUnreadable, subject: "c", sentence: "other", now: at(20), ifOpenAndRead: .showAgain)
+        store.acknowledge(quiet.id, now: at(21))
+        store.raise(kind: .backupsAreStale, subject: "a", sentence: "second reason", now: at(30),
+                    ifOpenAndRead: .updateQuietly)
+
+        let reloaded = ProblemsStore(journal: journal)
+        reloaded.load(now: at(60))
+
+        #expect(RailFoot.lines(for: reloaded.open).shown.map(\.sentence) == ["other", "second reason"])
+    }
+
     /// Read and unread look the same (Dan, 2026-09-26): what stays after reading is a
     /// standing problem, which is open until its condition clears.
     @Test("a standing problem stays in the foot once read, and a notice leaves it")

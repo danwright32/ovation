@@ -1482,8 +1482,8 @@ enum RailFoot {
     static func newestFirst(_ open: [Problem]) -> [Problem] {
         open.enumerated()
             .sorted { a, b in
-                a.element.lastRaised != b.element.lastRaised
-                    ? a.element.lastRaised > b.element.lastRaised
+                a.element.placedAt != b.element.placedAt
+                    ? a.element.placedAt > b.element.placedAt
                     : a.offset > b.offset
             }
             .map(\.element)
