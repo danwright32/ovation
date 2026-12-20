@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 46
+harness_begin "sent match probe tests" 58
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -125,13 +125,17 @@ judge_on() {
 # Candidates joined by +: S sent, to an address in its To header, R sent with no recipient
 # header at all, D a draft, N a message with no labelIds field. X in place of candidates is
 # a Gmail that cannot be reached for that search, E one that answers 500. A number not named
-# has no candidates at all.
+# has no candidates at all. A number written with c in front answers the correction's own
+# search for it (ovation#1002) in place of the invoice's.
 mailbox() {
     python3 -B - "$@" <<'PY'
 import json, sys
-out, searches, messages, n = sys.argv[1], {}, {}, 0
+out, invoices, corrections, messages, n = sys.argv[1], {}, {}, {}, 0
 for spec in sys.argv[2:]:
     number, candidates = spec.split(":")
+    searches = invoices
+    if number.startswith("c"):
+        number, searches = number[1:], corrections
     if candidates == "X":
         searches[number] = {"fail": "unreachable"}
         continue
@@ -153,7 +157,7 @@ for spec in sys.argv[2:]:
             message["labelIds"] = ["DRAFT"]
         messages[mid] = message
     searches[number] = {"ids": ids}
-json.dump({"searches": searches, "messages": messages}, open(out, "w"))
+json.dump({"searches": invoices, "correctionSearches": corrections, "messages": messages}, open(out, "w"))
 PY
 }
 
@@ -279,6 +283,58 @@ check "and none of them records a pass (0 = none)" "$RECORDED" "0"
 check_exit "a run over a stand in for Gmail naming no domain for its pass is 4, before reading" 4 \
     env OVATION_SENT_MATCH_FIXTURE="$WORK/no-draft.json" OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" \
         "$BUILT" ${LISTS[@]+"${LISTS[@]}"}
+# A CORRECTION'S OWN SEARCH (ovation#1002) IS MEASURED ONLY WHERE CORRECTED INVOICES ARE
+# GIVEN, and the hourly check settles a lost correction only once a run that measured it
+# recorded the corrections' pass. Its search must find each corrected invoice's correction,
+# and must find nothing for an invoice never corrected, so a first send cannot answer for it.
+CORRECTIONS_KEY="mail.sent-match-probe.corrections-passed-at"
+CORRECTED=(--corrected 1230)
+recorded() {
+    local count=0
+    defaults read "$1" "$PASS_KEY" >/dev/null 2>&1 && count=$((count + 1))
+    defaults read "$1" "$CORRECTIONS_KEY" >/dev/null 2>&1 && count=$((count + 1))
+    echo "$count"
+}
+mailbox "$WORK/corrected.json" 1201:S+D 1202:S 1203:S 1210:S 1211:S c1230:S
+CORRECTED_OUT="$(PASS_DOMAIN="$WORK/defaults/corrected" judge_on "$WORK/corrected.json" \
+    ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}" 2>&1)"
+CORRECTED_STATUS=$?
+check "every mark met with a corrected invoice given is 0, and it says the corrections' pass was recorded (1 = yes)" \
+    "$CORRECTED_STATUS:$(grep -c "^Recorded the corrections' pass where Ovation reads it" <<< "$CORRECTED_OUT")" "0:1"
+check "and both passes read back from that domain (of 2)" "$(recorded "$WORK/defaults/corrected")" "2"
+check "the correction's search is run for the corrected invoice and for every invoice in the three lists (of 9)" \
+    "$(grep -c -E '^CORRECTION SEARCH, [A-Z ]+ [0-9]+: [0-9]+ candidates; ' <<< "$CORRECTED_OUT")" "9"
+check "and both marks about it are met (of 2)" \
+    "$(grep -c -E '^  Correction (found|told apart): met ' <<< "$CORRECTED_OUT")" "2"
+check "a full pass given no corrected invoice says the corrections were not measured, and records only one pass" \
+    "$(grep -c '^Corrections: not measured' <<< "$FULL_OUT"):$(recorded "$WORK/defaults/full")" "1:1"
+
+mailbox "$WORK/correction-missed.json" 1201:S+D 1202:S 1203:S 1210:S 1211:S c1230:D
+CORRECTION_MISSED="$(PASS_DOMAIN="$WORK/defaults/correction-missed" judge_on "$WORK/correction-missed.json" \
+    ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}" 2>&1)"
+CORRECTION_MISSED_STATUS=$?
+check "a corrected invoice whose correction's search finds only a draft is 1, and records neither pass" \
+    "$CORRECTION_MISSED_STATUS:$(recorded "$WORK/defaults/correction-missed")" "1:0"
+check "and it names the number (1 = yes)" \
+    "$(grep -c '^  Correction found: MISSED (missed: 1230)$' <<< "$CORRECTION_MISSED")" "1"
+
+mailbox "$WORK/correction-confused.json" 1201:S+D 1202:S 1203:S 1210:S 1211:S c1230:S c1210:S
+CONFUSED="$(PASS_DOMAIN="$WORK/defaults/correction-confused" judge_on "$WORK/correction-confused.json" \
+    ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}" 2>&1)"
+CONFUSED_STATUS=$?
+check "an invoice never corrected whose correction's search accepts a message as sent is 1, and records neither pass" \
+    "$CONFUSED_STATUS:$(recorded "$WORK/defaults/correction-confused")" "1:0"
+check "and it names the number (1 = yes)" \
+    "$(grep -c '^  Correction told apart: MISSED (.*: 1210)$' <<< "$CONFUSED")" "1"
+
+check_exit "a corrected invoice also given in another list is 4" 4 \
+    judge --outside 1201 --ovation 1210 --not-sent "" --corrected 1210
+check_exit "--corrected given twice is 4" 4 \
+    judge --outside 1201 --ovation 1210 --not-sent "" --corrected 1230 --corrected 1231
+mailbox "$WORK/correction-unreachable.json" 1201:S+D 1202:S 1203:S 1210:S 1211:S c1230:X
+check_exit "a Gmail that cannot be reached during a correction's search is 3" 3 \
+    judge_on "$WORK/correction-unreachable.json" ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}"
+
 mkdir -p "$WORK/unwritable"
 chmod 555 "$WORK/unwritable"
 PASS_DOMAIN="$WORK/unwritable/ovation"
