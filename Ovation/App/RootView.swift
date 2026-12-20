@@ -90,7 +90,7 @@ struct RootView: View {
     /// through for the same reason.
     var applyAccepted: ((PersistentIdentifier) async -> AcceptedApplyOutcome)?
 
-    /// ovation#568. The Clients screen and its two writes of its own, passed through
+    /// ovation#568. The Clients screen and the writes of its own, passed through
     /// for the same reason as the rest: this view reaches no store of its own.
     var clients: ClientsPresenter?
     var writePaymentTerm: ((PersistentIdentifier, PaymentTerm) async -> String?)?

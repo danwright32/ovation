@@ -274,7 +274,7 @@ struct WritersReachTheScreenTests {
     /// presses Delete it, from RootView down.
     private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion"]
 
-    @Test("the Clients screen is given the tax status, payment terms and shared address writes")
+    @Test("the Clients screen is given the tax status, payment terms, shared address and past address removal writes")
     func theclientsScreenIsGivenItsWrites() async throws {
         let draft = try Self.draft()
         let heard = Heard()

@@ -1,4 +1,4 @@
-// ovation#568, PRD 51j and 38c. The two facts about a client that its page on
+// ovation#568, PRD 51j, 38c and 38e. The facts about a client that its page on
 // the Clients screen records, apart from the tax status (`ClientTaxStatusWriter`).
 //
 // A SCREEN NEVER WRITES, AN ACTOR DOES (PRD 51l, ovation#440), the shape every

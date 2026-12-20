@@ -115,7 +115,6 @@ struct ClientsPresenter: Equatable {
         var spoken: String { sharer.name + after }
     }
 
-    /// One client's page.
     /// One address a client used before, as its line under Used before says it
     /// (PRD 38d, 38e; docs/design/settled/client-past-addresses.html).
     struct PastAddress: Identifiable, Equatable {
@@ -131,6 +130,7 @@ struct ClientsPresenter: Equatable {
         let asking: String
     }
 
+    /// One client's page.
     struct Page: Identifiable, Equatable {
         let clientID: UUID
         var id: UUID { clientID }
@@ -337,6 +337,11 @@ struct ClientsPresenter: Equatable {
     /// The client's addresses used before, each with how many of its invoices went
     /// there. An invoice is counted once however many of its sends went there, and
     /// a deleted draft is not one of its invoices.
+    ///
+    /// AN INVOICE BECOMES A TEST ONLY WHERE NONE OF ITS SENDS REACHES WHAT IS LEFT,
+    /// every send on it and not only those to this address, as
+    /// `Invoice.whyItIsNotATestInvoice` judges; a send naming no recipient keeps it
+    /// real there, so it does here.
     private static func usedBefore(by client: Client, sendingAddress: String?) -> [PastAddress] {
         let invoices = client.invoices.filter {
             if case .deleted = $0.closure { return false }
@@ -346,9 +351,11 @@ struct ClientsPresenter: Equatable {
         return client.addressesUsedBefore.map { address in
             let there = ClientAddresses(fields: [address])
             let rest = ClientAddresses(fields: Array(own.subtracting([address])))
-            let sends = invoices.map { $0.sentMessages.filter { there.areAmong($0.recipients) } }
-            let went = sends.filter { !$0.isEmpty }.count
-            let becomeTests = sends.filter { $0.contains { !rest.areAmong($0.recipients) } }.count
+            let wentThere = invoices.filter { $0.sentMessages.contains { there.areAmong($0.recipients) } }
+            let went = wentThere.count
+            let becomeTests = wentThere.filter { invoice in
+                !invoice.sentMessages.contains { $0.recipients.isEmpty || rest.areAmong($0.recipients) }
+            }.count
             return PastAddress(address: address,
                                said: said(invoices: went, isYourOwn: address == sendingAddress),
                                asking: asking(invoices: went, becomeTests: becomeTests))

@@ -638,6 +638,35 @@ struct ClientsPresenterTests {
                 + "the other also went to another of the client's addresses.")
     }
 
+    @Test("an invoice sent to the address and, in a message of its own, to another of the client's addresses is not said to become a test send")
+    func aseparateSendToAnotherAddressKeepsTheInvoiceReal() throws {
+        let context = try Self.store()
+        let client = Self.drayton(context)
+        let invoice = Self.invoice(context, for: client, number: 1_102, dayKey: "2026-02-10")
+        Self.send(invoice, to: ["treasurer@draytonarts.example"], in: context)
+        Self.send(invoice, to: ["office@draytonarts.example"], in: context)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let line = try #require(presenter.pages[client.id]).usedBefore[1]
+        #expect(line.said == "1 invoice")
+        #expect(line.asking == "Remove it? Its invoice also went to another of the client's addresses, "
+                + "so it will not count as a test send.")
+    }
+
+    @Test("an invoice with a send naming no recipient is not said to become a test send, as the test invoice delete refuses it")
+    func asendNamingNoRecipientKeepsTheInvoiceReal() throws {
+        let context = try Self.store()
+        let client = Self.drayton(context)
+        let invoice = Self.invoice(context, for: client, number: 1_102, dayKey: "2026-02-10")
+        Self.send(invoice, to: ["treasurer@draytonarts.example"], in: context)
+        Self.send(invoice, to: [], in: context)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        #expect(try #require(presenter.pages[client.id]).usedBefore[1].asking
+                == "Remove it? Its invoice also went to another of the client's addresses, "
+                + "so it will not count as a test send.")
+    }
+
     @Test("a client that never moved lists nothing used before")
     func aclientThatNeverMovedListsNothing() throws {
         let context = try Self.store()
