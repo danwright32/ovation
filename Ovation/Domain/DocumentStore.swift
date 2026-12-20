@@ -179,16 +179,7 @@ struct DocumentStore {
     func takeBack(_ kept: Kept, unlessNamedIn records: ModelContainer,
                   holding held: MoneyWriteGate.Held) throws {
         guard !kept.wasAlreadyThere else { return }
-        guard MoneyWriteGates.gate(for: records).isHeld(by: held) else {
-            throw DocumentStoreError.gateNotHeld(kept.reference.relativePath)
-        }
-        let named: Set<String>
-        do {
-            named = try records.reading { try NamedDocuments.paths(in: $0) }
-        } catch {
-            throw DocumentStoreError.recordsUnreadable(kept.reference.relativePath, error.localizedDescription)
-        }
-        guard !named.contains(kept.reference.relativePath) else { return }
+        guard try !isNamed(kept.reference, in: records, holding: held) else { return }
         guard let url = url(for: kept.reference) else {
             throw DocumentStoreError.pathRefused(kept.reference.relativePath)
         }
@@ -238,27 +229,71 @@ struct DocumentStore {
         return Self.hash(of: data) == reference.sha256 ? (.verified, data) : (.mismatch, nil)
     }
 
+    /// Whether the file a reference names is in the documents folder, without
+    /// reading it (ovation#1119).
+    ///
+    /// A FOLDER THAT CANNOT BE LOOKED IN THROWS, rather than answering that the
+    /// file is not there: a missing documents folder, or one whose permissions stop
+    /// a look, would otherwise read as every document gone. A path outside the
+    /// folder answers false, since nothing in the folder is what it names.
+    func isThere(_ reference: DocumentReference) throws -> Bool {
+        var isDirectory: ObjCBool = false
+        guard fileManager.fileExists(atPath: root.path, isDirectory: &isDirectory),
+              isDirectory.boolValue else {
+            throw DocumentStoreError.rootUnavailable(root.path)
+        }
+        guard let url = url(for: reference) else { return false }
+        do {
+            return try url.checkResourceIsReachable()
+        } catch CocoaError.fileReadNoSuchFile {
+            return false
+        } catch {
+            throw DocumentStoreError.couldNotLook(reference.relativePath, error.localizedDescription)
+        }
+    }
+
     // MARK: removing
 
-    /// Removes the file a reference names (ovation#1017).
+    /// Removes the file a reference names (ovation#1017), unless a record in
+    /// `records` names it, and answers whether it is gone.
     ///
-    /// THE CALLER HAS ALREADY ESTABLISHED THAT NOTHING POINTS AT IT. A path is its
-    /// content's hash, so two records can name one file, and this cannot know of
-    /// either; `TestInvoiceDeleter` asks the store what it still references first.
+    /// ASKED UNDER THE STORE'S WRITE GATE, as `takeBack` asks (ovation#1119). A path
+    /// is its content's hash, so two records can name one file, and a record naming
+    /// it can be saved after any reading taken before the gate. A file named is left
+    /// and answers false; a gate not held or records that could not be read throw
+    /// with the file left.
     ///
     /// A FILE ALREADY GONE IS NOT A FAILURE, because what was asked for is true. A
     /// path that does not name a place inside the documents folder is refused, as
     /// every read refuses it, so a wrong record cannot remove a file elsewhere.
-    func remove(_ reference: DocumentReference) throws {
+    @discardableResult
+    func remove(_ reference: DocumentReference, unlessNamedIn records: ModelContainer,
+                holding held: MoneyWriteGate.Held) throws -> Bool {
+        guard try !isNamed(reference, in: records, holding: held) else { return false }
         guard let url = url(for: reference) else {
             throw DocumentStoreError.pathRefused(reference.relativePath)
         }
-        guard fileManager.fileExists(atPath: url.path) else { return }
+        guard fileManager.fileExists(atPath: url.path) else { return true }
         do {
             try fileManager.removeItem(at: url)
         } catch {
             throw DocumentStoreError.couldNotRemove(reference.relativePath,
                                                     error.localizedDescription)
+        }
+        return true
+    }
+
+    /// Whether a record in `records` names the file, asked under that store's write
+    /// gate, which `held` must be the taking of. Every removal asks this first.
+    private func isNamed(_ reference: DocumentReference, in records: ModelContainer,
+                         holding held: MoneyWriteGate.Held) throws -> Bool {
+        guard MoneyWriteGates.gate(for: records).isHeld(by: held) else {
+            throw DocumentStoreError.gateNotHeld(reference.relativePath)
+        }
+        do {
+            return try records.reading { try NamedDocuments.paths(in: $0) }.contains(reference.relativePath)
+        } catch {
+            throw DocumentStoreError.recordsUnreadable(reference.relativePath, error.localizedDescription)
         }
     }
 
@@ -332,4 +367,7 @@ enum DocumentStoreError: Error, Equatable {
     case gateNotHeld(String)
     /// What the store's records name could not be read, so nothing was removed.
     case recordsUnreadable(String, String)
+    /// Whether a file is there could not be found out: the folder holding it could
+    /// not be searched.
+    case couldNotLook(String, String)
 }

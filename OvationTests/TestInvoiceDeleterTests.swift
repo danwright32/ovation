@@ -225,6 +225,28 @@ struct TestInvoiceDeleterTests {
         }
     }
 
+    /// ovation#1119. The store file is read before the removals, outside the gate, so
+    /// a record naming the file can be saved after that read; the answer standing in
+    /// here is one read before it was.
+    @Test("a kept PDF a record saved after the store was read points at is left where it is")
+    func afileNamedAfterTheReadStays() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try await ScratchStore.with("delete-test-named-after-read") { url in
+            let documents = Self.documents(beside: url)
+            let context = ModelContext(container)
+            let shared = try documents.store(Data("the same bytes".utf8), extension: "pdf")
+            let test = Self.invoice(in: context, number: 1_124, sentTo: [[Self.dansOwn]], keeping: [shared])
+            Self.invoice(in: context, number: 1_123, sentTo: [["booker@client.example"]], keeping: [shared])
+            try context.save()
+
+            let done = try await TestInvoiceDeleter(modelContainer: container).delete(
+                test.persistentModelID, documentsRoot: documents.root, stillReferenced: { [] })
+
+            #expect(done == TestInvoiceDeletion(number: 1_124, filesRemoved: 0, filesLeft: [:]))
+            #expect(documents.verify(shared) == .verified)
+        }
+    }
+
     @Test("a kept PDF that cannot be removed is said in what the delete came to, after the invoice is gone")
     func afileThatWillNotGoIsReported() async throws {
         try await ScratchStore.with("delete-test-stuck-file") { url in

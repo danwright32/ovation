@@ -182,6 +182,38 @@ struct TakeBackNamedPDFTests {
         #expect(documents.store.verify(kept.reference) == .absent)
     }
 
+    @Test("a removal leaves a file that a saved record names, and answers that it is not gone",
+          arguments: Namer.allCases)
+    func aNamedFileIsNotRemoved(_ namer: Namer) async throws {
+        let records = try OvationSchema.container(inMemory: true)
+        let documents = ScratchDocuments()
+        let reference = try documents.store.store(Data("%PDF-1.7 one page".utf8), extension: "pdf")
+        try Self.save(namer, naming: reference, in: records)
+
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
+        let gone = try documents.store.remove(reference, unlessNamedIn: records, holding: held)
+
+        #expect(!gone)
+        #expect(documents.store.verify(reference) == .verified, "\(namer.rawValue) lost its file")
+    }
+
+    @Test("a removal whose gate taking was let go removes nothing and says so")
+    func aRemovalAfterTheGateIsLetGoRemovesNothing() async throws {
+        let records = try OvationSchema.container(inMemory: true)
+        let documents = ScratchDocuments()
+        let reference = try documents.store.store(Data("%PDF-1.7 one page".utf8), extension: "pdf")
+        let gate = MoneyWriteGates.gate(for: records)
+        let stale = await gate.lock()
+        gate.unlock()
+
+        #expect(throws: DocumentStoreError.gateNotHeld(reference.relativePath)) {
+            try documents.store.remove(reference, unlessNamedIn: records, holding: stale)
+        }
+        #expect(documents.store.verify(reference) == .verified)
+    }
+
     // MARK: what the take back asks
 
     /// NAMED IS MEASURED AGAINST THE BACKUP'S OWN READER, which finds a referencing

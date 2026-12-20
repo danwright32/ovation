@@ -237,6 +237,8 @@ extension ProblemKind {
         .sendCouldNotBeDetermined: "Unsure if sent",
         .gmailCouldNotBeSetUp: "Gmail not set up",
         .sendCheckCouldNotReadInvoices: "Sent check failed",
+        .sentPDFsMissing: "Sent PDF missing",
+        .sentPDFsUnchecked: "PDFs unchecked",
         // Not a fault: the hourly check waits for the sent match probe (ovation#45).
         .sendWaitingOnGmailCheck: "Waiting on Gmail",
     ]

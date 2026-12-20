@@ -295,8 +295,9 @@ actor TestInvoiceDeleter {
                 readingBack: ReadBack? = nil)
         async throws -> TestInvoiceDeletion {
         // THE GATE COVERS THE REFUSAL READS AND THE ONE SAVE, and is let go once the
-        // save has landed or thrown: the read back and the file removals below write
-        // no money, so a payment queued behind them would wait on disk work.
+        // save has landed or thrown: the read back and the store file's copy below
+        // write no money, so a payment queued behind them would wait on disk work. The
+        // removals take it again for their own question (`removeFiles`).
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         let gone: Gone
@@ -348,8 +349,8 @@ actor TestInvoiceDeleter {
         }
         guard !isStillThere else { throw TestInvoiceRefusal.stillThere }
 
-        return removeFiles(gone.kept, number: gone.number, documentsRoot: documentsRoot,
-                           stillReferenced: stillReferenced)
+        return await removeFiles(gone.kept, number: gone.number, documentsRoot: documentsRoot,
+                                 stillReferenced: stillReferenced)
     }
 
     /// What is read off the invoice before its row goes: what to say was deleted,
@@ -362,7 +363,7 @@ actor TestInvoiceDeleter {
 
     /// Removes each kept PDF the store no longer points at, and says which stayed.
     private func removeFiles(_ kept: [DocumentReference], number: Int64?, documentsRoot: URL?,
-                             stillReferenced: StillReferenced) -> TestInvoiceDeletion {
+                             stillReferenced: StillReferenced) async -> TestInvoiceDeletion {
         guard !kept.isEmpty else {
             return TestInvoiceDeletion(number: number, filesRemoved: 0, filesLeft: [:])
         }
@@ -381,13 +382,21 @@ actor TestInvoiceDeleter {
             return leftAll(.couldNotCheck(String(describing: error)))
         }
 
+        // THE REMOVALS TAKE THE GATE AGAIN, after the store file was read, because
+        // each asks the records once more under it (ovation#1119): a record naming the
+        // file can have been saved since that read. Only the question and the removal
+        // are held, not the copy of the store above.
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let documents = DocumentStore(root: documentsRoot)
         var removed = 0
         var left: [String: TestInvoiceDeletion.Left] = [:]
         for document in kept where !pointedAt.contains(document.relativePath) {
             do {
-                try documents.remove(document)
-                removed += 1
+                if try documents.remove(document, unlessNamedIn: modelContainer, holding: held) { removed += 1 }
+            } catch DocumentStoreError.recordsUnreadable(_, let said) {
+                left[document.relativePath] = .couldNotCheck(said)
             } catch DocumentStoreError.couldNotRemove(_, let said) {
                 left[document.relativePath] = .couldNotRemove(said)
             } catch DocumentStoreError.pathRefused {
