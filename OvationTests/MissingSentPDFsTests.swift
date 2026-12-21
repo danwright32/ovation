@@ -90,6 +90,16 @@ struct MissingSentPDFsTests {
                     + "the reminder for invoice 1123, sent 3 Dec 2026.")
     }
 
+    @Test("sends missing their PDF on the same day are named in one order whatever order the store gives them")
+    func sameDaySendsReadInOneOrder() {
+        let day = BusinessCalendar.day(forKey: "2026-12-03")!
+        let sends = [MissingSentPDFs.Missing(number: 1_124, kind: .invoice, sentOn: day),
+                     MissingSentPDFs.Missing(number: 1_123, kind: .reminder, sentOn: day),
+                     MissingSentPDFs.Missing(number: 1_123, kind: .invoice, sentOn: day)]
+
+        #expect(MissingSentPDFs.oldestFirst(sends) == MissingSentPDFs.oldestFirst(sends.reversed()))
+    }
+
     @Test("nothing is raised while every sent message's PDF is there")
     func nothingMissingRaisesNothing() async throws {
         let world = try World(removingTheReminders: false)

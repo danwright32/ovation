@@ -37,8 +37,10 @@
 // order would leave sent records pointing at files that are gone. A file is
 // removed only where the store, read again after the save, points at it from
 // nowhere else, because a kept file is named by its content and two records can
-// name one. A file that could not be removed, or could not be checked, is said in
-// what the delete came to.
+// name one; and then only where the saved records, asked once more under the
+// write gate just before the removal, still name it nowhere, since a send can
+// have saved a record naming it after that read. A file that could not be
+// removed, or could not be checked, is said in what the delete came to.
 //
 // UNDER THE GATE EVERY WRITER OF MONEY TAKES, taken before the read, so a payment
 // landing on the invoice between the refusals and the save cannot be deleted

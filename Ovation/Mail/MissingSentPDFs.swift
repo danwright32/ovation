@@ -86,9 +86,15 @@ enum MissingSentPDFs {
                     }
                 }
             }
-            return try kept.filter { try !documents.isThere($0.document) }.map(\.missing)
-                .sorted { $0.sentOn < $1.sentOn }
+            return oldestFirst(try kept.filter { try !documents.isThere($0.document) }.map(\.missing))
         }
+    }
+
+    /// By the day each went, and within a day by how the sentence names it, so the
+    /// sentence is the same for the same sends whatever order the store returns them
+    /// in: a changed sentence shows a problem Dan has read again.
+    static func oldestFirst(_ missing: [Missing]) -> [Missing] {
+        missing.sorted { ($0.sentOn, named($0)) < ($1.sentOn, named($1)) }
     }
 
     static func sentence(_ missing: [Missing]) -> String {
