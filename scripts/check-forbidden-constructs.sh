@@ -274,6 +274,24 @@ Its known gaps, stated rather than discovered: a type holding an `@Test` with no
 a nested `@Suite` is refused without the trait, though it would inherit its
 enclosing suite's.
 
+RULE FIFTEEN, A PANEL CLOSED AS IT ASKS FOR A CHANGE (ovation#1014). A panel that
+closes in the same breath it hands a change away has nowhere to say the refusal
+that comes back, and what was typed in it is gone with it. The rule
+reads each closure or function body, the branches of an `if` or a `switch` in it
+counted as its own, and refuses one that both closes a panel and calls a closure
+the same file declares as returning nothing, which is how a panel hands a change
+away. A close is a call to `close` or to a function whose name starts with it, or
+`nil` or `false` given to a name ending in `IsOpen`, `BeingChanged` or `Asking`.
+`listIsOpen` is a list in a popover, which closes on its choice by design, and is
+not a panel. A close after an `await` in the same body is on the answer, and
+passes. The way to wait is `PanelAnswer`.
+
+Its known gaps, stated rather than discovered: a closure handed in under a type
+alias, or declared in another file and called by a bare name, is not seen as
+handing a change away; a panel's open state under a name the endings above do not
+cover is not seen as closing it; and a brace opened inside the condition of an
+`if` is read as a closure of its own.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -912,6 +930,67 @@ UNGUARDED_SUITE_RULE = {
     ),
 }
 
+# RULE FIFTEEN, A PANEL CLOSED AS IT ASKS FOR A CHANGE (ovation#1014). Read in the
+# app sources over each file's code with comments stripped and strings blanked.
+# Its shapes are refused and its allowed lines pass, one file each written on one
+# line, and the suite plants each.
+CLOSED_AS_ASKED_RULE = {
+    "name": "a panel closed as it asks for a change",
+    "shapes": (
+        "struct Panel { let save: (Int) -> Void; let close: () -> Void; func press() { save(1); close() } }",
+        "struct Screen { var create: ((String) -> Void)?; @State private var panelIsOpen = true; "
+        "func commit() { create?(\"Travel\"); panelIsOpen = false } }",
+        "struct Panel { let remove: () -> Void; let close: () -> Void; func press() { close(); remove() } }",
+        "struct Screen { static func sheet(change: @escaping (Int) -> Void, close: @escaping () -> Void) "
+        "-> some View { Panel(save: { n in switch n { case 0: change(0) default: change(n) }; close() }) } }",
+        "struct Screen { let change: (Int) -> Void; @State private var lineBeingChanged: Int?; "
+        "func press() { change(1); lineBeingChanged = nil } }",
+        "struct Shell { let discard: () -> Void; var correctionAsking: Int?; "
+        "mutating func press() { discard(); correctionAsking = nil } }",
+        "struct Screen { let save: (Int) -> Void; func press() { save(1); closeThePanels() } }",
+        "struct Panel { let save: (Int) -> Void; let close: () -> Void; func press() { Task { save(1) }; close() } }",
+        "struct Screen { struct Controls { var record: (Int) -> Void; var close: () -> Void }; var payment: Controls; "
+        "func press() { payment.record(1); payment.close() } }",
+        "struct Panel { let save: (Int) -> Void; let close: () -> Void; "
+        "func press(_ n: Int) { if n > 0 { save(n) }; close() } }",
+    ),
+    "allowed": (
+        "struct Shell { let write: (Int) async -> Void; @State var panelIsOpen = true; "
+        "func saved() async { await write(1); panelIsOpen = false } }",
+        "struct Panel { let save: (Int) -> Void; let close: () -> Void; func cancel() { close() } }",
+        "struct Panel { let save: (Int) -> Void; let close: () -> Void; func press() { save(1) } }",
+        "struct List { let choose: (Int) -> Void; @State var listIsOpen = true; "
+        "func pick() { listIsOpen = false; choose(1) } }",
+        "struct Shell { let openInvoice: (Int) -> Int?; var deletingIsOpen = true; "
+        "mutating func keep() { deletingIsOpen = false; _ = openInvoice(1) } }",
+        "struct Screen { static func sheet(change: @escaping (Int) -> Void, close: @escaping () -> Void) "
+        "-> some View { Panel(save: { change($0) }, close: { close() }) } }",
+        "struct Screen { let save: (Int) -> Void; @State private var panelIsOpen = false; func press() { save(1) } }",
+        "struct Screen { let save: (Int) -> Void; private func closeThePanels() { panelIsOpen = false } }",
+    ),
+    # A closure the file declares as returning nothing: a property, or a parameter.
+    "hands_off": re.compile(
+        r"\b(\w+)\s*:\s*(?:@\w+\s+)*\(\(?[^=\n{}]*?\)\s*(?:async\s+)?(?:throws\s+)?->\s*(?:Void\b|\(\s*\))"
+    ),
+    "closes": re.compile(
+        r"(?<![\w.])(?:[\w?]+\.)*(close\w*)\s*\(\s*\)"
+        r"|(?<![\w.])(?:[\w?]+\.)*(\w*(?:IsOpen|BeingChanged|Asking))\s*=\s*(?:false|nil)\b"
+    ),
+    # A brace that opens a branch rather than a body, read from the start of its
+    # statement, a closure's own parameters skipped.
+    "branch": re.compile(
+        r"^\s*(?:[\w\s,()]+\bin\s+)?(?:else|if|guard|switch|for|while|repeat|do|catch|defer)\b"
+    ),
+    "not_a_panel": ("listIsOpen",),
+    "because": (
+        "A panel that closes as it hands a change away has nowhere to say the refusal "
+        "that comes back, and what was typed in it is lost (ovation#1014). Leave the "
+        "panel open while the change is out and close it on the answer: hold a "
+        "PanelAnswer where the answer lands, close the panel when its saved count "
+        "moves, and say its refusal inside the panel."
+    ),
+}
+
 VIEW_TYPE = re.compile(r"\b(?:struct|class|extension)\s+\w+[^{]*?:\s*[^{]*?\bView\b[^{]*\{")
 DRAWING_REGIONS = (
     re.compile(r"\bvar\s+\w+\s*:\s*some\s+View\s*\{"),
@@ -1297,6 +1376,54 @@ def unguarded_suite_findings(lines):
     return findings
 
 
+def _statement_start(code, index):
+    """Where the statement holding `index` starts: just past the last `;`, brace
+    or line break before it."""
+    return max(code.rfind(mark, 0, index) for mark in ";{}\n") + 1
+
+
+def closed_as_asked_findings(lines):
+    """(line number, the close) for every panel closed in a body that also hands
+    a change away, and not after an `await` in that body."""
+    rule = CLOSED_AS_ASKED_RULE
+    code = blank_strings("\n".join(text for _, text in strip_comments(lines)))
+    handed = sorted({match.group(1) for match in rule["hands_off"].finditer(code)
+                     if not match.group(1).startswith("close")})
+    if not handed:
+        return []
+    hands_off = re.compile(r"(?<![\w])(?<!func )(?:" + "|".join(map(re.escape, handed))
+                           + r")\s*\??\s*\(")
+
+    bodies = []
+    opened = []
+    for index, ch in enumerate(code):
+        if ch == "{":
+            opened.append(index)
+        elif ch == "}" and opened:
+            start = opened.pop()
+            if not rule["branch"].match(code[_statement_start(code, start):start]):
+                bodies.append((start, index))
+
+    findings = []
+    for close in rule["closes"].finditer(code):
+        name = close.group(1) or close.group(2)
+        if name in rule["not_a_panel"]:
+            continue
+        # A declaration names a close without making one.
+        if re.search(r"\b(?:func|var|let)\s", code[_statement_start(code, close.start()):close.start()]):
+            continue
+        holding = [body for body in bodies if body[0] < close.start() < body[1]]
+        if not holding:
+            continue
+        start, end = max(holding)
+        if re.search(r"\bawait\b", code[start:close.start()]):
+            continue
+        if hands_off.search(code, start, end):
+            findings.append((code.count("\n", 0, close.start()) + 1,
+                             re.sub(r"\s+", " ", close.group(0))))
+    return findings
+
+
 def test_file_name(test_root, path):
     """A test file as a finding and an exemption name it: its folder of tests,
     then its path inside that folder."""
@@ -1311,7 +1438,7 @@ def rule_names():
                RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"],
                SCRATCH_STORE_RULE["name"], SHARED_POOL_RULE["name"],
                DISCARDED_CLICK_RULE["name"], BARE_SAVE_RULE["name"],
-               UNGUARDED_SUITE_RULE["name"]])
+               UNGUARDED_SUITE_RULE["name"], CLOSED_AS_ASKED_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems, test_roots=()):
@@ -1456,6 +1583,14 @@ def main(argv):
         for shape in UNGUARDED_SUITE_RULE["allowed"]:
             print(shape)
         return 0
+    if "--list-closed-as-asked" in argv:
+        for shape in CLOSED_AS_ASKED_RULE["shapes"]:
+            print(shape)
+        return 0
+    if "--list-closed-as-asked-allowed" in argv:
+        for shape in CLOSED_AS_ASKED_RULE["allowed"]:
+            print(shape)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -1517,10 +1652,11 @@ def main(argv):
             unordered_pick_applies = (relative, UNORDERED_PICK_RULE["name"]) not in allowed
             shared_pool_applies = (relative, SHARED_POOL_RULE["name"]) not in allowed
             bare_save_applies = (relative, BARE_SAVE_RULE["name"]) not in allowed
+            closed_as_asked_applies = (relative, CLOSED_AS_ASKED_RULE["name"]) not in allowed
             if (not applying and not drawing_applies and not view_store_applies
                     and not charged_sum_applies and not raw_owed_applies
                     and not unordered_pick_applies and not shared_pool_applies
-                    and not bare_save_applies):
+                    and not bare_save_applies and not closed_as_asked_applies):
                 continue
             scanned += 1
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -1552,6 +1688,9 @@ def main(argv):
             if bare_save_applies:
                 for number, token in bare_save_findings(lines):
                     findings.append((relative, number, token, BARE_SAVE_RULE["name"]))
+            if closed_as_asked_applies:
+                for number, token in closed_as_asked_findings(lines):
+                    findings.append((relative, number, token, CLOSED_AS_ASKED_RULE["name"]))
 
     if scanned == 0:
         print(f"CANNOT SCAN: no Swift files under {root}.")
@@ -1619,7 +1758,7 @@ def main(argv):
                                            RAW_OWED_RULE, UNORDERED_PICK_RULE,
                                            SCRATCH_STORE_RULE, SHARED_POOL_RULE,
                                            DISCARDED_CLICK_RULE, BARE_SAVE_RULE,
-                                           UNGUARDED_SUITE_RULE)
+                                           UNGUARDED_SUITE_RULE, CLOSED_AS_ASKED_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")
