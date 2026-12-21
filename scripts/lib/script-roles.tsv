@@ -85,7 +85,7 @@ check-custody-files.sh	gated	A repo wide guard.
 check-custody-not-staged.sh	gated	A repo wide guard.
 check-writers-wired.sh	gated	A repo wide guard over the app's @ModelActor writers (ovation#441).
 check-durable-records.sh	gated	A repo wide guard over every script that appends to a durable record: each must take its path from lib/durable-record.sh or be listed in durable-record-exemptions.tsv with the reason nothing can stage its subject (ovation#368).
-check-hooks-path.sh	gated	A machine guard: reads this checkout's git config, so only the push gate on the machine can ask it.
+check-hooks-path.sh	gated	A machine guard: reads this checkout's git config, so only the push gate on the machine can ask it. With --repair, which the gate and run-tests.sh both ask for first, it sets this repository's own absolute hooks path back to the relative form (ovation#1157).
 check-design-shared-components.sh	gated	A repo wide guard.
 check-settled-designs.sh	gated	A repo wide guard over docs/design/settled/. It reads each settled design's seal and decision map with the design rounds skill's own tools, vendored verbatim in vendor/design-rounds/ so CI measures it too, and refuses a copy that differs from the skill's file on a machine that has the skill (ovation#928). test-settled-designs.sh drives every outcome.
 check-design-dead-rules.sh	gated	A repo wide guard.

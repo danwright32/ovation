@@ -240,6 +240,18 @@ gate_check check-ported-artifacts.sh "the ported artifact check did not pass."
 # hooks path into the primary checkout made every worktree run the primary's copy
 # of this very file against its own tree, and nothing asked a machine whether it
 # still carried that form. Only the running hook can ask, so it asks here.
+#
+# THIS REPOSITORY'S OWN ABSOLUTE PATH IS SET BACK FIRST, AND THE PUSH GOES ON
+# (ovation#1157). Something on this machine keeps writing that form while a
+# worktree is made (ovation#1145), and every push then stopped on a refusal whose
+# remedy was a command. The check's own --repair takes exactly the form it
+# refuses and nothing else, and says so in one line; the plain check then runs
+# through gate_check as before, so a repair that did not land is still refused
+# and any other path is judged exactly as it always was. This one push still ran
+# whichever copy of this file git found; the checks it runs are the pushed tree's.
+if [ -x "${REPO_ROOT}/scripts/check-hooks-path.sh" ]; then
+    "${REPO_ROOT}/scripts/check-hooks-path.sh" --repair 2>&1 | grep '^REPAIRED: ' >&2
+fi
 gate_check check-hooks-path.sh "git is running another checkout's copy of these hooks."
 
 # Custody next, also seconds and also needing no lock. This is the one that
