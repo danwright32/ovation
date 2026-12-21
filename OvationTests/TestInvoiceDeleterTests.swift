@@ -684,6 +684,15 @@ struct TestInvoiceDeleterTests {
             + "to nothing: this launch has no documents folder to remove it from.")
     }
 
+    @Test("a kept PDF left because the saved records could not be asked about it says so, not that the store could not be read")
+    func recordsUnreadableIsItsOwnReason() {
+        #expect(TestInvoiceDeletion(number: 1_123, filesRemoved: 0,
+                                    filesLeft: ["aa/one.pdf": .couldNotAskRecords("the disk went away")]).sentence
+            == "Test invoice 1123 deleted. 1 kept PDF is still in Ovation's documents folder, attached to "
+            + "nothing: Ovation could not read the saved records to check that none names it (the disk went "
+            + "away), so it was not removed.")
+    }
+
     // MARK: fixtures
 
     private struct Rows: Equatable {

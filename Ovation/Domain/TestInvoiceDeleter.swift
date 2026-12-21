@@ -208,9 +208,12 @@ struct TestInvoiceDeletion: Equatable, Sendable {
     enum Left: Equatable, Sendable {
         /// Removing it failed, and this is what the system said.
         case couldNotRemove(String)
-        /// What the store still points at could not be read, so no file was
-        /// removed on a guess.
+        /// What the store still points at could not be read after the save, so no
+        /// file was removed on a guess.
         case couldNotCheck(String)
+        /// The saved records could not be asked, under the write gate just before
+        /// the removal, whether one names this file, so it was not removed.
+        case couldNotAskRecords(String)
         /// This launch has no documents folder to remove it from.
         case noDocumentsFolder
     }
@@ -256,6 +259,9 @@ struct TestInvoiceDeletion: Equatable, Sendable {
         case .couldNotRemove(let said): return "it could not be removed (\(said))"
         case .couldNotCheck(let said):
             return "Ovation could not read what the store still points at (\(said)), so it removed no file"
+        case .couldNotAskRecords(let said):
+            return "Ovation could not read the saved records to check that none names it (\(said)), "
+                + "so it was not removed"
         case .noDocumentsFolder: return "this launch has no documents folder to remove it from"
         }
     }
@@ -398,7 +404,7 @@ actor TestInvoiceDeleter {
             do {
                 if try documents.remove(document, unlessNamedIn: modelContainer, holding: held) { removed += 1 }
             } catch DocumentStoreError.recordsUnreadable(_, let said) {
-                left[document.relativePath] = .couldNotCheck(said)
+                left[document.relativePath] = .couldNotAskRecords(said)
             } catch DocumentStoreError.couldNotRemove(_, let said) {
                 left[document.relativePath] = .couldNotRemove(said)
             } catch DocumentStoreError.pathRefused {
