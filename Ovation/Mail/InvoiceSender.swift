@@ -429,8 +429,8 @@ actor InvoiceSender {
     }
 
     /// Gmail refused a reminder or a copy: its row is removed and, once that is
-    /// saved, its PDF taken back. Where the removal cannot be saved the row still
-    /// names the PDF, which is kept, and the hourly look removes the row later.
+    /// saved, its PDF taken back. Where the removal cannot be saved the row stays
+    /// unconfirmed, naming the PDF, which is kept: no search removes it.
     private func withdraw(_ rowID: UUID, pdf: SendPDF, saying sentence: String) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         let held = await gate.lock()
