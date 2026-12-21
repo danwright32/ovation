@@ -78,8 +78,9 @@ extension OvationSchemaV17 {
             }
         }
 
-        /// Records that its send has begun and the figures its page said, together,
-        /// so an attempt never stands with no record of what it carried.
+        /// Records that its send has begun and the figures its page said, in one
+        /// write. `recordSendState(_:)` given `.attempting` sets the status alone, so
+        /// a send begun through it keeps no figures and no attempt beside the status.
         func recordSendBegan(_ attempt: SendAttempt, carrying figures: SentFigures) {
             sentStatus = .attempting(attempt)
             attemptBegun = attempt

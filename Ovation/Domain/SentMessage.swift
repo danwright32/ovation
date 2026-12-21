@@ -1,12 +1,15 @@
 // ovation#596, PRD 51d, schema version 7. One message Ovation sent about an
-// invoice and Gmail accepted: the send that issued it, a reminder, or a copy.
+// invoice that went: the send that issued it, a reminder, a copy, or a correction.
 //
-// WRITTEN ONLY AFTER GMAIL ACCEPTED, never before and never on a guess (PRD 10c,
-// ovation#45: sent is observed, never asserted). A send Gmail refused, or never
-// answered, writes no row, so a row is always a message that went. The first send
-// writes its row in the same save that records the invoice as sent, so the two
-// cannot disagree; a reminder or a copy writes its row alone, because it moves
-// nothing else.
+// WRITTEN ONLY ONCE THE MESSAGE IS KNOWN TO HAVE GONE, never before and never on a
+// guess (PRD 10c, ovation#45: sent is observed, never asserted). For the first
+// send, a reminder and a copy that means Gmail accepted it; a send Gmail refused,
+// or never answered, writes no row. A correction can also be recorded from its
+// message found in Gmail's Sent folder, or from Dan saying it went, and
+// `establishedBy` says which, so no reader takes either for an acceptance Ovation
+// saw. The first send writes its row in the same save that records the invoice as
+// sent, so the two cannot disagree; a reminder or a copy writes its row alone,
+// because it moves nothing else.
 //
 // THE GMAIL IDENTIFIERS ARE WHAT GMAIL REPORTED, never what Ovation asked for
 // (L127). `gmailThreadID` is the thread Gmail says the message is in, and
@@ -67,7 +70,9 @@ extension OvationSchemaV17 {
         var kind: SentMessageKind = SentMessageKind.invoice
         /// The addresses the message went to, as it left.
         var recipients: [String] = []
-        /// When Gmail accepted it, and the day that was.
+        /// When Gmail accepted it, and the day that was. A message `establishedBy`
+        /// `.danSaidSo` holds when its send began instead, because nothing says when
+        /// Gmail accepted it.
         var sentAt: Date = Date.distantPast
         var sentOn: BusinessDate = BusinessDate(storedInstant: .distantPast, storedDayKey: "")
         /// The subject the message went under, exactly. A reminder is sent as "Re: "

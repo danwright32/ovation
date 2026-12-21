@@ -415,7 +415,7 @@ struct ClientsPresenter: Equatable {
     /// What an invoice comes to, in the invoice list's words where it has no price.
     private static func amount(of total: InvoiceAmount) -> String {
         switch total {
-        case .priced(let total): return PDFText.amount(total)
+        case .priced(let total): return PDFText.signed(total, dollarSign: false)
         case .notPricedYet: return "no price"
         }
     }
