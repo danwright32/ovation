@@ -153,6 +153,66 @@ struct RefusedSendPDFTests {
         }
     }
 
+    // MARK: a delete while Gmail has a first send (ovation#1124)
+
+    /// Every way the app removes an invoice, or deletes one Dan made, tried while Gmail
+    /// holds the invoice's first send. Each refuses, so the refusal that follows finds
+    /// its invoice and takes the PDF back. A QuickBooks import revert is not tried: it
+    /// removes only imported invoices, which the import records as sent, so none of
+    /// them can be in a first send.
+    @Test("no delete lands while Gmail is refusing an invoice's first send, so the refusal still takes its PDF back")
+    func noDeleteLandsDuringARefusedFirstSend() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let documents = ScratchDocuments()
+        let id = try Self.draft(in: container)
+        let tried = DeletesTried()
+        let gmail = TakeBackNamedPDFTests.ScriptedGmail(accepts: false) { [root = documents.root] in
+            await Self.tryEveryDelete(of: id, in: container, documentsRoot: root, noting: tried)
+        }
+
+        let answeredAt = Self.later
+        let outcome = await InvoiceSender(modelContainer: container).send(
+            id, render: try Self.render(of: id, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
+            settings: Self.settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: Self.recipients,
+            through: SendingRoute(sender: gmail, ready: { nil }), keepingIn: documents.root,
+            clock: { answeredAt })
+
+        #expect(tried.names == DeletesTried.every, "not every delete was tried")
+        #expect(tried.landed.isEmpty, "landed while Gmail had the send: \(tried.landed)")
+        guard case .refused = outcome else { Issue.record("ended as \(outcome)"); return }
+        #expect(try documents.store.allFiles().isEmpty, "the refused send left its PDF")
+    }
+
+    /// Which deletes were tried, and which of them removed the invoice.
+    private final class DeletesTried: @unchecked Sendable {
+        static let every = ["delete a draft", "leave a draft from scratch", "discard blank drafts",
+                            "delete a test invoice"]
+        private(set) var names: [String] = []
+        private(set) var landed: [String] = []
+        func note(_ name: String, invoiceIsThere: Bool) {
+            names.append(name)
+            if !invoiceIsThere { landed.append(name) }
+        }
+    }
+
+    private static func tryEveryDelete(of id: PersistentIdentifier, in container: ModelContainer,
+                                       documentsRoot: URL, noting tried: DeletesTried) async {
+        func isThere() -> Bool {
+            ((try? ModelContext(container).fetch(FetchDescriptor<Invoice>())) ?? [])
+                .contains { $0.persistentModelID == id }
+        }
+        _ = try? await InvoiceCloser(modelContainer: container)
+            .delete(id, reason: "", money: nil, on: .stamping(later))
+        tried.note("delete a draft", invoiceIsThere: isThere())
+        _ = try? await FromScratchDrafter(modelContainer: container).leave(id)
+        tried.note("leave a draft from scratch", invoiceIsThere: isThere())
+        _ = try? await FromScratchDrafter(modelContainer: container).discardDraftsLeftBlank()
+        tried.note("discard blank drafts", invoiceIsThere: isThere())
+        _ = try? await TestInvoiceDeleter(modelContainer: container)
+            .delete(id, documentsRoot: documentsRoot, stillReferenced: { [] })
+        tried.note("delete a test invoice", invoiceIsThere: isThere())
+    }
+
     /// Folders made read only for a case, and given back afterwards.
     private final class LockedFolders: @unchecked Sendable {
         private var folders: [URL] = []
