@@ -88,7 +88,15 @@ UNGUARDED_COUNT="$(printf '%s\n' "$UNGUARDED" | grep -c .)"
 GUARDED="$([ -x "./$TARGET" ] && "./$TARGET" --list-unguarded-suite-allowed 2>/dev/null)"
 GUARDED_COUNT="$(printf '%s\n' "$GUARDED" | grep -c .)"
 
-# The door rule's shapes are a SIXTEENTH and SEVENTEENTH list (ovation#1150): the
+# The closed panel rule's shapes are a SIXTEENTH and SEVENTEENTH list (ovation#1014):
+# the panels that close in the breath they ask for a change, and the code it must
+# let through, each one file written on one line.
+CLOSEDASKED="$([ -x "./$TARGET" ] && "./$TARGET" --list-closed-as-asked 2>/dev/null)"
+CLOSEDASKED_COUNT="$(printf '%s\n' "$CLOSEDASKED" | grep -c .)"
+WAITSASKED="$([ -x "./$TARGET" ] && "./$TARGET" --list-closed-as-asked-allowed 2>/dev/null)"
+WAITSASKED_COUNT="$(printf '%s\n' "$WAITSASKED" | grep -c .)"
+
+# The door rule's shapes are an EIGHTEENTH and NINETEENTH list (ovation#1150): the
 # reads around the door it must refuse and the reads through it it must let pass.
 DOORREADS="$([ -x "./$TARGET" ] && "./$TARGET" --list-sent-message-door 2>/dev/null)"
 DOORREADS_COUNT="$(printf '%s\n' "$DOORREADS" | grep -c .)"
@@ -103,6 +111,7 @@ harness_begin "forbidden construct tests" \
        + 18 + 2 * DISCARDED_COUNT + CLICKS_KEPT_COUNT
        + 11 + 2 * BARESAVES_COUNT + UNDOINGSAVES_COUNT
        + 12 + 2 * UNGUARDED_COUNT + GUARDED_COUNT
+       + 13 + 2 * CLOSEDASKED_COUNT + WAITSASKED_COUNT
        + 7 + 2 * DOORREADS_COUNT + DOORTHROUGH_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
@@ -1551,6 +1560,135 @@ check_exit "an app file exempted from the window guard rule is refused" 3 \
 
 check "the window guard rule can be named by an exemption" \
     "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a hosted suite without the window guard')" "1"
+
+# ---------------------------------------------------------------------------
+# A PANEL CLOSED AS IT ASKS FOR A CHANGE (ovation#1014).
+#
+# A panel that closes in the same breath it hands a change away has nowhere to
+# say the refusal that comes back, and what was typed in it is gone. Each refused
+# shape and each allowed one is a whole file on one line, planted as it is.
+# ---------------------------------------------------------------------------
+check "the closed panel rule names a panel's Save that closes it" \
+    "$(printf '%s\n' "$CLOSEDASKED" | grep -c -F -x 'struct Panel { let save: (Int) -> Void; let close: () -> Void; func press() { save(1); close() } }')" "1"
+check "and a panel whose open flag is cleared as it asks" \
+    "$(printf '%s\n' "$CLOSEDASKED" | grep -c -F -x 'struct Screen { var create: ((String) -> Void)?; @State private var panelIsOpen = true; func commit() { create?("Travel"); panelIsOpen = false } }')" "1"
+check "and lets a panel that closes on the answer through" \
+    "$(printf '%s\n' "$WAITSASKED" | grep -c -F -x 'struct Shell { let write: (Int) async -> Void; @State var panelIsOpen = true; func saved() async { await write(1); panelIsOpen = false } }')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    CLOSEDBAD="$WORK/closed-as-asked-$n"
+    mkdir -p "$CLOSEDBAD"
+    printf '%s\n' "$SHAPE" > "$CLOSEDBAD/Panel.swift"
+    check_exit "$SHAPE is refused" 1 status_on "$CLOSEDBAD"
+    # By THIS rule: a shape some other rule refused would exit 1 just the same.
+    check "and it is the closed panel rule that refuses it" \
+        "$(run_on "$CLOSEDBAD" | grep -c -F '(a panel closed as it asks for a change)')" "1"
+done <<< "$CLOSEDASKED"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    CLOSEDOK="$WORK/closed-as-asked-allowed-$n"
+    mkdir -p "$CLOSEDOK"
+    printf '%s\n' "$SHAPE" > "$CLOSEDOK/Panel.swift"
+    check_exit "$SHAPE passes" 0 status_on "$CLOSEDOK"
+done <<< "$WAITSASKED"
+
+# The line panel as the invoice screen floated it before ovation#1014, written out.
+CLOSEDLINE="$WORK/closed-as-asked-planted"
+mkdir -p "$CLOSEDLINE/Invoices"
+cat > "$CLOSEDLINE/Invoices/Screen.swift" <<'SWIFT'
+struct Screen {
+    static func lineSheet(change: @escaping (Int) -> Void,
+                          close: @escaping () -> Void) -> some View {
+        Panel(
+            save: { amount in
+                switch amount {
+                case 0: change(0)
+                default: change(amount)
+                }
+                close()
+            },
+            remove: {
+                change(-1)
+                close()
+            },
+            close: close)
+    }
+}
+SWIFT
+check "a panel's Save that closes it is refused, naming the file and the line" \
+    "$(run_on "$CLOSEDLINE" | grep -c -F -x '  Invoices/Screen.swift:10: close() (a panel closed as it asks for a change)')" "1"
+check "and its Remove beside it is refused on its own line" \
+    "$(run_on "$CLOSEDLINE" | grep -c -F -x '  Invoices/Screen.swift:14: close() (a panel closed as it asks for a change)')" "1"
+check "and names the rule, with the shared answer to wait on" \
+    "$(run_on "$CLOSEDLINE" | grep -c '^a panel closed as it asks for a change: .*PanelAnswer')" "1"
+
+# The same panel once it waits: the screen closes it when the answer is saved.
+WAITINGLINE="$WORK/closed-as-asked-waits"
+mkdir -p "$WAITINGLINE/Invoices"
+cat > "$WAITINGLINE/Invoices/Screen.swift" <<'SWIFT'
+struct Screen {
+    static func lineSheet(change: @escaping (Int) -> Void,
+                          close: @escaping () -> Void) -> some View {
+        Panel(
+            save: { amount in
+                switch amount {
+                case 0: change(0)
+                default: change(amount)
+                }
+            },
+            remove: { change(-1) },
+            close: close)
+    }
+
+    private func closeTheLinePanel() {
+        lineBeingChanged = nil
+    }
+}
+SWIFT
+check_exit "the same panel passes once it leaves closing to the answer" 0 status_on "$WAITINGLINE"
+
+CLOSEDTALK="$WORK/closed-as-asked-comment"
+mkdir -p "$CLOSEDTALK"
+cat > "$CLOSEDTALK/Panel.swift" <<'SWIFT'
+struct Panel {
+    let save: (Int) -> Void
+    // Never save(1); close() here: the answer is what closes the panel.
+    func press() { save(1) }
+}
+SWIFT
+check_exit "a comment naming the shape is not a finding" 0 status_on "$CLOSEDTALK"
+
+CLOSEDQUOTE="$WORK/closed-as-asked-string"
+mkdir -p "$CLOSEDQUOTE"
+cat > "$CLOSEDQUOTE/Panel.swift" <<'SWIFT'
+struct Panel {
+    let save: (String) -> Void
+    func press() { save("then close() it") }
+}
+SWIFT
+check_exit "a string naming a close is not a finding" 0 status_on "$CLOSEDQUOTE"
+
+check_exit "an exemption naming the file, the rule and a reason lifts it" 0 \
+    status_on "$CLOSEDLINE" \
+    "Invoices/Screen.swift : a panel closed as it asks for a change # a reason planted to measure the exemption"
+check_exit "and an exemption from another rule does not lift this one" 1 \
+    status_on "$CLOSEDLINE" \
+    "Invoices/Screen.swift : a bare save # a reason for the other rule"
+
+check "the closed panel rule can be named by an exemption" \
+    "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a panel closed as it asks for a change')" "1"
+
+# THE REAL SOURCES, WITH NOTHING EXEMPTED, so an exemption added to this rule
+# later cannot hide a panel that closes as it asks: every panel waits on its answer.
+check "the real sources hold no panel closed as it asks, with nothing exempted" \
+    "$(OVATION_CONSTRUCT_SCAN_ROOT=Ovation OVATION_CONSTRUCT_ALLOWLIST="" "./$TARGET" 2>&1 \
+        | grep -c -F '(a panel closed as it asks for a change)')" "0"
 
 # ---------------------------------------------------------------------------
 # A SENT MESSAGE READ AROUND ITS DOOR (ovation#1150).

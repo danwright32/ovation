@@ -303,6 +303,71 @@ struct InvoiceHistoryTests {
         #expect(invoice.issuingMessage?.id == first.id, "a correction was taken for the send that issued the invoice")
     }
 
+    // MARK: how each send is known (ovation#1110)
+
+    /// What each kind of message's row says beside who it went to, for each thing
+    /// that can say it went. Only a send Gmail was seen to accept says nothing more.
+    @Test("each message row says beside who it went to how its send is known, unless Gmail was seen to accept it",
+          arguments: [SentMessageKind.reminder, .copy, .correction],
+          [SendEvidence?.none, .gmailAccepted, .foundInTheMailbox, .danSaidSo])
+    func eachRowSaysHowItsSendIsKnown(kind: SentMessageKind, evidence: SendEvidence?) throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.invoice, on: invoice, dayOffset: -5, in: context)
+        Self.record(kind, on: invoice, dayOffset: -2, to: ["accounts@example.com", "office@example.com"],
+                    in: context).establishedBy = evidence
+
+        let how: String
+        switch evidence {
+        case nil, .gmailAccepted?: how = ""
+        case .foundInTheMailbox?: how = ", found in Gmail's Sent folder"
+        case .danSaidSo?: how = ", you said it went out"
+        }
+        let what = ["reminder": "Reminder sent", "copy": "Copy sent", "correction": "Corrected invoice sent"][kind.rawValue]!
+        #expect(Self.said(InvoiceHistory(invoice).entries).last
+                    == "10 Nov | \(what) | to accounts@example.com, office@example.com\(how)")
+    }
+
+    /// The send that issued the invoice reads the same rule, so its row cannot keep
+    /// quiet about a send Gmail was not seen to accept.
+    @Test("the send that issued the invoice says how it is known too", arguments: SendEvidence.allCases)
+    func theIssuingSendSaysHowItIsKnown(evidence: SendEvidence) throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.invoice, on: invoice, dayOffset: -5, in: context).establishedBy = evidence
+
+        let expected: String
+        switch evidence {
+        case .gmailAccepted: expected = "7 Nov | Sent | to booker@example.com"
+        case .foundInTheMailbox: expected = "7 Nov | Sent | to booker@example.com, found in Gmail's Sent folder"
+        case .danSaidSo: expected = "7 Nov | Sent | to booker@example.com, you said it went out"
+        }
+        #expect(Self.said(InvoiceHistory(invoice).entries).last == expected)
+    }
+
+    @Test("a message with no recorded address still says how its send is known, on its own")
+    func noAddressStillSaysHowItIsKnown() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.correction, on: invoice, dayOffset: -2, to: [], in: context).establishedBy = .foundInTheMailbox
+        #expect(Self.said(InvoiceHistory(invoice).entries).last
+                    == "10 Nov | Corrected invoice sent | found in Gmail's Sent folder")
+    }
+
+    /// A correction found in the Sent folder and the invoice found there read one
+    /// phrase, so the two rows cannot drift apart.
+    @Test("a correction found in the Sent folder says it in the invoice's own Sent row's words")
+    func oneWordingForTheSentFolder() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        invoice.recordSendState(.sent(route: .foundInTheMailbox, at: Self.noon.addingTimeInterval(-5 * 86_400)))
+        Self.record(.correction, on: invoice, dayOffset: -2, to: [], in: context).establishedBy = .foundInTheMailbox
+
+        let said = InvoiceHistory(invoice).entries
+        #expect(said.first { $0.what == "Sent" }?.more == InvoiceHistory.foundInGmailsSentFolder)
+        #expect(said.first { $0.what == "Corrected invoice sent" }?.more == InvoiceHistory.foundInGmailsSentFolder)
+    }
+
     @Test("every kind of message keeps the raw value it is stored under")
     func everyKindKeepsItsStoredValue() {
         #expect(SentMessageKind.allCases.map(\.rawValue) == ["invoice", "reminder", "copy", "correction"])
