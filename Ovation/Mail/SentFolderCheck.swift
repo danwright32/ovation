@@ -80,8 +80,8 @@ final class SentFolderCheck {
     typealias Sleep = @Sendable (Duration) async throws -> Void
 
     static let interval: Duration = .seconds(3_600)
-    /// How long a correction's send begun in this session may still be waiting on
-    /// Gmail. It must stay longer than the longest a send can take, which ends with
+    /// How long a send begun in this session (a correction, a reminder or a copy) may
+    /// still be waiting on Gmail; `UnconfirmedResends.window` is this value. It must stay longer than the longest a send can take, which ends with
     /// the timeouts of its Gmail calls (backstage's `GmailNetworking`): a send begun
     /// longer ago than this has then ended, and one left unsettled was lost. A send
     /// begun before the check started was lost with the session it began in.
@@ -265,9 +265,7 @@ final class SentFolderCheck {
         let listed: [ResendToCheck]
         do { listed = try await recorder.resendsToCheck() } catch { return error }
         let moment = now()
-        let ended = listed.filter {
-            $0.since < launchedAt || moment.timeIntervalSince($0.since) >= Self.sendUnderWayAtMost
-        }
+        let ended = listed.filter { Self.hasEnded(begunAt: $0.since, now: moment, launchedAt: launchedAt) }
         for resend in Self.turn(of: ended, from: &nextResendStart, taking: perPass) {
             let verdict = await UnconfirmedResends.read(resend, from: mailbox)
             if verdict == .mailboxUnreachable { break }
@@ -280,7 +278,14 @@ final class SentFolderCheck {
     /// Whether a send begun at `attempt.startedAt` has ended unsettled, rather than
     /// still waiting on Gmail in this session.
     static func mayBeLost(_ attempt: SendAttempt, now: Date, launchedAt: Date) -> Bool {
-        attempt.startedAt < launchedAt || now.timeIntervalSince(attempt.startedAt) >= sendUnderWayAtMost
+        hasEnded(begunAt: attempt.startedAt, now: now, launchedAt: launchedAt)
+    }
+
+    /// Whether a send begun at `begun` can no longer be waiting on Gmail: it began
+    /// before this launch, or longer ago than `sendUnderWayAtMost`. The one rule for
+    /// a correction's send and a reminder's or a copy's.
+    nonisolated static func hasEnded(begunAt begun: Date, now: Date, launchedAt: Date) -> Bool {
+        begun < launchedAt || now.timeIntervalSince(begun) >= sendUnderWayAtMost
     }
 
     private func sayWhetherGmailCanBeSetUp(_ access: SentFolderMailbox) {
