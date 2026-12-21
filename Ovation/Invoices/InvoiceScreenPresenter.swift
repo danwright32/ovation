@@ -523,7 +523,7 @@ final class InvoiceScreenPresenter {
         var asksAboutItsBooking = false
     }
 
-    /// What Remove at the end of each shoot's row of a draft asks, by the shoot's id
+    /// What Remove on each shoot's name line of a draft asks, by the shoot's id
     /// in the draft's charges (ovation#1053, PRD 11r). Empty on anything but an
     /// unsent draft, and without the only shoot, which stays.
     let draftRemovals: [UUID: ShootRemoval]
@@ -544,7 +544,7 @@ final class InvoiceScreenPresenter {
             /// The day the date panel opens on where `day` is not a date: the shoot's
             /// own, or the day the screen was read on where it has none.
             let example: BusinessDate
-            /// What Remove at the end of its row asks, or nil where the shoot is
+            /// What Remove on its name line asks, or nil where the shoot is
             /// the correction's only one, which stays (ovation#992, PRD 11l).
             var removal: ShootRemoval?
         }

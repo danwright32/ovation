@@ -4,7 +4,7 @@ import Testing
 import ViewInspector
 @testable import Ovation
 
-/// ovation#1053 and ovation#1091, PRD 11r and 11s. A draft's shoots and written lines
+/// ovation#1053 and ovation#1091, PRD 11r, 11s, 11u and 11v. A draft's shoots and written lines
 /// changed the way Dan changes them: the draft opened from its row, Remove and Change
 /// pressed on its own screen, and each answer written by the real writer to a real store.
 ///

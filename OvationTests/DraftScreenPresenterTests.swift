@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#1053 and ovation#1091, PRD 11r and 11s. What the invoice screen is told to
+/// ovation#1053 and ovation#1091, PRD 11r, 11s and 11u. What the invoice screen is told to
 /// draw for a draft with several shoots: Change on each written line and on each
 /// shoot's date, Remove on each shoot, and the question Remove asks, as
 /// `docs/design/settled/edit-and-resend.html` f16 to f18 settle it.
