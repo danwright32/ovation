@@ -114,6 +114,27 @@ struct UnusedPDFsTests {
         #expect(world.isThere(named), "\(namer.rawValue) lost its PDF")
     }
 
+    @Test("a PDF named only by a reminder or copy Gmail has not confirmed stays, since the client may hold it",
+          arguments: [SentMessageKind.reminder, .copy])
+    func aPDFAnUnconfirmedResendNamesStays(_ kind: SentMessageKind) async throws {
+        let world = try World()
+        try world.name(try world.keep("confirmed"))
+        let awaiting = try world.keep("awaiting Gmail")
+        let context = ModelContext(world.records)
+        let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
+        let row = SentMessage.awaitingGmail(kind, to: ["booker@client.example"], since: Self.anHourAgo,
+                                            subject: "Invoice 1123", threadAskedFor: nil, document: awaiting,
+                                            figures: InvoiceSenderTests.pageFigures)
+        context.insert(row)
+        row.invoice = invoice
+        try context.save()
+
+        let swept = try await world.sweep()
+
+        #expect(swept.moved == 0)
+        #expect(world.isThere(awaiting), "the PDF an unconfirmed \(kind) names was moved")
+    }
+
     @Test("a PDF written in the last few minutes stays, since a send may not have saved its record yet")
     func aRecentPDFStays() async throws {
         let world = try World()
