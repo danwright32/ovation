@@ -2,26 +2,25 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#1123. A write that fails, by throwing in its work or by its save being
-/// refused, must not leave the store on disk held once its container is gone.
+/// ovation#1123, ovation#1144. No write, saved or failed by throwing in its work or
+/// by its save being refused, may leave the store on disk held once its container
+/// is gone.
 ///
 /// THE HOLD IS READ BY `ScratchStore`, which records an issue when anything still
 /// holds a file in the case's folder after the body returns. Each case's container
 /// lives only inside the body, so whatever is still open afterwards was kept by
-/// the failed write.
+/// the write.
 ///
 /// EVERY ROUTINE, FAILURE AND KIND OF WRITE IS A CASE OF ITS OWN. The deletes are
 /// the two that stopped the process when a failed save was undone by `rollback()`:
 /// an invoice carrying a correction, and a correction on its own. A refused save
 /// first processes the write's changes, as the store's own save does before it
 /// fails, so its cascades and nullified inverses are pending when it is let go.
-/// The `none` failure is the control: the same write saved, which must release the
-/// store too, so a hold read in a failing case belongs to the failure. A delete
-/// that saves is not a control here, because it can hold the store open on its
-/// own, which is not what this suite measures (ovation#1144).
+/// The `none` failure is the same write saved, deletes included.
 ///
-/// A FAILED WRITE MUST ALSO LEAVE THE STORE AS IT WAS, after a later save on the
-/// same store, since letting go of it must not leave anything for that save.
+/// THE STORE MUST HOLD EXACTLY WHAT THE WRITE SAVED, read after a later save on the
+/// same store, since letting go of a failed write must not leave anything for that
+/// save, and letting go of a saved one must not take anything back.
 @MainActor
 struct FailedWriteReleasesStoreTests {
 
@@ -43,7 +42,17 @@ struct FailedWriteReleasesStoreTests {
         case deleteCorrection = "deletes a correction, which cascades to its own shoots and lines"
         case deleteAndInsert = "deletes a correction and inserts an invoice"
 
-        var deletes: Bool { self != .insert && self != .edit }
+        /// What the store holds once this change has saved, as invoices and
+        /// corrections. A write that failed leaves the one invoice and its correction.
+        var savedCounts: (invoices: Int, corrections: Int) {
+            switch self {
+            case .insert: (2, 1)
+            case .edit: (1, 1)
+            case .deleteInvoice: (0, 0)
+            case .deleteCorrection: (1, 0)
+            case .deleteAndInsert: (2, 0)
+            }
+        }
     }
 
     struct Case: CustomTestStringConvertible, Sendable {
@@ -54,16 +63,15 @@ struct FailedWriteReleasesStoreTests {
 
         static let all: [Case] = Routine.allCases.flatMap { routine in
             Failure.allCases.flatMap { failure in
-                Change.allCases.filter { failure != .none || !$0.deletes }
-                    .map { Case(routine: routine, failure: failure, change: $0) }
+                Change.allCases.map { Case(routine: routine, failure: failure, change: $0) }
             }
         }
     }
 
     struct Refused: Error {}
 
-    @Test("a write that fails in any way leaves the store free to close", arguments: Case.all)
-    func afailedWriteLetsTheStoreGo(_ asked: Case) async throws {
+    @Test("a write, saved or failed in any way, leaves the store free to close", arguments: Case.all)
+    func everyWriteLetsTheStoreGo(_ asked: Case) async throws {
         try await ScratchStore.with("failed-write-release") { url in
             try await Self.attempt(asked, at: url)
         }
@@ -110,10 +118,10 @@ struct FailedWriteReleasesStoreTests {
         let reader = ModelContext(container)
         let invoices = try reader.fetchCount(FetchDescriptor<Invoice>())
         let corrections = try reader.fetchCount(FetchDescriptor<InvoiceCorrection>())
-        let saved = asked.failure == .none
-        #expect(invoices == (saved && asked.change == .insert ? 2 : 1),
-                "the store holds \(invoices) invoices after the write")
-        #expect(corrections == 1, "the store holds \(corrections) corrections after the write")
+        let expected = asked.failure == .none ? asked.change.savedCounts : (invoices: 1, corrections: 1)
+        #expect(invoices == expected.invoices, "the store holds \(invoices) invoices after the write")
+        #expect(corrections == expected.corrections,
+                "the store holds \(corrections) corrections after the write")
         let numbers = try reader.fetch(FetchDescriptor<Invoice>()).compactMap(\.number)
         #expect(numbers.contains(4_242) == (asked.failure == .none && asked.change == .edit),
                 "the edit is stored exactly when its write went through")
