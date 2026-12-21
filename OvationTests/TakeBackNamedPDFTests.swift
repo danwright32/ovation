@@ -114,7 +114,7 @@ struct TakeBackNamedPDFTests {
         case invoiceAttempt = "an invoice's send under way"
         case receipt = "an expense's receipt"
         case correctionAttempt = "a correction's send under way"
-        case correctionBegun = "a correction's send begun and since settled"
+        case correctionBegun = "a correction's send begun whose outcome could not be told"
     }
 
     @Test("a take back leaves a file that a saved record names, though this caller wrote it",
