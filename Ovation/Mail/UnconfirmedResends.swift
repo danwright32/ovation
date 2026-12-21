@@ -117,6 +117,17 @@ enum UnconfirmedResends {
         return true
     }
 
+    /// Whether `other`, still unconfirmed, could be the message found for `row` at
+    /// `at` in `thread`: the same subject and recipients, and a moment inside its own
+    /// window, by the same test `isThisOne` puts to a candidate.
+    static func couldAlsoBe(_ other: SentMessage, _ row: SentMessage, at: Date, thread: String?) -> Bool {
+        guard !other.isConfirmed, let since = other.unconfirmedSince, other.subject == row.subject,
+              Set(other.recipients.map(ClientAddresses.normalized)) == Set(row.recipients.map(ClientAddresses.normalized)),
+              at >= since, at <= since.addingTimeInterval(window) else { return false }
+        if let asked = other.threadAskedFor, thread != asked { return false }
+        return true
+    }
+
     private static func candidates(_ query: String, for resend: ResendToCheck,
                                    from mailbox: any GmailMailboxReading) async -> Reading {
         let page: SentFolderSearchPage
@@ -189,6 +200,12 @@ extension InvoiceSender {
 
     /// Writes what the hourly look found for the row `resend` names, under the
     /// write gate, onto the row only where it is still the same unconfirmed send.
+    ///
+    /// THE INVOICE'S OTHER ROWS ARE READ AGAIN HERE, not taken from when the pass
+    /// listed them, since an earlier settle in the same pass may have confirmed one.
+    /// A message whose Message-ID another row already holds is that row's, and a
+    /// message another unconfirmed row could equally be leaves both: one message is
+    /// never counted as two sends.
     func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws -> ResendSettled {
         switch verdict {
         case .found: break
@@ -202,6 +219,13 @@ extension InvoiceSender {
                   row.unconfirmedSince == resend.since else { return { .nothingToSettle } }
             switch verdict {
             case .found(let at, let thread, let messageID):
+                let others = (row.invoice?.everySentMessageRow ?? []).filter { $0.id != row.id }
+                if let messageID, others.contains(where: { $0.messageID == messageID }) {
+                    return { .nothingToSettle }
+                }
+                if others.contains(where: { UnconfirmedResends.couldAlsoBe($0, row, at: at, thread: thread) }) {
+                    return { .nothingToSettle }
+                }
                 row.confirm(at: at, gmailThreadID: thread, messageID: messageID, by: .foundInTheMailbox)
                 return { .confirmed }
             case .cannotTell, .mailboxUnreachable:

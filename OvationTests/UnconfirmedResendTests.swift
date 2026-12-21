@@ -6,7 +6,8 @@ import Testing
 /// ovation#1150. A reminder or a copy writes its row before Gmail is asked, marked
 /// unconfirmed and naming its PDF, so a send Gmail never answered keeps its page out
 /// of the launch's tidy of unnamed PDFs, while no reader counts it as sent. The
-/// hourly look in Gmail's Sent folder then confirms it, removes it, or leaves it.
+/// hourly look in Gmail's Sent folder then confirms it or leaves it; only Gmail
+/// refusing the send removes it.
 ///
 /// GMAIL IS A STAND IN, both the sender and the mailbox, and the clock is passed in,
 /// so nothing here reaches Google or waits for real (L2).
@@ -70,7 +71,8 @@ struct UnconfirmedResendTests {
 
     private static func resend(_ kind: InvoiceMailKind, _ id: PersistentIdentifier, in container: ModelContainer,
                                gmail: InvoiceSenderTests.FakeGmail, documents: URL,
-                               savePending: InvoiceSender.RecordSave? = nil) async -> InvoiceSendOutcome {
+                               savePending: InvoiceSender.RecordSave? = nil,
+                               saveRecord: InvoiceSender.RecordSave? = nil) async -> InvoiceSendOutcome {
         let at = begun
         let charged = (try? Self.reread(id, in: container))?.taxStatusCharged
         let page = render()
@@ -81,7 +83,13 @@ struct UnconfirmedResendTests {
             message: "Hello,\n\nA reminder.\n\nThank you,\nDan", settings: settings, footer: .fixed,
             launch: .beforeAnyFixture, approvedRecipients: [client],
             through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { at },
-            savePending: savePending)
+            savePending: savePending, saveRecord: saveRecord)
+    }
+
+    private static func refusing() -> InvoiceSenderTests.FakeGmail {
+        let gmail = InvoiceSenderTests.FakeGmail()
+        gmail.answer = .refuses(GmailSendError.api("invalid recipient"))
+        return gmail
     }
 
     private static func unanswered() -> InvoiceSenderTests.FakeGmail {
@@ -181,6 +189,40 @@ struct UnconfirmedResendTests {
         #expect(gmail.sent.isEmpty, "Gmail was asked with nothing naming the PDF")
         #expect(try Self.reread(id, in: container).everySentMessageRow.isEmpty)
         #expect(try documents.store.allFiles().isEmpty, "the PDF outlived a reminder that never went")
+    }
+
+    @Test("a reminder or a copy Gmail refuses removes its unconfirmed row and takes back its PDF",
+          arguments: [InvoiceMailKind.reminder, .copy])
+    func arefusalRemovesTheRow(kind: InvoiceMailKind) async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+
+        let outcome = await Self.resend(kind, id, in: container, gmail: Self.refusing(), documents: documents.root)
+
+        guard case .refused(let said) = outcome else { Issue.record("got \(outcome)"); return }
+        #expect(!said.hasSuffix(SendPDF.leftBehind))
+        #expect(try Self.reread(id, in: container).everySentMessageRow.isEmpty, "the refused \(kind.noun)'s row was kept")
+        #expect(try documents.store.allFiles().isEmpty, "the PDF outlived a \(kind.noun) that never went")
+    }
+
+    @Test("a refusal whose removal cannot be saved leaves the row unconfirmed and its PDF named and kept",
+          arguments: [InvoiceMailKind.reminder, .copy])
+    func arefusalNotSavedLeavesTheRow(kind: InvoiceMailKind) async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+
+        let outcome = await Self.resend(kind, id, in: container, gmail: Self.refusing(), documents: documents.root,
+                                        saveRecord: { _ in throw DiskFull() })
+
+        guard case .refused(let said) = outcome else { Issue.record("got \(outcome)"); return }
+        #expect(said.hasSuffix(SendPDF.leftBehind))
+        let invoice = try Self.reread(id, in: container)
+        let row = try #require(invoice.everySentMessageRow.first, "the row went though its removal was not saved")
+        #expect(!row.isConfirmed)
+        #expect(invoice.orderedSentMessages.isEmpty)
+        let document = try #require(row.document)
+        #expect(try NamedDocuments.paths(in: ModelContext(container)).contains(document.relativePath))
+        #expect(documents.store.verifiedBytes(document).verdict == .verified)
     }
 
     @Test("the sentence for a reminder whose row could not be written, word for word")
@@ -405,6 +447,44 @@ struct UnconfirmedResendTests {
         let waiting = invoice.everySentMessageRow.filter { !$0.isConfirmed }
         #expect(waiting.count == 1)
         #expect(invoice.orderedSentMessages.map(\.messageID) == ["<first@messages.example>", "<second@messages.example>"])
+    }
+
+    @Test("one Sent folder message that either of two unanswered reminders could be confirms neither")
+    func onemessageTwoRowsConfirmsNeither() async throws {
+        let (container, id, subject, documents) = try await Self.waiting(.reminder)
+        _ = await Self.resend(.reminder, id, in: container, gmail: Self.unanswered(), documents: documents.root)
+        #expect(try Self.waitingRows(container).count == 2)
+        let mailbox = Mailbox(precise: ["m1"], messages: [
+            "m1": Self.message("m1", at: Self.begun.addingTimeInterval(20), subject: subject,
+                               messageID: "<one@messages.example>"),
+        ])
+
+        await Self.check(container, mailbox).pass()
+
+        let invoice = try Self.reread(id, in: container)
+        #expect(invoice.orderedSentMessages.filter { $0.kind == .reminder }.isEmpty,
+                "one message was taken for a reminder either could be")
+        #expect(try Self.waitingRows(container).count == 2)
+    }
+
+    @Test("a Message-ID another row of the invoice already holds is never confirmed onto a second row")
+    func amessageIDIsTakenOnce() async throws {
+        let (container, id, _, documents) = try await Self.waiting(.reminder)
+        _ = await Self.resend(.copy, id, in: container, gmail: Self.unanswered(), documents: documents.root)
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let resends = try await recorder.resendsToCheck()
+        #expect(resends.count == 2)
+        let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
+                                        messageID: "<one@messages.example>")
+
+        let first = try await recorder.settleResend(resends[0], as: found)
+        let second = try await recorder.settleResend(resends[1], as: found)
+
+        #expect(first == .confirmed)
+        #expect(second == .nothingToSettle)
+        let invoice = try Self.reread(id, in: container)
+        #expect(invoice.orderedSentMessages.filter { $0.messageID == "<one@messages.example>" }.count == 1)
+        #expect(try Self.waitingRows(container).count == 1)
     }
 
     @Test("nothing is written before the sent match probe has passed")

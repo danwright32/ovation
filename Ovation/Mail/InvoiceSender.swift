@@ -266,8 +266,9 @@ actor InvoiceSender {
     /// row naming it, since a refused send of the same page can take the file back in
     /// between. A confirm whose save fails leaves the row unconfirmed and the PDF named.
     ///
-    /// `savePending` saves the row before the call and `saveRecord` the confirm after
-    /// it; both are the store's own save for every caller but a test.
+    /// `savePending` saves the row before the call and `saveRecord` the confirm, or the
+    /// removal after a refusal, after it; both are the store's own save for every caller
+    /// but a test.
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
                 launch: LaunchCutoff,
@@ -380,9 +381,10 @@ actor InvoiceSender {
             do {
                 receipt = try await sender.send(mail)
             } catch let refusal as GmailSendError {
-                return await withdraw(rowID, pdf: pdf, saying: Self.resentSentence(for: refusal))
+                return await withdraw(rowID, pdf: pdf, saying: Self.resentSentence(for: refusal), using: saveRecord)
             } catch let refusal as MailSenderError {
-                return await withdraw(rowID, pdf: pdf, saying: "\(refusal.localizedDescription) Nothing was sent.")
+                return await withdraw(rowID, pdf: pdf, saying: "\(refusal.localizedDescription) Nothing was sent.",
+                                      using: saveRecord)
             } catch {
                 // NO ANSWER: the row stays unconfirmed, naming the PDF, for the hourly
                 // look in Gmail's Sent folder to settle.
@@ -431,12 +433,13 @@ actor InvoiceSender {
     /// Gmail refused a reminder or a copy: its row is removed and, once that is
     /// saved, its PDF taken back. Where the removal cannot be saved the row stays
     /// unconfirmed, naming the PDF, which is kept: no search removes it.
-    private func withdraw(_ rowID: UUID, pdf: SendPDF, saying sentence: String) async -> InvoiceSendOutcome {
+    private func withdraw(_ rowID: UUID, pdf: SendPDF, saying sentence: String,
+                          using save: RecordSave?) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         let held = await gate.lock()
         defer { gate.unlock() }
         let removal = pdf.refused(sentence, holding: held, onceSaved: {
-            try modelContainer.saveUndoingOnFailure { context in
+            try modelContainer.saveUndoingOnFailure(using: save) { context in
                 if let row = try SentMessages.row(rowID, in: context) { context.delete(row) }
                 return {}
             }
