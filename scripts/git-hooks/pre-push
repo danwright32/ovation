@@ -245,12 +245,19 @@ gate_check check-ported-artifacts.sh "the ported artifact check did not pass."
 # Claude Code writes that form whenever it makes an agent worktree
 # (claude-config#5608), so a refusal whose remedy is a command would stop every
 # push after each one. The check's own --repair takes exactly the form it
-# refuses and nothing else, and says so in one line; the plain check then runs
-# through gate_check as before, so a repair that did not land is still refused
-# and any other path is judged exactly as it always was. This one push still ran
-# whichever copy of this file git found; the checks it runs are the pushed tree's.
+# refuses and nothing else. Everything it says is shown but its OK line, so a
+# repair that could not land says why (an outranking setting, an unwritable
+# config) rather than leaving only the plain refusal, whose remedy is that same
+# repair (L11). The plain check then runs through gate_check as before, so a
+# repair that did not land is still refused and any other path is judged exactly
+# as it always was. This one push still ran whichever copy of this file git
+# found; the checks it runs are the pushed tree's.
 if [ -x "${REPO_ROOT}/scripts/check-hooks-path.sh" ]; then
-    "${REPO_ROOT}/scripts/check-hooks-path.sh" --repair 2>&1 | grep '^REPAIRED: ' >&2
+    HOOKS_PATH_REPAIR_SAID="$("${REPO_ROOT}/scripts/check-hooks-path.sh" --repair 2>&1)"
+    case "${HOOKS_PATH_REPAIR_SAID}" in
+        ""|OK:*) ;;
+        *) printf '%s\n' "${HOOKS_PATH_REPAIR_SAID}" >&2 ;;
+    esac
 fi
 gate_check check-hooks-path.sh "git is running another checkout's copy of these hooks."
 

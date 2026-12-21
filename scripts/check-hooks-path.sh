@@ -101,8 +101,9 @@ if [ -n "$THEIRS" ] && [ "$THEIRS" = "$OURS" ] && [ "$TAIL" = "git-hooks" ]; the
     echo "    So a push from any other checkout, a worktree included, runs THAT checkout's"
     echo "    copy of the hooks against its own tree, and the gate judges one branch by"
     echo "    another branch's rules."
-    echo "    The push gate and scripts/run-tests.sh set it back themselves. To do it now:"
-    echo "    bash scripts/check-hooks-path.sh --repair"
+    echo "    The push gate and scripts/run-tests.sh try to set this form back before"
+    echo "    they run; where one of them printed this, that attempt did not land, and it"
+    echo "    said why just above. To try it now: bash scripts/check-hooks-path.sh --repair"
     exit 1
 fi
 

@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 123
+harness_begin "git hooks tests" 126
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -296,12 +296,14 @@ check "and the hook file's checkout's suite was never run" \
 
 # ---------------------------------------------------------------------------
 # THE MACHINE'S HOOKS PATH DOES NOT REACH THE CASES THAT RUN THE REAL GATE
-# (ovation#1157). Those cases run this checkout's hook in this checkout, so every
-# git question the gate asks reads the clone's shared config. While something
-# kept rewriting core.hooksPath to an absolute path (ovation#1145), seven of them
-# failed on one Mac and passed on CI, a fact about the machine read as a fault in
-# the tree. Here the machine's setting is made absolute for the run, through the
-# environment, so the real config is never touched.
+# Those cases run this checkout's hook in this checkout, so every git question
+# the gate asks reads the clone's shared config, which Claude Code makes absolute
+# whenever it makes an agent worktree (claude-config#5608): a fact about the
+# machine that would read as a fault in the tree. Here an absolute path stands in
+# for the machine's, given through the environment so the real config is never
+# touched, and hook() replaces it with its pin. So the gate seeing only the pinned
+# path is what this measures: without the pin in hook(), this case is red. That
+# the pin also beats a repository's own setting is the case after it.
 OUT1157A="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
     GIT_CONFIG_VALUE_0="$REPO_ROOT/scripts/git-hooks" hook "true")"; ST1157A=$?
 check "a green suite is allowed whatever hooks path this machine holds" \
@@ -334,6 +336,21 @@ git -C "$FOREIGNTREE" config --local core.hooksPath "$WORK/another-tools-hooks"
 OUT1157C="$(hook_from_tree_in "$FOREIGNTREE" "$FOREIGNTREE")"; ST1157C=$?
 check "and leaves another tool's hooks path exactly as it was" \
     "$ST1157C:$(git -C "$FOREIGNTREE" config --get core.hooksPath)" "0:$WORK/another-tools-hooks"
+
+# A REPAIR THAT CANNOT LAND IS REFUSED WITH ITS OWN REASON (L11). A setting given in
+# the environment outranks the repository's file, so the repair's write reads back
+# unchanged; the person has to be told that, not only the plain refusal, whose
+# remedy is the repair that just failed.
+STUCKTREE="$(stage_tree stucktree 0)"
+cp "$REPO_ROOT/scripts/check-hooks-path.sh" "$STUCKTREE/scripts/check-hooks-path.sh"
+OUT1157D="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
+    GIT_CONFIG_VALUE_0="$STUCKTREE/scripts/git-hooks" hook_from_tree_in "$STUCKTREE" "$STUCKTREE")"; ST1157D=$?
+check "a repair outranked by the environment is refused" \
+    "$([ "$ST1157D" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "and the refusal says the repair could not set it back, and why" \
+    "$(printf '%s\n' "$OUT1157D" | grep -c 'could not set it back\|outranks the')" "2"
+check "and never claims the gate set it back" \
+    "$(printf '%s\n' "$OUT1157D" | grep -c 'set it back themselves')" "0"
 
 # ---------------------------------------------------------------------------
 # AND THE PLATFORM BEHAVIOUR THE FIX RESTS ON IS MEASURED, NOT TRUSTED (L82).
