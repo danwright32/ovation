@@ -79,7 +79,7 @@ enum MissingSentPDFs {
         {
             let documents = DocumentStore(root: documentsRoot)
             let kept = try records.reading { context in
-                try context.fetch(FetchDescriptor<SentMessage>()).compactMap { message in
+                try SentMessages.confirmed(in: context).compactMap { message in
                     message.document.map {
                         (document: $0, missing: Missing(number: message.invoice?.number, kind: message.kind,
                                                         sentOn: message.sentOn))

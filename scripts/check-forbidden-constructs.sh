@@ -274,6 +274,21 @@ Its known gaps, stated rather than discovered: a type holding an `@Test` with no
 a nested `@Suite` is refused without the trait, though it would inherit its
 enclosing suite's.
 
+RULE FIFTEEN, A SENT MESSAGE READ AROUND ITS DOOR (ovation#1150). A reminder or
+copy writes its `SentMessage` row before Gmail is asked, marked unconfirmed, so
+the row names its kept PDF while the send is unknown. No reader may count it as
+sent, so every read goes through the doors in `Domain/SentMessage.swift`, which
+leave such a row out, and the record keepers take the door that says it holds
+every row. The rule refuses the relationship `sentMessages` and a
+`FetchDescriptor` of `SentMessage` in every app file but that one and the frozen
+schema shapes under `Persistence/`, and lets through the relationship's own
+declaration (`var sentMessages:`), which is not a read. Every line in
+`["shapes"]` is planted and refused, and every one in `["allowed"]` passes (L1).
+
+Its known gaps, stated rather than discovered: a read through a key path built
+at run time, a `@Query`, or a fetch of every model by `Schema` is not seen, and
+none of those is used in the app today.
+
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into
 transcripts and terminal scrollback, and a comment on a money line is exactly
@@ -563,6 +578,40 @@ RAW_OWED_RULE = {
     ),
 }
 
+# RULE FIFTEEN, A SENT MESSAGE READ AROUND ITS DOOR (ovation#1150). A pattern,
+# refused in every app file but `door` and the frozen shapes, and not on a line
+# that is the relationship's declaration. `shapes` are refused and `allowed` pass,
+# one line each as it would appear in code, and the suite plants each (L217).
+SENT_MESSAGE_DOOR_RULE = {
+    "name": "a sent message read around its door",
+    "pattern": re.compile(r"(\bsentMessages\b|\bFetchDescriptor\s*<\s*SentMessage\s*>)"),
+    "declaration": re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*var\s+sentMessages\s*:"),
+    "door": "Domain/SentMessage.swift",
+    "frozen": re.compile(r"^Persistence/OvationSchemaV\d+Shape\.swift$"),
+    "shapes": (
+        "let all = invoice.sentMessages",
+        "for message in invoice.sentMessages where message.kind == .reminder {",
+        "let count = invoices.flatMap(\\.sentMessages).count",
+        "guard !sentMessages.isEmpty else { return nil }",
+        "let rows = try context.fetch(FetchDescriptor<SentMessage>())",
+        "let rows = try context.fetch(FetchDescriptor< SentMessage >(predicate: nil))",
+    ),
+    "allowed": (
+        "var sentMessages: [SentMessage] = []",
+        "let all = invoice.orderedSentMessages",
+        "let rows = try SentMessages.confirmed(in: context)",
+        "let every = invoice.everySentMessageRow",
+    ),
+    "because": (
+        "a reminder or copy writes its SentMessage row before Gmail answers, marked "
+        "unconfirmed, so a read of the relationship or a fetch of the model counts a "
+        "message that may never have gone. Read through Invoice.orderedSentMessages or "
+        "SentMessages.confirmed, which leave it out, or, for a record keeper whose "
+        "harmless answer counts a message that may have gone, everySentMessageRow or "
+        "SentMessages.everyRow, all in Domain/SentMessage.swift."
+    ),
+}
+
 # RULE EIGHT, A PICK FROM A LIST WITH NO ORDER (ovation#954). Followed through the
 # expression in each file (see the header). `shapes` are refused and `allowed` pass,
 # one expression per line as it would appear in code, and the suite plants each;
@@ -593,7 +642,7 @@ UNORDERED_PICK_RULE = {
         "invoice.lineItems.first { $0.persistentModelID == lineID }",
         "if let shoot = invoice.shoots.first(where: { $0.id == id }) { use(shoot) }",
         "invoice.allocations.isEmpty ? nil : invoice.number",
-        "invoice.sentMessages.count",
+        "invoice.refunds.count",
         "(shoot.invoice?.lineItems ?? []).count",
     ),
     "because": (
@@ -1274,6 +1323,20 @@ def bare_save_findings(lines):
     return findings
 
 
+def sent_message_door_findings(lines):
+    """(line number, token) for every read of `sentMessages` or fetch of
+    `SentMessage`. On the relationship's declaration only what follows the name
+    is read, so a declaration that also reads is still refused."""
+    findings = []
+    for number, text in strip_comments(lines):
+        code = blank_strings(text)
+        declared = SENT_MESSAGE_DOOR_RULE["declaration"].match(code)
+        rest = code[declared.end():] if declared else code
+        for match in SENT_MESSAGE_DOOR_RULE["pattern"].finditer(rest):
+            findings.append((number, match.group(1)))
+    return findings
+
+
 def unguarded_suite_findings(lines):
     """(line number, what is unguarded) for every @Suite without the window
     guard among its traits, and for the first @Test of a file with no @Suite."""
@@ -1311,7 +1374,7 @@ def rule_names():
                RAW_OWED_RULE["name"], UNORDERED_PICK_RULE["name"],
                SCRATCH_STORE_RULE["name"], SHARED_POOL_RULE["name"],
                DISCARDED_CLICK_RULE["name"], BARE_SAVE_RULE["name"],
-               UNGUARDED_SUITE_RULE["name"]])
+               UNGUARDED_SUITE_RULE["name"], SENT_MESSAGE_DOOR_RULE["name"]])
 
 
 def parse_allowlist(entries, root, problems, test_roots=()):
@@ -1456,6 +1519,14 @@ def main(argv):
         for shape in UNGUARDED_SUITE_RULE["allowed"]:
             print(shape)
         return 0
+    if "--list-sent-message-door" in argv:
+        for shape in SENT_MESSAGE_DOOR_RULE["shapes"]:
+            print(shape)
+        return 0
+    if "--list-sent-message-door-allowed" in argv:
+        for shape in SENT_MESSAGE_DOOR_RULE["allowed"]:
+            print(shape)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -1517,10 +1588,16 @@ def main(argv):
             unordered_pick_applies = (relative, UNORDERED_PICK_RULE["name"]) not in allowed
             shared_pool_applies = (relative, SHARED_POOL_RULE["name"]) not in allowed
             bare_save_applies = (relative, BARE_SAVE_RULE["name"]) not in allowed
+            # Scoped by file rather than exempted: the door and the frozen shapes
+            # are where the relationship is meant to be named.
+            slash_relative = relative.replace(os.sep, "/")
+            door_applies = ((relative, SENT_MESSAGE_DOOR_RULE["name"]) not in allowed
+                            and slash_relative != SENT_MESSAGE_DOOR_RULE["door"]
+                            and not SENT_MESSAGE_DOOR_RULE["frozen"].match(slash_relative))
             if (not applying and not drawing_applies and not view_store_applies
                     and not charged_sum_applies and not raw_owed_applies
                     and not unordered_pick_applies and not shared_pool_applies
-                    and not bare_save_applies):
+                    and not bare_save_applies and not door_applies):
                 continue
             scanned += 1
             with open(path, "r", encoding="utf-8", errors="replace") as handle:
@@ -1552,6 +1629,9 @@ def main(argv):
             if bare_save_applies:
                 for number, token in bare_save_findings(lines):
                     findings.append((relative, number, token, BARE_SAVE_RULE["name"]))
+            if door_applies:
+                for number, token in sent_message_door_findings(lines):
+                    findings.append((relative, number, token, SENT_MESSAGE_DOOR_RULE["name"]))
 
     if scanned == 0:
         print(f"CANNOT SCAN: no Swift files under {root}.")
@@ -1619,7 +1699,7 @@ def main(argv):
                                            RAW_OWED_RULE, UNORDERED_PICK_RULE,
                                            SCRATCH_STORE_RULE, SHARED_POOL_RULE,
                                            DISCARDED_CLICK_RULE, BARE_SAVE_RULE,
-                                           UNGUARDED_SUITE_RULE)
+                                           UNGUARDED_SUITE_RULE, SENT_MESSAGE_DOOR_RULE)
                  if any(f[3] == rule["name"] for f in findings)]
         for rule in fired:
             print(f"{rule['name']}: {rule['because']}")

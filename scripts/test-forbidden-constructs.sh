@@ -88,6 +88,13 @@ UNGUARDED_COUNT="$(printf '%s\n' "$UNGUARDED" | grep -c .)"
 GUARDED="$([ -x "./$TARGET" ] && "./$TARGET" --list-unguarded-suite-allowed 2>/dev/null)"
 GUARDED_COUNT="$(printf '%s\n' "$GUARDED" | grep -c .)"
 
+# The door rule's shapes are a SIXTEENTH and SEVENTEENTH list (ovation#1150): the
+# reads around the door it must refuse and the reads through it it must let pass.
+DOORREADS="$([ -x "./$TARGET" ] && "./$TARGET" --list-sent-message-door 2>/dev/null)"
+DOORREADS_COUNT="$(printf '%s\n' "$DOORREADS" | grep -c .)"
+DOORTHROUGH="$([ -x "./$TARGET" ] && "./$TARGET" --list-sent-message-door-allowed 2>/dev/null)"
+DOORTHROUGH_COUNT="$(printf '%s\n' "$DOORTHROUGH" | grep -c .)"
+
 harness_begin "forbidden construct tests" \
     $((41 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
@@ -95,7 +102,8 @@ harness_begin "forbidden construct tests" \
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
        + 18 + 2 * DISCARDED_COUNT + CLICKS_KEPT_COUNT
        + 11 + 2 * BARESAVES_COUNT + UNDOINGSAVES_COUNT
-       + 12 + 2 * UNGUARDED_COUNT + GUARDED_COUNT))
+       + 12 + 2 * UNGUARDED_COUNT + GUARDED_COUNT
+       + 7 + 2 * DOORREADS_COUNT + DOORTHROUGH_COUNT))
 require_target "$TARGET"
 harness_temp_dir WORK
 
@@ -1543,6 +1551,79 @@ check_exit "an app file exempted from the window guard rule is refused" 3 \
 
 check "the window guard rule can be named by an exemption" \
     "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a hosted suite without the window guard')" "1"
+
+# ---------------------------------------------------------------------------
+# A SENT MESSAGE READ AROUND ITS DOOR (ovation#1150).
+#
+# A reminder or copy writes its row before Gmail answers, marked unconfirmed, so
+# a read of the relationship or a fetch of the model counts a message that may
+# never have gone. Each shape is planted in an app file and refused, each allowed
+# line passes, and the door and the frozen shapes are where it may be named.
+# ---------------------------------------------------------------------------
+check "the door rule names a read of the relationship" \
+    "$(printf '%s\n' "$DOORREADS" | grep -c -F -x 'let all = invoice.sentMessages')" "1"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    AROUND="$WORK/door-around-$n/Invoices"
+    mkdir -p "$AROUND"
+    printf 'struct Reader {\n    func read(_ invoice: Invoice) throws {\n        %s\n    }\n}\n' \
+        "$SHAPE" > "$AROUND/Reader.swift"
+    check_exit "$SHAPE is refused" 1 status_on "$(dirname "$AROUND")"
+    check "and it is the door rule that refuses it" \
+        "$(run_on "$(dirname "$AROUND")" | grep -c -F '(a sent message read around its door)')" "1"
+done <<< "$DOORREADS"
+
+n=0
+while IFS= read -r SHAPE; do
+    [ -n "$SHAPE" ] || continue
+    n=$((n + 1))
+    THROUGH="$WORK/door-through-$n/Invoices"
+    mkdir -p "$THROUGH"
+    printf 'struct Reader {\n    func read(_ invoice: Invoice) throws {\n        %s\n    }\n}\n' \
+        "$SHAPE" > "$THROUGH/Reader.swift"
+    check_exit "$SHAPE passes" 0 status_on "$(dirname "$THROUGH")"
+done <<< "$DOORTHROUGH"
+
+DOOR="$WORK/door-itself"
+mkdir -p "$DOOR/Domain" "$DOOR/Persistence"
+printf 'extension Invoice {\n    var all: [SentMessage] { sentMessages }\n}\n' > "$DOOR/Domain/SentMessage.swift"
+printf 'final class Invoice {\n    var sentMessages: [SentMessage] = []\n    var count: Int { sentMessages.count }\n}\n' \
+    > "$DOOR/Persistence/OvationSchemaV7Shape.swift"
+check_exit "the door and a frozen shape may name the relationship" 0 status_on "$DOOR"
+
+DECLARED="$WORK/door-declared/Domain"
+mkdir -p "$DECLARED"
+cat > "$DECLARED/Invoice.swift" <<'SWIFT'
+final class Invoice {
+    @Relationship(deleteRule: .cascade, inverse: \SentMessage.invoice)
+    var sentMessages: [SentMessage] = []
+    var sentMessagesCopy: [SentMessage] = []
+    var count: Int { sentMessages.count }
+}
+SWIFT
+check "the relationship's declaration passes, and a read beside it in the same file is refused" \
+    "$(run_on "$(dirname "$DECLARED")" | grep -c -F 'Domain/Invoice.swift:5: sentMessages (a sent message read around its door)')" "1"
+check "and the declaration itself is not a finding" \
+    "$(run_on "$(dirname "$DECLARED")" | grep -c -F 'Domain/Invoice.swift:3:')" "0"
+
+READINGDECLARATION="$WORK/door-declared-read/Clients"
+mkdir -p "$READINGDECLARATION"
+printf 'struct Row {\n    func read(_ invoice: Invoice) {\n        var sentMessages: [SentMessage] = invoice.sentMessages\n        _ = sentMessages\n    }\n}\n' \
+    > "$READINGDECLARATION/Row.swift"
+check "a declaration that reads the relationship is still refused" \
+    "$(run_on "$(dirname "$READINGDECLARATION")" | grep -c -F 'Clients/Row.swift:3: sentMessages')" "1"
+
+SAIDDOOR="$WORK/door-comment/Invoices"
+mkdir -p "$SAIDDOOR"
+printf 'struct Row {\n    // Never invoice.sentMessages; read invoice.orderedSentMessages.\n    let label = "sentMessages"\n}\n' \
+    > "$SAIDDOOR/Row.swift"
+check_exit "a comment or a string naming the relationship is not a finding" 0 status_on "$(dirname "$SAIDDOOR")"
+
+check "the door rule can be named by an exemption" \
+    "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a sent message read around its door')" "1"
 
 # ---------------------------------------------------------------------------
 # The real roots, once, so the seam is not the only thing ever measured (L246).

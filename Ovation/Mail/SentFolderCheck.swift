@@ -12,10 +12,15 @@
 // that search on this Mac (`SentMatchProbePass.hasPassedForCorrections`), and not
 // while the send may still be under way in this session (`sendUnderWayAtMost`).
 //
+// A REMINDER OR COPY GMAIL NEVER ANSWERED IS LOOKED FOR IN THE SAME PASS
+// (ovation#1150), once the probe has passed and once its send cannot still be under
+// way, and confirmed by `UnconfirmedResends`' rules, never removed by one.
+//
 // WHAT ONE PASS COSTS GMAIL, stated so it can be checked against the quota: at most
 // `invoicesPerPass` numbers and as many lost corrections, each one search and at most
-// `SentFolderMatch.candidatesRead` message reads, one call at a time. A pass over more
-// than that takes up the rest on the next.
+// `SentFolderMatch.candidatesRead` message reads, and as many unanswered resends, each
+// one such search, one call at a time. A pass over more than that takes up
+// the rest on the next.
 //
 // A PASS THAT CANNOT READ GMAIL WRITES NOTHING FROM GMAIL (Dan, ovation#45): no sign
 // in for the read scope, or a Gmail that cannot be reached, says nothing about any
@@ -80,7 +85,7 @@ final class SentFolderCheck {
     /// the timeouts of its Gmail calls (backstage's `GmailNetworking`): a send begun
     /// longer ago than this has then ended, and one left unsettled was lost. A send
     /// begun before the check started was lost with the session it began in.
-    static let sendUnderWayAtMost: TimeInterval = 600
+    nonisolated static let sendUnderWayAtMost: TimeInterval = 600
     /// How long an invoice may stay could not determine before it is raised.
     static let stuckAfter: TimeInterval = 86_400
     static let invoicesPerPass = 50
@@ -102,6 +107,8 @@ final class SentFolderCheck {
     private var nextStart = 0
     /// The same, in the list of lost corrections.
     private var nextCorrectionStart = 0
+    /// The same, in the list of reminders and copies waiting on Gmail.
+    private var nextResendStart = 0
     private var running: Task<Void, Never>?
 
     /// - Parameter launchedAt: when the check started, by default the moment it is made.
@@ -191,6 +198,9 @@ final class SentFolderCheck {
                let error = await settleLostCorrections(from: mailbox) {
                 unreadable = unreadable ?? error
             }
+            if reachable, recording, let error = await settleUnconfirmedResends(from: mailbox) {
+                unreadable = unreadable ?? error
+            }
         }
         if let error = await sayWhatIsStuck(waitingOnTheProbe: !recording) { unreadable = unreadable ?? error }
         sayWhetherTheInvoicesCouldBeRead(unreadable)
@@ -243,6 +253,26 @@ final class SentFolderCheck {
             // recorded as sent, and the launch's pass or opening the invoice puts its
             // charges on, so no outcome needs anything more here.
             _ = try? await recorder.settleCorrection(correction, foundAt: at, now: now())
+        }
+        return nil
+    }
+
+    /// Looks for each reminder or copy Gmail never answered and hands the invoice
+    /// sender what was found (ovation#1150, `UnconfirmedResends`). A read of them
+    /// that failed is handed back. One begun in this session too recently to have
+    /// ended is not looked for.
+    private func settleUnconfirmedResends(from mailbox: any GmailMailboxReading) async -> (any Error)? {
+        let listed: [ResendToCheck]
+        do { listed = try await recorder.resendsToCheck() } catch { return error }
+        let moment = now()
+        let ended = listed.filter {
+            $0.since < launchedAt || moment.timeIntervalSince($0.since) >= Self.sendUnderWayAtMost
+        }
+        for resend in Self.turn(of: ended, from: &nextResendStart, taking: perPass) {
+            let verdict = await UnconfirmedResends.read(resend, from: mailbox)
+            if verdict == .mailboxUnreachable { break }
+            // A SAVE THAT THREW IS LOOKED FOR AGAIN NEXT PASS, the row unchanged.
+            _ = try? await recorder.settleResend(resend, as: verdict)
         }
         return nil
     }

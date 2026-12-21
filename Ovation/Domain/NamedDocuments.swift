@@ -14,7 +14,7 @@ enum NamedDocuments {
     /// The relative path of every document a record committed to the store names.
     static func paths(in context: ModelContext) throws -> Set<String> {
         var named = Set<String>()
-        for message in try context.fetch(FetchDescriptor<SentMessage>()) {
+        for message in try SentMessages.everyRow(in: context) {
             if let document = message.document { named.insert(document.relativePath) }
         }
         for invoice in try context.fetch(FetchDescriptor<Invoice>()) {

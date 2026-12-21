@@ -1,15 +1,24 @@
 // ovation#596, PRD 51d, schema version 7. One message Ovation sent about an
 // invoice that went: the send that issued it, a reminder, a copy, or a correction.
 //
-// WRITTEN ONLY ONCE THE MESSAGE IS KNOWN TO HAVE GONE, never before and never on a
-// guess (PRD 10c, ovation#45: sent is observed, never asserted). For the first
-// send, a reminder and a copy that means Gmail accepted it; a send Gmail refused,
-// or never answered, writes no row. A correction can also be recorded from its
-// message found in Gmail's Sent folder, or from Dan saying it went, and
+// COUNTED ONLY ONCE THE MESSAGE IS KNOWN TO HAVE GONE, never on a guess (PRD 10c,
+// ovation#45: sent is observed, never asserted). For the first send that means
+// Gmail accepted it, and its row is written in the same save that records the
+// invoice as sent, so the two cannot disagree. A correction can also be recorded
+// from its message found in Gmail's Sent folder, or from Dan saying it went, and
 // `establishedBy` says which, so no reader takes either for an acceptance Ovation
-// saw. The first send writes its row in the same save that records the invoice as
-// sent, so the two cannot disagree; a reminder or a copy writes its row alone,
-// because it moves nothing else.
+// saw.
+//
+// A REMINDER OR A COPY WRITES ITS ROW BEFORE GMAIL IS ASKED (ovation#1150), marked
+// `unconfirmedSince`, because the row is what names its kept PDF: a send Gmail never
+// answered may have reached the client, so its page must outlive the launch's tidy
+// of unnamed PDFs. Gmail accepting it, or the hourly look finding it in the Sent
+// folder, confirms the row; Gmail refusing it, or the look finding nothing a day
+// on, removes it. UNTIL THEN NO READER COUNTS IT: every read goes through the doors
+// at the foot of this file, which leave an unconfirmed row out, and only the
+// record keepers (what names a kept PDF, whether a send may have gone) take
+// `everySentMessageRow`. `scripts/check-forbidden-constructs.sh` refuses a read
+// of the relationship or a fetch of this model anywhere else in the app.
 //
 // THE GMAIL IDENTIFIERS ARE WHAT GMAIL REPORTED, never what Ovation asked for
 // (L127). `gmailThreadID` is the thread Gmail says the message is in, and
@@ -63,7 +72,7 @@ enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
     case danSaidSo = "dan-said-so"
 }
 
-extension OvationSchemaV17 {
+extension OvationSchemaV18 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -105,6 +114,17 @@ extension OvationSchemaV17 {
         /// billed in QuickBooks. Nil where an earlier message holds them.
         var replacedFigures: SentFigures?
 
+        /// When Ovation began a reminder or a copy Gmail has not yet been heard to
+        /// take, or nil on a message known to have gone (schema version 18). While
+        /// it is set, `sentAt` holds the same moment, because nothing says when the
+        /// message left, and no door at the foot of this file hands the row out.
+        var unconfirmedSince: Date?
+        /// The thread a reminder waiting on Gmail was sent into, the only thread
+        /// the hourly look accepts it from. Never written into `gmailThreadID`,
+        /// which is what Gmail reported. Nil on a copy, on a reminder that started
+        /// a thread of its own, and once the message is confirmed.
+        var threadAskedFor: String?
+
         /// `document` and `figures` HAVE NO DEFAULT, so a sender cannot forget them
         /// and record a message that silently kept nothing.
         init(kind: SentMessageKind, recipients: [String], sentAt: Date, subject: String?,
@@ -143,6 +163,88 @@ extension SentMessageKind {
     }
 }
 
+extension SentMessage {
+
+    /// A reminder or a copy about to be handed to Gmail, written before it is
+    /// (ovation#1150), naming the PDF it carries. `since` is when the send began.
+    static func awaitingGmail(_ kind: SentMessageKind, to recipients: [String], since: Date,
+                              subject: String, threadAskedFor: String?,
+                              document: DocumentReference, figures: SentFigures) -> SentMessage {
+        let row = SentMessage(kind: kind, recipients: recipients, sentAt: since, subject: subject,
+                              gmailThreadID: nil, messageID: nil, document: document, figures: figures)
+        row.unconfirmedSince = since
+        row.threadAskedFor = threadAskedFor
+        return row
+    }
+
+    /// Whether this message is known to have gone.
+    var isConfirmed: Bool { unconfirmedSince == nil }
+
+    /// Records that this message went, at `sentAt`, under the identifiers Gmail
+    /// reported, on the evidence given: nil for Gmail accepting it, as every
+    /// reminder and copy has always been recorded, or `.foundInTheMailbox`.
+    func confirm(at sentAt: Date, gmailThreadID: String?, messageID: String?, by evidence: SendEvidence?) {
+        self.sentAt = sentAt
+        sentOn = .stamping(sentAt)
+        self.gmailThreadID = gmailThreadID
+        self.messageID = messageID
+        establishedBy = evidence
+        unconfirmedSince = nil
+        threadAskedFor = nil
+    }
+}
+
+// THE DOORS. Every read of an invoice's messages in the app goes through one of
+// these, and the scan in scripts/check-forbidden-constructs.sh refuses any other.
+
+extension Invoice {
+
+    /// The messages known to have gone, in the order they went, never the store's
+    /// order (L343). What every question about what the client received reads.
+    var orderedSentMessages: [SentMessage] {
+        sentMessages.filter(\.isConfirmed)
+            .sorted { ($0.sentAt, $0.id.uuidString) < ($1.sentAt, $1.id.uuidString) }
+    }
+
+    /// Every row, a reminder or copy still waiting on Gmail included. Only for a
+    /// record keeper whose harmless answer counts a message that may have gone:
+    /// what names a kept PDF, what deleting the invoice removes, and whether
+    /// anything may have reached the client.
+    var everySentMessageRow: [SentMessage] {
+        sentMessages.sorted { ($0.sentAt, $0.id.uuidString) < ($1.sentAt, $1.id.uuidString) }
+    }
+}
+
+/// The same doors for a read of the whole store.
+enum SentMessages {
+
+    /// Every message known to have gone.
+    static func confirmed(in context: ModelContext) throws -> [SentMessage] {
+        try context.fetch(FetchDescriptor<SentMessage>()).filter(\.isConfirmed)
+    }
+
+    /// The message known to have gone with this id, or nil.
+    static func confirmed(_ id: UUID, in context: ModelContext) throws -> SentMessage? {
+        try context.fetch(FetchDescriptor<SentMessage>(predicate: #Predicate { $0.id == id }))
+            .first(where: \.isConfirmed)
+    }
+
+    /// Every reminder or copy still waiting on Gmail.
+    static func awaitingGmail(in context: ModelContext) throws -> [SentMessage] {
+        try context.fetch(FetchDescriptor<SentMessage>()).filter { !$0.isConfirmed }
+    }
+
+    /// The row with this id, confirmed or not, for its own writer.
+    static func row(_ id: UUID, in context: ModelContext) throws -> SentMessage? {
+        try context.fetch(FetchDescriptor<SentMessage>(predicate: #Predicate { $0.id == id })).first
+    }
+
+    /// Every row, for a record keeper, as `Invoice.everySentMessageRow` says.
+    static func everyRow(in context: ModelContext) throws -> [SentMessage] {
+        try context.fetch(FetchDescriptor<SentMessage>())
+    }
+}
+
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV17.SentMessage
+typealias SentMessage = OvationSchemaV18.SentMessage

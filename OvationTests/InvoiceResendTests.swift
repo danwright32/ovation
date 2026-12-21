@@ -367,11 +367,10 @@ struct InvoiceResendTests {
         #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).isEmpty)
     }
 
-    /// R8'S STILL POSSIBLE, measured rather than assumed: the reminder went, its record
-    /// could not be saved, and its PDF is still kept, where the backup's orphan check
-    /// lists it rather than it being lost.
-    @Test("a reminder that went but could not be recorded leaves its PDF kept and listed as unreferenced")
-    func anunrecordedResendLeavesItsPDFListed() async throws {
+    /// The reminder went and its confirm could not be saved, so the row written before
+    /// Gmail was asked stays unconfirmed and still names the PDF (ovation#1150).
+    @Test("a reminder that went but could not be confirmed leaves its row unconfirmed, still naming its kept PDF")
+    func anunrecordedResendLeavesItsPDFNamed() async throws {
         let (container, id) = try Self.sent()
         let documents = InvoiceSenderTests.ScratchDocuments()
         let page = Self.render()
@@ -379,9 +378,10 @@ struct InvoiceResendTests {
         _ = await Self.resend(.reminder, id, in: container, gmail: InvoiceSenderTests.FakeGmail(),
                               saveRecord: Self.failingSave, documents: documents.root)
 
-        #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).isEmpty)
-        #expect(try documents.store.unreferencedFiles(given: [])
-                    == [DocumentStore.path(for: page.sha256, extension: "pdf")])
+        let rows = try SentMessages.everyRow(in: ModelContext(container))
+        #expect(rows.map(\.isConfirmed) == [false])
+        #expect(rows.first?.document?.relativePath == DocumentStore.path(for: page.sha256, extension: "pdf"))
+        #expect(try documents.store.unreferencedFiles(given: rows.compactMap(\.document)).isEmpty)
     }
 
     // MARK: the reviewer and the sheet
@@ -689,7 +689,7 @@ struct InvoiceResendTests {
     }
     private static let failingSave: InvoiceSender.RecordSave = { _ in throw DiskFull() }
 
-    @Test("a reminder or a copy that went but could not be recorded says so, still reads as sent, and records nothing",
+    @Test("a reminder or a copy that went but could not be recorded says so, still reads as sent, and counts nothing",
           arguments: [InvoiceMailKind.reminder, .copy])
     func anunrecordedResendIsSaid(kind: InvoiceMailKind) async throws {
         let (container, id) = try Self.sent()
@@ -701,8 +701,8 @@ struct InvoiceResendTests {
                                  notRecorded: InvoiceMail.notRecorded(kind.noun, "the disk is full")))
         #expect(gmail.sent.count == 1, "it went, whatever happened to its record")
         #expect(try Self.messages(id, in: container).isEmpty)
-        #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).isEmpty,
-                "no record was left behind, attached or loose")
+        #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).map(\.isConfirmed) == [false],
+                "the row written before Gmail was asked was lost, or counted as confirmed")
         #expect(try Self.invoice(id, in: container).sentStatus == .sent(route: .ovationSentIt, at: Self.firstSent))
     }
 
@@ -742,7 +742,7 @@ struct InvoiceResendTests {
         #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"],
                                  notRecorded: InvoiceMail.notRecorded(
                                     "reminder", "Ovation could not read the invoice back: the disk is full")))
-        #expect(try Self.invoice(id, in: container).sentMessages.isEmpty)
+        #expect(try Self.invoice(id, in: container).orderedSentMessages.isEmpty)
     }
 
     /// THE FAILED RECORD IS ROLLED BACK, not merely left unsaved: the same sender's next

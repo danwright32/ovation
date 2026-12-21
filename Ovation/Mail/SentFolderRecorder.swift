@@ -32,6 +32,10 @@
 // marked EVERY invoice on a shared number unsent, the rule still holds them all:
 // nothing then accounts for the number, and each draft could be sent with it.
 //
+// A REMINDER OR COPY GMAIL NEVER ANSWERED IS SETTLED BY THE INVOICE SENDER
+// (ovation#1150), the one writer of its row; this lists them and hands it what the
+// look found (`UnconfirmedResends`).
+//
 // A LOST CORRECTION IS SETTLED BY THE CORRECTION SENDER (ovation#1002), the one
 // writer of a correction's send and its apply, under the money write gate the
 // apply needs. This lists the corrections to look for and hands it what was found.
@@ -83,6 +87,9 @@ protocol SentFolderRecording: Sendable {
     func correctionsToCheck() async throws -> [CorrectionToCheck]
     func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
         -> CorrectionSender.FoundOutcome
+    func resendsToCheck() async throws -> [ResendToCheck]
+    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
+        -> InvoiceSender.ResendSettled
 }
 
 @ModelActor
@@ -184,6 +191,31 @@ actor SentFolderRecorder: SentFolderRecording {
         -> CorrectionSender.FoundOutcome {
         try await CorrectionSender(modelContainer: modelContainer)
             .settleFoundInTheMailbox(lost.invoice, attempt: lost.attempt, foundAt: foundAt, now: now)
+    }
+
+    /// Every reminder or copy still waiting on Gmail on a numbered invoice, lowest
+    /// number first, then oldest first (ovation#1150).
+    func resendsToCheck() throws -> [ResendToCheck] {
+        try modelContainer.reading { context in
+            try SentMessages.awaitingGmail(in: context).compactMap { row -> ResendToCheck? in
+                guard let since = row.unconfirmedSince, let subject = row.subject,
+                      let invoice = row.invoice, let number = invoice.number else { return nil }
+                let known = invoice.orderedSentMessages
+                let near = 2 * UnconfirmedResends.window
+                return ResendToCheck(
+                    row: row.id, number: number, recipients: row.recipients, subject: subject, since: since,
+                    threadAskedFor: row.threadAskedFor, recorded: Set(known.compactMap(\.messageID)),
+                    unidentifiedNearby: known.contains {
+                        $0.messageID == nil && abs($0.sentAt.timeIntervalSince(since)) <= near
+                    })
+            }
+        }
+        .sorted { ($0.number, $0.since, $0.row.uuidString) < ($1.number, $1.since, $1.row.uuidString) }
+    }
+
+    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
+        -> InvoiceSender.ResendSettled {
+        try await InvoiceSender(modelContainer: modelContainer).settleResend(resend, as: verdict)
     }
 
     /// Open and numbered: the invoices a number is shared between.

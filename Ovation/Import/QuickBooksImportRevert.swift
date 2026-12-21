@@ -205,7 +205,7 @@ private struct BatchRows {
                 reasons.append(.paymentRecordedAgainstIt)
             }
             if !invoice.refunds.isEmpty { reasons.append(.refundRecorded) }
-            if !invoice.sentMessages.isEmpty { reasons.append(.messageSentAboutIt) }
+            if !invoice.everySentMessageRow.isEmpty { reasons.append(.messageSentAboutIt) }
             if spent.contains(invoice.id) { reasons.append(.referralCreditSpentOnIt) }
             if invoice.correction != nil { reasons.append(.correctionIsWaiting) }
             if !reasons.isEmpty { found.append(.init(row: .invoice(number: invoice.number), reasons: reasons)) }
