@@ -487,6 +487,24 @@ struct UnconfirmedResendTests {
         #expect(try Self.waitingRows(container).count == 1)
     }
 
+    @Test("a message with no Message-ID, once confirmed onto one row, is not confirmed onto another row of the invoice")
+    func amessageWithoutAnIDIsTakenOnce() async throws {
+        let (container, id, _, documents) = try await Self.waiting(.reminder)
+        _ = await Self.resend(.copy, id, in: container, gmail: Self.unanswered(), documents: documents.root)
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let resends = try await recorder.resendsToCheck()
+        #expect(resends.count == 2)
+        let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
+                                        messageID: nil)
+
+        let first = try await recorder.settleResend(resends[0], as: found)
+        let second = try await recorder.settleResend(resends[1], as: found)
+
+        #expect(first == .confirmed)
+        #expect(second == .nothingToSettle)
+        #expect(try Self.waitingRows(container).count == 1)
+    }
+
     @Test("nothing is written before the sent match probe has passed")
     func nothingBeforeTheProbe() async throws {
         let (container, _, subject, _) = try await Self.waiting(.copy)

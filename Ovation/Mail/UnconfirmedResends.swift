@@ -117,6 +117,12 @@ enum UnconfirmedResends {
         return true
     }
 
+    /// Whether `row` is a message known to have gone near `since` whose Message-ID
+    /// Gmail did not report, so a message found for a send begun then could be it.
+    static func unidentified(_ row: SentMessage, near since: Date) -> Bool {
+        row.isConfirmed && row.messageID == nil && abs(row.sentAt.timeIntervalSince(since)) <= 2 * window
+    }
+
     /// Whether `other`, still unconfirmed, could be the message found for `row` at
     /// `at` in `thread`: the same subject and recipients, and a moment inside its own
     /// window, by the same test `isThisOne` puts to a candidate.
@@ -221,6 +227,11 @@ extension InvoiceSender {
             case .found(let at, let thread, let messageID):
                 let others = (row.invoice?.everySentMessageRow ?? []).filter { $0.id != row.id }
                 if let messageID, others.contains(where: { $0.messageID == messageID }) {
+                    return { .nothingToSettle }
+                }
+                // `unidentifiedNearby`, read again: a row confirmed since the pass
+                // listed this one, with no Message-ID, could hold this very message.
+                if others.contains(where: { UnconfirmedResends.unidentified($0, near: resend.since) }) {
                     return { .nothingToSettle }
                 }
                 if others.contains(where: { UnconfirmedResends.couldAlsoBe($0, row, at: at, thread: thread) }) {

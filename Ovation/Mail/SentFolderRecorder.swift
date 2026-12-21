@@ -201,13 +201,10 @@ actor SentFolderRecorder: SentFolderRecording {
                 guard let since = row.unconfirmedSince, let subject = row.subject,
                       let invoice = row.invoice, let number = invoice.number else { return nil }
                 let known = invoice.orderedSentMessages
-                let near = 2 * UnconfirmedResends.window
                 return ResendToCheck(
                     row: row.id, number: number, recipients: row.recipients, subject: subject, since: since,
                     threadAskedFor: row.threadAskedFor, recorded: Set(known.compactMap(\.messageID)),
-                    unidentifiedNearby: known.contains {
-                        $0.messageID == nil && abs($0.sentAt.timeIntervalSince(since)) <= near
-                    })
+                    unidentifiedNearby: known.contains { UnconfirmedResends.unidentified($0, near: since) })
             }
         }
         .sorted { ($0.number, $0.since, $0.row.uuidString) < ($1.number, $1.since, $1.row.uuidString) }
