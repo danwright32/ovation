@@ -93,7 +93,9 @@ struct DeleteTestInvoicePanelTests {
         writer: ((PersistentIdentifier) async -> DeleteTestInvoice.Outcome)?,
         cancelling: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)? = nil,
         newInvoice: NewInvoiceCommand? = nil,
-        reviewer: InvoiceReviewer? = nil
+        reviewer: InvoiceReviewer? = nil,
+        shell: ShellPresenter? = nil,
+        clients: ClientsPresenter? = nil
     ) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
@@ -103,7 +105,7 @@ struct DeleteTestInvoicePanelTests {
         return RootView(
             presenter: LaunchPresenter(store: store), store: store,
             roster: roster,
-            shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
+            shell: shell ?? ShellPresenter(selected: .invoices, rosterHasWork: { true }),
             invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today),
             openInvoice: { id in
                 let reader = ModelContext(container)
@@ -113,6 +115,7 @@ struct DeleteTestInvoicePanelTests {
             },
             writeCancellation: cancelling,
             writeTestInvoiceDeletion: writer,
+            clients: clients,
             edits: edits,
             reviewer: reviewer,
             newInvoice: newInvoice)
@@ -260,6 +263,53 @@ struct DeleteTestInvoicePanelTests {
         #expect(seen.listIsShowing, "the screen did not return to the list")
         #expect(seen.listSaysItWasDeleted, "the list does not say what was done")
         #expect(edits.open == nil, "the Edit menu still describes the deleted invoice")
+    }
+
+    @Test("Delete it on a test invoice opened from its client's page returns to that page, which says Test invoice 1042 deleted. and the list does not")
+    func deleteItFromAClientsPageReturnsThere() async throws {
+        let world = try Self.world()
+        let edits = InvoiceEditCommand()
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let clients = ClientsPresenter(clients: try world.context.fetch(FetchDescriptor<Client>()))
+        let client = try #require(world.invoice.client?.id, "the invoice has no client")
+        let shell = try Self.shell(of: Self.window(world, edits: edits, writer: Self.realWriter(world, Heard()),
+                                                   shell: presenter, clients: clients))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await shell.inspection.inspect { view in
+            try view.find(ClientsView.self).actualView().selected = client
+        }
+        try await shell.inspection.inspect { view in
+            let page = try view.find(ClientsView.self).actualView()
+            let scroll = try #require(page.scroll, "the shell gave the client's page nowhere to keep its scroll")
+            scroll.offset = 150
+            let open = try #require(page.open, "the Clients screen was given no way to open an invoice")
+            open(world.id)
+        }
+        let ask = try #require(edits.deleteTestInvoice, "the menu was given nothing to run for Delete test invoice")
+        ask(world.id)
+        _ = try await Self.wait(in: shell) { $0.panel != nil }
+
+        try await Self.press("Delete it", in: shell)
+
+        let seen = try await Self.wait(in: shell) { $0.state == nil && $0.listSaysItWasDeleted }
+        #expect(presenter.selected == .clients, "the delete left the window on \(presenter.selected)")
+        #expect(seen.state == nil, "the deleted invoice is still on screen")
+        #expect(seen.listSaysItWasDeleted, "the client's page does not say what was done")
+        // How far down the page comes back is measured on a page tall enough to
+        // scroll, in ClientHistoryTests; this one is a single invoice.
+        var page: (client: UUID?, pending: CGFloat?) = (nil, nil)
+        try await shell.inspection.inspect { view in
+            let clientsView = try view.find(ClientsView.self).actualView()
+            page = (clientsView.selected, clientsView.scroll?.pending)
+        }
+        #expect(page.client == client, "the delete came to another client's page")
+        #expect(page.pending == nil, "the scroll to put back was never taken by the page")
+
+        presenter.go(to: .invoices)
+        let list = try await Self.look(at: shell)
+        #expect(list.listIsShowing)
+        #expect(!list.listSaysItWasDeleted, "the list says again what was said on the client's page")
     }
 
     @Test("a refusal left on the list by an earlier press gives way to the delete's sentence, so the list says the invoice was deleted")
