@@ -1196,7 +1196,7 @@ struct WritersReachTheScreenTests {
     /// Each thing the shell holds about the invoice on screen, by the name the
     /// screen is handed it under, and whether the screen is being handed one now.
     private static func held(on screen: InvoiceScreenView) -> [String: Bool] {
-        ["waiting.date.refused": screen.waiting.date.refused != nil,
+        waitingNames(screen.waiting).merging([
          "refused": screen.refused != nil,
          "refusedTax": screen.refusedTax != nil,
          "refusedLine": screen.refusedLine != nil,
@@ -1214,23 +1214,30 @@ struct WritersReachTheScreenTests {
          "deletion.isOpen": screen.deletion?.isOpen == true,
          "deletion.isDeleting": screen.deletion?.isDeleting == true,
          "deletion.refused": screen.deletion?.refused != nil,
-         "asking": screen.asking != nil]
+         "asking": screen.asking != nil]) { $1 }
+    }
+
+    /// The panels the screen waits on, each by its refusal and its change out.
+    private static func waitingNames(_ waiting: InvoiceScreenView.Waiting) -> [String: Bool] {
+        ["waiting.date.refused": waiting.date.refused != nil,
+         "waiting.date.isOut": waiting.date.isOut,
+         "waiting.line.refused": waiting.line.refused != nil,
+         "waiting.line.isOut": waiting.line.isOut,
+         "waiting.newType.refused": waiting.newType.refused != nil,
+         "waiting.newType.isOut": waiting.newType.isOut]
     }
 
     private static func names(held: [String: Bool]) -> [String] {
         held.filter(\.value).keys.sorted()
     }
 
-    /// New invoice is the one way an invoice takes another's place with no list
-    /// between them, so it is where anything the shell kept by the window rather
-    /// than by the invoice shows: a refusal of the last invoice's write, said over
-    /// a draft that was never written to.
-    @Test("a new draft opened over an invoice is handed none of the refusals, counts or open panes the shell held about that invoice")
-    func anewDraftIsHandedNothingHeldAboutTheLastInvoice() async throws {
-        let draft = try Self.draft()
-        // With no due date the review cannot be drawn, so Review is refused too.
-        draft.invoice.dueDate = nil
-        try draft.context.save()
+    /// The window with every writer refusing, as the leftover cases build it.
+    /// `writeDraft` is left out unless asked for, because with it a draft's time
+    /// and lines are the draft writer's and not the ones those cases press.
+    private static func refusingEveryWrite(
+        _ draft: Draft, command: NewInvoiceCommand,
+        writeDraft: ((PersistentIdentifier, DraftChange) async -> String?)? = nil
+    ) -> (RootView, ProblemsStore) {
         let container = draft.context.container
         let noon = Self.noon
         let today = Self.today
@@ -1240,7 +1247,6 @@ struct WritersReachTheScreenTests {
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
                                        clock: { noon })
-        let command = NewInvoiceCommand()
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
@@ -1267,9 +1273,28 @@ struct WritersReachTheScreenTests {
             writeCleared: { _ in "refused by writeCleared" },
             writeHeldMoney: { _, _ in "refused by writeHeldMoney" },
             writeDeletion: { _, _ in "refused by writeDeletion" },
+            writeDraft: writeDraft,
             edits: InvoiceEditCommand(), reviewer: reviewer,
             writeFromScratch: { _, change in change == .left ? nil : "refused by writeFromScratch" },
             newInvoice: command)
+        return (root, store)
+    }
+
+    /// New invoice is the one way an invoice takes another's place with no list
+    /// between them, so it is where anything the shell kept by the window rather
+    /// than by the invoice shows: a refusal of the last invoice's write, said over
+    /// a draft that was never written to.
+    @Test("a new draft opened over an invoice is handed none of the refusals, counts or open panes the shell held about that invoice")
+    func anewDraftIsHandedNothingHeldAboutTheLastInvoice() async throws {
+        let draft = try Self.draft()
+        // With no due date the review cannot be drawn, so Review is refused too.
+        draft.invoice.dueDate = nil
+        try draft.context.save()
+        let container = draft.context.container
+        let noon = Self.noon
+        let today = Self.today
+        let command = NewInvoiceCommand()
+        let (root, store) = Self.refusingEveryWrite(draft, command: command)
         let shell = try Self.shell(of: root)
         ViewHosting.host(view: shell)
         defer { ViewHosting.expel() }
@@ -1328,6 +1353,55 @@ struct WritersReachTheScreenTests {
         }
         let new = try #require(arrived)
         try #require(new.presenter.editMenuFacts.id == made, "New invoice did not open its draft")
+        #expect(Self.names(held: Self.held(on: new)) == [],
+                "the new draft was handed what the shell held about the last invoice")
+    }
+
+    /// The registry is written by hand, so each panel the screen waits on is
+    /// checked against it: a panel added to `Waiting` fails this until its
+    /// refusal and its change out are named there.
+    @Test("each panel the screen waits on is named, by its refusal and its change out, in what the shell holds about the invoice on screen")
+    func everyPanelTheScreenWaitsOnIsNamed() {
+        let panels = Mirror(reflecting: InvoiceScreenView.Waiting()).children.compactMap(\.label)
+        #expect(!panels.isEmpty, "Waiting holds no panel, so nothing here is judged")
+        let named = Set(Self.waitingNames(InvoiceScreenView.Waiting()).keys)
+        let wanted = Set(panels.flatMap { ["waiting.\($0).refused", "waiting.\($0).isOut"] })
+        #expect(wanted.subtracting(named).sorted() == [], "a panel the screen waits on is missing from the registry")
+    }
+
+    /// The panels' refusals beneath the lines cannot be held together, since each
+    /// answer there drops the others', so each is held alone before New invoice.
+    @Test("a new draft opened over an invoice is handed no refusal a line's panel or the new type panel held about it",
+          arguments: ["waiting.line.refused", "waiting.newType.refused"])
+    func anewDraftIsHandedNoPanelsRefusal(_ held: String) async throws {
+        let draft = try Self.draft()
+        // A written line, which Change is offered on; the shoot's own hours are not.
+        draft.invoice.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
+        try draft.context.save()
+        let command = NewInvoiceCommand()
+        let (root, store) = Self.refusingEveryWrite(draft, command: command,
+                                                    writeDraft: { _, _ in "refused by writeDraft" })
+        let shell = try Self.shell(of: root)
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        let screen = try await Self.open(draft, in: shell)
+        if held == "waiting.line.refused" {
+            let line = try #require(screen.presenter.lines.compactMap(\.changes).first, "the draft offers no line to change")
+            let change = try #require(screen.editingDraft?.change, "the draft cannot be changed")
+            change(.line(line.line, type: nil, amount: Money(dollars: 80)))
+        } else {
+            let make = try #require(screen.createType, "the screen cannot make a type")
+            make("Travel", nil)
+        }
+        try #require(try await Self.eventually(in: shell) {
+            $0.map { Self.names(held: Self.held(on: $0)) } == [held]
+        }, "the last invoice never held \(held), so nothing below is judged")
+
+        await command.press(now: Self.noon, container: draft.context.container, problems: store)?.value
+        let made = try #require(command.asked)
+        try #require(try await Self.eventually(in: shell) { $0?.presenter.editMenuFacts.id == made },
+                     "New invoice did not open its draft")
+        let new = try #require(try await Self.current(in: shell))
         #expect(Self.names(held: Self.held(on: new)) == [],
                 "the new draft was handed what the shell held about the last invoice")
     }
