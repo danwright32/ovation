@@ -1676,13 +1676,11 @@ check_exit "and an exemption from another rule does not lift this one" 1 \
 check "the closed panel rule can be named by an exemption" \
     "$([ -x "./$TARGET" ] && "./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a panel closed as it asks for a change')" "1"
 
-# THE REAL SOURCES, WITH NOTHING EXEMPTED. The default list exempts the invoice
-# screen from this rule until ovation#1014's held screen change lands. This counts
-# what that hides, so the day the change lands it fails here: remove the entry from
-# DEFAULT_ALLOWLIST and expect 0.
-check "the real sources hold the three closes the invoice screen's exemption hides, and no others" \
+# THE REAL SOURCES, WITH NOTHING EXEMPTED, so an exemption added to this rule
+# later cannot hide a panel that closes as it asks: every panel waits on its answer.
+check "the real sources hold no panel closed as it asks, with nothing exempted" \
     "$(OVATION_CONSTRUCT_SCAN_ROOT=Ovation OVATION_CONSTRUCT_ALLOWLIST="" "./$TARGET" 2>&1 \
-        | grep -c -F '(a panel closed as it asks for a change)')" "3"
+        | grep -c -F '(a panel closed as it asks for a change)')" "0"
 
 # ---------------------------------------------------------------------------
 # The real roots, once, so the seam is not the only thing ever measured (L246).

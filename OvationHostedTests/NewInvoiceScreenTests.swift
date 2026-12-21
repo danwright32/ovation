@@ -532,7 +532,7 @@ struct NewInvoiceScreenTests {
 
         panel.save(workDay)
         await dates.arrived()
-        #expect(try await Self.current(in: world.shell)?.dateIsOut == true)
+        #expect(try await Self.current(in: world.shell)?.waiting.date.isOut == true)
         panel.save(workDay)
         #expect(try await Self.datePanel(in: world.shell).panel != nil)
         #expect(world.writes.asked == 1, "a second press asked the writer again")
@@ -579,7 +579,7 @@ struct NewInvoiceScreenTests {
         let screen = try await Self.pressNewInvoice(in: world)
         // With no panel open, as a refusal that outlives its panel is held.
         try Self.choose(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), on: screen)
-        _ = try await Self.screen(in: world.shell, "the refusal never reached the screen") { $0.refusedDate == refusal }
+        _ = try await Self.screen(in: world.shell, "the refusal never reached the screen") { $0.waiting.date.refused == refusal }
         #expect(try await Self.datePanel(in: world.shell).words.filter { $0 == refusal }.count == 1)
 
         try Self.choose(.client(world.clients[0]), on: screen)
@@ -587,7 +587,7 @@ struct NewInvoiceScreenTests {
             $0.presenter.client == "Gallery Nine"
         }
 
-        #expect(chosen.refusedDate == nil, "the head still says a refusal older than its last write")
+        #expect(chosen.waiting.date.refused == nil, "the head still says a refusal older than its last write")
         #expect(!(try await Self.datePanel(in: world.shell).words.contains(refusal)))
     }
 
@@ -605,7 +605,7 @@ struct NewInvoiceScreenTests {
         let head = try await Self.screen(in: world.shell, "the head never read the date back") {
             $0.presenter.fromScratch?.workDay == "10 Nov 2026"
         }
-        #expect(head.refusedDate == nil)
+        #expect(head.waiting.date.refused == nil)
     }
 
     // MARK: the lists, as the one list draws them

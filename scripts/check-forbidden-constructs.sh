@@ -1099,14 +1099,6 @@ DEFAULT_ALLOWLIST = (
     "OvationTests/BackupTests.swift : a scratch store deleted by hand # each deletion is a "
     "file or folder a case takes away to model loss or damage, never a cleanup, and no "
     "container opens a store in this file",
-    # THE TWO PANELS THIS RULE WAS WRITTEN FOR, until ovation#1014's screen change
-    # lands: a written line's panel and the new type panel each close as they ask.
-    # That change is held for a design decision, and this entry goes in the same
-    # change that makes it. The suite counts the closes this hides in the real
-    # sources, so it fails the day they are gone and this entry is still here.
-    "Invoices/InvoiceScreenView.swift : a panel closed as it asks for a change # the line "
-    "panel and the new type panel close as they ask until ovation#1014's held screen "
-    "change makes them wait on PanelAnswer; remove this entry with that change",
 )
 
 def _bounded(token):

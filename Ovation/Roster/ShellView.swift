@@ -181,31 +181,43 @@ struct ShellView: View {
         var refusedClearing: String?
         /// Why the last Use it here, Use it or Remove did nothing.
         var refusedHeldMoney: String?
-        /// Why the last date asked to be saved was not, or nil. One refusal whichever
-        /// control asked, so the panel that is open never says an older one.
-        var refusedDate: String?
-        /// Dates saved, handed to the screen so the panel a date was typed in closes
-        /// on the answer and not on the press.
-        var datesSaved = 0
-        /// Whether a date is with its writer. One at a time, so an answer is always
-        /// the answer to the one date that was asked.
-        var dateIsOut = false
+        /// What each panel of the screen that asks for a change waits on
+        /// (ovation#1014). One date answer whichever control asked, so the panel
+        /// that is open never says an older refusal.
+        var waiting = InvoiceScreenView.Waiting()
 
         /// What writing a date came to. `fromTheHead` is a date asked for in the
         /// head, whose answer is the head's last write as much as any other change
         /// made there, so a refusal the head was saying gives way to it.
         mutating func dateAnswered(_ refusal: String?, fromTheHead: Bool = false) {
-            dateIsOut = false
-            refusedDate = refusal
+            waiting.date.answered(refusal)
             if fromTheHead { refusedWrite = nil }
-            if refusal == nil { datesSaved += 1 }
         }
 
         /// What a change made in the head came to. The head says its last write's
         /// refusal and no older one, a date's among them.
         mutating func headAnswered(_ refusal: String?) {
             refusedWrite = refusal
-            refusedDate = nil
+            waiting.date.forget()
+        }
+
+        /// What a change asked for from a written line's panel or the new type
+        /// panel came to. Beneath the lines says the last write's refusal and no
+        /// older one, so the others' are dropped.
+        mutating func panelAnswered(_ panel: WritableKeyPath<InvoiceScreenView.Waiting, PanelAnswer>,
+                                    _ refusal: String?) {
+            waiting[keyPath: panel].answered(refusal)
+            refusedLine = nil
+            for other in [\InvoiceScreenView.Waiting.line, \.newType] where other != panel {
+                waiting[keyPath: other].forget()
+            }
+        }
+
+        /// What a write said beneath the lines came to, by the same rule.
+        mutating func linesAnswered(_ refusal: String?) {
+            refusedLine = refusal
+            waiting.line.forget()
+            waiting.newType.forget()
         }
 
         /// Why the last write was refused, or nil. A refusal here is a race (the row
@@ -481,20 +493,21 @@ struct ShellView: View {
         guard let id = onScreen?.id else { return }
         var isTheDate = false
         if case .workDay = change { isTheDate = true }
-        if isTheDate, !dateGoesOut(on: id) { return }
+        if isTheDate, !goesOut(\.date, on: id) { return }
         let refusal = await writeFromScratch?(id, change)
         landed(on: id) {
             if isTheDate { $0.dateAnswered(refusal, fromTheHead: true) } else { $0.headAnswered(refusal) }
         }
     }
 
-    /// Marks a date as with its writer on the invoice on screen, or answers false
-    /// where one already is: that press is ignored, as a second Record is while a
-    /// payment is being recorded, so no date is written twice and no answer
-    /// arrives for a date other than the one being waited on.
-    func dateGoesOut(on id: PersistentIdentifier) -> Bool {
-        guard var held = onScreen, held.id == id, !held.dateIsOut else { return false }
-        held.dateIsOut = true
+    /// Marks a change asked for from one of the screen's panels as with its writer
+    /// on the invoice on screen, or answers false where one already is: that press
+    /// is ignored, as a second Record is while a payment is being recorded, so no
+    /// change is written twice and no answer arrives for one other than the one
+    /// being waited on.
+    func goesOut(_ panel: WritableKeyPath<InvoiceScreenView.Waiting, PanelAnswer>,
+                 on id: PersistentIdentifier) -> Bool {
+        guard var held = onScreen, held.id == id, held.waiting[keyPath: panel].goesOut() else { return false }
         onScreen = held
         return true
     }
@@ -784,7 +797,7 @@ struct ShellView: View {
     /// The same shape for the due date: write, then re-read, so the foot and
     /// everything derived from the date change together or not at all (L14).
     private func dated(_ due: BusinessDate) async {
-        guard let id = onScreen?.id, dateGoesOut(on: id) else { return }
+        guard let id = onScreen?.id, goesOut(\.date, on: id) else { return }
         let refusal = await writeDueDate?(id, due)
         landed(on: id) { $0.dateAnswered(refusal) }
     }
@@ -990,15 +1003,17 @@ struct ShellView: View {
     private func lined(_ type: PersistentIdentifier, _ amount: Money) async {
         guard let id = onScreen?.id else { return }
         let refusal = await writeLine?(id, type, amount)
-        landed(on: id) { $0.refusedLine = refusal }
+        landed(on: id) { $0.linesAnswered(refusal) }
     }
 
     /// And for a new service type, which changes what the list offers rather
     /// than the invoice, so the screen is rebuilt for the same reason.
+    ///
+    /// The panel it was asked from waits on this answer, as a date panel does.
     private func madeType(_ name: String, _ usual: Money?) async {
-        let id = onScreen?.id
+        guard let id = onScreen?.id, goesOut(\.newType, on: id) else { return }
         let refusal = await writeServiceType?(name, usual)
-        landed(on: id) { $0.refusedLine = refusal }
+        landed(on: id) { $0.panelAnswered(\.newType, refusal) }
     }
 
     /// The same shape again for the discount: write, then re-read, so the line,
@@ -1011,7 +1026,7 @@ struct ShellView: View {
     private func discounted(_ invoice: PersistentIdentifier, _ discount: Discount?) async {
         let refusal = await writeDiscount?(invoice, discount)
         landed(on: invoice) {
-            $0.refusedLine = refusal
+            $0.linesAnswered(refusal)
             $0.discountSettled += 1
         }
     }
@@ -1022,7 +1037,7 @@ struct ShellView: View {
     private func creditChanged(_ invoice: PersistentIdentifier,
                                _ change: ReferralCreditChange) async {
         let refusal = await writeReferralCredit?(invoice, change)
-        landed(on: invoice) { $0.refusedLine = refusal }
+        landed(on: invoice) { $0.linesAnswered(refusal) }
     }
 
     /// Tells the Edit menu what it is looking at.
@@ -1290,10 +1305,8 @@ struct ShellView: View {
                     setDueDate: writeDueDate == nil ? nil : { due in
                         Task { await dated(due) }
                     },
-                    refusedDate: held.refusedDate,
-                    datesSaved: held.datesSaved,
-                    dateIsOut: held.dateIsOut,
-                    forgetRefusedDate: { onScreen?.refusedDate = nil },
+                    waiting: held.waiting,
+                    forgetRefusal: { onScreen?.waiting[keyPath: $0].forget() },
                     refused: held.refusedWrite,
                     changeFromScratch: writeFromScratch == nil ? nil : { change in
                         Task { await changedFromScratch(change) }

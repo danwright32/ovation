@@ -10,21 +10,19 @@ extension ShellView {
     /// One change to the correction, written and then read back, so the band, the
     /// lines, the money block and the foot change together or not at all.
     ///
-    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's in the panel it
-    /// was typed in while that is open, a line's under the table, and anything
-    /// else in the head.
+    /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's or a written
+    /// line's in the panel it was typed in while that is open, a line added under
+    /// the table, and anything else in the head.
     func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async {
         guard let write = writeCorrection else { return }
-        switch change {
-        case .dueDate, .shootDay: guard dateGoesOut(on: invoice) else { return }
-        case .open, .startTime, .endTime, .addLine, .line, .hourlyLine, .removeLine, .removeShoot, .discard: break
-        }
+        if let panel = Self.panelWaiting(on: change), !goesOut(panel, on: invoice) { return }
         let refusal = await write(invoice, change)
         landed(on: invoice) { held in
             switch change {
             case .dueDate: held.dateAnswered(refusal)
             case .shootDay: held.dateAnswered(refusal, fromTheHead: true)
-            case .addLine, .line, .hourlyLine, .removeLine: held.refusedLine = refusal
+            case .line, .hourlyLine, .removeLine: held.panelAnswered(\.line, refusal)
+            case .addLine: held.linesAnswered(refusal)
             case .open, .startTime, .endTime, .removeShoot, .discard: held.headAnswered(refusal)
             }
             // A waiting correction takes the payment sheet off the screen, so the
@@ -35,6 +33,17 @@ extension ShellView {
                 held.payingIsOpen = false
                 held.refusedPayment = nil
             }
+        }
+    }
+
+    /// The panel a change is asked from, which waits on its answer, or nil where it
+    /// is asked from none. EVERY CASE IS NAMED, so a new change is placed here.
+    static func panelWaiting(on change: CorrectionChange)
+        -> WritableKeyPath<InvoiceScreenView.Waiting, PanelAnswer>? {
+        switch change {
+        case .dueDate, .shootDay: return \.date
+        case .line, .hourlyLine, .removeLine: return \.line
+        case .open, .startTime, .endTime, .addLine, .removeShoot, .discard: return nil
         }
     }
 
@@ -98,17 +107,23 @@ extension ShellView {
             })
     }
 
-    /// One change to the draft, written and read back. A line's refusal is said
-    /// under the table and a shoot day's in its date panel, which closes on the
-    /// answer, each as a correction's is.
+    /// One change to the draft, written and read back. A written line's refusal is
+    /// said in its panel and a shoot day's in its date panel, each of which closes
+    /// on the answer, as a correction's is.
     private func drafted(_ invoice: PersistentIdentifier, _ change: DraftChange) async {
         guard let write = writeDraft else { return }
-        var isAShootDay = false
-        if case .charges(.shootDay) = change { isAShootDay = true }
-        if isAShootDay, !dateGoesOut(on: invoice) { return }
+        var panel: WritableKeyPath<InvoiceScreenView.Waiting, PanelAnswer>?
+        if case .charges(let charges) = change { panel = Self.panelWaiting(on: charges) }
+        if let panel, !goesOut(panel, on: invoice) { return }
         let refusal = await write(invoice, change)
         landed(on: invoice) { held in
-            if isAShootDay { held.dateAnswered(refusal, fromTheHead: true) } else { held.refusedLine = refusal }
+            if panel == \InvoiceScreenView.Waiting.date {
+                held.dateAnswered(refusal, fromTheHead: true)
+            } else if let panel {
+                held.panelAnswered(panel, refusal)
+            } else {
+                held.linesAnswered(refusal)
+            }
         }
     }
 

@@ -92,6 +92,7 @@ struct WritersReachTheScreenTests {
         writeCleared: ((PersistentIdentifier) async -> String?)?? = nil,
         writeDiscount: ((PersistentIdentifier, Discount?) async -> String?)?? = nil,
         writeDeletion: ((PersistentIdentifier, CancelledInvoiceMoney?) async -> String?)?? = nil,
+        writeServiceType: ((String, Money?) async -> String?)?? = nil,
         openings: Heard? = nil, on destination: Destination = .invoices,
         reviewer: InvoiceReviewer? = nil,
         documents: URL? = nil, openFile: ((URL) async -> String?)? = nil
@@ -115,7 +116,8 @@ struct WritersReachTheScreenTests {
                 ?? (spying ? { _, _ in heard.record("writeDueDate"); return nil } : nil),
             writeTaxStatus: spying ? { _, _ in heard.record("writeTaxStatus"); return nil } : nil,
             writeLine: spying ? { _, _, _ in heard.record("writeLine"); return nil } : nil,
-            writeServiceType: spying ? { _, _ in heard.record("writeServiceType"); return nil } : nil,
+            writeServiceType: writeServiceType
+                ?? (spying ? { _, _ in heard.record("writeServiceType"); return nil } : nil),
             writeDiscount: writeDiscount
                 ?? (spying ? { _, _ in heard.record("writeDiscount"); return nil } : nil),
             writeReferralCredit: spying ? { _, _ in heard.record("writeReferralCredit"); return nil } : nil,
@@ -639,7 +641,7 @@ struct WritersReachTheScreenTests {
         try await Self.saveAnotherDate(in: shell)
         await dates.arrived()
         dates.answer(refusal)
-        try #require(try await Self.eventually(in: shell) { $0?.refusedDate == refusal },
+        try #require(try await Self.eventually(in: shell) { $0?.waiting.date.refused == refusal },
                      "the refusal never reached the screen, so nothing below is judged")
         let words = try await Self.anotherDatePanel(in: shell) { $0?.contains(refusal) == true }
 
@@ -710,7 +712,7 @@ struct WritersReachTheScreenTests {
         try await Self.saveAnotherDate(in: shell)
         await dates.arrived()
         dates.answer(refusal)
-        try #require(try await Self.eventually(in: shell) { $0?.refusedDate == refusal },
+        try #require(try await Self.eventually(in: shell) { $0?.waiting.date.refused == refusal },
                      "the refusal never reached the screen, so nothing below is judged")
         _ = try await Self.cancelAnotherDate(in: shell)
         let cancelled = try await Self.words(on: shell) { !$0.contains(refusal) }
@@ -721,6 +723,54 @@ struct WritersReachTheScreenTests {
         let reopened = try await Self.anotherDatePanel(in: shell) { $0 != nil }
         #expect(reopened != nil, "Another date did not open again")
         #expect(reopened?.contains(refusal) == false, "the panel opened saying the refusal of an earlier date")
+    }
+
+    // THE NEW TYPE PANEL WAITS ON ITS ANSWER (ovation#1014), as the date panels do.
+
+    @Test("Create leaves the new type panel open until the type is written, a second Create writes nothing more, and a refusal is said in it with the name kept")
+    func theNewTypePanelWaitsOnItsAnswer() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = "A service type named Travel already exists."
+        let types = HeldAnswers()
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: heard, edits: InvoiceEditCommand(), spying: true,
+            writeServiceType: .some({ name, _ in heard.record(name); return await types.hold() })))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(draft, in: shell)
+        try await shell.screenInspection.inspect { view in try view.find(button: "Add a line").tap() }
+        try await shell.screenInspection.inspect { view in
+            let ask = try #require(try view.find(AddingLineRow.self).actualView().askNewType)
+            ask()
+        }
+        try await shell.screenInspection.inspect { view in
+            try view.find(viewWithAccessibilityLabel: "Name").textField().setInput("Travel")
+        }
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        await types.arrived()
+
+        try #require(try await Self.words(on: shell).contains("A new service type"),
+                     "the panel closed before the type was written")
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        #expect(heard.names.filter { $0 == "Travel" }.count == 1, "a second Create wrote the type again")
+
+        types.answer(refusal)
+        let said = try await Self.words(on: shell) { $0.contains(refusal) }
+        #expect(said.contains("A new service type"), "a refused type closed the panel as though it was made")
+        #expect(said.filter { $0 == refusal }.count == 1)
+        final class Typed { var name: String? }
+        let typed = Typed()
+        try await shell.screenInspection.inspect { view in
+            typed.name = try? view.find(viewWithAccessibilityLabel: "Name").textField().input()
+        }
+        #expect(typed.name == "Travel", "the name typed was lost")
+
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        await types.arrived()
+        types.answer()
+        let made = try await Self.words(on: shell) { !$0.contains("A new service type") }
+        #expect(!made.contains("A new service type"), "the answer did not close the panel")
     }
 
     // ONE DATE AT A TIME. While a date is with its writer nothing starts another
@@ -736,7 +786,7 @@ struct WritersReachTheScreenTests {
 
         try await Self.saveAnotherDate(in: shell)
         await dates.arrived()
-        #expect(try await Self.current(in: shell)?.dateIsOut == true)
+        #expect(try await Self.current(in: shell)?.waiting.date.isOut == true)
         try await shell.screenInspection.inspect { view in
             try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
         }
@@ -747,7 +797,7 @@ struct WritersReachTheScreenTests {
         let words = try await Self.anotherDatePanel(in: shell) { $0 == nil }
         #expect(words == nil, "the one answer did not close the panel")
         #expect(heard.names == ["2026-11-26"], "a second press wrote the date again")
-        #expect(try await Self.current(in: shell)?.dateIsOut == false)
+        #expect(try await Self.current(in: shell)?.waiting.date.isOut == false)
     }
 
     @Test("Cancel while a date is with the writer leaves the panel, and the writer's refusal is said in it")
@@ -1096,7 +1146,7 @@ struct WritersReachTheScreenTests {
     /// Each thing the shell holds about the invoice on screen, by the name the
     /// screen is handed it under, and whether the screen is being handed one now.
     private static func held(on screen: InvoiceScreenView) -> [String: Bool] {
-        ["refusedDate": screen.refusedDate != nil,
+        ["waiting.date.refused": screen.waiting.date.refused != nil,
          "refused": screen.refused != nil,
          "refusedTax": screen.refusedTax != nil,
          "refusedLine": screen.refusedLine != nil,
@@ -1208,8 +1258,8 @@ struct WritersReachTheScreenTests {
         let history = try #require(screen.history)
         history.toggle()
         let pressed = ["discountSettled", "heldMoney.refused", "history.isOpen", "payment.refused",
-                       "payment.refusedClearing", "refused", "refusedDate", "refusedLine",
-                       "refusedResend", "refusedReview", "refusedTax"]
+                       "payment.refusedClearing", "refused", "refusedLine",
+                       "refusedResend", "refusedReview", "refusedTax", "waiting.date.refused"]
         var before: [String] = []
         for _ in 0..<300 {
             before = Self.names(held: Self.held(on: try #require(try await Self.current(in: shell))))

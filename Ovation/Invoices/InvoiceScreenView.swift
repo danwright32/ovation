@@ -47,21 +47,26 @@ struct InvoiceScreenView: View {
     /// ovation#473. What saving a due date does, or nil where the caller has
     /// nowhere for it to go yet.
     var setDueDate: ((BusinessDate) -> Void)?
-    /// Why the last date asked to be saved was not, said rather than swallowed
-    /// (L109). SAID ONCE: by the date panel that is open, and by the head where
-    /// none is, so it is never missing and never drawn twice.
-    var refusedDate: String?
-    /// How many dates the shell has seen saved. The panel a date was typed in is
-    /// closed each time it moves and never on the press, because only the answer
-    /// says whether the date was saved.
-    var datesSaved = 0
-    /// Whether a date is with its writer. Until it answers nothing opens or closes
-    /// a date panel, so the answer is said in the panel that asked or, with none
-    /// open, in the head, and never in a panel opened since.
-    var dateIsOut = false
-    /// Drops `refusedDate`: it has been read, or a date is about to be asked for
-    /// again and it is not the answer to that one.
-    var forgetRefusedDate: (() -> Void)?
+    /// ovation#1014. What each of this screen's panels that asks for a change waits
+    /// on, held by whoever hears the answers. A panel closes when its answer is
+    /// saved and never on the press, says a refusal inside itself while it is open,
+    /// and until the answer arrives cannot be cancelled and no other of its kind
+    /// opens, so the answer is said in the panel that asked.
+    var waiting = Waiting()
+
+    struct Waiting: Equatable {
+        /// The date panels', one for all of them. A date's refusal the panel cannot
+        /// say, the head says, so it is never missing and never drawn twice.
+        var date = PanelAnswer()
+        /// A written line's panel's. Said beneath the lines once the panel is gone.
+        var line = PanelAnswer()
+        /// The new service type panel's. Said beneath the lines once it is gone.
+        var newType = PanelAnswer()
+    }
+
+    /// Drops the refusal one panel's answer holds: it has been read, or a change
+    /// is about to be asked for that it does not answer.
+    var forgetRefusal: ((WritableKeyPath<Waiting, PanelAnswer>) -> Void)?
 
     /// Which empty time fields Dan has asked to fill in. Local to the screen and
     /// deliberately not stored: it is a state of this viewing, and reopening the
@@ -356,32 +361,35 @@ struct InvoiceScreenView: View {
                              isRecording: payment.isRecording, record: payment.record,
                              close: payment.close, edited: payment.edited)
             } else if panelIsOpen {
-                FloatingSheet(below: 0, escape: { panelIsOpen = false }) { newTypePanel }
+                FloatingSheet(below: 0, escape: cancelTheNewType) { newTypePanel }
             } else if let line = lineBeingChanged, let change = changeTheLines {
-                Self.lineSheet(line, types: presenter.serviceTypes, change: change,
-                               close: { lineBeingChanged = nil })
+                Self.lineSheet(line, types: presenter.serviceTypes, refused: waiting.line.refused,
+                               change: change, close: cancelTheLine,
+                               edited: { drop(\.line) })
             } else if let day = shootDayBeingChanged, let change = changeTheLines {
-                Self.shootDaySheet(day, booked: presenter.bookings, refused: refusedDate,
-                                   change: change, close: cancelTheDate, edited: dropTheRefusedDate)
+                Self.shootDaySheet(day, booked: presenter.bookings, refused: waiting.date.refused,
+                                   change: change, close: cancelTheDate, edited: { drop(\.date) })
             } else if anotherDateIsOpen, presenter.mayEdit, let save = dueSetter,
                       let first = presenter.dueChoices.first {
                 Self.dateSheet(AnotherDatePanel(
                     due: presenter.due, example: first.day, booked: presenter.bookings,
-                    refused: refusedDate, save: save, close: cancelTheDate,
-                    edited: dropTheRefusedDate))
+                    refused: waiting.date.refused, save: save, close: cancelTheDate,
+                    edited: { drop(\.date) }))
             } else if workDateIsOpen, let head = presenter.fromScratch,
                       let change = changeFromScratch {
                 Self.dateSheet(AnotherDatePanel(
                     asks: .workDay, due: head.workDay ?? "", example: head.today,
-                    booked: presenter.bookings, refused: refusedDate,
+                    booked: presenter.bookings, refused: waiting.date.refused,
                     save: { change(.workDay($0)) }, close: cancelTheDate,
-                    edited: dropTheRefusedDate))
+                    edited: { drop(\.date) }))
             }
         }
-        // A DATE PANEL CLOSES ON THE ANSWER, never on the press: a date that was
-        // read can still be refused by whatever writes it, and the panel is where
-        // that is said.
-        .onChange(of: datesSaved) { _, _ in closeTheDatePanels() }
+        // A PANEL CLOSES ON THE ANSWER, never on the press: a change that was read
+        // can still be refused by whatever writes it, and the panel is where that
+        // is said.
+        .onChange(of: waiting.date.saved) { _, _ in closeTheDatePanels() }
+        .onChange(of: waiting.line.saved) { _, _ in lineBeingChanged = nil }
+        .onChange(of: waiting.newType.saved) { _, _ in panelIsOpen = false }
         .onChange(of: presenter.fromScratch == nil) { _, gone in
             if gone { workDateIsOpen = false }
         }
@@ -507,7 +515,7 @@ struct InvoiceScreenView: View {
                     } else if offersALine {
                         addWord
                     }
-                    if let refusedLine { refusal(refusedLine) }
+                    if let refusedBeneathTheLines { refusal(refusedBeneathTheLines) }
                     money
                     if let question = presenter.taxQuestion { taxQuestion(question) }
                 }
@@ -539,14 +547,20 @@ struct InvoiceScreenView: View {
     /// The panel that changes one written line of a correction, as this screen
     /// floats it: over the asking panel's own veil, which its settled design draws
     /// it on. Named so the design score draws the same composition the screen does.
+    ///
+    /// IT LEAVES THE PANEL OPEN ON SAVE AND ON REMOVE: whoever hears the corrector's
+    /// answer closes it once the change is saved, and hands a refusal back as
+    /// `refused`.
     static func lineSheet(_ line: InvoiceScreenPresenter.LineChange,
                           types: [InvoiceScreenPresenter.ServiceChoice],
+                          refused: String? = nil,
                           change: @escaping (CorrectionChange) -> Void,
-                          close: @escaping () -> Void) -> some View {
+                          close: @escaping () -> Void,
+                          edited: @escaping () -> Void = {}) -> some View {
         FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
                       lift: .panel, escape: close) {
             CorrectionLinePanel(
-                line: line, types: types,
+                line: line, types: types, refused: refused,
                 save: { type, priced in
                     switch priced {
                     case .amount(let amount):
@@ -554,13 +568,9 @@ struct InvoiceScreenView: View {
                     case .hours(let hours, let rate):
                         change(.hourlyLine(line.line, type: type, hours: hours, rate: rate))
                     }
-                    close()
                 },
-                remove: {
-                    change(.removeLine(line.line))
-                    close()
-                },
-                close: close)
+                remove: { change(.removeLine(line.line)) },
+                close: close, edited: edited)
         }
     }
 
@@ -603,23 +613,33 @@ struct InvoiceScreenView: View {
     /// due date's list, which closes on the press, or a date whose panel went
     /// because the invoice changed underneath the screen.
     private var refusedDateAtRest: String? {
-        aDatePanelIsOpen ? nil : refusedDate
+        waiting.date.refusedAtRest(panelIsOpen: aDatePanelIsOpen)
     }
 
-    /// Drops the refusal being held, where one is: it has been read, or it is not
-    /// about the date now being asked for.
-    private func dropTheRefusedDate() {
-        if refusedDate != nil { forgetRefusedDate?() }
+    /// A line's or a type's refusal where no panel is open to say it. The shell
+    /// keeps only the last of them, so at most one is said.
+    private var refusedBeneathTheLines: String? {
+        refusedLine
+            ?? waiting.line.refusedAtRest(panelIsOpen: lineBeingChanged != nil && changeTheLines != nil)
+            ?? waiting.newType.refusedAtRest(panelIsOpen: panelIsOpen)
     }
 
-    /// Opens a date panel with nothing said in it: a refusal of an earlier date is
-    /// not the answer to the one about to be typed. NOT WHILE A DATE IS WITH ITS
-    /// WRITER, or that date's answer would be said in this panel.
-    private func askForADate(_ open: () -> Void) {
-        guard !dateIsOut else { return }
-        dropTheRefusedDate()
+    /// Drops the refusal one panel's answer holds, where there is one: it has been
+    /// read, or it is not about the change now being asked for.
+    private func drop(_ panel: WritableKeyPath<Waiting, PanelAnswer>) {
+        if waiting[keyPath: panel].refused != nil { forgetRefusal?(panel) }
+    }
+
+    /// Opens a panel with nothing said in it: a refusal of an earlier change is not
+    /// the answer to the one about to be typed. NOT WHILE A CHANGE OF ITS KIND IS
+    /// WITH ITS WRITER, or that change's answer would be said in this panel.
+    private func ask(_ panel: WritableKeyPath<Waiting, PanelAnswer>, _ open: () -> Void) {
+        guard waiting[keyPath: panel].mayClose else { return }
+        drop(panel)
         open()
     }
+
+    private func askForADate(_ open: () -> Void) { ask(\.date, open) }
 
     private func closeTheDatePanels() {
         anotherDateIsOpen = false
@@ -632,9 +652,23 @@ struct InvoiceScreenView: View {
     /// WRITER: the date may already be saved, and the answer to the press is what
     /// closes the panel then.
     private func cancelTheDate() {
-        guard !dateIsOut else { return }
+        guard waiting.date.mayClose else { return }
         closeTheDatePanels()
-        dropTheRefusedDate()
+        drop(\.date)
+    }
+
+    /// Cancel and Escape on a written line's panel, by the date panels' rule.
+    private func cancelTheLine() {
+        guard waiting.line.mayClose else { return }
+        lineBeingChanged = nil
+        drop(\.line)
+    }
+
+    /// Cancel and Escape on the new type panel, by the same rule.
+    private func cancelTheNewType() {
+        guard waiting.newType.mayClose else { return }
+        panelIsOpen = false
+        drop(\.newType)
     }
 
     /// How a test finds the band.
@@ -1192,7 +1226,7 @@ struct InvoiceScreenView: View {
                     // A WRITTEN LINE OF A CORRECTION OR A DRAFT CARRIES CHANGE BESIDE
                     // ITS NAME (D6, D27).
                     if let changes = row.changes, changeTheLines != nil {
-                        ActionWord(word: "Change", size: 12, press: { lineBeingChanged = changes },
+                        ActionWord(word: "Change", size: 12, press: { ask(\.line) { lineBeingChanged = changes } },
                                    spoken: "Change \(changes.name)", treatment: .heldBack)
                             .fixedSize()
                     }
@@ -1331,9 +1365,11 @@ struct InvoiceScreenView: View {
                           set: { if lineBeingAdded != nil { lineBeingAdded = $0 } }),
             types: Self.typeRows(for: presenter.serviceTypes),
             askNewType: createType == nil ? nil : {
-                typedName = ""
-                typedUsual = ""
-                panelIsOpen = true
+                ask(\.newType) {
+                    typedName = ""
+                    typedUsual = ""
+                    panelIsOpen = true
+                }
             },
             choose: { row in
                 // FOUND BACK BY THE ROW'S OWN IDENTITY rather than by position,
@@ -1447,8 +1483,8 @@ struct InvoiceScreenView: View {
                 .frame(width: 280)
                 .accessibilityLabel("What it usually charges")
                 .onSubmit(commitType)
-            if let refusedLine {
-                Text(refusedLine)
+            if let refused = waiting.newType.refused {
+                Text(refused)
                     .font(.system(size: 12))
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1456,7 +1492,7 @@ struct InvoiceScreenView: View {
             }
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
-                Button("Cancel") { panelIsOpen = false }
+                Button("Cancel", action: cancelTheNewType)
                     .buttonStyle(WholeTarget())
                     .foregroundStyle(OvationPalette.quiet)
                 Button("Create", action: commitType)
@@ -1470,9 +1506,13 @@ struct InvoiceScreenView: View {
         }
         .padding(20)
         .frame(minWidth: 344, alignment: .leading)
+        // A refusal answers the type that was typed when Create was pressed.
+        .onChange(of: typedName) { _, _ in drop(\.newType) }
+        .onChange(of: typedUsual) { _, _ in drop(\.newType) }
     }
 
-    /// Makes the type, or leaves the panel where it is.
+    /// Asks for the type, leaving the panel open until the answer: it closes once
+    /// the type is written and says a refusal where the name was typed.
     ///
     /// AN AMOUNT IT CANNOT READ IS NO AMOUNT, never a zero, which is what keeps a
     /// type that charges nothing and a type with no usual amount different things.
@@ -1480,7 +1520,6 @@ struct InvoiceScreenView: View {
         guard Self.canCreate(typedName) else { return }
         awaitingType = typedName
         createType?(typedName, Money.read(typedUsual))
-        panelIsOpen = false
     }
 
     // MARK: the money
