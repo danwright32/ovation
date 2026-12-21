@@ -6,7 +6,9 @@ import ViewInspector
 
 /// ovation#1043, ovation#1050, ovation#1056. A window a case put up is closed and
 /// released however the case ends, a window a case leaves open any other way fails
-/// that case by name, and so does a window it made that is still held once it ends.
+/// that case by name, and so does a window it made that is still held once it ends,
+/// unless AppKit handed that window its window moved event, when it is reported in
+/// the run's output instead.
 ///
 /// Each case runs a planted case through `HostedWindows.run`, the same scope
 /// `.leavesNoWindow` gives every hosted case, so what the guard records is caught
