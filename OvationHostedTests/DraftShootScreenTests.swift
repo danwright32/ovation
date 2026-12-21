@@ -342,4 +342,61 @@ struct DraftShootScreenTests {
         let at = try #require(texts.firstIndex(of: "Side by Side concert, 29 Aug 2026"))
         #expect(texts.indices.contains(at + 1) && texts[at + 1] == "Change")
     }
+
+    /// The draft's screen as the shell draws it where the draft may change, with
+    /// the platform's own time fields, which are the widest thing a row holds.
+    private static func screen(_ world: World) -> InvoiceScreenView {
+        let presenter = InvoiceScreenPresenter(invoice: world.invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                               today: today, serviceTypes: [], documentsRoot: nil)
+        return InvoiceScreenView(presenter: presenter, close: {}, setTime: { _, _, _ in }, resend: { _ in },
+                                 editingDraft: .init(change: { _ in }, askToRemoveShoot: { _, _ in }))
+    }
+
+    @Test("each shoot of a draft takes two lines: its name, its date, Change and Remove, then Ran, its times and what is billed")
+    func eachShootRowIsTwoLines() throws {
+        let world = try World()
+
+        let drawn = try Self.screen(world).inspect()
+        let lines = drawn.findAll(ViewType.HStack.self).map { line in
+            line.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        }
+
+        for (name, day) in [("Side by Side concert", "29 Aug 2026"), ("Side by Side matinee", "30 Aug 2026")] {
+            let at = try #require(lines.firstIndex(of: [name, day, "Change", "Remove"]),
+                                  "no line reads \(name), \(day), Change, Remove: \(lines.filter { $0.contains(name) })")
+            let times = try #require(lines.indices.contains(at + 1) ? lines[at + 1] : nil)
+            #expect(times.first == "Ran" && times.contains("to"), "the line under \(name) reads \(times)")
+            #expect(times.last?.contains("billed as") == true, "the line under \(name) ends \(times.last ?? "with nothing")")
+        }
+    }
+
+    /// Where the two shoots' rows draw, from the screen's left edge to past the end
+    /// of the longer name line, in the screen's points.
+    private static let nameLines = CGRect(x: 0, y: 66, width: 360, height: 94)
+
+    @Test("at the smallest window each shoot's name, date, Change and Remove draw as they do at the settled width, none cut short")
+    func theShootNamesAreWholeAtTheSmallestWindow() throws {
+        let world = try World()
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "ovation-draft-shoot-rows-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        // The width beside the rail in the window the design settles on, then in
+        // the smallest window the app allows.
+        let widths = [CGFloat(856), OvationWindow.minimumWidth - OvationWindow.railWidth]
+        var rows: [[UInt8]] = []
+        for width in widths {
+            let file = directory.appending(path: "rows-\(Int(width)).png")
+            try OffscreenShot.capture(Self.screen(world),
+                                      size: CGSize(width: width, height: OvationWindow.minimumHeight),
+                                      scheme: .light, to: file)
+            rows.append(try OffscreenShot.bytes(of: Self.nameLines, in: file, drawnAt: width))
+        }
+        // Compared outside the expectation, which would otherwise print both pictures.
+        let holdsWords = Set(rows[0]).count > 2
+        #expect(holdsWords, "the region compared holds no words, so the comparison says nothing")
+        let drawTheSame = rows[0] == rows[1]
+        #expect(drawTheSame, "a shoot's name line draws differently at the smallest window than at the settled width")
+    }
 }

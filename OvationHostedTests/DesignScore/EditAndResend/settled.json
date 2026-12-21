@@ -1,6 +1,6 @@
 {
  "title": "Ovation, correcting a sent invoice",
- "intro": "For Dan, correcting an invoice the client already has: it is corrected in place, keeps its number and its payments, and the client gets the corrected copy (ovation#46). Drawn inside the settled invoice window and on the settled PDF page, from invoice 1042, sent on 12 Sep for 555.26 and paid in full, whose correction ends the shoot half an hour later, at 9:00 PM, taking it to 691.36. Settled over seven rounds on 2026-12-14 (ovation#948). Approved by Dan. Three frames added on 2026-12-16 for a line billed by the hour and for removing a shoot (ovation#995, #992), each settled in a round of its own and approved by Dan. Three frames added on 2026-12-18 for a draft with two shoots (ovation#1053), settled in two rounds and approved by Dan; the two-shoot correction's fixture was corrected then, to a sent total of 1,099.64, paid in full. On 2026-12-20 Change on each draft shoot's date, which those three frames already drew, was given a decision and a check of its own (ovation#1091), after Dan decided to build it; no frame changed. The earlier rounds were under the versions Dan picked on offers toolu_01Bjorvn8PyfBJBwzciCmji4 and toolu_013QSdvgzfVL4a5HoBmXKHZ5.",
+ "intro": "For Dan, correcting an invoice the client already has: it is corrected in place, keeps its number and its payments, and the client gets the corrected copy (ovation#46). Drawn inside the settled invoice window and on the settled PDF page, from invoice 1042, sent on 12 Sep for 555.26 and paid in full, whose correction ends the shoot half an hour later, at 9:00 PM, taking it to 691.36. Settled over seven rounds on 2026-12-14 (ovation#948). Approved by Dan. Three frames added on 2026-12-16 for a line billed by the hour and for removing a shoot (ovation#995, #992), each settled in a round of its own and approved by Dan. Three frames added on 2026-12-18 for a draft with two shoots (ovation#1053), settled in two rounds and approved by Dan; the two-shoot correction's fixture was corrected then, to a sent total of 1,099.64, paid in full. On 2026-12-20 Change on each draft shoot's date, which those three frames already drew, was given a decision and a check of its own (ovation#1091), after Dan decided to build it; no frame changed. The same day a round settled every shoot's row as two lines, its name line then its times line, on drafts and corrections alike (ovation#1091); f14 to f18 were drawn again. The earlier rounds were under the versions Dan picked on offers toolu_01Bjorvn8PyfBJBwzciCmji4 and toolu_013QSdvgzfVL4a5HoBmXKHZ5.",
  "requirements": [
   {
    "number": "11a",
@@ -48,11 +48,11 @@
   },
   {
    "number": "11l",
-   "text": "On an invoice with several shoots each shoot's row ends with Remove, which asks first, naming the shoot and its date, the line that comes off and the total it becomes, with Keep it and Remove the shoot; the header names the first shoot and how many more (ovation#992)."
+   "text": "On an invoice with several shoots each shoot's row carries Remove, which asks first, naming the shoot and its date, the line that comes off and the total it becomes, with Keep it and Remove the shoot; the header names the first shoot and how many more (ovation#992)."
   },
   {
    "number": "11r",
-   "text": "On a draft with several shoots each shoot's row ends with Remove and each written line carries Change, as on a correction, including the hours panel for a line billed by the hour; a draft shows no band, no payment and no owed line (ovation#1053)."
+   "text": "On a draft with several shoots each shoot's row carries Remove and each written line carries Change, as on a correction, including the hours panel for a line billed by the hour; a draft shows no band, no payment and no owed line (ovation#1053)."
   },
   {
    "number": "11s",
@@ -61,6 +61,10 @@
   {
    "number": "11u",
    "text": "Each shoot's date on a draft carries Change, as on a correction, which opens the date panel; a new date moves that shoot alone, dates the invoice from its earliest shoot and moves its due date by the same number of days (ovation#1091)."
+  },
+  {
+   "number": "11v",
+   "text": "Every shoot's row on an invoice with several shoots, a draft or a correction, takes two lines at every window width: the shoot's name, its date, Change and Remove where the row has one, then Ran, the start and end times and the billed sentence; a shoot's name and date are never cut short (ovation#1091)."
   }
  ],
  "chromes": [
@@ -470,14 +474,14 @@
   },
   {
    "id": "D23",
-   "decision": "Each shoot's row ends with Remove",
-   "why": "Round on 2026-12-16 (ovation#992): In the shoot's row, so it is plain which shoot comes off.",
+   "decision": "Each shoot's row carries Remove, at the end of its name line",
+   "why": "Round on 2026-12-16 (ovation#992): In the shoot's row, so it is plain which shoot comes off. The row became two lines on 2026-12-20 (D36), and Remove stayed with the name.",
    "requirement": "11l",
    "frames": [
     "f14",
     "f15"
    ],
-   "check": "Each of the two shoot rows ends with a Remove button."
+   "check": "Each of the two shoot rows carries a Remove button at the end of its name line."
   },
   {
    "id": "D24",
@@ -512,14 +516,14 @@
   },
   {
    "id": "D27",
-   "decision": "On a draft with several shoots each shoot's row ends with Remove and each written line carries Change, as on a correction",
+   "decision": "On a draft with several shoots each shoot's row carries Remove and each written line carries Change, as on a correction",
    "why": "Dan picked the version that covers drafts too (2026-12-17), so a draft is edited with the correction's controls.",
    "requirement": "11r",
    "frames": [
     "f16",
     "f17"
    ],
-   "check": "Each of the two shoot rows ends with a Remove button, and Gallery prints and Album design each carry Change."
+   "check": "Each of the two shoot rows carries a Remove button, and Gallery prints and Album design each carry Change."
   },
   {
    "id": "D28",
@@ -596,6 +600,20 @@
     "f18"
    ],
    "check": "Each of the two shoot rows reads the shoot's name, then its date, then a Change button."
+  },
+  {
+   "id": "D36",
+   "decision": "Every shoot's row takes two lines at every window width, on a draft and on a correction with several shoots: the shoot's name, its date, Change and Remove, then Ran, the two times and the billed sentence",
+   "why": "Round 1 on 2026-12-20 (ovation#1091): Dan picked Name line, times line, then Everywhere, after the one wrapping row cut the shoots' names short and wrapped the sentence to four lines in the smallest window.",
+   "requirement": "11v",
+   "frames": [
+    "f14",
+    "f15",
+    "f16",
+    "f17",
+    "f18"
+   ],
+   "check": "Each of the two shoot rows is two lines: the first reads the shoot's name, its date, Change and Remove, and the second Ran, the start time, to, the end time and the billed sentence."
   }
  ],
  "exceptions": []

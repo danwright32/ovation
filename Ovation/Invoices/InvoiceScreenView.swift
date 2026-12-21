@@ -958,52 +958,69 @@ struct InvoiceScreenView: View {
         if !presenter.shoots.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(presenter.shoots) { shoot in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if presenter.shoots.count > 1 {
-                            Text(shoot.name)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(OvationPalette.quiet)
-                                .lineLimit(1)
-                            // With more than one shoot the head names only the first,
-                            // so each is redated in its own row, beside its date.
-                            if let day = shootDay(of: shoot) {
-                                Text(day.day)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(OvationPalette.quiet)
-                                    .fixedSize()
-                                changeDay(day)
-                            }
-                        }
-                        Text("Ran").font(.system(size: 12.5))
-                            .foregroundStyle(OvationPalette.quiet)
-                        timeField(shoot, .start, shoot.start, label: "Start time")
-                        Text("to").font(.system(size: 12.5))
-                            .foregroundStyle(OvationPalette.quiet)
-                        timeField(shoot, .end, shoot.end, label: "End time")
-                        if !shoot.derived.isEmpty {
-                            Text(shoot.derived)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(OvationPalette.quiet)
-                        }
-                        // EACH SHOOT'S ROW ENDS WITH REMOVE (D23), so it is plain
-                        // which shoot comes off; the only shoot has none.
-                        if let day = shootDay(of: shoot), day.removal != nil,
-                           let ask = correcting?.askToRemoveShoot {
-                            ActionWord(word: "Remove", size: 12, press: { ask(day) },
-                                       spoken: "Remove \(day.name)", treatment: .heldBack)
-                                .fixedSize()
-                                .padding(.leading, 6)
-                        }
-                        if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
-                            ActionWord(word: "Remove", size: 12, press: { ask(shoot.charged, removal) },
-                                       spoken: "Remove \(shoot.name)", treatment: .heldBack)
-                                .fixedSize()
-                                .padding(.leading, 6)
-                        }
+                    // TWO LINES AT EVERY WIDTH (D36), so the name line never shares
+                    // its width with the time fields and the sentence, which is
+                    // what cut a name short in the smallest window.
+                    VStack(alignment: .leading, spacing: 3) {
+                        if presenter.shoots.count > 1 { nameLine(shoot) }
+                        timesLine(shoot)
                     }
                 }
             }
             .padding(.top, 8)
+        }
+    }
+
+    /// One of several shoots' first line: its name, its date, Change, and Remove
+    /// where the shoot may come off. The only shoot has none, since the head names it.
+    private func nameLine(_ shoot: InvoiceScreenPresenter.TimedShoot) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // A name too long for the line wraps, so it is never cut short.
+            Text(shoot.name)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+            // With more than one shoot the head names only the first,
+            // so each is redated in its own row, beside its date.
+            if let day = shootDay(of: shoot) {
+                Text(day.day)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OvationPalette.quiet)
+                    .fixedSize()
+                changeDay(day)
+            }
+            // EACH SHOOT'S NAME LINE CARRIES REMOVE (D23), so it is plain
+            // which shoot comes off.
+            if let day = shootDay(of: shoot), day.removal != nil,
+               let ask = correcting?.askToRemoveShoot {
+                ActionWord(word: "Remove", size: 12, press: { ask(day) },
+                           spoken: "Remove \(day.name)", treatment: .heldBack)
+                    .fixedSize()
+                    .padding(.leading, 6)
+            }
+            if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
+                ActionWord(word: "Remove", size: 12, press: { ask(shoot.charged, removal) },
+                           spoken: "Remove \(shoot.name)", treatment: .heldBack)
+                    .fixedSize()
+                    .padding(.leading, 6)
+            }
+        }
+    }
+
+    /// A shoot's times: Ran, when it started, to, when it ended, then what is billed.
+    private func timesLine(_ shoot: InvoiceScreenPresenter.TimedShoot) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("Ran").font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+            timeField(shoot, .start, shoot.start, label: "Start time")
+            Text("to").font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+            timeField(shoot, .end, shoot.end, label: "End time")
+            if !shoot.derived.isEmpty {
+                Text(shoot.derived)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OvationPalette.quiet)
+            }
         }
     }
 
