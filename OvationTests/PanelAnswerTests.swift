@@ -1,8 +1,7 @@
 import Testing
 
-/// ovation#1014. What every panel that asks for a change waits on, as one value, so
-/// the date panels, a line's panel and the new type panel open, close and say a
-/// refusal by the same rules.
+/// What every panel that asks for a change waits on, as one value, so every such
+/// panel opens, closes and says a refusal by the same rules.
 struct PanelAnswerTests {
 
     @Test("nothing is out, refused or saved before anything is asked")

@@ -276,9 +276,7 @@ enclosing suite's.
 
 RULE FIFTEEN, A PANEL CLOSED AS IT ASKS FOR A CHANGE (ovation#1014). A panel that
 closes in the same breath it hands a change away has nowhere to say the refusal
-that comes back, and what was typed in it is gone with it. A correction's line
-panel did exactly that while the date panels beside it waited (ovation#994), and
-the new service type panel did too, found by this rule on its first run. The rule
+that comes back, and what was typed in it is gone with it. The rule
 reads each closure or function body, the branches of an `if` or a `switch` in it
 counted as its own, and refuses one that both closes a panel and calls a closure
 the same file declares as returning nothing, which is how a panel hands a change
