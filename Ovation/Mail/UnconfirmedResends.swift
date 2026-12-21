@@ -16,10 +16,10 @@
 // known to have gone near that moment whose Message-ID Gmail did not report, leave
 // it as it is: either could be the other send.
 //
-// FINDING NOTHING NEVER REMOVES THE ROW (Dan, 2026-12-21). This search has not been
-// run against a real mailbox, so an empty answer could be a search Gmail reads
-// differently from how it was written, and removing on it would take the PDF of a
-// send that went. Only Gmail refusing the send removes a row, in `InvoiceSender`.
+// FINDING NOTHING NEVER REMOVES THE ROW. An empty answer could be a search Gmail
+// reads differently from how it was written, and removing on it would take the PDF
+// of a send that went. Only Gmail refusing the send removes a row, in
+// `InvoiceSender`.
 //
 // NOTHING IS WRITTEN UNTIL THE PROBE HAS PASSED, as for every reading of Gmail in
 // the pass, and nothing while the send may still be under way in this session.
