@@ -22,14 +22,24 @@ struct ClientBooking: Equatable, Identifiable, Sendable {
 
     /// Every shoot this client has booked, earliest first.
     ///
-    /// A booking is read through the invoices still open. One whose only invoice
-    /// was canceled or deleted marks no day; canceled and drafted again, it is
-    /// read from the draft that replaced it.
+    /// A booking is read through the invoices still open and the deleted drafts,
+    /// since deleting a draft does not call the shoot off. One whose only
+    /// invoice was canceled marks no day. Where one booking is on an open invoice
+    /// and a deleted draft, the open one's day and times are marked.
     static func of(_ client: Client?) -> [ClientBooking] {
         guard let client else { return [] }
         var seen = Set<String>()
-        return client.invoices.filter { $0.closure == nil }.flatMap(\.shoots)
-            .compactMap { shoot -> (booking: ClientBooking, starts: Date)? in
+        return client.invoices
+            .compactMap { invoice -> (shoots: [Shoot], open: Bool)? in
+                switch invoice.closure {
+                case nil: return (invoice.shoots, true)
+                case .deleted: return (invoice.shoots, false)
+                case .cancelled: return nil
+                }
+            }
+            .flatMap { invoice in invoice.shoots.map { (shoot: $0, open: invoice.open) } }
+            .compactMap { found -> (booking: ClientBooking, starts: Date, open: Bool)? in
+                let shoot = found.shoot
                 guard let key = shoot.bookingKey, let when = shoot.when else { return nil }
                 var times: String?
                 var starts = when.day.instant
@@ -43,13 +53,18 @@ struct ClientBooking: Equatable, Identifiable, Sendable {
                     times = BusinessCalendar.clockSpan(from: startsAt.instant, to: endsAt)
                     starts = startsAt.instant
                 }
-                return (ClientBooking(id: key, day: when.day, name: shoot.name, times: times), starts)
+                return (ClientBooking(id: key, day: when.day, name: shoot.name, times: times),
+                        starts, found.open)
             }
+            // Open first, so the de-duplication keeps an open invoice's shoot over a
+            // deleted draft's, whichever day comes first; then earliest first.
+            .sorted { ($0.open ? 0 : 1, $0.booking.day.dayKey, $0.starts, $0.booking.id)
+                < ($1.open ? 0 : 1, $1.booking.day.dayKey, $1.starts, $1.booking.id) }
+            .filter { seen.insert($0.booking.id).inserted }
             .sorted {
                 ($0.booking.day.dayKey, $0.starts, $0.booking.id)
                     < ($1.booking.day.dayKey, $1.starts, $1.booking.id)
             }
-            .filter { seen.insert($0.booking.id).inserted }
             .map(\.booking)
     }
 }

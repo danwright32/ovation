@@ -142,14 +142,12 @@ struct ClientBookingTests {
         #expect(ClientBooking.of(world.client).map(\.id) == ["A", "C", "B", "D"])
     }
 
-    @Test("a booking whose only invoice is canceled or deleted marks no day, and one that is also on an open invoice still does")
+    @Test("a booking whose only invoice is canceled marks no day, and one canceled and drafted again is marked from the draft that replaced it")
     func aBookingOnACanceledInvoiceIsNotMarked() throws {
         let world = try World()
         let closedOn = try Self.day("2026-09-01")
         let canceled = world.invoice("Gala", when: .dayOnly(try Self.day("2026-08-08")), booking: "A")
         canceled.closure = .cancelled(on: closedOn, reason: "The gala was called off")
-        let deleted = world.invoice("Open day", when: .dayOnly(try Self.day("2026-08-15")), booking: "B")
-        deleted.closure = .deleted(on: closedOn, reason: "Never billed")
         // Canceled and drafted again: the same booking on the invoice that replaced it.
         let replaced = world.invoice("Concert", when: .dayOnly(try Self.day("2026-08-22")), booking: "C")
         replaced.closure = .cancelled(on: closedOn, reason: "Sent to the wrong address")
@@ -160,5 +158,38 @@ struct ClientBookingTests {
 
         #expect(booked.map(\.id) == ["C", "D"])
         #expect(booked.map(\.day.dayKey) == ["2026-08-22", "2026-08-29"])
+    }
+
+    @Test("a shoot whose draft was deleted is still marked booked, because deleting a draft does not call the shoot off")
+    func aDeletedDraftsShootIsMarked() throws {
+        let world = try World()
+        let deleted = world.invoice("Open day", when: .dayOnly(try Self.day("2026-08-15")), booking: "B")
+        deleted.closure = .deleted(on: try Self.day("2026-09-01"), reason: "Never billed")
+        world.invoice("Side by Side concert", when: .dayOnly(try Self.day("2026-08-29")), booking: "D")
+
+        let booked = ClientBooking.of(world.client)
+
+        #expect(booked.map(\.id) == ["B", "D"])
+        #expect(booked.map(\.day.dayKey) == ["2026-08-15", "2026-08-29"])
+    }
+
+    @Test("a booking deleted and drafted again on another day is marked once, on the open draft's day with its times, though the deleted draft's day comes first")
+    func aRedraftedBookingIsMarkedOnTheOpenDraftsDay() throws {
+        let world = try World()
+        let deleted = world.invoice("Concert", when: .dayOnly(try Self.day("2026-08-15")), booking: "C")
+        let old = try #require(deleted.shoots.first)
+        old.bookedStartsAt = try Self.instant("2026-08-15T14:00:00Z")
+        old.bookedEndsAt = try Self.instant("2026-08-15T15:00:00Z")
+        deleted.closure = .deleted(on: try Self.day("2026-09-01"), reason: "Redoing it")
+        let open = world.invoice("Concert", when: .dayOnly(try Self.day("2026-08-22")), booking: "C")
+        let shoot = try #require(open.shoots.first)
+        // 7:00 to 9:00 PM on 22 Aug in New York.
+        shoot.bookedStartsAt = try Self.instant("2026-08-22T23:00:00Z")
+        shoot.bookedEndsAt = try Self.instant("2026-08-23T01:00:00Z")
+
+        let booked = ClientBooking.of(world.client)
+
+        #expect(booked == [ClientBooking(id: "C", day: try Self.day("2026-08-22"),
+                                         name: "Concert", times: "7:00 to 9:00 PM")])
     }
 }
