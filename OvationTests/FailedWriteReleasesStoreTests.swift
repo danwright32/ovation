@@ -17,8 +17,8 @@ import Testing
 /// fails, so its cascades and nullified inverses are pending when it is let go.
 /// The `none` failure is the control: the same write saved, which must release the
 /// store too, so a hold read in a failing case belongs to the failure. A delete
-/// that saves is not a control here, because it holds the store in about one run
-/// in five on its own, which is not what this suite measures.
+/// that saves is not a control here, because it can hold the store open on its
+/// own, which is not what this suite measures (ovation#1144).
 ///
 /// A FAILED WRITE MUST ALSO LEAVE THE STORE AS IT WAS, after a later save on the
 /// same store, since letting go of it must not leave anything for that save.
