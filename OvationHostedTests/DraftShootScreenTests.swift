@@ -4,9 +4,9 @@ import Testing
 import ViewInspector
 @testable import Ovation
 
-/// ovation#1053, PRD 11r and 11s. A draft's shoots and written lines changed the way
-/// Dan changes them: the draft opened from its row, Remove and Change pressed on its
-/// own screen, and each answer written by the real writer to a real store.
+/// ovation#1053 and ovation#1091, PRD 11r and 11s. A draft's shoots and written lines
+/// changed the way Dan changes them: the draft opened from its row, Remove and Change
+/// pressed on its own screen, and each answer written by the real writer to a real store.
 ///
 /// IT STARTS AT `RootView`, for the reason `CorrectionScreenTests` gives: the writer
 /// travels from the app through `RootView` and `ShellView` as a closure, and a layer
@@ -86,6 +86,10 @@ struct DraftShootScreenTests {
         var presenter: InvoiceScreenPresenter?
         var asking: AskingPanelContent?
         var linePanel: CorrectionLinePanel?
+        var datePanel: AnotherDatePanel?
+        var texts: [String] = []
+        /// What a screen reader says for each button that says more than its word.
+        var spoken: [String] = []
     }
 
     private static func look(at shell: ShellView) async throws -> Seen {
@@ -99,6 +103,9 @@ struct DraftShootScreenTests {
             seen.presenter = try screen.actualView().presenter
             seen.asking = try? screen.find(AskingPanel.self).actualView().content
             seen.linePanel = try? screen.find(CorrectionLinePanel.self).actualView()
+            seen.datePanel = try? screen.find(AnotherDatePanel.self).actualView()
+            seen.texts = screen.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            seen.spoken = screen.findAll(ViewType.Button.self).compactMap { try? $0.accessibilityLabel().string() }
         }
         return seen
     }
@@ -215,5 +222,124 @@ struct DraftShootScreenTests {
         #expect(gone.linePanel == nil)
         let stored = try #require(try world.invoices().first)
         #expect(!stored.lineItems.contains { $0.summary == "Gallery prints" })
+    }
+
+    @Test("each shoot of a draft reads its name, then its date, then Change, spoken with the shoot's name")
+    func eachShootDateCarriesChange() async throws {
+        let world = try World()
+        let shell = try await Self.opened(world)
+        defer { ViewHosting.expel() }
+
+        let seen = try await Self.look(at: shell)
+
+        #expect(seen.spoken.filter { $0.hasPrefix("Change the date of ") }
+                == ["Change the date of Side by Side concert", "Change the date of Side by Side matinee"])
+        for (name, day) in [("Side by Side concert", "29 Aug 2026"), ("Side by Side matinee", "30 Aug 2026")] {
+            let at = try #require(seen.texts.firstIndex(of: name), "the draft draws no row for \(name)")
+            #expect(Array(seen.texts[at...].prefix(3)) == [name, day, "Change"])
+        }
+    }
+
+    @Test("Change on a draft shoot's date opens When the shoot was on that shoot's day, and Save moves that shoot alone")
+    func changeMovesOnlyThatShoot() async throws {
+        let world = try World()
+        let shell = try await Self.opened(world)
+        defer { ViewHosting.expel() }
+        let before = try #require(try world.invoices().first)
+        let lines = before.lineItems.map(\.summary).sorted()
+        let total = try await Self.look(at: shell).presenter?.money.first { $0.label == "Total" }?.value
+
+        try await Self.press(spoken: "Change the date of Side by Side matinee", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.datePanel != nil }
+        let panel = try #require(opened.datePanel, "Change opened no panel")
+        #expect(panel.asks == .shootDay)
+        #expect(opened.texts.contains("When the shoot was"))
+        #expect(panel.due == "30 Aug 2026")
+        #expect(try world.invoices().first?.orderedShoots.last?.when?.day.dayKey == "2026-08-30", "opening the panel moved the shoot")
+
+        // As the panel's own Save does once it has read the date: it hands the day
+        // over and leaves closing to the answer.
+        panel.save(try #require(BusinessCalendar.day(forKey: "2026-09-05")))
+        let moved = try await Self.wait(in: shell) {
+            $0.datePanel == nil && $0.texts.contains("5 Sep 2026")
+        }
+
+        #expect(moved.datePanel == nil, "a shoot day the writer accepted left its panel open")
+        let stored = try #require(try world.invoices().first)
+        #expect(stored.orderedShoots.map(\.name) == ["Side by Side concert", "Side by Side matinee"])
+        #expect(stored.orderedShoots.map { $0.when?.day.dayKey } == ["2026-08-29", "2026-09-05"])
+        #expect(stored.orderedShoots.map(\.shotFrom) == [ClockTime("19:00"), ClockTime("14:00")])
+        #expect(stored.orderedShoots.last?.bookingKey != nil, "the moved shoot lost its booking")
+        #expect(stored.invoiceDate?.dayKey == "2026-08-29")
+        #expect(stored.dueDate?.dayKey == "2026-09-12")
+        #expect(stored.lineItems.map(\.summary).sorted() == lines)
+        #expect(moved.presenter?.money.first { $0.label == "Total" }?.value == total)
+        #expect(try world.invoices().count == 1)
+    }
+
+    @Test("a date saved for a draft's shoot that has since come off is refused in the panel, which stays open, and no shoot moves")
+    func aRefusedShootDayStaysInThePanel() async throws {
+        let world = try World()
+        let shell = try await Self.opened(world)
+        defer { ViewHosting.expel() }
+
+        try await Self.press(spoken: "Change the date of Side by Side matinee", in: shell)
+        let opened = try await Self.wait(in: shell) { $0.datePanel != nil }
+        let panel = try #require(opened.datePanel, "Change opened no panel")
+        let matinee = try #require(opened.presenter?.shoots.last?.charged)
+        // The shoot comes off underneath the screen, as a second window's answer
+        // would take it.
+        try await DraftChargesWriter(modelContainer: world.container)
+            .make(.bookedShoot(matinee, .neverBill), on: world.id, day: Self.today)
+
+        panel.save(try #require(BusinessCalendar.day(forKey: "2026-09-05")))
+        let refused = try await Self.wait(in: shell) { $0.datePanel?.refused != nil }
+
+        #expect(refused.datePanel?.refused == InvoiceChargesRefusal.noSuchShoot.draftSentence)
+        let kept = try #require(try world.invoices().first { $0.persistentModelID == world.id })
+        #expect(kept.orderedShoots.map { $0.when?.day.dayKey } == ["2026-08-29"])
+        #expect(kept.invoiceDate?.dayKey == "2026-08-29")
+    }
+
+    @Test("a draft drawn with nothing to write it carries no Change on a shoot's date")
+    func noChangeWhereNothingWritesTheDraft() throws {
+        let world = try World()
+        let presenter = InvoiceScreenPresenter(invoice: world.invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                               today: Self.today, serviceTypes: [], documentsRoot: nil)
+        try #require(presenter.draftShootDays.count == 2, "the draft offers no shoot day, so this proves nothing")
+
+        let drawn = try InvoiceScreenView(presenter: presenter, close: {}, resend: { _ in }).inspect()
+        let spoken = drawn.findAll(ViewType.Button.self).compactMap { try? $0.accessibilityLabel().string() }
+
+        #expect(!spoken.contains { $0.hasPrefix("Change the date of ") })
+    }
+
+    @Test("a draft's only shoot carries Change beside its date under the client's name")
+    func theOnlyShootCarriesChange() throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        context.insert(client)
+        let invoice = Invoice(client: client, kind: .photography,
+                              invoiceDate: try #require(BusinessCalendar.day(forKey: "2026-08-29")),
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        context.insert(invoice)
+        let shoot = Shoot(name: "Side by Side concert",
+                          when: .dayOnly(try #require(BusinessCalendar.day(forKey: "2026-08-29"))),
+                          venue: "Cedar Hill Arts Center")
+        invoice.add(shoot)
+        invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 250), describedAs: "Photography", for: shoot))
+        try context.save()
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                               today: Self.today, serviceTypes: [], documentsRoot: nil)
+
+        let drawn = try InvoiceScreenView(presenter: presenter, close: {}, resend: { _ in },
+                                          editingDraft: .init(change: { _ in }, askToRemoveShoot: { _, _ in })).inspect()
+        let texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        let spoken = drawn.findAll(ViewType.Button.self).compactMap { try? $0.accessibilityLabel().string() }
+
+        #expect(spoken.filter { $0.hasPrefix("Change the date of ") } == ["Change the date of Side by Side concert"])
+        let at = try #require(texts.firstIndex(of: "Side by Side concert, 29 Aug 2026"))
+        #expect(texts.indices.contains(at + 1) && texts[at + 1] == "Change")
     }
 }

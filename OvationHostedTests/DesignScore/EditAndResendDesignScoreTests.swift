@@ -64,7 +64,7 @@ struct EditAndResendDesignScoreTests {
     /// verified elsewhere, by `DraftChargesWriterTests` and `DraftScreenPresenterTests`.
     static let builtHere = ["D1", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
                             "D11", "D12", "D13", "D14", "D15", "D21", "D22", "D23", "D24",
-                            "D25", "D26", "D27", "D28", "D29", "D30", "D34"]
+                            "D25", "D26", "D27", "D28", "D29", "D30", "D34", "D35"]
 
     /// What the settled design's own spec says of its frames and decisions.
     @MainActor
@@ -371,6 +371,21 @@ struct EditAndResendDesignScoreTests {
         var besides: [String] { texts.filter { !buttons.contains($0) } }
     }
 
+    /// D35 on one draft frame: each of the two shoot rows reads the shoot's name, then
+    /// its date, then Change.
+    private static func changeOnEachShootDate(_ words: Words, _ fixture: EditAndResendFixture) -> DesignScoreCheck {
+        let rows = [[fixture.shootName, fixture.shootDate, "Change"],
+                    ["Side by Side matinee", "30 Aug 2026", "Change"]]
+        let read = rows.map { row in
+            words.texts.firstIndex(of: row[0]).map { Array(words.texts[$0...].prefix(3)) } ?? []
+        }
+        let spoken = words.spoken.filter { $0.hasPrefix("Change the date of ") }
+        return DesignScoreCheck(
+            "D35",
+            ok: read == rows && spoken == rows.map { "Change the date of \($0[0])" },
+            detail: "the shoot rows start \(read) and their Change buttons are spoken as \(spoken)")
+    }
+
     /// The design's check for each decision this issue builds, on one frame.
     private static func checks(_ draws: String, now: Waiting,
                                fixture: EditAndResendFixture) throws -> [DesignScoreCheck] {
@@ -550,13 +565,14 @@ struct EditAndResendDesignScoreTests {
         case "draft-shoots", "draft-ask":
             let words = try Words(draftScreen(now.draft))
             let removes = words.spoken.filter { $0.hasPrefix("Remove ") }
-            let changes = words.spoken.filter { $0.hasPrefix("Change ") }
+            let changes = words.spoken.filter { $0.hasPrefix("Change ") && !$0.hasPrefix("Change the date of ") }
             var checks = [DesignScoreCheck(
                 "D27",
                 ok: removes == ["Remove \(fixture.shootName)", "Remove Side by Side matinee"]
                     && words.buttons.filter { $0 == "Remove" }.count == 2
                     && changes == ["Change \(fixture.extra.name)", "Change \(fixture.second.name)"],
-                detail: "the Remove buttons are spoken as \(removes) and the Change buttons as \(changes)")]
+                detail: "the Remove buttons are spoken as \(removes) and the Change buttons as \(changes)"),
+                          changeOnEachShootDate(words, fixture)]
             if draws == "draft-shoots" {
                 let labels = now.draft.money.map(\.label)
                 let banded = words.texts.contains { $0.hasPrefix("Correction to") }
@@ -595,7 +611,8 @@ struct EditAndResendDesignScoreTests {
                 "D34",
                 ok: labels == ["Hours", "Rate"] && typed == ["2", "75.00"] && !order.contains(-1)
                     && order == order.sorted(),
-                detail: "the fields are \(labels) holding \(typed); besides its buttons the panel reads \(words.besides)")]
+                detail: "the fields are \(labels) holding \(typed); besides its buttons the panel reads \(words.besides)"),
+                    changeOnEachShootDate(try Words(draftScreen(now.draftHourly)), fixture)]
         default:
             return []
         }

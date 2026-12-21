@@ -528,6 +528,11 @@ final class InvoiceScreenPresenter {
     /// unsent draft, and without the only shoot, which stays.
     let draftRemovals: [UUID: ShootRemoval]
 
+    /// Each shoot's day on a draft that may still change, in the shoots' order, with
+    /// the word that changes it (ovation#1091, PRD 11u). Empty on anything but an
+    /// unsent draft. `removal` is nil on each: a draft's Remove is `draftRemovals`'.
+    let draftShootDays: [Correcting.ShootDay]
+
     struct Correcting: Equatable {
         /// One shoot's day, with the word that changes it.
         struct ShootDay: Identifiable, Equatable {
@@ -753,6 +758,9 @@ final class InvoiceScreenPresenter {
                 found[shoot.id] = Self.removal(of: shoot, from: drawn.charges, onADraft: true)
             }
             : [:]
+        draftShootDays = draftMayChange
+            ? drawn.shoots.map { Self.shootDay(of: $0.shoot, today: today, removal: nil) }
+            : []
         fromScratch = invoice.isADraftFromScratch
             ? FromScratchHead(
                 clients: clients.map { read in
@@ -977,12 +985,8 @@ final class InvoiceScreenPresenter {
             bandSends: bandSends,
             mayChange: mayChange,
             shootDays: mayChange ? drawn.shoots.map { timed in
-                let day = timed.shoot.when?.day
-                return Correcting.ShootDay(
-                    shoot: timed.shoot.id, name: timed.shoot.name,
-                    day: day.flatMap(BusinessCalendar.shortDate) ?? "",
-                    example: day ?? today,
-                    removal: removal(of: timed.shoot, from: drawn.charges, onADraft: false))
+                shootDay(of: timed.shoot, today: today,
+                         removal: removal(of: timed.shoot, from: drawn.charges, onADraft: false))
             } : [],
             discardQuestion: CorrectInvoice.discardQuestion(number: invoice.number),
             discardConsequence: CorrectInvoice.discardConsequence(number: invoice.number, total: told),
@@ -993,6 +997,16 @@ final class InvoiceScreenPresenter {
             wentOutQuestion: CorrectInvoice.wentOutQuestion(number: invoice.number),
             foot: foot,
             accepted: accepted)
+    }
+
+    /// One shoot's day as the word that changes it reads it, on a correction and on a
+    /// draft alike.
+    private static func shootDay(of shoot: InvoiceCharges.Shoot, today: BusinessDate,
+                                 removal: ShootRemoval?) -> Correcting.ShootDay {
+        let day = shoot.when?.day
+        return Correcting.ShootDay(shoot: shoot.id, name: shoot.name,
+                                   day: day.flatMap(BusinessCalendar.shortDate) ?? "",
+                                   example: day ?? today, removal: removal)
     }
 
     /// What Remove asks of one shoot (D24, D29, D33): the shoot and its date, every
