@@ -304,8 +304,8 @@ declaration (`var sentMessages:`), which is not a read. Every line in
 `["shapes"]` is planted and refused, and every one in `["allowed"]` passes (L1).
 
 Its known gaps, stated rather than discovered: a read through a key path built
-at run time, a `@Query`, or a fetch of every model by `Schema` is not seen, and
-none of those is used in the app today.
+at run time, a `@Query`, or a fetch of every model by `Schema` is not seen, so
+adding any of those reads around the door unrefused.
 
 WHAT IT NEVER PRINTS: the source line. It reports the file, the line number and
 the type name only. Printing the line would put whatever that line says into

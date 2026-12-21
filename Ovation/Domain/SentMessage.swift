@@ -117,7 +117,8 @@ extension OvationSchemaV18 {
         /// When Ovation began a reminder or a copy Gmail has not yet been heard to
         /// take, or nil on a message known to have gone (schema version 18). While
         /// it is set, `sentAt` holds the same moment, because nothing says when the
-        /// message left, and no door at the foot of this file hands the row out.
+        /// message left. The counting doors at the foot of this file leave the row
+        /// out; only the record keepers' doors hand it out, and never as sent.
         var unconfirmedSince: Date?
         /// The thread a reminder waiting on Gmail was sent into, the only thread
         /// the hourly look accepts it from. Never written into `gmailThreadID`,
