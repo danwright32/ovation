@@ -98,8 +98,10 @@ enum UnusedPDFs {
 
     static func uncheckedSentence(_ error: any Error) -> String {
         if case DocumentStoreError.recordsNameNoDocument(let found) = error {
-            return "Nothing in Ovation uses any PDF, yet its documents folder holds \(found), so Ovation moved "
-                + "none to the Trash in case its records are not the ones those PDFs belong to. "
+            let held = found == 1 ? "1 PDF" : "\(found) PDFs"
+            let belong = found == 1 ? "the one that PDF belongs to" : "the ones those PDFs belong to"
+            return "Nothing in Ovation uses any PDF, yet its documents folder holds \(held), so Ovation moved "
+                + "none to the Trash in case its records are not \(belong). "
                 + "It looks again at the next launch."
         }
         return "Ovation could not look for PDFs that nothing in Ovation uses (\(reason(error))), "

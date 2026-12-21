@@ -314,8 +314,21 @@ struct UnusedPDFsTests {
                                problems: problems, now: Self.now)
 
         #expect(Self.open(.unusedPDFsLeft, in: problems).map(\.sentence) == [
-            "Nothing in Ovation uses any PDF, yet its documents folder holds 4, so Ovation moved none to the "
+            "Nothing in Ovation uses any PDF, yet its documents folder holds 4 PDFs, so Ovation moved none to the "
                 + "Trash in case its records are not the ones those PDFs belong to. It looks again at the next launch.",
+        ])
+    }
+
+    @Test("records that name no PDF, beside one kept PDF, say it in the singular")
+    func recordsNamingNothingBesideOnePDFAreSaid() async throws {
+        let problems = Self.problems()
+
+        await UnusedPDFs.sweep(run: { throw DocumentStoreError.recordsNameNoDocument(found: 1) },
+                               problems: problems, now: Self.now)
+
+        #expect(Self.open(.unusedPDFsLeft, in: problems).map(\.sentence) == [
+            "Nothing in Ovation uses any PDF, yet its documents folder holds 1 PDF, so Ovation moved none to the "
+                + "Trash in case its records are not the one that PDF belongs to. It looks again at the next launch.",
         ])
     }
 
