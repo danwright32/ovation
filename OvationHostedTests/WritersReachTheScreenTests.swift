@@ -109,7 +109,8 @@ struct WritersReachTheScreenTests {
             openInvoice: { _ in
                 openings?.record("openInvoice")
                 return InvoiceScreenPresenter(invoice: draft.invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
-                                              serviceTypes: [draft.type], documentsRoot: documents)
+                                              serviceTypes: (try? draft.context.fetch(FetchDescriptor<ServiceType>())) ?? [draft.type],
+                                              documentsRoot: documents)
             },
             writeTime: spying ? { _, _, _ in heard.record("writeTime"); return nil } : nil,
             writeDueDate: writeDueDate
@@ -771,6 +772,55 @@ struct WritersReachTheScreenTests {
         types.answer()
         let made = try await Self.words(on: shell) { !$0.contains("A new service type") }
         #expect(!made.contains("A new service type"), "the answer did not close the panel")
+    }
+
+    @Test("a second Create with an edited name while the first type is out writes nothing, and the type made is the one chosen")
+    func anEditedNameWhileATypeIsOutChangesNothing() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let types = HeldAnswers()
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: heard, edits: InvoiceEditCommand(), spying: true,
+            writeServiceType: .some({ name, usual in
+                heard.record(name)
+                let refusal = await types.hold()
+                if refusal == nil {
+                    draft.context.insert(ServiceType(name: name, role: .ordinary, defaultUnitAmount: usual))
+                    try? draft.context.save()
+                }
+                return refusal
+            })))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(draft, in: shell)
+        try await shell.screenInspection.inspect { view in try view.find(button: "Add a line").tap() }
+        try await shell.screenInspection.inspect { view in
+            let ask = try #require(try view.find(AddingLineRow.self).actualView().askNewType)
+            ask()
+        }
+        try await shell.screenInspection.inspect { view in
+            try view.find(viewWithAccessibilityLabel: "Name").textField().setInput("Travel")
+        }
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        await types.arrived()
+
+        try await shell.screenInspection.inspect { view in
+            try view.find(viewWithAccessibilityLabel: "Name").textField().setInput("Travel day")
+        }
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        #expect(heard.names.filter { $0.hasPrefix("Travel") } == ["Travel"], "the edited name was written too")
+
+        types.answer()
+        _ = try await Self.words(on: shell) { !$0.contains("A new service type") }
+        final class Chosen { var name: String? }
+        let chosen = Chosen()
+        for _ in 0..<50 where chosen.name == nil {
+            try await shell.screenInspection.inspect { view in
+                chosen.name = try? view.find(AddingLineRow.self).actualView().line.chosen?.name
+            }
+            if chosen.name == nil { await Task.yield() }
+        }
+        #expect(chosen.name == "Travel", "the type made was not chosen for the line")
     }
 
     // ONE DATE AT A TIME. While a date is with its writer nothing starts another

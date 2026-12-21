@@ -1516,8 +1516,12 @@ struct InvoiceScreenView: View {
     ///
     /// AN AMOUNT IT CANNOT READ IS NO AMOUNT, never a zero, which is what keeps a
     /// type that charges nothing and a type with no usual amount different things.
+    ///
+    /// A CREATE WHILE ONE IS OUT DOES NOTHING HERE EITHER. The name stays editable
+    /// while the panel waits, and the answer chooses the type by the name asked
+    /// for, so an edited name must not replace it.
     private func commitType() {
-        guard Self.canCreate(typedName) else { return }
+        guard Self.canCreate(typedName), !waiting.newType.isOut else { return }
         awaitingType = typedName
         createType?(typedName, Money.read(typedUsual))
     }

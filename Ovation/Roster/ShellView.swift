@@ -228,7 +228,8 @@ struct ShellView: View {
         var refusedWrite: String?
         /// Why the last tax status was not recorded, or nil.
         var refusedTax: String?
-        /// Why the last line or service type was not written, or nil.
+        /// Why the last line added, discount or referral credit was not written, or
+        /// nil. A written line's and a new type's refusals are their panels'.
         var refusedLine: String?
         /// Discount writes finished, saved or refused, handed to the screen so it can
         /// refill its field from the store after each (ovation#495).
