@@ -810,8 +810,8 @@ struct InvoiceScreenView: View {
                     Text(entry.what)
                         .font(.system(size: 13))
                         .foregroundStyle(OvationPalette.ink)
-                    if let more = entry.more {
-                        Text(more)
+                    ForEach([entry.more, entry.was].compactMap { $0 }, id: \.self) { quiet in
+                        Text(quiet)
                             .font(.system(size: 11.5))
                             .foregroundStyle(OvationPalette.quiet)
                             .fixedSize(horizontal: false, vertical: true)
@@ -863,6 +863,7 @@ struct InvoiceScreenView: View {
     static func spoken(_ entry: InvoiceHistory.Entry, marked: Bool, said: String? = nil) -> String {
         var parts = [entry.when, entry.what].filter { !$0.isEmpty }
         if let more = entry.more { parts.append(more) }
+        if let was = entry.was { parts.append(was) }
         if let said { parts.append(said) }
         if marked { parts.append(justRecorded) }
         return parts.joined(separator: ", ")

@@ -363,7 +363,36 @@ extension Invoice {
     /// The message that carried the version the client holds: the latest of the
     /// send that issued the invoice and any correction applied since.
     var messageOfTheVersionHeld: SentMessage? {
-        orderedSentMessages.last { $0.kind.issuesTheInvoice || ($0.kind == .correction && $0.appliedAt != nil) }
+        orderedSentMessages.last { $0.carriedAVersionHeld }
+    }
+
+    /// The message that carried the version `message` replaced: the latest before
+    /// it of the send that issued the invoice and any correction applied. Nil where
+    /// that version went out with no message Ovation recorded.
+    ///
+    /// BY ORDER, never by being last, so a correction read after another has
+    /// replaced it finds what it replaced and not what replaced it.
+    func messageHeld(before message: SentMessage) -> SentMessage? {
+        let key = (message.sentAt, message.id.uuidString)
+        return orderedSentMessages.last {
+            $0.id != message.id && ($0.sentAt, $0.id.uuidString) < key && $0.carriedAVersionHeld
+        }
+    }
+
+    /// What the client had been told before `correction` replaced it, the one
+    /// reading every caller asking that goes through, or nil where `correction` is
+    /// not a correction or nothing kept those figures.
+    ///
+    /// THREE PLACES CAN HOLD THEM, read in this order: the figures the apply kept
+    /// with the correction where no earlier message held them, the page of the
+    /// message that carried the version replaced, and, while the correction's
+    /// charges are not on yet, the invoice itself, which is still that version and
+    /// is what the apply will keep.
+    func figuresHeld(before correction: SentMessage) -> SentFigures? {
+        guard correction.kind == .correction else { return nil }
+        if let kept = correction.replacedFigures { return kept }
+        if let said = messageHeld(before: correction)?.figures { return said }
+        return correction.appliedAt == nil ? SentFigures(of: self) : nil
     }
 
     /// The day the version the client holds went out, or nil where the invoice was
@@ -405,10 +434,9 @@ enum CorrectionApply {
         // WHAT THE CLIENT WAS FIRST TOLD IS KEPT where no earlier message holds it:
         // an invoice sent before figures were kept, or billed in QuickBooks. Read
         // before the charges below replace it.
-        let earlier = invoice.orderedSentMessages.last {
-            $0.id != message.id && ($0.kind.issuesTheInvoice || ($0.kind == .correction && $0.appliedAt != nil))
+        if invoice.messageHeld(before: message)?.figures == nil {
+            message.replacedFigures = SentFigures(of: invoice)
         }
-        if earlier?.figures == nil { message.replacedFigures = SentFigures(of: invoice) }
 
         try invoice.writeCorrected(correction.charges, serviceTypes: types, in: context, on: .stamping(now))
         invoice.giveBack(settlement.moneyBack, on: .stamping(now), in: context)

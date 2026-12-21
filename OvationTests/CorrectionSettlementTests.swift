@@ -214,6 +214,134 @@ struct CorrectionSettlementTests {
         #expect(message.replacedFigures == before)
         #expect(before.total == Money(dollars: 1_080) + before.tax)
         #expect(try world.reread(invoice).sentMessages.count == 1)
+        #expect(try Self.heldBefore(message, on: invoice, in: world) == before)
+    }
+
+    // MARK: what the client held before a correction (ovation#1090)
+
+    /// What the client held before `message`, read through a fresh context as the
+    /// history reads it.
+    private static func heldBefore(_ message: SentMessage, on invoice: Invoice,
+                                   in world: CorrectionWorld) throws -> SentFigures? {
+        let read = try world.reread(invoice)
+        let stored = try #require(read.sentMessages.first { $0.id == message.id })
+        return read.figuresHeld(before: stored)
+    }
+
+    @Test("a first correction of an invoice whose first send was not recorded reads the figures kept with it")
+    func afirstCorrectionOfAnUnrecordedSendReadsItsKeptFigures() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice(recordingFirstSend: false)
+        let before = try #require(SentFigures(of: invoice))
+        try await world.correctByRemovingTheRehearsal(invoice)
+
+        let message = try Self.apply(on: invoice, in: world)
+
+        #expect(try Self.heldBefore(message, on: invoice, in: world) == before)
+        #expect(before.total == CorrectionWorld.total)
+    }
+
+    @Test("a first correction of an invoice sent before figures were kept reads the figures kept with it")
+    func afirstCorrectionOfASendBeforeVersion11ReadsItsKeptFigures() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        let before = try #require(SentFigures(of: invoice))
+        try #require(invoice.issuingMessage).figures = nil
+        try world.save()
+        try await world.correctByRemovingTheRehearsal(invoice)
+
+        let message = try Self.apply(on: invoice, in: world)
+
+        #expect(message.replacedFigures == before)
+        #expect(try Self.heldBefore(message, on: invoice, in: world) == before)
+    }
+
+    @Test("a correction of an invoice Ovation sent reads what that send's page said")
+    func acorrectionOfAnOvationSendReadsTheSend() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.pay(Money(dollars: 200), onto: invoice)
+        let sent = try #require(invoice.issuingMessage?.figures)
+        try await world.correctByRemovingTheRehearsal(invoice)
+
+        let message = try Self.apply(on: invoice, in: world)
+
+        #expect(message.replacedFigures == nil)
+        #expect(try Self.heldBefore(message, on: invoice, in: world) == sent)
+        #expect(sent.total == CorrectionWorld.total)
+        #expect(sent.owed == CorrectionWorld.total, "the page said what was owed when it was sent, not since")
+    }
+
+    @Test("a second correction reads what the first correction told the client, never the first send")
+    func asecondCorrectionReadsTheFirstCorrection() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        let sent = try #require(invoice.issuingMessage?.figures)
+        try await world.pay(Money(dollars: 200), onto: invoice)
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let first = try Self.apply(on: invoice, in: world)
+        let firstSaid = try #require(first.figures)
+        let id = invoice.persistentModelID
+        try await world.corrector().open(id, on: CorrectionWorld.today)
+        try await world.corrector().change(id) { charges in
+            try charges.addingLine(UUID(), summary: "Second shooter", unitAmount: Money(dollars: 300),
+                                   serviceTypeID: nil)
+        }
+
+        let second = try Self.apply(on: invoice, in: world, at: CorrectionWorld.now.addingTimeInterval(3_600))
+
+        #expect(try Self.heldBefore(second, on: invoice, in: world) == firstSaid)
+        #expect(firstSaid.total == CorrectionWorld.totalWithoutTheRehearsal)
+        #expect(firstSaid.owed == CorrectionWorld.totalWithoutTheRehearsal - Money(dollars: 200))
+        #expect(try Self.heldBefore(first, on: invoice, in: world) == sent)
+    }
+
+    @Test("a second correction of an invoice whose first send was not recorded still reads the first correction")
+    func asecondCorrectionOfAnUnrecordedSendReadsTheFirstCorrection() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice(recordingFirstSend: false)
+        let before = try #require(SentFigures(of: invoice))
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let first = try Self.apply(on: invoice, in: world)
+        let id = invoice.persistentModelID
+        try await world.corrector().open(id, on: CorrectionWorld.today)
+        try await world.corrector().change(id) { charges in
+            try charges.addingLine(UUID(), summary: "Second shooter", unitAmount: Money(dollars: 300),
+                                   serviceTypeID: nil)
+        }
+
+        let second = try Self.apply(on: invoice, in: world, at: CorrectionWorld.now.addingTimeInterval(3_600))
+
+        #expect(second.replacedFigures == nil)
+        #expect(try Self.heldBefore(second, on: invoice, in: world) == first.figures)
+        #expect(try Self.heldBefore(first, on: invoice, in: world) == before)
+    }
+
+    /// Until the charges are put on, the invoice still holds the version the
+    /// correction replaces, which is what the apply will keep.
+    @Test("a correction that went and is not applied yet reads the invoice as the client still holds it")
+    func acorrectionNotAppliedReadsTheInvoiceAsItStands() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice(recordingFirstSend: false)
+        let before = try #require(SentFigures(of: invoice))
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let context = ModelContext(world.container)
+        let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        let settlement = try #require(CorrectionSettlement(of: read))
+        let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: CorrectionWorld.now,
+                                   subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
+                                   document: nil, figures: settlement.figures)
+        context.insert(accepted)
+        accepted.invoice = read
+
+        #expect(read.figuresHeld(before: accepted) == before)
+    }
+
+    @Test("a message that is not a correction replaced nothing")
+    func onlyACorrectionReplacedAnything() throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        #expect(invoice.figuresHeld(before: try #require(invoice.issuingMessage)) == nil)
     }
 
     @Test("an apply with no correction waiting is refused, and a message of another kind is not applied")

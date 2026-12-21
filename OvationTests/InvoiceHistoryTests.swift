@@ -241,12 +241,12 @@ struct InvoiceHistoryTests {
     @discardableResult
     private static func record(_ kind: SentMessageKind, on invoice: Invoice, dayOffset: Int,
                                to recipients: [String] = ["booker@example.com"],
-                               document: DocumentReference? = nil,
+                               document: DocumentReference? = nil, figures: SentFigures? = nil,
                                in context: ModelContext) -> SentMessage {
         let message = SentMessage(kind: kind, recipients: recipients,
                                   sentAt: noon.addingTimeInterval(TimeInterval(dayOffset) * 86_400),
                                   subject: "Invoice 1123", gmailThreadID: "thread-1", messageID: "<m1@messages.example>",
-                                  document: document, figures: nil)
+                                  document: document, figures: figures)
         context.insert(message)
         message.invoice = invoice
         return message
@@ -301,6 +301,85 @@ struct InvoiceHistoryTests {
             "10 Nov | Corrected invoice sent | to accounts@example.com",
         ])
         #expect(invoice.issuingMessage?.id == first.id, "a correction was taken for the send that issued the invoice")
+    }
+
+    // MARK: what a correction replaced (ovation#1090)
+
+    /// A page's figures, with only the total and what was owed mattering here.
+    private static func page(total: Int64, owed: Int64) -> SentFigures {
+        SentFigures(total: Money(cents: total), tax: .zero, discount: .zero, paid: Money(cents: total - owed),
+                    owed: Money(cents: owed), chargedUnder: .notExempt, taxRate: .newYorkCity)
+    }
+
+    @Test("a corrected invoice's entry says the total the client was sent before it and that nothing was owed")
+    func acorrectionSaysWhatItReplacedWithNothingOwed() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.invoice, on: invoice, dayOffset: -5, figures: Self.page(total: 55_526, owed: 0), in: context)
+        Self.record(.correction, on: invoice, dayOffset: -1, figures: Self.page(total: 69_136, owed: 13_610),
+                    in: context).appliedAt = Self.noon
+
+        let corrected = try Self.entry("Corrected invoice sent", in: invoice)
+
+        #expect(corrected.was == "Was $555.26 total, nothing owed")
+        #expect(corrected.more == "to booker@example.com", "the line was put in place of who it went to")
+    }
+
+    @Test("a corrected invoice's entry says what was still owed when an amount was")
+    func acorrectionSaysWhatWasOwed() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.invoice, on: invoice, dayOffset: -5, figures: Self.page(total: 125_000, owed: 113_610),
+                    in: context)
+        Self.record(.correction, on: invoice, dayOffset: -1, figures: Self.page(total: 140_000, owed: 128_610),
+                    in: context).appliedAt = Self.noon
+
+        #expect(try Self.entry("Corrected invoice sent", in: invoice).was == "Was $1,250.00 total, $1,136.10 owed")
+    }
+
+    @Test("a second correction's entry says what the first correction told the client, and the first says what the send did")
+    func asecondCorrectionSaysWhatTheFirstSaid() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.invoice, on: invoice, dayOffset: -5, figures: Self.page(total: 55_526, owed: 0), in: context)
+        Self.record(.reminder, on: invoice, dayOffset: -4, in: context)
+        Self.record(.correction, on: invoice, dayOffset: -3, figures: Self.page(total: 69_136, owed: 13_610),
+                    in: context).appliedAt = Self.noon
+        Self.record(.copy, on: invoice, dayOffset: -2, in: context)
+        Self.record(.correction, on: invoice, dayOffset: -1, figures: Self.page(total: 77_301, owed: 21_775),
+                    in: context).appliedAt = Self.noon
+
+        let history = InvoiceHistory(invoice)
+
+        #expect(history.entries.filter { $0.what == "Corrected invoice sent" }.map(\.was) == [
+            "Was $555.26 total, nothing owed",
+            "Was $691.36 total, $136.10 owed",
+        ])
+    }
+
+    @Test("a first correction of an invoice billed in QuickBooks says the figures kept with it")
+    func acorrectionOfAQuickBooksInvoiceSaysTheKeptFigures() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        invoice.recordSendState(.sent(route: .billedInQuickBooks, at: Self.noon.addingTimeInterval(-5 * 86_400)))
+        let corrected = Self.record(.correction, on: invoice, dayOffset: -1,
+                                    figures: Self.page(total: 69_136, owed: 69_136), in: context)
+        corrected.appliedAt = Self.noon
+        corrected.replacedFigures = Self.page(total: 55_526, owed: 55_526)
+
+        #expect(try Self.entry("Corrected invoice sent", in: invoice).was == "Was $555.26 total, $555.26 owed")
+    }
+
+    @Test("no entry but a correction's says what it replaced")
+    func onlyACorrectionSaysWhatItReplaced() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        Self.record(.invoice, on: invoice, dayOffset: -5, figures: Self.page(total: 55_526, owed: 0), in: context)
+        Self.record(.reminder, on: invoice, dayOffset: -3, figures: Self.page(total: 55_526, owed: 0), in: context)
+        Self.record(.copy, on: invoice, dayOffset: -2, figures: Self.page(total: 55_526, owed: 0), in: context)
+        _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
+
+        #expect(InvoiceHistory(invoice).entries.allSatisfy { $0.was == nil })
     }
 
     // MARK: how each send is known (ovation#1110)

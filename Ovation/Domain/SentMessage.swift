@@ -143,6 +143,14 @@ extension SentMessageKind {
     }
 }
 
+extension SentMessage {
+    /// Whether this message carried a version of the invoice the client went on to
+    /// hold: the send that issued it, or a correction whose charges were put on.
+    var carriedAVersionHeld: Bool {
+        kind.issuesTheInvoice || (kind == .correction && appliedAt != nil)
+    }
+}
+
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
 typealias SentMessage = OvationSchemaV17.SentMessage
