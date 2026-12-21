@@ -19,6 +19,10 @@
 // Gmail was not seen to accept it: found in Gmail's Sent folder, or Dan's answer It
 // went out (ovation#1110). Only an acceptance Ovation saw says nothing more.
 //
+// A CORRECTION'S ENTRY SAYS WHAT THE CLIENT HAD BEEN TOLD BEFORE IT, the total and
+// what was still owed, read through `Invoice.figuresHeld(before:)` and nowhere else,
+// so a second correction says what the first one said (ovation#1090).
+//
 // A FACT THAT WAS NEVER RECORDED IS SAID TO BE MISSING, not drawn from a neighbour
 // (L192). Two can be missing and both are named in `unrecorded`: the day an invoice
 // written before schema version 4 was created (ovation#553), and who an invoice
@@ -47,6 +51,9 @@ struct InvoiceHistory: Equatable {
         let when: String
         let what: String
         let more: String?
+        /// What the client had been told before this correction, under who it went
+        /// to; nil for every other entry (ovation#1090).
+        let was: String?
         /// Whether this is a payment, the one kind Record marks (PRD 51o).
         let isPayment: Bool
         /// The PDF the message went out with, where this entry is a message Ovation
@@ -299,7 +306,8 @@ struct InvoiceHistory: Equatable {
             case .correction: what = "Corrected invoice sent"
             }
             found.append(Sortable(day: message.sentOn, rank: 1, id: "message-\(message.id.uuidString)",
-                                  what: what, more: Self.goneTo(message), pdf: KeptPDF(message)))
+                                  what: what, more: Self.goneTo(message), pdf: KeptPDF(message),
+                                  was: invoice.figuresHeld(before: message).map(Self.wasTold)))
         }
 
         // A SHARE CUT BECAUSE THE TOTAL FELL (ovation#96) is a release and, where some
@@ -381,7 +389,7 @@ struct InvoiceHistory: Equatable {
             .sorted { ($0.day.dayKey, $0.rank, $0.day.instant, $0.id)
                     < ($1.day.dayKey, $1.rank, $1.day.instant, $1.id) }
             .map { Entry(id: $0.id, when: BusinessCalendar.dayAndMonth($0.day) ?? "",
-                         what: $0.what, more: $0.more, isPayment: $0.isPayment, pdf: $0.pdf) }
+                         what: $0.what, more: $0.more, was: $0.was, isPayment: $0.isPayment, pdf: $0.pdf) }
 
         var missing: [String] = []
         if invoice.createdOn == nil { missing.append(Self.creationNotRecorded) }
@@ -422,6 +430,16 @@ struct InvoiceHistory: Equatable {
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
+    /// "Was $555.26 total, nothing owed", or "Was $555.26 total, $136.10 owed": the
+    /// total and what was still owed on the page a correction replaced, and none of
+    /// its other figures (Dan, 2026-12-20, ovation#1090).
+    static func wasTold(_ figures: SentFigures) -> String {
+        let owed = figures.owed == .zero ? nothingOwed : "$" + PDFText.amount(figures.owed) + " owed"
+        return "Was $" + PDFText.amount(figures.total) + " total, " + owed
+    }
+
+    static let nothingOwed = "nothing owed"
+
     /// Said of Dan's own answer It went out, about a send Gmail never answered.
     static let youSaidItWentOut = "you said it went out"
 
@@ -453,6 +471,7 @@ struct InvoiceHistory: Equatable {
         let more: String?
         var isPayment = false
         var pdf: KeptPDF? = nil
+        var was: String? = nil
     }
 }
 

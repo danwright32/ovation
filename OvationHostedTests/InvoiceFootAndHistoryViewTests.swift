@@ -291,6 +291,15 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(InvoiceScreenView.spoken(payment, marked: true).hasPrefix(payment.when))
     }
 
+    @Test("a correction's entry says to a screen reader what it replaced, after who it went to")
+    func acorrectionSaysWhatItReplacedAloud() throws {
+        let corrected = InvoiceHistory.Entry(id: "message-1", when: "6 Oct", what: "Corrected invoice sent",
+                                             more: "to booker@example.com", was: "Was $555.26 total, nothing owed",
+                                             isPayment: false, pdf: nil)
+        #expect(InvoiceScreenView.spoken(corrected, marked: false)
+                    == "6 Oct, Corrected invoice sent, to booker@example.com, Was $555.26 total, nothing owed")
+    }
+
     @Test("with nowhere to hold the pane, no History word is drawn")
     func noHistoryControlsNoWord() throws {
         let view = InvoiceScreenView(presenter: Self.present(Self.sent(try Self.context())), close: {})

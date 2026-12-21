@@ -1348,17 +1348,23 @@ struct CorrectionScreenTests {
         try await world.make(.open)
         let shoot = try #require(try world.corrections().first?.charges.shoots.first)
         try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
+        return try accepted(world, at: noon)
+    }
+
+    /// Records the correction waiting on `world`'s invoice as accepted by Gmail at
+    /// `moment`, without applying it, and answers with the total the apply gives.
+    static func accepted(_ world: World, at moment: Date) throws -> Money {
         let context = ModelContext(world.container)
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
         let invoice = try #require(correction.invoice)
         let settlement = try #require(CorrectionSettlement(of: invoice))
-        let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: noon,
+        let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: moment,
                                    subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
                                    document: nil, figures: settlement.figures)
         accepted.establishedBy = .gmailAccepted
         context.insert(accepted)
         accepted.invoice = invoice
-        correction.recordSendState(.sent(route: .ovationSentIt, at: noon))
+        correction.recordSendState(.sent(route: .ovationSentIt, at: moment))
         try context.save()
         return settlement.prices.total
     }
