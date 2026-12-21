@@ -206,11 +206,11 @@ struct TakeBackNamedPDFTests {
         let records = try OvationSchema.container(inMemory: true)
         let documents = ScratchDocuments()
         let pdf = try SendPDF.keep(Data("%PDF-1.7 one page".utf8), in: documents.root, namedIn: records).get()
-        let url = try #require(documents.store.url(for: pdf.reference))
-        try FileManager.default.removeItem(at: url)
         let gate = MoneyWriteGates.gate(for: records)
         let held = await gate.lock()
         defer { gate.unlock() }
+        _ = pdf.refused("Nothing was sent.", holding: held)
+        #expect(documents.store.verify(pdf.reference) == .absent)
 
         #expect(pdf.refused("Nothing was sent.", holding: held) == "Nothing was sent.")
     }
