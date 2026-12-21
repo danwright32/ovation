@@ -1,10 +1,15 @@
 // The one way anything in the app saves the store (ovation#962, ovation#1013).
 //
 // Every write is made in a context of its own and saved there. A write that
-// throws, or whose save fails, has its context dropped, so nothing of it, a
-// delete included, is stored by any later save. `rollback()` cannot be that undo:
-// after a delete that cascades it stops the process (measured in
-// `InvoiceCorrectorTests`).
+// throws, or whose save fails, has its context let go of and dropped, so nothing
+// of it, a delete included, is stored by any later save, and no context kept
+// alive by its unsaved rows holds the store file open.
+//
+// Letting go is `rollback()` only for a write that deleted nothing. After a
+// delete that cascades, `rollback()` stops the process (measured in
+// `InvoiceCorrectorTests`), and even with the rows read first it leaves the
+// context alive. So a failed write that deleted anything has the rows it touched
+// cut loose from its context instead (`FailedWriteReleasesStoreTests`).
 //
 // The screens still see every write: `StoreWriteNotices` listens for any
 // context's save on the store, and these contexts belong to the same container.
@@ -19,7 +24,8 @@ extension ModelContainer {
     /// write has only a temporary identifier until then.
     ///
     /// A WRITE THAT THROWS OR FAILS TO SAVE LEAVES NOTHING BEHIND, deletes
-    /// included: its context is dropped, so no later save can store any of it.
+    /// included: its context is let go of and dropped, so no later save can store
+    /// any of it and the store is not held open by it.
     /// Every row `work` touches must be fetched through the context it is handed,
     /// since a row read through another context cannot be saved through this one.
     /// A refusal that decides the write is asked in `work` too: one asked before
@@ -34,9 +40,14 @@ extension ModelContainer {
     ) throws -> Answer {
         let context = ModelContext(self)
         context.autosaveEnabled = false
-        let answer = try work(context)
-        try commit(context, using: save)
-        return answer()
+        do {
+            let answer = try work(context)
+            try commit(context, using: save)
+            return answer()
+        } catch {
+            release(context)
+            throw error
+        }
     }
 
     /// The same, for a write whose work awaits between reading and writing. The
@@ -50,9 +61,39 @@ extension ModelContainer {
     ) async throws -> Answer {
         let context = ModelContext(self)
         context.autosaveEnabled = false
-        let answer = try await work(context)
-        try commit(context, using: save)
-        return answer()
+        do {
+            let answer = try await work(context)
+            try commit(context, using: save)
+            return answer()
+        } catch {
+            release(context)
+            throw error
+        }
+    }
+
+    /// Lets go of a write that failed. A context dropped with a failed write's
+    /// rows still in it stays alive with them and keeps the store file open
+    /// (ovation#1123).
+    ///
+    /// `rollback()` lets go of a write that inserted or changed rows. After a
+    /// delete that cascades it stops the process when the rows reached were never
+    /// read, and leaves the context alive when they were. So a write that deleted
+    /// anything has every row it touched given a backing of its own, which cuts
+    /// the row loose from the context and lets the context go. No caller may keep a
+    /// row from a write that failed, since afterwards it is attached to nothing.
+    private func release(_ context: ModelContext) {
+        let deleted = context.deletedModelsArray
+        guard !deleted.isEmpty else {
+            context.rollback()
+            return
+        }
+        for model in deleted + context.insertedModelsArray + context.changedModelsArray {
+            detach(model)
+        }
+    }
+
+    private func detach<Model: PersistentModel>(_ model: Model) {
+        model.persistentBackingData = Model.createBackingData()
     }
 
     /// A write that changed nothing is not saved, so a writer that runs after every

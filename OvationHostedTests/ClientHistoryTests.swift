@@ -15,7 +15,8 @@ import ViewInspector
 /// What a row is called is `ClientsPresenterTests`, and that a canceled invoice is
 /// in no band of the list is `InvoiceBandTests`. This holds what a person meets:
 /// the row is a control, the rows stand as the design spaces them, pressing one
-/// reaches the invoice screen, and the list it comes back to does not hold the
+/// reaches the invoice screen, every way off that invoice returns to the client's
+/// page scrolled as it was left (ovation#1022), and the list does not hold the
 /// canceled one and still has selected whatever Dan last selected on it.
 ///
 /// NOT HELD HERE: that Tab reaches a row and that it then wears one ring. A
@@ -179,7 +180,12 @@ struct ClientHistoryTests {
 
     /// The window the app builds, on the Clients screen, reading each invoice from
     /// the store afresh as the app's own source does.
-    private static func window(_ world: ClientHistoryWorld, shell: ShellPresenter) -> RootView {
+    private static func window(
+        _ world: ClientHistoryWorld, shell: ShellPresenter, clients: ClientsPresenter? = nil,
+        edits: InvoiceEditCommand? = nil,
+        writeDeletion: ((PersistentIdentifier, CancelledInvoiceMoney?) async -> String?)? = nil,
+        writeCancellation: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)? = nil
+    ) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
@@ -197,18 +203,24 @@ struct ClientHistoryTests {
                 return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
                                               today: today, documentsRoot: nil)
             },
-            clients: world.presenter)
+            writeDeletion: writeDeletion,
+            writeCancellation: writeCancellation,
+            clients: clients ?? world.presenter,
+            edits: edits)
     }
 
     private static let notOnTheList = "The invoice you had open is not on this list any more."
 
-    /// The hosted shell on the Clients screen, with the row for `line` pressed.
-    /// Where `earlier` is given, that row was selected on the invoice list first,
-    /// as it is once Dan has opened it there.
+    /// The hosted shell on the Clients screen, on the world's client, with the row
+    /// for `line` pressed. Where `earlier` is given, that row was selected on the
+    /// invoice list first, as it is once Dan has opened it there. Where `offset` is
+    /// given, the client's page had been scrolled that far down when it was pressed.
     private static func pressed(_ line: ClientsPresenter.InvoiceLine, in world: ClientHistoryWorld,
                                 shell presenter: ShellPresenter,
-                                afterSelecting earlier: PersistentIdentifier? = nil) async throws -> ShellView {
-        let shell = try window(world, shell: presenter).inspect().find(ShellView.self).actualView()
+                                afterSelecting earlier: PersistentIdentifier? = nil,
+                                scrolledTo offset: CGFloat? = nil,
+                                root: RootView? = nil) async throws -> ShellView {
+        let shell = try (root ?? window(world, shell: presenter)).inspect().find(ShellView.self).actualView()
         ViewHosting.host(view: shell)
         if let earlier {
             presenter.go(to: .invoices)
@@ -218,7 +230,14 @@ struct ClientHistoryTests {
             presenter.go(to: .clients)
         }
         try await shell.inspection.inspect { view in
+            try view.find(ClientsView.self).actualView().selected = world.client.id
+        }
+        try await shell.inspection.inspect { view in
             let clients = try view.find(ClientsView.self).actualView()
+            if let offset {
+                let scroll = try #require(clients.scroll, "the shell gave the client's page nowhere to keep its scroll")
+                scroll.offset = offset
+            }
             let open = try #require(clients.open, "the Clients screen was given no way to open an invoice")
             open(line.invoiceID)
         }
@@ -245,15 +264,80 @@ struct ClientHistoryTests {
         }
     }
 
-    /// Closes the invoice the shell has open, which must be the one named, and
-    /// hands back what the invoice list then holds, has selected and draws.
-    private static func backToTheList(from state: String, in shell: ShellView) async throws
-        -> (rows: [PersistentIdentifier], selected: PersistentIdentifier?, drawn: [String]) {
+    /// What the Clients screen shows: whose page, and how far down its page is
+    /// scrolled, with what is still waiting to be put back.
+    @MainActor
+    final class Page {
+        var client: UUID?
+        var offset: CGFloat?
+        var pending: CGFloat?
+    }
+
+    private static func page(in shell: ShellView) async throws -> Page? {
+        let page = Page()
+        var found = false
         try await shell.inspection.inspect { view in
-            let screen = try view.find(InvoiceScreenView.self).actualView()
-            #expect(screen.presenter.state == state)
-            screen.close()
+            guard let clients = try? view.find(ClientsView.self).actualView() else { return }
+            found = true
+            page.client = clients.selected
+            page.offset = clients.scroll?.offset
+            page.pending = clients.scroll?.pending
         }
+        return found ? page : nil
+    }
+
+    /// The settled world with eight drafts added to its client, so the client's
+    /// page is tall enough to scroll in the hosted window, and the Clients screen
+    /// read from it. Hands back the drafts too.
+    private static func taller(_ world: ClientHistoryWorld) throws -> (clients: ClientsPresenter, drafts: [Invoice]) {
+        let drafts = (0..<8).map { _ in
+            Invoice(client: world.client, kind: .photography, invoiceDate: Self.today,
+                    hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        }
+        drafts.forEach { world.context.insert($0) }
+        try world.context.save()
+        return (ClientsPresenter(clients: try world.context.fetch(FetchDescriptor<Client>())), drafts)
+    }
+
+    /// Whether the client's page is drawn scrolled `down`, as its scroll view
+    /// reports it, waited for at a bound because the scroll lands after layout.
+    private static func scrolled(to down: CGFloat, in shell: ShellView) async throws -> Bool {
+        try await eventually(in: shell) { try await page(in: shell)?.offset == down }
+    }
+
+    /// The invoice the shell has open, or nil where none is drawn.
+    private static func screen(in shell: ShellView) async throws -> InvoiceScreenView? {
+        var screen: InvoiceScreenView?
+        try await shell.inspection.inspect { view in
+            screen = try? view.find(InvoiceScreenView.self).actualView()
+        }
+        return screen
+    }
+
+    /// Waits for what a press starts in a task of its own, by asking again after
+    /// each time the window is drawn, never after a fixed time, and gives up after
+    /// a bounded number of draws.
+    private static func eventually(in shell: ShellView,
+                                   _ holds: () async throws -> Bool) async throws -> Bool {
+        for _ in 0..<500 {
+            if try await holds() { return true }
+            try await shell.inspection.inspect { _ in }
+        }
+        return try await holds()
+    }
+
+    /// Presses Back on the invoice the shell has open, which must be the one named.
+    private static func back(from state: String, in shell: ShellView) async throws {
+        let screen = try #require(try await Self.screen(in: shell), "no invoice is open to go back from")
+        #expect(screen.presenter.state == state)
+        screen.close()
+    }
+
+    /// Moves to the invoice list by the rail, and hands back what it then holds,
+    /// has selected and draws.
+    private static func theList(in shell: ShellView, presenter: ShellPresenter) async throws
+        -> (rows: [PersistentIdentifier], selected: PersistentIdentifier?, drawn: [String]) {
+        presenter.go(to: .invoices)
         var found: (rows: [PersistentIdentifier], selected: PersistentIdentifier?, drawn: [String]) = ([], nil, [])
         try await shell.inspection.inspect { view in
             let list = try view.find(InvoiceListView.self)
@@ -264,17 +348,63 @@ struct ClientHistoryTests {
         return found
     }
 
+    @Test("back from an invoice opened on a client's page returns to that client's page, scrolled as it was left")
+    func backReturnsToTheClientsPageScrolledAsLeft() async throws {
+        let world = try Self.world()
+        let unpaid = try #require(world.lines.first { $0.status == "Sent, unpaid" })
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let root = Self.window(world, shell: presenter, clients: try Self.taller(world).clients)
+        let shell = try await Self.pressed(unpaid, in: world, shell: presenter, scrolledTo: 60, root: root)
+        defer { ViewHosting.expel() }
+        #expect(presenter.selected == .invoices)
+
+        try await Self.back(from: "Invoice 1131", in: shell)
+
+        #expect(presenter.selected == .clients, "Back left the window on \(presenter.selected)")
+        let page = try #require(try await Self.page(in: shell), "the Clients screen is not drawn")
+        #expect(page.client == world.client.id, "Back came to another client's page")
+        #expect(page.pending == nil, "the scroll to put back was never taken by the page")
+        #expect(try await Self.scrolled(to: 60, in: shell), "the page was not put back where it was scrolled")
+    }
+
+    @Test("back from an invoice opened on the list returns to the list, its row still selected")
+    func backFromTheListReturnsToTheList() async throws {
+        let world = try Self.world()
+        let unpaid = try #require(world.lines.first { $0.status == "Sent, unpaid" })
+        let presenter = ShellPresenter(selected: .invoices, rosterHasWork: { true })
+        let shell = try Self.window(world, shell: presenter).inspect().find(ShellView.self).actualView()
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        try await shell.inspection.inspect { view in
+            let list = try view.find(InvoiceListView.self).actualView()
+            list.selected = unpaid.invoiceID
+            let open = try #require(list.open, "the list was given no way to open a row")
+            open(unpaid.invoiceID)
+        }
+
+        try await Self.back(from: "Invoice 1131", in: shell)
+
+        #expect(presenter.selected == .invoices, "Back left the window on \(presenter.selected)")
+        var selected: PersistentIdentifier?
+        try await shell.inspection.inspect { view in
+            selected = try view.find(InvoiceListView.self).actualView().selected
+        }
+        #expect(selected == unpaid.invoiceID, "the list no longer has the row the invoice was opened from")
+    }
+
     @Test("back from a canceled invoice opened from its client's page, the list keeps the row it had selected and says nothing of a missing one")
     func backFromACanceledInvoiceTheListKeepsItsSelection() async throws {
         let world = try Self.world()
         let canceled = try #require(world.lines.first { $0.status == "Cancelled" })
         let earlier = try #require(world.lines.first { $0.status == "Sent, unpaid" })
-        let shell = try await Self.pressed(canceled, in: world,
-                                           shell: ShellPresenter(selected: .clients, rosterHasWork: { true }),
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let shell = try await Self.pressed(canceled, in: world, shell: presenter,
                                            afterSelecting: earlier.invoiceID)
         defer { ViewHosting.expel() }
 
-        let list = try await Self.backToTheList(from: "Invoice 1128", in: shell)
+        try await Self.back(from: "Invoice 1128", in: shell)
+        #expect(presenter.selected == .clients)
+        let list = try await Self.theList(in: shell, presenter: presenter)
         #expect(list.rows.count == world.lines.count - 1, "the list holds \(list.rows.count) of the client's invoices")
         #expect(!list.rows.contains(canceled.invoiceID), "the canceled invoice is on the list")
         #expect(list.selected == earlier.invoiceID, "the list no longer has the row Dan selected on it")
@@ -285,11 +415,13 @@ struct ClientHistoryTests {
     func backFromACanceledInvoiceWithNothingSelectedTheListSaysNothing() async throws {
         let world = try Self.world()
         let canceled = try #require(world.lines.first { $0.status == "Cancelled" })
-        let shell = try await Self.pressed(canceled, in: world,
-                                           shell: ShellPresenter(selected: .clients, rosterHasWork: { true }))
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let shell = try await Self.pressed(canceled, in: world, shell: presenter)
         defer { ViewHosting.expel() }
 
-        let list = try await Self.backToTheList(from: "Invoice 1128", in: shell)
+        try await Self.back(from: "Invoice 1128", in: shell)
+        #expect(presenter.selected == .clients)
+        let list = try await Self.theList(in: shell, presenter: presenter)
         #expect(list.rows.count == world.lines.count - 1, "the list holds \(list.rows.count) of the client's invoices")
         #expect(list.selected == nil, "the list has a row selected that Dan never selected on it")
         #expect(!list.drawn.contains(Self.notOnTheList), "the list says an invoice it never held has left it")
@@ -300,14 +432,82 @@ struct ClientHistoryTests {
         let world = try Self.world()
         let unpaid = try #require(world.lines.first { $0.status == "Sent, unpaid" })
         let earlier = try #require(world.lines.first { $0.status == "Paid" })
-        let shell = try await Self.pressed(unpaid, in: world,
-                                           shell: ShellPresenter(selected: .clients, rosterHasWork: { true }),
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let shell = try await Self.pressed(unpaid, in: world, shell: presenter,
                                            afterSelecting: earlier.invoiceID)
         defer { ViewHosting.expel() }
 
-        let list = try await Self.backToTheList(from: "Invoice 1131", in: shell)
+        try await Self.back(from: "Invoice 1131", in: shell)
+        #expect(presenter.selected == .clients)
+        let list = try await Self.theList(in: shell, presenter: presenter)
         #expect(list.rows.contains(unpaid.invoiceID), "the invoice that was open is not on the list")
         #expect(list.selected == earlier.invoiceID, "the list no longer has the row Dan selected on it")
         #expect(!list.drawn.contains(Self.notOnTheList))
+    }
+
+    @Test("a draft opened on a client's page and deleted returns to that client's page, scrolled as it was left")
+    func aDeletedDraftReturnsToTheClientsPage() async throws {
+        let world = try Self.world()
+        let (clients, drafts) = try Self.taller(world)
+        let draft = try #require(drafts.first)
+        let line = try #require(clients.pages[world.client.id]?.invoices
+            .first { $0.invoiceID == draft.persistentModelID }, "the draft is not in the client's history")
+        let edits = InvoiceEditCommand()
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let root = Self.window(world, shell: presenter, clients: clients, edits: edits,
+                               writeDeletion: { _, _ in nil })
+        let shell = try await Self.pressed(line, in: world, shell: presenter, scrolledTo: 60, root: root)
+        defer { ViewHosting.expel() }
+
+        let ask = try #require(edits.askToDeleteTheDraft, "the shell gave the menu nothing to open")
+        ask(draft.persistentModelID)
+        #expect(try await Self.eventually(in: shell) { try await Self.screen(in: shell)?.deletion?.isOpen == true })
+        try #require(try await Self.screen(in: shell)?.deletion).delete(nil)
+
+        #expect(try await Self.eventually(in: shell) { presenter.selected == .clients },
+                "the delete left the window on \(presenter.selected)")
+        let page = try #require(try await Self.page(in: shell), "the Clients screen is not drawn")
+        #expect(page.client == world.client.id, "the delete came to another client's page")
+        #expect(try await Self.scrolled(to: 60, in: shell), "the page was not put back where it was scrolled")
+    }
+
+    @Test("a redraft of an invoice opened on a client's page opens in its place, and Back from it returns to that page")
+    func aRedraftReturnsToTheClientsPage() async throws {
+        let world = try Self.world()
+        let unpaid = try #require(world.lines.first { $0.status == "Sent, unpaid" })
+        let edits = InvoiceEditCommand()
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let container = world.container
+        let tall = try Self.taller(world).clients
+        let root = Self.window(world, shell: presenter, clients: tall, edits: edits,
+                               writeCancellation: { invoice, choice in
+            await CancelInvoice.run(choice, on: invoice, container: container, now: Self.noon)
+        })
+        let shell = try await Self.pressed(unpaid, in: world, shell: presenter, scrolledTo: 60, root: root)
+        defer { ViewHosting.expel() }
+
+        let ask = try #require(edits.cancelInvoice, "the menu was given nothing to run for Cancel this invoice")
+        ask(unpaid.invoiceID)
+        #expect(try await Self.eventually(in: shell) {
+            var shown = false
+            try await shell.inspection.inspect { view in shown = (try? view.find(AskingPanel.self)) != nil }
+            return shown
+        }, "the Cancel this invoice panel did not open")
+        try await shell.inspection.inspect { view in
+            try view.find(AskingPanel.self).find(button: "Cancel and redraft").tap()
+        }
+        #expect(try await Self.eventually(in: shell) {
+            let state = try await Self.screen(in: shell)?.presenter.state
+            return state != nil && state != "Invoice 1131"
+        }, "the redraft did not take the invoice's place")
+        #expect(presenter.selected == .invoices, "the redraft left the invoice screen")
+
+        let redraft = try #require(try await Self.screen(in: shell), "no invoice is open")
+        redraft.close()
+
+        #expect(presenter.selected == .clients, "Back from the redraft left the window on \(presenter.selected)")
+        let page = try #require(try await Self.page(in: shell), "the Clients screen is not drawn")
+        #expect(page.client == world.client.id, "Back came to another client's page")
+        #expect(try await Self.scrolled(to: 60, in: shell), "the page was not put back where it was scrolled")
     }
 }

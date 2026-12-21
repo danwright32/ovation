@@ -60,6 +60,23 @@ enum StoreDocumentReferences {
     /// store with no receipts, and it empties the whole verification while
     /// leaving it reporting clean (L215, L98). Every failure here throws.
     static func read(storeURL: URL) throws -> [ReferencedDocument] {
+        try opening(storeURL) { database in
+            var references: [ReferencedDocument] = []
+            for table in try referencingTables(in: database, at: storeURL) {
+                references += try read(from: table, in: database, at: storeURL)
+            }
+            return references
+        }
+    }
+
+    /// Every table of the store at `storeURL` that carries a document's path and
+    /// hash, found by its columns as `read` finds them.
+    static func referencingTables(storeURL: URL) throws -> [String] {
+        try opening(storeURL) { try referencingTables(in: $0, at: storeURL) }
+    }
+
+    private static func opening<Answer>(_ storeURL: URL,
+                                        _ body: (OpaquePointer) throws -> Answer) throws -> Answer {
         guard FileManager.default.fileExists(atPath: storeURL.path) else {
             throw BackupError.couldNotRead(storeURL.path)
         }
@@ -82,12 +99,7 @@ enum StoreDocumentReferences {
                 == SQLITE_OK else {
             throw BackupError.couldNotRead(storeURL.path)
         }
-
-        var references: [ReferencedDocument] = []
-        for table in try referencingTables(in: database, at: storeURL) {
-            references += try read(from: table, in: database, at: storeURL)
-        }
-        return references
+        return try body(database)
     }
 
     /// Every document the store copied into an archive points at, read from a
