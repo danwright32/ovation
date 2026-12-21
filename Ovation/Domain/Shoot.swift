@@ -28,7 +28,7 @@ enum ShootTimesMissing: String, CaseIterable, Hashable, Sendable {
     case start
 }
 
-extension OvationSchemaV17 {
+extension OvationSchemaV18 {
     @Model
     final class Shoot {
         var id: UUID = UUID()
@@ -139,4 +139,4 @@ extension OvationSchemaV17 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Shoot = OvationSchemaV17.Shoot
+typealias Shoot = OvationSchemaV18.Shoot

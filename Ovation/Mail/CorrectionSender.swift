@@ -179,7 +179,7 @@ actor CorrectionSender {
                 throw CorrectionSettleRefusal.sendNotBegun
             case .sent:
                 // Gmail's acceptance is already recorded; only its apply is left.
-                for accepted in invoice.sentMessages where accepted.kind == .correction {
+                for accepted in invoice.orderedSentMessages where accepted.kind == .correction {
                     try CorrectionApply.apply(accepted, to: invoice, at: now, in: context)
                 }
             case .attempting, .couldNotDetermine:
@@ -319,7 +319,7 @@ actor CorrectionSender {
 
         var finished = Finished()
         let waiting = try modelContainer.reading { context in
-            try context.fetch(FetchDescriptor<SentMessage>())
+            try SentMessages.confirmed(in: context)
                 .filter { $0.kind == .correction && $0.appliedAt == nil }
                 .map(\.id)
         }
@@ -330,8 +330,7 @@ actor CorrectionSender {
             do {
                 let outcome = try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> ApplyOutcome in
                     // One gone since it was listed has nothing left to apply.
-                    guard let message = try context.fetch(FetchDescriptor<SentMessage>(
-                              predicate: #Predicate { $0.id == id })).first else { return { .gone } }
+                    guard let message = try SentMessages.confirmed(id, in: context) else { return { .gone } }
                     guard let invoice = message.invoice else { return { .noInvoice } }
                     named = invoice.number.map { "invoice \($0)" } ?? "an invoice with no number"
                     try CorrectionApply.apply(message, to: invoice, at: now, in: context)
@@ -368,7 +367,7 @@ actor CorrectionSender {
         do {
             try modelContainer.saveUndoingOnFailure(using: save) { context in
                 guard let invoice = invoice(invoiceID, in: context) else { return {} }
-                for accepted in invoice.sentMessages where accepted.kind == .correction && accepted.appliedAt == nil {
+                for accepted in invoice.orderedSentMessages where accepted.kind == .correction && accepted.appliedAt == nil {
                     try CorrectionApply.apply(accepted, to: invoice, at: now, in: context)
                 }
                 return {}
@@ -885,7 +884,7 @@ enum AcceptedCorrections {
         guard problems.open.contains(where: { $0.id == id }) else { return outcome }
         // A read that fails leaves the problem standing: it cannot be said that none is left.
         let left = try? container.reading { context in
-            try context.fetch(FetchDescriptor<SentMessage>())
+            try SentMessages.confirmed(in: context)
                 .contains { $0.kind == .correction && $0.appliedAt == nil }
         }
         if left == false {

@@ -212,12 +212,19 @@ actor InvoiceSender {
     static func message(_ kind: SentMessageKind, to recipients: [String], at sentAt: Date,
                                 subject: String, receipt: SentReceipt,
                                 kept: DocumentReference, figures: SentFigures) -> SentMessage {
+        let reported = reported(receipt)
+        return SentMessage(kind: kind, recipients: recipients, sentAt: sentAt, subject: subject,
+                           gmailThreadID: reported.thread, messageID: reported.messageID,
+                           document: kept, figures: figures)
+    }
+
+    /// The thread and Message-ID Gmail reported, each nil where it was degraded or
+    /// empty.
+    static func reported(_ receipt: SentReceipt) -> (thread: String?, messageID: String?) {
         let thread = receipt.threadId.trimmingCharacters(in: .whitespacesAndNewlines)
         let messageID = receipt.messageID?.trimmingCharacters(in: .whitespacesAndNewlines)
-        return SentMessage(kind: kind, recipients: recipients, sentAt: sentAt, subject: subject,
-                           gmailThreadID: receipt.threadIdDegraded || thread.isEmpty ? nil : thread,
-                           messageID: receipt.messageIDDegraded || (messageID ?? "").isEmpty ? nil : messageID,
-                           document: kept, figures: figures)
+        return (receipt.threadIdDegraded || thread.isEmpty ? nil : thread,
+                receipt.messageIDDegraded || (messageID ?? "").isEmpty ? nil : messageID)
     }
 
     /// What a reminder is threaded with: the message that carried the version the
@@ -241,26 +248,34 @@ actor InvoiceSender {
     /// ovation#548. A sent invoice going out again, as a reminder or a copy, through the
     /// same Gmail route as the first send.
     ///
-    /// THE FIRST SEND'S REFUSALS, IN THE FIRST SEND'S ORDER, and then NOTHING WRITTEN
-    /// until Gmail has accepted it. The invoice's sent state records the send that
-    /// ISSUED it, which is what the accrual basis and the number sequence rest on
-    /// (PRD 24, 10c); a reminder is a second message about a document the client
-    /// already holds, so it must never move that state, take or hand back a number,
-    /// or leave an attempt behind. So nothing is written to the store before the
-    /// call, and an unanswered reminder is said and left: Ovation cannot tell whether
-    /// it went, and Gmail's Sent folder can. Once Gmail accepts, ONE row is written,
-    /// the `SentMessage` the history lists (ovation#596), and nothing else.
+    /// THE FIRST SEND'S REFUSALS, IN THE FIRST SEND'S ORDER. The invoice's sent state
+    /// records the send that ISSUED it, which is what the accrual basis and the number
+    /// sequence rest on (PRD 24, 10c); a reminder is a second message about a document
+    /// the client already holds, so it must never move that state, take or hand back a
+    /// number, or leave an attempt on the invoice.
+    ///
+    /// ONE ROW, WRITTEN BEFORE GMAIL IS ASKED (ovation#1150): the `SentMessage` the
+    /// history lists (ovation#596), marked unconfirmed and naming the PDF kept for it,
+    /// so a send Gmail never answers still names a page the client may hold. Gmail
+    /// accepting confirms the row; Gmail refusing removes it and takes the PDF back;
+    /// no answer leaves it, counted by no reader, for the hourly look in Gmail's Sent
+    /// folder to confirm (`UnconfirmedResends`), which never removes it.
     ///
     /// THE PDF IS KEPT BEFORE THE CALL (ovation#949), in the documents folder rather
-    /// than the store, and the row names it. A row whose save fails after Gmail
-    /// accepted leaves that PDF kept and unreferenced, where the backup's orphan check
-    /// lists it, rather than lost.
+    /// than the store, and kept again under the write gate in the save that writes the
+    /// row naming it, since a refused send of the same page can take the file back in
+    /// between. A confirm whose save fails leaves the row unconfirmed and the PDF named.
+    ///
+    /// `savePending` saves the row before the call and `saveRecord` the confirm, or the
+    /// removal after a refusal, after it; both are the store's own save for every caller
+    /// but a test.
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
                 launch: LaunchCutoff,
                 approvedRecipients: [String], through route: SendingRoute,
                 keepingIn documentsRoot: URL?,
                 clock: @Sendable () -> Date,
+                savePending: RecordSave? = nil,
                 saveRecord: RecordSave? = nil,
                 findTarget: RecordFind = InvoiceSender.findingRecordTarget) async -> InvoiceSendOutcome {
         let sender = route.sender
@@ -324,39 +339,64 @@ actor InvoiceSender {
             case .success(let made): pdf = made
             }
             let kept = pdf.reference
-            // GMAIL SAID NO, so nothing went, and with nothing written before the call
-            // no record of this send names the PDF. Another send of the same page may
-            // have, which the take back asks (`SendPDF`).
+            let begunAt = clock()
+            // UNDER THE GATE EVERY WRITER OF AN INVOICE'S ROWS TAKES (ovation#70), and
+            // never held across Gmail.
+            let gate = MoneyWriteGates.gate(for: modelContainer)
+            let rowID: UUID
+            do {
+                let held = await gate.lock()
+                defer { gate.unlock() }
+                do {
+                    try pdf.keepAgain(holding: held)
+                } catch {
+                    let sentence = (error as? SendPDF.NotKept)?.sentence ?? InvoiceMail.notKept(error)
+                    return .refused(pdf.refused(sentence, holding: held))
+                }
+                // A ROW THAT CANNOT BE WRITTEN REFUSES THE SEND, before Gmail: a send
+                // that went with nothing naming its PDF is the defect this row ends.
+                do {
+                    rowID = try modelContainer.saveUndoingOnFailure(using: savePending) { context in
+                        guard let written = try Self.invoice(invoiceID, in: context) else {
+                            throw RecordNotWritten.removed
+                        }
+                        let row = SentMessage.awaitingGmail(SentMessageKind(kind), to: recipients, since: begunAt,
+                                                            subject: mail.subject, threadAskedFor: thread?.threadId,
+                                                            document: kept, figures: render.figures)
+                        context.insert(row)
+                        row.invoice = written
+                        return { [id = row.id] in id }
+                    }
+                } catch RecordNotWritten.removed {
+                    return .refused(pdf.refused("That invoice is no longer there, so nothing was sent.",
+                                                holding: held))
+                } catch {
+                    return .refused(pdf.refused(InvoiceMail.notBegun(kind.noun, error.localizedDescription),
+                                                holding: held))
+                }
+            }
+            // GMAIL SAID NO, so nothing went: the row is removed, and the PDF taken
+            // back once that is saved, unless another record names it (`SendPDF`).
             let receipt: SentReceipt
             do {
                 receipt = try await sender.send(mail)
             } catch let refusal as GmailSendError {
-                return .refused(await pdf.refused(Self.resentSentence(for: refusal)))
+                return await withdraw(rowID, pdf: pdf, saying: Self.resentSentence(for: refusal), using: saveRecord)
             } catch let refusal as MailSenderError {
-                return .refused(await pdf.refused("\(refusal.localizedDescription) Nothing was sent."))
+                return await withdraw(rowID, pdf: pdf, saying: "\(refusal.localizedDescription) Nothing was sent.",
+                                      using: saveRecord)
             } catch {
+                // NO ANSWER: the row stays unconfirmed, naming the PDF, for the hourly
+                // look in Gmail's Sent folder to settle.
                 return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether the \(kind.noun) went. Look in Gmail's Sent folder before sending it again.")
             }
-            // RECORDED ONLY NOW, once Gmail accepted it (ovation#596, PRD 10c): the
-            // history lists what went, never what was tried. Nothing else is written, so
-            // the invoice's sent state is untouched whatever happens here.
             let sentAt = clock()
-            // UNDER THE GATE EVERY WRITER OF AN INVOICE'S ROWS TAKES (ovation#70), and
-            // the invoice found again first: the network call above is long enough for
-            // a QuickBooks import revert to have removed it, and a record pointed at a
-            // removed invoice would be saved against nothing. Never held across Gmail.
-            let gate = MoneyWriteGates.gate(for: modelContainer)
-            let held = await gate.lock()
+            await gate.lock()
             defer { gate.unlock() }
-            // KEPT AGAIN BEFORE THE RECORD NAMING IT, since a refused send of the same
-            // page can have taken the file back while this one was with Gmail. Where
-            // that write fails the message still went, so it is recorded all the same,
-            // and the launch's look for missing PDFs names it (`MissingSentPDFs`).
-            do {
-                try pdf.keepAgain(holding: held)
-            } catch {}
             // TWO OUTCOMES, NEVER ONE (L11): a read that failed says it failed and why,
             // and only a read that worked and found nothing says the invoice is gone.
+            // The network call above is long enough for a QuickBooks import revert or a
+            // test invoice delete to have removed the invoice and its rows.
             do {
                 try modelContainer.saveUndoingOnFailure(using: saveRecord) { context in
                     let stillThere: Bool
@@ -365,29 +405,48 @@ actor InvoiceSender {
                     } catch {
                         throw RecordNotWritten.unreadable(error)
                     }
-                    guard stillThere, let written = try Self.invoice(invoiceID, in: context) else {
+                    guard stillThere, try Self.invoice(invoiceID, in: context) != nil,
+                          let row = try SentMessages.row(rowID, in: context) else {
                         throw RecordNotWritten.removed
                     }
-                    let record = Self.message(SentMessageKind(kind), to: recipients, at: sentAt, subject: mail.subject,
-                                              receipt: receipt, kept: kept, figures: render.figures)
-                    context.insert(record)
-                    record.invoice = written
+                    let reported = Self.reported(receipt)
+                    row.confirm(at: sentAt, gmailThreadID: reported.thread, messageID: reported.messageID, by: nil)
                     return {}
                 }
             } catch RecordNotWritten.unreadable(let error) {
                 return .sent(at: sentAt, to: recipients,
-                             notRecorded: InvoiceMail.notRecorded(
+                             notRecorded: InvoiceMail.notRecordedYet(
                                 kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)"))
             } catch RecordNotWritten.removed {
                 return .sent(at: sentAt, to: recipients,
                              notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
             } catch {
-                // IT WENT, and that is said first; what failed is only the record of it
-                // (L12).
+                // IT WENT, and that is said first; what failed is only the confirming
+                // of its row, which the failed save left unconfirmed.
                 return .sent(at: sentAt, to: recipients,
-                             notRecorded: InvoiceMail.notRecorded(kind.noun, error.localizedDescription))
+                             notRecorded: InvoiceMail.notRecordedYet(kind.noun, error.localizedDescription))
             }
             return .sent(at: sentAt, to: recipients)
+        }
+    }
+
+    /// Gmail refused a reminder or a copy: its row is removed and, once that is
+    /// saved, its PDF taken back. Where the removal cannot be saved the row stays
+    /// unconfirmed, naming the PDF, which is kept: no search removes it.
+    private func withdraw(_ rowID: UUID, pdf: SendPDF, saying sentence: String,
+                          using save: RecordSave?) async -> InvoiceSendOutcome {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        let held = await gate.lock()
+        defer { gate.unlock() }
+        let removal = pdf.refused(sentence, holding: held, onceSaved: {
+            try modelContainer.saveUndoingOnFailure(using: save) { context in
+                if let row = try SentMessages.row(rowID, in: context) { context.delete(row) }
+                return {}
+            }
+        })
+        switch removal {
+        case .success(let said): return .refused(said)
+        case .failure: return .refused(sentence + SendPDF.leftBehind)
         }
     }
 
@@ -487,8 +546,8 @@ struct SendingRoute: Sendable {
 /// How one press of Send ended. Three answers, because they need three different things
 /// from Dan (L11): nothing, nothing but a retry, and a decision only he can make.
 enum InvoiceSendOutcome: Equatable, Sendable {
-    /// It went. `notRecorded` says why the history will not show it, where a reminder
-    /// or a copy went and its record could not be saved (ovation#596).
+    /// It went. `notRecorded` says why the history does not show it, now or for good,
+    /// where a message went and its record could not be saved (ovation#596).
     case sent(at: Date, to: [String], notRecorded: String? = nil)
     /// Nothing was sent, and the invoice is still a draft.
     case refused(String)
@@ -621,10 +680,23 @@ enum InvoiceMail {
         "Sent at \(time) to \(recipients.joined(separator: ", ")), and recorded against invoice \(String(number))."
     }
 
-    /// Said beneath a reminder or a copy that went when its record could not be saved,
-    /// so the history's silence about it is explained rather than believed (L12).
+    /// Said beneath a reminder or a copy that went when its record could not be
+    /// confirmed but its unconfirmed row is still there, which the hourly Sent folder
+    /// look can still confirm, so the history's silence is explained as temporary.
+    static func notRecordedYet(_ noun: String, _ reason: String) -> String {
+        "Ovation could not add this \(noun) to the invoice's history yet (\(reason)). It will add it if its hourly look in Gmail's Sent folder finds it."
+    }
+
+    /// Said beneath a message that went when there is nothing left to record it
+    /// against, so the history's silence about it is explained rather than believed.
     static func notRecorded(_ noun: String, _ reason: String) -> String {
         "Ovation could not add this \(noun) to the invoice's history (\(reason)), so the history will not show it."
+    }
+
+    /// Said when the record a reminder or a copy writes before Gmail is asked could
+    /// not be saved, so nothing went (ovation#1150).
+    static func notBegun(_ noun: String, _ reason: String) -> String {
+        "Ovation could not record that this \(noun) was going (\(reason)), so nothing was sent."
     }
 
     /// The design record's one sentence for an empty message (Dan, 2026-09-09).

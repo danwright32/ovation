@@ -202,7 +202,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV17 {
+extension OvationSchemaV18 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -464,9 +464,11 @@ extension OvationSchemaV17 {
         @Relationship(deleteRule: .cascade, inverse: \Refund.invoice)
         var refunds: [Refund] = []
 
-        /// Every message Ovation sent about this invoice and Gmail accepted
-        /// (ovation#596, schema version 7). EMPTY ON EVERY INVOICE SENT BEFORE
-        /// VERSION 7, and empty is the truth: those sends were not recorded.
+        /// Every message Ovation sent about this invoice, and each reminder or copy
+        /// still waiting on Gmail (ovation#596, schema version 7; ovation#1150).
+        /// EMPTY ON EVERY INVOICE SENT BEFORE VERSION 7, and empty is the truth:
+        /// those sends were not recorded. READ ONLY THROUGH THE DOORS IN
+        /// `SentMessage.swift`, which leave a message still waiting out.
         @Relationship(deleteRule: .cascade, inverse: \SentMessage.invoice)
         var sentMessages: [SentMessage] = []
 
@@ -492,11 +494,6 @@ extension OvationSchemaV17 {
         /// has. `InvoiceCorrector` is its writer.
         @Relationship(deleteRule: .cascade, inverse: \InvoiceCorrection.invoice)
         var correction: InvoiceCorrection?
-
-        /// The messages in the order they went, never the store's order (L343).
-        var orderedSentMessages: [SentMessage] {
-            sentMessages.sorted { ($0.sentAt, $0.id.uuidString) < ($1.sentAt, $1.id.uuidString) }
-        }
 
         /// The send that issued this invoice, where Ovation recorded it: what a
         /// reminder replies onto. Nil for an invoice sent before version 7 or found
@@ -861,6 +858,6 @@ extension OvationSchemaV17 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV17.Invoice
+typealias Invoice = OvationSchemaV18.Invoice
 
-extension OvationSchemaV17.Invoice: SentTaxStamping {}
+extension OvationSchemaV18.Invoice: SentTaxStamping {}
