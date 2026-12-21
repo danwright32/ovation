@@ -575,8 +575,8 @@ enum RealClick {
     }
 
     /// One probe press and release at `point`, by the route a click takes.
-    /// Returns whether they were posted, which they are not where AppKit made no
-    /// event for either.
+    /// Returns whether they were posted. Neither is posted where AppKit made no
+    /// event for the press or for the release.
     private static func sendProbe(at point: NSPoint, in window: NSWindow, as conditions: Conditions) -> Bool {
         guard let down = conditions.probeEvent(.leftMouseDown, point, window),
               let up = conditions.probeEvent(.leftMouseUp, point, window) else { return false }
