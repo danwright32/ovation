@@ -25,14 +25,18 @@ struct DocumentStoreTests {
     }
 
     @Test("a file just written can be taken back, and one that was already there is left")
-    func onlyANewFileIsTakenBack() throws {
+    func onlyANewFileIsTakenBack() async throws {
         let scratch = try Scratch()
         let store = DocumentStore(root: scratch.root)
+        let records = try OvationSchema.container(inMemory: true)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let bytes = Data("a corrected invoice".utf8)
 
         let first = try store.storeNoting(bytes, extension: "pdf")
         #expect(!first.wasAlreadyThere)
-        try store.takeBack(first)
+        try store.takeBack(first, unlessNamedIn: records, holding: held)
         #expect(store.verify(first.reference) == .absent)
 
         // Kept by an earlier record, then stored again by a writer whose own
@@ -40,14 +44,18 @@ struct DocumentStoreTests {
         let earlier = try store.store(bytes, extension: "pdf")
         let again = try store.storeNoting(bytes, extension: "pdf")
         #expect(again.wasAlreadyThere)
-        try store.takeBack(again)
+        try store.takeBack(again, unlessNamedIn: records, holding: held)
         #expect(store.verify(earlier) == .verified)
     }
 
     @Test("a damaged file rewritten in place counts as already there, so it is never taken back")
-    func aRepairedFileIsNotTakenBack() throws {
+    func aRepairedFileIsNotTakenBack() async throws {
         let scratch = try Scratch()
         let store = DocumentStore(root: scratch.root)
+        let records = try OvationSchema.container(inMemory: true)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let bytes = Data("a corrected invoice".utf8)
         let earlier = try store.store(bytes, extension: "pdf")
         let url = try #require(store.url(for: earlier))
@@ -56,7 +64,7 @@ struct DocumentStoreTests {
 
         let repaired = try store.storeNoting(bytes, extension: "pdf")
         #expect(repaired.wasAlreadyThere)
-        try store.takeBack(repaired)
+        try store.takeBack(repaired, unlessNamedIn: records, holding: held)
 
         #expect(store.verify(earlier) == .verified)
     }
@@ -298,13 +306,17 @@ struct DocumentStoreTests {
     // MARK: removing (ovation#1017)
 
     @Test("removing a document takes its file away and leaves every other document alone")
-    func removingTakesTheFileAway() throws {
+    func removingTakesTheFileAway() async throws {
         let scratch = try Scratch()
+        let records = try OvationSchema.container(inMemory: true)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let store = DocumentStore(root: scratch.root)
         let gone = try store.store(Data("a test invoice".utf8), extension: "pdf")
         let kept = try store.store(Data("a real invoice".utf8), extension: "pdf")
 
-        try store.remove(gone)
+        try store.remove(gone, unlessNamedIn: records, holding: held)
 
         #expect(store.verify(gone) == .absent)
         #expect(store.verify(kept) == .verified)
@@ -312,20 +324,28 @@ struct DocumentStoreTests {
     }
 
     @Test("removing a document already gone is not a failure, because what was asked for is true")
-    func removingWhatIsGoneIsNotAFailure() throws {
+    func removingWhatIsGoneIsNotAFailure() async throws {
         let scratch = try Scratch()
+        let records = try OvationSchema.container(inMemory: true)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let store = DocumentStore(root: scratch.root)
         let reference = try store.store(Data("a receipt".utf8), extension: "pdf")
 
-        try store.remove(reference)
-        try store.remove(reference)
+        try store.remove(reference, unlessNamedIn: records, holding: held)
+        try store.remove(reference, unlessNamedIn: records, holding: held)
 
         #expect(store.verify(reference) == .absent)
     }
 
     @Test("a document that cannot be removed says so, with what the system said, and is still there")
-    func aRemovalThatFailsSaysSo() throws {
+    func aRemovalThatFailsSaysSo() async throws {
         let scratch = try Scratch()
+        let records = try OvationSchema.container(inMemory: true)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let store = DocumentStore(root: scratch.root)
         let reference = try store.store(Data("a receipt".utf8), extension: "pdf")
         // A folder that cannot be written to refuses the removal of what is in it.
@@ -334,7 +354,7 @@ struct DocumentStoreTests {
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
 
         do {
-            try store.remove(reference)
+            try store.remove(reference, unlessNamedIn: records, holding: held)
             Issue.record("a removal the folder refuses was reported as done")
         } catch DocumentStoreError.couldNotRemove(let path, let said) {
             #expect(path == reference.relativePath)
@@ -344,15 +364,19 @@ struct DocumentStoreTests {
     }
 
     @Test("a path that climbs out of the documents folder is refused, and the file it names is not removed")
-    func removingRefusesAnEscapingPath() throws {
+    func removingRefusesAnEscapingPath() async throws {
         let scratch = try Scratch()
+        let records = try OvationSchema.container(inMemory: true)
+        let gate = MoneyWriteGates.gate(for: records)
+        let held = await gate.lock()
+        defer { gate.unlock() }
         let store = DocumentStore(root: scratch.root.appendingPathComponent("documents", isDirectory: true))
         let outside = scratch.root.appendingPathComponent("outside.pdf")
         try Data("not a document".utf8).write(to: outside)
 
         for path in ["../outside.pdf", "ab/../../outside.pdf", outside.path, ""] {
             let reference = DocumentReference(relativePath: path, sha256: "abc", byteCount: 1)
-            #expect(throws: DocumentStoreError.self) { try store.remove(reference) }
+            #expect(throws: DocumentStoreError.self) { try store.remove(reference, unlessNamedIn: records, holding: held) }
         }
         #expect(FileManager.default.fileExists(atPath: outside.path))
     }
