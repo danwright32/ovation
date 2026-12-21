@@ -44,6 +44,31 @@ enum OffscreenShot {
     enum Failure: Error {
         case nothingToDraw
         case couldNotEncode
+        case couldNotRead
+    }
+
+    /// One region of a written picture, as bytes, so the same region of two
+    /// pictures can be compared. `region` is in the points the view was drawn in,
+    /// from the top left, and `width` is the width the picture was drawn at.
+    static func bytes(of region: CGRect, in file: URL, drawnAt width: CGFloat) throws -> [UInt8] {
+        guard let picture = NSBitmapImageRep(data: try Data(contentsOf: file)) else { throw Failure.couldNotRead }
+        let scale = CGFloat(picture.pixelsWide) / width
+        let scaled = CGRect(x: region.minX * scale, y: region.minY * scale,
+                            width: region.width * scale, height: region.height * scale)
+        guard let image = picture.cgImage?.cropping(to: scaled) else { throw Failure.couldNotRead }
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let drew = bytes.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: image.width,
+                                          height: image.height, bitsPerComponent: 8,
+                                          bytesPerRow: image.width * 4,
+                                          space: CGColorSpaceCreateDeviceRGB(),
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            return true
+        }
+        guard drew else { throw Failure.couldNotRead }
+        return bytes
     }
 
     /// What a capture did beyond writing the picture.

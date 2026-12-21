@@ -99,11 +99,17 @@ extension ShellView {
     }
 
     /// One change to the draft, written and read back. A line's refusal is said
-    /// under the table, as a correction's is.
+    /// under the table and a shoot day's in its date panel, which closes on the
+    /// answer, each as a correction's is.
     private func drafted(_ invoice: PersistentIdentifier, _ change: DraftChange) async {
         guard let write = writeDraft else { return }
+        var isAShootDay = false
+        if case .charges(.shootDay) = change { isAShootDay = true }
+        if isAShootDay, !dateGoesOut(on: invoice) { return }
         let refusal = await write(invoice, change)
-        landed(on: invoice) { $0.refusedLine = refusal }
+        landed(on: invoice) { held in
+            if isAShootDay { held.dateAnswered(refusal, fromTheHead: true) } else { held.refusedLine = refusal }
+        }
     }
 
     /// Puts on the charges of a correction Gmail accepted, where the invoice on

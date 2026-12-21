@@ -40,9 +40,11 @@ enum InvoiceClosure: Equatable, Hashable, Codable, Sendable {
     /// behaviour rather than of wording. Dismissing kept the invoice in the list
     /// in a band of its own; Dan declined that outright ("I'd rather just delete
     /// it if I'm not going to do anything with it"), so the invoice leaves every
-    /// surface and `InvoiceBand` claims it for nothing.
+    /// surface and `InvoiceBand` claims it for nothing. Its shoots still mark their
+    /// days on a date panel's calendar (`ClientBooking`), because deleting a draft
+    /// does not call the shoot off.
     ///
-    /// THE ROW SURVIVES FOR EXACTLY ONE READER, and it is not a screen. The
+    /// THE ROW SURVIVES ABOVE ALL FOR A READER THAT IS NOT A SCREEN. The
     /// January reconcile (ovation#36) reads Downbeat's own export as its
     /// independent side and names every booking that reached Ovation with no
     /// invoice against it. Without this row a deliberate deletion is

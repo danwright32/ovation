@@ -360,7 +360,7 @@ struct InvoiceScreenView: View {
             } else if let line = lineBeingChanged, let change = changeTheLines {
                 Self.lineSheet(line, types: presenter.serviceTypes, change: change,
                                close: { lineBeingChanged = nil })
-            } else if let day = shootDayBeingChanged, let change = changeTheCorrection {
+            } else if let day = shootDayBeingChanged, let change = changeTheLines {
                 Self.shootDaySheet(day, booked: presenter.bookings, refused: refusedDate,
                                    change: change, close: cancelTheDate, edited: dropTheRefusedDate)
             } else if anotherDateIsOpen, presenter.mayEdit, let save = dueSetter,
@@ -390,11 +390,11 @@ struct InvoiceScreenView: View {
         .onChange(of: canAskAnotherDate) { _, can in
             if !can { anotherDateIsOpen = false }
         }
-        .onChange(of: changeTheCorrection == nil) { _, gone in
-            if gone { shootDayBeingChanged = nil }
-        }
         .onChange(of: changeTheLines == nil) { _, gone in
-            if gone { lineBeingChanged = nil }
+            if gone {
+                lineBeingChanged = nil
+                shootDayBeingChanged = nil
+            }
         }
         .ovationAppearance()
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
@@ -450,8 +450,8 @@ struct InvoiceScreenView: View {
         return correcting?.change
     }
 
-    /// What changes a written line or takes a shoot off: the waiting correction
-    /// where one waits, and the draft otherwise, where it may still change.
+    /// What changes a written line, redates a shoot or takes one off: the waiting
+    /// correction where one waits, and the draft otherwise, where it may still change.
     private var changeTheLines: ((CorrectionChange) -> Void)? {
         guard presenter.correction == nil else { return changeTheCorrection }
         guard presenter.mayEdit else { return nil }
@@ -564,8 +564,8 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// The panel that changes the day of one shoot of a correction, as this screen
-    /// floats it.
+    /// The panel that changes the day of one shoot of a correction or a draft, as
+    /// this screen floats it.
     static func shootDaySheet(_ day: InvoiceScreenPresenter.Correcting.ShootDay,
                               booked: [ClientBooking],
                               refused: String? = nil,
@@ -596,7 +596,7 @@ struct InvoiceScreenView: View {
     private var aDatePanelIsOpen: Bool {
         (anotherDateIsOpen && canAskAnotherDate)
             || (workDateIsOpen && presenter.fromScratch != nil && changeFromScratch != nil)
-            || (shootDayBeingChanged != nil && changeTheCorrection != nil)
+            || (shootDayBeingChanged != nil && changeTheLines != nil)
     }
 
     /// A date's refusal where no panel is open to say it: a term chosen from the
@@ -901,7 +901,8 @@ struct InvoiceScreenView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(OvationPalette.quiet)
                             .lineLimit(1)
-                        // A CORRECTION'S ONE SHOOT IS REDATED BESIDE ITS DATE (D8).
+                        // THE ONE SHOOT OF A CORRECTION OR A DRAFT IS REDATED BESIDE
+                        // ITS DATE (D8, D35).
                         if let day = soleShootDay { changeDay(day) }
                     }
                 }
@@ -957,48 +958,12 @@ struct InvoiceScreenView: View {
         if !presenter.shoots.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(presenter.shoots) { shoot in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if presenter.shoots.count > 1 {
-                            Text(shoot.name)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(OvationPalette.quiet)
-                                .lineLimit(1)
-                            // With more than one shoot the head names only the first,
-                            // so each is redated in its own row, beside its date.
-                            if let day = shootDay(of: shoot) {
-                                Text(day.day)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(OvationPalette.quiet)
-                                    .fixedSize()
-                                changeDay(day)
-                            }
-                        }
-                        Text("Ran").font(.system(size: 12.5))
-                            .foregroundStyle(OvationPalette.quiet)
-                        timeField(shoot, .start, shoot.start, label: "Start time")
-                        Text("to").font(.system(size: 12.5))
-                            .foregroundStyle(OvationPalette.quiet)
-                        timeField(shoot, .end, shoot.end, label: "End time")
-                        if !shoot.derived.isEmpty {
-                            Text(shoot.derived)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(OvationPalette.quiet)
-                        }
-                        // EACH SHOOT'S ROW ENDS WITH REMOVE (D23), so it is plain
-                        // which shoot comes off; the only shoot has none.
-                        if let day = shootDay(of: shoot), day.removal != nil,
-                           let ask = correcting?.askToRemoveShoot {
-                            ActionWord(word: "Remove", size: 12, press: { ask(day) },
-                                       spoken: "Remove \(day.name)", treatment: .heldBack)
-                                .fixedSize()
-                                .padding(.leading, 6)
-                        }
-                        if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
-                            ActionWord(word: "Remove", size: 12, press: { ask(shoot.charged, removal) },
-                                       spoken: "Remove \(shoot.name)", treatment: .heldBack)
-                                .fixedSize()
-                                .padding(.leading, 6)
-                        }
+                    // TWO LINES AT EVERY WIDTH (D36), so the name line never shares
+                    // its width with the time fields and the sentence, which is
+                    // what cut a name short in the smallest window.
+                    VStack(alignment: .leading, spacing: 3) {
+                        if presenter.shoots.count > 1 { nameLine(shoot) }
+                        timesLine(shoot)
                     }
                 }
             }
@@ -1006,12 +971,72 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// The one shoot of a correction that may be changed, where the head names it
-    /// with its date; nil with several, which are each redated in their own row.
+    /// One of several shoots' first line: its name, its date, Change, and Remove
+    /// where the shoot may come off. The only shoot has none, since the head names it.
+    private func nameLine(_ shoot: InvoiceScreenPresenter.TimedShoot) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // A name too long for the line wraps, so it is never cut short.
+            Text(shoot.name)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+            // With more than one shoot the head names only the first,
+            // so each is redated in its own row, beside its date.
+            if let day = shootDay(of: shoot) {
+                Text(day.day)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OvationPalette.quiet)
+                    .fixedSize()
+                changeDay(day)
+            }
+            // EACH SHOOT'S NAME LINE CARRIES REMOVE (D23), so it is plain
+            // which shoot comes off.
+            if let day = shootDay(of: shoot), day.removal != nil,
+               let ask = correcting?.askToRemoveShoot {
+                ActionWord(word: "Remove", size: 12, press: { ask(day) },
+                           spoken: "Remove \(day.name)", treatment: .heldBack)
+                    .fixedSize()
+                    .padding(.leading, 6)
+            }
+            if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
+                ActionWord(word: "Remove", size: 12, press: { ask(shoot.charged, removal) },
+                           spoken: "Remove \(shoot.name)", treatment: .heldBack)
+                    .fixedSize()
+                    .padding(.leading, 6)
+            }
+        }
+    }
+
+    /// A shoot's times: Ran, when it started, to, when it ended, then what is billed.
+    private func timesLine(_ shoot: InvoiceScreenPresenter.TimedShoot) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("Ran").font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+            timeField(shoot, .start, shoot.start, label: "Start time")
+            Text("to").font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+            timeField(shoot, .end, shoot.end, label: "End time")
+            if !shoot.derived.isEmpty {
+                Text(shoot.derived)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OvationPalette.quiet)
+            }
+        }
+    }
+
+    /// The shoots' days where a new one can be written: the waiting correction's
+    /// where one waits, and the draft's otherwise (D8, D35). Empty where nothing
+    /// writes one, so Change is never drawn with nothing behind it.
+    private var changeableShootDays: [InvoiceScreenPresenter.Correcting.ShootDay] {
+        guard changeTheLines != nil else { return [] }
+        return presenter.correction?.shootDays ?? presenter.draftShootDays
+    }
+
+    /// The one shoot whose day may be changed, where the head names it with its
+    /// date; nil with several, which are each redated in their own row.
     private var soleShootDay: InvoiceScreenPresenter.Correcting.ShootDay? {
-        guard changeTheCorrection != nil, let days = presenter.correction?.shootDays,
-              days.count == 1 else { return nil }
-        return days.first
+        let days = changeableShootDays
+        return days.count == 1 ? days.first : nil
     }
 
     /// What Remove asks of one shoot of a draft that may still change (D27), or nil.
@@ -1022,8 +1047,7 @@ struct InvoiceScreenView: View {
 
     private func shootDay(of shoot: InvoiceScreenPresenter.TimedShoot)
         -> InvoiceScreenPresenter.Correcting.ShootDay? {
-        guard changeTheCorrection != nil else { return nil }
-        return presenter.correction?.shootDays.first { $0.shoot == shoot.charged }
+        changeableShootDays.first { $0.shoot == shoot.charged }
     }
 
     /// Change, beside the date it changes, in the held back treatment the settled

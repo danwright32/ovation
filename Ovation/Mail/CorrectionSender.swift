@@ -100,8 +100,8 @@ actor CorrectionSender {
         // 2. ASKED AGAIN UNDER THE GATE, then the PDF is kept and the attempt written
         // with the figures the page said, all before the call.
         let gate = MoneyWriteGates.gate(for: modelContainer)
-        await gate.lock()
-        let began = begin(asking, sender: sender, now: clock(), save: saveBegun)
+        let held = await gate.lock()
+        let began = begin(asking, sender: sender, now: clock(), save: saveBegun, holding: held)
         gate.unlock()
         let begun: Begun
         switch began {
@@ -494,14 +494,14 @@ actor CorrectionSender {
     /// ONE MOMENT IS BOTH ASKED ABOUT AND WRITTEN: the day the press is checked
     /// against the page's is the day the attempt says it began.
     private func begin(_ asked: Asked, sender: any MailSender, now: Date,
-                       save: SettleSave?) -> Result<Begun, Refused> {
+                       save: SettleSave?, holding held: MoneyWriteGate.Held) -> Result<Begun, Refused> {
         let prepared: Prepared
         switch modelContainer.reading({ prepare(asked, sender: sender, now: now, in: $0) }) {
         case .failure(let refusal): return .failure(refusal)
         case .success(let made): prepared = made
         }
         let pdf: SendPDF
-        switch SendPDF.keep(asked.render.bytes, in: prepared.documentsRoot) {
+        switch SendPDF.keep(asked.render.bytes, in: prepared.documentsRoot, namedIn: modelContainer) {
         case .failure(let notKept): return .failure(Refused(notKept.sentence))
         case .success(let made): pdf = made
         }
@@ -525,7 +525,7 @@ actor CorrectionSender {
             // which leaves this one failure holding a file nothing names.
             let said = (error as? Refused)?.sentence
                 ?? "The send could not be recorded before it started, so nothing was sent: \(error.localizedDescription)"
-            return .failure(Refused(pdf.refused(said)))
+            return .failure(Refused(pdf.refused(said, holding: held)))
         }
         return .success(Begun(recipients: prepared.recipients, mail: prepared.mail, pdf: pdf,
                               figures: asked.render.figures, startedAt: now))
@@ -536,9 +536,9 @@ actor CorrectionSender {
     private func backToUnsent(_ invoiceID: PersistentIdentifier, saying sentence: String,
                               pdf: SendPDF) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
-        await gate.lock()
+        let held = await gate.lock()
         defer { gate.unlock() }
-        let notSent = pdf.refused(sentence, onceSaved: {
+        let notSent = pdf.refused(sentence, holding: held, onceSaved: {
             try modelContainer.saveUndoingOnFailure { context in
                 invoice(invoiceID, in: context)?.correction?.recordSendState(.notSent)
                 return {}
