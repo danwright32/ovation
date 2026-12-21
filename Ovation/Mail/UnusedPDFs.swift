@@ -26,10 +26,11 @@ extension ProblemKind {
 @MainActor
 enum UnusedPDFs {
 
-    /// How recently a PDF can have been written and still stay. A send keeps its PDF,
-    /// then saves the record naming it once Gmail answers, and another running copy of
-    /// Ovation holds a write gate of its own; ten minutes is longer than Gmail takes
-    /// to answer a send at its size limit.
+    /// How recently a PDF can have been written and still stay. A send keeps its PDF
+    /// before it takes the write gate to save the record naming it, and another running
+    /// copy of Ovation holds a gate of its own, so its file can be in that gap while
+    /// this sweep runs. Ten minutes is far longer than the gap, which waits only on the
+    /// gate and one save.
     static let recentWindow: TimeInterval = 10 * 60
 
     /// One sweep, answering what it came to or throwing where it could not look.
@@ -111,6 +112,7 @@ enum UnusedPDFs {
     private static func reason(_ error: any Error) -> String {
         switch error {
         case DocumentStoreError.rootUnavailable: return "its documents folder is not there"
+        case DocumentStoreError.couldNotLook: return "part of its documents folder could not be read"
         case DocumentStoreError.recordsUnreadable: return "its records could not be read"
         default: return "its documents folder or records could not be read"
         }

@@ -163,7 +163,7 @@ struct UnusedPDFsTests {
         "ab/cd/" + digest + ".pdf",
     ]
 
-    @Test("a file that is not a PDF the way Ovation keeps one stays, named or not", arguments: notKeptPDFs)
+    @Test("a file that is not a PDF the way Ovation keeps one stays, though no record names it", arguments: notKeptPDFs)
     func anythingElseStays(_ relativePath: String) async throws {
         let world = try World()
         try world.name(try world.keep("named"))
@@ -219,6 +219,37 @@ struct UnusedPDFsTests {
             try await world.sweep()
         }
         #expect(world.isThere(first) && world.isThere(second))
+    }
+
+    @Test("a shard that cannot be read is a folder that could not be looked in, never fewer PDFs")
+    func anUnreadableShardIsNotFewerPDFs() async throws {
+        let world = try World()
+        try world.name(try world.keep("named"))
+        let unnamed = try world.keep("unnamed")
+        let shard = try #require(world.documents.store.url(for: unnamed)).deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: shard.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shard.path) }
+
+        await #expect {
+            try await world.sweep()
+        } throws: { error in
+            if case DocumentStoreError.couldNotLook = error { return true }
+            return false
+        }
+        #expect(world.trash.moved.isEmpty)
+    }
+
+    @Test("a part of the folder that could not be read is said as its own reason")
+    func anUnreadablePartIsSaid() async throws {
+        let problems = Self.problems()
+
+        await UnusedPDFs.sweep(run: { throw DocumentStoreError.couldNotLook("ab", "permission denied") },
+                               problems: problems, now: Self.now)
+
+        #expect(Self.open(.unusedPDFsLeft, in: problems).map(\.sentence) == [
+            "Ovation could not look for PDFs that nothing in Ovation uses (part of its documents folder could "
+                + "not be read), so it moved none to the Trash. It looks again at the next launch.",
+        ])
     }
 
     @Test("no documents folder, with nothing named, is nothing to sweep")

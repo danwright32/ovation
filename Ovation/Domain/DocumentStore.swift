@@ -403,19 +403,31 @@ struct DocumentStore {
               isDirectory.boolValue else {
             throw DocumentStoreError.rootUnavailable(root.path)
         }
+        // A FOLDER INSIDE THAT CANNOT BE READ THROWS too: the walk would otherwise
+        // step past it and answer with fewer files, which reads as a look that worked.
+        var unreadable: (url: URL, error: any Error)?
         guard let walker = fileManager.enumerator(at: root,
                                                   includingPropertiesForKeys: [.isRegularFileKey],
-                                                  options: [.skipsHiddenFiles]) else {
+                                                  options: [.skipsHiddenFiles],
+                                                  errorHandler: { url, error in
+                                                      if unreadable == nil { unreadable = (url, error) }
+                                                      return true
+                                                  }) else {
             throw DocumentStoreError.rootUnavailable(root.path)
         }
+        let base = root.standardizedFileURL.path + "/"
         var found: [String] = []
         for case let url as URL in walker {
             let values = try? url.resourceValues(forKeys: [.isRegularFileKey])
             guard values?.isRegularFile == true else { continue }
             let path = url.standardizedFileURL.path
-            let base = root.standardizedFileURL.path + "/"
             guard path.hasPrefix(base) else { continue }
             found.append(String(path.dropFirst(base.count)))
+        }
+        if let unreadable {
+            let path = unreadable.url.standardizedFileURL.path
+            throw DocumentStoreError.couldNotLook(path.hasPrefix(base) ? String(path.dropFirst(base.count)) : path,
+                                                  unreadable.error.localizedDescription)
         }
         return found.sorted()
     }
