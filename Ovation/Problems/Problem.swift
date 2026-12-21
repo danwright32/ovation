@@ -221,6 +221,7 @@ extension ProblemKind {
         .correctionSendUnconfirmed: "Send unconfirmed",
         .correctionsUnchecked: "Corrections unread",
         .blankDraftsNotDiscarded: "Blank draft kept",
+        .pastAddressesNotFoundFromSends: "Addresses not filled",
         .newInvoiceNotMade: "No invoice made",
         .bookingsDrafted: "Bookings drafted",
         .bookingDraftRefused: "No drafts made",

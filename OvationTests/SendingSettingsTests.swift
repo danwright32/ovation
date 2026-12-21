@@ -147,6 +147,42 @@ struct SendingSettingsTests {
         #expect(sentence?.contains("not to the client") == true)
         #expect(SendDestination.clients.warning == nil)
     }
+
+    // MARK: the addresses that are Dan's (ovation#1054)
+
+    @Test("the addresses that are not a client's are the from address, the test address whatever the destination says, and every earlier test address named, as addresses are compared")
+    func dansAddresses() throws {
+        let url = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"Dan@Studio.example","destination":"clients","testAddress":" second@elsewhere.example","pastTestAddresses":["Old <old@elsewhere.example>","older@elsewhere.example"]}"#)
+
+        #expect(try SendingSettings.addressesThatAreNotClients(from: url).get()
+                == ["dan@studio.example", "second@elsewhere.example", "old@elsewhere.example",
+                    "older@elsewhere.example"])
+        #expect(try SendingSettings.read(from: url).get().destination == .clients,
+                "reading the test address for this redirected a send")
+    }
+
+    @Test("a file with no test address and no earlier ones gives only the from address")
+    func onlyTheFromAddress() throws {
+        let url = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"clients"}"#)
+        #expect(try SendingSettings.addressesThatAreNotClients(from: url).get() == ["dan@studio.example"])
+    }
+
+    @Test("a file that cannot say which addresses are Dan's is refused rather than read as naming none")
+    func unclearFilesAreRefused() throws {
+        let noFrom = try Self.file(#"{"destination":"clients"}"#)
+        #expect(SendingSettings.addressesThatAreNotClients(from: noFrom).failure == .missing(field: "fromEmail"))
+        let notAList = try Self.file(#"{"fromEmail":"dan@studio.example","pastTestAddresses":"old@elsewhere.example"}"#)
+        #expect(SendingSettings.addressesThatAreNotClients(from: notAList).failure
+                == .notAnAddress(field: "pastTestAddresses"))
+        let badEntry = try Self.file(#"{"fromEmail":"dan@studio.example","pastTestAddresses":["old elsewhere"]}"#)
+        #expect(SendingSettings.addressesThatAreNotClients(from: badEntry).failure
+                == .notAnAddress(field: "pastTestAddresses"))
+        let badTest = try Self.file(#"{"fromEmail":"dan@studio.example","testAddress":"nobody"}"#)
+        #expect(SendingSettings.addressesThatAreNotClients(from: badTest).failure
+                == .notAnAddress(field: "testAddress"))
+        let missing = URL.temporaryDirectory.appending(path: "ovation-sending-\(UUID().uuidString)/sending.json")
+        #expect(SendingSettings.addressesThatAreNotClients(from: missing).failure == .noFile(path: missing.path))
+    }
 }
 
 extension Result {

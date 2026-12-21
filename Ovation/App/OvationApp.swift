@@ -452,6 +452,16 @@ struct OvationApp: App {
                 await MissingSentPDFs.check(over: container, documentsRoot: documentsRoot, problems: store,
                                             now: Date())
             }
+            // ovation#1054. Before any screen has the store, so a client's page first
+            // draws with the past addresses found from its sends. A build that may not
+            // send has no sending settings to tell Dan's addresses from a client's, so
+            // it leaves its clients to be read by one that has.
+            if let settings = StoreLocation.liveSendingSettingsFile() {
+                await PastAddressesFromSends.find(
+                    over: container,
+                    notTheClients: { SendingSettings.addressesThatAreNotClients(from: settings) },
+                    problems: store, now: Date())
+            }
             rosterPair = RosterLaunch.presenters(
                 fetchClients: { try container.reading { try $0.fetch(FetchDescriptor<Client>()) } },
                 write: RosterPresenter.writer(over: container),

@@ -65,6 +65,41 @@ struct ClientPastAddressesViewTests {
         #expect(named.contains("Remove \(Self.treasurer)"))
     }
 
+    /// Where each part of the lines at rest was drawn, with the fact hosted `width`
+    /// wide: 140 of it is the label and its gap, the rest the value column.
+    private static func placed(_ lines: [ClientsPresenter.PastAddress],
+                               width: CGFloat) -> [PastAddressPart: CGRect] {
+        let placed = WholeRowTests.Box<[PastAddressPart: CGRect]>([:])
+        _ = RealClick.host(ClientUsedBefore(lines: lines, pressRemove: { _ in }, placed: { placed.value[$0] = $1 }),
+                           size: CGSize(width: width, height: 120))
+        return placed.value
+    }
+
+    /// The system face draws the found line wider than the settled design's 428
+    /// point value column holds (443 points), so something on it must give way.
+    @Test("a line too long for its column shortens the address and keeps its count line and Remove whole",
+          arguments: [428, 300] as [CGFloat])
+    func theAddressGivesWay(column: CGFloat) throws {
+        let world = try ClientPastAddressesWorld(try ClientPastAddressesDesignScoreTests.fixture())
+        let found = try #require(world.lines.first { $0.found }, "the fixture has no address found from a send")
+        let whole = Self.placed(world.lines, width: 2000)
+        let drawn = Self.placed(world.lines, width: 140 + column)
+
+        let address = try #require(whole[.address(found.address)])
+        let said = try #require(whole[.said(found.address)])
+        let remove = try #require(whole[.remove(found.address)])
+        #expect(address.width + said.width + remove.width + 24 > column,
+                "the line fits in \(column), so nothing here had to give way")
+        let shortened = try #require(drawn[.address(found.address)])
+        let saidDrawn = try #require(drawn[.said(found.address)])
+        let removeDrawn = try #require(drawn[.remove(found.address)])
+        #expect(saidDrawn.width >= said.width - 0.5,
+                "\"\(found.said)\" was cut to \(saidDrawn.width) of \(said.width)")
+        #expect(removeDrawn.width >= remove.width - 0.5, "Remove was cut to \(removeDrawn.width) of \(remove.width)")
+        #expect(shortened.width < address.width, "the address was drawn whole, so it gave no way")
+        #expect(removeDrawn.maxX <= 140 + column + 0.5, "Remove ran past the column, to \(removeDrawn.maxX)")
+    }
+
     @Test("a client that never moved draws no Used before")
     func nothingUsedBeforeDrawsNothing() throws {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
