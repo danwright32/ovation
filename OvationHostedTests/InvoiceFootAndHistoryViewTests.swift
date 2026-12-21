@@ -411,10 +411,13 @@ struct InvoiceFootAndHistoryViewTests {
         let said = try Self.pane(of: view)
         try #require(said.contains("Draft created") && said.contains("Payment recorded"),
                      "the pane holds no entry that is not a send, so nothing says only sends carry the control")
-        for what in ["Sent", "Corrected invoice sent"] {
-            let at = try #require(said.firstIndex(of: what))
-            #expect(Array(said[at...].prefix(3)) == [what, "to booker@example.com", "Open PDF"])
-        }
+        // A correction's entry says what it replaced between who it went to and its PDF (ovation#1090).
+        let was = try #require(try Self.entry("Corrected invoice sent", in: presenter).was)
+        let sentAt = try #require(said.firstIndex(of: "Sent"))
+        #expect(Array(said[sentAt...].prefix(3)) == ["Sent", "to booker@example.com", "Open PDF"])
+        let correctedAt = try #require(said.firstIndex(of: "Corrected invoice sent"))
+        #expect(Array(said[correctedAt...].prefix(4))
+                    == ["Corrected invoice sent", "to booker@example.com", was, "Open PDF"])
         #expect(said.filter { $0 == "Open PDF" }.count == 2, "an entry that is not a send carries Open PDF")
 
         let buttons = try Self.openPDFButtons(in: view)
@@ -452,9 +455,10 @@ struct InvoiceFootAndHistoryViewTests {
         let sent = try #require(said.firstIndex(of: "Sent"))
         #expect(Array(said[sent...].prefix(3))
                     == ["Sent", "to booker@example.com", "No PDF kept, sent before this version"])
+        let was = try #require(try Self.entry("Corrected invoice sent", in: presenter).was)
         let corrected = try #require(said.firstIndex(of: "Corrected invoice sent"))
-        #expect(Array(said[corrected...].prefix(3))
-                    == ["Corrected invoice sent", "to booker@example.com", Self.missing])
+        #expect(Array(said[corrected...].prefix(4))
+                    == ["Corrected invoice sent", "to booker@example.com", was, Self.missing])
         #expect(!said.contains("Open PDF"))
         #expect(try Self.openPDFButtons(in: view).isEmpty)
     }
@@ -472,7 +476,8 @@ struct InvoiceFootAndHistoryViewTests {
                                         history: Self.history(isOpen: true, presses: presses, asked: Asked()))
         var said = try Self.pane(of: opening)
         var at = try #require(said.firstIndex(of: "Corrected invoice sent"))
-        #expect(Array(said[at...].prefix(3)) == ["Corrected invoice sent", "to booker@example.com", "Opening"])
+        let was = try #require(corrected.was)
+        #expect(Array(said[at...].prefix(4)) == ["Corrected invoice sent", "to booker@example.com", was, "Opening"])
         #expect(try Self.openPDFButtons(in: opening).count == 1, "the one button left is the other send's Open PDF: the send being opened carries no control")
 
         let changed = "The PDF kept for this message has changed since it was sent, so it is not the one the client got."
@@ -482,8 +487,8 @@ struct InvoiceFootAndHistoryViewTests {
                                         history: Self.history(isOpen: true, presses: presses, asked: asked))
         said = try Self.pane(of: refused)
         at = try #require(said.firstIndex(of: "Corrected invoice sent"))
-        #expect(Array(said[at...].prefix(4))
-                    == ["Corrected invoice sent", "to booker@example.com", changed, "Try again"],
+        #expect(Array(said[at...].prefix(5))
+                    == ["Corrected invoice sent", "to booker@example.com", was, changed, "Try again"],
                 "a refused press left its send with no way back")
         #expect(try Self.openPDFButtons(in: refused).count == 1, "the refused send still carries Open PDF")
         let sent = try #require(said.firstIndex(of: "Sent"))
@@ -542,6 +547,7 @@ struct InvoiceFootAndHistoryViewTests {
 
         let spoken = try view.inspect().findAll(where: { (try? $0.accessibilityLabel().string()) != nil })
             .compactMap { try? $0.accessibilityLabel().string() }
-        #expect(spoken.contains("\(corrected.when), Corrected invoice sent, to booker@example.com, \(Self.missing)"))
+        let was = try #require(corrected.was)
+        #expect(spoken.contains("\(corrected.when), Corrected invoice sent, to booker@example.com, \(was), \(Self.missing)"))
     }
 }
