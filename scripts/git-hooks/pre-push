@@ -520,6 +520,20 @@ gate_check check-review-samples-absent.sh "the review sheet's samples reached th
 # leaving a green tick on the board.
 gate_check check-ci-workflow.sh "the CI workflow has drifted from what it is for."
 
+# ovation#1068. Every check above judges the branch as it stands, and CI judges
+# it merged with main, so a rule main gained after the branch was cut passed
+# here and failed only in CI. This runs each check above that reads only
+# committed files again, on the branch merged with origin/main, and names the
+# check and the main commit the branch breaks. Which checks those are is
+# scripts/merged-tree-checks.tsv, read from the merged tree. It runs LAST of the
+# checks so that a failure here is the merge's, every check having passed on the
+# branch, and it is told which of them went unmeasured on the branch, because
+# one the branch measured and the merged tree could not is refused there.
+export OVATION_GATE_UNMEASURED="${UNMEASURED:-}"
+gate_check check-merged-with-main.sh "the branch merged with origin/main fails a check above, or does not merge cleanly."
+# Only that check reads it; the suites started below must not inherit the gate's reading.
+unset OVATION_GATE_UNMEASURED
+
 # THE LIVE DATA BRACKET IS NOT RUN HERE. It is a bracket around the test run
 # rather than a check that can be answered on its own: it snapshots before and
 # compares after, and scripts/run-tests.sh holds both ends. Running it here would
