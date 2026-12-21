@@ -432,7 +432,8 @@ struct InvoiceHistory: Equatable {
 
     /// "Was $555.26 total, nothing owed", or "Was $555.26 total, $136.10 owed": the
     /// total and what was still owed on the page a correction replaced, and none of
-    /// its other figures (Dan, 2026-12-20, ovation#1090).
+    /// its other figures. The owed figure is what says whether the correction asks
+    /// the client for more money; the settled design leaves out tax and paid.
     static func wasTold(_ figures: SentFigures) -> String {
         let owed = figures.owed == .zero ? nothingOwed : "$" + PDFText.amount(figures.owed) + " owed"
         return "Was $" + PDFText.amount(figures.total) + " total, " + owed
