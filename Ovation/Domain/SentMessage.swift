@@ -61,13 +61,14 @@ enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {
     case correction
 }
 
-/// What a correction's message rests on: Gmail accepting it, the message found in
-/// Gmail's Sent folder after a send Ovation never heard the answer to, or Dan
-/// saying it went. Kept apart so no reader takes his answer for a send Ovation
+/// What a message's record rests on where it says: Gmail accepting it, the message
+/// found in Gmail's Sent folder after a send Ovation never heard the answer to, or
+/// Dan saying it went. Kept apart so no reader takes his answer for a send Ovation
 /// saw. Its raw value is stored.
 enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
     case gmailAccepted = "gmail-accepted"
-    /// Seen in Gmail's Sent folder by the correction's own search (ovation#1002).
+    /// Seen in Gmail's Sent folder by the hourly look, for a correction
+    /// (ovation#1002) or for a reminder or a copy (ovation#1150).
     case foundInTheMailbox = "found-in-the-mailbox"
     case danSaidSo = "dan-said-so"
 }
