@@ -2,10 +2,10 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#1053, PRD 11r and 11s. What the invoice screen is told to draw for a draft
-/// with several shoots: Change on each written line, Remove on each shoot, and the
-/// question Remove asks, as `docs/design/settled/edit-and-resend.html` f16 to f18
-/// settle it.
+/// ovation#1053 and ovation#1091, PRD 11r, 11s and 11u. What the invoice screen is told to
+/// draw for a draft with several shoots: Change on each written line and on each
+/// shoot's date, Remove on each shoot, and the question Remove asks, as
+/// `docs/design/settled/edit-and-resend.html` f16 to f18 settle it.
 @MainActor
 struct DraftScreenPresenterTests {
 
@@ -73,5 +73,34 @@ struct DraftScreenPresenterTests {
         let screen = Self.screen(invoice)
         #expect(screen.draftRemovals.isEmpty)
         #expect(screen.lines.allSatisfy { $0.changes == nil })
+    }
+
+    @Test("each shoot of a draft offers its day for changing, named by the shoot's own id, opening on that day")
+    func eachShootOffersItsDay() throws {
+        let world = try DraftChargesWriterTests.World()
+        let screen = Self.screen(try world.draft())
+
+        #expect(screen.draftShootDays.map(\.shoot)
+                == [try world.shoot("Side by Side concert").id, try world.shoot("Side by Side matinee").id])
+        #expect(screen.draftShootDays.map(\.name) == ["Side by Side concert", "Side by Side matinee"])
+        #expect(screen.draftShootDays.map(\.day) == ["29 Aug 2026", "30 Aug 2026"])
+        #expect(screen.draftShootDays.map(\.example.dayKey) == ["2026-08-29", "2026-08-30"])
+    }
+
+    @Test("a sent invoice offers no shoot day to change from the draft's controls, and neither does a draft closed as deleted")
+    func noShootDayWhereTheDraftMayNotChange() throws {
+        let sent = try DraftChargesWriterTests.World()
+        let context = ModelContext(sent.container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        invoice.recordSendState(.sent(route: .ovationSentIt, at: DraftChargesWriterTests.today.instant))
+        try context.save()
+        #expect(Self.screen(invoice).draftShootDays.isEmpty)
+
+        let closed = try DraftChargesWriterTests.World()
+        let other = ModelContext(closed.container)
+        let deleted = try #require(try other.fetch(FetchDescriptor<Invoice>()).first)
+        deleted.closure = .deleted(on: DraftChargesWriterTests.today, reason: "Not needed")
+        try other.save()
+        #expect(Self.screen(deleted).draftShootDays.isEmpty)
     }
 }

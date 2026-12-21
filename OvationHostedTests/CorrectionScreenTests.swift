@@ -543,7 +543,7 @@ struct CorrectionScreenTests {
 
     // MARK: removing a shoot (ovation#992)
 
-    @Test("each shoot of a correction with several ends with Remove, which asks first naming its line and the total, and Keep it keeps it")
+    @Test("each shoot of a correction with several carries Remove, which asks first naming its line and the total, and Keep it keeps it")
     func removeAsksFirst() async throws {
         let world = try Self.world(matinee: true)
         let heard = Heard()

@@ -290,33 +290,146 @@ struct PastAddressesFromSendsTests {
         ProblemsStore(journal: InMemoryProblemsJournal())
     }
 
-    @Test("a pass waiting on the sending settings says why in the problems list, and a later pass that reads clears it")
-    func waitingIsSaidThenCleared() async throws {
+    @Test("a pass waiting on the sending settings raises nothing of its own, since the reading of them says it")
+    func waitingRaisesNothingOfItsOwn() async throws {
         let problems = Self.problems()
-        await PastAddressesFromSends.find(
+        let waited = await PastAddressesFromSends.find(
             reading: { .waitingForSettings(.missing(field: "fromEmail")) }, problems: problems, now: Self.noon)
-
-        let said = try #require(problems.open.first { $0.kind == .pastAddressesNotFoundFromSends })
-        #expect(said.sentence == "Ovation has not yet filled in the addresses clients used before from "
-                + "invoices already sent, because the sending settings, which say which addresses are yours, "
-                + "have no fromEmail. It will try again next launch.")
-
-        await PastAddressesFromSends.find(reading: { .read(clients: 3, learned: 2) }, problems: problems,
-                                          now: Self.noon.addingTimeInterval(86_400))
-        #expect(!problems.open.contains { $0.kind == .pastAddressesNotFoundFromSends })
+        #expect(waited)
+        #expect(problems.open.isEmpty)
     }
 
-    @Test("a pass whose save fails says so, and a pass with nothing to read says nothing")
+    @Test("a pass whose save fails says so, a pass with nothing to read says nothing, and a later pass that reads clears it")
     func afailedSaveIsSaid() async throws {
         struct Refused: Error {}
         let problems = Self.problems()
         await PastAddressesFromSends.find(reading: { .nothingToRead }, problems: problems, now: Self.noon)
         #expect(problems.open.isEmpty)
 
-        await PastAddressesFromSends.find(reading: { throw Refused() }, problems: problems, now: Self.noon)
-        let said = try #require(problems.open.first { $0.kind == .pastAddressesNotFoundFromSends })
+        let waited = await PastAddressesFromSends.find(reading: { throw Refused() }, problems: problems, now: Self.noon)
+        #expect(!waited)
+        let said = try #require(problems.open.first { $0.kind == .pastAddressesNotSaved })
         #expect(said.sentence.hasPrefix("Ovation could not save the addresses clients used before, found from "
                                         + "invoices already sent:"))
         #expect(said.sentence.hasSuffix("It will try again next launch."))
+
+        await PastAddressesFromSends.find(reading: { .read(clients: 3, learned: 2) }, problems: problems,
+                                          now: Self.noon.addingTimeInterval(86_400))
+        #expect(problems.open.isEmpty)
+    }
+
+    // MARK: one reading of the sending settings for the pass and the Clients screen
+
+    /// A sending settings file holding `json`, in a folder of its own.
+    private static func settingsFile(_ json: String) throws -> URL {
+        let folder = URL.temporaryDirectory
+            .appending(path: "ovation-sending-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "sending.json")
+        try Data(json.utf8).write(to: url)
+        return url
+    }
+
+    private static let readable = #"{"fromName":"Dan Wright","fromEmail":"Dan@Studio.example","destination":"test","testAddress":"second@elsewhere.example"}"#
+    private static let noFromEmail = #"{"fromName":"Dan Wright","destination":"clients"}"#
+    private static let cannotMark = "The sending settings, which say which addresses are yours, have no fromEmail, "
+        + "so no address a client used before can be marked as your own"
+
+    @Test("a launch whose sending settings cannot be read raises one problem naming the field, for the Clients screen and the waiting sends alike, and the Clients screen's readings keep it to one")
+    func unreadableSettingsAreOneProblem() async throws {
+        try await ScratchStore.with("past-from-sends-one-problem") { url in
+            let container = try Self.versionSixteenStore(at: url)
+            let file = try Self.settingsFile(Self.noFromEmail)
+            let problems = Self.problems()
+
+            let reading = try #require(await PastAddressesFromSends.find(
+                over: container, settingsFile: file, problems: problems, now: { Self.noon }))
+            #expect(try Self.drayton(container).sendsStillToReadForPastAddresses)
+
+            let said = try #require(problems.open.first)
+            #expect(problems.open.count == 1)
+            #expect(said.sentence == Self.cannotMark + ", and the addresses clients used before have not been "
+                    + "filled in from invoices already sent. Ovation will try again next launch.")
+
+            #expect(reading.sendingAddress() == nil)
+            #expect(reading.sendingAddress() == nil)
+            #expect(problems.open.count == 1, "the Clients screen raised a problem beside the pass's")
+            #expect(problems.open.first?.sentence == said.sentence)
+        }
+    }
+
+    @Test("once the sending settings read, the one problem clears itself and the Clients screen gets the sending address")
+    func readingAgainClears() async throws {
+        try await ScratchStore.with("past-from-sends-clears") { url in
+            let container = try Self.versionSixteenStore(at: url)
+            let file = try Self.settingsFile(Self.noFromEmail)
+            let problems = Self.problems()
+            let reading = try #require(await PastAddressesFromSends.find(
+                over: container, settingsFile: file, problems: problems, now: { Self.noon }))
+            #expect(problems.open.count == 1)
+
+            try Data(Self.readable.utf8).write(to: file)
+
+            #expect(reading.sendingAddress() == "dan@studio.example")
+            #expect(problems.open.isEmpty)
+        }
+    }
+
+    @Test("a launch with no sends left to read still says the sending settings cannot be read, since no address can be marked as your own without them")
+    func nothingToReadStillSaysIt() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let file = try Self.settingsFile(Self.noFromEmail)
+        let problems = Self.problems()
+
+        let reading = try #require(await PastAddressesFromSends.find(
+            over: container, settingsFile: file, problems: problems, now: { Self.noon }))
+
+        #expect(problems.open.map(\.sentence) == [Self.cannotMark + "."])
+        #expect(reading.sendingAddress() == nil)
+        #expect(problems.open.map(\.sentence) == [Self.cannotMark + "."])
+    }
+
+    @Test("a launch whose sending settings read fills past addresses from the same reading the Clients screen gets its sending address from, and raises nothing")
+    func readableSettingsFeedBoth() async throws {
+        try await ScratchStore.with("past-from-sends-readable") { url in
+            let container = try Self.versionSixteenStore(at: url)
+            let file = try Self.settingsFile(Self.readable)
+            let problems = Self.problems()
+
+            let reading = try #require(await PastAddressesFromSends.find(
+                over: container, settingsFile: file, problems: problems, now: { Self.noon }))
+
+            #expect(try Self.drayton(container).addressesUsedBefore == ["treasurer@draytonarts.example"])
+            #expect(reading.sendingAddress() == "dan@studio.example")
+            #expect(problems.open.isEmpty)
+        }
+    }
+
+    @Test("a build with no sending settings file runs no pass, has no reading and raises nothing")
+    func noSettingsFileNoPass() async throws {
+        try await ScratchStore.with("past-from-sends-no-file") { url in
+            let container = try Self.versionSixteenStore(at: url)
+            let problems = Self.problems()
+
+            let reading = await PastAddressesFromSends.find(
+                over: container, settingsFile: nil, problems: problems, now: { Self.noon })
+
+            #expect(reading == nil)
+            #expect(try Self.drayton(container).sendsStillToReadForPastAddresses)
+            #expect(problems.open.isEmpty)
+        }
+    }
+
+    @Test("the problem an earlier launch left open about the sending settings is the one the reading clears")
+    func anEarlierProblemIsTheSameOne() async throws {
+        let problems = Self.problems()
+        problems.raise(kind: ProblemKind("clients.past-addresses-not-found-from-sends"), subject: nil,
+                       sentence: "said by an earlier launch", now: Self.noon, ifOpenAndRead: .updateQuietly)
+        let file = try Self.settingsFile(Self.readable)
+
+        _ = await PastAddressesFromSends.find(over: try OvationSchema.container(inMemory: true),
+                                              settingsFile: file, problems: problems, now: { Self.noon })
+
+        #expect(problems.open.isEmpty)
     }
 }
