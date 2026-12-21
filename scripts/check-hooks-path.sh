@@ -23,12 +23,11 @@
 # runner, and a path pointing at another tool's hooks, which the installer itself
 # refuses to take over. Neither is this check's to refuse (L324).
 #
-# REPAIR, ASKED FOR BY NAME (ovation#1157). Something on this machine keeps
-# writing the absolute form back while a worktree is being made (ovation#1145),
-# so a refusal whose remedy is a command fired on push after push, and from a
-# worktree that remedy did not even work: the installer compares the path with
-# the worktree's own folder, which an absolute path into the primary checkout
-# never is. With --repair, the form refused below is set back to
+# REPAIR, ASKED FOR BY NAME. Claude Code writes the absolute form whenever it
+# makes an agent worktree (claude-config#5608), so a refusal whose remedy is a
+# command would stop every push after each one, and from a worktree the
+# installer cannot set it back: it compares the path with the worktree's own
+# folder, which an absolute path into the primary checkout never is. With --repair, the form refused below is set back to
 # scripts/git-hooks, said in one line, and passed. The push gate and the test
 # runner ask for it. Without the flag this stays an inspection that writes
 # nothing, because a command named like a check gets run to look around (L206).

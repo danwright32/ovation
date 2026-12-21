@@ -270,10 +270,9 @@ unset OVATION_TEST_LOCK_PRIORITY
 STATUS=0
 
 # THIS REPOSITORY'S OWN HOOKS ARE PUT BACK IN THE RELATIVE FORM BEFORE ANYTHING
-# RUNS (ovation#1157). Something on this machine keeps writing core.hooksPath as
-# an absolute path into the main checkout while a worktree is made
-# (ovation#1145), and the push gate refused every push until somebody set it
-# back. The check's own --repair takes exactly the form the gate refuses and
+# RUNS. Claude Code writes core.hooksPath as an absolute path into the main
+# checkout whenever it makes an agent worktree (claude-config#5608), and the push
+# gate refuses that form. The check's own --repair takes exactly the form the gate refuses and
 # nothing else, so a run leaves the machine as the installer would. Its words are
 # shown unless it found nothing to do. It does NOT decide this run's verdict: the
 # suites are what a run measures, and a repair that could not land is refused by
