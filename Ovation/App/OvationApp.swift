@@ -446,6 +446,12 @@ struct OvationApp: App {
             // draft from scratch a quit left with no client and nothing on it is open
             // on no screen.
             await BlankDraftsLeftAtQuit.discard(over: container, problems: store, now: Date())
+            // ovation#1119. A launch that may touch nothing real has no documents
+            // folder, and so nothing kept to look for.
+            if let documentsRoot = DocumentStore.liveRoot() {
+                await MissingSentPDFs.check(over: container, documentsRoot: documentsRoot, problems: store,
+                                            now: Date())
+            }
             // ovation#1054. Before any screen has the store, so a client's page first
             // draws with the past addresses found from its sends. A build that may not
             // send has no sending settings to tell Dan's addresses from a client's, so

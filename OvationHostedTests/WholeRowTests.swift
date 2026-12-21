@@ -420,8 +420,71 @@ struct WholeRowTests {
         let said = error.map { "\($0)" } ?? ""
         #expect(said.contains("was not delivered") && said.contains("its view never took a press"),
                 "the report does not say the view took no press: \(said)")
+        #expect(!said.contains("AppKit made no mouse event"),
+                "the report names probe presses AppKit refused where it refused none: \(said)")
         #expect(pressed == 0, "a click reported as not delivered was answered")
         #expect(RealClick.record.isEmpty, "a click that was not posted was recorded as posted")
+        Self.expectNothingQueued()
+    }
+
+    /// What a click is made under where AppKit makes no probe press for the first
+    /// `refusing` asked for, counting in `refused` the ones it did not make and in
+    /// `made` the ones it did.
+    private static func probesRefused(first refusing: Int, readyWithin: TimeInterval = RealClick.readyDeadline,
+                                      refused: Box<Int>, made: Box<Int>) -> RealClick.Conditions {
+        RealClick.Conditions(screenLocked: false, appActive: NSApp.isActive, readyWithin: readyWithin,
+                             probeEvent: { type, point, window in
+            if type == .leftMouseDown {
+                if refused.value < refusing {
+                    refused.value += 1
+                    return nil
+                }
+                made.value += 1
+            }
+            return RealClick.mouseEvent(type, at: point, in: window)
+        })
+    }
+
+    @Test("a click whose probe presses AppKit never made says none was sent, and how many AppKit refused")
+    func aclickWhoseProbesAppKitRefusedSaysNoneWasSent() {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        let refused = Box(0), made = Box(0)
+        let never = Self.probesRefused(first: .max, readyWithin: 0.1, refused: refused, made: made)
+
+        let error = #expect(throws: RealClick.NotDelivered.self) {
+            try RealClick.click(at: Self.onTheWords, in: window, as: never)
+        }
+
+        let said = error.map { "\($0)" } ?? ""
+        #expect(made.value == 0 && refused.value > 0, "the case's conditions did not refuse every probe press")
+        // Anchored on the words before the count, so "10 probe presses" cannot pass for 0.
+        #expect(said.contains("never took a press: 0 probe presses were sent to its probe control"),
+                "the report counts presses AppKit never made as sent: \(said)")
+        #expect(said.contains("\(refused.value) more were not sent, because AppKit made no mouse event for them"),
+                "the report does not say how many probe presses AppKit refused to make: \(said)")
+        #expect(pressed == 0, "a click reported as not delivered was answered")
+        Self.expectNothingQueued()
+    }
+
+    @Test("the probe presses a click records as lost are only ones that were posted")
+    func probePressesAppKitRefusedAreNotCountedAsLost() throws {
+        var pressed = 0
+        let window = Self.hostRow(Button { pressed += 1 } label: { Self.row("Invoices") }
+            .buttonStyle(.plain))
+        let refused = Box(0), made = Box(0)
+
+        try RealClick.click(at: Self.onTheWords, in: window,
+                            as: Self.probesRefused(first: 3, refused: refused, made: made))
+
+        #expect(pressed == 1, "the click was not answered. \(RealClick.said)")
+        #expect(refused.value == 3, "the case's conditions refused \(refused.value) probe presses, not 3")
+        let facts = try #require(RealClick.record.last, "the click recorded nothing")
+        #expect(facts.pressesLostBeforeReady == made.value - 1, """
+            \(made.value) probe presses were posted and the last was answered, so \(made.value - 1) were lost, \
+            but the click recorded \(facts.pressesLostBeforeReady): \(facts)
+            """)
         Self.expectNothingQueued()
     }
 
