@@ -147,6 +147,8 @@ struct DeleteTestInvoicePanelTests {
         var listIsShowing = false
         /// Whether the list's foot draws the sentence a delete came to.
         var listSaysItWasDeleted = false
+        /// Whether a client's page's foot draws it.
+        var clientsPageSaysItWasDeleted = false
     }
 
     static let deletedSentence = "Test invoice 1042 deleted."
@@ -164,9 +166,15 @@ struct DeleteTestInvoicePanelTests {
                 seen.state = try screen.actualView().presenter.state
             }
             seen.listIsShowing = (try? view.find(InvoiceListView.self)) != nil
-            seen.listSaysItWasDeleted = (try? view.find(text: deletedSentence)) != nil
+            seen.listSaysItWasDeleted = Self.foot(ShellView.listFootID, in: view) == deletedSentence
+            seen.clientsPageSaysItWasDeleted = Self.foot(ShellView.clientsPageFootID, in: view) == deletedSentence
         }
         return seen
+    }
+
+    /// What the foot named `id` says, or nil where it says nothing.
+    private static func foot(_ id: String, in view: InspectableView<ViewType.View<ShellView>>) -> String? {
+        try? view.find(viewWithAccessibilityIdentifier: id).text().string()
     }
 
     /// Waits, at a bound, for what a press starts in a task of its own.
@@ -292,10 +300,11 @@ struct DeleteTestInvoicePanelTests {
 
         try await Self.press("Delete it", in: shell)
 
-        let seen = try await Self.wait(in: shell) { $0.state == nil && $0.listSaysItWasDeleted }
+        let seen = try await Self.wait(in: shell) { $0.state == nil && $0.clientsPageSaysItWasDeleted }
         #expect(presenter.selected == .clients, "the delete left the window on \(presenter.selected)")
         #expect(seen.state == nil, "the deleted invoice is still on screen")
-        #expect(seen.listSaysItWasDeleted, "the client's page does not say what was done")
+        #expect(seen.clientsPageSaysItWasDeleted, "the client's page does not say what was done")
+        #expect(!seen.listSaysItWasDeleted, "the list said it, though the window is on the client's page")
         // How far down the page comes back is measured on a page tall enough to
         // scroll, in ClientHistoryTests; this one is a single invoice.
         var page: (client: UUID?, pending: CGFloat?) = (nil, nil)

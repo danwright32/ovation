@@ -193,6 +193,17 @@ struct InvoiceOriginTests {
         #expect(origin == .clientPage(client: Self.client, scrolledTo: 90))
     }
 
+    @Test("a sentence about an invoice left for the roster is said nowhere, so the list never says it later")
+    func aSentenceAfterLeavingForTheRosterIsNotKeptForTheList() {
+        #expect(InvoiceOrigin.sentenceAfterLeaving(on: .roster) == nil)
+    }
+
+    @Test("a sentence about an invoice just left is said on the list or the client's page the window landed on",
+          arguments: [Destination.invoices, .clients])
+    func aSentenceAfterLeavingIsSaidWhereTheWindowLanded(on landed: Destination) {
+        #expect(InvoiceOrigin.sentenceAfterLeaving(on: landed) == landed)
+    }
+
     @Test("an invoice left while the window shows another screen leaves the window where it is",
           arguments: [Destination.clients, .roster])
     func leftFromElsewhereMovesNothing(showing: Destination) {

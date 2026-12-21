@@ -302,7 +302,7 @@ struct ClientHistoryTests {
     /// Whether the client's page is drawn scrolled `down`, as its scroll view
     /// reports it, waited for at a bound because the scroll lands after layout.
     private static func scrolled(to down: CGFloat, in shell: ShellView) async throws -> Bool {
-        try await eventually { try await page(in: shell)?.offset == down }
+        try await eventually(in: shell) { try await page(in: shell)?.offset == down }
     }
 
     /// The invoice the shell has open, or nil where none is drawn.
@@ -314,11 +314,14 @@ struct ClientHistoryTests {
         return screen
     }
 
-    /// Waits, at a bound, for what a press starts in a task of its own.
-    private static func eventually(_ holds: () async throws -> Bool) async throws -> Bool {
-        for _ in 0..<300 {
+    /// Waits for what a press starts in a task of its own, by asking again after
+    /// each time the window is drawn, never after a fixed time, and gives up after
+    /// a bounded number of draws.
+    private static func eventually(in shell: ShellView,
+                                   _ holds: () async throws -> Bool) async throws -> Bool {
+        for _ in 0..<500 {
             if try await holds() { return true }
-            try await Task.sleep(nanoseconds: 10_000_000)
+            try await shell.inspection.inspect { _ in }
         }
         return try await holds()
     }
@@ -458,10 +461,10 @@ struct ClientHistoryTests {
 
         let ask = try #require(edits.askToDeleteTheDraft, "the shell gave the menu nothing to open")
         ask(draft.persistentModelID)
-        #expect(try await Self.eventually { try await Self.screen(in: shell)?.deletion?.isOpen == true })
+        #expect(try await Self.eventually(in: shell) { try await Self.screen(in: shell)?.deletion?.isOpen == true })
         try #require(try await Self.screen(in: shell)?.deletion).delete(nil)
 
-        #expect(try await Self.eventually { presenter.selected == .clients },
+        #expect(try await Self.eventually(in: shell) { presenter.selected == .clients },
                 "the delete left the window on \(presenter.selected)")
         let page = try #require(try await Self.page(in: shell), "the Clients screen is not drawn")
         #expect(page.client == world.client.id, "the delete came to another client's page")
@@ -485,7 +488,7 @@ struct ClientHistoryTests {
 
         let ask = try #require(edits.cancelInvoice, "the menu was given nothing to run for Cancel this invoice")
         ask(unpaid.invoiceID)
-        #expect(try await Self.eventually {
+        #expect(try await Self.eventually(in: shell) {
             var shown = false
             try await shell.inspection.inspect { view in shown = (try? view.find(AskingPanel.self)) != nil }
             return shown
@@ -493,7 +496,7 @@ struct ClientHistoryTests {
         try await shell.inspection.inspect { view in
             try view.find(AskingPanel.self).find(button: "Cancel and redraft").tap()
         }
-        #expect(try await Self.eventually {
+        #expect(try await Self.eventually(in: shell) {
             let state = try await Self.screen(in: shell)?.presenter.state
             return state != nil && state != "Invoice 1131"
         }, "the redraft did not take the invoice's place")

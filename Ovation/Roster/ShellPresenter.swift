@@ -165,6 +165,16 @@ enum InvoiceOrigin: Equatable {
         case .roster: return .roster
         }
     }
+
+    /// Where a sentence about an invoice just left is said, given the screen the
+    /// window is on: the list's foot or a client's page's. Nil on a screen with no
+    /// place for one, where it is not said rather than said later on another.
+    static func sentenceAfterLeaving(on showing: Destination) -> Destination? {
+        switch showing {
+        case .invoices, .clients: return showing
+        case .roster, .expenses: return nil
+        }
+    }
 }
 
 /// How far down the client's page is scrolled, held by the shell because the page
