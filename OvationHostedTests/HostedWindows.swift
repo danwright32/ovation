@@ -216,14 +216,14 @@ enum HostedWindows {
                 report("""
                     Held by macOS, not failed: \(scope.test) made a window still alive \(deadline) after it ended: \
                     \(describe(window)). AppKit handed it its window moved event while it was up off every display, \
-                    and holds every window it has done that to (ovation#1056).
+                    and holds every window it has done that to (ovation#1056). \(window.appKitEventsSaid)
                     """)
                 continue
             }
             Issue.record("""
                 \(scope.test) still holds a window it made, \(deadline) after it ended: \(describe(window)). \
                 Something the case keeps (a static, a closure, a task still running) refers to it, so it stays \
-                in memory for the rest of the run.
+                in memory for the rest of the run. \(window.appKitEventsSaid)
                 """, sourceLocation: location)
         }
     }
@@ -283,9 +283,34 @@ class HostedWindow: NSWindow {
     /// sets it: `close` takes queued events off without sending them.
     private(set) var hadWindowMovedEvent = false
 
+    /// Every event of AppKit's own kind its event loop has handed this window, by
+    /// name, in the order they came, so a window still held says what it was sent.
+    private(set) var appKitEventsSent: [String] = []
+
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .appKitDefined && event.subtype == .windowMoved { hadWindowMovedEvent = true }
+        if event.type == .appKitDefined {
+            if event.subtype == .windowMoved { hadWindowMovedEvent = true }
+            appKitEventsSent.append(Self.name(of: event.subtype))
+        }
         super.sendEvent(event)
+    }
+
+    /// The sentence a held window's message ends with, naming `appKitEventsSent`.
+    var appKitEventsSaid: String {
+        appKitEventsSent.isEmpty
+            ? "AppKit sent it no event of its own kind."
+            : "AppKit sent it, of its own kind of event: \(appKitEventsSent.joined(separator: ", "))."
+    }
+
+    private static func name(of subtype: NSEvent.EventSubtype) -> String {
+        switch subtype {
+        case .windowExposed: "window exposed"
+        case .applicationActivated: "application activated"
+        case .applicationDeactivated: "application deactivated"
+        case .windowMoved: "window moved"
+        case .screenChanged: "screen changed"
+        default: "subtype \(subtype.rawValue)"
+        }
     }
 
     /// Closes the window, then takes off the app's queue the events AppKit queued

@@ -116,6 +116,7 @@ struct HostedWindowsTests {
             return said.contains("the planted case")
                 && said.contains("still holds a window")
                 && said.contains("\"Kept\"")
+                && said.contains("AppKit sent it no event of its own kind")
         }
         #expect(kept?.isVisible == false, "the window the case kept was left open as well as held")
         kept = nil
@@ -143,6 +144,8 @@ struct HostedWindowsTests {
         let line = said.first ?? ""
         #expect(line.contains("the planted case") && line.contains("\"Moved\""),
                 "the report names neither the case nor the window: \(line)")
+        #expect(line.contains("AppKit sent it, of its own kind of event: ") && line.contains("window moved"),
+                "the report does not name the events AppKit sent the window: \(line)")
     }
 
     /// The window shapes the hosted cases put up: the plain titled one, the camera's,
