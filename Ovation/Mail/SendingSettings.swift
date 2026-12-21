@@ -73,14 +73,15 @@ struct SendingSettings: Equatable, Sendable {
     /// client addresses are compared, or why the file does not say (ovation#1054):
     /// `fromEmail`, `testAddress` WHATEVER `destination` says, and each address in an
     /// optional `pastTestAddresses` list, where Dan names test addresses he used
-    /// before.
+    /// before. `fromEmail` is also given on its own, as the sending address the
+    /// Clients screen names (PRD 38e).
     ///
     /// A READING OF ITS OWN, so the test address is read under "clients" here and a
     /// send can still never be redirected under "clients" by `read`. Only `fromEmail`
     /// is required. A value present and not an address refuses the whole file
     /// rather than being left out, since an address left out here can be learned
     /// as a client's.
-    static func addressesThatAreNotClients(from url: URL) -> Result<Set<String>, SendingSettingsRefusal> {
+    static func yourAddresses(from url: URL) -> Result<YourAddresses, SendingSettingsRefusal> {
         let object: [String: Any]
         switch Self.object(at: url) {
         case .success(let read): object = read
@@ -109,7 +110,7 @@ struct SendingSettings: Equatable, Sendable {
                 addresses.insert(past)
             }
         }
-        return .success(addresses)
+        return .success(YourAddresses(sending: from, all: addresses))
     }
 
     /// The file as a JSON object, or why it is not one.
@@ -140,6 +141,15 @@ struct SendingSettings: Equatable, Sendable {
     private static func isOneAddress(_ value: String) -> Bool {
         value.filter { $0 == "@" }.count == 1 && !value.contains(where: { $0.isWhitespace })
     }
+}
+
+/// The addresses the sending settings say are Dan's, normalized as client addresses
+/// are compared.
+struct YourAddresses: Equatable, Sendable {
+    /// `fromEmail`, the address his sends are from.
+    let sending: String
+    /// `sending`, the test address and every earlier test address named.
+    let all: Set<String>
 }
 
 /// Where a send goes.
