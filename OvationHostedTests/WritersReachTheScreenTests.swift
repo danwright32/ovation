@@ -1254,9 +1254,12 @@ struct WritersReachTheScreenTests {
                               // selected, the review floating over either screen,
                               // what the list asked and was refused, and what it
                               // says was done to an invoice that is gone
-                              // (ovation#1017), which opening any invoice clears.
+                              // (ovation#1017), which opening any invoice clears,
+                              // with the same said on a client's page, and how far
+                              // down that page is scrolled (ovation#1022).
                               "selectedClient", "selectedInvoice", "openReview",
-                              "reviewOnScreen", "settling", "refusedOnTheList", "doneOnTheList"],
+                              "reviewOnScreen", "settling", "refusedOnTheList", "doneOnTheList",
+                              "doneOnTheClientsPage", "clientPageScroll"],
                 "the shell keeps \(kept.sorted())")
     }
 

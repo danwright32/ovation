@@ -160,6 +160,8 @@ struct ShellView: View {
     struct OnScreen {
         /// Which invoice, so the screen can be built again after a write changes it.
         let id: PersistentIdentifier
+        /// Where it was opened from, which every way off it returns to (ovation#1022).
+        let origin: InvoiceOrigin
         /// The invoice as last read, or nil where that read failed (ovation#457).
         ///
         /// WHAT A PRESS ON OPEN PDF WAS REFUSED FOR IS DROPPED WITH THE READING it
@@ -271,6 +273,7 @@ struct ShellView: View {
     /// screen is rebuilt after every write, and a selection kept inside it would be
     /// lost each time (ovation#568).
     @State private var selectedClient: UUID?
+    @State private var clientPageScroll = ClientPageScroll()
     /// Which invoice is selected. It lives here rather than inside the list
     /// because coming back from an invoice has to find the row again (ovation#125).
     @State private var selectedInvoice: PersistentIdentifier?
@@ -287,6 +290,10 @@ struct ShellView: View {
     /// because the invoice it was done to is no longer there to say it over
     /// (ovation#1017). Dropped when an invoice is opened.
     @State private var doneOnTheList: String?
+    /// The same, said on the client's page an invoice opened there returned to,
+    /// with whose page that is (ovation#1022). Dropped also when another client
+    /// is picked or the window leaves Clients.
+    @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
 
     /// What a destination with no screen behind it says about itself. A constant
     /// because a test counts them, and because the same words appear once per
@@ -405,8 +412,10 @@ struct ShellView: View {
     /// canceled one is not (PRD 13b), and selecting it would have the list say a
     /// row had left it on every visit until another row was chosen.
     private func openOnTheInvoiceScreen(_ id: PersistentIdentifier) {
+        let origin = InvoiceOrigin.opening(showing: shell.selected, over: onScreen?.origin,
+                                           client: selectedClient, scrolledTo: clientPageScroll.offset)
         shell.go(to: .invoices)
-        show(id)
+        show((id, origin))
     }
 
     /// Tells the writer the invoice on screen is being left, which removes a draft
@@ -421,17 +430,22 @@ struct ShellView: View {
 
     // MARK: the invoice on screen
 
-    /// Puts invoice `id` on screen, or the list where it is nil, as a NEW value.
-    /// The one way what is shown changes, so nothing held about the last invoice
-    /// outlasts it.
+    /// Puts an invoice on screen with where it was opened from, or nothing where
+    /// `shown` is nil, as a NEW value. The one way what is shown changes, so
+    /// nothing held about the last invoice outlasts it. An invoice cannot be shown
+    /// without its origin, so none can return somewhere nobody chose.
     ///
     /// AND THE ONE PLACE AN INVOICE IS LEFT FROM, so the writer hears of every
-    /// leaving, by Back to the list, a delete, a second New invoice or a redraft
-    /// taking its place, with no route to remember it on.
-    private func show(_ id: PersistentIdentifier?) {
+    /// leaving, by Back, a delete, a second New invoice or a redraft taking its
+    /// place, with no route to remember it on.
+    private func show(_ shown: (id: PersistentIdentifier, origin: InvoiceOrigin)?) {
+        let id = shown?.id
         if onScreen?.id != id { tellTheWriterItWasLeft() }
-        if id != nil { doneOnTheList = nil }
-        onScreen = id.map { OnScreen(id: $0, presenter: openInvoice?($0)) }
+        if id != nil {
+            doneOnTheList = nil
+            doneOnTheClientsPage = nil
+        }
+        onScreen = shown.map { OnScreen(id: $0.id, origin: $0.origin, presenter: openInvoice?($0.id)) }
         publishWhatIsOpen()
         applyTheAcceptedCorrection()
     }
@@ -938,10 +952,18 @@ struct ShellView: View {
         }
     }
 
-    /// Back to the list, with nothing of the invoice left open behind it. The one
-    /// route off an invoice to the list, whichever control asked.
+    /// Off the invoice, with nothing of it left open behind it, back to where it was
+    /// opened from (ovation#1022). The one route off an invoice, whichever control
+    /// asked.
     private func leaveTheInvoice() {
+        let origin = onScreen?.origin
         show(nil)
+        guard let destination = origin?.returning(from: shell.selected) else { return }
+        if case .clientPage(let client, let scrolledTo) = origin {
+            selectedClient = client
+            clientPageScroll.pending = scrolledTo
+        }
+        shell.go(to: destination)
     }
 
     /// Clears one check, then re-reads the invoice the same way.
@@ -1131,7 +1153,7 @@ struct ShellView: View {
     private func cancelled(_ invoice: PersistentIdentifier, _ choice: CancelInvoice.Choice) async {
         guard let write = writeCancellation else { return }
         let outcome = await write(invoice, choice)
-        guard var asking = onScreen?.cancelAsking, asking.invoice == invoice else {
+        guard let held = onScreen, var asking = held.cancelAsking, asking.invoice == invoice else {
             // The panel is gone, so there is nowhere to say it; the screen still
             // has to stop describing the invoice as it was.
             readAgain()
@@ -1146,7 +1168,8 @@ struct ShellView: View {
         // The draft arrives as a new value, so nothing said about the invoice it
         // was made from, the panel included, is drawn over it.
         case .open(let draft):
-            show(draft)
+            // It takes the invoice's place, and so where that was opened from.
+            show((draft, held.origin))
         }
     }
 
@@ -1177,18 +1200,20 @@ struct ShellView: View {
         }
     }
 
-    /// Deletes the test invoice, then leaves it for the list, which says what was
-    /// done: there is no invoice left to say it over. A refusal stays in the panel,
-    /// over the invoice read again.
+    /// Deletes the test invoice, then leaves it for where it was opened from. What
+    /// was done is said on the list or the client's page the window lands on, there
+    /// being no invoice left to say it over, and not said where it lands on the
+    /// roster, which has no place for it. A refusal stays in the panel, over the
+    /// invoice read again.
     private func deletedTheTest(_ invoice: PersistentIdentifier) async {
         guard let write = writeTestInvoiceDeletion else { return }
         let outcome = await write(invoice)
         guard var asking = onScreen?.testDeletionAsking, asking.invoice == invoice else {
             // The panel is gone, so a refusal has nowhere to be said. A delete that
-            // landed is still said on the list, once the list is what is showing.
+            // landed is still said, once the invoice is no longer what is showing.
             readAgain()
             publishWhatIsOpen()
-            if case .deleted(let said) = outcome, onScreen == nil { sayOnTheList(said) }
+            if case .deleted(let said) = outcome, onScreen == nil { sayWhereItLanded(said) }
             return
         }
         switch asking.finished(outcome) {
@@ -1198,8 +1223,36 @@ struct ShellView: View {
             publishWhatIsOpen()
         case .leave(let said):
             leaveTheInvoice()
-            sayOnTheList(said)
+            sayWhereItLanded(said)
         }
+    }
+
+    /// Says what leaving an invoice did on the screen the window landed on, so it
+    /// is never said later on a screen it is not about.
+    private func sayWhereItLanded(_ done: String) {
+        switch InvoiceOrigin.sentenceAfterLeaving(on: shell.selected) {
+        case .invoices: sayOnTheList(done)
+        case .clients: doneOnTheClientsPage = (selectedClient, done)
+        case .roster, .expenses, nil: break
+        }
+    }
+
+    /// Which foot a sentence is said on, so a reader can tell the list's from a
+    /// client's page's.
+    static let listFootID = "invoice-list-foot"
+    static let clientsPageFootID = "clients-page-foot"
+
+    /// What a screen's foot says once an invoice has been left for it, the list's
+    /// and a client's page's alike, reserved at the foot rather than laid over rows.
+    private func footSentence(_ said: String, id: String) -> some View {
+        Text(said)
+            .font(.system(size: 12.5))
+            .foregroundStyle(OvationPalette.ink)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAddTraits(.isStaticText)
+            .accessibilityIdentifier(id)
     }
 
     /// The list's foot says one thing, and it is the newest: a refusal left by an
@@ -1286,7 +1339,7 @@ struct ShellView: View {
             } else if let invoices {
                 InvoiceListView(presenter: invoices, heldMoney: heldMoney,
                                 selected: $selectedInvoice,
-                                open: openInvoice == nil ? nil : { id in show(id) },
+                                open: openInvoice == nil ? nil : { id in show((id, .list)) },
                                 settle: reviewer == nil ? nil : { id in askToSettle(id) },
                                 review: reviewer == nil ? nil : { id in startReviewFromTheList(id) },
                                 remind: reviewer == nil ? nil : { id in
@@ -1302,15 +1355,7 @@ struct ShellView: View {
                     // RESERVED AT THE FOOT, never laid over the rows, so a refusal
                     // cannot cover the last one at the real count (L189).
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if let said = refusedOnTheList ?? doneOnTheList {
-                            Text(said)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(OvationPalette.ink)
-                                .padding(.horizontal, 24)
-                                .padding(.vertical, 10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityAddTraits(.isStaticText)
-                        }
+                        if let said = refusedOnTheList ?? doneOnTheList { footSentence(said, id: Self.listFootID) }
                     }
             } else {
                 couldNotBeRead
@@ -1324,7 +1369,19 @@ struct ShellView: View {
                             writeTax: writeTaxStatus, writeTerm: writePaymentTerm,
                             acknowledgeShared: acknowledgeSharedAddress,
                             removePastAddress: writePastAddressRemoval,
-                            open: openInvoice == nil ? nil : { id in openOnTheInvoiceScreen(id) })
+                            open: openInvoice == nil ? nil : { id in openOnTheInvoiceScreen(id) },
+                            scroll: clientPageScroll)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        if let done = doneOnTheClientsPage {
+                            footSentence(done.said, id: Self.clientsPageFootID)
+                        }
+                    }
+                    // About one client's page on one visit: another client's page,
+                    // or the page met again later, is not what it describes.
+                    .onChange(of: selectedClient) { _, now in
+                        if doneOnTheClientsPage?.client != now { doneOnTheClientsPage = nil }
+                    }
+                    .onDisappear { doneOnTheClientsPage = nil }
             } else {
                 clientsCouldNotBeRead
             }

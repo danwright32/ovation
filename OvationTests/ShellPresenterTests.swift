@@ -147,3 +147,68 @@ struct ClientsDestinationTests {
         #expect(shell.selected == .clients)
     }
 }
+
+/// ovation#1022. Every way off an invoice returns the window to where the invoice
+/// was opened: the list, a client's page scrolled as it was left, or the roster.
+@MainActor
+struct InvoiceOriginTests {
+    nonisolated private static let client = UUID(uuidString: "00000000-0000-0000-0000-000000000001")!
+
+    @Test("an invoice opened on a client's page returns to that client's page, scrolled as it was left")
+    func openedOnAClientsPageReturnsThere() {
+        let origin = InvoiceOrigin.opening(showing: .clients, over: nil,
+                                           client: Self.client, scrolledTo: 420)
+        #expect(origin == .clientPage(client: Self.client, scrolledTo: 420))
+        #expect(origin.returning(from: .invoices) == .clients)
+    }
+
+    @Test("an invoice opened on the list returns to the list")
+    func openedOnTheListReturnsToTheList() {
+        let origin = InvoiceOrigin.opening(showing: .invoices, over: nil,
+                                           client: Self.client, scrolledTo: 420)
+        #expect(origin == .list)
+        #expect(origin.returning(from: .invoices) == .invoices)
+    }
+
+    @Test("an invoice opened on the roster returns to the roster")
+    func openedOnTheRosterReturnsToTheRoster() {
+        let origin = InvoiceOrigin.opening(showing: .roster, over: nil,
+                                           client: Self.client, scrolledTo: 420)
+        #expect(origin == .roster)
+        #expect(origin.returning(from: .invoices) == .roster)
+    }
+
+    @Test("an invoice taking the place of the one on screen returns to where that one was opened",
+          arguments: [InvoiceOrigin.list, .roster, .clientPage(client: client, scrolledTo: 420)])
+    func takingItsPlaceKeepsItsOrigin(held: InvoiceOrigin) {
+        let origin = InvoiceOrigin.opening(showing: .invoices, over: held,
+                                           client: nil, scrolledTo: 0)
+        #expect(origin == held)
+    }
+
+    @Test("an invoice opened on a client's page while another is open behind it returns to that page")
+    func theWindowsScreenWinsOverAnInvoiceLeftOpenBehindIt() {
+        let origin = InvoiceOrigin.opening(showing: .clients, over: .list,
+                                           client: Self.client, scrolledTo: 90)
+        #expect(origin == .clientPage(client: Self.client, scrolledTo: 90))
+    }
+
+    @Test("a sentence about an invoice left for the roster is said nowhere, so the list never says it later")
+    func aSentenceAfterLeavingForTheRosterIsNotKeptForTheList() {
+        #expect(InvoiceOrigin.sentenceAfterLeaving(on: .roster) == nil)
+    }
+
+    @Test("a sentence about an invoice just left is said on the list or the client's page the window landed on",
+          arguments: [Destination.invoices, .clients])
+    func aSentenceAfterLeavingIsSaidWhereTheWindowLanded(on landed: Destination) {
+        #expect(InvoiceOrigin.sentenceAfterLeaving(on: landed) == landed)
+    }
+
+    @Test("an invoice left while the window shows another screen leaves the window where it is",
+          arguments: [Destination.clients, .roster])
+    func leftFromElsewhereMovesNothing(showing: Destination) {
+        #expect(InvoiceOrigin.list.returning(from: showing) == nil)
+        #expect(InvoiceOrigin.clientPage(client: Self.client, scrolledTo: 420)
+            .returning(from: showing) == nil)
+    }
+}
