@@ -47,7 +47,7 @@ HOOKS_PATH_PIN=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VA
 # second time per case and make their outcome depend on what
 # main holds today. The merged run has its own cases below and its own suite.
 hook() {
-    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK "${HOOKS_PATH_PIN[@]}" \
+    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} \
         OVATION_MERGE_WITH=HEAD \
         OVATION_HOOK_TEST_COMMAND="$1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1
 }
@@ -59,7 +59,7 @@ hook() {
 # sentence that uses the word green while explaining why reporting green would be
 # meaningless. That is the check working correctly.
 hook_without_siblings() {
-    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK "${HOOKS_PATH_PIN[@]}" \
+    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} \
         OVATION_SIBLING_ROOT="$WORK/no-siblings" OVATION_MERGE_WITH=HEAD \
         OVATION_HOOK_TEST_COMMAND="$1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1
 }
@@ -187,7 +187,7 @@ check "and says the screen was locked and when to push again, never that the sui
 
 # 8. The documented escape hatch works, and SAYS it was used. An override that
 #    can happen quietly is one that happens by accident.
-OUT8="$(SKIP_TEST_RUN=1 env "${HOOKS_PATH_PIN[@]}" OVATION_HOOK_TEST_COMMAND="exit 1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1)"; ST8=$?
+OUT8="$(SKIP_TEST_RUN=1 env ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} OVATION_HOOK_TEST_COMMAND="exit 1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1)"; ST8=$?
 check "the documented override lets a red suite through" "$ST8" "0"
 check "and it announces itself rather than being silent" \
     "$(printf '%s' "$OUT8" | grep -c "SKIP_TEST_RUN")" "1"
@@ -197,7 +197,7 @@ check "and it announces itself rather than being silent" \
 #    dropped, this assertion goes red rather than the suite quietly measuring a
 #    hook with its checks switched off (downbeat#433, L259).
 # What the hook said is kept and shown on a failure, never discarded (ovation#540).
-SELF_SAID="$(SKIP_TEST_RUN=1 env "${HOOKS_PATH_PIN[@]}" OVATION_MERGE_WITH=HEAD OVATION_HOOK_TEST_COMMAND="exit 1" bash -c '
+SELF_SAID="$(SKIP_TEST_RUN=1 env ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} OVATION_MERGE_WITH=HEAD OVATION_HOOK_TEST_COMMAND="exit 1" bash -c '
     env -u SKIP_TEST_RUN "'"$REPO_ROOT/$HOOK"'" < /dev/null' 2>&1)"; SELF=$?
 check "the escape hatch is stripped before the hook is measured" \
     "$([ "$SELF" -ne 0 ] && echo refused || printf 'allowed, and the hook said:\n%s' "$SELF_SAID")" "refused"
@@ -313,7 +313,7 @@ check "a green suite is allowed whatever hooks path this machine holds" \
 R1157="$(fresh_repo pin)"
 git -C "$R1157" config --local core.hooksPath "$R1157/scripts/git-hooks"
 check "the hooks path the cases pin outranks a repository's own absolute one" \
-    "$( cd "$R1157" && env "${HOOKS_PATH_PIN[@]}" git config --get core.hooksPath )" "scripts/git-hooks"
+    "$( cd "$R1157" && env ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} git config --get core.hooksPath )" "scripts/git-hooks"
 
 # THE GATE SETS THIS REPOSITORY'S OWN ABSOLUTE PATH BACK AND GOES ON (ovation#1157),
 # in a staged tree carrying the real check, so the write lands in a throwaway
