@@ -29,7 +29,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV17 {
+extension OvationSchemaV18 {
     @Model
     final class Client {
         var id: UUID = UUID()
@@ -328,7 +328,7 @@ extension OvationSchemaV17 {
         func addressesItsSendsWentToElsewhere(skipping notTheClients: Set<String>) -> [String] {
             let held = ownAddresses.own
             var found: [String] = []
-            let messages = invoicesKept.flatMap(\.sentMessages).sorted {
+            let messages = invoicesKept.flatMap(\.orderedSentMessages).sorted {
                 ($0.sentAt, $0.id.uuidString) < ($1.sentAt, $1.id.uuidString)
             }
             for address in messages.flatMap(\.recipients).map(ClientAddresses.normalized)
@@ -478,4 +478,4 @@ extension OvationSchemaV17 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Client = OvationSchemaV17.Client
+typealias Client = OvationSchemaV18.Client

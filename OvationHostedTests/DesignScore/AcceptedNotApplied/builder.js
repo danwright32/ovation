@@ -104,6 +104,8 @@ function entry(h) {
   var body = el("div");
   body.append(el("span", "hwhat", h.what));
   if (h.more) body.append(el("span", "hmore", h.more));
+  // ovation#1090: a correction's entry says the total and what was owed on the version it replaced.
+  if (h.was) body.append(el("span", "hmore", h.was));
   if (h.pdf === "kept") {
     var under = el("span", "hpdfline");
     under.append(button("Open PDF", "heldback"));
@@ -140,10 +142,12 @@ function invoice(F, kind) {
 }
 
 // The settled frames: the band after Ovation tried again by itself and failed, the band while
-// a try runs, and the invoice once the charges are on it.
+// a try runs, the invoice once the charges are on it, and the invoice once a second correction,
+// Gallery prints at 120.00, is on it too (ovation#1090).
 function buildScreen(variant) {
   var F = window.DESIGN_FIXTURE;
   if (variant.state === "applied") return invoice(F, "sent");
+  if (variant.state === "again") return invoice(Object.assign({}, F, F.again), "sent");
   var root = invoice(F, "accepted");
   if (variant.state === "trying") {
     root.querySelector(".corrband").replaceChildren(el("span", null, "Putting the charges of the correction to invoice "

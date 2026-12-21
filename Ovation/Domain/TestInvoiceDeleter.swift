@@ -147,12 +147,12 @@ extension Invoice {
     /// Ovation made and so recorded who it went to, leaves the records as the
     /// whole account of where the invoice went.
     var whyItIsNotATestInvoice: TestInvoiceRefusal? {
-        guard !sentMessages.isEmpty else { return .neverSent }
+        guard !everySentMessageRow.isEmpty else { return .neverSent }
         // Bound first rather than read as `client?.member`: that form trips a
         // compiler fault that depends on how files are batched (ovation#497).
         let whose = client
         let own = whose?.ownAddresses ?? ClientAddresses(fields: [])
-        for message in sentMessages {
+        for message in everySentMessageRow {
             if message.recipients.isEmpty { return .sendNamesNoRecipient }
             if own.areAmong(message.recipients) { return .reachedTheClient }
         }
@@ -197,7 +197,7 @@ extension Invoice {
     /// with either is refused before this is read.
     fileprivate var keptDocuments: [DocumentReference] {
         var seen = Set<String>()
-        return sentMessages.compactMap(\.document).filter { seen.insert($0.relativePath).inserted }
+        return everySentMessageRow.compactMap(\.document).filter { seen.insert($0.relativePath).inserted }
     }
 }
 
@@ -328,7 +328,7 @@ actor TestInvoiceDeleter {
                     correction.shoots.forEach { context.delete($0) }
                     context.delete(correction)
                 }
-                invoice.sentMessages.forEach { context.delete($0) }
+                invoice.everySentMessageRow.forEach { context.delete($0) }
                 invoice.lineItems.forEach { context.delete($0) }
                 invoice.shoots.forEach { context.delete($0) }
                 context.delete(invoice)

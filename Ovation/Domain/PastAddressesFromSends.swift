@@ -4,70 +4,65 @@
 // AWAITED BEFORE ANY SCREEN HAS THE STORE, beside the other launch passes, so the
 // client's page first draws with what the pass found.
 //
-// A PASS THAT CANNOT RUN IS SAID IN THE PROBLEMS LIST, whether the sending settings
-// that say which addresses are Dan's could not be read or the save failed. Either
-// way nothing was written and every client waits for the next launch, which asks
-// again; the first launch whose pass reads or finds nothing to read resolves it.
+// A SAVE THAT FAILS IS SAID IN THE PROBLEMS LIST, and nothing was written, so every
+// client waits for the next launch, which asks again; the first launch whose pass
+// reads or finds nothing to read resolves it. Sending settings that cannot say which
+// addresses are Dan's are said by `YourAddressesReading`, which the Clients screen
+// reads through too, so one broken file is one problem.
 import Foundation
 import SwiftData
 
 extension ProblemKind {
-    /// The launch could not fill clients' past addresses from their sends.
-    static let pastAddressesNotFoundFromSends = ProblemKind("clients.past-addresses-not-found-from-sends")
+    /// The launch could not save clients' past addresses found from their sends.
+    static let pastAddressesNotSaved = ProblemKind("clients.past-addresses-not-saved")
 }
 
 @MainActor
 enum PastAddressesFromSends {
 
     /// One pass with its work supplied, which is how the suite makes one fail.
+    /// Answers whether the pass waited on the sending settings.
+    @discardableResult
     static func find(reading: () async throws -> PastAddressesFromSendsOutcome,
-                     problems: ProblemsStore, now: Date) async {
-        let sentence: String
+                     problems: ProblemsStore, now: Date) async -> Bool {
         do {
             switch try await reading() {
             case .nothingToRead, .read:
-                let id = Problem.identity(kind: .pastAddressesNotFoundFromSends, subject: nil)
+                let id = Problem.identity(kind: .pastAddressesNotSaved, subject: nil)
                 if problems.open.contains(where: { $0.id == id }) {
                     _ = problems.resolve(id, because: "a later launch filled clients' past addresses from their sends",
                                          now: now)
                 }
-                return
-            case .waitingForSettings(let refusal):
-                sentence = "Ovation has not yet filled in the addresses clients used before from invoices "
-                    + "already sent, because the sending settings, which say which addresses are yours, "
-                    + "\(reason(refusal)). "
-                    + "It will try again next launch."
+                return false
+            case .waitingForSettings:
+                return true
             }
         } catch {
-            sentence = "Ovation could not save the addresses clients used before, found from invoices "
-                + "already sent: \(error.localizedDescription). It will try again next launch."
+            // Read and unchanged, it stays read: each launch finds the same condition,
+            // and the sentence says what is true now.
+            _ = problems.raise(kind: .pastAddressesNotSaved, subject: nil,
+                               sentence: "Ovation could not save the addresses clients used before, found from "
+                                   + "invoices already sent: \(error.localizedDescription). "
+                                   + "It will try again next launch.",
+                               now: now, ifOpenAndRead: .updateQuietly)
+            return false
         }
-        // Read and unchanged, it stays read: each launch finds the same condition,
-        // and the sentence says what is true now.
-        _ = problems.raise(kind: .pastAddressesNotFoundFromSends, subject: nil, sentence: sentence,
-                           now: now, ifOpenAndRead: .updateQuietly)
     }
 
     /// Over the store that has just opened, with the addresses the sending settings
-    /// file says are Dan's.
-    static func find(over container: ModelContainer,
-                     notTheClients: @escaping @Sendable () -> Result<Set<String>, SendingSettingsRefusal>,
-                     problems: ProblemsStore, now: Date) async {
-        await find(reading: {
-            try await ClientStandingWriter(modelContainer: container)
-                .findPastAddressesFromSends(notTheClients: notTheClients)
-        }, problems: problems, now: now)
-    }
-
-    /// What about the sending settings stops the pass, naming fields and never
-    /// their values.
-    private static func reason(_ refusal: SendingSettingsRefusal) -> String {
-        switch refusal {
-        case .noFile(let path): return "are not at \(path)"
-        case .unreadable(let detail): return "could not be read (\(detail))"
-        case .missing(let field): return "have no \(field)"
-        case .notAnAddress(let field): return "have a \(field) that is not an email address"
-        case .unknownDestination: return "name a destination that is neither test nor clients"
-        }
+    /// file says are Dan's, read through the reading the Clients screen is handed.
+    /// A build with no sending settings file has nothing to tell Dan's addresses
+    /// from a client's, so it runs no pass and has no reading.
+    static func find(over container: ModelContainer, settingsFile: URL?,
+                     problems: ProblemsStore, now: @escaping () -> Date) async -> YourAddressesReading? {
+        guard let settingsFile else { return nil }
+        let reading = YourAddressesReading(file: settingsFile, problems: problems, now: now)
+        await reading.read(forLaunchPass: { settings in
+            await find(reading: {
+                try await ClientStandingWriter(modelContainer: container)
+                    .findPastAddressesFromSends(notTheClients: { settings.map(\.all) })
+            }, problems: problems, now: now())
+        })
+        return reading
     }
 }

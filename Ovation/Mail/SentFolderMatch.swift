@@ -27,7 +27,11 @@
 // `fields` parameter restricted to its id, `labelIds`, `internalDate` and its To, Cc
 // and Bcc headers. The recipients are compared with the client's addresses and
 // dropped: a reading keeps only whether one matched, and has nowhere to hold an
-// address (docs/PRIVACY-FLOOR.md).
+// address (docs/PRIVACY-FLOOR.md). THE ONE EXCEPTION is `messageForAResend`
+// (ovation#1150), which also asks for the Subject and Message-ID headers and the
+// thread, because a reminder or copy Gmail never answered is confirmed only by its
+// exact subject; `UnconfirmedResends` compares the subject and drops it the same
+// way, and the probe never asks for it.
 import BackstageGoogle
 import Foundation
 
@@ -38,6 +42,18 @@ protocol GmailMailboxReading: Sendable {
     /// One message as Gmail's JSON, holding only its id, `labelIds`, `internalDate`
     /// and its To, Cc and Bcc headers.
     func message(_ id: String) async throws -> Data
+    /// The same and its `threadId` and its Subject and Message-ID headers, for
+    /// matching a reminder or copy whose send Gmail never answered (ovation#1150).
+    /// The subject is compared there and dropped, never kept.
+    func messageForAResend(_ id: String) async throws -> Data
+}
+
+extension GmailMailboxReading {
+    /// A mailbox that cannot read these fields cannot confirm a resend, so the
+    /// reading fails and the row stays unconfirmed, its PDF kept.
+    func messageForAResend(_ id: String) async throws -> Data {
+        throw GmailReadFailure.unreadable
+    }
 }
 
 /// Who a sent message must have been addressed to for it to count (PRD 1g).
@@ -252,7 +268,7 @@ enum SentFolderMatch {
 
     /// Every address in the message's To, Cc and Bcc headers, or nil where it
     /// carries none that can be read, which a message the mailbox sent never does.
-    private static func recipients(of message: [String: Any]) -> [String]? {
+    static func recipients(of message: [String: Any]) -> [String]? {
         guard let payload = message["payload"] as? [String: Any],
               let headers = payload["headers"] as? [[String: Any]] else { return nil }
         let wanted = Set(recipientHeaders.map { $0.lowercased() })
@@ -284,7 +300,7 @@ enum SentFolderMatch {
     }
 
     /// Gmail's `internalDate`, milliseconds since 1970, which it writes as a string.
-    private static func moment(of message: [String: Any]) -> Date? {
+    static func moment(of message: [String: Any]) -> Date? {
         let millis: Int64?
         switch message["internalDate"] {
         case let text as String: millis = Int64(text)
@@ -338,6 +354,16 @@ struct GmailRESTMailbox: GmailMailboxReading {
                              [URLQueryItem(name: "format", value: "metadata")] + headers + [
                                  URLQueryItem(name: "fields",
                                               value: "id,labelIds,internalDate,payload/headers"),
+                             ])
+    }
+
+    func messageForAResend(_ id: String) async throws -> Data {
+        let headers = (SentFolderMatch.recipientHeaders + ["Subject", "Message-ID"])
+            .map { URLQueryItem(name: "metadataHeaders", value: $0) }
+        return try await get(Self.messages.appendingPathComponent(id),
+                             [URLQueryItem(name: "format", value: "metadata")] + headers + [
+                                 URLQueryItem(name: "fields",
+                                              value: "id,threadId,labelIds,internalDate,payload/headers"),
                              ])
     }
 
