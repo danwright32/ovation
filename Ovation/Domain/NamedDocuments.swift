@@ -4,7 +4,6 @@
 // THE MODELS ARE LISTED HERE, so a model that starts naming documents must be added.
 // `TakeBackNamedPDFTests` compares the tables this reads against every table the store
 // itself carries a document's path and hash in, so one left out fails there.
-import Foundation
 import SwiftData
 
 enum NamedDocuments {
