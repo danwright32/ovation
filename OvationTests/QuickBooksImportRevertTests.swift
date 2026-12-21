@@ -333,7 +333,8 @@ struct QuickBooksImportRevertTests {
         "Ovation/Mail/SentFolderRecorder.swift#recordSharedNumber":
             "writes only a draft not yet sent, and an imported invoice is sent from the moment it is written",
         "Ovation/Mail/InvoiceSender.swift#send": "refuses an invoice already sent before it writes anything",
-        "Ovation/Mail/InvoiceSender.swift#settle": "called only by send, which refuses an invoice already sent",
+        "Ovation/Mail/InvoiceSender.swift#record":
+            "called only by settle and backToDraft, both only by send, which refuses an invoice already sent",
         "Ovation/Mail/CorrectionSender.swift#begin": "called only by send, which holds the gate around it",
         "Ovation/Mail/CorrectionSender.swift#settle": "called only by send, which holds the gate around it",
         "Ovation/Booking/BookingDrafter.swift#draft": "writes new drafts only",
@@ -347,6 +348,8 @@ struct QuickBooksImportRevertTests {
             "writes a client, never an invoice's rows",
         "Ovation/Domain/ClientStandingWriter.swift#removePastAddress":
             "writes a client's past addresses, never an invoice's rows",
+        "Ovation/Domain/ClientStandingWriter.swift#findPastAddressesFromSends":
+            "writes clients' past addresses, never an invoice's rows",
         "Ovation/Domain/ClientTaxStatusWriter.swift#setTaxStatus": "writes a client, never an invoice's rows",
         "Ovation/Domain/ReferralLedger.swift#earn":
             "writes an earning against a client and a booking, never an invoice, and nothing in the app calls it",

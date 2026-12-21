@@ -52,8 +52,9 @@ struct SchemaMigrationTests {
         // SINCE ovation#952, which records when a sent correction was applied, and 14
         // SINCE ovation#1017, which keeps the addresses a client used to be reached at,
         // and 15 SINCE ovation#1074, which keeps a drafted booking's booked start and end,
-        // and 16 SINCE ovation#933, which records that a draft's not sent is Dan's answer.
-        #expect(OvationSchema.versionedSchema.versionIdentifier == Schema.Version(16, 0, 0))
+        // and 16 SINCE ovation#933, which records that a draft's not sent is Dan's answer,
+        // and 17 SINCE ovation#1054, which marks the past addresses found from sends.
+        #expect(OvationSchema.versionedSchema.versionIdentifier == Schema.Version(17, 0, 0))
     }
 
     @Test("the version's models are exactly the ones the store holds")
@@ -73,7 +74,8 @@ struct SchemaMigrationTests {
                           Schema.Version(6, 0, 0), Schema.Version(7, 0, 0), Schema.Version(8, 0, 0),
                           Schema.Version(9, 0, 0), Schema.Version(10, 0, 0), Schema.Version(11, 0, 0),
                           Schema.Version(12, 0, 0), Schema.Version(13, 0, 0),
-                          Schema.Version(14, 0, 0), Schema.Version(15, 0, 0), Schema.Version(16, 0, 0)])
+                          Schema.Version(14, 0, 0), Schema.Version(15, 0, 0), Schema.Version(16, 0, 0),
+                          Schema.Version(17, 0, 0)])
     }
 
     @Test("and every consecutive pair has a stage carrying a store across it")
@@ -119,6 +121,7 @@ struct SchemaMigrationTests {
             ("version 14", OvationSchemaV14.models),
             ("version 15", OvationSchemaV15.models),
             ("version 16", OvationSchemaV16.models),
+            ("version 17", OvationSchemaV17.models),
         ]
         for (name, models) in versions {
             #expect(Set(models.map(ObjectIdentifier.init)).count == models.count,

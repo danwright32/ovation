@@ -60,11 +60,8 @@ struct EditAndResendDesignScoreTests {
     static let settledPath = "OvationHostedTests/DesignScore/EditAndResend/settled.json"
 
     /// The decisions built and checked here. Every other decision of the settled
-    /// design is scored unmet until a check is written for it: the sent invoice's
-    /// screen and history (D16 to D18) and the corrected page (D19) are drawn by
-    /// the app and held by the unit suites, and are not read here yet.
-    /// D31 to D33 are verified elsewhere, by `DraftChargesWriterTests` and
-    /// `DraftScreenPresenterTests`.
+    /// design is scored unmet until a check is written for it. D31 to D33 are
+    /// verified elsewhere, by `DraftChargesWriterTests` and `DraftScreenPresenterTests`.
     static let builtHere = ["D1", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
                             "D11", "D12", "D13", "D14", "D15", "D21", "D22", "D23", "D24",
                             "D25", "D26", "D27", "D28", "D29", "D30", "D34"]

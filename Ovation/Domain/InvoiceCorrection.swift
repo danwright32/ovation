@@ -19,7 +19,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV16 {
+extension OvationSchemaV17 {
 
     @Model
     final class InvoiceCorrection {
@@ -78,8 +78,9 @@ extension OvationSchemaV16 {
             }
         }
 
-        /// Records that its send has begun and the figures its page said, together,
-        /// so an attempt never stands with no record of what it carried.
+        /// Records that its send has begun and the figures its page said, in one
+        /// write. `recordSendState(_:)` given `.attempting` sets the status alone, so
+        /// a send begun through it keeps no figures and no attempt beside the status.
         func recordSendBegan(_ attempt: SendAttempt, carrying figures: SentFigures) {
             sentStatus = .attempting(attempt)
             attemptBegun = attempt
@@ -251,9 +252,9 @@ extension OvationSchemaV16 {
     }
 }
 
-typealias InvoiceCorrection = OvationSchemaV16.InvoiceCorrection
-typealias CorrectionShoot = OvationSchemaV16.CorrectionShoot
-typealias CorrectionLine = OvationSchemaV16.CorrectionLine
+typealias InvoiceCorrection = OvationSchemaV17.InvoiceCorrection
+typealias CorrectionShoot = OvationSchemaV17.CorrectionShoot
+typealias CorrectionLine = OvationSchemaV17.CorrectionLine
 
 extension InvoiceCorrection {
 
