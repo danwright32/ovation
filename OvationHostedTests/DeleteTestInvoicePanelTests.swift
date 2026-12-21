@@ -321,6 +321,74 @@ struct DeleteTestInvoicePanelTests {
         #expect(!list.listSaysItWasDeleted, "the list says again what was said on the client's page")
     }
 
+    /// The window with the test invoice opened from its client's page and deleted,
+    /// waited for until that page says so. A second client, with no invoices, is
+    /// on the Clients screen too, and is handed back.
+    private static func deletedFromItsClientsPage(_ world: World, presenter: ShellPresenter) async throws
+        -> (shell: ShellView, other: UUID) {
+        let other = Client(name: "Client 2", taxStatus: .exempt)
+        other.setEmail("c2@example.example")
+        world.context.insert(other)
+        try world.context.save()
+        let edits = InvoiceEditCommand()
+        let clients = ClientsPresenter(clients: try world.context.fetch(FetchDescriptor<Client>()))
+        let client = try #require(world.invoice.client?.id, "the invoice has no client")
+        let shell = try shell(of: window(world, edits: edits, writer: realWriter(world, Heard()),
+                                         shell: presenter, clients: clients))
+        ViewHosting.host(view: shell)
+        try await shell.inspection.inspect { view in
+            try view.find(ClientsView.self).actualView().selected = client
+        }
+        try await shell.inspection.inspect { view in
+            let open = try #require(try view.find(ClientsView.self).actualView().open,
+                                    "the Clients screen was given no way to open an invoice")
+            open(world.id)
+        }
+        let ask = try #require(edits.deleteTestInvoice, "the menu was given nothing to run for Delete test invoice")
+        ask(world.id)
+        _ = try await wait(in: shell) { $0.panel != nil }
+        try await press("Delete it", in: shell)
+        let seen = try await wait(in: shell) { $0.state == nil && $0.clientsPageSaysItWasDeleted }
+        try #require(seen.clientsPageSaysItWasDeleted, "the client's page never said what was done")
+        return (shell, other.id)
+    }
+
+    @Test("after a delete is said on a client's page, picking another client leaves no sentence at the foot, nor on coming back")
+    func pickingAnotherClientClearsTheSentence() async throws {
+        let world = try Self.world()
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let (shell, other) = try await Self.deletedFromItsClientsPage(world, presenter: presenter)
+        defer { ViewHosting.expel() }
+        let client = try #require(world.invoice.client?.id)
+
+        try await shell.inspection.inspect { view in
+            try view.find(ClientsView.self).actualView().selected = other
+        }
+        #expect(!(try await Self.wait(in: shell) { !$0.clientsPageSaysItWasDeleted }).clientsPageSaysItWasDeleted,
+                "another client's page says what was done to an invoice that was not theirs")
+
+        try await shell.inspection.inspect { view in
+            try view.find(ClientsView.self).actualView().selected = client
+        }
+        #expect(!(try await Self.wait(in: shell) { !$0.clientsPageSaysItWasDeleted }).clientsPageSaysItWasDeleted,
+                "the sentence came back with the client's page")
+    }
+
+    @Test("after a delete is said on a client's page, leaving Clients and coming back leaves no sentence at the foot")
+    func leavingClientsClearsTheSentence() async throws {
+        let world = try Self.world()
+        let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
+        let (shell, _) = try await Self.deletedFromItsClientsPage(world, presenter: presenter)
+        defer { ViewHosting.expel() }
+
+        presenter.go(to: .invoices)
+        _ = try await Self.look(at: shell)
+        presenter.go(to: .clients)
+        let back = try await Self.wait(in: shell) { !$0.listIsShowing && !$0.clientsPageSaysItWasDeleted }
+        #expect(!back.listIsShowing, "the window did not come back to the Clients screen")
+        #expect(!back.clientsPageSaysItWasDeleted, "the client's page still says what was done on an earlier visit")
+    }
+
     @Test("a refusal left on the list by an earlier press gives way to the delete's sentence, so the list says the invoice was deleted")
     func anEarlierRefusalGivesWayToTheDelete() async throws {
         let world = try Self.world()

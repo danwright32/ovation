@@ -290,9 +290,10 @@ struct ShellView: View {
     /// because the invoice it was done to is no longer there to say it over
     /// (ovation#1017). Dropped when an invoice is opened.
     @State private var doneOnTheList: String?
-    /// The same, said on the client's page an invoice opened there returned to
-    /// (ovation#1022).
-    @State private var doneOnTheClientsPage: String?
+    /// The same, said on the client's page an invoice opened there returned to,
+    /// with whose page that is (ovation#1022). Dropped also when another client
+    /// is picked or the window leaves Clients.
+    @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
 
     /// What a destination with no screen behind it says about itself. A constant
     /// because a test counts them, and because the same words appear once per
@@ -1199,9 +1200,11 @@ struct ShellView: View {
         }
     }
 
-    /// Deletes the test invoice, then leaves it for where it was opened from, which
-    /// says what was done: there is no invoice left to say it over. A refusal stays
-    /// in the panel, over the invoice read again.
+    /// Deletes the test invoice, then leaves it for where it was opened from. What
+    /// was done is said on the list or the client's page the window lands on, there
+    /// being no invoice left to say it over, and not said where it lands on the
+    /// roster, which has no place for it. A refusal stays in the panel, over the
+    /// invoice read again.
     private func deletedTheTest(_ invoice: PersistentIdentifier) async {
         guard let write = writeTestInvoiceDeletion else { return }
         let outcome = await write(invoice)
@@ -1229,7 +1232,7 @@ struct ShellView: View {
     private func sayWhereItLanded(_ done: String) {
         switch InvoiceOrigin.sentenceAfterLeaving(on: shell.selected) {
         case .invoices: sayOnTheList(done)
-        case .clients: doneOnTheClientsPage = done
+        case .clients: doneOnTheClientsPage = (selectedClient, done)
         case .roster, .expenses, nil: break
         }
     }
@@ -1369,8 +1372,16 @@ struct ShellView: View {
                             open: openInvoice == nil ? nil : { id in openOnTheInvoiceScreen(id) },
                             scroll: clientPageScroll)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if let said = doneOnTheClientsPage { footSentence(said, id: Self.clientsPageFootID) }
+                        if let done = doneOnTheClientsPage {
+                            footSentence(done.said, id: Self.clientsPageFootID)
+                        }
                     }
+                    // About one client's page on one visit: another client's page,
+                    // or the page met again later, is not what it describes.
+                    .onChange(of: selectedClient) { _, now in
+                        if doneOnTheClientsPage?.client != now { doneOnTheClientsPage = nil }
+                    }
+                    .onDisappear { doneOnTheClientsPage = nil }
             } else {
                 clientsCouldNotBeRead
             }
