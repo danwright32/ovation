@@ -92,6 +92,7 @@ struct WritersReachTheScreenTests {
         writeCleared: ((PersistentIdentifier) async -> String?)?? = nil,
         writeDiscount: ((PersistentIdentifier, Discount?) async -> String?)?? = nil,
         writeDeletion: ((PersistentIdentifier, CancelledInvoiceMoney?) async -> String?)?? = nil,
+        writeServiceType: ((String, Money?) async -> String?)?? = nil,
         openings: Heard? = nil, on destination: Destination = .invoices,
         reviewer: InvoiceReviewer? = nil,
         documents: URL? = nil, openFile: ((URL) async -> String?)? = nil
@@ -108,14 +109,16 @@ struct WritersReachTheScreenTests {
             openInvoice: { _ in
                 openings?.record("openInvoice")
                 return InvoiceScreenPresenter(invoice: draft.invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
-                                              serviceTypes: [draft.type], documentsRoot: documents)
+                                              serviceTypes: (try? draft.context.fetch(FetchDescriptor<ServiceType>())) ?? [draft.type],
+                                              documentsRoot: documents)
             },
             writeTime: spying ? { _, _, _ in heard.record("writeTime"); return nil } : nil,
             writeDueDate: writeDueDate
                 ?? (spying ? { _, _ in heard.record("writeDueDate"); return nil } : nil),
             writeTaxStatus: spying ? { _, _ in heard.record("writeTaxStatus"); return nil } : nil,
             writeLine: spying ? { _, _, _ in heard.record("writeLine"); return nil } : nil,
-            writeServiceType: spying ? { _, _ in heard.record("writeServiceType"); return nil } : nil,
+            writeServiceType: writeServiceType
+                ?? (spying ? { _, _ in heard.record("writeServiceType"); return nil } : nil),
             writeDiscount: writeDiscount
                 ?? (spying ? { _, _ in heard.record("writeDiscount"); return nil } : nil),
             writeReferralCredit: spying ? { _, _ in heard.record("writeReferralCredit"); return nil } : nil,
@@ -639,7 +642,7 @@ struct WritersReachTheScreenTests {
         try await Self.saveAnotherDate(in: shell)
         await dates.arrived()
         dates.answer(refusal)
-        try #require(try await Self.eventually(in: shell) { $0?.refusedDate == refusal },
+        try #require(try await Self.eventually(in: shell) { $0?.waiting.date.refused == refusal },
                      "the refusal never reached the screen, so nothing below is judged")
         let words = try await Self.anotherDatePanel(in: shell) { $0?.contains(refusal) == true }
 
@@ -710,7 +713,7 @@ struct WritersReachTheScreenTests {
         try await Self.saveAnotherDate(in: shell)
         await dates.arrived()
         dates.answer(refusal)
-        try #require(try await Self.eventually(in: shell) { $0?.refusedDate == refusal },
+        try #require(try await Self.eventually(in: shell) { $0?.waiting.date.refused == refusal },
                      "the refusal never reached the screen, so nothing below is judged")
         _ = try await Self.cancelAnotherDate(in: shell)
         let cancelled = try await Self.words(on: shell) { !$0.contains(refusal) }
@@ -721,6 +724,103 @@ struct WritersReachTheScreenTests {
         let reopened = try await Self.anotherDatePanel(in: shell) { $0 != nil }
         #expect(reopened != nil, "Another date did not open again")
         #expect(reopened?.contains(refusal) == false, "the panel opened saying the refusal of an earlier date")
+    }
+
+    // THE NEW TYPE PANEL WAITS ON ITS ANSWER (ovation#1014), as the date panels do.
+
+    @Test("Create leaves the new type panel open until the type is written, a second Create writes nothing more, and a refusal is said in it with the name kept")
+    func theNewTypePanelWaitsOnItsAnswer() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let refusal = "A service type named Travel already exists."
+        let types = HeldAnswers()
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: heard, edits: InvoiceEditCommand(), spying: true,
+            writeServiceType: .some({ name, _ in heard.record(name); return await types.hold() })))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(draft, in: shell)
+        try await shell.screenInspection.inspect { view in try view.find(button: "Add a line").tap() }
+        try await shell.screenInspection.inspect { view in
+            let ask = try #require(try view.find(AddingLineRow.self).actualView().askNewType)
+            ask()
+        }
+        try await shell.screenInspection.inspect { view in
+            try view.find(viewWithAccessibilityLabel: "Name").textField().setInput("Travel")
+        }
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        await types.arrived()
+
+        try #require(try await Self.words(on: shell).contains("A new service type"),
+                     "the panel closed before the type was written")
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        #expect(heard.names.filter { $0 == "Travel" }.count == 1, "a second Create wrote the type again")
+
+        types.answer(refusal)
+        let said = try await Self.words(on: shell) { $0.contains(refusal) }
+        #expect(said.contains("A new service type"), "a refused type closed the panel as though it was made")
+        #expect(said.filter { $0 == refusal }.count == 1)
+        final class Typed { var name: String? }
+        let typed = Typed()
+        try await shell.screenInspection.inspect { view in
+            typed.name = try? view.find(viewWithAccessibilityLabel: "Name").textField().input()
+        }
+        #expect(typed.name == "Travel", "the name typed was lost")
+
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        await types.arrived()
+        types.answer()
+        let made = try await Self.words(on: shell) { !$0.contains("A new service type") }
+        #expect(!made.contains("A new service type"), "the answer did not close the panel")
+    }
+
+    @Test("a second Create with an edited name while the first type is out writes nothing, and the type made is the one chosen")
+    func anEditedNameWhileATypeIsOutChangesNothing() async throws {
+        let draft = try Self.draft()
+        let heard = Heard()
+        let types = HeldAnswers()
+        let shell = try Self.shell(of: Self.window(
+            draft, heard: heard, edits: InvoiceEditCommand(), spying: true,
+            writeServiceType: .some({ name, usual in
+                heard.record(name)
+                let refusal = await types.hold()
+                if refusal == nil {
+                    draft.context.insert(ServiceType(name: name, role: .ordinary, defaultUnitAmount: usual))
+                    try? draft.context.save()
+                }
+                return refusal
+            })))
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(draft, in: shell)
+        try await shell.screenInspection.inspect { view in try view.find(button: "Add a line").tap() }
+        try await shell.screenInspection.inspect { view in
+            let ask = try #require(try view.find(AddingLineRow.self).actualView().askNewType)
+            ask()
+        }
+        try await shell.screenInspection.inspect { view in
+            try view.find(viewWithAccessibilityLabel: "Name").textField().setInput("Travel")
+        }
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        await types.arrived()
+
+        try await shell.screenInspection.inspect { view in
+            try view.find(viewWithAccessibilityLabel: "Name").textField().setInput("Travel day")
+        }
+        try await shell.screenInspection.inspect { view in try view.find(button: "Create").tap() }
+        #expect(heard.names.filter { $0.hasPrefix("Travel") } == ["Travel"], "the edited name was written too")
+
+        types.answer()
+        _ = try await Self.words(on: shell) { !$0.contains("A new service type") }
+        final class Chosen { var name: String? }
+        let chosen = Chosen()
+        for _ in 0..<50 where chosen.name == nil {
+            try await shell.screenInspection.inspect { view in
+                chosen.name = try? view.find(AddingLineRow.self).actualView().line.chosen?.name
+            }
+            if chosen.name == nil { await Task.yield() }
+        }
+        #expect(chosen.name == "Travel", "the type made was not chosen for the line")
     }
 
     // ONE DATE AT A TIME. While a date is with its writer nothing starts another
@@ -736,7 +836,7 @@ struct WritersReachTheScreenTests {
 
         try await Self.saveAnotherDate(in: shell)
         await dates.arrived()
-        #expect(try await Self.current(in: shell)?.dateIsOut == true)
+        #expect(try await Self.current(in: shell)?.waiting.date.isOut == true)
         try await shell.screenInspection.inspect { view in
             try view.find(FloatingSheet<AnotherDatePanel>.self).find(button: "Save").tap()
         }
@@ -747,7 +847,7 @@ struct WritersReachTheScreenTests {
         let words = try await Self.anotherDatePanel(in: shell) { $0 == nil }
         #expect(words == nil, "the one answer did not close the panel")
         #expect(heard.names == ["2026-11-26"], "a second press wrote the date again")
-        #expect(try await Self.current(in: shell)?.dateIsOut == false)
+        #expect(try await Self.current(in: shell)?.waiting.date.isOut == false)
     }
 
     @Test("Cancel while a date is with the writer leaves the panel, and the writer's refusal is said in it")
@@ -1096,7 +1196,7 @@ struct WritersReachTheScreenTests {
     /// Each thing the shell holds about the invoice on screen, by the name the
     /// screen is handed it under, and whether the screen is being handed one now.
     private static func held(on screen: InvoiceScreenView) -> [String: Bool] {
-        ["refusedDate": screen.refusedDate != nil,
+        waitingNames(screen.waiting).merging([
          "refused": screen.refused != nil,
          "refusedTax": screen.refusedTax != nil,
          "refusedLine": screen.refusedLine != nil,
@@ -1114,23 +1214,30 @@ struct WritersReachTheScreenTests {
          "deletion.isOpen": screen.deletion?.isOpen == true,
          "deletion.isDeleting": screen.deletion?.isDeleting == true,
          "deletion.refused": screen.deletion?.refused != nil,
-         "asking": screen.asking != nil]
+         "asking": screen.asking != nil]) { $1 }
+    }
+
+    /// The panels the screen waits on, each by its refusal and its change out.
+    private static func waitingNames(_ waiting: InvoiceScreenView.Waiting) -> [String: Bool] {
+        ["waiting.date.refused": waiting.date.refused != nil,
+         "waiting.date.isOut": waiting.date.isOut,
+         "waiting.line.refused": waiting.line.refused != nil,
+         "waiting.line.isOut": waiting.line.isOut,
+         "waiting.newType.refused": waiting.newType.refused != nil,
+         "waiting.newType.isOut": waiting.newType.isOut]
     }
 
     private static func names(held: [String: Bool]) -> [String] {
         held.filter(\.value).keys.sorted()
     }
 
-    /// New invoice is the one way an invoice takes another's place with no list
-    /// between them, so it is where anything the shell kept by the window rather
-    /// than by the invoice shows: a refusal of the last invoice's write, said over
-    /// a draft that was never written to.
-    @Test("a new draft opened over an invoice is handed none of the refusals, counts or open panes the shell held about that invoice")
-    func anewDraftIsHandedNothingHeldAboutTheLastInvoice() async throws {
-        let draft = try Self.draft()
-        // With no due date the review cannot be drawn, so Review is refused too.
-        draft.invoice.dueDate = nil
-        try draft.context.save()
+    /// The window with every writer refusing, as the leftover cases build it.
+    /// `writeDraft` is left out unless asked for, because with it a draft's time
+    /// and lines are the draft writer's and not the ones those cases press.
+    private static func refusingEveryWrite(
+        _ draft: Draft, command: NewInvoiceCommand,
+        writeDraft: ((PersistentIdentifier, DraftChange) async -> String?)? = nil
+    ) -> (RootView, ProblemsStore) {
         let container = draft.context.container
         let noon = Self.noon
         let today = Self.today
@@ -1140,7 +1247,6 @@ struct WritersReachTheScreenTests {
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
                                        clock: { noon })
-        let command = NewInvoiceCommand()
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
@@ -1167,9 +1273,28 @@ struct WritersReachTheScreenTests {
             writeCleared: { _ in "refused by writeCleared" },
             writeHeldMoney: { _, _ in "refused by writeHeldMoney" },
             writeDeletion: { _, _ in "refused by writeDeletion" },
+            writeDraft: writeDraft,
             edits: InvoiceEditCommand(), reviewer: reviewer,
             writeFromScratch: { _, change in change == .left ? nil : "refused by writeFromScratch" },
             newInvoice: command)
+        return (root, store)
+    }
+
+    /// New invoice is the one way an invoice takes another's place with no list
+    /// between them, so it is where anything the shell kept by the window rather
+    /// than by the invoice shows: a refusal of the last invoice's write, said over
+    /// a draft that was never written to.
+    @Test("a new draft opened over an invoice is handed none of the refusals, counts or open panes the shell held about that invoice")
+    func anewDraftIsHandedNothingHeldAboutTheLastInvoice() async throws {
+        let draft = try Self.draft()
+        // With no due date the review cannot be drawn, so Review is refused too.
+        draft.invoice.dueDate = nil
+        try draft.context.save()
+        let container = draft.context.container
+        let noon = Self.noon
+        let today = Self.today
+        let command = NewInvoiceCommand()
+        let (root, store) = Self.refusingEveryWrite(draft, command: command)
         let shell = try Self.shell(of: root)
         ViewHosting.host(view: shell)
         defer { ViewHosting.expel() }
@@ -1208,8 +1333,8 @@ struct WritersReachTheScreenTests {
         let history = try #require(screen.history)
         history.toggle()
         let pressed = ["discountSettled", "heldMoney.refused", "history.isOpen", "payment.refused",
-                       "payment.refusedClearing", "refused", "refusedDate", "refusedLine",
-                       "refusedResend", "refusedReview", "refusedTax"]
+                       "payment.refusedClearing", "refused", "refusedLine",
+                       "refusedResend", "refusedReview", "refusedTax", "waiting.date.refused"]
         var before: [String] = []
         for _ in 0..<300 {
             before = Self.names(held: Self.held(on: try #require(try await Self.current(in: shell))))
@@ -1228,6 +1353,55 @@ struct WritersReachTheScreenTests {
         }
         let new = try #require(arrived)
         try #require(new.presenter.editMenuFacts.id == made, "New invoice did not open its draft")
+        #expect(Self.names(held: Self.held(on: new)) == [],
+                "the new draft was handed what the shell held about the last invoice")
+    }
+
+    /// The registry is written by hand, so each panel the screen waits on is
+    /// checked against it: a panel added to `Waiting` fails this until its
+    /// refusal and its change out are named there.
+    @Test("each panel the screen waits on is named, by its refusal and its change out, in what the shell holds about the invoice on screen")
+    func everyPanelTheScreenWaitsOnIsNamed() {
+        let panels = Mirror(reflecting: InvoiceScreenView.Waiting()).children.compactMap(\.label)
+        #expect(!panels.isEmpty, "Waiting holds no panel, so nothing here is judged")
+        let named = Set(Self.waitingNames(InvoiceScreenView.Waiting()).keys)
+        let wanted = Set(panels.flatMap { ["waiting.\($0).refused", "waiting.\($0).isOut"] })
+        #expect(wanted.subtracting(named).sorted() == [], "a panel the screen waits on is missing from the registry")
+    }
+
+    /// The panels' refusals beneath the lines cannot be held together, since each
+    /// answer there drops the others', so each is held alone before New invoice.
+    @Test("a new draft opened over an invoice is handed no refusal a line's panel or the new type panel held about it",
+          arguments: ["waiting.line.refused", "waiting.newType.refused"])
+    func anewDraftIsHandedNoPanelsRefusal(_ held: String) async throws {
+        let draft = try Self.draft()
+        // A written line, which Change is offered on; the shoot's own hours are not.
+        draft.invoice.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
+        try draft.context.save()
+        let command = NewInvoiceCommand()
+        let (root, store) = Self.refusingEveryWrite(draft, command: command,
+                                                    writeDraft: { _, _ in "refused by writeDraft" })
+        let shell = try Self.shell(of: root)
+        ViewHosting.host(view: shell)
+        defer { ViewHosting.expel() }
+        let screen = try await Self.open(draft, in: shell)
+        if held == "waiting.line.refused" {
+            let line = try #require(screen.presenter.lines.compactMap(\.changes).first, "the draft offers no line to change")
+            let change = try #require(screen.editingDraft?.change, "the draft cannot be changed")
+            change(.line(line.line, type: nil, amount: Money(dollars: 80)))
+        } else {
+            let make = try #require(screen.createType, "the screen cannot make a type")
+            make("Travel", nil)
+        }
+        try #require(try await Self.eventually(in: shell) {
+            $0.map { Self.names(held: Self.held(on: $0)) } == [held]
+        }, "the last invoice never held \(held), so nothing below is judged")
+
+        await command.press(now: Self.noon, container: draft.context.container, problems: store)?.value
+        let made = try #require(command.asked)
+        try #require(try await Self.eventually(in: shell) { $0?.presenter.editMenuFacts.id == made },
+                     "New invoice did not open its draft")
+        let new = try #require(try await Self.current(in: shell))
         #expect(Self.names(held: Self.held(on: new)) == [],
                 "the new draft was handed what the shell held about the last invoice")
     }

@@ -9,8 +9,10 @@
 // text, and Remove the line on the left in the color of a word that takes
 // something away.
 //
-// IT WRITES NOTHING ITSELF. Each word hands the screen what was asked for, and the
-// screen closes it, because the correction is the corrector's to change.
+// IT WRITES NOTHING ITSELF, AND NEVER CLOSES ITSELF. Each word hands the screen what
+// was asked for, and the screen closes it once the change is saved (ovation#1014). A
+// change can still be refused, and that answer arrives after the press, so the
+// panel stays to say it beside what was typed.
 import SwiftData
 import SwiftUI
 
@@ -26,11 +28,16 @@ struct CorrectionLinePanel: View {
     let line: InvoiceScreenPresenter.LineChange
     /// The types the line may be charged as.
     let types: [InvoiceScreenPresenter.ServiceChoice]
+    /// Why the last change asked for here was not made, said rather than swallowed.
+    let refused: String?
     /// Save: the type chosen, or nil to leave what it is charged as alone, and what
     /// was typed.
     let save: (PersistentIdentifier?, Priced) -> Void
     let remove: () -> Void
     let close: () -> Void
+    /// Told each time what is typed or chosen changes. `refused` answers what was
+    /// there when Save was pressed, so whoever holds it drops it here.
+    let edited: () -> Void
 
     /// The type chosen in this panel, or nil while the line keeps its own.
     @State private var chosen: InvoiceScreenPresenter.ServiceChoice?
@@ -42,13 +49,17 @@ struct CorrectionLinePanel: View {
     let inspection = Inspection<Self>()
 
     init(line: InvoiceScreenPresenter.LineChange, types: [InvoiceScreenPresenter.ServiceChoice],
+         refused: String? = nil,
          save: @escaping (PersistentIdentifier?, Priced) -> Void,
-         remove: @escaping () -> Void, close: @escaping () -> Void) {
+         remove: @escaping () -> Void, close: @escaping () -> Void,
+         edited: @escaping () -> Void = {}) {
         self.line = line
         self.types = types
+        self.refused = refused
         self.save = save
         self.remove = remove
         self.close = close
+        self.edited = edited
         _typedAmount = State(initialValue: line.amount)
         _typedHours = State(initialValue: line.hourly?.hours ?? "")
         _typedRate = State(initialValue: line.hourly?.rate ?? "")
@@ -91,6 +102,14 @@ struct CorrectionLinePanel: View {
                     .frame(width: 140)
                     .padding(.bottom, 16)
             }
+            // The date panel's sentence for a refusal, above the words it answers.
+            if let refused {
+                Text(refused)
+                    .font(.system(size: 12))
+                    .foregroundStyle(OvationPalette.soft)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 12)
+            }
             HStack(spacing: 14) {
                 Button("Remove the line", action: remove)
                     .buttonStyle(WholeTarget())
@@ -115,6 +134,10 @@ struct CorrectionLinePanel: View {
         .padding(.horizontal, 18)
         .padding(.bottom, 14)
         .frame(width: AskingPanel.width, alignment: .leading)
+        .onChange(of: typedAmount) { _, _ in edited() }
+        .onChange(of: typedHours) { _, _ in edited() }
+        .onChange(of: typedRate) { _, _ in edited() }
+        .onChange(of: chosen?.name) { _, _ in edited() }
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 

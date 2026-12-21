@@ -1,15 +1,22 @@
 // The one way anything in the app saves the store (ovation#962, ovation#1013).
 //
-// Every write is made in a context of its own and saved there. A write that
-// throws, or whose save fails, has its context let go of and dropped, so nothing
-// of it, a delete included, is stored by any later save, and no context kept
-// alive by its unsaved rows holds the store file open.
+// Every write is made in a context of its own and saved there, and its context is
+// let go of after every write, saved or failed, so no context kept alive by rows
+// it touched holds the store file open (`FailedWriteReleasesStoreTests`). A write
+// that throws, or whose save fails, is let go of before it is dropped, so nothing
+// of it, a delete included, is stored by any later save.
 //
-// Letting go is `rollback()` only for a write that deleted nothing. After a
-// delete that cascades, `rollback()` stops the process (measured in
-// `InvoiceCorrectorTests`), and even with the rows read first it leaves the
+// Letting go of a failed write is `rollback()` only for a write that deleted
+// nothing. After a delete that cascades, `rollback()` stops the process (measured
+// in `InvoiceCorrectorTests`), and even with the rows read first it leaves the
 // context alive. So a failed write that deleted anything has the rows it touched
-// cut loose from its context instead (`FailedWriteReleasesStoreTests`).
+// cut loose from its context instead.
+//
+// A saved write lets go of the rows it deleted the same way. A row deleted and
+// saved, an invoice with what cascades from it, can stay alive after the save
+// holding its context, and the context the store, though the context no longer
+// lists it as anything (ovation#1144). The rows it saved stay attached, since a
+// caller may keep one it inserted.
 //
 // The screens still see every write: `StoreWriteNotices` listens for any
 // context's save on the store, and these contexts belong to the same container.
@@ -25,7 +32,9 @@ extension ModelContainer {
     ///
     /// A WRITE THAT THROWS OR FAILS TO SAVE LEAVES NOTHING BEHIND, deletes
     /// included: its context is let go of and dropped, so no later save can store
-    /// any of it and the store is not held open by it.
+    /// any of it and the store is not held open by it. A write that saved is let go
+    /// of too: a row it deleted is attached to nothing once `work`'s answer has been
+    /// read, so neither `work` nor its answer may hand one back.
     /// Every row `work` touches must be fetched through the context it is handed,
     /// since a row read through another context cannot be saved through this one.
     /// A refusal that decides the write is asked in `work` too: one asked before
@@ -42,8 +51,8 @@ extension ModelContainer {
         context.autosaveEnabled = false
         do {
             let answer = try work(context)
-            try commit(context, using: save)
-            return answer()
+            let deleted = try commit(context, using: save)
+            return letGo(deleted, answering: answer)
         } catch {
             release(context)
             throw error
@@ -63,8 +72,8 @@ extension ModelContainer {
         context.autosaveEnabled = false
         do {
             let answer = try await work(context)
-            try commit(context, using: save)
-            return answer()
+            let deleted = try commit(context, using: save)
+            return letGo(deleted, answering: answer)
         } catch {
             release(context)
             throw error
@@ -92,14 +101,32 @@ extension ModelContainer {
         }
     }
 
+    /// Lets go of a write that saved, once its answer is read: every row it
+    /// deleted, cascades included, is cut loose from the context as a failed
+    /// delete's rows are.
+    private func letGo<Answer>(_ deleted: [any PersistentModel], answering answer: () -> Answer) -> Answer {
+        let answered = answer()
+        for model in deleted {
+            detach(model)
+        }
+        return answered
+    }
+
     private func detach<Model: PersistentModel>(_ model: Model) {
         model.persistentBackingData = Model.createBackingData()
     }
 
     /// A write that changed nothing is not saved, so a writer that runs after every
     /// save, as the held money pass does, is not set off again by its own.
-    private func commit(_ context: ModelContext, using save: ((ModelContext) throws -> Void)?) throws {
-        guard context.hasChanges else { return }
+    ///
+    /// Answers with the rows the save deleted. The changes are processed first, as
+    /// the save itself would, so the rows a delete cascades to are among them: once
+    /// saved, the context no longer lists any of them.
+    private func commit(_ context: ModelContext,
+                        using save: ((ModelContext) throws -> Void)?) throws -> [any PersistentModel] {
+        guard context.hasChanges else { return [] }
+        context.processPendingChanges()
+        let deleted = context.deletedModelsArray
         if let save {
             try save(context)
         } else if let standIn = SaveStandIns.standIn(for: self) {
@@ -107,6 +134,7 @@ extension ModelContainer {
         } else {
             try context.save()
         }
+        return deleted
     }
 }
 
