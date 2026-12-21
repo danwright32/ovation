@@ -22,8 +22,8 @@ struct ClientBooking: Equatable, Identifiable, Sendable {
 
     /// Every shoot this client has booked, earliest first.
     ///
-    /// A booking is read through the invoices still open and the drafts Dan
-    /// deleted, since deleting a draft does not call the shoot off. One whose only
+    /// A booking is read through the invoices still open and the deleted drafts,
+    /// since deleting a draft does not call the shoot off. One whose only
     /// invoice was canceled marks no day. Where one booking is on an open invoice
     /// and a deleted draft, the open one's day and times are marked.
     static func of(_ client: Client?) -> [ClientBooking] {
