@@ -165,6 +165,11 @@ extension SentMessageKind {
 }
 
 extension SentMessage {
+    /// Whether this message carried a version of the invoice the client went on to
+    /// hold: the send that issued it, or a correction whose charges were put on.
+    var carriedAVersionHeld: Bool {
+        kind.issuesTheInvoice || (kind == .correction && appliedAt != nil)
+    }
 
     /// A reminder or a copy about to be handed to Gmail, written before it is
     /// (ovation#1150), naming the PDF it carries. `since` is when the send began.
