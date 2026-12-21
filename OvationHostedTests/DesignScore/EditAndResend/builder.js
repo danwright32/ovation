@@ -71,15 +71,18 @@ function changeRow(name, amount, hours, rate) {
 }
 
 // Several shoots (ovation#992): the head names the first and counts the rest, and each
-// shoot has its own row of name, date, Change and times. The round's one variable is
-// Remove sits at the end of each shoot's row.
+// shoot has its own row. A row is two lines at every width (ovation#1091): the shoot's name,
+// its date, Change and Remove, then its times and the billed sentence, so no name is cut
+// short in the smallest window.
 function shootRow(F, s, place) {
-  var pair = el("div", "hdrpair shootrow");
-  pair.append(el("span", "lab shootname", s.name), el("span", "lab", s.date), button("Change", "heldback"),
-              el("span", "lab", "Ran"), timeField("Start time", s.start[0], s.start[1]), el("span", "lab", "to"),
-              timeField("End time", s.end[0], s.end[1]), el("span", "derived", s.derived));
-  if (place === "row") pair.append(button("Remove", "heldback removeshoot"));
-  return pair;
+  var row = el("div", "shootrow");
+  var line1 = el("div", "line1"), line2 = el("div", "line2");
+  line1.append(el("span", "lab shootname", s.name), el("span", "lab", s.date), button("Change", "heldback"));
+  if (place === "row") line1.append(button("Remove", "heldback removeshoot"));
+  line2.append(el("span", "lab", "Ran"), timeField("Start time", s.start[0], s.start[1]), el("span", "lab", "to"),
+               timeField("End time", s.end[0], s.end[1]), el("span", "derived", s.derived));
+  row.append(line1, line2);
+  return row;
 }
 
 function manyHeader(F, place) {

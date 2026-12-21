@@ -40,9 +40,11 @@ enum InvoiceClosure: Equatable, Hashable, Codable, Sendable {
     /// behaviour rather than of wording. Dismissing kept the invoice in the list
     /// in a band of its own; Dan declined that outright ("I'd rather just delete
     /// it if I'm not going to do anything with it"), so the invoice leaves every
-    /// surface and `InvoiceBand` claims it for nothing.
+    /// surface and `InvoiceBand` claims it for nothing. Its shoots still mark their
+    /// days on a date panel's calendar (`ClientBooking`), because deleting a draft
+    /// does not call the shoot off.
     ///
-    /// THE ROW SURVIVES FOR EXACTLY ONE READER, and it is not a screen. The
+    /// THE ROW SURVIVES ABOVE ALL FOR A READER THAT IS NOT A SCREEN. The
     /// January reconcile (ovation#36) reads Downbeat's own export as its
     /// independent side and names every booking that reached Ovation with no
     /// invoice against it. Without this row a deliberate deletion is
@@ -200,7 +202,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV16 {
+extension OvationSchemaV17 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -859,6 +861,6 @@ extension OvationSchemaV16 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV16.Invoice
+typealias Invoice = OvationSchemaV17.Invoice
 
-extension OvationSchemaV16.Invoice: SentTaxStamping {}
+extension OvationSchemaV17.Invoice: SentTaxStamping {}

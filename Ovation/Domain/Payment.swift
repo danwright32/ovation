@@ -23,7 +23,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV16 {
+extension OvationSchemaV17 {
     @Model
     final class Payment {
         var id: UUID = UUID()
@@ -197,7 +197,7 @@ extension OvationSchemaV16 {
 /// cancelled. Deleting the row would destroy the record of
 /// what was decided and when, which is the question an audit exists to answer
 /// (L529).
-extension OvationSchemaV16 {
+extension OvationSchemaV17 {
     @Model
     final class PaymentAllocation {
         var id: UUID = UUID()
@@ -274,7 +274,7 @@ enum AllocationSource: String, Codable, Hashable, Sendable, CaseIterable {
 /// income in the year it was issued and a refund can move in a different calendar
 /// year. How that is reported is one of the questions for the accountant recorded
 /// in PRD 9.3, so nothing here asserts a year for it.
-extension OvationSchemaV16 {
+extension OvationSchemaV17 {
     @Model
     final class Refund {
         var id: UUID = UUID()
@@ -307,6 +307,6 @@ extension OvationSchemaV16 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Payment = OvationSchemaV16.Payment
-typealias PaymentAllocation = OvationSchemaV16.PaymentAllocation
-typealias Refund = OvationSchemaV16.Refund
+typealias Payment = OvationSchemaV17.Payment
+typealias PaymentAllocation = OvationSchemaV17.PaymentAllocation
+typealias Refund = OvationSchemaV17.Refund

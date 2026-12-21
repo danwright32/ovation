@@ -1197,23 +1197,7 @@ struct NewInvoiceScreenTests {
     /// The head's own corner of a written picture, as bytes: its two rows of
     /// words, clear of the words at the right at either width.
     private static func headCorner(of file: URL, drawnAt width: CGFloat) throws -> [UInt8] {
-        let picture = try #require(NSBitmapImageRep(data: Data(contentsOf: file)))
-        let scale = CGFloat(picture.pixelsWide) / width
-        let corner = CGRect(x: 0, y: 0, width: 300 * scale, height: 68 * scale)
-        let image = try #require(picture.cgImage?.cropping(to: corner))
-        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
-        let drew = bytes.withUnsafeMutableBytes { buffer in
-            guard let context = CGContext(data: buffer.baseAddress, width: image.width,
-                                          height: image.height, bitsPerComponent: 8,
-                                          bytesPerRow: image.width * 4,
-                                          space: CGColorSpaceCreateDeviceRGB(),
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            else { return false }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-            return true
-        }
-        try #require(drew, "the head's corner could not be read back")
-        return bytes
+        try OffscreenShot.bytes(of: CGRect(x: 0, y: 0, width: 300, height: 68), in: file, drawnAt: width)
     }
 
     @Test("at half the screen the head's words draw as they do at the window's width, none cut short",

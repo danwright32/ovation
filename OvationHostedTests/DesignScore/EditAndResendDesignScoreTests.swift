@@ -64,7 +64,7 @@ struct EditAndResendDesignScoreTests {
     /// verified elsewhere, by `DraftChargesWriterTests` and `DraftScreenPresenterTests`.
     static let builtHere = ["D1", "D3", "D4", "D5", "D6", "D7", "D8", "D9", "D10",
                             "D11", "D12", "D13", "D14", "D15", "D21", "D22", "D23", "D24",
-                            "D25", "D26", "D27", "D28", "D29", "D30", "D34"]
+                            "D25", "D26", "D27", "D28", "D29", "D30", "D34", "D35", "D36"]
 
     /// What the settled design's own spec says of its frames and decisions.
     @MainActor
@@ -353,10 +353,15 @@ struct EditAndResendDesignScoreTests {
         let texts: [String]
         let buttons: [String]
         let spoken: [String]
+        /// The words of each run of views laid side by side, in the order drawn.
+        let lines: [[String]]
 
         init(_ view: some View) throws {
             let drawn = try view.inspect()
             texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            lines = drawn.findAll(ViewType.HStack.self).map { line in
+                line.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            }
             let pressed = drawn.findAll(ViewType.Button.self)
             buttons = pressed.compactMap { try? $0.labelView().text().string() }
             spoken = pressed.compactMap { try? $0.accessibilityLabel().string() }
@@ -369,6 +374,37 @@ struct EditAndResendDesignScoreTests {
 
         /// The words of a panel besides its buttons.
         var besides: [String] { texts.filter { !buttons.contains($0) } }
+    }
+
+    /// D35 on one draft frame: each of the two shoot rows reads the shoot's name, then
+    /// its date, then Change.
+    private static func changeOnEachShootDate(_ words: Words, _ fixture: EditAndResendFixture) -> DesignScoreCheck {
+        let rows = [[fixture.shootName, fixture.shootDate, "Change"],
+                    ["Side by Side matinee", "30 Aug 2026", "Change"]]
+        let read = rows.map { row in
+            words.texts.firstIndex(of: row[0]).map { Array(words.texts[$0...].prefix(3)) } ?? []
+        }
+        let spoken = words.spoken.filter { $0.hasPrefix("Change the date of ") }
+        return DesignScoreCheck(
+            "D35",
+            ok: read == rows && spoken == rows.map { "Change the date of \($0[0])" },
+            detail: "the shoot rows start \(read) and their Change buttons are spoken as \(spoken)")
+    }
+
+    /// D36 on one frame that draws shoot rows: each of the two is a line reading the
+    /// shoot's name, its date, Change and Remove, over a line reading Ran, the two
+    /// times and what is billed.
+    private static func eachShootRowIsTwoLines(_ words: Words, _ fixture: EditAndResendFixture) -> DesignScoreCheck {
+        let names = [[fixture.shootName, fixture.shootDate, "Change", "Remove"],
+                     ["Side by Side matinee", "30 Aug 2026", "Change", "Remove"]]
+        let under = names.map { name in
+            words.lines.firstIndex(of: name).flatMap { words.lines.indices.contains($0 + 1) ? words.lines[$0 + 1] : nil } ?? []
+        }
+        let timed = under.allSatisfy { $0.first == "Ran" && $0.contains("to") && $0.last?.contains("billed as") == true }
+        return DesignScoreCheck(
+            "D36",
+            ok: timed,
+            detail: "under a line reading each of \(names) the next line reads \(under)")
     }
 
     /// The design's check for each decision this issue builds, on one frame.
@@ -531,6 +567,7 @@ struct EditAndResendDesignScoreTests {
                 DesignScoreCheck(
                     "D26", ok: words.texts.contains(header),
                     detail: "the header is drawn as \(header): \(words.texts.contains(header))"),
+                eachShootRowIsTwoLines(words, fixture),
             ]
             guard draws == "removeconfirm" else { return checks }
             let panel = try removeShoot(now)
@@ -550,13 +587,14 @@ struct EditAndResendDesignScoreTests {
         case "draft-shoots", "draft-ask":
             let words = try Words(draftScreen(now.draft))
             let removes = words.spoken.filter { $0.hasPrefix("Remove ") }
-            let changes = words.spoken.filter { $0.hasPrefix("Change ") }
+            let changes = words.spoken.filter { $0.hasPrefix("Change ") && !$0.hasPrefix("Change the date of ") }
             var checks = [DesignScoreCheck(
                 "D27",
                 ok: removes == ["Remove \(fixture.shootName)", "Remove Side by Side matinee"]
                     && words.buttons.filter { $0 == "Remove" }.count == 2
                     && changes == ["Change \(fixture.extra.name)", "Change \(fixture.second.name)"],
-                detail: "the Remove buttons are spoken as \(removes) and the Change buttons as \(changes)")]
+                detail: "the Remove buttons are spoken as \(removes) and the Change buttons as \(changes)"),
+                          changeOnEachShootDate(words, fixture), eachShootRowIsTwoLines(words, fixture)]
             if draws == "draft-shoots" {
                 let labels = now.draft.money.map(\.label)
                 let banded = words.texts.contains { $0.hasPrefix("Correction to") }
@@ -595,7 +633,9 @@ struct EditAndResendDesignScoreTests {
                 "D34",
                 ok: labels == ["Hours", "Rate"] && typed == ["2", "75.00"] && !order.contains(-1)
                     && order == order.sorted(),
-                detail: "the fields are \(labels) holding \(typed); besides its buttons the panel reads \(words.besides)")]
+                detail: "the fields are \(labels) holding \(typed); besides its buttons the panel reads \(words.besides)"),
+                    changeOnEachShootDate(try Words(draftScreen(now.draftHourly)), fixture),
+                    eachShootRowIsTwoLines(try Words(draftScreen(now.draftHourly)), fixture)]
         default:
             return []
         }

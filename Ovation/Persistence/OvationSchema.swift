@@ -36,7 +36,7 @@ enum OvationSchema {
         CorrectionLine.self,
     ]
 
-    static var schema: Schema { Schema(models, version: OvationSchemaV16.versionIdentifier) }
+    static var schema: Schema { Schema(models, version: OvationSchemaV17.versionIdentifier) }
 
     /// Today's shape, with a NAME (ovation#105).
     ///
@@ -50,7 +50,7 @@ enum OvationSchema {
     ///
     /// It delegates to `models` rather than repeating the list, so the two
     /// cannot drift into disagreement about what the store holds (L41).
-    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV16.self }
+    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV17.self }
 
     /// A container over a store file, or an in memory one for tests.
     ///
@@ -716,23 +716,64 @@ enum OvationSchemaV15: VersionedSchema {
 /// Mark unsent, so the hourly Gmail check goes on treating it as it did, and the
 /// worst it does is ask again about one he already answered.
 ///
-/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
-/// THIS version with a `typealias` in each file pointing the bare name here. That
-/// is what makes "the shape in force" and "version 16" one thing rather than two
-/// that can drift.
-///
-/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 17
-/// means taking a frozen copy of these classes the way each older version's shape
-/// file holds that version's, because a version cannot reuse another's types for
-/// anything it is related to. That is measured rather than assumed; the
-/// measurement and its error message are on `OvationSchemaV1.models`.
+/// ITS CLASSES ARE IN `OvationSchemaV16Shape.swift`, frozen, moved there the day
+/// version 17 existed (ovation#1054), for the reason every older version's were,
+/// and held to the fingerprint `SchemaFingerprintTests` pinned.
 enum OvationSchemaV16: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(16, 0, 0) }
 
     /// What version 16 holds, said by version 16.
     ///
+    /// NOT `OvationSchema.models`, for the reason version 1's list records.
+    static var models: [any PersistentModel.Type] { [
+        Client.self,
+        Invoice.self,
+        Shoot.self,
+        LineItem.self,
+        ServiceType.self,
+        Payment.self,
+        PaymentAllocation.self,
+        Refund.self,
+        Expense.self,
+        ReferralLedgerEntry.self,
+        SentMessage.self,
+        InvoiceCorrection.self,
+        CorrectionShoot.self,
+        CorrectionLine.self,
+    ] }
+}
+
+/// Version 17: version 16 plus which of a client's past addresses Ovation found
+/// from its sends, whether its sends are still to be read for them, and which past
+/// addresses Dan removed while they were (ovation#1054).
+///
+/// THREE ADDED FIELDS ON A CLIENT, so the stage below is lightweight, measured in
+/// `SchemaMigrationV17Tests`. `Client.pastAddressesFoundFromSends` and
+/// `Client.pastAddressesRemovedWhileSendsUnread` are optional and arrive empty.
+/// `Client.sendsStillToReadForPastAddresses` is declared true, so
+/// EVERY CLIENT A VERSION 16 STORE HELD ARRIVES WITH IT TRUE, set by the migration
+/// itself in the one write that moves the store to version 17: there is no moment
+/// at which the store is version 17 and a client from before it is not marked. A
+/// client made since sets it false in its initializer, so only the clients from
+/// before are ever read, once, by `ClientStandingWriter.findPastAddressesFromSends`.
+///
+/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
+/// THIS version with a `typealias` in each file pointing the bare name here. That
+/// is what makes "the shape in force" and "version 17" one thing rather than two
+/// that can drift.
+///
+/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 18
+/// means taking a frozen copy of these classes the way each older version's shape
+/// file holds that version's, because a version cannot reuse another's types for
+/// anything it is related to. That is measured rather than assumed; the
+/// measurement and its error message are on `OvationSchemaV1.models`.
+enum OvationSchemaV17: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(17, 0, 0) }
+
+    /// What version 17 holds, said by version 17.
+    ///
     /// NOT `OvationSchema.models`, for the reason version 1's list records. This
-    /// one and the app's list DO agree today, because version 16 is the shape in
+    /// one and the app's list DO agree today, because version 17 is the shape in
     /// force, and `check-schema-registered.sh` holds the NEWEST version to the app
     /// for exactly that reason.
     static var models: [any PersistentModel.Type] { [
@@ -781,7 +822,7 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
          OvationSchemaV5.self, OvationSchemaV6.self, OvationSchemaV7.self, OvationSchemaV8.self,
          OvationSchemaV9.self, OvationSchemaV10.self, OvationSchemaV11.self,
          OvationSchemaV12.self, OvationSchemaV13.self, OvationSchemaV14.self,
-         OvationSchemaV15.self, OvationSchemaV16.self]
+         OvationSchemaV15.self, OvationSchemaV16.self, OvationSchemaV17.self]
     }
 
     /// THE FIRST FOUR ARE LIGHTWEIGHT, AND THAT IS A MEASUREMENT RATHER THAN A HOPE.
@@ -855,6 +896,11 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             // `OvationSchemaV16`. `SchemaMigrationV16Tests` carries a real version 15
             // store across.
             .lightweight(fromVersion: OvationSchemaV15.self, toVersion: OvationSchemaV16.self),
+            // THREE ADDED FIELDS ON A CLIENT (ovation#1054), so lightweight, and every
+            // existing client arrives with its sends still to be read for past
+            // addresses: see `OvationSchemaV17`. `SchemaMigrationV17Tests` carries a
+            // real version 16 store across.
+            .lightweight(fromVersion: OvationSchemaV16.self, toVersion: OvationSchemaV17.self),
         ]
     }
 }

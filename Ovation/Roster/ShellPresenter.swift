@@ -126,3 +126,65 @@ final class ShellPresenter {
 
     func stopReadingEverything() { readingEverything = false }
 }
+
+// MARK: where an open invoice returns to (ovation#1022)
+
+/// Where the invoice on screen was opened from, which every way off it returns
+/// to: Back, a delete, and a draft that took its place once that is left in turn.
+enum InvoiceOrigin: Equatable {
+    /// The invoice list, which finds the row it had selected again (ovation#125).
+    case list
+    /// One client's page, scrolled as it was left.
+    case clientPage(client: UUID?, scrolledTo: CGFloat)
+    /// The roster, where New invoice can be pressed too.
+    case roster
+
+    /// Where an invoice being opened comes from, given the screen the window shows.
+    ///
+    /// ON THE INVOICE SCREEN AN INVOICE TAKES ANOTHER'S PLACE (New invoice pressed
+    /// over it, or a redraft) and keeps that one's origin: the screen it replaces is
+    /// no place to come back to, and where that one was opened from still is.
+    static func opening(showing: Destination, over held: InvoiceOrigin?,
+                        client: UUID?, scrolledTo: CGFloat) -> InvoiceOrigin {
+        switch showing {
+        case .clients: return .clientPage(client: client, scrolledTo: scrolledTo)
+        case .roster: return .roster
+        case .invoices, .expenses: return held ?? .list
+        }
+    }
+
+    /// The screen leaving the invoice puts the window on, or nil where it stays.
+    ///
+    /// ONLY FROM THE INVOICE SCREEN. An invoice left while the window shows another
+    /// screen, a delete landing after Dan moved on, leaves him where he is.
+    func returning(from showing: Destination) -> Destination? {
+        guard showing == .invoices else { return nil }
+        switch self {
+        case .list: return .invoices
+        case .clientPage: return .clients
+        case .roster: return .roster
+        }
+    }
+
+    /// Where a sentence about an invoice just left is said, given the screen the
+    /// window is on: the list's foot or a client's page's. Nil on a screen with no
+    /// place for one, where it is not said rather than said later on another.
+    static func sentenceAfterLeaving(on showing: Destination) -> Destination? {
+        switch showing {
+        case .invoices, .clients: return showing
+        case .roster, .expenses: return nil
+        }
+    }
+}
+
+/// How far down the client's page is scrolled, held by the shell because the page
+/// is taken down while an invoice opened from it is on screen.
+///
+/// A CLASS NOTHING OBSERVES, so a scroll writes it without drawing the window again.
+@MainActor
+final class ClientPageScroll {
+    /// How far down the page is now, written as it scrolls.
+    var offset: CGFloat = 0
+    /// Where the page is put back the next time it appears, once.
+    var pending: CGFloat?
+}

@@ -221,6 +221,7 @@ extension ProblemKind {
         .correctionSendUnconfirmed: "Send unconfirmed",
         .correctionsUnchecked: "Corrections unread",
         .blankDraftsNotDiscarded: "Blank draft kept",
+        .pastAddressesNotFoundFromSends: "Addresses not filled",
         .newInvoiceNotMade: "No invoice made",
         .bookingsDrafted: "Bookings drafted",
         .bookingDraftRefused: "No drafts made",
@@ -238,6 +239,8 @@ extension ProblemKind {
         .sendCouldNotBeDetermined: "Unsure if sent",
         .gmailCouldNotBeSetUp: "Gmail not set up",
         .sendCheckCouldNotReadInvoices: "Sent check failed",
+        .sentPDFsMissing: "Sent PDF missing",
+        .sentPDFsUnchecked: "PDFs unchecked",
         // Not a fault: the hourly check waits for the sent match probe (ovation#45).
         .sendWaitingOnGmailCheck: "Waiting on Gmail",
     ]
