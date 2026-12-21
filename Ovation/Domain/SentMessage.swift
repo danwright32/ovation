@@ -16,8 +16,8 @@
 // folder, confirms the row; only Gmail refusing it removes it, and a look that
 // finds nothing leaves it unconfirmed. UNTIL IT IS CONFIRMED NO READER COUNTS IT:
 // every read goes through the doors at the foot of this file, which leave an
-// unconfirmed row out, and only the record keepers (what names a kept PDF,
-// whether a send may have gone) take `everySentMessageRow`. `scripts/check-forbidden-constructs.sh` refuses a read
+// unconfirmed row out, and `everySentMessageRow` is only for a reader whose safe
+// answer counts a message that may have gone. `scripts/check-forbidden-constructs.sh` refuses a read
 // of the relationship or a fetch of this model anywhere else in the app.
 //
 // THE GMAIL IDENTIFIERS ARE WHAT GMAIL REPORTED, never what Ovation asked for
@@ -213,9 +213,8 @@ extension Invoice {
     }
 
     /// Every row, a reminder or copy still waiting on Gmail included. Only for a
-    /// record keeper whose harmless answer counts a message that may have gone:
-    /// what names a kept PDF, what deleting the invoice removes, and whether
-    /// anything may have reached the client.
+    /// reader whose safe answer counts a message that may have gone, such as one
+    /// deciding which PDFs to keep; never for one that counts what was sent.
     var everySentMessageRow: [SentMessage] {
         sentMessages.sorted { ($0.sentAt, $0.id.uuidString) < ($1.sentAt, $1.id.uuidString) }
     }
