@@ -415,16 +415,16 @@ actor InvoiceSender {
                 }
             } catch RecordNotWritten.unreadable(let error) {
                 return .sent(at: sentAt, to: recipients,
-                             notRecorded: InvoiceMail.notRecorded(
+                             notRecorded: InvoiceMail.notRecordedYet(
                                 kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)"))
             } catch RecordNotWritten.removed {
                 return .sent(at: sentAt, to: recipients,
                              notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
             } catch {
-                // IT WENT, and that is said first; what failed is only the record of it
-                // (L12).
+                // IT WENT, and that is said first; what failed is only the confirming
+                // of its row, which the failed save left unconfirmed.
                 return .sent(at: sentAt, to: recipients,
-                             notRecorded: InvoiceMail.notRecorded(kind.noun, error.localizedDescription))
+                             notRecorded: InvoiceMail.notRecordedYet(kind.noun, error.localizedDescription))
             }
             return .sent(at: sentAt, to: recipients)
         }
@@ -546,8 +546,8 @@ struct SendingRoute: Sendable {
 /// How one press of Send ended. Three answers, because they need three different things
 /// from Dan (L11): nothing, nothing but a retry, and a decision only he can make.
 enum InvoiceSendOutcome: Equatable, Sendable {
-    /// It went. `notRecorded` says why the history will not show it, where a reminder
-    /// or a copy went and its record could not be saved (ovation#596).
+    /// It went. `notRecorded` says why the history does not show it, now or for good,
+    /// where a message went and its record could not be saved (ovation#596).
     case sent(at: Date, to: [String], notRecorded: String? = nil)
     /// Nothing was sent, and the invoice is still a draft.
     case refused(String)
@@ -680,8 +680,15 @@ enum InvoiceMail {
         "Sent at \(time) to \(recipients.joined(separator: ", ")), and recorded against invoice \(String(number))."
     }
 
-    /// Said beneath a reminder or a copy that went when its record could not be saved,
-    /// so the history's silence about it is explained rather than believed (L12).
+    /// Said beneath a reminder or a copy that went when its record could not be
+    /// confirmed but its unconfirmed row is still there, which the hourly Sent folder
+    /// look can still confirm, so the history's silence is explained as temporary.
+    static func notRecordedYet(_ noun: String, _ reason: String) -> String {
+        "Ovation could not add this \(noun) to the invoice's history yet (\(reason)). It will add it if its hourly look in Gmail's Sent folder finds it."
+    }
+
+    /// Said beneath a message that went when there is nothing left to record it
+    /// against, so the history's silence about it is explained rather than believed.
     static func notRecorded(_ noun: String, _ reason: String) -> String {
         "Ovation could not add this \(noun) to the invoice's history (\(reason)), so the history will not show it."
     }

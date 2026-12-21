@@ -269,6 +269,12 @@ struct UnconfirmedResendTests {
 
         let client = try #require(try Self.invoice(id, in: ModelContext(container)).client)
         #expect(client.addressesItsSendsWentToElsewhere(skipping: []).isEmpty)
+
+        row.confirm(at: Self.begun, gmailThreadID: "thread-first", messageID: "<copy@messages.example>", by: nil)
+        try context.save()
+        let confirmed = try #require(try Self.invoice(id, in: ModelContext(container)).client)
+        #expect(confirmed.addressesItsSendsWentToElsewhere(skipping: []) == ["elsewhere@client.example"],
+                "the same address is learned once its row is confirmed, so the empty answer above is the guard's")
     }
 
     // MARK: the hourly look in Gmail's Sent folder

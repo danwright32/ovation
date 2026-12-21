@@ -698,7 +698,7 @@ struct InvoiceResendTests {
         let outcome = await Self.resend(kind, id, in: container, gmail: gmail, saveRecord: Self.failingSave)
 
         #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"],
-                                 notRecorded: InvoiceMail.notRecorded(kind.noun, "the disk is full")))
+                                 notRecorded: InvoiceMail.notRecordedYet(kind.noun, "the disk is full")))
         #expect(gmail.sent.count == 1, "it went, whatever happened to its record")
         #expect(try Self.messages(id, in: container).isEmpty)
         #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).map(\.isConfirmed) == [false],
@@ -740,7 +740,7 @@ struct InvoiceResendTests {
                                         findTarget: { _, _ in throw DiskFull() })
 
         #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"],
-                                 notRecorded: InvoiceMail.notRecorded(
+                                 notRecorded: InvoiceMail.notRecordedYet(
                                     "reminder", "Ovation could not read the invoice back: the disk is full")))
         #expect(try Self.invoice(id, in: container).orderedSentMessages.isEmpty)
     }
@@ -773,13 +773,19 @@ struct InvoiceResendTests {
         await review.send()
 
         #expect(review.state == .sent(at: Self.noon, to: ["booker@client.example"],
-                                      notRecorded: InvoiceMail.notRecorded("reminder", "the disk is full")))
+                                      notRecorded: InvoiceMail.notRecordedYet("reminder", "the disk is full")))
     }
 
     @Test("the sentence for a reminder that went but could not be recorded, word for word")
     func thenotRecordedSentence() {
         #expect(InvoiceMail.notRecorded("reminder", "the disk is full")
                     == "Ovation could not add this reminder to the invoice's history (the disk is full), so the history will not show it.")
+    }
+
+    @Test("the sentence for a reminder that went and whose record the hourly look can still add, word for word")
+    func thenotRecordedYetSentence() {
+        #expect(InvoiceMail.notRecordedYet("reminder", "the disk is full")
+                    == "Ovation could not add this reminder to the invoice's history yet (the disk is full). It will add it if its hourly look in Gmail's Sent folder finds it.")
     }
 
     // MARK: the words
