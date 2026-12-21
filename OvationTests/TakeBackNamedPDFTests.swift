@@ -113,6 +113,8 @@ struct TakeBackNamedPDFTests {
         case sentMessage = "a sent message"
         case invoiceAttempt = "an invoice's send under way"
         case receipt = "an expense's receipt"
+        case correctionAttempt = "a correction's send under way"
+        case correctionBegun = "a correction's send begun and since settled"
     }
 
     @Test("a take back leaves a file that a saved record names, though this caller wrote it",
@@ -301,6 +303,18 @@ struct TakeBackNamedPDFTests {
         case .receipt:
             context.insert(Expense(amount: Money(dollars: 20), incurredOn: .stamping(later),
                                    receipt: .file(sha256: reference.sha256, relativePath: reference.relativePath)))
+        case .correctionAttempt, .correctionBegun:
+            let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
+            let correction = InvoiceCorrection(openedOn: .stamping(later))
+            invoice.correction = correction
+            let attempt = SendAttempt(destination: recipients, wasRedirected: false,
+                                      renderSHA256: reference.sha256, startedAt: later, document: reference)
+            if namer == .correctionAttempt {
+                correction.recordSendState(.attempting(attempt))
+            } else {
+                correction.recordSendBegan(attempt, carrying: try #require(SentFigures(of: invoice)))
+                correction.recordSendState(.couldNotDetermine(checkedAt: later))
+            }
         }
         try context.save()
     }
