@@ -137,14 +137,24 @@ struct DatePanelDesignScoreTests {
                          booked: now.screen.bookings, refused: nil, save: { _ in }, close: {})
     }
 
+    /// The invoice screen under the panel, as the app builds it for an invoice it holds.
+    /// THE HISTORY WORD IS DRAWN CLOSED, because the shell always hands the screen a
+    /// pane and the settled design's header shows it; with no pane the screen draws no
+    /// History word, and the picture compared two headers that differed outside the
+    /// panel (ovation#1084).
+    private static func screen(_ now: Booked) -> InvoiceScreenView {
+        InvoiceScreenView(
+            presenter: now.screen, close: {}, resend: { _ in },
+            history: InvoiceScreenView.HistoryControls(isOpen: false, marked: [], toggle: {}),
+            correcting: .init(change: { _ in }, askToDiscard: {}, review: {},
+                              askWentOut: {}, askDidNotGoOut: {}, askToRemoveShoot: { _ in }))
+    }
+
     /// The invoice screen with the date panel floated over it. The shoot's own day
     /// is the sheet the screen opens; any other day is the same sheet once that
     /// day is picked in it.
     private static func built(_ now: Booked, picking day: Int) throws -> AnyView {
-        let screen = InvoiceScreenView(
-            presenter: now.screen, close: {}, resend: { _ in },
-            correcting: .init(change: { _ in }, askToDiscard: {}, review: {},
-                              askWentOut: {}, askDidNotGoOut: {}, askToRemoveShoot: { _ in }))
+        let screen = Self.screen(now)
         if try written(day) == now.shootDay.day {
             let sheet = InvoiceScreenView.shootDaySheet(now.shootDay, booked: now.screen.bookings,
                                                         change: { _ in }, close: {})
@@ -231,6 +241,18 @@ struct DatePanelDesignScoreTests {
             }
         }
         #expect(read == Set(Self.builtHere), "the frames checked only \(read.sorted())")
+    }
+
+    @Test("the screen under the panel draws the History word the settled design shows beside the invoice number, closed, and Back to the list after it")
+    func drawsTheHistoryToggle() async throws {
+        let spec = try DesignScoreSpec(Self.specPath)
+        let now = try await Self.booked(try spec.fixture(DatePanelFixture.self))
+        let words = try Self.screen(now).inspect().findAll(ViewType.Button.self)
+            .compactMap { try? $0.labelView().text().string() }
+        #expect(words.contains("History"), "the screen draws the buttons \(words), with no History toggle")
+        let history = words.firstIndex(of: "History")
+        let back = words.firstIndex(of: "Back to the list")
+        #expect(history != nil && back != nil && history! < back!, "History is drawn before Back to the list in \(words)")
     }
 
     @Test("the date panel as built, drawn for the design score")
