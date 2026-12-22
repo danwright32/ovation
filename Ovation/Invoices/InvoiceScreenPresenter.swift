@@ -477,6 +477,10 @@ final class InvoiceScreenPresenter {
         /// Whether the refusal is said under the question it answers, which only
         /// the one for a waiting correction is.
         var refusalKeepsTheQuestion = false
+        /// The deposit standing against a numbered draft never sent, or nil. Where
+        /// there is one, Cancel opens the panel that asks what happened to it in
+        /// place of the question (Dan, ovation#946).
+        var deposit: DraftDeletion? = nil
     }
 
     /// Nil where there is nothing to cancel: a draft, a send not yet settled, or an
@@ -523,10 +527,15 @@ final class InvoiceScreenPresenter {
         var asksAboutItsBooking = false
     }
 
-    /// What Remove at the end of each shoot's row of a draft asks, by the shoot's id
+    /// What Remove on each shoot's name line of a draft asks, by the shoot's id
     /// in the draft's charges (ovation#1053, PRD 11r). Empty on anything but an
     /// unsent draft, and without the only shoot, which stays.
     let draftRemovals: [UUID: ShootRemoval]
+
+    /// Each shoot's day on a draft that may still change, in the shoots' order, with
+    /// the word that changes it (ovation#1091, PRD 11u). Empty on anything but an
+    /// unsent draft. `removal` is nil on each: a draft's Remove is `draftRemovals`'.
+    let draftShootDays: [Correcting.ShootDay]
 
     struct Correcting: Equatable {
         /// One shoot's day, with the word that changes it.
@@ -539,7 +548,7 @@ final class InvoiceScreenPresenter {
             /// The day the date panel opens on where `day` is not a date: the shoot's
             /// own, or the day the screen was read on where it has none.
             let example: BusinessDate
-            /// What Remove at the end of its row asks, or nil where the shoot is
+            /// What Remove on its name line asks, or nil where the shoot is
             /// the correction's only one, which stays (ovation#992, PRD 11l).
             var removal: ShootRemoval?
         }
@@ -753,6 +762,9 @@ final class InvoiceScreenPresenter {
                 found[shoot.id] = Self.removal(of: shoot, from: drawn.charges, onADraft: true)
             }
             : [:]
+        draftShootDays = draftMayChange
+            ? drawn.shoots.map { Self.shootDay(of: $0.shoot, today: today, removal: nil) }
+            : []
         fromScratch = invoice.isADraftFromScratch
             ? FromScratchHead(
                 clients: clients.map { read in
@@ -773,11 +785,16 @@ final class InvoiceScreenPresenter {
         // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
         // so an entry that is drawn always has something to open.
         let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant)
+        let depositToCancel = whyNotCancelled == nil && !invoice.sentStatus.wasSent
+            ? DraftDeletion(invoice, client: client, shoot: shoot, today: today,
+                            closing: .cancel(number: invoice.number))
+            : nil
         cancelling = InvoiceEditCommand.offersToCancel(editMenuFacts)
             ? Cancelling(number: invoice.number, refusal: whyNotCancelled?.sentence,
                          refusalKeepsTheQuestion: whyNotCancelled.map {
                              [.correctionIsWaiting, .correctionMayHaveGone, .correctionWentOut].contains($0)
-                         } ?? false)
+                         } ?? false,
+                         deposit: depositToCancel?.deposit == nil ? nil : depositToCancel)
             : nil
         deletingTheTest = InvoiceEditCommand.offersToDeleteTheTestInvoice(editMenuFacts)
             ? DeletingTheTest(number: invoice.number,
@@ -977,12 +994,8 @@ final class InvoiceScreenPresenter {
             bandSends: bandSends,
             mayChange: mayChange,
             shootDays: mayChange ? drawn.shoots.map { timed in
-                let day = timed.shoot.when?.day
-                return Correcting.ShootDay(
-                    shoot: timed.shoot.id, name: timed.shoot.name,
-                    day: day.flatMap(BusinessCalendar.shortDate) ?? "",
-                    example: day ?? today,
-                    removal: removal(of: timed.shoot, from: drawn.charges, onADraft: false))
+                shootDay(of: timed.shoot, today: today,
+                         removal: removal(of: timed.shoot, from: drawn.charges, onADraft: false))
             } : [],
             discardQuestion: CorrectInvoice.discardQuestion(number: invoice.number),
             discardConsequence: CorrectInvoice.discardConsequence(number: invoice.number, total: told),
@@ -993,6 +1006,16 @@ final class InvoiceScreenPresenter {
             wentOutQuestion: CorrectInvoice.wentOutQuestion(number: invoice.number),
             foot: foot,
             accepted: accepted)
+    }
+
+    /// One shoot's day as the word that changes it reads it, on a correction and on a
+    /// draft alike.
+    private static func shootDay(of shoot: InvoiceCharges.Shoot, today: BusinessDate,
+                                 removal: ShootRemoval?) -> Correcting.ShootDay {
+        let day = shoot.when?.day
+        return Correcting.ShootDay(shoot: shoot.id, name: shoot.name,
+                                   day: day.flatMap(BusinessCalendar.shortDate) ?? "",
+                                   example: day ?? today, removal: removal)
     }
 
     /// What Remove asks of one shoot (D24, D29, D33): the shoot and its date, every

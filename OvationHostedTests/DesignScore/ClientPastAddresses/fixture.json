@@ -44,7 +44,8 @@
   },
   {
    "addr": "treasurer@draytonarts.example",
-   "sent": "2 invoices"
+   "sent": "2 invoices",
+   "found": true
   }
  ]
 }

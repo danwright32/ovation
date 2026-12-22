@@ -19,7 +19,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV16 {
+extension OvationSchemaV18 {
 
     @Model
     final class InvoiceCorrection {
@@ -252,9 +252,9 @@ extension OvationSchemaV16 {
     }
 }
 
-typealias InvoiceCorrection = OvationSchemaV16.InvoiceCorrection
-typealias CorrectionShoot = OvationSchemaV16.CorrectionShoot
-typealias CorrectionLine = OvationSchemaV16.CorrectionLine
+typealias InvoiceCorrection = OvationSchemaV18.InvoiceCorrection
+typealias CorrectionShoot = OvationSchemaV18.CorrectionShoot
+typealias CorrectionLine = OvationSchemaV18.CorrectionLine
 
 extension InvoiceCorrection {
 

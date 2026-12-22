@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 118
+harness_begin "git hooks tests" 127
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -30,6 +30,13 @@ require_target "$HOOK"
 harness_temp_dir WORK
 
 REPO_ROOT="$PWD"
+
+# THE HOOKS PATH THE REAL GATE CASES RUN UNDER, set by this suite rather than read
+# from the machine (ovation#1157). Given in the environment, it outranks the
+# clone's shared config, which a suite must never write; the form is the one the
+# installer writes, so the gate's own repair finds nothing to do and writes
+# nothing either. A case below measures that it outranks.
+HOOKS_PATH_PIN=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=scripts/git-hooks)
 
 # Invoke the hook with every documented escape hatch STRIPPED, so a suite run
 # from a shell that has one set cannot silently switch off what it is measuring.
@@ -40,7 +47,7 @@ REPO_ROOT="$PWD"
 # second time per case and make their outcome depend on what
 # main holds today. The merged run has its own cases below and its own suite.
 hook() {
-    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK \
+    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} \
         OVATION_MERGE_WITH=HEAD \
         OVATION_HOOK_TEST_COMMAND="$1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1
 }
@@ -52,7 +59,7 @@ hook() {
 # sentence that uses the word green while explaining why reporting green would be
 # meaningless. That is the check working correctly.
 hook_without_siblings() {
-    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK \
+    env -u SKIP_TEST_RUN -u FORCE_TEST_RUN -u SKIP_STYLE_CHECK -u SKIP_TEST_CHECK ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} \
         OVATION_SIBLING_ROOT="$WORK/no-siblings" OVATION_MERGE_WITH=HEAD \
         OVATION_HOOK_TEST_COMMAND="$1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1
 }
@@ -180,7 +187,7 @@ check "and says the screen was locked and when to push again, never that the sui
 
 # 8. The documented escape hatch works, and SAYS it was used. An override that
 #    can happen quietly is one that happens by accident.
-OUT8="$(SKIP_TEST_RUN=1 env OVATION_HOOK_TEST_COMMAND="exit 1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1)"; ST8=$?
+OUT8="$(SKIP_TEST_RUN=1 env ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} OVATION_HOOK_TEST_COMMAND="exit 1" "$REPO_ROOT/$HOOK" < /dev/null 2>&1)"; ST8=$?
 check "the documented override lets a red suite through" "$ST8" "0"
 check "and it announces itself rather than being silent" \
     "$(printf '%s' "$OUT8" | grep -c "SKIP_TEST_RUN")" "1"
@@ -190,7 +197,7 @@ check "and it announces itself rather than being silent" \
 #    dropped, this assertion goes red rather than the suite quietly measuring a
 #    hook with its checks switched off (downbeat#433, L259).
 # What the hook said is kept and shown on a failure, never discarded (ovation#540).
-SELF_SAID="$(SKIP_TEST_RUN=1 env OVATION_MERGE_WITH=HEAD OVATION_HOOK_TEST_COMMAND="exit 1" bash -c '
+SELF_SAID="$(SKIP_TEST_RUN=1 env ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} OVATION_MERGE_WITH=HEAD OVATION_HOOK_TEST_COMMAND="exit 1" bash -c '
     env -u SKIP_TEST_RUN "'"$REPO_ROOT/$HOOK"'" < /dev/null' 2>&1)"; SELF=$?
 check "the escape hatch is stripped before the hook is measured" \
     "$([ "$SELF" -ne 0 ] && echo refused || printf 'allowed, and the hook said:\n%s' "$SELF_SAID")" "refused"
@@ -286,6 +293,66 @@ check "a green tree is allowed even though the hook file's own checkout is red" 
     "$([ "$ST138B" -ne 0 ] && echo refused || echo allowed)" "allowed"
 check "and the hook file's checkout's suite was never run" \
     "$(printf '%s' "$OUT138B" | grep -c 'SUITE-FROM-hooktree2')" "0"
+
+# ---------------------------------------------------------------------------
+# THE MACHINE'S HOOKS PATH DOES NOT REACH THE CASES THAT RUN THE REAL GATE
+# Those cases run this checkout's hook in this checkout, so every git question
+# the gate asks reads the clone's shared config, which Claude Code makes absolute
+# whenever it makes an agent worktree (claude-config#5608): a fact about the
+# machine that would read as a fault in the tree. Here an absolute path stands in
+# for the machine's, given through the environment so the real config is never
+# touched, and hook() replaces it with its pin. So the gate seeing only the pinned
+# path is what this measures: without the pin in hook(), this case is red. That
+# the pin also beats a repository's own setting is the case after it.
+OUT1157A="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
+    GIT_CONFIG_VALUE_0="$REPO_ROOT/scripts/git-hooks" hook "true")"; ST1157A=$?
+check "a green suite is allowed whatever hooks path this machine holds" \
+    "$([ "$ST1157A" = 0 ] && echo allowed || printf 'refused, and the hook said:\n%s' "$OUT1157A")" "allowed"
+
+# AND THE PIN THOSE CASES SET OUTRANKS A REPOSITORY'S OWN SETTING, measured
+# rather than trusted from git's documentation (L82): the environment above is a
+# stand in for the shared config, and this is the step that makes it a fair one.
+R1157="$(fresh_repo pin)"
+git -C "$R1157" config --local core.hooksPath "$R1157/scripts/git-hooks"
+check "the hooks path the cases pin outranks a repository's own absolute one" \
+    "$( cd "$R1157" && env ${HOOKS_PATH_PIN[@]+"${HOOKS_PATH_PIN[@]}"} git config --get core.hooksPath )" "scripts/git-hooks"
+
+# THE GATE SETS THIS REPOSITORY'S OWN ABSOLUTE PATH BACK AND GOES ON (ovation#1157),
+# in a staged tree carrying the real check, so the write lands in a throwaway
+# repository. Anything else is left exactly as it was.
+REPAIRTREE="$(stage_tree repairtree 0)"
+cp "$REPO_ROOT/scripts/check-hooks-path.sh" "$REPAIRTREE/scripts/check-hooks-path.sh"
+git -C "$REPAIRTREE" config --local core.hooksPath "$REPAIRTREE/scripts/git-hooks"
+OUT1157B="$(hook_from_tree_in "$REPAIRTREE" "$REPAIRTREE")"; ST1157B=$?
+check "the gate sets an absolute path to this repository's own hooks back and lets the push go on" \
+    "$ST1157B:$(git -C "$REPAIRTREE" config --get core.hooksPath)" "0:scripts/git-hooks"
+check "and says so in one line" \
+    "$(printf '%s\n' "$OUT1157B" | grep -c '^REPAIRED: core\.hooksPath')" "1"
+
+FOREIGNTREE="$(stage_tree foreigntree 0)"
+cp "$REPO_ROOT/scripts/check-hooks-path.sh" "$FOREIGNTREE/scripts/check-hooks-path.sh"
+mkdir -p "$WORK/another-tools-hooks"
+git -C "$FOREIGNTREE" config --local core.hooksPath "$WORK/another-tools-hooks"
+OUT1157C="$(hook_from_tree_in "$FOREIGNTREE" "$FOREIGNTREE")"; ST1157C=$?
+check "and leaves another tool's hooks path exactly as it was" \
+    "$ST1157C:$(git -C "$FOREIGNTREE" config --get core.hooksPath)" "0:$WORK/another-tools-hooks"
+
+# A REPAIR THAT CANNOT LAND IS REFUSED WITH ITS OWN REASON (L11). A setting given in
+# the environment outranks the repository's file, so the repair's write reads back
+# unchanged; the person has to be told that, not only the plain refusal, whose
+# remedy is the repair that just failed.
+STUCKTREE="$(stage_tree stucktree 0)"
+cp "$REPO_ROOT/scripts/check-hooks-path.sh" "$STUCKTREE/scripts/check-hooks-path.sh"
+OUT1157D="$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
+    GIT_CONFIG_VALUE_0="$STUCKTREE/scripts/git-hooks" hook_from_tree_in "$STUCKTREE" "$STUCKTREE")"; ST1157D=$?
+check "a repair outranked by the environment is refused" \
+    "$([ "$ST1157D" -ne 0 ] && echo refused || echo allowed)" "refused"
+check "and the refusal says the repair could not set it back, and why" \
+    "$(printf '%s\n' "$OUT1157D" | grep -c 'could not set it back\|outranks the')" "2"
+check "and never claims the gate set it back" \
+    "$(printf '%s\n' "$OUT1157D" | grep -c 'set it back themselves')" "0"
+check "and names the outranking setting as the thing to remove, never the file it outranks" \
+    "$(printf '%s\n' "$OUT1157D" | grep -c 'GIT_CONFIG_COUNT'):$(printf '%s\n' "$OUT1157D" | grep -c 'Set it by hand')" "1:0"
 
 # ---------------------------------------------------------------------------
 # AND THE PLATFORM BEHAVIOUR THE FIX RESTS ON IS MEASURED, NOT TRUSTED (L82).

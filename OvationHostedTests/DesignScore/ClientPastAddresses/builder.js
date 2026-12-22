@@ -1,7 +1,5 @@
-// Draws the client page's invoice rows into the slot, as settled for the client history, and puts
-// the client's past addresses listed under the address invoices go to now, as round 1 settled.
-// Remove asks first, in its line, as round 2 settled. The one variable is how far to go: the list
-// as asked, or the list that also says why an address looks like a mistake.
+// Draws the client's past addresses as settled for ovation#1055. The one variable is how an
+// address Ovation found from an invoice already sent, rather than one entered, is marked on its line.
 function el(t, c, x) { var n = document.createElement(t); if (c) n.className = c; if (x !== undefined) n.textContent = x; return n; }
 
 function buildScreen(variant) {
@@ -13,6 +11,7 @@ function buildScreen(variant) {
     r.append(el("div", "dnum", iv.n), el("div", "dsub", iv.s), el("div", "dwhen", iv.d), el("div", "damt", iv.amt), el("div", "dsaid", iv.w), el("div", "dgo", "\u203A"));
     list.append(r);
   });
+  drawPast(variant, document);
   return list;
 }
 
@@ -33,13 +32,17 @@ function pressedLine(p, after) {
 
 var pressed = null;
 var hints = false;
+var mark = "none";
 
 function pastLines(doc) {
   var box = el("div", "pastlist");
   window.DESIGN_FIXTURE.past.forEach(function (p, i) {
     if (i === 0 && pressed) { box.append(pressedLine(p, pressed)); return; }
     var line = el("div", "pastline");
-    line.append(el("span", "pastaddr", p.addr), el("span", "pastsent", (hints && p.why ? p.why + ", " : "") + p.sent));
+    var said = p.sent;
+    if (p.found && mark === "before") said = "Found from a send, " + said;
+    if (p.found && mark === "after") said = said + ", found from a send";
+    line.append(el("span", "pastaddr", p.addr), el("span", "pastsent", (hints && p.why ? p.why + ", " : "") + said));
     var rm = el("button", "act pastrm", "Remove");
     rm.type = "button";
     rm.setAttribute("aria-label", "Remove " + p.addr);
@@ -49,8 +52,11 @@ function pastLines(doc) {
   return box;
 }
 
-function screenShown(variant, element) {
-  var doc = element.ownerDocument;
+// Drawn as the frame loads, so the page's picture of each option holds its lines, and again
+// whenever the option is shown.
+function screenShown(variant, element) { drawPast(variant, element.ownerDocument); }
+
+function drawPast(variant, doc) {
   var old = doc.querySelector(".pastfact");
   if (old) old.remove();
   var facts = doc.querySelector(".facts");
@@ -60,6 +66,7 @@ function screenShown(variant, element) {
   var val = el("span", "fval pasthold");
   pressed = variant.after;
   hints = !!variant.hints;
+  mark = variant.mark || "none";
   var lines = pastLines(doc);
   if (variant.place === "count") {
     var btn = el("button", "termbtn pastcount", window.DESIGN_FIXTURE.past.length + " addresses");

@@ -9,8 +9,9 @@
 //
 // WHAT IS DRAWN IN THE SLOT IS THE INVOICE SCREEN ITSELF, built from a store holding
 // the fixture's invoice with a correction Gmail accepted and never applied: after a
-// try that failed on a full disk (f1), while a try runs (f2), and once the charges
-// are on it (f3).
+// try that failed on a full disk (f1), while a try runs (f2), once the charges
+// are on it (f3), and once a second correction, Gallery prints at 120.00, is on it
+// too (f4, ovation#1090).
 //
 // D3, that opening the invoice tries by itself, is proved by
 // `CorrectionScreenTests.openingAppliesTheAcceptedCorrection`, and D7 by the
@@ -28,6 +29,19 @@ struct AcceptedNotAppliedFixture: Decodable {
     let attemptOn: String
     let due: String
     let owedOnceSent: String
+    let history: [HistoryEntry]
+    let again: Again
+
+    /// One entry of the history pane as the design draws it.
+    struct HistoryEntry: Decodable {
+        let more: String?
+        let was: String?
+    }
+
+    /// The invoice once a second correction is on it.
+    struct Again: Decodable {
+        let history: [HistoryEntry]
+    }
 }
 
 @MainActor
@@ -37,7 +51,7 @@ struct AcceptedNotAppliedDesignScoreTests {
     static let specPath = "OvationHostedTests/DesignScore/AcceptedNotApplied/built.json"
     static let settledPath = "OvationHostedTests/DesignScore/AcceptedNotApplied/settled.json"
 
-    static let builtHere = ["D1", "D2", "D4", "D5", "D6"]
+    static let builtHere = ["D1", "D2", "D4", "D5", "D6", "D8"]
 
     /// What the settled design's own spec says of its frames and decisions.
     @MainActor
@@ -70,11 +84,12 @@ struct AcceptedNotAppliedDesignScoreTests {
         }
     }
 
-    /// The fixture's invoice with its accepted correction not applied, and the
-    /// same invoice once a try put the charges on.
+    /// The fixture's invoice with its accepted correction not applied, the same
+    /// invoice once a try put the charges on, and once a second correction is on.
     private struct Screens {
         let waiting: InvoiceScreenPresenter
         let applied: InvoiceScreenPresenter
+        let again: InvoiceScreenPresenter
     }
 
     private static func screens() async throws -> Screens {
@@ -91,7 +106,16 @@ struct AcceptedNotAppliedDesignScoreTests {
         let outcome = await CorrectionSender(modelContainer: world.container)
             .applyAccepted(on: world.id, at: CorrectionScreenTests.today.instant)
         try #require(outcome == .applied)
-        return Screens(waiting: waiting, applied: try read())
+        let applied = try read()
+
+        let later = CorrectionScreenTests.today.instant.addingTimeInterval(3_600)
+        try await world.make(.open)
+        let prints = try #require(try world.corrections().first?.charges.lines.first { $0.summary == "Gallery prints" })
+        try await world.make(.line(prints.id, type: nil, amount: Money(dollars: 120)))
+        _ = try CorrectionScreenTests.accepted(world, at: later)
+        let second = await CorrectionSender(modelContainer: world.container).applyAccepted(on: world.id, at: later)
+        try #require(second == .applied)
+        return Screens(waiting: waiting, applied: applied, again: try read())
     }
 
     /// 3:42 PM on the day the correction went out, which f1 says it last tried.
@@ -122,6 +146,7 @@ struct AcceptedNotAppliedDesignScoreTests {
         case "failed": return screen(now.waiting, applying: .failed(.noRoomOnDisk, at: try lastTried()))
         case "trying": return screen(now.waiting, applying: .trying)
         case "applied": return screen(now.applied, applying: nil, historyIsOpen: true)
+        case "again": return screen(now.again, applying: nil, historyIsOpen: true)
         default: return nil
         }
     }
@@ -189,10 +214,26 @@ struct AcceptedNotAppliedDesignScoreTests {
                 outstanding, footHoldsNothing,
             ]
         case "applied":
-            return [outstanding]
+            return [outstanding, replaced(words, fixture.history)]
+        case "again":
+            return [replaced(words, fixture.again.history)]
         default:
             return []
         }
+    }
+
+    /// D8: each correction's entry says what it replaced, in the order the design
+    /// lists them, each straight under who the correction went to.
+    private static func replaced(_ words: Words,
+                                 _ history: [AcceptedNotAppliedFixture.HistoryEntry]) -> DesignScoreCheck {
+        let wanted = history.compactMap { entry in entry.was.map { (more: entry.more, was: $0) } }
+        let drawn = words.texts.indices.filter { words.texts[$0].hasPrefix("Was $") }
+        let under = drawn.map { $0 > 0 ? words.texts[$0 - 1] : "" }
+        let ok = !wanted.isEmpty && drawn.map { words.texts[$0] } == wanted.map(\.was)
+            && under == wanted.map { $0.more ?? "" }
+        return DesignScoreCheck("D8", ok: ok,
+                                detail: "the history says \(drawn.map { words.texts[$0] }) under \(under); "
+                                    + "the design says \(wanted.map(\.was)) under \(wanted.map { $0.more ?? "" }). ")
     }
 
     @Test("the built spec names the picture of the design's own window, its main area, and the round's fixture and frames")
@@ -204,12 +245,12 @@ struct AcceptedNotAppliedDesignScoreTests {
 
         let settled = try Settled(beside: spec)
         #expect(settled.fixture == spec.fixtureURL.lastPathComponent)
-        #expect(settled.frames.map(\.draws) == ["failed", "trying", "applied"])
+        #expect(settled.frames.map(\.draws) == ["failed", "trying", "applied", "again"])
         #expect(Self.builtHere.allSatisfy { id in settled.decisions.values.contains { $0.contains(id) } },
                 "a decision this suite checks is on no frame of the settled design")
     }
 
-    @Test("the screen drawn for the score meets the design's check for the band, Try again, the money block's last line and the empty foot")
+    @Test("the screen drawn for the score meets the design's check for the band, Try again, the money block's last line, the empty foot and what each correction replaced")
     func drawsTheSettledScreen() async throws {
         let spec = try DesignScoreSpec(Self.specPath)
         let fixture = try spec.fixture(AcceptedNotAppliedFixture.self)

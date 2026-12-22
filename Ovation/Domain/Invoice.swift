@@ -40,9 +40,11 @@ enum InvoiceClosure: Equatable, Hashable, Codable, Sendable {
     /// behaviour rather than of wording. Dismissing kept the invoice in the list
     /// in a band of its own; Dan declined that outright ("I'd rather just delete
     /// it if I'm not going to do anything with it"), so the invoice leaves every
-    /// surface and `InvoiceBand` claims it for nothing.
+    /// surface and `InvoiceBand` claims it for nothing. Its shoots still mark their
+    /// days on a date panel's calendar (`ClientBooking`), because deleting a draft
+    /// does not call the shoot off.
     ///
-    /// THE ROW SURVIVES FOR EXACTLY ONE READER, and it is not a screen. The
+    /// THE ROW SURVIVES ABOVE ALL FOR A READER THAT IS NOT A SCREEN. The
     /// January reconcile (ovation#36) reads Downbeat's own export as its
     /// independent side and names every booking that reached Ovation with no
     /// invoice against it. Without this row a deliberate deletion is
@@ -200,7 +202,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV16 {
+extension OvationSchemaV18 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -462,9 +464,11 @@ extension OvationSchemaV16 {
         @Relationship(deleteRule: .cascade, inverse: \Refund.invoice)
         var refunds: [Refund] = []
 
-        /// Every message Ovation sent about this invoice and Gmail accepted
-        /// (ovation#596, schema version 7). EMPTY ON EVERY INVOICE SENT BEFORE
-        /// VERSION 7, and empty is the truth: those sends were not recorded.
+        /// Every message Ovation sent about this invoice, and each reminder or copy
+        /// still waiting on Gmail (ovation#596, schema version 7; ovation#1150).
+        /// EMPTY ON EVERY INVOICE SENT BEFORE VERSION 7, and empty is the truth:
+        /// those sends were not recorded. READ ONLY THROUGH THE DOORS IN
+        /// `SentMessage.swift`, which leave a message still waiting out.
         @Relationship(deleteRule: .cascade, inverse: \SentMessage.invoice)
         var sentMessages: [SentMessage] = []
 
@@ -490,11 +494,6 @@ extension OvationSchemaV16 {
         /// has. `InvoiceCorrector` is its writer.
         @Relationship(deleteRule: .cascade, inverse: \InvoiceCorrection.invoice)
         var correction: InvoiceCorrection?
-
-        /// The messages in the order they went, never the store's order (L343).
-        var orderedSentMessages: [SentMessage] {
-            sentMessages.sorted { ($0.sentAt, $0.id.uuidString) < ($1.sentAt, $1.id.uuidString) }
-        }
 
         /// The send that issued this invoice, where Ovation recorded it: what a
         /// reminder replies onto. Nil for an invoice sent before version 7 or found
@@ -859,6 +858,6 @@ extension OvationSchemaV16 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV16.Invoice
+typealias Invoice = OvationSchemaV18.Invoice
 
-extension OvationSchemaV16.Invoice: SentTaxStamping {}
+extension OvationSchemaV18.Invoice: SentTaxStamping {}

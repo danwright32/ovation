@@ -16,10 +16,14 @@
 .corrlinepanel .hourpair input { margin: 0 0 10px; }
 .corrlinepanel .hourderived { margin: 0 0 16px; font-size: 13px; color: var(--soft); }
 .manytimes { display: flex; flex-direction: column; gap: 5px; }
-.shootrow { align-items: baseline; }
+/* A shoot's row: its name line, then its times line. */
+.shootrow { display: grid; grid-template-columns: auto; row-gap: 3px; align-items: baseline; }
+.shootrow .line1, .shootrow .line2 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.shootrow .line2 { align-items: center; }
 .shootrow .shootname { color: var(--ink); }
 .shootrow .removeshoot { margin-left: 6px; }
 
 .corrband .heldback + .heldback { margin-left: 12px; }
 
 .corrask .panelacts button { white-space: nowrap; }
+.corrask:has(.panelacts button:nth-child(4)) { width: 580px; }

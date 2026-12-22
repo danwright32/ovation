@@ -3,7 +3,8 @@ import SwiftData
 import Testing
 
 /// ovation#96 and ovation#692, PRD 1b and 14o. What the Delete this draft panel
-/// says, asks and hands the delete, as values, with no view drawn.
+/// says, asks and hands the delete, as values, with no view drawn, and what the
+/// same panel says when it cancels a numbered draft never sent (ovation#946).
 ///
 /// THE SENTENCES ARE THE SETTLED DESIGN'S, `docs/design/settled/delete-with-deposit.html`
 /// decisions D1 to D6, and its fixture is the one drawn here: Cedar Hill, a $500.00
@@ -37,6 +38,32 @@ struct DraftDeletionTests {
         form.answer = .refunded
         if let amount { form.refund.amount = amount }
         return form
+    }
+
+    // MARK: cancelling a numbered draft never sent (ovation#946)
+
+    @Test("the panel cancelling a numbered draft says Cancel where delete says Delete, and keeps the deposit sentences")
+    func cancellingSaysCancel() throws {
+        let deleting = try Self.facts()
+        let facts = DraftDeletion(client: deleting.client, clientShort: deleting.clientShort,
+                                  shoot: deleting.shoot, deposit: deleting.deposit,
+                                  heldBefore: deleting.heldBefore, today: deleting.today,
+                                  closing: .cancel(number: 1_042))
+        var form = DraftDeletionForm(facts)
+        #expect(form.title == "Cancel invoice 1042?")
+        #expect(form.says.whole == "Cedar Hill Youth Orchestra will not be billed for "
+            + "Side by Side concert, 29 Aug 2026. This invoice is canceled and keeps its number.")
+        #expect(form.asks == DraftDeletionForm(deleting).asks)
+        #expect(form.working == "Canceling")
+        #expect(form.deleteWord == "Cancel it")
+        form.answer = .kept
+        #expect(form.deleteWord == "Cancel and keep it on Cedar Hill")
+        form.answer = .refunded
+        #expect(form.deleteWord == "Cancel and record the refund")
+
+        let delete = DraftDeletionForm(deleting)
+        #expect(delete.title == "Delete this draft")
+        #expect(delete.working == "Deleting")
     }
 
     // MARK: the outcome line (D5)

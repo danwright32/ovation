@@ -47,7 +47,8 @@ unset OVATION_TEST_FLOOR OVATION_TEST_COMMAND OVATION_HOSTED_TEST_COMMAND \
       OVATION_SYMBOL_ARCHIVE_LOG OVATION_SYMBOL_ARCHIVE_RECORD_STAGED \
       OVATION_DISPLAY_LOG_COMMAND OVATION_DISPLAY_WAKE_COMMAND \
       OVATION_DISPLAY_HOLD_COMMAND OVATION_DISPLAY_WAKE_POLL_SECONDS \
-      OVATION_SCREEN_LOCK_COMMAND OVATION_HOSTED_TESTS_ROOT OVATION_HOSTED_SKIP_TESTING
+      OVATION_SCREEN_LOCK_COMMAND OVATION_HOSTED_TESTS_ROOT OVATION_HOSTED_SKIP_TESTING \
+      OVATION_HOOKS_PATH_CHECK
 
 # THE TOOL THIS WHOLE SUITE NEEDS, ASKED FOR ONCE (L41), AND ITS ABSENCE IS NOT A
 # FAILURE (L411).
@@ -84,7 +85,7 @@ fi
 # shellcheck source=lib/file-lock.sh
 . "$PWD/scripts/lib/file-lock.sh"
 
-harness_begin "test runner lock tests" 445
+harness_begin "test runner lock tests" 448
 
 [ -x "$SUITE_FLOCK" ] || harness_cannot_measure \
     "flock is not at $SUITE_FLOCK, and the runner refuses to run without it" \
@@ -129,6 +130,14 @@ chmod +x "$WORK/never-launched"
 export OVATION_LIVE_DATA_LAST_USED="$WORK/never-launched"
 export OVATION_LIVE_DATA_BRACKET_LOG="$WORK/live-data-brackets.log"
 : > "$OVATION_LIVE_DATA_BRACKET_LOG"
+
+# AND NO INNER RUN REPAIRS THIS CLONE'S HOOKS PATH (ovation#1157). The runner sets
+# an absolute path to this repository's own hooks back before anything runs, and
+# every inner run here is in this checkout, whose config is the machine's. The
+# stand-in finds nothing to do; the cases about the repair name their own.
+printf '#!/bin/bash\necho "OK: stand-in, nothing to repair"\n' > "$WORK/hooks-path-quiet"
+chmod +x "$WORK/hooks-path-quiet"
+export OVATION_HOOKS_PATH_CHECK="$WORK/hooks-path-quiet"
 
 # A PROJECT THAT EXISTS, SO NO CASE HERE DEPENDS ON THE DEVELOPER HAVING ONE.
 #
@@ -207,6 +216,23 @@ OUT1="$(run_runner "echo THE-COMMAND-RAN; $HOSTED_PASSES")"; ST1=$?
 check "with neither lock held the runner succeeds" "$ST1" "0"
 check "and it actually ran the command" \
     "$(printf '%s' "$OUT1" | grep -c "THE-COMMAND-RAN")" "1"
+
+# 1d. ovation#1157. THE RUNNER ASKS THE HOOKS PATH CHECK TO REPAIR before anything
+#     runs, and shows what it said unless it found nothing to do. A repair that
+#     could not land is shown and leaves the run's verdict to its suites, since
+#     the push gate refuses on the same check.
+check "a hooks path check that found nothing to do says nothing" \
+    "$(printf '%s' "$OUT1" | grep -c 'Hooks path')" "0"
+printf '#!/bin/bash\necho "REPAIRED: stand-in given [$*]"\n' > "$WORK/hooks-path-repairs"
+chmod +x "$WORK/hooks-path-repairs"
+OUT1D="$(OVATION_HOOKS_PATH_CHECK="$WORK/hooks-path-repairs" run_runner)"; ST1D=$?
+check "the runner asks the hooks path check to repair, and shows what it said" \
+    "$ST1D:$(grep -c '^==> Hooks path: REPAIRED: stand-in given \[--repair\]$' <<< "$OUT1D")" "0:1"
+printf '#!/bin/bash\necho "REFUSED: stand-in could not set it back"\nexit 1\n' > "$WORK/hooks-path-refuses"
+chmod +x "$WORK/hooks-path-refuses"
+OUT1D2="$(OVATION_HOOKS_PATH_CHECK="$WORK/hooks-path-refuses" run_runner)"; ST1D2=$?
+check "a repair that could not land is shown, and the suites still decide the run" \
+    "$ST1D2:$(grep -c 'REFUSED: stand-in could not set it back' <<< "$OUT1D2")" "0:1"
 
 # 1a. ovation#373. THE COMPILER'S SYMPTOM GETS THE RULE BESIDE IT. OvationTests
 #     compiles the app's sources in and has no host, so `@testable import Ovation`

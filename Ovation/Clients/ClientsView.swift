@@ -41,6 +41,9 @@ struct ClientsView: View {
     /// screen the invoice list opens (PRD 13c). Nil where nothing can open one,
     /// and then a row is its facts alone, with no chevron promising a way in.
     var open: ((PersistentIdentifier) -> Void)?
+    /// Where the client's page is scrolled, kept by the shell, which takes this
+    /// screen down while an invoice opened from it is on screen (ovation#1022).
+    var scroll: ClientPageScroll?
     /// What VoiceOver is told as something appears that moves no focus: the
     /// question, a write in flight, a refusal (L20). The app posts it; a test hears it.
     var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
@@ -55,6 +58,7 @@ struct ClientsView: View {
     /// How wide the page is drawn, read back from layout, because an invoice row
     /// changes shape with the window (PRD 47c). Zero is unknown, not narrow.
     @State private var pageWidth: CGFloat = 0
+    @State private var pagePosition = ScrollPosition()
 
     /// Lets a hosted test press through this view while it is on screen, the only
     /// way to reach what its `@State` does (see `Inspection`).
@@ -79,6 +83,12 @@ struct ClientsView: View {
                 }
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
+                .scrollPosition($pagePosition)
+                .onScrollGeometryChange(for: CGFloat.self,
+                                        of: { $0.contentOffset.y + $0.contentInsets.top }) { _, down in
+                    scroll?.offset = down
+                }
+                .onAppear { putTheScrollBack() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -106,6 +116,18 @@ struct ClientsView: View {
         }
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
         .ovationAppearance()
+    }
+
+    /// The page comes back scrolled where it was when the shell asks for it, coming
+    /// back from an invoice opened here, and otherwise starts at the top as any
+    /// scroll view built again does. The offset is left for the scroll itself to
+    /// report, so it says where the page really is.
+    private func putTheScrollBack() {
+        guard let scroll else { return }
+        scroll.offset = 0
+        guard let down = scroll.pending else { return }
+        scroll.pending = nil
+        pagePosition.scrollTo(y: down)
     }
 
     // MARK: the bar across the top
@@ -781,13 +803,12 @@ enum SharedAddressNoticeMetrics {
 /// Reports where a view was drawn, in a named space, to a test that asked; with
 /// nobody asking it adds nothing, so the app pays nothing for the test's seam
 /// (review of #644).
-private struct ReportsPlacement: ViewModifier {
-    let key: SharedAddressNoticePart
+struct ReportsPlacement<Key>: ViewModifier {
+    let key: Key
     let space: String
-    let report: ((SharedAddressNoticePart, CGRect) -> Void)?
+    let report: ((Key, CGRect) -> Void)?
 
-    init(key: SharedAddressNoticePart, in space: String,
-         to report: ((SharedAddressNoticePart, CGRect) -> Void)?) {
+    init(key: Key, in space: String, to report: ((Key, CGRect) -> Void)?) {
         self.key = key
         self.space = space
         self.report = report

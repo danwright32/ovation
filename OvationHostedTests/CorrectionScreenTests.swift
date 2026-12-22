@@ -136,13 +136,19 @@ struct CorrectionScreenTests {
     ///   a test can hold still.
     /// - Parameter holdingDueDates: where given, a due date is held unanswered until
     ///   the case answers it, and nothing is written.
+    /// - Parameter refusingLines: where given, a change to a written line from its
+    ///   panel is refused with this sentence in place of being written.
+    /// - Parameter holdingLines: where given, a change to a written line from its
+    ///   panel is held unanswered until the case answers it, and nothing is written.
     /// - Parameter applies: whether an accepted correction's charges can be put on
     ///   from the screen, through the app's own call, at noon.
     private static func window(_ world: World, heard: Heard, edits: InvoiceEditCommand,
                                writes: Bool = true, reviews: Bool = false,
                                payments: Bool = false, applies: Bool = false,
                                refusingShootDays: String? = nil,
-                               holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil) -> RootView {
+                               holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil,
+                               refusingLines: String? = nil,
+                               holdingLines: WritersReachTheScreenTests.HeldAnswers? = nil) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
@@ -170,6 +176,12 @@ struct CorrectionScreenTests {
                 heard.changes.append(change)
                 if case .shootDay = change, let refusingShootDays { return refusingShootDays }
                 if case .dueDate = change, let holdingDueDates { return await holdingDueDates.hold() }
+                switch change {
+                case .line, .hourlyLine, .removeLine:
+                    if let refusingLines { return refusingLines }
+                    if let holdingLines { return await holdingLines.hold() }
+                default: break
+                }
                 return await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
             } : nil,
             applyAccepted: applies ? { invoice in
@@ -271,10 +283,13 @@ struct CorrectionScreenTests {
     private static func correcting(_ world: World, heard: Heard, edits: InvoiceEditCommand,
                                    reviews: Bool = false,
                                    refusingShootDays: String? = nil,
-                                   holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil) async throws -> ShellView {
+                                   holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil,
+                                   refusingLines: String? = nil,
+                                   holdingLines: WritersReachTheScreenTests.HeldAnswers? = nil) async throws -> ShellView {
         let shell = try shell(of: window(world, heard: heard, edits: edits, reviews: reviews,
                                          refusingShootDays: refusingShootDays,
-                                         holdingDueDates: holdingDueDates))
+                                         holdingDueDates: holdingDueDates,
+                                         refusingLines: refusingLines, holdingLines: holdingLines))
         ViewHosting.host(view: shell)
         try await startCorrecting(world, edits: edits, in: shell)
         return shell
@@ -543,7 +558,7 @@ struct CorrectionScreenTests {
 
     // MARK: removing a shoot (ovation#992)
 
-    @Test("each shoot of a correction with several ends with Remove, which asks first naming its line and the total, and Keep it keeps it")
+    @Test("each shoot of a correction with several carries Remove, which asks first naming its line and the total, and Keep it keeps it")
     func removeAsksFirst() async throws {
         let world = try Self.world(matinee: true)
         let heard = Heard()
@@ -944,6 +959,115 @@ struct CorrectionScreenTests {
         #expect(try world.corrections().first?.charges.lines.map(\.unitAmount).contains(Money(dollars: 80)) == false)
     }
 
+    // MARK: a line's panel waits on its answer (ovation#1014)
+
+    /// Presses a word in the line panel floating over the screen.
+    private static func pressInTheLinePanel(_ word: String, in shell: ShellView) async throws {
+        try await onScreen(shell) { view in
+            try view.find(FloatingSheet<CorrectionLinePanel>.self).find(button: word).tap()
+        }
+    }
+
+    private static func lineChanges(_ heard: Heard) -> Int {
+        heard.changes.filter {
+            switch $0 {
+            case .line, .hourlyLine, .removeLine: return true
+            default: return false
+            }
+        }.count
+    }
+
+    @Test("Save on a line's panel leaves it open while the corrector has not answered, Cancel and a second Save do nothing, and the answer closes it")
+    func aLinesPanelWaitsOnItsAnswer() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let lines = WritersReachTheScreenTests.HeldAnswers()
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand(),
+                                              holdingLines: lines)
+        defer { ViewHosting.expel() }
+        try await Self.press(spoken: "Change Gallery prints", in: shell)
+        try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel != nil,
+                     "Change opened no panel")
+
+        try await Self.pressInTheLinePanel("Save", in: shell)
+        await lines.arrived()
+        try #require(try await Self.look(at: shell).linePanel != nil,
+                     "the panel closed before the corrector answered")
+
+        try await Self.pressInTheLinePanel("Cancel", in: shell)
+        try await Self.pressInTheLinePanel("Save", in: shell)
+        #expect(try await Self.look(at: shell).linePanel != nil, "Cancel closed the panel with its change still out")
+        #expect(Self.lineChanges(heard) == 1, "a second Save asked the corrector again")
+
+        lines.answer()
+        let saved = try await Self.wait(in: shell) { $0.linePanel == nil }
+        #expect(saved.linePanel == nil, "the answer did not close the panel")
+        #expect(Self.lineChanges(heard) == 1)
+    }
+
+    @Test("a line change the corrector refuses leaves its panel open, with the refusal said in it once")
+    func aRefusedLineStaysInItsPanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let refusal = CorrectionRefusal.sendMayHaveGone.sentence
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand(),
+                                              refusingLines: refusal)
+        defer { ViewHosting.expel() }
+        try await Self.press(spoken: "Change Gallery prints", in: shell)
+        _ = try await Self.wait(in: shell) { $0.linePanel != nil }
+
+        try await Self.pressInTheLinePanel("Save", in: shell)
+        let refused = try await Self.wait(in: shell) { Self.times(refusal, isSaidIn: $0) > 0 }
+
+        #expect(Self.lineChanges(heard) == 1)
+        try #require(refused.linePanel != nil, "a refused change closed the panel as though it was saved")
+        #expect(Self.times(refusal, isSaidIn: refused) == 1)
+
+        // Cancelled, the refusal has been read and is not said again beneath the lines.
+        try await Self.pressInTheLinePanel("Cancel", in: shell)
+        let cancelled = try await Self.wait(in: shell) { $0.linePanel == nil }
+        #expect(cancelled.linePanel == nil)
+        #expect(Self.times(refusal, isSaidIn: cancelled) == 0)
+    }
+
+    @Test("new hours the corrector refuses leave the hourly line's panel open, with the refusal said in it once")
+    func aRefusedHourlyLineStaysInItsPanel() async throws {
+        let world = try Self.world(editing: true)
+        let heard = Heard()
+        let refusal = CorrectionRefusal.sendMayHaveGone.sentence
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand(),
+                                              refusingLines: refusal)
+        defer { ViewHosting.expel() }
+        try await Self.press(spoken: "Change Editing", in: shell)
+        _ = try await Self.wait(in: shell) { $0.linePanel != nil }
+
+        try await Self.pressInTheLinePanel("Save", in: shell)
+        let refused = try await Self.wait(in: shell) { Self.times(refusal, isSaidIn: $0) > 0 }
+
+        #expect(heard.changes.contains { if case .hourlyLine = $0 { return true }; return false })
+        try #require(refused.linePanel != nil, "refused hours closed the panel as though they were saved")
+        #expect(Self.times(refusal, isSaidIn: refused) == 1)
+    }
+
+    @Test("Remove the line refused by the corrector leaves the panel open, with the refusal said in it once")
+    func aRefusedRemovalStaysInItsPanel() async throws {
+        let world = try Self.world()
+        let heard = Heard()
+        let refusal = CorrectionRefusal.sendMayHaveGone.sentence
+        let shell = try await Self.correcting(world, heard: heard, edits: InvoiceEditCommand(),
+                                              refusingLines: refusal)
+        defer { ViewHosting.expel() }
+        try await Self.press(spoken: "Change Album design", in: shell)
+        _ = try await Self.wait(in: shell) { $0.linePanel != nil }
+
+        try await Self.pressInTheLinePanel("Remove the line", in: shell)
+        let refused = try await Self.wait(in: shell) { Self.times(refusal, isSaidIn: $0) > 0 }
+
+        #expect(refused.linePanel != nil, "a refused removal closed the panel")
+        #expect(Self.times(refusal, isSaidIn: refused) == 1)
+        #expect(refused.presenter?.lines.count == 3)
+    }
+
     // MARK: D7: the line panel by itself
 
     /// What the panel handed the screen.
@@ -954,12 +1078,13 @@ struct CorrectionScreenTests {
         var hours: [Hours] = []
         var removed = 0
         var closed = 0
+        var edited = 0
     }
 
     /// The panel as the screen opens it on Gallery prints, or the line named, hosted
     /// alone so its own fields can be typed in.
-    private static func linePanel(_ world: World, _ asked: Asked,
-                                  on name: String = "Gallery prints") async throws -> CorrectionLinePanel {
+    private static func linePanel(_ world: World, _ asked: Asked, on name: String = "Gallery prints",
+                                  refused: String? = nil) async throws -> CorrectionLinePanel {
         try await world.make(.open)
         let reader = ModelContext(world.container)
         let invoice = try #require(try reader.fetch(FetchDescriptor<Invoice>()).first)
@@ -968,7 +1093,7 @@ struct CorrectionScreenTests {
                                             documentsRoot: nil)
         let line = try #require(screen.lines.compactMap(\.changes).first { $0.name == name })
         return CorrectionLinePanel(
-            line: line, types: screen.serviceTypes,
+            line: line, types: screen.serviceTypes, refused: refused,
             save: { type, priced in
                 asked.saved.append(type)
                 switch priced {
@@ -979,7 +1104,31 @@ struct CorrectionScreenTests {
                     asked.amounts.append(rate)
                 }
             },
-            remove: { asked.removed += 1 }, close: { asked.closed += 1 })
+            remove: { asked.removed += 1 }, close: { asked.closed += 1 },
+            edited: { asked.edited += 1 })
+    }
+
+    @Test("the line panel says a refusal above its words, says when it is typed in, and never closes itself on Save or Remove")
+    func theLinePanelWaitsAndSaysTheRefusal() async throws {
+        let world = try Self.world()
+        let asked = Asked()
+        let refusal = CorrectionRefusal.sendMayHaveGone.sentence
+        let panel = try await Self.linePanel(world, asked, refused: refusal)
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+
+        try await panel.inspection.inspect { view in
+            #expect(view.findAll(ViewType.Text.self).filter { (try? $0.string()) == refusal }.count == 1)
+            try view.find(ViewType.TextField.self).setInput("80")
+        }
+        try await panel.inspection.inspect { view in
+            try view.find(button: "Save").tap()
+            try view.find(button: "Remove the line").tap()
+        }
+        #expect(asked.edited >= 1, "typing told nobody, so a refusal of what was there before stays said")
+        #expect(asked.amounts == [Money(dollars: 80)])
+        #expect(asked.removed == 1)
+        #expect(asked.closed == 0, "the panel closed itself as it asked for a change")
     }
 
     @Test("a line charged by its own hours opens on Hours and Rate side by side, with the Amount they make as text")
@@ -1348,17 +1497,23 @@ struct CorrectionScreenTests {
         try await world.make(.open)
         let shoot = try #require(try world.corrections().first?.charges.shoots.first)
         try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
+        return try accepted(world, at: noon)
+    }
+
+    /// Records the correction waiting on `world`'s invoice as accepted by Gmail at
+    /// `moment`, without applying it, and answers with the total the apply gives.
+    static func accepted(_ world: World, at moment: Date) throws -> Money {
         let context = ModelContext(world.container)
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
         let invoice = try #require(correction.invoice)
         let settlement = try #require(CorrectionSettlement(of: invoice))
-        let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: noon,
+        let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: moment,
                                    subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
                                    document: nil, figures: settlement.figures)
         accepted.establishedBy = .gmailAccepted
         context.insert(accepted)
         accepted.invoice = invoice
-        correction.recordSendState(.sent(route: .ovationSentIt, at: noon))
+        correction.recordSendState(.sent(route: .ovationSentIt, at: moment))
         try context.save()
         return settlement.prices.total
     }

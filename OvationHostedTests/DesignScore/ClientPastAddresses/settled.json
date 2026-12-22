@@ -1,26 +1,122 @@
 {
   "title": "Past addresses on a client's screen",
-  "intro": "Where Dan sees a client's past addresses and removes one entered by mistake (ovation#1055). Settled by Dan on 2026-12-18 over three rounds: listed or behind a count, what Remove does, and how far to go.",
+  "intro": "Where Dan sees a client's past addresses and removes one entered by mistake (ovation#1055), and how an address Ovation found from an invoice already sent is told apart from one entered (ovation#1054). Settled by Dan on 2026-12-18 over three rounds, and on 2026-12-20 over one more: how an address found from a send is marked.",
   "requirements": [
-    {"number": "38d", "text": "A client's screen lists every address the client has had besides the current one, under Invoices go to as Used before, each with how many invoices went to it and a Remove. Remove asks first in its own line, saying its invoices will then count as test sends, with Remove and Keep; only the second Remove takes the address off the client's list (ovation#1055)."},
-    {"number": "38e", "text": "A past address that is Dan's own sending address says Your own address on its line, pointing at the likely mistake; Ovation never removes an address on its own (ovation#1055)."}
+    {
+      "number": "38d",
+      "text": "A client's screen lists every address the client has had besides the current one, under Invoices go to as Used before, each with how many invoices went to it and a Remove. Remove asks first in its own line, saying its invoices will then count as test sends, with Remove and Keep; only the second Remove takes the address off the client's list (ovation#1055)."
+    },
+    {
+      "number": "38e",
+      "text": "A past address that is Dan's own sending address says Your own address on its line, pointing at the likely mistake; Ovation never removes an address on its own (ovation#1055)."
+    },
+    {
+      "number": "38f",
+      "text": "A past address Ovation found from an invoice already sent, rather than one entered, says found from a send after its invoice count on its line (ovation#1054)."
+    }
   ],
-  "chrome": {"captured": "chrome.html", "from": "Ovation client history design materials on main (OvationHostedTests/DesignScore/ClientHistory), Drayton Wind Ensemble selected, 2026-12-18", "slot": "#ivslot", "width": 1168},
+  "chrome": {
+    "captured": "chrome.html",
+    "from": "Ovation client past addresses design materials on main (OvationHostedTests/DesignScore/ClientPastAddresses), Drayton Wind Ensemble selected, 2026-12-20",
+    "slot": "#ivslot",
+    "width": 1168
+  },
   "builder": "builder.js",
   "styles": "screen.css",
   "fixture": "fixture.json",
-  "howFar": {"offer": "toolu_01NbG9tuPh1SYw7vnXk1JyKw", "chose": "ambitious"},
+  "howFar": {
+    "offer": "toolu_01NbG9tuPh1SYw7vnXk1JyKw",
+    "chose": "ambitious"
+  },
   "frames": [
-    {"id": "f1", "title": "A client with two past addresses, one of them Dan's own", "width": 1168, "variant": {"place": "listed", "hints": true}},
-    {"id": "f2", "title": "Remove pressed on Dan's own address", "width": 1168, "variant": {"place": "listed", "hints": true, "after": "confirm"}}
+    {
+      "id": "f1",
+      "title": "A client with two past addresses, one of them Dan's own and one found from a send",
+      "width": 1168,
+      "variant": {
+        "place": "listed",
+        "hints": true,
+        "mark": "after"
+      }
+    },
+    {
+      "id": "f2",
+      "title": "Remove pressed on Dan's own address",
+      "width": 1168,
+      "variant": {
+        "place": "listed",
+        "hints": true,
+        "after": "confirm",
+        "mark": "after"
+      }
+    }
   ],
   "decisions": [
-    {"id": "D1", "decision": "Past addresses are listed at rest under Invoices go to, labeled Used before", "why": "Round 1, 2026-12-18: Dan chose the list at rest over a count that opens it.", "requirement": "38d", "check": "A fact labeled Used before comes right after Invoices go to and lists each past address of the fixture", "frames": ["f1", "f2"]},
-    {"id": "D2", "decision": "Each past address says how many invoices went to it, and has a Remove", "why": "The count is what tells a mistake (one test send) from a real old address (several invoices).", "requirement": "38d", "check": "Each past address line shows its invoice count and a Remove", "frames": ["f1"]},
-    {"id": "D3", "decision": "Remove asks first, in its own line, with Remove and Keep", "why": "Round 2, 2026-12-18: Dan chose asking in the line over removing at once with Undo.", "requirement": "38d", "check": "After Remove is pressed, that address's line reads Remove it? Its 1 invoice will count as a test send. with Remove and Keep, and the address is still listed", "frames": ["f2"]},
-    {"id": "D4", "decision": "Dan's own sending address says Your own address on its line", "why": "Round 3, 2026-12-18: Dan picked the ambitious direction; a test send to his own address is the mistake the issue was filed for.", "requirement": "38e", "check": "The line of the past address equal to Dan's sending address reads Your own address before its invoice count, and no other line does", "frames": ["f1"]},
-    {"id": "D5", "decision": "Remove and Keep are drawn as the screen's text actions, like That is correct", "why": "They are actions on a line, the same kind as the shared address notice's.", "requirement": "38d", "verify": "picture"},
-    {"id": "D6", "decision": "No loading frame", "why": "The client screen draws from Ovation's own store with nothing to wait for, so there is no loading state to draw.", "noCode": "Nothing loads on this screen", "verify": "picture"}
+    {
+      "id": "D1",
+      "decision": "Past addresses are listed at rest under Invoices go to, labeled Used before",
+      "why": "Round 1, 2026-12-18: Dan chose the list at rest over a count that opens it.",
+      "requirement": "38d",
+      "check": "A fact labeled Used before comes right after Invoices go to and lists each past address of the fixture",
+      "frames": [
+        "f1",
+        "f2"
+      ]
+    },
+    {
+      "id": "D2",
+      "decision": "Each past address says how many invoices went to it, and has a Remove",
+      "why": "The count is what tells a mistake (one test send) from a real old address (several invoices).",
+      "requirement": "38d",
+      "check": "Each past address line shows its invoice count and a Remove",
+      "frames": [
+        "f1"
+      ]
+    },
+    {
+      "id": "D3",
+      "decision": "Remove asks first, in its own line, with Remove and Keep",
+      "why": "Round 2, 2026-12-18: Dan chose asking in the line over removing at once with Undo.",
+      "requirement": "38d",
+      "check": "After Remove is pressed, that address's line reads Remove it? Its 1 invoice will count as a test send. with Remove and Keep, and the address is still listed",
+      "frames": [
+        "f2"
+      ]
+    },
+    {
+      "id": "D4",
+      "decision": "Dan's own sending address says Your own address on its line",
+      "why": "Round 3, 2026-12-18: Dan picked the ambitious direction; a test send to his own address is the mistake the issue was filed for.",
+      "requirement": "38e",
+      "check": "The line of the past address equal to Dan's sending address reads Your own address before its invoice count, and no other line does",
+      "frames": [
+        "f1"
+      ]
+    },
+    {
+      "id": "D7",
+      "decision": "A past address found from a send says found from a send after its invoice count",
+      "why": "Round 4, 2026-12-20: Dan chose it after the count over before it, and over not drawing it, so the count stays first on the line scanned for a mistake.",
+      "requirement": "38f",
+      "check": "The line of the past address the fixture marks found reads 2 invoices, found from a send, and no other line says found from a send",
+      "frames": [
+        "f1"
+      ]
+    },
+    {
+      "id": "D5",
+      "decision": "Remove and Keep are drawn as the screen's text actions, like That is correct",
+      "why": "They are actions on a line, the same kind as the shared address notice's.",
+      "requirement": "38d",
+      "verify": "picture"
+    },
+    {
+      "id": "D6",
+      "decision": "No loading frame",
+      "why": "The client screen draws from Ovation's own store with nothing to wait for, so there is no loading state to draw.",
+      "noCode": "Nothing loads on this screen",
+      "verify": "picture"
+    }
   ],
   "exceptions": []
 }

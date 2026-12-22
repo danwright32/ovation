@@ -284,6 +284,11 @@ actor FirstListAgain: SentFolderRecording {
         try await real.recordSharedNumber(number, now: now)
     }
     func stuck() async throws -> [StuckInvoice] { try await real.stuck() }
+    func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
+    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
+        -> InvoiceSender.ResendSettled {
+        try await real.settleResend(resend, as: verdict)
+    }
 }
 
 /// The real recorder, listing the lost corrections it is given, or failing to read
@@ -317,6 +322,11 @@ actor Listing: SentFolderRecording {
         try await real.recordSharedNumber(number, now: now)
     }
     func stuck() async throws -> [StuckInvoice] { try await real.stuck() }
+    func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
+    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
+        -> InvoiceSender.ResendSettled {
+        try await real.settleResend(resend, as: verdict)
+    }
 }
 
 /// A moment a case moves by hand.
