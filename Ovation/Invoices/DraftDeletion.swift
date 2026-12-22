@@ -20,7 +20,7 @@
 // to read a figure the sheet does not.
 import Foundation
 
-/// What the panel knows about the draft it is asked to delete, read once.
+/// What the panel knows about the draft it is asked to delete or cancel, read once.
 struct DraftDeletion: Equatable {
     /// The client's name as the invoice's head says it.
     let client: String
@@ -31,7 +31,7 @@ struct DraftDeletion: Equatable {
     /// The money standing against the draft, or nil where there is none, in which
     /// case the panel asks nothing about money.
     let deposit: Deposit?
-    /// What the client holds before the delete, apart from this deposit.
+    /// What the client holds before the draft leaves the list, apart from this deposit.
     let heldBefore: Money
     let today: BusinessDate
     /// Whether the panel deletes the draft or cancels it.
@@ -130,7 +130,7 @@ struct DraftDeletionForm: Equatable {
         var whole: String { before + strong + after }
     }
 
-    /// What Delete hands the writer.
+    /// What the panel's button, Delete or Cancel, hands the writer.
     struct Handover: Equatable {
         /// What happened to the money, or nil where none stood against the draft.
         let money: CancelledInvoiceMoney?
@@ -207,7 +207,7 @@ struct DraftDeletionForm: Equatable {
         }
     }
 
-    /// Why Delete is inert, or nil where it may be pressed.
+    /// Why the panel's button, Delete or Cancel, is inert, or nil where it may be pressed.
     var whyNot: String? {
         guard let deposit = facts.deposit else { return nil }
         switch answer {
@@ -222,7 +222,7 @@ struct DraftDeletionForm: Equatable {
         }
     }
 
-    /// What Delete hands the writer, or nil while Delete is inert.
+    /// What the panel's button hands the writer, or nil while it is inert.
     var handsOver: Handover? {
         guard whyNot == nil else { return nil }
         guard facts.deposit != nil else { return Handover(money: nil) }
@@ -237,7 +237,7 @@ struct DraftDeletionForm: Equatable {
     }
 
     /// Where every dollar of the deposit goes and what the client will then hold,
-    /// or nil until the answer is one Delete can act on.
+    /// or nil until the answer is one the panel's button can act on.
     var outcome: String? {
         guard let deposit = facts.deposit, let money = handsOver?.money else { return nil }
         let name = facts.clientShort
@@ -261,7 +261,7 @@ struct DraftDeletionForm: Equatable {
         }
     }
 
-    /// The delete button's word, which names what pressing it does.
+    /// The panel button's word, Delete or Cancel, which names what pressing it does.
     var deleteWord: String {
         let verb: String
         switch facts.closing {

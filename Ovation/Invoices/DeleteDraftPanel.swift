@@ -22,7 +22,7 @@ import SwiftUI
 struct DeleteDraftPanel: View {
 
     let facts: DraftDeletion
-    /// Why the last press deleted nothing, in the writer's own words.
+    /// Why the last press deleted or canceled nothing, in the writer's own words.
     let refused: String?
     /// Whether a press is being written now, so the panel says it started and
     /// cannot be pressed twice while it is.

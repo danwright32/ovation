@@ -1,6 +1,6 @@
-// ovation#47, PRD 13 and 13a. Cancelling the sent invoice on screen: what the
-// asking panel says at each step, and the one place its two answers reach
-// `InvoiceCloser`.
+// ovation#47, PRD 13 and 13a. Cancelling a numbered invoice on screen: what the
+// asking panel says at each step, and the one place its answers reach
+// `InvoiceCloser`, the deposit panel's cancel on a draft never sent included.
 //
 // THE QUESTION IS SHORT AND SAYS NOTHING ELSE (Dan, in `docs/design/settled/
 // cancel-invoice.html` D1): "Cancel invoice 1042?" with Keep it, Cancel it, and
@@ -45,7 +45,7 @@ enum CancelInvoice {
         number.map { "Invoice \($0) cancelled." } ?? "Invoice cancelled."
     }
 
-    /// What the panel asks. Every sent invoice has a number; one read without it
+    /// What the panel asks. Every invoice it asks about has a number; one read without it
     /// is still asked about, in the menu entry's own words.
     static func question(number: Int64?) -> String {
         number.map { "Cancel invoice \($0)?" } ?? "Cancel this invoice?"
