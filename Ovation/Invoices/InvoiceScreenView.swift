@@ -1817,7 +1817,7 @@ struct InvoiceScreenView: View {
     }
 
     private func footRow(allWords: Bool) -> some View {
-        HStack(alignment: .center, spacing: FootBand.gap) {
+        HStack(alignment: .center, spacing: allWords ? FootBand.gap : FootBand.narrowGap) {
             // ovation#473. WHEN IT WAS WRITTEN AND WHEN IT IS DUE, and the second
             // is a control. PRD 5.7 makes the due date overridable per invoice and
             // the app printed it as text, so the one thing the requirement says can
@@ -1850,6 +1850,7 @@ struct InvoiceScreenView: View {
                 reviewWord
             case .recordPayment:
                 secondWord
+                    .reportsFootPlace(.second)
                 ActionWord(word: "Record a payment", size: 14, press: payment?.open, notYet: nil)
             case .paidInFull:
                 Text("Paid in full")

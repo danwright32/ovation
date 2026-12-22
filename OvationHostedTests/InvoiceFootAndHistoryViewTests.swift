@@ -193,7 +193,11 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(band.height <= InvoiceScreenView.FootBand.height + 0.5,
                 "at \(width) the foot is \(band.height) points tall where one row is \(InvoiceScreenView.FootBand.height)")
         if width < 856 {
-            #expect(laid.more != nil, "at \(width) the foot drew no More")
+            let more = try #require(laid.more, "at \(width) the foot drew no More")
+            let remind = try #require(laid.second, "at \(width) the foot reported no Remind")
+            // The settled design's frames at this width space the actions 12 apart (ovation#1080).
+            #expect(abs(remind.minX - more.maxX - InvoiceScreenView.FootBand.narrowGap) <= 0.5,
+                    "More and Remind are \(remind.minX - more.maxX) points apart, not \(InvoiceScreenView.FootBand.narrowGap)")
         } else {
             #expect(laid.more == nil, "at \(width) the foot drew More where all four words fit")
         }
