@@ -230,6 +230,11 @@ done
 T="$WORK/trace"
 mkdir -p "$T/standin.xcodeproj"
 printf 'com.apple.finder\n' > "$T/domains"
+# The hooks path repair the runner runs first (ovation#1157) is a stand-in here:
+# it is no part of the Xcode phase, and these runs are in this checkout, whose
+# config is the machine's and is not this suite's to write.
+printf '#!/bin/bash\necho "OK: stand-in, nothing to repair"\n' > "$T/hooks-path-quiet"
+chmod +x "$T/hooks-path-quiet"
 # $1 is what OVATION_SKIP_XCODE_PHASE says, $2 where the trace goes, and $3 the
 # checkout to run it from, this one unless said. The live
 # data bracket is aimed at a throwaway root by its own seams (ovation#570), not
@@ -252,6 +257,7 @@ traced_run() {
         OVATION_XCODE_PROJECT="$T/standin.xcodeproj" \
         OVATION_LIVE_DATA_ROOT="$T/live-data" OVATION_LIVE_DATA_PROCESS_LIST=/usr/bin/true \
         OVATION_LIVE_DATA_LAST_USED=/usr/bin/true \
+        OVATION_HOOKS_PATH_CHECK="$T/hooks-path-quiet" \
         bash "$root/scripts/run-tests.sh" > "$2" 2>&1
 }
 

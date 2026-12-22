@@ -9,7 +9,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "hooks path tests" 10
+harness_begin "hooks path tests" 18
 
 TARGET="scripts/check-hooks-path.sh"
 require_target "$TARGET"
@@ -41,7 +41,7 @@ R2="$(new_repo absolute)"
 git -C "$R2" config core.hooksPath "$R2/scripts/git-hooks"
 OUT="$(run_check "$R2")"; ST=$?
 check "an absolute path to this repository's own hooks is refused" "$ST" "1"
-check "and the refusal names the remedy" "$(says "$OUT" "install-git-hooks.sh")" "yes"
+check "and the refusal names the remedy" "$(says "$OUT" "check-hooks-path.sh --repair")" "yes"
 
 # 3. FROM A WORKTREE, which is where it bit: the absolute path names the PRIMARY
 #    checkout's hooks, a different directory from the worktree's own, and it is
@@ -71,5 +71,53 @@ git -C "$R6" config core.hooksPath "$WORK/other-tool-hooks"
 OUT="$(run_check "$R6")"; ST=$?
 check "a hooks path pointing at another tool's hooks passes" "$ST" "0"
 check "and says where it points" "$(says "$OUT" "other-tool-hooks")" "yes"
+
+# 7. REPAIR, which the push gate and the test runner ask for (ovation#1157). Plain,
+#    the check stays an inspection that writes nothing; case 2 above holds that.
+#    With --repair it puts this repository's own hooks back in the relative form,
+#    says so in one line, and passes, so the push and the run go on.
+run_repair() { ( cd "$1" && bash "$ROOT/$TARGET" --repair 2>&1 ); }
+R7="$(new_repo repair)"
+git -C "$R7" config core.hooksPath "$R7/scripts/git-hooks"
+OUT="$(run_repair "$R7")"; ST=$?
+check "with --repair, an absolute path to this repository's own hooks passes" "$ST" "0"
+check "and git now holds the relative form" "$(git -C "$R7" config --get core.hooksPath)" "scripts/git-hooks"
+check "and it says what it changed, in one line" \
+    "$(grep -c . <<< "$OUT"):$(grep -c '^REPAIRED: core\.hooksPath' <<< "$OUT")" "1:1"
+
+# 8. FROM A WORKTREE, the form #1145 leaves behind: an absolute path into the
+#    PRIMARY checkout's hooks. The installer cannot upgrade it from there, since
+#    it compares the path with the worktree's own folder; this judges it by the
+#    shared git directory, as the plain check does.
+R8="$(new_repo repair-primary)"
+git -C "$R8" config core.hooksPath "$R8/scripts/git-hooks"
+git -C "$R8" worktree add -q "$WORK/repair-primary-wt" -b other >/dev/null 2>&1
+OUT="$(run_repair "$WORK/repair-primary-wt")"; ST=$?
+check "from a worktree, an absolute path into the primary checkout is repaired" \
+    "$ST:$(git -C "$R8" config --get core.hooksPath)" "0:scripts/git-hooks"
+
+# 9. ANYTHING ELSE IS LEFT EXACTLY AS IT WAS: another tool's hooks, and another
+#    repository's scripts/git-hooks. Taking those over silently is how a gate
+#    somebody relied on stops running.
+R9="$(new_repo repair-elsewhere)"
+git -C "$R9" config core.hooksPath "$WORK/other-tool-hooks"
+OUT="$(run_repair "$R9")"; ST=$?
+check "with --repair, another tool's hooks path is left as it was" \
+    "$ST:$(git -C "$R9" config --get core.hooksPath)" "0:$WORK/other-tool-hooks"
+R9B="$(new_repo repair-other-repo)"
+git -C "$R9B" config core.hooksPath "$R1/scripts/git-hooks"
+OUT="$(run_repair "$R9B")"; ST=$?
+check "and so is a path into another repository's scripts/git-hooks" \
+    "$ST:$(git -C "$R9B" config --get core.hooksPath)" "0:$R1/scripts/git-hooks"
+
+# 10. A REPAIR THAT DID NOT LAND IS STILL A REFUSAL. What git will use is read back
+#     after the write, never assumed from it (L581): here a setting given on the
+#     command line outranks the repository's file, so the write cannot change it.
+R10="$(new_repo repair-outranked)"
+git -C "$R10" config core.hooksPath "$R10/scripts/git-hooks"
+OUT="$( cd "$R10" && GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath \
+    GIT_CONFIG_VALUE_0="$R10/scripts/git-hooks" bash "$ROOT/$TARGET" --repair 2>&1 )"; ST=$?
+check "a repair git does not take is refused" "$ST" "1"
+check "and the refusal says it could not be set back" "$(says "$OUT" "could not set it back")" "yes"
 
 harness_end
