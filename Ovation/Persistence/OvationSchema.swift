@@ -34,9 +34,10 @@ enum OvationSchema {
         InvoiceCorrection.self,
         CorrectionShoot.self,
         CorrectionLine.self,
+        UnsentAnswer.self,
     ]
 
-    static var schema: Schema { Schema(models, version: OvationSchemaV18.versionIdentifier) }
+    static var schema: Schema { Schema(models, version: OvationSchemaV19.versionIdentifier) }
 
     /// Today's shape, with a NAME (ovation#105).
     ///
@@ -50,7 +51,7 @@ enum OvationSchema {
     ///
     /// It delegates to `models` rather than repeating the list, so the two
     /// cannot drift into disagreement about what the store holds (L41).
-    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV18.self }
+    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV19.self }
 
     /// A container over a store file, or an in memory one for tests.
     ///
@@ -793,23 +794,59 @@ enum OvationSchemaV17: VersionedSchema {
 /// this version a message was written only once Gmail had accepted it or it was
 /// found, so none was waiting.
 ///
-/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
-/// THIS version with a `typealias` in each file pointing the bare name here. That
-/// is what makes "the shape in force" and "version 18" one thing rather than two
-/// that can drift.
-///
-/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 19
-/// means taking a frozen copy of these classes the way each older version's shape
-/// file holds that version's, because a version cannot reuse another's types for
-/// anything it is related to. That is measured rather than assumed; the
-/// measurement and its error message are on `OvationSchemaV1.models`.
+/// ITS CLASSES ARE IN `OvationSchemaV18Shape.swift`, frozen, moved there the day
+/// version 19 existed (ovation#955), for the reason every older version's were,
+/// and held to the fingerprint `SchemaFingerprintTests` pinned.
 enum OvationSchemaV18: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(18, 0, 0) }
 
     /// What version 18 holds, said by version 18.
     ///
+    /// NOT `OvationSchema.models`, for the reason version 1's list records.
+    static var models: [any PersistentModel.Type] { [
+        Client.self,
+        Invoice.self,
+        Shoot.self,
+        LineItem.self,
+        ServiceType.self,
+        Payment.self,
+        PaymentAllocation.self,
+        Refund.self,
+        Expense.self,
+        ReferralLedgerEntry.self,
+        SentMessage.self,
+        InvoiceCorrection.self,
+        CorrectionShoot.self,
+        CorrectionLine.self,
+    ] }
+}
+
+/// Version 19: version 18 plus `UnsentAnswer`, each send Dan said did not go, on an
+/// invoice he marked unsent or a correction he said did not go out, with the PDF it
+/// kept (ovation#955).
+///
+/// ONE ADDED MODEL AND THE INVOICE'S RELATIONSHIP TO IT, so the stage below is
+/// lightweight, measured in `SchemaMigrationV19Tests`. EVERY INVOICE A VERSION 18
+/// STORE HELD ARRIVES WITH NO ANSWER: the send an earlier answer cleared was not
+/// kept, so there is nothing to fill.
+///
+/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
+/// THIS version with a `typealias` in each file pointing the bare name here. That
+/// is what makes "the shape in force" and "version 19" one thing rather than two
+/// that can drift.
+///
+/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 20
+/// means taking a frozen copy of these classes the way each older version's shape
+/// file holds that version's, because a version cannot reuse another's types for
+/// anything it is related to. That is measured rather than assumed; the
+/// measurement and its error message are on `OvationSchemaV1.models`.
+enum OvationSchemaV19: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(19, 0, 0) }
+
+    /// What version 19 holds, said by version 19.
+    ///
     /// NOT `OvationSchema.models`, for the reason version 1's list records. This
-    /// one and the app's list DO agree today, because version 18 is the shape in
+    /// one and the app's list DO agree today, because version 19 is the shape in
     /// force, and `check-schema-registered.sh` holds the NEWEST version to the app
     /// for exactly that reason.
     static var models: [any PersistentModel.Type] { [
@@ -827,6 +864,7 @@ enum OvationSchemaV18: VersionedSchema {
         InvoiceCorrection.self,
         CorrectionShoot.self,
         CorrectionLine.self,
+        UnsentAnswer.self,
     ] }
 }
 
@@ -859,7 +897,7 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
          OvationSchemaV9.self, OvationSchemaV10.self, OvationSchemaV11.self,
          OvationSchemaV12.self, OvationSchemaV13.self, OvationSchemaV14.self,
          OvationSchemaV15.self, OvationSchemaV16.self, OvationSchemaV17.self,
-         OvationSchemaV18.self]
+         OvationSchemaV18.self, OvationSchemaV19.self]
     }
 
     /// THE FIRST FOUR ARE LIGHTWEIGHT, AND THAT IS A MEASUREMENT RATHER THAN A HOPE.
@@ -943,6 +981,11 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             // `OvationSchemaV18`. `SchemaMigrationV18Tests` carries a real version 17
             // store across.
             .lightweight(fromVersion: OvationSchemaV17.self, toVersion: OvationSchemaV18.self),
+            // ONE ADDED MODEL AND AN INVOICE'S RELATIONSHIP TO IT (ovation#955), so
+            // lightweight, and every existing invoice arrives with no answer: see
+            // `OvationSchemaV19`. `SchemaMigrationV19Tests` carries a real version 18
+            // store across.
+            .lightweight(fromVersion: OvationSchemaV18.self, toVersion: OvationSchemaV19.self),
         ]
     }
 }

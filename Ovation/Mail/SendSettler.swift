@@ -38,6 +38,11 @@ actor SendSettler {
             guard invoice.correction == nil else { throw SendSettleRefusal.correctionIsWaiting }
             // A DRAFT AGAIN, so it follows its client's tax status again (ovation#482),
             // recorded as his answer so the hourly Gmail check leaves it (ovation#933).
+            // THE SEND HE CLEARED IS KEPT WITH THE ANSWER (ovation#955), so the PDF it
+            // kept stays named: he can be wrong, and the client may hold that page.
+            if case .attempting(let attempt) = invoice.sentStatus {
+                UnsentAnswer.record(.invoice, clearing: attempt, on: invoice, in: context)
+            }
             invoice.recordDansAnswerNotSent()
             return {}
         }

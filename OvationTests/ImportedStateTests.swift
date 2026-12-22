@@ -72,6 +72,7 @@ struct ImportedStateTests {
             "refunds": "a record of its own, which the revert names as a dependent",
             "sentMessages": "a record of its own, which the revert names as a dependent",
             "correction": "a record of its own, which the revert names as a reason to leave the invoice",
+            "unsentAnswers": "a record of its own, Dan's answer about a send, which edits nothing the stamp covers",
             "replacedBy": "set only by a cancellation (`InvoiceCloser.redraft`), which the stamped closure already shows",
             "replaces": "set only on a draft Ovation made, through its inverse (`InvoiceCloser.redraft`), which no import stamps",
             "notSentIsDansAnswer": "false as imported, true only while sentStatus is the not sent Mark unsent wrote (`Invoice.recordDansAnswerNotSent`), which no stamped sentStatus is, and ended by any later send state (`Invoice.recordSendState`), so the stamp no longer matches while the answer stands, whichever writer moved it (the second case below)",
