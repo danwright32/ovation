@@ -16,11 +16,16 @@ Settled designs live in docs/design/settled/, apart from the hand drawn record,
 because they are a different kind of file: drawn inside the captured chrome
 rather than the record's window shell, so the record checks, which list only
 docs/design/*.html, would refuse every one. This check is theirs instead, and
-holds every file in that folder to two things:
+holds every file in that folder to three things:
 
   - its seal holds, as `design_file.py --sealed` reads it, which also refuses a
     file whose decision map or frames block is missing or is not JSON;
-  - `check-decision-map.py <file>` passes, so no decision is left with no owner.
+  - `check-decision-map.py <file>` passes, so no decision is left with no owner;
+  - a hosted suite draws it: a design called team-capacity.html needs a struct
+    TeamCapacityDesignScoreTests under OvationHostedTests, found by the rule
+    scripts/design-score.sh finds it by, lib/design-score-suite.sh. With none,
+    design-score.sh gives no score, so a design could be settled and never
+    scored with nothing to say so (ovation#1172).
 
 BOTH ANSWERS COME FROM THE SKILL'S OWN TOOLS, never logic written here. The seal
 and the map are the skill's rules, and a reader written again agrees with the
@@ -48,7 +53,8 @@ prints a map's decisions in full.
 Seams: OVATION_SETTLED_ROOT, the folder (default docs/design/settled);
 OVATION_DESIGN_ROUNDS, the skill's folder the copies are compared with (default
 ~/.claude/skills/design-rounds); OVATION_VENDORED_DESIGN_ROUNDS, the copies
-(default vendor/design-rounds).
+(default vendor/design-rounds); OVATION_DESIGN_SCORE_SUITES, the folder the
+suites are looked for in (default OvationHostedTests).
 
 Exit codes, one per outcome. There is no CANNOT MEASURE: the tools are in
 the tree, and the python3 they need is the one running this.
@@ -72,6 +78,8 @@ VENDORED = ("design_file.py", "check-decision-map.py")
 VENDOR_LIB = os.path.join(REPO, "scripts", "lib", "vendor-copy.sh")
 SEAL_TOOL = os.path.join(COPIES, "design_file.py")
 MAP_TOOL = os.path.join(COPIES, "check-decision-map.py")
+SUITES = os.environ.get("OVATION_DESIGN_SCORE_SUITES") or os.path.join(REPO, "OvationHostedTests")
+SUITE_LIB = os.path.join(REPO, "scripts", "lib", "design-score-suite.sh")
 
 
 def refusal_kinds():
@@ -140,6 +148,26 @@ def map_problems(path):
                     % (done.returncode, os.path.basename(path), (done.stdout or done.stderr).strip()[:300]))
 
 
+def suite_problem(name):
+    """None when a hosted suite draws the design, else the refusal naming the suite it needs."""
+    screen = re.sub(r"\.html?$", "", name, flags=re.IGNORECASE)
+    named = subprocess.run(["bash", "-c", '. "$1" && design_score_suite "$2"', "bash", SUITE_LIB, screen],
+                           capture_output=True, text=True)
+    suite = named.stdout.strip()
+    if named.returncode != 0 or not re.fullmatch(r"[A-Za-z0-9_]+DesignScoreTests", suite):
+        raise ToolFault("lib/design-score-suite.sh named no suite for %s: %s"
+                        % (name, (suite or named.stderr.strip())[:300]))
+    drawn = subprocess.run(["bash", "-c", '. "$1" && design_score_suite_drawn "$2" "$3"', "bash",
+                            SUITE_LIB, suite, SUITES], capture_output=True, text=True)
+    if drawn.returncode == 0:
+        return None
+    if drawn.returncode == 1:
+        return ("no score suite draws it; add %s to %s/DesignScore, drawing each of its "
+                "frames, so scripts/design-score.sh %s can score it" % (suite, shown(SUITES), screen))
+    raise ToolFault("lib/design-score-suite.sh could not read %s for %s (exit %d)"
+                    % (shown(SUITES), name, drawn.returncode))
+
+
 def copies_problems():
     """Each vendored copy that is missing or no longer the skill's file, as refusal lines."""
     problems = []
@@ -204,6 +232,8 @@ def main():
             pages.append(name)
 
     try:
+        if pages and not os.path.isdir(SUITES):
+            raise ToolFault("there is no folder %s to look for the score suites in" % shown(SUITES))
         for name in pages:
             path = os.path.join(ROOT, name)
             seal = seal_problem(path)
@@ -212,6 +242,9 @@ def main():
             mapped = map_problems(path)
             if mapped is not None:
                 refused.append((name, mapped[0], mapped[1]))
+            undrawn = suite_problem(name)
+            if undrawn is not None:
+                refused.append((name, undrawn, []))
     except ToolFault as fault:
         print("CHECK FAULT: %s" % fault)
         print("Nothing was decided about the settled designs. The vendored tools may have "
@@ -226,11 +259,12 @@ def main():
         print("%d problem(s) in the settled designs under %s. A settled design is changed "
               "only by running make-settled.py again from its round's spec, which reseals "
               "it; a decision is given its owner in that spec. To read a map's decisions "
-              "in full: python3 %s <file>" % (len(refused), shown(ROOT), MAP_TOOL))
+              "in full: python3 %s <file>. A design no suite draws needs that suite, never "
+              "an edit to the design." % (len(refused), shown(ROOT), MAP_TOOL))
         return 1
 
     print("OK: %d settled design(s) under %s, each exactly as make-settled.py sealed it, "
-          "with every decision owned." % (len(pages), shown(ROOT)))
+          "with every decision owned and a score suite drawing it." % (len(pages), shown(ROOT)))
     return 0
 
 

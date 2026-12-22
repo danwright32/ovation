@@ -149,6 +149,12 @@ actor CorrectionSender {
             case .sent: throw CorrectionSettleRefusal.alreadyAccepted
             case .attempting, .couldNotDetermine: break
             }
+            // THE SEND HE CLEARED IS KEPT WITH THE ANSWER (ovation#955): going back
+            // to not sent drops the attempt, and with it the only record naming its
+            // PDF, which the client may hold if he is wrong.
+            if let attempt = correction.sendAttempt {
+                UnsentAnswer.record(.correction, clearing: attempt, on: invoice, in: context)
+            }
             correction.recordSendState(.notSent)
             return {}
         }
