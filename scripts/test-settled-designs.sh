@@ -230,8 +230,9 @@ check "a suites folder that is not there is a fault in the check, not a refused 
 OUT="$(OVATION_SETTLED_ROOT="$GOOD" OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1)"; ST=$?
 check "with no suites folder named it reads OvationHostedTests, where no Settled suite is" \
     "$ST $(grep -c '^REFUSED: settled.html: no score suite draws it; add SettledDesignScoreTests to OvationHostedTests/DesignScore' <<< "$OUT")" "1 1"
-check "the committed settled designs are each drawn by a suite" \
-    "$(OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1 | grep -c 'no score suite')" "0"
+OUT="$(OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1)"; ST=$?
+check "the committed settled designs are each drawn by a suite, and the check said so" \
+    "$ST $(grep -c 'no score suite' <<< "$OUT") $(grep -c '^OK: ' <<< "$OUT")" "0 0 1"
 
 COPIES="$WORK/copies"
 mkdir -p "$COPIES"

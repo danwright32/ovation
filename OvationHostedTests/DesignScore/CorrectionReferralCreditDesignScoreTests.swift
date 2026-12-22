@@ -98,8 +98,10 @@ struct CorrectionReferralCreditDesignScoreTests {
     /// Invoice 1042 dated 20 May: the concert, 7:00 to 9:00 PM, and the Dress rehearsal,
     /// 7:00 to 8:00 PM, at 250.00 an hour, and Gallery prints. Its client earned three
     /// referral hours, the credit writer spent them on it, and it went out on 20 May for
-    /// 65.33; on 28 May the Dress rehearsal is taken off.
-    private static func corrected(_ fixture: CorrectionReferralCreditFixture) async throws -> Corrected {
+    /// 65.33; on 28 May the Dress rehearsal is taken off. The review reads its settings
+    /// from `settings`, which the caller names and deletes.
+    private static func corrected(_ fixture: CorrectionReferralCreditFixture,
+                                  settings: URL) async throws -> Corrected {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: fixture.client, taxStatus: .notExempt)
@@ -143,8 +145,6 @@ struct CorrectionReferralCreditDesignScoreTests {
             try charges.removingShoot(try #require(charges.shoots.last).id)
         }
 
-        let settings = URL.temporaryDirectory
-            .appending(path: "ovation-referral-correction-sending-\(UUID().uuidString).json")
         try Data(#"{"fromName":"Dan Wright","fromEmail":"dan@example.com","destination":"clients"}"#.utf8)
             .write(to: settings)
         let moment = now
@@ -173,6 +173,22 @@ struct CorrectionReferralCreditDesignScoreTests {
 
     /// The message the fixture says the sheet opens with, for a correction that comes
     /// to nothing.
+    /// A settings file of the case's own, deleted when the case ends, whether it passed.
+    private static func withSettings(_ body: (URL) async throws -> Void) async throws {
+        let settings = URL.temporaryDirectory
+            .appending(path: "ovation-referral-correction-sending-\(UUID().uuidString).json")
+        defer {
+            do {
+                if FileManager.default.fileExists(atPath: settings.path) {
+                    try FileManager.default.removeItem(at: settings)
+                }
+            } catch {
+                Issue.record("the case's settings file was left at \(settings.path): \(error)")
+            }
+        }
+        try await body(settings)
+    }
+
     private static func message(_ fixture: CorrectionReferralCreditFixture) -> String {
         fixture.message.opening + " " + fixture.message.figure.nothingDue + " " + fixture.message.credit
             + fixture.message.closing
@@ -232,18 +248,20 @@ struct CorrectionReferralCreditDesignScoreTests {
     func drawsTheSettledFrames() async throws {
         let spec = try DesignScoreSpec(Self.sheetSpecPath)
         let fixture = try spec.fixture(CorrectionReferralCreditFixture.self)
-        let now = try await Self.corrected(fixture)
+        try await Self.withSettings { settings in
+            let now = try await Self.corrected(fixture, settings: settings)
 
-        #expect(now.review.message == Self.message(fixture))
-        // THE PAGE IS HANDED TO THE SHEET BEFORE ITS PICTURE, so a blank page in the
-        // score's picture is never a page the sheet was not given.
-        let page = InvoicePage()
-        try now.review.presenter.show(on: page)
-        #expect(page.bytes?.isEmpty == false, "the sheet was handed no page")
-        let panel = try AskingPanel(content: try Self.wentOut(now), press: { _ in }).inspect()
-            .findAll(ViewType.Text.self).compactMap { try? $0.string() }
-        #expect(panel.contains("Count the correction to invoice \(fixture.number)?"), "\(panel)")
-        #expect(panel.contains(fixture.wentOut.settled), "\(panel)")
+            #expect(now.review.message == Self.message(fixture))
+            // THE PAGE IS HANDED TO THE SHEET BEFORE ITS PICTURE, so a blank page in the
+            // score's picture is never a page the sheet was not given.
+            let page = InvoicePage()
+            try now.review.presenter.show(on: page)
+            #expect(page.bytes?.isEmpty == false, "the sheet was handed no page")
+            let panel = try AskingPanel(content: try Self.wentOut(now), press: { _ in }).inspect()
+                .findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            #expect(panel.contains("Count the correction to invoice \(fixture.number)?"), "\(panel)")
+            #expect(panel.contains(fixture.wentOut.settled), "\(panel)")
+        }
     }
 
     @Test("the referral credit correction as built, drawn for the design score")
@@ -257,25 +275,27 @@ struct CorrectionReferralCreditDesignScoreTests {
         let fixture = try sheetSpec.fixture(CorrectionReferralCreditFixture.self)
         let settled = try Settled(beside: sheetSpec)
         let chromes = Dictionary(uniqueKeysWithValues: settled.frames.map { ($0.id, $0.chrome) })
-        let now = try await Self.corrected(fixture)
+        try await Self.withSettings { settings in
+            let now = try await Self.corrected(fixture, settings: settings)
 
-        var unread: [String] = []
-        try DesignScoreCapture.capture(
-            folder: folder,
-            build: "ReviewSheet for a correction, and InvoiceScreenView with It went out asking",
-            view: { frame in
-                do {
-                    switch chromes[frame] {
-                    case "sheet": return sheetSpec.framed(try Self.sheet(now))
-                    case "invoice": return invoiceSpec.framed(try Self.invoiceScreen(now))
-                    default: unread.append("\(frame): no chrome named for it")
+            var unread: [String] = []
+            try DesignScoreCapture.capture(
+                folder: folder,
+                build: "ReviewSheet for a correction, and InvoiceScreenView with It went out asking",
+                view: { frame in
+                    do {
+                        switch chromes[frame] {
+                        case "sheet": return sheetSpec.framed(try Self.sheet(now))
+                        case "invoice": return invoiceSpec.framed(try Self.invoiceScreen(now))
+                        default: unread.append("\(frame): no chrome named for it")
+                        }
+                    } catch {
+                        unread.append("\(frame): \(error)")
                     }
-                } catch {
-                    unread.append("\(frame): \(error)")
-                }
-                return sheetSpec.framed(Color.clear)
-            },
-            checks: { _ in [] })
-        #expect(unread.isEmpty, "a frame could not be drawn: \(unread)")
+                    return sheetSpec.framed(Color.clear)
+                },
+                checks: { _ in [] })
+            #expect(unread.isEmpty, "a frame could not be drawn: \(unread)")
+        }
     }
 }
