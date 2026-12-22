@@ -7,7 +7,7 @@ import ViewInspector
 /// ovation#1043, ovation#1050, ovation#1056. A window a case put up is closed and
 /// released however the case ends, a window a case leaves open any other way fails
 /// that case by name, and so does a window it made that is still held once it ends,
-/// unless AppKit handed that window its window moved event, when it is reported in
+/// unless AppKit queued that window its window moved event, when it is reported in
 /// the run's output instead.
 ///
 /// Each case runs a planted case through `HostedWindows.run`, the same scope
@@ -173,30 +173,28 @@ struct HostedWindowsTests {
         #expect(waited < deadline / 2, "the case waited \(waited) for a window macOS holds, which is never released")
     }
 
-    /// The test host's own loop never ran between the post and the close, so the
-    /// close takes the queued event off, and the held window says so, after its close.
-    @Test("a window still held names an event its close took off the queue unsent, after the close")
-    func aHeldWindowNamesWhatItsCloseTookOff() async throws {
-        var kept: HostedWindow?
-        try await withKnownIssue("the planted case kept its window after it ended") {
-            try await HostedWindows.run("the planted case", releaseDeadline: .zero) {
-                let window = HostedWindows.offscreen(Self.window())
-                window.title = "Taken"
-                kept = window
-                let moved = try #require(NSEvent.otherEvent(
-                    with: .appKitDefined, location: .zero, modifierFlags: [], timestamp: 0,
-                    windowNumber: window.windowNumber, context: nil,
-                    subtype: NSEvent.EventSubtype.windowMoved.rawValue, data1: 0, data2: 0))
-                NSApp.postEvent(moved, atStart: false)
-            }
-        } matching: { issue in
-            let said = String(describing: issue)
-            return said.contains("still holds a window")
-                && said.contains("\"Taken\"")
-                && said.contains("in order: closed, then window moved taken off the queue unsent")
+    @Test("a window whose window moved event its close took off the queue unsent, and which is still alive, is named as one macOS holds, without failing the case")
+    func aWindowWhoseMovedEventWasTakenOffIsReportedNotFailed() async throws {
+        var said: [String] = []
+        var stillAlive: HostedWindow?
+        try await HostedWindows.run("the planted case", releaseDeadline: .zero, report: { said.append($0) }) {
+            let window = HostedWindows.offscreen(Self.window())
+            window.title = "Taken"
+            stillAlive = window
+            let moved = try #require(NSEvent.otherEvent(
+                with: .appKitDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil,
+                subtype: NSEvent.EventSubtype.windowMoved.rawValue, data1: 0, data2: 0))
+            NSApp.postEvent(moved, atStart: false)
         }
-        #expect(kept?.hadWindowMovedEvent == false, "a window moved event taken off unsent was counted as sent")
-        kept = nil
+        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
+        let line = said.first ?? ""
+        #expect(line.hasPrefix("Held by macOS, not failed: the planted case") && line.contains("\"Taken\""),
+                "the report names neither the case nor the window: \(line)")
+        #expect(line.contains("in order: closed, then window moved taken off the queue unsent"),
+                "the report does not say the window moved event was taken off after the close: \(line)")
+        #expect(stillAlive?.isVisible == false, "the window was left open as well as alive")
+        stillAlive = nil
     }
 
     @Test("a window showing a PDF page is released without PDFKit drawing the page through a value that is not a number")

@@ -33,9 +33,10 @@
 //
 // BUT A WINDOW MACOS HOLDS IS NAMED IN THE RUN'S OUTPUT, NOT FAILED. Once AppKit's
 // own event loop has handed a window off every display its window moved event,
-// AppKit holds it for good and nothing a case can do lets it go (see
-// `HostedWindow.close`). `HostedWindow` notes that dispatch as it happens, and a
-// window still alive that had it is reported, not failed. A window held both by
+// AppKit holds it for good and nothing a case can do lets it go, and CI's runner
+// holds it even when `HostedWindow.close` took the event off the queue unsent.
+// `HostedWindow` notes the event, sent or taken, and a window still alive that
+// had it is reported, not failed. A window held both by
 // the case's code and by AppKit reads as AppKit's, so a case that keeps its window
 // up long enough for that event is only reported for what its code holds.
 //
@@ -108,7 +109,7 @@ enum HostedWindows {
 
     /// Runs one case under its own scope, then closes what it put up and fails it
     /// for any other window it left open and for any window it made still held,
-    /// except one AppKit handed its window moved event, which macOS holds itself
+    /// except one AppKit queued its window moved event, which macOS holds itself
     /// and which is reported through `report` instead.
     @MainActor
     static func run(_ test: String, releaseDeadline: Duration = HostedWindows.releaseDeadline,
@@ -219,8 +220,8 @@ enum HostedWindows {
             if window.hadWindowMovedEvent {
                 report("""
                     Held by macOS, not failed: \(scope.test) made a window still alive \(waited) after it ended: \
-                    \(describe(window)). AppKit handed it its window moved event while it was up off every display, \
-                    and holds every window it has done that to (ovation#1056). \(window.appKitEventsSaid)
+                    \(describe(window)). AppKit queued it its window moved event while it was up off every display, \
+                    and can hold every window it has done that to (ovation#1056). \(window.appKitEventsSaid)
                     """)
                 continue
             }
@@ -267,7 +268,7 @@ enum HostedWindows {
 /// titled window, and a borderless one cannot become key.
 ///
 /// Each one is noted, weakly, by the case it is made in, so the case is failed if
-/// it is still held once the case has ended, unless AppKit handed it its window
+/// it is still held once the case has ended, unless AppKit queued it its window
 /// moved event, when it is reported instead.
 class HostedWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
@@ -282,9 +283,9 @@ class HostedWindow: NSWindow {
         HostedWindows.current?.made.add(self)
     }
 
-    /// Whether AppKit's own event loop has handed this window its window moved
-    /// event, after which macOS holds it for good (see `close`). Only a dispatch
-    /// sets it: `close` takes queued events off without sending them.
+    /// Whether AppKit queued this window its window moved event, whether its event
+    /// loop then sent it or `close` took it off the queue unsent: either way macOS
+    /// may hold the window for good (see `close`).
     private(set) var hadWindowMovedEvent = false
 
     /// What became of each event of AppKit's own kind for this window, and when it
@@ -337,14 +338,21 @@ class HostedWindow: NSWindow {
         }
     }
 
-    /// Closes the window, then takes off the app's queue the events AppKit queued
-    /// for it, putting every other one back in the order it came.
+    /// Lets go of every PDF page it shows, closes the window, then takes off the
+    /// app's queue the events AppKit queued for it, putting every other one back in
+    /// the order it came.
+    ///
+    /// THE PAGES FIRST, because a page view released with its window still showing
+    /// its document had PDFKit's tile pool draw the page through a transform that is
+    /// not a number, which the push gate refuses (measured 2026-12-22).
     ///
     /// A WINDOW OFF EVERY DISPLAY GETS A WINDOW MOVED EVENT about a tenth of a
     /// second after it is placed there, and once the test host's own event loop has
     /// dispatched that event the window is never released. Taken off the queue
-    /// first, it holds nothing. Only AppKit's own kind of event is taken, so the
-    /// presses and releases `RealClick` posts and takes itself stay queued.
+    /// first, it was released on Dan's Mac, but CI's runner held it all the same
+    /// (run on d4af4fd), so a window whose event was taken is counted as one macOS
+    /// may hold. Only AppKit's own kind of event is taken, so the presses and
+    /// releases `RealClick` posts and takes itself stay queued.
     override func close() {
         if let content = contentView { Self.letGoOfPages(in: content) }
         super.close()
@@ -353,6 +361,7 @@ class HostedWindow: NSWindow {
         while let event = NSApp.nextEvent(matching: .appKitDefined, until: .distantPast, inMode: .default,
                                           dequeue: true) {
             if event.window === self {
+                if event.subtype == .windowMoved { hadWindowMovedEvent = true }
                 steps.append(.taken(Self.name(of: event.subtype)))
                 continue
             }
@@ -370,7 +379,7 @@ class HostedWindow: NSWindow {
 
 /// Closes every window a case put up however it ends, and fails a case that leaves
 /// any other window open or any `HostedWindow` it made still held once released,
-/// apart from one AppKit handed its window moved event, which is reported. Carried
+/// apart from one AppKit queued its window moved event, which is reported. Carried
 /// by every hosted suite.
 struct LeavesNoWindow: SuiteTrait, TestTrait, TestScoping {
     var isRecursive: Bool { true }
@@ -389,6 +398,6 @@ struct LeavesNoWindow: SuiteTrait, TestTrait, TestScoping {
 extension Trait where Self == LeavesNoWindow {
     /// Closes every window a case put up however it ends, and fails a case that
     /// leaves any other window open or any `HostedWindow` it made still held, apart
-    /// from one AppKit handed its window moved event, which is reported.
+    /// from one AppKit queued its window moved event, which is reported.
     static var leavesNoWindow: Self { LeavesNoWindow() }
 }
