@@ -1750,7 +1750,7 @@ struct InvoiceScreenView: View {
     /// refusal sits beside the action rather than replacing it: a greyed control
     /// with no reason is a dead control (L109).
     private var foot: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
+        HStack(alignment: .center, spacing: FootBand.gap) {
             // ovation#473. WHEN IT WAS WRITTEN AND WHEN IT IS DUE, and the second
             // is a control. PRD 5.7 makes the due date overridable per invoice and
             // the app printed it as text, so the one thing the requirement says can
@@ -1763,6 +1763,9 @@ struct InvoiceScreenView: View {
                            // screen and the panel would open later, unasked.
                            askAnotherDate: canAskAnotherDate
                                ? { askForADate { anotherDateIsOpen = true } } : nil)
+                // The date keeps its whole width so the sentence beside it wraps instead (ovation#930).
+                .fixedSize()
+                .reportsFootPlace(asDate: true)
             Spacer(minLength: 0)
             // ovation#1015, PRD 13d. FIRST OF THE ACTIONS, whatever the foot's own.
             FootMenuWords(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
@@ -1779,12 +1782,14 @@ struct InvoiceScreenView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(OvationPalette.quiet)
                         .multilineTextAlignment(.trailing)
+                        .reportsFootPlace(asDate: false)
                 }
                 if let refusedReview {
                     Text(refusedReview)
                         .font(.system(size: 13))
                         .foregroundStyle(OvationPalette.soft)
                         .multilineTextAlignment(.trailing)
+                        .reportsFootPlace(asDate: false)
                 }
                 reviewWord
             case .recordPayment:
@@ -1818,8 +1823,11 @@ struct InvoiceScreenView: View {
                 EmptyView()
             }
         }
+        .frame(minHeight: FootBand.line)
         .padding(.horizontal, Column.sideMargin)
-        .padding(.vertical, 12)
+        .padding(.top, FootBand.rule + FootBand.above)
+        .padding(.bottom, FootBand.below)
+        .background(OvationPalette.sunk)
         .overlay(alignment: .top) { Divider().overlay(OvationPalette.rule) }
     }
 

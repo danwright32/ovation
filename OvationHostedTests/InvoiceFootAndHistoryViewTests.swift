@@ -115,6 +115,67 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(!said.contains("Send a copy"))
     }
 
+    // MARK: the foot's date on one line (ovation#930)
+
+    private final class SeenFoot { var laid = InvoiceScreenView.FootLaid() }
+
+    @MainActor
+    private static func footLaid(of view: InvoiceScreenView, at width: CGFloat) -> InvoiceScreenView.FootLaid {
+        let seen = SeenFoot()
+        let measured = view
+            .frame(width: width, height: 560)
+            .onPreferenceChange(InvoiceScreenView.FootLaidKey.self) { seen.laid = $0 }
+        let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 560),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: measured)
+        HostedWindows.offscreen(window)
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        window.close()
+        return seen.laid
+    }
+
+    @MainActor
+    private static func unwrapped(_ view: some View) -> CGSize {
+        NSHostingController(rootView: view.fixedSize())
+            .sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
+    }
+
+    private static var longestRefusal: String {
+        let said = InvoiceRefusal.allCases.map(ReviewGate.sentence(for:))
+            + InvoiceDocument.Refusal.allCases.map(ReviewGate.sentence(forCannotBeDrawn:))
+        return said.max { $0.count < $1.count } ?? ""
+    }
+
+    @Test("at the narrowest width the invoice is laid out at, the foot's date stays on one line and the longest refusal wraps beside it")
+    @MainActor
+    func theFootsDateStaysOnOneLine() throws {
+        let invoice = Self.sent(try Self.context())
+        invoice.recordSendState(.notSent)
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed,
+                                               launch: .notConfirmed,
+                                               today: Self.today, documentsRoot: nil)
+        let refusal = try #require(presenter.refusalAtTheFoot)
+        #expect(refusal == Self.longestRefusal, "the fixture's refusal is not the longest the foot can say")
+        let narrowest = InvoiceScreenView.HistoryLayout.narrowestInvoice
+
+        let laid = Self.footLaid(of: InvoiceScreenView(presenter: presenter, close: {}, review: {}), at: narrowest)
+
+        let date = try #require(laid.date, "the foot reported no date, so nothing was measured")
+        let oneLine = Self.unwrapped(DueDateControl(issued: presenter.issued, due: presenter.due,
+                                                    choices: presenter.dueChoices))
+        #expect(date.height <= oneLine.height + 0.5,
+                "the date is \(date.height) points tall where one line is \(oneLine.height)")
+        #expect(date.width >= oneLine.width - 0.5,
+                "the date was given \(date.width) points and needs \(oneLine.width)")
+        let sentence = try #require(laid.sentences.first, "the foot reported no sentence beside the date")
+        let sentenceLine = Self.unwrapped(Text(refusal).font(.system(size: 13))).height
+        #expect(sentence.height > sentenceLine * 1.5,
+                "the refusal fit on one line, so the case never made the date compete for room")
+        #expect(sentence.minX >= date.maxX, "the refusal at \(sentence) overlaps the date at \(date)")
+    }
+
     // MARK: the Edit menu's actions in the foot (ovation#1015, PRD 13d and 13e)
 
     /// The words drawn on the screen, in the order they are drawn, of the ones this
