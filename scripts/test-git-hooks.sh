@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "git hooks tests" 126
+harness_begin "git hooks tests" 127
 
 INSTALLER="scripts/install-git-hooks.sh"
 HOOK="scripts/git-hooks/pre-push"
@@ -351,6 +351,8 @@ check "and the refusal says the repair could not set it back, and why" \
     "$(printf '%s\n' "$OUT1157D" | grep -c 'could not set it back\|outranks the')" "2"
 check "and never claims the gate set it back" \
     "$(printf '%s\n' "$OUT1157D" | grep -c 'set it back themselves')" "0"
+check "and names the outranking setting as the thing to remove, never the file it outranks" \
+    "$(printf '%s\n' "$OUT1157D" | grep -c 'GIT_CONFIG_COUNT'):$(printf '%s\n' "$OUT1157D" | grep -c 'Set it by hand')" "1:0"
 
 # ---------------------------------------------------------------------------
 # AND THE PLATFORM BEHAVIOUR THE FIX RESTS ON IS MEASURED, NOT TRUSTED (L82).

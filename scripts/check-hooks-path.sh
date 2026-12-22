@@ -88,12 +88,27 @@ if [ -n "$THEIRS" ] && [ "$THEIRS" = "$OURS" ] && [ "$TAIL" = "git-hooks" ]; the
             echo "REPAIRED: core.hooksPath was an absolute path to this repository's own hooks, and is $WANT again, so each checkout runs its own."
             exit 0
         fi
+        STILL="$(git config --show-scope --get core.hooksPath 2>/dev/null)"
         echo "REFUSED: core.hooksPath is an absolute path into a checkout of this repository,"
         echo "    and this check could not set it back to $WANT. git still reads:"
-        echo "    $(git config --show-scope --get core.hooksPath 2>/dev/null)"
-        echo "    A setting given on the command line or in the environment outranks the"
-        echo "    repository's own, or the repository's config file could not be written."
-        echo "    Set it by hand from the main checkout: git config core.hooksPath $WANT"
+        echo "    $STILL"
+        # Each scope has its own remedy, measured with git config --show-scope: a
+        # setting from GIT_CONFIG_COUNT or -c reads as "command", and writing the
+        # repository's file again would change nothing while it is there.
+        case "$STILL" in
+            command*)
+                echo "    A setting given in the environment (GIT_CONFIG_COUNT and its keys) or on"
+                echo "    the command line (-c) outranks the repository's own. Remove it there."
+                ;;
+            worktree*)
+                echo "    This worktree's own config sets it, which outranks the repository's."
+                echo "    Remove it there: git config --worktree --unset core.hooksPath"
+                ;;
+            *)
+                echo "    The repository's config file could not be written."
+                echo "    Set it by hand from the main checkout: git config core.hooksPath $WANT"
+                ;;
+        esac
         exit 1
     fi
     echo "REFUSED: core.hooksPath is an absolute path into a checkout of this repository:"
