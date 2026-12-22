@@ -59,6 +59,8 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 . "${REPO_ROOT}/scripts/lib/require.sh" 2>/dev/null || { echo "REFUSED: scripts/lib/require.sh is missing, so nothing was checked." >&2; exit 2; }
 require_lib "${REPO_ROOT}/scripts/lib/vendor-copy.sh"
 . "${REPO_ROOT}/scripts/lib/vendor-copy.sh"
+require_lib "${REPO_ROOT}/scripts/lib/design-score-suite.sh"
+. "${REPO_ROOT}/scripts/lib/design-score-suite.sh"
 TOOLS="${DESIGN_SCORE_TOOLS:-${HOME}/.claude/skills/design-rounds/score}"
 ADAPTER="${REPO_ROOT}/vendor/design-score/DesignScoreCapture.swift"
 REPO_SLUG="danwright32/ovation"
@@ -84,9 +86,8 @@ done
 case "${DESIGN}" in /*) ;; *) DESIGN="${REPO_ROOT}/${DESIGN}" ;; esac
 [ -f "${DESIGN}" ] || no_score "there is no settled design at ${DESIGN#"${REPO_ROOT}"/}; make it with the design rounds skill's make-settled.py"
 
-# invoice-list -> InvoiceListDesignScoreTests
-SUITE="$(awk -F- '{ for (i = 1; i <= NF; i++) printf "%s%s", toupper(substr($i, 1, 1)), substr($i, 2) }' <<< "${SCREEN}")DesignScoreTests"
-grep -rqsE "struct ${SUITE}([^A-Za-z0-9_]|$)" "${REPO_ROOT}/OvationHostedTests" \
+SUITE="$(design_score_suite "${SCREEN}")"
+design_score_suite_drawn "${SUITE}" "${REPO_ROOT}/OvationHostedTests" \
   || no_score "no snapshot suite draws ${SCREEN}: add ${SUITE} to OvationHostedTests/DesignScore, drawing each of its frames from the committed fixture"
 
 for tool in capture-web.mjs design_score.py swiftui/DesignScoreTests/DesignScoreCapture.swift; do
