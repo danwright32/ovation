@@ -17,10 +17,11 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 33
+harness_begin "settled design check tests" 41
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
+require_target "scripts/lib/design-score-suite.sh"
 require_target "vendor/design-rounds/design_file.py"
 require_target "vendor/design-rounds/check-decision-map.py"
 HAND_DRAWN="docs/design/clients.html"
@@ -29,7 +30,16 @@ harness_temp_dir WORK
 
 # No skill folder, so only the vendored copies can answer, unless a case names one.
 NO_SKILL="$WORK/no-skill"
-run_on() { OVATION_SETTLED_ROOT="$1" OVATION_DESIGN_ROUNDS="${SKILL:-$NO_SKILL}" "./$TARGET" 2>&1; }
+# A suite drawing each design the cases settle, so only the cases about suites meet a
+# design no suite draws.
+SUITES="$WORK/suites"
+mkdir -p "$SUITES/DesignScore"
+printf '@MainActor\nstruct SettledDesignScoreTests {}\nstruct ClientsDesignScoreTests {}\n' \
+    > "$SUITES/DesignScore/Drawn.swift"
+run_on() {
+    OVATION_SETTLED_ROOT="$1" OVATION_DESIGN_ROUNDS="${SKILL:-$NO_SKILL}" \
+        OVATION_DESIGN_SCORE_SUITES="${DRAWN:-$SUITES}" "./$TARGET" 2>&1
+}
 
 # seal <page> <out>: the page with the seal line added, as make-settled.py adds it.
 seal() {
@@ -190,6 +200,38 @@ OUT="$(run_on "$EMPTY")"; ST=$?
 check "and so is the decision map's copy" \
     "$ST $(grep -c '^REFUSED: vendor/design-rounds/check-decision-map.py differs' <<< "$OUT")" "1 1"
 unset SKILL
+
+# EVERY SETTLED DESIGN IS DRAWN BY A SCORE SUITE (ovation#1172). design-score.sh gives no
+# score for a design no <Screen>DesignScoreTests draws, and nothing else said so, so a
+# design could be settled and never scored. The suite is found by design-score.sh's own
+# rule, scripts/lib/design-score-suite.sh.
+UNDRAWN="$WORK/undrawn"
+mkdir -p "$UNDRAWN"
+cp "$GOOD/settled.html" "$UNDRAWN/settled.html"
+cp "$GOOD/settled.html" "$UNDRAWN/team-capacity.html"
+OUT="$(run_on "$UNDRAWN")"; ST=$?
+check "a settled design no score suite draws is refused" "$ST" "1"
+check "naming the design and the suite it needs" \
+    "$(grep -c '^REFUSED: team-capacity.html: no score suite draws it; add TeamCapacityDesignScoreTests' <<< "$OUT")" "1"
+check "and not the design a suite draws" "$(grep -c '^REFUSED: settled.html' <<< "$OUT")" "0"
+NEAR="$WORK/near-suites"
+mkdir -p "$NEAR"
+printf 'struct TeamCapacityDesignScoreTestsHelper {}\n// struct of TeamCapacity\n' > "$NEAR/Near.swift"
+cp "$SUITES/DesignScore/Drawn.swift" "$NEAR/"
+OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
+check "a struct whose name only starts with the suite's does not count as drawing it" \
+    "$ST $(grep -c '^REFUSED: team-capacity.html: no score suite' <<< "$OUT")" "1 1"
+printf 'struct TeamCapacityDesignScoreTests {}\n' > "$NEAR/Near.swift"
+OUT="$(DRAWN="$NEAR" run_on "$UNDRAWN")"; ST=$?
+check "the design passes once its suite is there" "$ST" "0"
+OUT="$(DRAWN="$WORK/no-suites" run_on "$GOOD")"; ST=$?
+check "a suites folder that is not there is a fault in the check, not a refused design" \
+    "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+OUT="$(OVATION_SETTLED_ROOT="$GOOD" OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1)"; ST=$?
+check "with no suites folder named it reads OvationHostedTests, where no Settled suite is" \
+    "$ST $(grep -c '^REFUSED: settled.html: no score suite draws it; add SettledDesignScoreTests to OvationHostedTests/DesignScore' <<< "$OUT")" "1 1"
+check "the committed settled designs are each drawn by a suite" \
+    "$(OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1 | grep -c 'no score suite')" "0"
 
 COPIES="$WORK/copies"
 mkdir -p "$COPIES"

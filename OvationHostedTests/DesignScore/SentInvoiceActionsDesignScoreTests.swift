@@ -7,14 +7,17 @@
 // snapshot can only draw a picture's chrome. So SentInvoiceActions/chrome-picture.mjs
 // draws the settled file's own frame with the window's main area emptied, and writes
 // that picture, the slot and the window it measured into SentInvoiceActions/built.json,
-// which is the spec this reads.
+// which is the spec this reads. SentInvoiceActions/settled.json is the round's own spec.
 //
-// THE FRAMES AND DECISIONS ARE READ FROM THE SETTLED FILE ITSELF, its design-frames and
-// decision-map blocks, because the round's own spec was never committed with it.
+// EVERY FRAME, DECISION AND VARIANT IS READ FROM THE DESIGN BEING SCORED, the file the
+// capture names, because the design is settled again in later rounds (ovation#1080), and
+// a frame this suite did not know of would otherwise be drawn as another frame.
 //
 // WHAT IS DRAWN IN THE SLOT IS THE INVOICE SCREEN ITSELF, built from a store holding the
 // fixture's invoice, sent on 12 Sep for 691.36 with 555.26 paid by check, and given
-// every control the shell gives a sent invoice, so its foot draws what Dan sees.
+// every control the shell gives a sent invoice, so its foot draws what Dan sees. A
+// variant's `narrow` opens the history pane, which leaves the invoice its narrowest
+// width, and `warning` says the refusal the design draws for Remind.
 //
 // TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so the
 // picture half of a screen made of words cannot reach 100% however it is built.
@@ -46,6 +49,7 @@ struct SentInvoiceActionsDesignScoreTests {
 
     static let specPath = "OvationHostedTests/DesignScore/SentInvoiceActions/built.json"
     static let designPath = "docs/design/settled/sent-invoice-actions.html"
+    static let roundPath = "OvationHostedTests/DesignScore/SentInvoiceActions/settled.json"
 
     /// The decisions checked here. D3 and D4 are proved by
     /// `InvoiceFootAndHistoryViewTests`, and D5 rests on the picture.
@@ -57,28 +61,50 @@ struct SentInvoiceActionsDesignScoreTests {
     private static let noon = Date(timeIntervalSince1970: 1_791_302_400)  // 6 Oct 2026
     private static let today = BusinessDate.stamping(noon)
 
-    /// What the settled design itself says of its frames and decisions.
+    /// What a settled design says of its frames, their variants and its decisions.
     @MainActor
     private struct Settled {
-        let frames: [(id: String, width: Int)]
+        struct Frame {
+            let id: String
+            let width: Int
+            let narrow: Bool
+            let warning: Bool
+        }
+        let frames: [Frame]
         /// The decisions checked on each frame, by the frame's id.
         let decisions: [String: [String]]
 
+        /// The committed design.
         init(beside spec: DesignScoreSpec) throws {
-            let repository = spec.fixtureURL.deletingLastPathComponent()
-                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            let page = try String(contentsOf: repository.appending(path: SentInvoiceActionsDesignScoreTests.designPath),
-                                  encoding: .utf8)
+            try self.init(SentInvoiceActionsDesignScoreTests.repository(beside: spec)
+                .appending(path: SentInvoiceActionsDesignScoreTests.designPath))
+        }
+
+        init(_ url: URL) throws {
+            let page = try String(contentsOf: url, encoding: .utf8)
+            func between(_ opening: String, _ closing: String) throws -> Substring {
+                let start = try #require(page.range(of: opening), "\(url.lastPathComponent) holds no \(opening)")
+                let end = try #require(page.range(of: closing, range: start.upperBound..<page.endIndex))
+                return page[start.upperBound..<end.lowerBound]
+            }
+            func json(_ text: Substring) throws -> [String: Any] {
+                try #require(try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+            }
             func block(_ id: String) throws -> [String: Any] {
-                let opening = "<script type=\"application/json\" id=\"\(id)\">"
-                let start = try #require(page.range(of: opening), "the settled design holds no \(id) block")
-                let end = try #require(page.range(of: "</script>", range: start.upperBound..<page.endIndex))
-                return try #require(try JSONSerialization.jsonObject(
-                    with: Data(page[start.upperBound..<end.lowerBound].utf8)) as? [String: Any])
+                try json(between("<script type=\"application/json\" id=\"\(id)\">", "</script>"))
+            }
+            // Each frame's variant, as make-settled.py writes it for the builder: a JSON
+            // string per frame id.
+            var variants: [String: [String: Any]] = [:]
+            for (id, value) in try json(between("var DR_VARIANTS = ", ";\n")) {
+                guard let text = value as? String else { continue }
+                variants[id] = try json(Substring(text))
             }
             frames = try #require(try block("design-frames")["frames"] as? [[String: Any]]).compactMap { frame in
                 guard let id = frame["id"] as? String, let width = frame["width"] as? Int else { return nil }
-                return (id, width)
+                let variant = variants[id] ?? [:]
+                return Frame(id: id, width: width, narrow: variant["narrow"] as? Bool ?? false,
+                             warning: variant["warning"] as? Bool ?? false)
             }
             var checked: [String: [String]] = [:]
             for decision in try #require(try block("decision-map")["decisions"] as? [[String: Any]]) {
@@ -87,6 +113,21 @@ struct SentInvoiceActionsDesignScoreTests {
             }
             decisions = checked
         }
+    }
+
+    /// The repository this file is in.
+    private static func repository(beside spec: DesignScoreSpec) -> URL {
+        spec.fixtureURL.deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    }
+
+    /// The design the capture was drawn from, which `--design` may name in place of the
+    /// committed one.
+    private static func scored(_ folder: URL) throws -> URL {
+        let capture = try #require(try JSONSerialization.jsonObject(
+            with: Data(contentsOf: folder.appending(path: "capture.json"))) as? [String: Any])
+        return URL(fileURLWithPath: try #require(capture["designFile"] as? String,
+                                                 "the capture names no design file"))
     }
 
     private static func day(_ key: String) throws -> BusinessDate {
@@ -134,15 +175,23 @@ struct SentInvoiceActionsDesignScoreTests {
     }
 
     /// The invoice screen with every control the shell gives a sent invoice, so each
-    /// word in its foot is drawn as Dan sees it.
-    private static func screen(_ presenter: InvoiceScreenPresenter) -> InvoiceScreenView {
+    /// word in its foot is drawn as Dan sees it, in the state the frame's variant names.
+    /// The warning is the review's own sentence for no contact details, the one the
+    /// design draws.
+    private static func screen(_ presenter: InvoiceScreenPresenter, narrow: Bool = false,
+                               warning: Bool = false) -> InvoiceScreenView {
         InvoiceScreenView(
             presenter: presenter, close: {},
             setDueDate: { _ in },
             payment: .init(open: {}, record: { _ in }, close: {}, markCleared: { _ in }),
             resend: { _ in },
+            refusedResend: warning ? ReviewGate.sentence(for: .contactDetailsNotSet) : nil,
             menuActions: [.editAndResend: {}, .cancel: {}],
-            history: .init(isOpen: false, marked: [], toggle: {}, openPDF: { _ in }))
+            history: .init(isOpen: narrow, marked: [], toggle: {}, openPDF: { _ in }))
+    }
+
+    private static func screen(_ presenter: InvoiceScreenPresenter, _ frame: Settled.Frame) -> InvoiceScreenView {
+        screen(presenter, narrow: frame.narrow, warning: frame.warning)
     }
 
     /// The design's checks for D1 and D2, read off the drawn screen.
@@ -163,7 +212,7 @@ struct SentInvoiceActionsDesignScoreTests {
         ]
     }
 
-    @Test("the built spec names the picture of the design's own window, its main area, and the round's fixture, width and frame")
+    @Test("the built spec names the picture of the design's own window, its main area, and the round's fixture, width and frames")
     func readsTheSpec() throws {
         let spec = try DesignScoreSpec(Self.specPath)
         #expect(spec.chromeSize.width == 1112)
@@ -171,9 +220,14 @@ struct SentInvoiceActionsDesignScoreTests {
         #expect(spec.window == CGRect(x: 24, y: 24, width: 1064, height: 560))
         #expect(try spec.fixture(SentInvoiceActionsFixture.self).number == "1042")
 
+        let round = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf:
+            Self.repository(beside: spec).appending(path: Self.roundPath))) as? [String: Any])
+        #expect(round["fixture"] as? String == spec.fixtureURL.lastPathComponent)
+
         let settled = try Settled(beside: spec)
-        #expect(settled.frames.map(\.id) == ["f1"])
-        #expect(settled.frames.first?.width == Int(spec.chromeSize.width))
+        let first = try #require(settled.frames.first)
+        #expect(first.id == "f1" && !first.narrow && !first.warning)
+        #expect(settled.frames.allSatisfy { $0.width == Int(spec.chromeSize.width) })
         #expect(Self.builtHere.allSatisfy { id in settled.decisions["f1"]?.contains(id) == true },
                 "a decision this suite checks is on no frame of the settled design")
     }
@@ -197,26 +251,36 @@ struct SentInvoiceActionsDesignScoreTests {
         }
         let spec = try DesignScoreSpec(Self.specPath)
         let fixture = try spec.fixture(SentInvoiceActionsFixture.self)
-        let settled = try Settled(beside: spec)
+        let settled = try Settled(try Self.scored(folder))
+        let frames = Dictionary(uniqueKeysWithValues: settled.frames.map { ($0.id, $0) })
         let presenter = try Self.sentWithMoneyOwed(fixture)
 
         var unread: [String] = []
         try DesignScoreCapture.capture(
             folder: folder,
             build: "InvoiceScreenView for a sent invoice with money owed",
-            view: { _ in spec.framed(Self.screen(presenter)) },
-            checks: { frame in
-                var checks: [DesignScoreCheck] = []
-                do {
-                    checks = try Self.checks(Self.screen(presenter))
-                } catch {
-                    unread.append("\(frame): \(error)")
+            view: { id in
+                guard let frame = frames[id] else {
+                    unread.append("\(id): not a frame of \(Self.designPath)")
+                    return spec.framed(Color.clear)
                 }
-                let unbuilt = (settled.decisions[frame] ?? []).filter { id in !checks.contains { $0.id == id } }
+                return spec.framed(Self.screen(presenter, frame))
+            },
+            checks: { id in
+                let owed = settled.decisions[id] ?? []
+                var checks: [DesignScoreCheck] = []
+                if let frame = frames[id] {
+                    do {
+                        checks = try Self.checks(Self.screen(presenter, frame)).filter { owed.contains($0.id) }
+                    } catch {
+                        unread.append("\(id): \(error)")
+                    }
+                }
+                let unbuilt = owed.filter { decision in !checks.contains { $0.id == decision } }
                 return checks + unbuilt.map {
                     DesignScoreCheck($0, ok: false, detail: "not read by this suite, which checks \(Self.builtHere)")
                 }
             })
-        #expect(unread.isEmpty, "the frame could not be read: \(unread)")
+        #expect(unread.isEmpty, "a frame could not be drawn or read: \(unread)")
     }
 }
