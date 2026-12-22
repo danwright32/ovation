@@ -131,6 +131,7 @@ struct KeptPDFWalkTests {
         #expect(message.sentAt == Self.foundAt)
         #expect(message.subject == nil, "a reminder would take a subject no thread of Gmail's carries")
         #expect(message.messageID == nil)
+        #expect(message.gmailMessageID == "found-1", "the message found is matched to no row, so a resend could take it")
     }
 
     /// A message found from before the send began is not the one that kept the PDF, so
@@ -211,7 +212,7 @@ struct KeptPDFWalkTests {
             case .correctionFound:
                 let recorder = SentFolderRecorder(modelContainer: container)
                 let lost = try #require(try await recorder.correctionsToCheck().first)
-                _ = try await recorder.settleCorrection(lost, foundAt: foundAt, now: foundAt)
+                _ = try await recorder.settleCorrection(lost, foundAt: foundAt, gmailMessageID: "gm-found-correction", now: foundAt)
             default: break
             }
 
@@ -236,7 +237,7 @@ struct KeptPDFWalkTests {
             let recorder = SentFolderRecorder(modelContainer: container)
             let waiting = try #require(try await recorder.resendsToCheck().first)
             _ = try await recorder.settleResend(waiting, as: .found(at: foundAt, gmailThreadID: "thread-found",
-                                                                    messageID: "<found@messages.example>"))
+                                                                    messageID: "<found@messages.example>", gmailMessageID: "gm-found"))
         }
     }
 

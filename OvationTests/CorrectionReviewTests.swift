@@ -574,7 +574,7 @@ struct CorrectionReviewTests {
         let correction = try #require(read.correction)
         let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"],
                                    sentAt: CorrectionWorld.now, subject: "Corrected invoice 1042",
-                                   gmailThreadID: nil, messageID: nil, document: nil,
+                                   gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil,
                                    figures: CorrectionSettlement(of: read)?.figures)
         accepted.establishedBy = .gmailAccepted
         context.insert(accepted)

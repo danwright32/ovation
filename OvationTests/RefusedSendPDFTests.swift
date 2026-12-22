@@ -249,7 +249,7 @@ struct RefusedSendPDFTests {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
         let message = SentMessage(kind: .invoice, recipients: [address], sentAt: later, subject: "Invoice 1123",
-                                  gmailThreadID: nil, messageID: nil, document: nil, figures: nil)
+                                  gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         context.insert(message)
         message.invoice = invoice
         try context.save()

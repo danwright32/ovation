@@ -48,13 +48,13 @@ struct SentFolderMatchTests {
             "t1": Self.message("t1", labels: ["SENT"], headers: [("To", "dan.own@icloud.example")]),
         ])
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .noSentMessage)
         #expect(reading.candidates.map(\.acceptedAsSent) == [true])
         #expect(reading.candidates.map(\.addressedToTheClient) == [false])
         // The control: the same mailbox read for nobody in particular finds a send.
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, recorded: .none, from: mailbox).verdict
             == .sentByUser(messageID: "t1", at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
 
@@ -66,7 +66,7 @@ struct SentFolderMatchTests {
                                  headers: [("To", "dan.own@icloud.example")]),
         ])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .sentByUser(messageID: "real", at: Date(timeIntervalSince1970: 1_794_592_800)))
     }
 
@@ -81,7 +81,7 @@ struct SentFolderMatchTests {
     func theClientAmongTheRecipientsCounts(headers: [(name: String, value: String)]) async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: headers)])
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_506_400)))
         #expect(reading.candidates.map(\.addressedToTheClient) == [true])
@@ -94,7 +94,7 @@ struct SentFolderMatchTests {
             ("To", "dan.own@icloud.example"), ("Reply-To", "booker@client.example"),
         ])])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .noSentMessage)
     }
 
@@ -109,7 +109,7 @@ struct SentFolderMatchTests {
         }
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: headers)])
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .couldNotDetermine(.recipientsMissing(messageID: "m1")))
         #expect(reading.candidates.map(\.addressedToTheClient) == [nil])
@@ -126,7 +126,7 @@ struct SentFolderMatchTests {
         let mailbox = FakeMailbox(ids: [], messages: [:])
 
         _ = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                 sentSince: Self.attemptBegan, from: mailbox)
+                                                 sentSince: Self.attemptBegan, recorded: .none, from: mailbox)
 
         #expect(await mailbox.queries == [#"{in:sent in:drafts} "Corrected invoice 1123""#])
         #expect(SentFolderMatch.correctionQuery(for: 1_123) != SentFolderMatch.query(for: 1_123))
@@ -137,7 +137,7 @@ struct SentFolderMatchTests {
         let mailbox = FakeMailbox(ids: ["c1"], messages: ["c1": Self.message("c1", labels: ["SENT"], at: Self.later)])
 
         let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                           sentSince: Self.attemptBegan, from: mailbox)
+                                                           sentSince: Self.attemptBegan, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .sentByUser(messageID: "c1", at: Date(timeIntervalSince1970: 1_794_592_800)))
     }
@@ -149,7 +149,7 @@ struct SentFolderMatchTests {
         let mailbox = FakeMailbox(ids: ["old"], messages: ["old": Self.message("old", labels: ["SENT"], at: Self.earlier)])
 
         let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                           sentSince: Self.attemptBegan, from: mailbox)
+                                                           sentSince: Self.attemptBegan, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .noSentMessage)
         #expect(reading.candidates.map(\.acceptedAsSent) == [true], "the earlier correction was not read and accepted as sent, so nothing shows the send's start set it aside")
@@ -164,7 +164,7 @@ struct SentFolderMatchTests {
         let mailbox = FakeMailbox(ids: ["c1"], messages: ["c1": message])
 
         let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                           sentSince: Self.attemptBegan, from: mailbox)
+                                                           sentSince: Self.attemptBegan, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .noSentMessage)
     }
@@ -179,7 +179,7 @@ struct SentFolderMatchTests {
             "d1": Self.message("d1", labels: ["DRAFT"], headers: nil),
         ])
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, from: mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, recorded: .none, from: mailbox)
 
         #expect(reading.candidates.map(\.recipientsRead) == [true, false, nil])
         #expect(reading.candidates.map(\.addressedToTheClient) == [nil, nil, nil])
@@ -191,7 +191,7 @@ struct SentFolderMatchTests {
     func unreadableRecipientsAreRefusedWhoeverIsAskedAbout() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: nil)])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, recorded: .none, from: mailbox).verdict
             == .couldNotDetermine(.recipientsMissing(messageID: "m1")))
     }
 
@@ -202,7 +202,7 @@ struct SentFolderMatchTests {
             "m2": Self.message("m2", labels: ["SENT"]),
         ])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .sentByUser(messageID: "m2", at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
 
@@ -210,7 +210,7 @@ struct SentFolderMatchTests {
     func adraftWithNoRecipientIsStillOnlyADraft() async {
         let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["DRAFT"], headers: nil)])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from: mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .noSentMessage)
     }
 
@@ -219,7 +219,7 @@ struct SentFolderMatchTests {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"])])
 
         #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .client(ClientAddresses(fields: ["", nil])),
-                                           from: mailbox).verdict == .noSentMessage)
+                                           recorded: .none, from: mailbox).verdict == .noSentMessage)
     }
 
     // MARK: sent or a draft (ovation#45)
@@ -228,7 +228,7 @@ struct SentFolderMatchTests {
     func asentMessageEstablishesTheSend() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT", "INBOX"])])
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
@@ -239,7 +239,7 @@ struct SentFolderMatchTests {
     func adraftDoesNotEstablishTheSend() async {
         let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["DRAFT"])])
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .noSentMessage)
         #expect(reading.candidates == [SentFolderCandidate(messageID: "d1", hasLabelIds: true, carriesSent: false,
@@ -251,7 +251,7 @@ struct SentFolderMatchTests {
     func sentAndDraftTogetherIsNotAccepted() async {
         let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["SENT", "DRAFT"])])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict == .noSentMessage)
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict == .noSentMessage)
     }
 
     /// Seen to fail (plan probe 6): a response without `labelIds` is a named refusal,
@@ -260,7 +260,7 @@ struct SentFolderMatchTests {
     func missingLabelIdsIsRefused() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: nil)])
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox)
 
         #expect(reading.verdict == .couldNotDetermine(.labelIdsMissing(messageID: "m1")))
         #expect(reading.candidates.map(\.hasLabelIds) == [false])
@@ -273,7 +273,7 @@ struct SentFolderMatchTests {
             "early": Self.message("early", labels: ["SENT"], at: Self.earlier),
         ])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .sentByUser(messageID: "early", at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
 
@@ -284,7 +284,7 @@ struct SentFolderMatchTests {
             "m2": Self.message("m2", labels: ["SENT"]),
         ])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .sentByUser(messageID: "m2", at: Date(timeIntervalSince1970: 1_794_506_400)))
     }
 
@@ -292,13 +292,13 @@ struct SentFolderMatchTests {
     func asentMessageWithNoMomentIsRefused() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], at: nil)])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .couldNotDetermine(.sentMomentMissing(messageID: "m1")))
     }
 
     @Test("no message at all is no sent message")
     func nothingFoundIsNoSentMessage() async {
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:FakeMailbox(ids: [], messages: [:]))
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: FakeMailbox(ids: [], messages: [:]))
 
         #expect(reading.verdict == .noSentMessage)
         #expect(reading.candidates.isEmpty)
@@ -309,7 +309,7 @@ struct SentFolderMatchTests {
         let mailbox = FakeMailbox(ids: ["m1"], hasMore: true,
                                   messages: ["m1": Self.message("m1", labels: ["SENT"])])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .couldNotDetermine(.moreCandidatesThanRead))
     }
 
@@ -317,7 +317,7 @@ struct SentFolderMatchTests {
     func asearchErrorCouldNotDetermine() async {
         let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 500))
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .couldNotDetermine(.gmailFailed(status: 500)))
     }
 
@@ -326,7 +326,7 @@ struct SentFolderMatchTests {
     func anunreadableAnswerIsItsOwnRefusal() async {
         let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .unreadable)
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .couldNotDetermine(.gmailAnswerUnreadable))
     }
 
@@ -338,7 +338,7 @@ struct SentFolderMatchTests {
             func message(_ id: String) async throws -> Data { throw Unclassed() }
         }
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:ThrowingMailbox()).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: ThrowingMailbox()).verdict
             == .couldNotDetermine(.readingFailed))
     }
 
@@ -346,7 +346,7 @@ struct SentFolderMatchTests {
     func amessageReadErrorCouldNotDetermine() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: [:], messageFailure: .answered(status: 429))
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .couldNotDetermine(.gmailFailed(status: 429)))
     }
 
@@ -354,7 +354,7 @@ struct SentFolderMatchTests {
     func anunreadableMessageCouldNotDetermine() async {
         let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": "not json"])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict
             == .couldNotDetermine(.unreadableMessage(messageID: "m1")))
     }
 
@@ -362,14 +362,14 @@ struct SentFolderMatchTests {
     func anunreachableMailboxIsItsOwnOutcome() async {
         let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable)
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox).verdict == .mailboxUnreachable)
+        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox).verdict == .mailboxUnreachable)
     }
 
     @Test("the search covers Sent and Drafts for the number as Ovation's own subject writes it")
     func thequeryNamesTheNumberAsTheSubjectDoes() async {
         let mailbox = FakeMailbox(ids: [], messages: [:])
 
-        _ = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
+        _ = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox)
 
         #expect(await mailbox.queries == [#"{in:sent in:drafts} "Invoice 1123""#])
         #expect(InvoiceMail.subject(number: 1_123, shoots: ["Spring Gala"]).hasPrefix("Invoice 1123"))
@@ -382,7 +382,7 @@ struct SentFolderMatchTests {
             ($0, Self.message($0, labels: ["DRAFT"]))
         }))
 
-        _ = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, from:mailbox)
+        _ = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, recorded: .none, from: mailbox)
 
         #expect(await mailbox.maxResultsAsked == [SentFolderMatch.candidatesRead])
         #expect(await mailbox.messagesRead.count == SentFolderMatch.candidatesRead)
@@ -397,7 +397,7 @@ struct SentFolderMatchTests {
         let json = #"{"id":"m1","labelIds":["SENT"],"internalDate":"1794506400000","snippet":"Dear Zzyzx Fictional Ensemble","payload":{"headers":[{"name":"To","value":"someone@zzyzxfictional.example"}]}}"#
         let client = SentFolderAddressee.client(ClientAddresses(fields: ["someone@zzyzxfictional.example"]))
         let reading = await SentFolderMatch.read(number: 1_123, addressedTo: client,
-                                                 from: FakeMailbox(ids: ["m1"], messages: ["m1": json]))
+                                                 recorded: .none, from: FakeMailbox(ids: ["m1"], messages: ["m1": json]))
 
         #expect(reading.candidates.map(\.addressedToTheClient) == [true],
                 "the recipient was not read, so its absence below proves nothing")

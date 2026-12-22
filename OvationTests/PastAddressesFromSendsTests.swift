@@ -26,7 +26,7 @@ struct PastAddressesFromSendsTests {
         for (hour, recipients) in sends.enumerated() {
             let at = start.addingTimeInterval(Double(hour) * 3_600)
             let message = SentMessage(kind: .invoice, recipients: recipients, sentAt: at, subject: "Invoice",
-                                      gmailThreadID: nil, messageID: nil, document: nil, figures: nil)
+                                      gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
             context.insert(message)
             message.invoice = invoice
         }

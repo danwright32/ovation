@@ -420,7 +420,7 @@ struct CorrectionSenderTests {
         let world = try CorrectionWorld()
         let context = ModelContext(world.container)
         let stray = SentMessage(kind: .correction, recipients: Self.recipients, sentAt: CorrectionWorld.now,
-                                subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
+                                subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                 document: nil, figures: nil)
         stray.establishedBy = .gmailAccepted
         context.insert(stray)
@@ -574,9 +574,9 @@ struct CorrectionSenderTests {
         let sender = CorrectionSender(modelContainer: world.container)
 
         let first = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
-                                                             foundAt: found, now: settled)
+                                                             foundAt: found, gmailMessageID: nil, now: settled)
         let again = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
-                                                             foundAt: found, now: settled.addingTimeInterval(3_600))
+                                                             foundAt: found, gmailMessageID: nil, now: settled.addingTimeInterval(3_600))
 
         #expect(first == .applied)
         #expect(again == .nothingToSettle)
@@ -605,7 +605,7 @@ struct CorrectionSenderTests {
 
         let outcome = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
                                                                foundAt: Self.later.addingTimeInterval(30),
-                                                               now: CorrectionWorld.now.addingTimeInterval(3_600))
+                                                               gmailMessageID: nil, now: CorrectionWorld.now.addingTimeInterval(3_600))
 
         #expect(outcome == .nothingToSettle)
         let messages = try Self.corrections(on: invoice, in: world)
@@ -622,7 +622,7 @@ struct CorrectionSenderTests {
 
         let outcome = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
                                                                foundAt: Self.later.addingTimeInterval(30),
-                                                               now: CorrectionWorld.now.addingTimeInterval(3_600))
+                                                               gmailMessageID: nil, now: CorrectionWorld.now.addingTimeInterval(3_600))
 
         #expect(outcome == .nothingToSettle)
         let read = try world.reread(invoice)
@@ -643,9 +643,9 @@ struct CorrectionSenderTests {
 
         let earlier = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
                                                                foundAt: attempt.startedAt.addingTimeInterval(-1),
-                                                               now: settled)
+                                                               gmailMessageID: nil, now: settled)
         let other = try await sender.settleFoundInTheMailbox(invoice.persistentModelID, attempt: another,
-                                                             foundAt: Self.later.addingTimeInterval(30), now: settled)
+                                                             foundAt: Self.later.addingTimeInterval(30), gmailMessageID: nil, now: settled)
 
         #expect(earlier == .nothingToSettle)
         #expect(other == .nothingToSettle)
@@ -662,7 +662,7 @@ struct CorrectionSenderTests {
 
         let outcome = try await CorrectionSender(modelContainer: world.container)
             .settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt, foundAt: found,
-                                     now: CorrectionWorld.now.addingTimeInterval(3_600), save: failing.save)
+                                     gmailMessageID: nil, now: CorrectionWorld.now.addingTimeInterval(3_600), save: failing.save)
 
         guard case .foundNotApplied = outcome else {
             Issue.record("expected found and not applied, got \(outcome)")
