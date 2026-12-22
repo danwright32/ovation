@@ -928,7 +928,7 @@ struct InvoiceScreenView: View {
             } else {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(presenter.client)
-                        .font(.system(size: 25, weight: .regular, design: .serif))
+                        .typeStyle(.headName)
                         .foregroundStyle(OvationPalette.ink)
                         .lineLimit(1)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -1465,7 +1465,7 @@ struct InvoiceScreenView: View {
     private var newTypePanel: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("A new service type")
-                .font(.system(size: 21, design: .serif))
+                .typeStyle(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
             Text("Name")
                 .font(.system(size: 12))

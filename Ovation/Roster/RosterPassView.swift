@@ -50,7 +50,7 @@ struct RosterPassView: View {
     private var toolbar: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(Destination.roster.title)
-                .font(.system(size: 22, weight: .regular, design: .serif))
+                .typeStyle(.pageTitle)
                 .foregroundStyle(OvationPalette.ink)
             Spacer()
             Text(presenter.isSettled

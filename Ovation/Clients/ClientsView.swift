@@ -135,7 +135,7 @@ struct ClientsView: View {
     private var toolbar: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(Destination.clients.title)
-                .font(.system(size: 22, weight: .regular, design: .serif))
+                .typeStyle(.pageTitle)
                 .foregroundStyle(OvationPalette.ink)
             Spacer()
             Text(presenter.count == 1 ? "1 client" : "\(presenter.count) clients")
@@ -202,7 +202,7 @@ struct ClientsView: View {
     private func pageView(_ page: ClientsPresenter.Page) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(page.name)
-                .font(.system(size: 25, weight: .regular, design: .serif))
+                .typeStyle(.headName)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 

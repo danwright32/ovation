@@ -16,6 +16,16 @@ extension View {
         return lineSpacing(extra).padding(.vertical, extra / 2)
     }
 
+    /// Draws text in a style at its design's line height. A line height shorter
+    /// than the face's own trims the room above the first line and below the last,
+    /// as the browser does, while lines stay at least the face's height apart.
+    func designLine(_ style: OvationType) -> some View {
+        let font = style.resolved() ?? NSFont.systemFont(ofSize: style.size)
+        let natural = font.ascender.rounded() + (-font.descender).rounded() + font.leading.rounded()
+        let extra = style.size * style.lineHeight - natural
+        return lineSpacing(max(0, extra)).padding(.vertical, extra / 2)
+    }
+
     /// The height SwiftUI gives one line of the system font: the font's ascent,
     /// descent and leading, rounded up to a whole point. The text system's own
     /// default line height rounds the serif a point short of it.
