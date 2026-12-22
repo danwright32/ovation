@@ -67,7 +67,7 @@ struct DeleteTestInvoicePanelTests {
                                     describedAs: "Photography", for: shoot))
         invoice.number = 1_042
         let message = SentMessage(kind: .invoice, recipients: [recipient], sentAt: noon,
-                                  subject: "Invoice 1042", gmailThreadID: nil, messageID: nil,
+                                  subject: "Invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                   document: nil, figures: nil)
         context.insert(message)
         message.invoice = invoice

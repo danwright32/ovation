@@ -329,7 +329,7 @@ struct CorrectionSettlementTests {
         let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
         let settlement = try #require(CorrectionSettlement(of: read))
         let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: CorrectionWorld.now,
-                                   subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
+                                   subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                    document: nil, figures: settlement.figures)
         context.insert(accepted)
         accepted.invoice = read
@@ -352,7 +352,7 @@ struct CorrectionSettlementTests {
         #expect(try CorrectionApply.apply(issued, to: invoice, at: CorrectionWorld.now, in: world.context) == false)
 
         let stray = SentMessage(kind: .correction, recipients: [], sentAt: CorrectionWorld.now, subject: nil,
-                                gmailThreadID: nil, messageID: nil, document: nil, figures: nil)
+                                gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         world.context.insert(stray)
         stray.invoice = invoice
         #expect(throws: CorrectionRefusal.noCorrectionWaiting) {

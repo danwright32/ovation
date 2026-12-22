@@ -58,6 +58,9 @@ struct InvoiceToCheck: Equatable, Sendable {
     /// (ovation#1017, PRD 1g). None where the invoice has no client, and then no
     /// message can count. None on a shared number, which is never read.
     let client: ClientAddresses
+    /// Gmail's id of every message a row in the store holds, none of which is this
+    /// invoice's unsettled send (ovation#1165).
+    var recordedGmailIDs: RecordedGmailIDs
 }
 
 /// An invoice whose send could not be determined, and since when.
@@ -76,6 +79,9 @@ struct CorrectionToCheck: Equatable, Sendable {
     /// The attempt its send began: who it went to and when, which bound the
     /// search, and which the settle must still find on the correction.
     let attempt: SendAttempt
+    /// Gmail's id of every message a row in the store holds, none of which is this
+    /// correction (ovation#1165).
+    var recordedGmailIDs: RecordedGmailIDs
 }
 
 /// What `SentFolderCheck` reads and writes the store through, so a test can stand in a
@@ -86,7 +92,7 @@ protocol SentFolderRecording: Sendable {
     func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int
     func stuck() async throws -> [StuckInvoice]
     func correctionsToCheck() async throws -> [CorrectionToCheck]
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
         -> CorrectionSender.FoundOutcome
     func resendsToCheck() async throws -> [ResendToCheck]
     func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
@@ -98,7 +104,9 @@ actor SentFolderRecorder: SentFolderRecording {
 
     /// Every number carried by an invoice whose send is unsettled, once each, lowest first.
     func numbersToCheck() throws -> [InvoiceToCheck] {
-        let invoices = try modelContainer.reading { try $0.fetch(FetchDescriptor<Invoice>()) }
+        let (invoices, recorded) = try modelContainer.reading {
+            (try $0.fetch(FetchDescriptor<Invoice>()), try SentMessages.recordedGmailIDs(in: $0))
+        }
         let carriers = Dictionary(grouping: invoices.filter(Self.carriesItsNumber), by: { $0.number! })
         return carriers.keys.sorted().compactMap { number in
             let onIt = carriers[number] ?? []
@@ -108,7 +116,7 @@ actor SentFolderRecorder: SentFolderRecording {
             // a compiler fault that depends on how files are batched (ovation#497).
             let client = onIt.count == 1 ? onIt[0].client : nil
             return InvoiceToCheck(number: number, sharesItsNumber: onIt.count > 1,
-                                  client: client?.ownAddresses ?? nobody)
+                                  client: client?.ownAddresses ?? nobody, recordedGmailIDs: recorded)
         }
     }
 
@@ -119,6 +127,12 @@ actor SentFolderRecorder: SentFolderRecording {
     func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) throws -> Int {
         guard verdict != .mailboxUnreachable else { return 0 }
         return try modelContainer.saveUndoingOnFailure { context in
+            // A MESSAGE A ROW HAS COME TO HOLD since the reading is that row's send
+            // (`RecordedGmailIDs`), asked again here under the store's own state.
+            if case .sentByUser(let found, _) = verdict,
+               try SentMessages.recordedGmailIDs(in: context).isRecorded(found) {
+                return { 0 }
+            }
             let onIt = try Self.carriers(of: number, in: context)
             let answersStand = Self.dansAnswersStand(on: onIt)
             var changed = 0
@@ -126,8 +140,8 @@ actor SentFolderRecorder: SentFolderRecording {
                 let next = onIt.count > 1 ? Self.unsure(invoice, answersStand: answersStand, now: now)
                     : Self.next(invoice, given: verdict, now: now)
                 guard let next, next != invoice.sentStatus else { continue }
-                if case .sent(.foundInTheMailbox, let at) = next {
-                    Self.recordFound(invoice, at: at, in: context)
+                if case .sent(.foundInTheMailbox, let at) = next, case .sentByUser(let found, _) = verdict {
+                    Self.recordFound(invoice, at: at, gmailMessageID: found, in: context)
                 }
                 invoice.recordSendState(next)
                 changed += 1
@@ -142,17 +156,20 @@ actor SentFolderRecorder: SentFolderRecording {
     /// the one that can be it; a message from before any began names no PDF, and
     /// the answers keep theirs named.
     ///
-    /// NO SUBJECT AND NO GMAIL IDENTIFIERS, because none was read: a reminder then
+    /// NO SUBJECT, THREAD OR MESSAGE-ID, because none was read: a reminder then
     /// keeps its own subject and starts its own thread, as one on an invoice found
-    /// in the mailbox always has. No figures, since nothing kept what that page
-    /// said.
-    private static func recordFound(_ invoice: Invoice, at: Date, in context: ModelContext) {
+    /// in the mailbox always has. Gmail's own id for the message found is kept
+    /// (ovation#1165), so no resend can be matched to it. No figures, since nothing
+    /// kept what that page said.
+    private static func recordFound(_ invoice: Invoice, at: Date, gmailMessageID: String,
+                                    in context: ModelContext) {
         guard let cleared = invoice.unsentAnswers
             .filter({ $0.send == .invoice && $0.startedAt <= at && $0.document != nil })
             .max(by: { ($0.startedAt, $0.id.uuidString) < ($1.startedAt, $1.id.uuidString) })
         else { return }
         let found = SentMessage(kind: .invoice, recipients: cleared.destination, sentAt: at, subject: nil,
-                                gmailThreadID: nil, messageID: nil, document: cleared.document, figures: nil)
+                                gmailThreadID: nil, messageID: nil, gmailMessageID: gmailMessageID,
+                                document: cleared.document, figures: nil)
         found.establishedBy = .foundInTheMailbox
         context.insert(found)
         found.invoice = invoice
@@ -199,38 +216,44 @@ actor SentFolderRecorder: SentFolderRecording {
     /// acceptance settled, is not listed.
     func correctionsToCheck() throws -> [CorrectionToCheck] {
         try modelContainer.reading { context in
-            try context.fetch(FetchDescriptor<InvoiceCorrection>()).compactMap { correction -> CorrectionToCheck? in
+            let recorded = try SentMessages.recordedGmailIDs(in: context)
+            return try context.fetch(FetchDescriptor<InvoiceCorrection>()).compactMap { correction -> CorrectionToCheck? in
                 switch correction.sentStatus {
                 case .attempting, .couldNotDetermine: break
                 case .notSent, .sent: return nil
                 }
                 guard let attempt = correction.sendAttempt, let invoice = correction.invoice,
                       let number = invoice.number else { return nil }
-                return CorrectionToCheck(invoice: invoice.persistentModelID, number: number, attempt: attempt)
+                return CorrectionToCheck(invoice: invoice.persistentModelID, number: number, attempt: attempt,
+                                         recordedGmailIDs: recorded)
             }
         }
         .sorted { $0.number < $1.number }
     }
 
-    /// Settles `lost`, found in Gmail's Sent folder at `foundAt`.
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+    /// Settles `lost`, found in Gmail's Sent folder at `foundAt` as the message Gmail
+    /// calls `gmailMessageID`.
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
         -> CorrectionSender.FoundOutcome {
         try await CorrectionSender(modelContainer: modelContainer)
-            .settleFoundInTheMailbox(lost.invoice, attempt: lost.attempt, foundAt: foundAt, now: now)
+            .settleFoundInTheMailbox(lost.invoice, attempt: lost.attempt, foundAt: foundAt,
+                                     gmailMessageID: gmailMessageID, now: now)
     }
 
     /// Every reminder or copy still waiting on Gmail on a numbered invoice, lowest
     /// number first, then oldest first (ovation#1150).
     func resendsToCheck() throws -> [ResendToCheck] {
         try modelContainer.reading { context in
-            try SentMessages.awaitingGmail(in: context).compactMap { row -> ResendToCheck? in
+            let recordedGmailIDs = try SentMessages.recordedGmailIDs(in: context)
+            return try SentMessages.awaitingGmail(in: context).compactMap { row -> ResendToCheck? in
                 guard let since = row.unconfirmedSince, let subject = row.subject,
                       let invoice = row.invoice, let number = invoice.number else { return nil }
                 let known = invoice.orderedSentMessages
                 return ResendToCheck(
                     row: row.id, number: number, recipients: row.recipients, subject: subject, since: since,
                     threadAskedFor: row.threadAskedFor, recorded: Set(known.compactMap(\.messageID)),
-                    unidentifiedNearby: known.contains { UnconfirmedResends.unidentified($0, near: since) })
+                    unidentifiedNearby: known.contains { UnconfirmedResends.unidentified($0, near: since) },
+                    recordedGmailIDs: recordedGmailIDs)
             }
         }
         .sorted { ($0.number, $0.since, $0.row.uuidString) < ($1.number, $1.since, $1.row.uuidString) }

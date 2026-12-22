@@ -180,7 +180,7 @@ struct SentFolderRecorderTests {
         let sent = try Self.add(.sent(route: .billedInQuickBooks, at: Self.noon), to: container)
         let recorder = SentFolderRecorder(modelContainer: container)
 
-        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_123, sharesItsNumber: true, client: Self.nobody)])
+        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_123, sharesItsNumber: true, client: Self.nobody, recordedGmailIDs: .none)])
         #expect(try await recorder.record(Self.found, number: 1_123, now: Self.noon) == 1)
         #expect(try Self.status(draft, in: container) == .couldNotDetermine(checkedAt: Self.noon))
         #expect(try Self.status(sent, in: container) == .sent(route: .billedInQuickBooks, at: Self.noon))
@@ -213,8 +213,8 @@ struct SentFolderRecorderTests {
 
         #expect(toCheck == [
             InvoiceToCheck(number: 1_130, sharesItsNumber: false,
-                           client: ClientAddresses(fields: ["booker@client.example", "accounts@client.example"])),
-            InvoiceToCheck(number: 1_131, sharesItsNumber: true, client: Self.nobody),
+                           client: ClientAddresses(fields: ["booker@client.example", "accounts@client.example"]), recordedGmailIDs: .none),
+            InvoiceToCheck(number: 1_131, sharesItsNumber: true, client: Self.nobody, recordedGmailIDs: .none),
         ])
         #expect(toCheck[0].client.areAmong(["ACCOUNTS@client.example"]))
         #expect(!toCheck[1].client.areAmong(["one@client.example"]))
@@ -237,7 +237,7 @@ struct SentFolderRecorderTests {
 
         #expect(toCheck == [
             InvoiceToCheck(number: 1_130, sharesItsNumber: false,
-                           client: ClientAddresses(fields: ["new.booker@client.example", "booker@client.example"])),
+                           client: ClientAddresses(fields: ["new.booker@client.example", "booker@client.example"]), recordedGmailIDs: .none),
         ])
     }
 
@@ -273,8 +273,8 @@ struct SentFolderRecorderTests {
         try Self.add(.notSent, number: 1_126, to: container, closed: true)
         let recorder = SentFolderRecorder(modelContainer: container)
 
-        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_125, sharesItsNumber: false, client: Self.nobody),
-                                                       InvoiceToCheck(number: 1_126, sharesItsNumber: false, client: Self.nobody)])
+        #expect(try await recorder.numbersToCheck() == [InvoiceToCheck(number: 1_125, sharesItsNumber: false, client: Self.nobody, recordedGmailIDs: .none),
+                                                       InvoiceToCheck(number: 1_126, sharesItsNumber: false, client: Self.nobody, recordedGmailIDs: .none)])
         #expect(try await recorder.record(.noSentMessage, number: 1_126, now: Self.noon) == 0)
         #expect(try await recorder.recordSharedNumber(1_126, now: Self.noon) == 0)
         #expect(try Self.status(draft, in: container) == .notSent)

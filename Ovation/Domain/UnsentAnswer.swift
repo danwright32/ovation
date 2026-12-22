@@ -29,7 +29,7 @@ enum ClearedSend: String, Codable, Hashable, Sendable, CaseIterable {
     case correction
 }
 
-extension OvationSchemaV19 {
+extension OvationSchemaV20 {
     @Model
     final class UnsentAnswer {
         var id: UUID = UUID()
@@ -63,4 +63,4 @@ extension UnsentAnswer {
     }
 }
 
-typealias UnsentAnswer = OvationSchemaV19.UnsentAnswer
+typealias UnsentAnswer = OvationSchemaV20.UnsentAnswer
