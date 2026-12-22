@@ -9,10 +9,9 @@ import SwiftUI
 
 extension View {
     /// Draws this text with lines `multiple` times `size` apart, and as tall as the
-    /// browser draws them, for text set in the system font of that size and design.
-    func designLine(size: CGFloat, multiple: CGFloat, weight: NSFont.Weight = .regular,
-                    design: Font.Design = .default) -> some View {
-        let extra = max(0, size * multiple - Self.naturalLine(size: size, weight: weight, design: design))
+    /// browser draws them, for text set in the system font of that size.
+    func designLine(size: CGFloat, multiple: CGFloat, weight: NSFont.Weight = .regular) -> some View {
+        let extra = max(0, size * multiple - Self.naturalLine(size: size, weight: weight))
         return lineSpacing(extra).padding(.vertical, extra / 2)
     }
 
@@ -27,13 +26,9 @@ extension View {
     }
 
     /// The height SwiftUI gives one line of the system font: the font's ascent,
-    /// descent and leading, rounded up to a whole point. The text system's own
-    /// default line height rounds the serif a point short of it.
-    private static func naturalLine(size: CGFloat, weight: NSFont.Weight, design: Font.Design) -> CGFloat {
-        var font = NSFont.systemFont(ofSize: size, weight: weight)
-        if design == .serif, let serif = font.fontDescriptor.withDesign(.serif) {
-            font = NSFont(descriptor: serif, size: size) ?? font
-        }
+    /// descent and leading, rounded up to a whole point.
+    private static func naturalLine(size: CGFloat, weight: NSFont.Weight) -> CGFloat {
+        let font = NSFont.systemFont(ofSize: size, weight: weight)
         return (font.ascender - font.descender + font.leading).rounded(.up)
     }
 }
