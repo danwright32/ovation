@@ -141,10 +141,10 @@ extension OvationSchemaV19 {
         /// whose acceptance carried none (schema version 19).
         var gmailMessageID: String?
 
-        /// `document` and `figures` HAVE NO DEFAULT, so a sender cannot forget them
-        /// and record a message that silently kept nothing.
+        /// `gmailMessageID`, `document` and `figures` HAVE NO DEFAULT, so a sender
+        /// cannot forget them and record a message that silently kept nothing.
         init(kind: SentMessageKind, recipients: [String], sentAt: Date, subject: String?,
-             gmailThreadID: String?, messageID: String?, gmailMessageID: String? = nil,
+             gmailThreadID: String?, messageID: String?, gmailMessageID: String?,
              document: DocumentReference?, figures: SentFigures?) {
             self.kind = kind
             self.recipients = recipients
@@ -193,7 +193,8 @@ extension SentMessage {
                               subject: String, threadAskedFor: String?,
                               document: DocumentReference, figures: SentFigures) -> SentMessage {
         let row = SentMessage(kind: kind, recipients: recipients, sentAt: since, subject: subject,
-                              gmailThreadID: nil, messageID: nil, document: document, figures: figures)
+                              gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
+                              document: document, figures: figures)
         row.unconfirmedSince = since
         row.threadAskedFor = threadAskedFor
         return row

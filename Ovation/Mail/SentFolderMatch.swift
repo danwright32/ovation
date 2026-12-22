@@ -195,7 +195,7 @@ enum SentFolderMatch {
     /// that row's send, never this one. `recorded` is `.none` only for the probe,
     /// which reads no store, and for a case that records nothing.
     static func read(number: Int64, addressedTo addressee: SentFolderAddressee,
-                     recorded: RecordedGmailIDs = .none,
+                     recorded: RecordedGmailIDs,
                      from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         await read(query(for: number), number: number, sentSince: nil, addressedTo: addressee,
                    recorded: recorded, from: mailbox)
@@ -210,7 +210,7 @@ enum SentFolderMatch {
     /// more than the send took leaves the correction unfound and waiting for Dan's
     /// answer, the harmless side.
     static func readCorrection(number: Int64, addressedTo addressee: SentFolderAddressee, sentSince: Date,
-                               recorded: RecordedGmailIDs = .none,
+                               recorded: RecordedGmailIDs,
                                from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         await read(correctionQuery(for: number), number: number, sentSince: sentSince, addressedTo: addressee,
                    recorded: recorded, from: mailbox)

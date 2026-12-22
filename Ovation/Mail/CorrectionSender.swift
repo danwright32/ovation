@@ -255,7 +255,7 @@ actor CorrectionSender {
     /// message a row already holds is that row's send, never this correction
     /// (`RecordedGmailIDs`), asked again here under the gate.
     func settleFoundInTheMailbox(_ invoiceID: PersistentIdentifier, attempt searched: SendAttempt,
-                                 foundAt: Date, gmailMessageID: String? = nil, now: Date,
+                                 foundAt: Date, gmailMessageID: String?, now: Date,
                                  save: SettleSave? = nil) async throws -> FoundOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()

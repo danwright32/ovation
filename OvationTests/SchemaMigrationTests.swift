@@ -732,7 +732,7 @@ struct SchemaMigrationTests {
             // AND THE NEW ENTITY IS WRITABLE AND READ BACK THROUGH THE INVOICE.
             let reminder = SentMessage(kind: .reminder, recipients: ["office@calder.example"],
                                        sentAt: sentAt.addingTimeInterval(86_400),
-                                       subject: "Re: Invoice 1131", gmailThreadID: "thread-9", messageID: "<m9@messages.example>",
+                                       subject: "Re: Invoice 1131", gmailThreadID: "thread-9", messageID: "<m9@messages.example>", gmailMessageID: nil,
                                        document: nil, figures: nil)
             context.insert(reminder)
             reminder.invoice = sent

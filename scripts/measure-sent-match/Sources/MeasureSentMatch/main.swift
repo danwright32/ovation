@@ -348,7 +348,7 @@ func run() async -> Never {
             // reads no store, so it knows no client. What it can judge of that is
             // whether each sent message came back with a recipient at all.
             let reading = await SentFolderMatch.read(number: number, addressedTo: .notJudged,
-                                                     from: reader)
+                                                     recorded: .none, from: reader)
             if let failure = failedToRead(reading.verdict) {
                 finish(.couldNotRun, refusal: "COULD NOT RUN: \(failure) while reading invoice \(number), "
                     + "so nothing was judged and no mark is reported as met.")
@@ -369,7 +369,7 @@ func run() async -> Never {
             + ProbeList.allCases.flatMap { list in (lists[list] ?? []).map { (list.title, false, $0) } }
         for (title, wanted, number) in asked {
             let reading = await SentFolderMatch.readCorrection(number: number, addressedTo: .notJudged,
-                                                               sentSince: .distantPast, from: reader)
+                                                               sentSince: .distantPast, recorded: .none, from: reader)
             if let failure = failedToRead(reading.verdict) {
                 finish(.couldNotRun, refusal: "COULD NOT RUN: \(failure) while reading the correction to invoice "
                     + "\(number), so nothing was judged and no mark is reported as met.")

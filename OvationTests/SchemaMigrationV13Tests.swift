@@ -102,7 +102,7 @@ struct SchemaMigrationV13Tests {
                 let context = ModelContext(try OvationSchema.container(at: url))
                 let message = SentMessage(kind: .correction, recipients: ["office@calder.example"],
                                           sentAt: Date(timeIntervalSince1970: 1_796_000_000),
-                                          subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
+                                          subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                           document: nil, figures: Self.told)
                 message.appliedAt = appliedAt
                 message.establishedBy = .danSaidSo

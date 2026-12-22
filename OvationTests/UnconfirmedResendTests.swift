@@ -45,7 +45,7 @@ struct UnconfirmedResendTests {
         let invoice = try Self.invoice(id, in: context)
         let issuing = SentMessage(kind: .invoice, recipients: [client], sentAt: firstSent,
                                   subject: "Invoice 1123, Autumn Evensong", gmailThreadID: "thread-first",
-                                  messageID: "<first@messages.example>", document: nil, figures: nil)
+                                  messageID: "<first@messages.example>", gmailMessageID: nil, document: nil, figures: nil)
         context.insert(issuing)
         issuing.invoice = invoice
         try context.save()

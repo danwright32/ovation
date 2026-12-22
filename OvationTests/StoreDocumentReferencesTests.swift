@@ -306,7 +306,7 @@ struct StoreDocumentReferencesTests {
             for (index, document) in messages.enumerated() {
                 context.insert(SentMessage(kind: .invoice, recipients: [],
                                            sentAt: Date(timeIntervalSinceReferenceDate: TimeInterval(index)),
-                                           subject: nil, gmailThreadID: nil, messageID: nil,
+                                           subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                            document: document, figures: nil))
             }
             try context.save()

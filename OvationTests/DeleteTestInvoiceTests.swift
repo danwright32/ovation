@@ -247,7 +247,7 @@ struct DeleteTestInvoiceTests {
         invoice.add(LineItem.flat(Money(dollars: 100), describedAs: "Photography"))
         guard !recipients.isEmpty else { return invoice }
         let message = SentMessage(kind: .invoice, recipients: recipients, sentAt: noon, subject: "Invoice",
-                                  gmailThreadID: nil, messageID: nil, document: nil, figures: nil)
+                                  gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         context.insert(message)
         message.invoice = invoice
         invoice.recordSendState(.sent(route: .ovationSentIt, at: noon))
