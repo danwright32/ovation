@@ -477,6 +477,10 @@ final class InvoiceScreenPresenter {
         /// Whether the refusal is said under the question it answers, which only
         /// the one for a waiting correction is.
         var refusalKeepsTheQuestion = false
+        /// The deposit standing against a numbered draft never sent, or nil. Where
+        /// there is one, Cancel opens the panel that asks what happened to it in
+        /// place of the question (Dan, ovation#946).
+        var deposit: DraftDeletion? = nil
     }
 
     /// Nil where there is nothing to cancel: a draft, a send not yet settled, or an
@@ -781,11 +785,16 @@ final class InvoiceScreenPresenter {
         // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
         // so an entry that is drawn always has something to open.
         let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant)
+        let depositToCancel = whyNotCancelled == nil && !invoice.sentStatus.wasSent
+            ? DraftDeletion(invoice, client: client, shoot: shoot, today: today,
+                            closing: .cancel(number: invoice.number))
+            : nil
         cancelling = InvoiceEditCommand.offersToCancel(editMenuFacts)
             ? Cancelling(number: invoice.number, refusal: whyNotCancelled?.sentence,
                          refusalKeepsTheQuestion: whyNotCancelled.map {
                              [.correctionIsWaiting, .correctionMayHaveGone, .correctionWentOut].contains($0)
-                         } ?? false)
+                         } ?? false,
+                         deposit: depositToCancel?.deposit == nil ? nil : depositToCancel)
             : nil
         deletingTheTest = InvoiceEditCommand.offersToDeleteTheTestInvoice(editMenuFacts)
             ? DeletingTheTest(number: invoice.number,
