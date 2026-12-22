@@ -15,17 +15,20 @@
 // dark capture goes to a throwaway and is compared byte for byte, which makes the
 // claim real in a way two identical filed pictures never could (L1).
 //
-// AT THE REAL POPULATION, thirteen rows rather than two: drafts waiting on their
+// AT THE REAL POPULATION, fourteen rows rather than two: drafts waiting on their
 // times, two priced drafts, an invoice whose send could not be settled, sent
 // invoices still open, and two checks waiting to clear, one of them late
 // (ovation#546), with Cedar Hill holding 500.00 against four open invoices so the
 // held money band leads. TWO OF THOSE FOUR ARE THE PRICED DRAFTS, which are Cedar
 // Hill's: since ovation#453 a draft counts as an open invoice (PRD 14j), so they
 // are drawn in the band offering `Use it here`, not among the drafts to send.
+// The fourteenth is a draft whose total is below zero (ovation#1102), so the
+// minus the list prints (ovation#983) is in a picture. It is Marlowe's, who holds
+// no money, so it is the one row offering `Send`, which its gate refuses with the
+// reason.
 // It does NOT carry every one of the eight action words, and that is stated
 // rather than implied, and asserted below: `Remind` needs an overdue invoice and
-// none is in this fixture, and `Send` needs a priced draft whose client holds no
-// money, and none is either. What it does carry is one word of each KIND, a live
+// none is in this fixture. What it does carry is one word of each KIND, a live
 // one and two with nowhere to go, which is what this picture is for (L11).
 //
 // OPT IN, AND IT SAYS WHEN IT DID NOTHING (L98).
@@ -84,7 +87,13 @@ struct InvoiceListShotTests {
         #expect(FileManager.default.fileExists(atPath: half.path))
 
         let rows = presenter.bands.flatMap { $0.rows }
-        #expect(rows.count == 13, "the population is \(rows.count) rows, not the real thirteen")
+        #expect(rows.count == 14, "the population is \(rows.count) rows, not the fourteen stated above")
+        // ovation#1102: a total below zero keeps its minus on the list (ovation#983),
+        // and no picture held one until this row.
+        let belowZero = rows.filter { $0.amount.hasPrefix("-") }
+        #expect(belowZero.map(\.amount) == ["-272.19"], "the rows below zero read \(belowZero.map(\.amount))")
+        #expect(rows.filter { $0.action == InvoiceListPresenter.Action.send }.map(\.shoot) == ["Plainsong"],
+                "Send is offered only on the draft below zero, whose gate says why it cannot go")
         // ovation#546: the late check LEADS the invoices that need Dan, under the
         // held money band, and the recent one keeps its place among the checks.
         #expect(Array(presenter.bands.map(\.band).prefix(2))
@@ -96,7 +105,6 @@ struct InvoiceListShotTests {
         let place = try #require(presenter.bands.first { $0.band == .toPlace })
         #expect(Set(place.rows.map(\.shoot))
                 == ["Winter Gala", "Advent Carols", "Spring Series", "Summer Proms"])
-        #expect(!rows.contains { $0.action == InvoiceListPresenter.Action.send })
         #expect(!rows.contains { $0.action == InvoiceListPresenter.Action.remind })
 
         // ovation#449: A SEARCH, and a search that finds nothing, each in both
@@ -206,6 +214,12 @@ struct InvoiceListShotTests {
                                     at: noon.addingTimeInterval(Double(-20 - index) * 86_400)))
             all.append(open)
         }
+
+        // ovation#1102. A draft below zero: one hour less a $500.00 correction comes to
+        // -$272.19, which the list prints with its minus (ovation#983).
+        let below = invoice(marlowe, "Plainsong", on: day(-4), hours: Hours(whole: 1))
+        below.add(LineItem.flat(Money(dollars: -500), describedAs: "Correction"))
+        all.append(below)
 
         // ovation#546. Two checks waiting to clear: one recorded 9 days ago, which
         // leads the list, and one recorded 3 days ago, which keeps its place.
