@@ -23,10 +23,12 @@ enum CancelInvoice {
     /// screen asks for none, and the record of a cancellation carries one.
     static let reason = "Cancelled from the invoice screen"
 
-    /// Which of the panel's two answers was pressed.
+    /// Which of the panel's two answers was pressed, or the deposit panel's cancel
+    /// on a numbered draft never sent, with its answer about the money.
     enum Choice: Equatable, Sendable {
         case cancel
         case cancelAndRedraft
+        case cancelSettlingTheDeposit(CancelledInvoiceMoney?)
     }
 
     enum Outcome: Equatable, Sendable {
@@ -63,6 +65,9 @@ enum CancelInvoice {
             switch choice {
             case .cancel:
                 try await closer.cancel(invoice, reason: reason, on: today, now: now)
+                return .cancelled
+            case .cancelSettlingTheDeposit(let money):
+                try await closer.cancel(invoice, reason: reason, money: money, on: today, now: now)
                 return .cancelled
             case .cancelAndRedraft:
                 let draft = try await closer.cancelAndRedraft(invoice, reason: reason,
