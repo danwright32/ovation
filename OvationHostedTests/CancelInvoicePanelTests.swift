@@ -32,7 +32,7 @@ struct CancelInvoicePanelTests {
         var opened: [PersistentIdentifier] = []
     }
 
-    /// One sent invoice in a store that lives as long as the test.
+    /// One numbered invoice, sent or never sent, in a store that lives as long as the test.
     struct World {
         let container: ModelContainer
         let context: ModelContext

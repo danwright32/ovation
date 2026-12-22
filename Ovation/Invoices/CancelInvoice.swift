@@ -7,10 +7,11 @@
 // Cancel and redraft, in that order. No shoot, no client, no consequence.
 //
 // A REFUSAL IS SAID IN THE SAME PANEL, IN THE WRITER'S OWN SENTENCE, WITH ONLY
-// CLOSE (D4). The screen knows before it asks whether the invoice carries money or
+// CLOSE (D4). The screen knows before it asks whether a sent invoice carries money or
 // belongs to a filed year, so such an invoice is never asked a question the answer
-// to which would be refused. The writer still decides: what it refuses when the
-// press arrives is said the same way.
+// to which would be refused. A numbered draft never sent that holds a deposit is
+// asked in the deposit panel instead, which takes an answer about the money. The
+// writer still decides: what it refuses when the press arrives is said the same way.
 //
 // NOTHING IS DRAWN WHILE THE WRITER WORKS (D5). The panel goes on showing the
 // question, and is deaf to a second press, so one press is one cancellation.
