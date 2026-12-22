@@ -119,8 +119,10 @@ struct InvoiceFootAndHistoryViewTests {
 
     private final class SeenFoot { var laid = InvoiceScreenView.FootLaid() }
 
+    /// The foot as laid out in a window `width` wide, which the sent invoice actions
+    /// design score reads too, so both judge one layout.
     @MainActor
-    private static func footLaid(of view: InvoiceScreenView, at width: CGFloat) -> InvoiceScreenView.FootLaid {
+    static func footLaid(of view: InvoiceScreenView, at width: CGFloat) -> InvoiceScreenView.FootLaid {
         let seen = SeenFoot()
         let measured = view
             .frame(width: width, height: 560)
@@ -137,12 +139,12 @@ struct InvoiceFootAndHistoryViewTests {
     }
 
     @MainActor
-    private static func unwrapped(_ view: some View) -> CGSize {
+    static func unwrapped(_ view: some View) -> CGSize {
         NSHostingController(rootView: view.fixedSize())
             .sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
     }
 
-    private static var longestRefusal: String {
+    static var longestRefusal: String {
         let said = InvoiceRefusal.allCases.map(ReviewGate.sentence(for:))
             + InvoiceDocument.Refusal.allCases.map(ReviewGate.sentence(forCannotBeDrawn:))
         return said.max { $0.count < $1.count } ?? ""

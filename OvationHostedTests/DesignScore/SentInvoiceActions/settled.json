@@ -1,83 +1,36 @@
 {
- "title": "Invoice actions in a sent invoice's foot",
- "intro": "Cancel this invoice and Edit and resend, brought out of the Edit menu into the foot of a sent invoice (ovation#1015). Settled by Dan on 2026-12-18 over two rounds: where Cancel sits, and how far to go.",
- "requirements": [
-  {
-   "number": "13d",
-   "text": "A sent invoice's foot offers Edit and resend and Cancel this invoice, in that order, before Remind and Record a payment, each drawn exactly where the Edit menu offers it and opening what that entry opens (ovation#1015)."
+  "title": "Invoice actions in a sent invoice's foot",
+  "intro": "Cancel this invoice and Edit and resend, brought out of the Edit menu into the foot of a sent invoice (ovation#1015). Settled by Dan on 2026-12-18 over two rounds: where Cancel sits, and how far to go. Two frames added on 2026-12-22 for the foot at the narrowest width the invoice is laid out at, 556 with the history open (ovation#1080): Dan settled them over two rounds, where the four actions go when they do not fit one row, and where a warning about a foot action sits, under the version he picked on offer toolu_012eYHHMAJxv9mDSJ2hnw3YR. The same day he chose that the warning frame draw a draft with the launch day warning, the longest the foot says, and that the gap between the actions narrow in the frames at that width, so nothing runs past the margin in the design's own fonts.",
+  "requirements": [
+    {"number": "13d", "text": "A sent invoice's foot offers Edit and resend and Cancel this invoice, in that order, before Remind and Record a payment, each drawn exactly where the Edit menu offers it and opening what that entry opens (ovation#1015)."},
+    {"number": "13e", "text": "Every action the Edit menu offers a sent invoice is also in its foot, and a test fails when one is not (ovation#1015)."},
+    {"number": "13f", "text": "The invoice foot keeps one row at every window width: where Edit and resend and Cancel this invoice do not fit beside the date, Remind and Record a payment, they go behind More, whose list opens what each Edit menu entry opens, and a warning about a foot action sits on its own line above the foot, right aligned (ovation#1080)."}
+  ],
+  "chrome": {
+    "captured": "invoice-chrome.html",
+    "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the edit and resend design's own capture)",
+    "slot": "#mainslot",
+    "width": 1112
   },
-  {
-   "number": "13e",
-   "text": "Every action the Edit menu offers a sent invoice is also in its foot, and a test fails when one is not (ovation#1015)."
-  }
- ],
- "chrome": {
-  "captured": "invoice-chrome.html",
-  "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the edit and resend design's own capture)",
-  "slot": "#mainslot",
-  "width": 1112
- },
- "builder": "builder.js",
- "styles": "screen.css",
- "fixture": "fixture.json",
- "howFar": {
-  "offer": "toolu_011mL3jQwVK9Ua5NsFqWc849",
-  "chose": "ambitious"
- },
- "frames": [
-  {
-   "id": "f1",
-   "title": "A sent invoice with money owed",
-   "width": 1112,
-   "variant": {
-    "far": "ambitious"
-   }
-  }
- ],
- "decisions": [
-  {
-   "id": "D1",
-   "decision": "Cancel this invoice sits first of Remind and Record a payment, quiet like Remind",
-   "why": "Round 1, 2026-12-18: Dan chose it over the left by the dates and last after Record a payment.",
-   "requirement": "13d",
-   "check": "The foot's actions read Edit and resend, Cancel this invoice, Remind, Record a payment, in that order",
-   "frames": [
-    "f1"
-   ]
-  },
-  {
-   "id": "D2",
-   "decision": "Edit and resend joins it, ahead of it",
-   "why": "Round 2, 2026-12-18: Dan picked the ambitious direction; Edit and resend was hidden in the Edit menu the same way.",
-   "requirement": "13d",
-   "check": "The foot holds Edit and resend styled as Remind is",
-   "frames": [
-    "f1"
-   ]
-  },
-  {
-   "id": "D3",
-   "decision": "Each is drawn exactly where its Edit menu entry is offered, and opens what that entry opens",
-   "why": "The menu and the screen must agree, as the issue asks.",
-   "requirement": "13d",
-   "verify": "elsewhere",
-   "provenBy": "A test reading the same rule for the menu entry and the foot on sent, canceled, paid and correction waiting invoices"
-  },
-  {
-   "id": "D4",
-   "decision": "A test fails when the Edit menu offers a sent invoice an action its foot lacks",
-   "why": "Round 2, 2026-12-18: so no action is hidden in the menu again.",
-   "requirement": "13e",
-   "verify": "elsewhere",
-   "provenBy": "The test 13e names"
-  },
-  {
-   "id": "D5",
-   "decision": "No loading state of its own",
-   "why": "The foot draws with the invoice, from the store, with nothing to wait for.",
-   "noCode": "Nothing loads",
-   "verify": "picture"
-  }
- ],
- "exceptions": []
+  "builder": "builder.js",
+  "styles": "screen.css",
+  "fixture": "fixture.json",
+  "howFar": {"offer": "toolu_011mL3jQwVK9Ua5NsFqWc849", "chose": "ambitious"},
+  "frames": [
+    {"id": "f1", "title": "A sent invoice with money owed", "width": 1112, "variant": {"far": "ambitious"}},
+    {"id": "f2", "title": "The same invoice with its history open, at the narrowest width", "width": 1112, "variant": {"narrow": true}},
+    {"id": "f3", "title": "A draft at the same width, with the longest warning, the launch day's", "width": 1112, "variant": {"narrow": true, "warning": true}}
+  ],
+  "decisions": [
+    {"id": "D1", "decision": "Cancel this invoice sits first of Remind and Record a payment, quiet like Remind", "why": "Round 1, 2026-12-18: Dan chose it over the left by the dates and last after Record a payment.", "requirement": "13d", "check": "The foot's actions read Edit and resend, Cancel this invoice, Remind, Record a payment, in that order", "frames": ["f1"]},
+    {"id": "D2", "decision": "Edit and resend joins it, ahead of it", "why": "Round 2, 2026-12-18: Dan picked the ambitious direction; Edit and resend was hidden in the Edit menu the same way.", "requirement": "13d", "check": "The foot holds Edit and resend styled as Remind is", "frames": ["f1"]},
+    {"id": "D3", "decision": "Each is drawn exactly where its Edit menu entry is offered, and opens what that entry opens", "why": "The menu and the screen must agree, as the issue asks.", "requirement": "13d", "verify": "elsewhere", "provenBy": "A test reading the same rule for the menu entry and the foot on sent, canceled, paid and correction waiting invoices"},
+    {"id": "D4", "decision": "A test fails when the Edit menu offers a sent invoice an action its foot lacks", "why": "Round 2, 2026-12-18: so no action is hidden in the menu again.", "requirement": "13e", "verify": "elsewhere", "provenBy": "The test 13e names"},
+    {"id": "D5", "decision": "No loading state of its own", "why": "The foot draws with the invoice, from the store, with nothing to wait for.", "noCode": "Nothing loads", "verify": "picture"},
+    {"id": "D6", "decision": "Where the four actions do not fit one row beside the date, Edit and resend and Cancel this invoice go behind a quiet More, ahead of Remind", "why": "Round 1 of ovation#1080, 2026-12-22: Dan chose Behind More over the date above the actions and the labels wrapping, so the foot keeps its height.", "requirement": "13f", "check": "The foot reads the date, More, Remind, Record a payment, on one row, and neither Edit and resend nor Cancel this invoice is drawn in it", "frames": ["f2"]},
+    {"id": "D7", "decision": "More opens the product's one popup list, holding Edit and resend then Cancel this invoice; it is reached from the keyboard and Escape closes it", "why": "Round 1 of ovation#1080, 2026-12-22: a real menu, as Dan asked, never a word with nothing behind it.", "requirement": "13f", "verify": "elsewhere", "provenBy": "The hosted tests that More's list offers both entries and runs what each runs, and that a real Escape closes it"},
+    {"id": "D8", "decision": "A warning about a foot action sits on its own line above the foot, right aligned across the full width, and the foot keeps one row", "why": "Round 2 of ovation#1080, 2026-12-22: Dan chose Line above over two lines beside the action and the tip alone, drawn on a draft with the launch day warning.", "requirement": "13f", "check": "The warning is drawn above the foot's rule, ending at the foot's right margin, and the foot below it is one row", "frames": ["f3"]},
+    {"id": "D9", "decision": "The foot's date stays on one line at every width", "why": "ovation#930: the date wrapped beside a long refusal.", "requirement": "13f", "check": "The foot's date is one line", "frames": ["f2", "f3"]}
+  ],
+  "exceptions": []
 }

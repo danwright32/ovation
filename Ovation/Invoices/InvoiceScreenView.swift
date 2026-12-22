@@ -1830,7 +1830,7 @@ struct InvoiceScreenView: View {
                            // screen and the panel would open later, unasked.
                            askAnotherDate: canAskAnotherDate
                                ? { askForADate { anotherDateIsOpen = true } } : nil)
-                // The date keeps its whole width so the sentence beside it wraps instead (ovation#930).
+                // The date keeps its whole width, on one line at every width (ovation#930).
                 .fixedSize()
                 .reportsFootPlace(.date)
             Spacer(minLength: 0)
