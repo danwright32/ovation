@@ -1,5 +1,16 @@
 {
  "from": "ovation#1019's test case creditedAndCorrected: invoice 1042, 560.00 of services, a referral credit of 560.00, nothing paid, corrected May 28, 2026, due June 3, 2026",
  "amountDue": "$0.00",
- "dueLine": "by June 3, 2026"
+ "dueLine": "by June 3, 2026",
+ "belowZero": {
+  "from": "ovation#1102: invoice 1042's 560.00 of services under a referral credit of 750.00, three hours at 250.00, nothing paid, so its total is below zero",
+  "money": [
+   ["Services", "$560.00"],
+   ["Referral credit", "-$750.00"],
+   ["Subtotal", "-$190.00"],
+   ["Sales tax (8.875%)", "-$16.86"],
+   ["Total", "-$206.86"],
+   ["Balance due", "$0.00"]
+  ]
+ }
 }
