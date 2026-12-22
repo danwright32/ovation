@@ -202,7 +202,7 @@ struct LostCorrectionSearchTests {
         let (world, invoice, _) = try await Fixture.unsettled()
         let attempt = try #require(try world.reread(invoice).correction?.sendAttempt)
         let listed = [1_201, 1_202, 1_203].map {
-            CorrectionToCheck(invoice: invoice.persistentModelID, number: $0, attempt: attempt)
+            CorrectionToCheck(invoice: invoice.persistentModelID, number: $0, attempt: attempt, recordedGmailIDs: .none)
         }
         let mailbox = QueryMailbox()
         let check = Self.check(world, mailbox, recorder: Listing(world.container, corrections: listed), perPass: 2)

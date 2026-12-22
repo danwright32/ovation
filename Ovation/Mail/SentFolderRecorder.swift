@@ -59,7 +59,7 @@ struct InvoiceToCheck: Equatable, Sendable {
     let client: ClientAddresses
     /// Gmail's id of every message a row in the store holds, none of which is this
     /// invoice's unsettled send (ovation#1165).
-    var recordedGmailIDs: RecordedGmailIDs = .none
+    var recordedGmailIDs: RecordedGmailIDs
 }
 
 /// An invoice whose send could not be determined, and since when.
@@ -80,7 +80,7 @@ struct CorrectionToCheck: Equatable, Sendable {
     let attempt: SendAttempt
     /// Gmail's id of every message a row in the store holds, none of which is this
     /// correction (ovation#1165).
-    var recordedGmailIDs: RecordedGmailIDs = .none
+    var recordedGmailIDs: RecordedGmailIDs
 }
 
 /// What `SentFolderCheck` reads and writes the store through, so a test can stand in a

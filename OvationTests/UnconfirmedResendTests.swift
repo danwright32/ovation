@@ -482,7 +482,7 @@ struct UnconfirmedResendTests {
         let resends = try await recorder.resendsToCheck()
         #expect(resends.count == 2)
         let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
-                                        messageID: "<one@messages.example>")
+                                        messageID: "<one@messages.example>", gmailMessageID: nil)
 
         let first = try await recorder.settleResend(resends[0], as: found)
         let second = try await recorder.settleResend(resends[1], as: found)
@@ -502,7 +502,7 @@ struct UnconfirmedResendTests {
         let resends = try await recorder.resendsToCheck()
         #expect(resends.count == 2)
         let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
-                                        messageID: nil)
+                                        messageID: nil, gmailMessageID: nil)
 
         let first = try await recorder.settleResend(resends[0], as: found)
         let second = try await recorder.settleResend(resends[1], as: found)

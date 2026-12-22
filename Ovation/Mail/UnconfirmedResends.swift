@@ -58,14 +58,14 @@ struct ResendToCheck: Equatable, Sendable {
     let unidentifiedNearby: Bool
     /// Gmail's id of every message a row in the store holds, none of which is this
     /// one.
-    var recordedGmailIDs: RecordedGmailIDs = .none
+    var recordedGmailIDs: RecordedGmailIDs
 }
 
 enum ResendVerdict: Equatable, Sendable {
     /// The one message in the Sent folder this is, at Gmail's moment, decided
     /// against the rows `weighedAgainst` names: those the same pass read whose own
     /// look also found that message.
-    case found(at: Date, gmailThreadID: String?, messageID: String?, gmailMessageID: String? = nil,
+    case found(at: Date, gmailThreadID: String?, messageID: String?, gmailMessageID: String?,
                weighedAgainst: Set<UUID> = [])
     /// Left as it is, and why.
     case cannotTell(String)
