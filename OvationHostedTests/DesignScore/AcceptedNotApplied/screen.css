@@ -3,19 +3,5 @@
 .corrband { margin: 0; padding: 9px 24px; background: var(--sunk); border-bottom: 1px solid var(--rule);
             font-size: 13px; color: var(--soft); }
 .corrscroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
-.corrdesc { display: flex; align-items: baseline; gap: 10px; }
 .invshoot { display: flex; align-items: baseline; gap: 8px; }
-.corrlinepanel .popwrap { display: block; margin: 0 0 12px; }
-.corrlinepanel input { margin: 0 0 16px; }
-.corrlinepanel .panelacts .corrleft { margin-right: auto; }
 .hpdfline { display: block; margin-top: 3px; }
-.hpdfsaid { display: block; font-size: 12.5px; line-height: 1.4; color: var(--soft); }
-.corrtitle { margin-top: 5px; }
-.corrlinepanel .hourpair { display: flex; gap: 12px; }
-.corrlinepanel .hourpair .hourfield { flex: 1 1 0; }
-.corrlinepanel .hourpair input { margin: 0 0 10px; }
-.corrlinepanel .hourderived { margin: 0 0 16px; font-size: 13px; color: var(--soft); }
-.manytimes { display: flex; flex-direction: column; gap: 5px; }
-.shootrow { align-items: baseline; }
-.shootrow .shootname { color: var(--ink); }
-.shootrow .removeshoot { margin-left: 6px; }

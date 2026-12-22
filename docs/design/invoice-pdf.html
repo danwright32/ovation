@@ -604,10 +604,13 @@ function moneyBlock(inv) {
      is then what is still owed (PRD 14m). Total, Payments received and Balance
      due were Dan's choice by looking at four wordings on this page (2026-09-14,
      ovation#167). With nothing applied the total is what is owed, and reads
-     Total due as before. */
-  if (inv.paid > 0) {
+     Total due as before.
+     A TOTAL BELOW ZERO ENDS THE SAME WAY with nothing applied (Dan, 2026-12-16,
+     ovation#983): the total is printed with its minus, and Balance due $0.00
+     beneath it, since one Total due row cannot carry both figures (ovation#1102). */
+  if (inv.paid > 0 || t.total < 0) {
     row("Total", money(t.total));
-    row("Payments received", money(-inv.paid));
+    if (inv.paid > 0) row("Payments received", money(-inv.paid));
     var owed = mk("div", "row total");
     /* STILL `Balance due`, chosen against `Paid in full` repeated from the head,
        against `Nothing outstanding`, and against ending on `Payments received`
@@ -616,7 +619,7 @@ function moneyBlock(inv) {
        repeating it would state one fact twice on one surface.
        CLAMPED AT ZERO for the reason above: a fixture may say anything. */
     owed.append(mk("span", null, "Balance due"));
-    owed.append(mk("span", "amt", money(Math.max(0, t.total - inv.paid))));
+    owed.append(mk("span", "amt", money(Math.max(0, t.total - (inv.paid || 0)))));
     m.append(owed);
   } else {
     var tot = mk("div", "row total");
