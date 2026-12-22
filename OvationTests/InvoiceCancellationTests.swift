@@ -14,9 +14,10 @@ import Testing
 ///
 /// A SENT INVOICE CARRYING MONEY IS REFUSED. Refunds happen only with deposits,
 /// which belong to drafts, so a sent invoice with money on it is corrected by
-/// editing and resending, and nothing is written. The refund writer `cancel`
-/// used to share is now reached only by deleting a draft that holds a deposit, so
-/// its cases here go through `delete`; `DepositTests` holds the rest of them.
+/// editing and resending, and nothing is written. The refund writer is reached by
+/// deleting a draft that holds a deposit and by canceling a numbered draft never
+/// sent that holds one; most of its cases here go through `delete`, and
+/// `DepositTests` holds the rest of them.
 ///
 /// AND IT IS A VERSION RATHER THAN AN ERASURE. The number is not reused. A gap in
 /// a sequence is explainable; a number that means two things is not.
@@ -151,7 +152,7 @@ struct InvoiceCancellationTests {
         #expect(try world.reread(payment).unallocated == .zero)
     }
 
-    // MARK: the refund writer, reached through deleting a draft that holds a deposit
+    // MARK: the refund writer, reached through deleting or canceling a draft that holds a deposit
 
     @Test("deleting releases the allocations rather than destroying them")
     func deletingReleasesRatherThanDestroys() async throws {
@@ -478,6 +479,43 @@ struct InvoiceCancellationTests {
         }
     }
 
+    /// ovation#946. A numbered draft never sent is cancelled with its deposit
+    /// answered, and the answer is checked as delete checks it.
+    @Test("a numbered draft never sent holding a deposit refuses a refund larger than the deposit, and a redraft with no answer")
+    func aneverSentDepositIsCheckedAsDeleteChecksIt() async throws {
+        let world = try World()
+        let invoice = world.invoice(dayKey: "2026-06-01", sent: false, number: 12)
+        world.pay(invoice, Money(dollars: 100))
+        try world.save()
+        #expect(CancellationRefusal.refusing(try world.reread(invoice), now: World.now) == nil)
+
+        await #expect(throws: CancellationRefusal.refundExceedsWhatWasPaid(
+            paid: Money(dollars: 100), asked: Money(dollars: 150))) {
+            try await world.closer().cancel(
+                invoice.persistentModelID, reason: "called off",
+                money: .refunded(amount: Money(dollars: 150), on: .stamping(World.now), method: .zelle),
+                on: .stamping(World.now), now: World.now)
+        }
+        await #expect(throws: CancellationRefusal.depositIsNotAccountedFor(paid: Money(dollars: 100))) {
+            _ = try await world.closer().cancelAndRedraft(invoice.persistentModelID, reason: "called off",
+                                                          on: .stamping(World.now), now: World.now)
+        }
+        #expect(try world.reread(invoice).closure == nil)
+
+        try await world.closer().cancel(
+            invoice.persistentModelID, reason: "called off",
+            money: .refunded(amount: Money(dollars: 100), on: .stamping(World.now), method: .zelle),
+            on: .stamping(World.now), now: World.now)
+        let read = try world.reread(invoice)
+        guard case .cancelled = read.closure else {
+            Issue.record("it was not cancelled: \(String(describing: read.closure))")
+            return
+        }
+        #expect(read.number == 12)
+        #expect(read.refunds.map(\.amount) == [Money(dollars: 100)])
+        #expect(read.amountPaid == .zero)
+    }
+
     @Test("every refusal can say what happened, in a sentence that is not a case name")
     func everyRefusalHasASentence() {
         let refusals = RefusalKind.allCases.map(\.example)
@@ -496,6 +534,7 @@ struct InvoiceCancellationTests {
     private enum RefusalKind: CaseIterable {
         case fromAPriorTaxYear, paidAgainst, neverIssued, sendIsUnsettled, alreadyClosed
         case correctionIsWaiting, correctionMayHaveGone, correctionWentOut, noSuchInvoice
+        case depositIsNotAccountedFor, refundExceedsWhatWasPaid
 
         init(_ refusal: CancellationRefusal) {
             switch refusal {
@@ -508,6 +547,8 @@ struct InvoiceCancellationTests {
             case .correctionMayHaveGone: self = .correctionMayHaveGone
             case .correctionWentOut: self = .correctionWentOut
             case .noSuchInvoice: self = .noSuchInvoice
+            case .depositIsNotAccountedFor: self = .depositIsNotAccountedFor
+            case .refundExceedsWhatWasPaid: self = .refundExceedsWhatWasPaid
             }
         }
 
@@ -522,6 +563,9 @@ struct InvoiceCancellationTests {
             case .correctionMayHaveGone: return .correctionMayHaveGone
             case .correctionWentOut: return .correctionWentOut
             case .noSuchInvoice: return .noSuchInvoice
+            case .depositIsNotAccountedFor: return .depositIsNotAccountedFor(paid: Money(dollars: 200))
+            case .refundExceedsWhatWasPaid:
+                return .refundExceedsWhatWasPaid(paid: Money(dollars: 200), asked: Money(dollars: 300))
             }
         }
     }

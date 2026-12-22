@@ -65,9 +65,67 @@
       "when": "6 Oct",
       "what": "Corrected invoice sent",
       "more": "to office@cedarhillyo.example",
+      "was": "Was $555.26 total, nothing owed",
       "pdf": "kept"
     }
   ],
+  "again": {
+    "extra": {
+      "name": "Gallery prints",
+      "amount": "120.00"
+    },
+    "corrected": {
+      "endHour": "9",
+      "endMin": "00",
+      "duration": "2h",
+      "hours": "2",
+      "amount": "500.00",
+      "subtotal": "695.00",
+      "tax": "61.68",
+      "total": "756.68"
+    },
+    "owedOnceSent": "201.42",
+    "history": [
+      {
+        "when": "24 Aug",
+        "what": "Draft created",
+        "more": "from a Downbeat booking",
+        "pdf": "none"
+      },
+      {
+        "when": "12 Sep",
+        "what": "Sent",
+        "more": "to office@cedarhillyo.example",
+        "pdf": "kept"
+      },
+      {
+        "when": "26 Sep",
+        "what": "Payment recorded",
+        "more": "$555.26 by check",
+        "pdf": "none"
+      },
+      {
+        "when": "2 Oct",
+        "what": "Cleared",
+        "more": null,
+        "pdf": "none"
+      },
+      {
+        "when": "6 Oct",
+        "what": "Corrected invoice sent",
+        "more": "to office@cedarhillyo.example",
+        "was": "Was $555.26 total, nothing owed",
+        "pdf": "kept"
+      },
+      {
+        "when": "6 Oct",
+        "what": "Corrected invoice sent",
+        "more": "to office@cedarhillyo.example",
+        "was": "Was $691.36 total, $136.10 owed",
+        "pdf": "kept"
+      }
+    ]
+  },
   "pdfTrouble": {
     "notKept": "No PDF kept, sent before this version",
     "absent": "The PDF kept for this message is missing from Ovation's documents folder."

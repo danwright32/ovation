@@ -1,10 +1,11 @@
 {
   "title": "A sent correction whose charges did not save",
-  "intro": "The invoice screen when Gmail accepted a correction and Ovation could not put its charges on the invoice (ovation#1018). Settled by Dan on 2026-12-18 over four rounds: the band's sentence, the money block's last line, how far to go, and the band while a try runs.",
+  "intro": "The invoice screen when Gmail accepted a correction and Ovation could not put its charges on the invoice (ovation#1018). Settled by Dan on 2026-12-18 over four rounds: the band's sentence, the money block's last line, how far to go, and the band while a try runs. The line under each correction's history entry saying what it replaced was settled on 2026-12-20 (ovation#1090), drawn on the invoice once the charges are on and once a second correction is on too.",
   "requirements": [
     {"number": "11m", "text": "When Gmail accepted a correction and its charges could not be put on the invoice, opening the invoice tries again by itself; if that fails the band reads \"Correction to invoice <number> went out on <day>. Ovation could not put its charges on the invoice: <why>. Last tried <time>.\" followed by Try again, and the foot offers nothing else (ovation#1018)."},
     {"number": "11n", "text": "While a try runs, the band reads \"Putting the charges of the correction to invoice <number> on the invoice.\" with no button; a try that fails brings back the sentence of 11m with its new reason and time, and one that succeeds draws the invoice as sent (ovation#1018)."},
-    {"number": "11o", "text": "Once a correction has gone out, the money block's last line reads Outstanding, never Owed once sent (ovation#1018)."}
+    {"number": "11o", "text": "Once a correction has gone out, the money block's last line reads Outstanding, never Owed once sent (ovation#1018)."},
+    {"number": "11w", "text": "Every Corrected invoice sent entry in an invoice's history carries, under who it went to, the total and what was still owed on the version it replaced: \"Was $555.26 total, nothing owed\" where nothing was, or \"Was $555.26 total, $136.10 owed\"; a second correction says what the first one told the client (Dan, 2026-12-20, ovation#1090)."}
   ],
   "chrome": {"captured": "invoice-chrome.html", "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the edit and resend design's own capture)", "slot": "#mainslot", "width": 1112},
   "builder": "builder.js",
@@ -14,7 +15,8 @@
   "frames": [
     {"id": "f1", "title": "The charges could not be put on", "width": 1112, "variant": {"state": "failed"}},
     {"id": "f2", "title": "Trying again", "width": 1112, "variant": {"state": "trying"}},
-    {"id": "f3", "title": "The charges are on", "width": 1112, "variant": {"state": "applied"}}
+    {"id": "f3", "title": "The charges are on", "width": 1112, "variant": {"state": "applied"}},
+    {"id": "f4", "title": "Corrected a second time", "width": 1112, "variant": {"state": "again"}}
   ],
   "decisions": [
     {"id": "D1", "decision": "The band says the correction went out and Ovation could not put its charges on the invoice", "why": "Round 1, 2026-12-18: Dan chose it over saying the charges are not on it yet or that recording is unfinished, since it is what Try again answers.", "requirement": "11m", "check": "The band starts Correction to invoice 1042 went out on 6 Oct. Ovation could not put its charges on the invoice", "frames": ["f1"]},
@@ -23,7 +25,8 @@
     {"id": "D4", "decision": "While a try runs the band says what Ovation is doing, with no button", "why": "Round 4, 2026-12-18: Dan chose it over keeping the failure with a greyed button.", "requirement": "11n", "check": "The band reads Putting the charges of the correction to invoice 1042 on the invoice. and holds no button", "frames": ["f2"]},
     {"id": "D5", "decision": "The money block's last line reads Outstanding once the correction has gone out", "why": "Round 2, 2026-12-18: the correction went out, so Owed once sent was no longer true.", "requirement": "11o", "check": "The money block's last line reads Outstanding 136.10", "frames": ["f1", "f2", "f3"]},
     {"id": "D6", "decision": "The foot offers nothing while the charges are not on", "why": "Try again in the band is the one thing to press.", "requirement": "11m", "check": "The foot holds the dates and no action", "frames": ["f1", "f2"]},
-    {"id": "D7", "decision": "No loading state of its own", "why": "The invoice screen draws at once from the store; the one wait is a try, drawn as f2.", "noCode": "Nothing loads before this screen draws", "verify": "picture"}
+    {"id": "D7", "decision": "No loading state of its own", "why": "The invoice screen draws at once from the store; the one wait is a try, drawn as f2.", "noCode": "Nothing loads before this screen draws", "verify": "picture"},
+    {"id": "D8", "decision": "Each Corrected invoice sent entry in History says, under who it went to, the total and what was still owed on the version it replaced", "why": "Round 1 of ovation#1090, 2026-12-20: Dan chose Total and owed over the total alone or every figure, since what was owed says whether the correction asks for more money. The bigger version he picked makes a second correction say what the first one told the client.", "requirement": "11w", "check": "Under its recipient the first Corrected invoice sent entry reads Was $555.26 total, nothing owed, and the second reads Was $691.36 total, $136.10 owed", "frames": ["f3", "f4"]}
   ],
   "exceptions": []
 }

@@ -122,12 +122,16 @@ struct ClientsPresenter: Equatable {
         let address: String
         var id: String { address }
         /// After the address: Your own address where it is Dan's sending address,
-        /// then how many of the client's invoices went to it.
+        /// then how many of the client's invoices went to it, then whether it was
+        /// found from a send.
         let said: String
         /// The question its Remove asks first, derived from the sends it changes:
         /// a send that also went to another of the client's addresses
         /// still reaches the client once this one is gone, so it is not counted.
         let asking: String
+        /// Whether Ovation found it from a send rather than had it entered
+        /// (ovation#1054), which `said` ends by saying.
+        let found: Bool
     }
 
     /// One client's page.
@@ -343,30 +347,30 @@ struct ClientsPresenter: Equatable {
     /// `Invoice.whyItIsNotATestInvoice` judges. A send naming no recipient is left
     /// to that delete, which refuses it by name, since no sentence here can say it.
     private static func usedBefore(by client: Client, sendingAddress: String?) -> [PastAddress] {
-        let invoices = client.invoices.filter {
-            if case .deleted = $0.closure { return false }
-            return true
-        }
+        let invoices = client.invoicesKept
         let own = client.ownAddresses.own
         return client.addressesUsedBefore.map { address in
             let there = ClientAddresses(fields: [address])
             let rest = ClientAddresses(fields: Array(own.subtracting([address])))
-            let wentThere = invoices.filter { $0.sentMessages.contains { there.areAmong($0.recipients) } }
+            let wentThere = invoices.filter { $0.orderedSentMessages.contains { there.areAmong($0.recipients) } }
             let went = wentThere.count
             let becomeTests = wentThere.filter { invoice in
-                !invoice.sentMessages.contains { rest.areAmong($0.recipients) }
+                !invoice.everySentMessageRow.contains { rest.areAmong($0.recipients) }
             }.count
+            let found = client.pastAddressWasFoundFromASend(address)
             return PastAddress(address: address,
-                               said: said(invoices: went, isYourOwn: address == sendingAddress),
-                               asking: asking(invoices: went, becomeTests: becomeTests))
+                               said: said(invoices: went, isYourOwn: address == sendingAddress, found: found),
+                               asking: asking(invoices: went, becomeTests: becomeTests),
+                               found: found)
         }
     }
 
-    /// "Your own address, 1 invoice", "2 invoices", "No invoices".
-    static func said(invoices: Int, isYourOwn: Bool) -> String {
+    /// "Your own address, 1 invoice", "2 invoices", "No invoices", and ", found from
+    /// a send" after the count where Ovation found it from a send (PRD 38f).
+    static func said(invoices: Int, isYourOwn: Bool, found: Bool) -> String {
         let count = invoices == 0 ? (isYourOwn ? "no invoices" : "No invoices")
             : invoices == 1 ? "1 invoice" : "\(invoices) invoices"
-        return isYourOwn ? "Your own address, " + count : count
+        return (isYourOwn ? "Your own address, " + count : count) + (found ? ", found from a send" : "")
     }
 
     /// The settled design's question where every invoice that went there becomes a
@@ -419,11 +423,7 @@ struct ClientsPresenter: Equatable {
     /// The client's invoices, newest first, undated drafts at the top. A deleted
     /// draft is not one of them.
     private static func lines(of client: Client) -> [InvoiceLine] {
-        client.invoices
-            .filter {
-                if case .deleted = $0.closure { return false }
-                return true
-            }
+        client.invoicesKept
             .sorted { a, b in
                 let left = a.invoiceDate?.dayKey ?? "9999"
                 let right = b.invoiceDate?.dayKey ?? "9999"

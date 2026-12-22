@@ -12,8 +12,13 @@
 // refunded is a deposit on a shoot called off before it happened, which is a
 // draft's, so a sent invoice carrying money (a payment or held money applied) is
 // refused by name, carrying the amount, and corrected by editing and resending.
-// Nothing is written. So cancelling never asks what happened to money, and never
-// releases or refunds any.
+// Nothing is written.
+//
+// A NUMBERED DRAFT NEVER SENT THAT HOLDS A DEPOSIT IS CANCELLED THE WAY A DRAFT
+// IS DELETED (Dan, ovation#946): the caller says whether the deposit was kept or
+// refunded, through the same answer and the same write delete takes. Edit and
+// resend is offered only on a sent invoice, and delete refuses a number, so
+// refusing it here too would leave it in the list with no way out.
 //
 // IT IS A VERSION, NOT AN ERASURE. The number is never reused, because a gap in a
 // sequence is explainable and a number that means two different things is not.
@@ -49,9 +54,10 @@
 import Foundation
 import SwiftData
 
-/// What happened to a deposit on a draft being deleted (ovation#96). There is no
-/// default: the caller says which, or the deletion refuses. A sent invoice is never
-/// asked, because one carrying money is not cancelled.
+/// What happened to a deposit on a draft being deleted (ovation#96), or on a
+/// numbered draft never sent being cancelled (ovation#946). There is no default:
+/// the caller says which, or the write refuses. A sent invoice is never asked,
+/// because one carrying money is not cancelled.
 enum CancelledInvoiceMoney: Equatable, Sendable {
     /// It went back, on its own date, which is not the day the draft is deleted.
     case refunded(amount: Money, on: BusinessDate, method: PaymentMethod?)
@@ -63,8 +69,10 @@ enum CancelledInvoiceMoney: Equatable, Sendable {
 enum CancellationRefusal: Error, Equatable {
     /// The income was reported on a return that has been filed.
     case fromAPriorTaxYear(year: Int)
-    /// Money stands against it, a payment or held money applied. Refunds happen
-    /// only with deposits, so it is corrected by editing and resending instead.
+    /// Money stands against a sent invoice, a payment or held money applied.
+    /// Refunds happen only with deposits, so it is corrected by editing and
+    /// resending instead. A numbered draft never sent is asked about its deposit
+    /// in the deposit panel and never refused this way (ovation#946).
     case paidAgainst(amount: Money)
     /// An unnumbered draft never sent. Deleting is the word for that (ovation#150,
     /// PRD 1b).
@@ -80,15 +88,24 @@ enum CancellationRefusal: Error, Equatable {
     case correctionMayHaveGone
     /// A correction to it went out and its charges are not on it yet.
     case correctionWentOut
+    /// A numbered draft never sent holds a deposit and the caller did not say what
+    /// happened to it.
+    case depositIsNotAccountedFor(paid: Money)
+    /// Money that never arrived cannot go back.
+    case refundExceedsWhatWasPaid(paid: Money, asked: Money)
     case noSuchInvoice
 
     /// Why this invoice may not be cancelled, or nil when it may: every refusal a
-    /// cancellation makes, in the order it makes them, read without writing.
+    /// cancellation makes about the invoice itself, in the order it makes them,
+    /// read without writing. Money on a draft never sent is not a reason here: the
+    /// panel asks about it, as delete's does.
     ///
     /// ONE RULE FOR THE WRITER AND THE SCREEN. `InvoiceCloser` throws what this
     /// answers, and the invoice screen asks it before it asks Dan, so the panel
     /// cannot refuse an invoice the writer would cancel, nor ask about one it
-    /// would refuse.
+    /// would refuse. The writer's two other refusals, `depositIsNotAccountedFor`
+    /// and `refundExceedsWhatWasPaid`, judge the answer about the money, which the
+    /// deposit panel holds back until it is complete.
     static func refusing(_ invoice: Invoice, now: Date) -> CancellationRefusal? {
         if let closure = invoice.closure {
             return .alreadyClosed(on: closure.closedOn.dayKey)
@@ -133,7 +150,7 @@ enum CancellationRefusal: Error, Equatable {
         // EVERY STANDING ALLOCATION COUNTS, a payment and held money applied alike,
         // because either is money the client has put against this invoice.
         let paid = invoice.amountPaid
-        if paid > .zero {
+        if wasSent, paid > .zero {
             return .paidAgainst(amount: paid)
         }
         return nil
@@ -170,6 +187,14 @@ enum CancellationRefusal: Error, Equatable {
         case .correctionWentOut:
             return "A correction to this invoice went out and its charges are not on it yet, "
                 + "so it is not canceled until they are. Nothing has been changed."
+        case .depositIsNotAccountedFor(let paid):
+            return "\(paid.exportAmount) has been paid against this invoice, so canceling it needs "
+                + "an answer about the money: it was refunded, on its own date, or it stays on the "
+                + "client for the next invoice. Nothing has been changed."
+        case .refundExceedsWhatWasPaid(let paid, let asked):
+            return "The refund of \(asked.exportAmount) is more than the \(paid.exportAmount) "
+                + "paid against this invoice. Money that never arrived cannot go back. Nothing has "
+                + "been changed."
         case .noSuchInvoice:
             return "That invoice is no longer in the store, so there was nothing to cancel. "
                 + "It may have been removed by another window since this one read it."
@@ -248,14 +273,19 @@ extension Invoice {
 @ModelActor
 actor InvoiceCloser {
 
-    /// Cancels one issued invoice that carries no money.
+    /// Cancels one issued invoice that carries no money, or one numbered draft
+    /// never sent, whose deposit the caller has said what happened to.
     ///
     /// - Parameters:
+    ///   - money: what happened to a deposit on a draft never sent, or nil where
+    ///     none stands against it. A sent invoice carrying money is refused whatever
+    ///     this says.
     ///   - on: the day the cancellation is recorded against.
     ///   - now: what decides which tax year is the current one. Injected rather
     ///     than read from the clock, so the prior year rule can be tested at a
     ///     chosen moment instead of only in whatever year the suite runs (L130).
     func cancel(_ invoiceID: PersistentIdentifier, reason: String,
+                money: CancelledInvoiceMoney? = nil,
                 on day: BusinessDate, now: Date) async throws {
         // THE SAME GATE `PaymentAllocator` TAKES (ovation#175). Being a
         // serialized writer excludes a second cancellation and nothing else: the
@@ -272,7 +302,7 @@ actor InvoiceCloser {
 
         try modelContainer.saveUndoingOnFailure { context in
             let invoice = try fetchInvoice(invoiceID, in: context)
-            try closeAsCancelled(invoice, reason: reason, on: day, now: now)
+            try closeAsCancelled(invoice, reason: reason, money: money, on: day, now: now, in: context)
             return {}
         }
     }
@@ -312,7 +342,9 @@ actor InvoiceCloser {
                 let found = draft.persistentModelID
                 return { found }
             }
-            try closeAsCancelled(invoice, reason: reason, on: day, now: now)
+            // No answer about money, so a draft holding a deposit is refused here:
+            // the panel that asks about a deposit offers no redraft.
+            try closeAsCancelled(invoice, reason: reason, money: nil, on: day, now: now, in: context)
             let draft = redraft(of: invoice, on: day, in: context)
             // The carry can refuse after the closure and the draft are written, and
             // the throw drops both with the context they were written in.
@@ -358,12 +390,49 @@ actor InvoiceCloser {
 
     /// Every refusal and every write one cancellation makes, short of the save,
     /// which the caller makes once for all of its work.
-    private func closeAsCancelled(_ invoice: Invoice, reason: String,
-                                  on day: BusinessDate, now: Date) throws {
+    private func closeAsCancelled(_ invoice: Invoice, reason: String, money: CancelledInvoiceMoney?,
+                                  on day: BusinessDate, now: Date, in context: ModelContext) throws {
         if let refusal = CancellationRefusal.refusing(invoice, now: now) {
             throw refusal
         }
+        // Only a draft never sent reaches here with money on it: the rule above
+        // refuses a sent one.
+        switch Self.fault(in: money, paid: invoice.amountPaid) {
+        case .unanswered(let paid): throw CancellationRefusal.depositIsNotAccountedFor(paid: paid)
+        case .refundExceedsWhatWasPaid(let paid, let asked):
+            throw CancellationRefusal.refundExceedsWhatWasPaid(paid: paid, asked: asked)
+        case nil: break
+        }
+        if invoice.amountPaid > .zero {
+            settleTheDeposit(on: invoice, as: money, on: day, in: context)
+        }
         invoice.closure = .cancelled(on: day, reason: reason)
+    }
+
+    /// What is wrong with an answer about the money standing against a draft being
+    /// closed, or nil where it can be written. Delete and cancel each say it in
+    /// their own refusal.
+    private enum DepositAnswerFault {
+        case unanswered(paid: Money)
+        case refundExceedsWhatWasPaid(paid: Money, asked: Money)
+    }
+
+    private static func fault(in money: CancelledInvoiceMoney?, paid: Money) -> DepositAnswerFault? {
+        guard paid > .zero else { return nil }
+        guard let money else { return .unanswered(paid: paid) }
+        if case .refunded(let amount, _, _) = money, amount > paid {
+            return .refundExceedsWhatWasPaid(paid: paid, asked: amount)
+        }
+        return nil
+    }
+
+    /// Records the refund where the money went back and releases every standing
+    /// allocation, so what was kept is the client's held money. Unsaved, so the
+    /// caller's one save stores it with the closure.
+    private func settleTheDeposit(on invoice: Invoice, as money: CancelledInvoiceMoney?,
+                                  on day: BusinessDate, in context: ModelContext) {
+        recordRefund(of: money, paid: invoice.amountPaid, against: invoice, in: context)
+        invoice.releaseActiveAllocations(on: day)
     }
 
     /// The draft that replaces a cancelled invoice, inserted and linked to it, not
@@ -463,16 +532,14 @@ actor InvoiceCloser {
             }
             if let refusal = invoice.whyItIsNotADraftToDelete { throw refusal }
 
-            let paid = invoice.amountPaid
-            if paid > .zero {
-                guard let money else { throw DraftDeletionRefusal.moneyIsNotAccountedFor(paid: paid) }
-                if case .refunded(let amount, _, _) = money, amount > paid {
-                    throw DraftDeletionRefusal.refundExceedsWhatWasPaid(paid: paid, asked: amount)
-                }
+            switch Self.fault(in: money, paid: invoice.amountPaid) {
+            case .unanswered(let paid): throw DraftDeletionRefusal.moneyIsNotAccountedFor(paid: paid)
+            case .refundExceedsWhatWasPaid(let paid, let asked):
+                throw DraftDeletionRefusal.refundExceedsWhatWasPaid(paid: paid, asked: asked)
+            case nil: break
             }
 
-            recordRefund(of: money, paid: paid, against: invoice, in: context)
-            invoice.releaseActiveAllocations(on: day)
+            settleTheDeposit(on: invoice, as: money, on: day, in: context)
             invoice.closure = .deleted(on: day, reason: reason)
             return {}
         }

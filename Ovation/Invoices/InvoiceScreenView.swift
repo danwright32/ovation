@@ -47,21 +47,26 @@ struct InvoiceScreenView: View {
     /// ovation#473. What saving a due date does, or nil where the caller has
     /// nowhere for it to go yet.
     var setDueDate: ((BusinessDate) -> Void)?
-    /// Why the last date asked to be saved was not, said rather than swallowed
-    /// (L109). SAID ONCE: by the date panel that is open, and by the head where
-    /// none is, so it is never missing and never drawn twice.
-    var refusedDate: String?
-    /// How many dates the shell has seen saved. The panel a date was typed in is
-    /// closed each time it moves and never on the press, because only the answer
-    /// says whether the date was saved.
-    var datesSaved = 0
-    /// Whether a date is with its writer. Until it answers nothing opens or closes
-    /// a date panel, so the answer is said in the panel that asked or, with none
-    /// open, in the head, and never in a panel opened since.
-    var dateIsOut = false
-    /// Drops `refusedDate`: it has been read, or a date is about to be asked for
-    /// again and it is not the answer to that one.
-    var forgetRefusedDate: (() -> Void)?
+    /// ovation#1014. What each of this screen's panels that asks for a change waits
+    /// on, held by whoever hears the answers. A panel closes when its answer is
+    /// saved and never on the press, says a refusal inside itself while it is open,
+    /// and until the answer arrives cannot be cancelled and no other of its kind
+    /// opens, so the answer is said in the panel that asked.
+    var waiting = Waiting()
+
+    struct Waiting: Equatable {
+        /// The date panels', one for all of them. A date's refusal the panel cannot
+        /// say, the head says, so it is never missing and never drawn twice.
+        var date = PanelAnswer()
+        /// A written line's panel's. Said beneath the lines once the panel is gone.
+        var line = PanelAnswer()
+        /// The new service type panel's. Said beneath the lines once it is gone.
+        var newType = PanelAnswer()
+    }
+
+    /// Drops the refusal one panel's answer holds: it has been read, or a change
+    /// is about to be asked for that it does not answer.
+    var forgetRefusal: ((WritableKeyPath<Waiting, PanelAnswer>) -> Void)?
 
     /// Which empty time fields Dan has asked to fill in. Local to the screen and
     /// deliberately not stored: it is a state of this viewing, and reopening the
@@ -194,24 +199,28 @@ struct InvoiceScreenView: View {
         var remove: (PersistentIdentifier) -> Void
     }
 
-    /// ovation#96, ovation#692, PRD 1b and 14o. The Delete this draft panel's state
-    /// and what its buttons do, or nil where the caller has nowhere for a delete
-    /// to go, in which case the Edit menu's entry is disabled and no panel opens.
+    /// ovation#96, ovation#692, PRD 1b and 14o. The deposit panel's state and what
+    /// its buttons do, for Delete this draft or for canceling a numbered draft never
+    /// sent (ovation#946), or nil where the caller has nowhere for the press to go,
+    /// in which case the Edit menu's entry is disabled and no panel opens.
     var deletion: DeletionControls?
 
     struct DeletionControls {
         var isOpen = false
-        /// Whether a delete is being written now, so the panel says it started
-        /// and cannot be pressed twice while it is.
+        /// Whether a delete or cancel is being written now, so the panel says it
+        /// started and cannot be pressed twice while it is.
         var isDeleting = false
-        /// Why the last press deleted nothing, in the writer's own words.
+        /// Why the last press deleted or canceled nothing, in the writer's own words.
         var refused: String?
-        /// Delete, handed what happened to any money on the draft.
+        /// Delete, or Cancel where `cancels`, handed what happened to any money on the draft.
         var delete: (CancelledInvoiceMoney?) -> Void
         var close: () -> Void
         /// The panel's answer changed, so a refusal of the last press no longer
         /// answers anything.
         var edited: () -> Void = {}
+        /// Whether the open panel cancels a numbered draft never sent rather than
+        /// deleting one, asking about its deposit the same way (ovation#946).
+        var cancels = false
     }
 
     /// Opening the review, or nil where the caller has nowhere for it to go yet.
@@ -345,7 +354,8 @@ struct InvoiceScreenView: View {
             // date panel reach the whole window, as their settled designs draw them.
             // The payment sheet and the new service type panel reach this screen
             // alone.
-            if let deletion, deletion.isOpen, let facts = presenter.deletion {
+            if let deletion, deletion.isOpen,
+               let facts = deletion.cancels ? presenter.cancelling?.deposit : presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
                                  close: deletion.close, edited: deletion.edited)
@@ -356,32 +366,35 @@ struct InvoiceScreenView: View {
                              isRecording: payment.isRecording, record: payment.record,
                              close: payment.close, edited: payment.edited)
             } else if panelIsOpen {
-                FloatingSheet(below: 0, escape: { panelIsOpen = false }) { newTypePanel }
+                FloatingSheet(below: 0, escape: cancelTheNewType) { newTypePanel }
             } else if let line = lineBeingChanged, let change = changeTheLines {
-                Self.lineSheet(line, types: presenter.serviceTypes, change: change,
-                               close: { lineBeingChanged = nil })
-            } else if let day = shootDayBeingChanged, let change = changeTheCorrection {
-                Self.shootDaySheet(day, booked: presenter.bookings, refused: refusedDate,
-                                   change: change, close: cancelTheDate, edited: dropTheRefusedDate)
+                Self.lineSheet(line, types: presenter.serviceTypes, refused: waiting.line.refused,
+                               change: change, close: cancelTheLine,
+                               edited: { drop(\.line) })
+            } else if let day = shootDayBeingChanged, let change = changeTheLines {
+                Self.shootDaySheet(day, booked: presenter.bookings, refused: waiting.date.refused,
+                                   change: change, close: cancelTheDate, edited: { drop(\.date) })
             } else if anotherDateIsOpen, presenter.mayEdit, let save = dueSetter,
                       let first = presenter.dueChoices.first {
                 Self.dateSheet(AnotherDatePanel(
                     due: presenter.due, example: first.day, booked: presenter.bookings,
-                    refused: refusedDate, save: save, close: cancelTheDate,
-                    edited: dropTheRefusedDate))
+                    refused: waiting.date.refused, save: save, close: cancelTheDate,
+                    edited: { drop(\.date) }))
             } else if workDateIsOpen, let head = presenter.fromScratch,
                       let change = changeFromScratch {
                 Self.dateSheet(AnotherDatePanel(
                     asks: .workDay, due: head.workDay ?? "", example: head.today,
-                    booked: presenter.bookings, refused: refusedDate,
+                    booked: presenter.bookings, refused: waiting.date.refused,
                     save: { change(.workDay($0)) }, close: cancelTheDate,
-                    edited: dropTheRefusedDate))
+                    edited: { drop(\.date) }))
             }
         }
-        // A DATE PANEL CLOSES ON THE ANSWER, never on the press: a date that was
-        // read can still be refused by whatever writes it, and the panel is where
-        // that is said.
-        .onChange(of: datesSaved) { _, _ in closeTheDatePanels() }
+        // A PANEL CLOSES ON THE ANSWER, never on the press: a change that was read
+        // can still be refused by whatever writes it, and the panel is where that
+        // is said.
+        .onChange(of: waiting.date.saved) { _, _ in closeTheDatePanels() }
+        .onChange(of: waiting.line.saved) { _, _ in lineBeingChanged = nil }
+        .onChange(of: waiting.newType.saved) { _, _ in panelIsOpen = false }
         .onChange(of: presenter.fromScratch == nil) { _, gone in
             if gone { workDateIsOpen = false }
         }
@@ -390,11 +403,11 @@ struct InvoiceScreenView: View {
         .onChange(of: canAskAnotherDate) { _, can in
             if !can { anotherDateIsOpen = false }
         }
-        .onChange(of: changeTheCorrection == nil) { _, gone in
-            if gone { shootDayBeingChanged = nil }
-        }
         .onChange(of: changeTheLines == nil) { _, gone in
-            if gone { lineBeingChanged = nil }
+            if gone {
+                lineBeingChanged = nil
+                shootDayBeingChanged = nil
+            }
         }
         .ovationAppearance()
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
@@ -450,8 +463,8 @@ struct InvoiceScreenView: View {
         return correcting?.change
     }
 
-    /// What changes a written line or takes a shoot off: the waiting correction
-    /// where one waits, and the draft otherwise, where it may still change.
+    /// What changes a written line, redates a shoot or takes one off: the waiting
+    /// correction where one waits, and the draft otherwise, where it may still change.
     private var changeTheLines: ((CorrectionChange) -> Void)? {
         guard presenter.correction == nil else { return changeTheCorrection }
         guard presenter.mayEdit else { return nil }
@@ -507,7 +520,7 @@ struct InvoiceScreenView: View {
                     } else if offersALine {
                         addWord
                     }
-                    if let refusedLine { refusal(refusedLine) }
+                    if let refusedBeneathTheLines { refusal(refusedBeneathTheLines) }
                     money
                     if let question = presenter.taxQuestion { taxQuestion(question) }
                 }
@@ -539,14 +552,20 @@ struct InvoiceScreenView: View {
     /// The panel that changes one written line of a correction, as this screen
     /// floats it: over the asking panel's own veil, which its settled design draws
     /// it on. Named so the design score draws the same composition the screen does.
+    ///
+    /// IT LEAVES THE PANEL OPEN ON SAVE AND ON REMOVE: whoever hears the corrector's
+    /// answer closes it once the change is saved, and hands a refusal back as
+    /// `refused`.
     static func lineSheet(_ line: InvoiceScreenPresenter.LineChange,
                           types: [InvoiceScreenPresenter.ServiceChoice],
+                          refused: String? = nil,
                           change: @escaping (CorrectionChange) -> Void,
-                          close: @escaping () -> Void) -> some View {
+                          close: @escaping () -> Void,
+                          edited: @escaping () -> Void = {}) -> some View {
         FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
                       lift: .panel, escape: close) {
             CorrectionLinePanel(
-                line: line, types: types,
+                line: line, types: types, refused: refused,
                 save: { type, priced in
                     switch priced {
                     case .amount(let amount):
@@ -554,18 +573,14 @@ struct InvoiceScreenView: View {
                     case .hours(let hours, let rate):
                         change(.hourlyLine(line.line, type: type, hours: hours, rate: rate))
                     }
-                    close()
                 },
-                remove: {
-                    change(.removeLine(line.line))
-                    close()
-                },
-                close: close)
+                remove: { change(.removeLine(line.line)) },
+                close: close, edited: edited)
         }
     }
 
-    /// The panel that changes the day of one shoot of a correction, as this screen
-    /// floats it.
+    /// The panel that changes the day of one shoot of a correction or a draft, as
+    /// this screen floats it.
     static func shootDaySheet(_ day: InvoiceScreenPresenter.Correcting.ShootDay,
                               booked: [ClientBooking],
                               refused: String? = nil,
@@ -596,30 +611,40 @@ struct InvoiceScreenView: View {
     private var aDatePanelIsOpen: Bool {
         (anotherDateIsOpen && canAskAnotherDate)
             || (workDateIsOpen && presenter.fromScratch != nil && changeFromScratch != nil)
-            || (shootDayBeingChanged != nil && changeTheCorrection != nil)
+            || (shootDayBeingChanged != nil && changeTheLines != nil)
     }
 
     /// A date's refusal where no panel is open to say it: a term chosen from the
     /// due date's list, which closes on the press, or a date whose panel went
     /// because the invoice changed underneath the screen.
     private var refusedDateAtRest: String? {
-        aDatePanelIsOpen ? nil : refusedDate
+        waiting.date.refusedAtRest(panelIsOpen: aDatePanelIsOpen)
     }
 
-    /// Drops the refusal being held, where one is: it has been read, or it is not
-    /// about the date now being asked for.
-    private func dropTheRefusedDate() {
-        if refusedDate != nil { forgetRefusedDate?() }
+    /// A line's or a type's refusal where no panel is open to say it. The shell
+    /// keeps only the last of them, so at most one is said.
+    private var refusedBeneathTheLines: String? {
+        refusedLine
+            ?? waiting.line.refusedAtRest(panelIsOpen: lineBeingChanged != nil && changeTheLines != nil)
+            ?? waiting.newType.refusedAtRest(panelIsOpen: panelIsOpen)
     }
 
-    /// Opens a date panel with nothing said in it: a refusal of an earlier date is
-    /// not the answer to the one about to be typed. NOT WHILE A DATE IS WITH ITS
-    /// WRITER, or that date's answer would be said in this panel.
-    private func askForADate(_ open: () -> Void) {
-        guard !dateIsOut else { return }
-        dropTheRefusedDate()
+    /// Drops the refusal one panel's answer holds, where there is one: it has been
+    /// read, or it is not about the change now being asked for.
+    private func drop(_ panel: WritableKeyPath<Waiting, PanelAnswer>) {
+        if waiting[keyPath: panel].refused != nil { forgetRefusal?(panel) }
+    }
+
+    /// Opens a panel with nothing said in it: a refusal of an earlier change is not
+    /// the answer to the one about to be typed. NOT WHILE A CHANGE OF ITS KIND IS
+    /// WITH ITS WRITER, or that change's answer would be said in this panel.
+    private func ask(_ panel: WritableKeyPath<Waiting, PanelAnswer>, _ open: () -> Void) {
+        guard waiting[keyPath: panel].mayClose else { return }
+        drop(panel)
         open()
     }
+
+    private func askForADate(_ open: () -> Void) { ask(\.date, open) }
 
     private func closeTheDatePanels() {
         anotherDateIsOpen = false
@@ -632,9 +657,23 @@ struct InvoiceScreenView: View {
     /// WRITER: the date may already be saved, and the answer to the press is what
     /// closes the panel then.
     private func cancelTheDate() {
-        guard !dateIsOut else { return }
+        guard waiting.date.mayClose else { return }
         closeTheDatePanels()
-        dropTheRefusedDate()
+        drop(\.date)
+    }
+
+    /// Cancel and Escape on a written line's panel, by the date panels' rule.
+    private func cancelTheLine() {
+        guard waiting.line.mayClose else { return }
+        lineBeingChanged = nil
+        drop(\.line)
+    }
+
+    /// Cancel and Escape on the new type panel, by the same rule.
+    private func cancelTheNewType() {
+        guard waiting.newType.mayClose else { return }
+        panelIsOpen = false
+        drop(\.newType)
     }
 
     /// How a test finds the band.
@@ -776,8 +815,8 @@ struct InvoiceScreenView: View {
                     Text(entry.what)
                         .font(.system(size: 13))
                         .foregroundStyle(OvationPalette.ink)
-                    if let more = entry.more {
-                        Text(more)
+                    ForEach([entry.more, entry.was].compactMap { $0 }, id: \.self) { quiet in
+                        Text(quiet)
                             .font(.system(size: 11.5))
                             .foregroundStyle(OvationPalette.quiet)
                             .fixedSize(horizontal: false, vertical: true)
@@ -829,6 +868,7 @@ struct InvoiceScreenView: View {
     static func spoken(_ entry: InvoiceHistory.Entry, marked: Bool, said: String? = nil) -> String {
         var parts = [entry.when, entry.what].filter { !$0.isEmpty }
         if let more = entry.more { parts.append(more) }
+        if let was = entry.was { parts.append(was) }
         if let said { parts.append(said) }
         if marked { parts.append(justRecorded) }
         return parts.joined(separator: ", ")
@@ -901,7 +941,8 @@ struct InvoiceScreenView: View {
                             .font(.system(size: 13))
                             .foregroundStyle(OvationPalette.quiet)
                             .lineLimit(1)
-                        // A CORRECTION'S ONE SHOOT IS REDATED BESIDE ITS DATE (D8).
+                        // THE ONE SHOOT OF A CORRECTION OR A DRAFT IS REDATED BESIDE
+                        // ITS DATE (D8, D35).
                         if let day = soleShootDay { changeDay(day) }
                     }
                 }
@@ -957,48 +998,12 @@ struct InvoiceScreenView: View {
         if !presenter.shoots.isEmpty {
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(presenter.shoots) { shoot in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        if presenter.shoots.count > 1 {
-                            Text(shoot.name)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(OvationPalette.quiet)
-                                .lineLimit(1)
-                            // With more than one shoot the head names only the first,
-                            // so each is redated in its own row, beside its date.
-                            if let day = shootDay(of: shoot) {
-                                Text(day.day)
-                                    .font(.system(size: 12.5))
-                                    .foregroundStyle(OvationPalette.quiet)
-                                    .fixedSize()
-                                changeDay(day)
-                            }
-                        }
-                        Text("Ran").font(.system(size: 12.5))
-                            .foregroundStyle(OvationPalette.quiet)
-                        timeField(shoot, .start, shoot.start, label: "Start time")
-                        Text("to").font(.system(size: 12.5))
-                            .foregroundStyle(OvationPalette.quiet)
-                        timeField(shoot, .end, shoot.end, label: "End time")
-                        if !shoot.derived.isEmpty {
-                            Text(shoot.derived)
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(OvationPalette.quiet)
-                        }
-                        // EACH SHOOT'S ROW ENDS WITH REMOVE (D23), so it is plain
-                        // which shoot comes off; the only shoot has none.
-                        if let day = shootDay(of: shoot), day.removal != nil,
-                           let ask = correcting?.askToRemoveShoot {
-                            ActionWord(word: "Remove", size: 12, press: { ask(day) },
-                                       spoken: "Remove \(day.name)", treatment: .heldBack)
-                                .fixedSize()
-                                .padding(.leading, 6)
-                        }
-                        if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
-                            ActionWord(word: "Remove", size: 12, press: { ask(shoot.charged, removal) },
-                                       spoken: "Remove \(shoot.name)", treatment: .heldBack)
-                                .fixedSize()
-                                .padding(.leading, 6)
-                        }
+                    // TWO LINES AT EVERY WIDTH (D36), so the name line never shares
+                    // its width with the time fields and the sentence, which is
+                    // what cut a name short in the smallest window.
+                    VStack(alignment: .leading, spacing: 3) {
+                        if presenter.shoots.count > 1 { nameLine(shoot) }
+                        timesLine(shoot)
                     }
                 }
             }
@@ -1006,12 +1011,72 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// The one shoot of a correction that may be changed, where the head names it
-    /// with its date; nil with several, which are each redated in their own row.
+    /// One of several shoots' first line: its name, its date, Change, and Remove
+    /// where the shoot may come off. The only shoot has none, since the head names it.
+    private func nameLine(_ shoot: InvoiceScreenPresenter.TimedShoot) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            // A name too long for the line wraps, so it is never cut short.
+            Text(shoot.name)
+                .font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+            // With more than one shoot the head names only the first,
+            // so each is redated in its own row, beside its date.
+            if let day = shootDay(of: shoot) {
+                Text(day.day)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OvationPalette.quiet)
+                    .fixedSize()
+                changeDay(day)
+            }
+            // EACH SHOOT'S NAME LINE CARRIES REMOVE (D23), so it is plain
+            // which shoot comes off.
+            if let day = shootDay(of: shoot), day.removal != nil,
+               let ask = correcting?.askToRemoveShoot {
+                ActionWord(word: "Remove", size: 12, press: { ask(day) },
+                           spoken: "Remove \(day.name)", treatment: .heldBack)
+                    .fixedSize()
+                    .padding(.leading, 6)
+            }
+            if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
+                ActionWord(word: "Remove", size: 12, press: { ask(shoot.charged, removal) },
+                           spoken: "Remove \(shoot.name)", treatment: .heldBack)
+                    .fixedSize()
+                    .padding(.leading, 6)
+            }
+        }
+    }
+
+    /// A shoot's times: Ran, when it started, to, when it ended, then what is billed.
+    private func timesLine(_ shoot: InvoiceScreenPresenter.TimedShoot) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text("Ran").font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+            timeField(shoot, .start, shoot.start, label: "Start time")
+            Text("to").font(.system(size: 12.5))
+                .foregroundStyle(OvationPalette.quiet)
+            timeField(shoot, .end, shoot.end, label: "End time")
+            if !shoot.derived.isEmpty {
+                Text(shoot.derived)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(OvationPalette.quiet)
+            }
+        }
+    }
+
+    /// The shoots' days where a new one can be written: the waiting correction's
+    /// where one waits, and the draft's otherwise (D8, D35). Empty where nothing
+    /// writes one, so Change is never drawn with nothing behind it.
+    private var changeableShootDays: [InvoiceScreenPresenter.Correcting.ShootDay] {
+        guard changeTheLines != nil else { return [] }
+        return presenter.correction?.shootDays ?? presenter.draftShootDays
+    }
+
+    /// The one shoot whose day may be changed, where the head names it with its
+    /// date; nil with several, which are each redated in their own row.
     private var soleShootDay: InvoiceScreenPresenter.Correcting.ShootDay? {
-        guard changeTheCorrection != nil, let days = presenter.correction?.shootDays,
-              days.count == 1 else { return nil }
-        return days.first
+        let days = changeableShootDays
+        return days.count == 1 ? days.first : nil
     }
 
     /// What Remove asks of one shoot of a draft that may still change (D27), or nil.
@@ -1022,8 +1087,7 @@ struct InvoiceScreenView: View {
 
     private func shootDay(of shoot: InvoiceScreenPresenter.TimedShoot)
         -> InvoiceScreenPresenter.Correcting.ShootDay? {
-        guard changeTheCorrection != nil else { return nil }
-        return presenter.correction?.shootDays.first { $0.shoot == shoot.charged }
+        changeableShootDays.first { $0.shoot == shoot.charged }
     }
 
     /// Change, beside the date it changes, in the held back treatment the settled
@@ -1168,7 +1232,7 @@ struct InvoiceScreenView: View {
                     // A WRITTEN LINE OF A CORRECTION OR A DRAFT CARRIES CHANGE BESIDE
                     // ITS NAME (D6, D27).
                     if let changes = row.changes, changeTheLines != nil {
-                        ActionWord(word: "Change", size: 12, press: { lineBeingChanged = changes },
+                        ActionWord(word: "Change", size: 12, press: { ask(\.line) { lineBeingChanged = changes } },
                                    spoken: "Change \(changes.name)", treatment: .heldBack)
                             .fixedSize()
                     }
@@ -1307,9 +1371,11 @@ struct InvoiceScreenView: View {
                           set: { if lineBeingAdded != nil { lineBeingAdded = $0 } }),
             types: Self.typeRows(for: presenter.serviceTypes),
             askNewType: createType == nil ? nil : {
-                typedName = ""
-                typedUsual = ""
-                panelIsOpen = true
+                ask(\.newType) {
+                    typedName = ""
+                    typedUsual = ""
+                    panelIsOpen = true
+                }
             },
             choose: { row in
                 // FOUND BACK BY THE ROW'S OWN IDENTITY rather than by position,
@@ -1423,8 +1489,8 @@ struct InvoiceScreenView: View {
                 .frame(width: 280)
                 .accessibilityLabel("What it usually charges")
                 .onSubmit(commitType)
-            if let refusedLine {
-                Text(refusedLine)
+            if let refused = waiting.newType.refused {
+                Text(refused)
                     .font(.system(size: 12))
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1432,7 +1498,7 @@ struct InvoiceScreenView: View {
             }
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
-                Button("Cancel") { panelIsOpen = false }
+                Button("Cancel", action: cancelTheNewType)
                     .buttonStyle(WholeTarget())
                     .foregroundStyle(OvationPalette.quiet)
                 Button("Create", action: commitType)
@@ -1446,17 +1512,24 @@ struct InvoiceScreenView: View {
         }
         .padding(20)
         .frame(minWidth: 344, alignment: .leading)
+        // A refusal answers the type that was typed when Create was pressed.
+        .onChange(of: typedName) { _, _ in drop(\.newType) }
+        .onChange(of: typedUsual) { _, _ in drop(\.newType) }
     }
 
-    /// Makes the type, or leaves the panel where it is.
+    /// Asks for the type, leaving the panel open until the answer: it closes once
+    /// the type is written and says a refusal where the name was typed.
     ///
     /// AN AMOUNT IT CANNOT READ IS NO AMOUNT, never a zero, which is what keeps a
     /// type that charges nothing and a type with no usual amount different things.
+    ///
+    /// A CREATE WHILE ONE IS OUT DOES NOTHING HERE EITHER. The name stays editable
+    /// while the panel waits, and the answer chooses the type by the name asked
+    /// for, so an edited name must not replace it.
     private func commitType() {
-        guard Self.canCreate(typedName) else { return }
+        guard Self.canCreate(typedName), !waiting.newType.isOut else { return }
         awaitingType = typedName
         createType?(typedName, Money.read(typedUsual))
-        panelIsOpen = false
     }
 
     // MARK: the money

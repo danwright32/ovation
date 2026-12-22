@@ -1,16 +1,17 @@
-// ovation#47, PRD 13 and 13a. Cancelling the sent invoice on screen: what the
-// asking panel says at each step, and the one place its two answers reach
-// `InvoiceCloser`.
+// ovation#47, PRD 13 and 13a. Cancelling a numbered invoice on screen: what the
+// asking panel says at each step, and the one place its answers reach
+// `InvoiceCloser`, the deposit panel's cancel on a draft never sent included.
 //
 // THE QUESTION IS SHORT AND SAYS NOTHING ELSE (Dan, in `docs/design/settled/
 // cancel-invoice.html` D1): "Cancel invoice 1042?" with Keep it, Cancel it, and
 // Cancel and redraft, in that order. No shoot, no client, no consequence.
 //
 // A REFUSAL IS SAID IN THE SAME PANEL, IN THE WRITER'S OWN SENTENCE, WITH ONLY
-// CLOSE (D4). The screen knows before it asks whether the invoice carries money or
+// CLOSE (D4). The screen knows before it asks whether a sent invoice carries money or
 // belongs to a filed year, so such an invoice is never asked a question the answer
-// to which would be refused. The writer still decides: what it refuses when the
-// press arrives is said the same way.
+// to which would be refused. A numbered draft never sent that holds a deposit is
+// asked in the deposit panel instead, which takes an answer about the money. The
+// writer still decides: what it refuses when the press arrives is said the same way.
 //
 // NOTHING IS DRAWN WHILE THE WRITER WORKS (D5). The panel goes on showing the
 // question, and is deaf to a second press, so one press is one cancellation.
@@ -23,10 +24,12 @@ enum CancelInvoice {
     /// screen asks for none, and the record of a cancellation carries one.
     static let reason = "Cancelled from the invoice screen"
 
-    /// Which of the panel's two answers was pressed.
+    /// Which of the panel's two answers was pressed, or the deposit panel's cancel
+    /// on a numbered draft never sent, with its answer about the money.
     enum Choice: Equatable, Sendable {
         case cancel
         case cancelAndRedraft
+        case cancelSettlingTheDeposit(CancelledInvoiceMoney?)
     }
 
     enum Outcome: Equatable, Sendable {
@@ -42,7 +45,7 @@ enum CancelInvoice {
         number.map { "Invoice \($0) cancelled." } ?? "Invoice cancelled."
     }
 
-    /// What the panel asks. Every sent invoice has a number; one read without it
+    /// What the panel asks. Every invoice it asks about has a number; one read without it
     /// is still asked about, in the menu entry's own words.
     static func question(number: Int64?) -> String {
         number.map { "Cancel invoice \($0)?" } ?? "Cancel this invoice?"
@@ -63,6 +66,9 @@ enum CancelInvoice {
             switch choice {
             case .cancel:
                 try await closer.cancel(invoice, reason: reason, on: today, now: now)
+                return .cancelled
+            case .cancelSettlingTheDeposit(let money):
+                try await closer.cancel(invoice, reason: reason, money: money, on: today, now: now)
                 return .cancelled
             case .cancelAndRedraft:
                 let draft = try await closer.cancelAndRedraft(invoice, reason: reason,

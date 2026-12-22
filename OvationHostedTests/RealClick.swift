@@ -265,14 +265,8 @@ enum RealClick {
         }
         let lostBeforeReady = try waitUntilViewTakesPresses(window, as: conditions, at: at)
         let waitedToBeReady = ProcessInfo.processInfo.systemUptime - readyStarted
-        func event(_ type: NSEvent.EventType) -> NSEvent? {
-            NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
-        }
-        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else {
+        guard let down = mouseEvent(.leftMouseDown, at: point, in: window),
+              let up = mouseEvent(.leftMouseUp, at: point, in: window) else {
             throw NotDelivered(description: "the click at \(at) was not delivered: AppKit made no mouse event for it")
         }
         NSApp.postEvent(down, atStart: false)
@@ -439,6 +433,8 @@ enum RealClick {
         var keyWithin: TimeInterval = keyDeadline
         var readyWithin: TimeInterval = readyDeadline
         var notReady: @MainActor (NSWindow) -> String? = RealClick.notReady
+        /// Makes each probe press and release, so a case can have AppKit make none.
+        var probeEvent: @MainActor (NSEvent.EventType, NSPoint, NSWindow) -> NSEvent? = RealClick.mouseEvent
 
         static func current() -> Conditions {
             Conditions(screenLocked: screenIsLocked(), appActive: NSApp.isActive)
@@ -527,10 +523,16 @@ enum RealClick {
                                      to: nil)
         let before = probe.answered
         let giveUp = Date().addingTimeInterval(conditions.readyWithin)
+        // Only a posted press can be lost, so presses AppKit refused to make are
+        // counted apart and never as sent.
         var sent = 0
+        var refused = 0
         repeat {
-            sendProbe(at: corner, in: window)
-            sent += 1
+            if sendProbe(at: corner, in: window, as: conditions) {
+                sent += 1
+            } else {
+                refused += 1
+            }
             // A probe answered on a later pass of the run loop counts, so each is
             // given a moment before the next is sent.
             let next = Date().addingTimeInterval(0.01)
@@ -542,7 +544,9 @@ enum RealClick {
             throw NotDelivered(description: """
                 the click at \(at) was not delivered: \(name(window)) was not ready after waiting \
                 \(String(format: "%.2f", conditions.readyWithin)) s, because its view never took a press: \
-                \(sent) probe presses were sent to its probe control and none was answered; \(elsewhere())
+                \(sent) probe presses were sent to its probe control and none was answered; \
+                \(refused > 0 ? "\(refused) more were not sent, because AppKit made no mouse event for them; " : "")\
+                \(elsewhere())
                 """)
         }
         tookAPress.insert(id)
@@ -561,16 +565,21 @@ enum RealClick {
 
     private static var saidFirstProbe = false
 
+    /// A press or release at `point` in `window`, as a real click makes it.
+    static func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) -> NSEvent? {
+        NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: window.windowNumber, context: nil,
+            eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+    }
+
     /// One probe press and release at `point`, by the route a click takes.
-    private static func sendProbe(at point: NSPoint, in window: NSWindow) {
-        func event(_ type: NSEvent.EventType) -> NSEvent? {
-            NSEvent.mouseEvent(
-                with: type, location: point, modifierFlags: [],
-                timestamp: ProcessInfo.processInfo.systemUptime,
-                windowNumber: window.windowNumber, context: nil,
-                eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
-        }
-        guard let down = event(.leftMouseDown), let up = event(.leftMouseUp) else { return }
+    /// Returns whether they were posted. Neither is posted where AppKit made no
+    /// event for the press or for the release.
+    private static func sendProbe(at point: NSPoint, in window: NSWindow, as conditions: Conditions) -> Bool {
+        guard let down = conditions.probeEvent(.leftMouseDown, point, window),
+              let up = conditions.probeEvent(.leftMouseUp, point, window) else { return false }
         NSApp.postEvent(down, atStart: false)
         NSApp.postEvent(up, atStart: false)
         if let press = NSApp.nextEvent(matching: .leftMouseDown, until: .distantPast,
@@ -581,6 +590,7 @@ enum RealClick {
                                          inMode: .default, dequeue: true) {
             NSApp.sendEvent(release)
         }
+        return true
     }
 
     /// Seconds since `window` last became key, nil where it never did.

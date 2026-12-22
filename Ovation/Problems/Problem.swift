@@ -162,6 +162,8 @@ extension ProblemKind {
         // ovation#655. Bookings QuickBooks billed, left to it: nothing for Dan to
         // do. A DRAFT of one is not here, because that draft still needs him.
         .bookingsLeftToQuickBooks,
+        // ovation#1124. PDFs moved to the Trash: nothing for Dan to do.
+        .unusedPDFsTrashed,
     ]
 
     var closesOnceRead: Bool { Self.closingOnceRead.contains(self) }
@@ -221,6 +223,8 @@ extension ProblemKind {
         .correctionSendUnconfirmed: "Send unconfirmed",
         .correctionsUnchecked: "Corrections unread",
         .blankDraftsNotDiscarded: "Blank draft kept",
+        .pastAddressesNotSaved: "Addresses unsaved",
+        .yourAddressesUnread: "Bad send settings",
         .newInvoiceNotMade: "No invoice made",
         .bookingsDrafted: "Bookings drafted",
         .bookingDraftRefused: "No drafts made",
@@ -238,6 +242,10 @@ extension ProblemKind {
         .sendCouldNotBeDetermined: "Unsure if sent",
         .gmailCouldNotBeSetUp: "Gmail not set up",
         .sendCheckCouldNotReadInvoices: "Sent check failed",
+        .sentPDFsMissing: "Sent PDF missing",
+        .sentPDFsUnchecked: "PDFs unchecked",
+        .unusedPDFsTrashed: "PDFs trashed",
+        .unusedPDFsLeft: "Unused PDFs left",
         // Not a fault: the hourly check waits for the sent match probe (ovation#45).
         .sendWaitingOnGmailCheck: "Waiting on Gmail",
     ]

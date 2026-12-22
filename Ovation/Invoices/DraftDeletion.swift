@@ -1,6 +1,6 @@
-// ovation#96, ovation#692, PRD 1b and 14o. Deleting a draft, as values: what the
-// panel knows about the draft, what it holds while it is open, and every word it
-// says.
+// ovation#96, ovation#692, PRD 1b and 14o. Deleting a draft, or canceling a
+// numbered draft never sent (ovation#946), as values: what the panel knows about
+// the draft, what it holds while it is open, and every word it says.
 //
 // THE RULES LIVE HERE AND NOT IN THE VIEW, for the reason `PaymentForm` gives: a
 // view tree test cannot type into a field and then read what a view's own state
@@ -8,8 +8,9 @@
 // and the sentence saying where the money goes is derived in one place a plain
 // test reaches.
 //
-// THE FIGURES ARE THE ONES THE DELETE WRITES. The deposit is `Invoice.amountPaid`,
-// which is what `InvoiceCloser.delete` releases and refunds against, and what the
+// THE FIGURES ARE THE ONES THE WRITER USES. The deposit is `Invoice.amountPaid`,
+// which is what `InvoiceCloser.delete` releases and refunds against, and so does
+// `InvoiceCloser.cancel` on a numbered draft never sent (`Closing.cancel`), and what the
 // client will then hold is `Client.moneyHeld` plus whatever of the deposit is not
 // refunded, which is what releasing the allocations leaves. A second derivation
 // in the view would be a second answer about money.
@@ -19,7 +20,7 @@
 // to read a figure the sheet does not.
 import Foundation
 
-/// What the panel knows about the draft it is asked to delete, read once.
+/// What the panel knows about the draft it is asked to delete or cancel, read once.
 struct DraftDeletion: Equatable {
     /// The client's name as the invoice's head says it.
     let client: String
@@ -30,9 +31,19 @@ struct DraftDeletion: Equatable {
     /// The money standing against the draft, or nil where there is none, in which
     /// case the panel asks nothing about money.
     let deposit: Deposit?
-    /// What the client holds before the delete, apart from this deposit.
+    /// What the client holds before the draft leaves the list, apart from this deposit.
     let heldBefore: Money
     let today: BusinessDate
+    /// Whether the panel deletes the draft or cancels it.
+    let closing: Closing
+
+    /// How the draft leaves the list. A numbered draft never sent is cancelled,
+    /// so its number stays explained, and is asked about its deposit the same way
+    /// (Dan, ovation#946).
+    enum Closing: Equatable {
+        case delete
+        case cancel(number: Int64?)
+    }
 
     struct Deposit: Equatable {
         /// Everything standing against the draft, which is the most a refund can be.
@@ -45,24 +56,26 @@ struct DraftDeletion: Equatable {
     }
 
     init(client: String, clientShort: String, shoot: String, deposit: Deposit?,
-         heldBefore: Money, today: BusinessDate) {
+         heldBefore: Money, today: BusinessDate, closing: Closing = .delete) {
         self.client = client
         self.clientShort = clientShort
         self.shoot = shoot
         self.deposit = deposit
         self.heldBefore = heldBefore
         self.today = today
+        self.closing = closing
     }
 
     /// Read from the draft, with its client and shoot named as its screen names them.
     ///
     /// THE CLIENT IS CALLED BY ITS ONE NAME. Ovation records a single name for a
     /// client, so the sentences about the money use it whole.
-    init(_ invoice: Invoice, client: String, shoot: String, today: BusinessDate) {
+    init(_ invoice: Invoice, client: String, shoot: String, today: BusinessDate,
+         closing: Closing = .delete) {
         let payer = invoice.client
         self.init(client: client, clientShort: client, shoot: shoot,
                   deposit: Self.deposit(on: invoice),
-                  heldBefore: payer?.moneyHeld ?? .zero, today: today)
+                  heldBefore: payer?.moneyHeld ?? .zero, today: today, closing: closing)
     }
 
     /// The money standing against the draft, named by its latest arrival.
@@ -117,7 +130,7 @@ struct DraftDeletionForm: Equatable {
         var whole: String { before + strong + after }
     }
 
-    /// What Delete hands the writer.
+    /// What the panel's button, Delete or Cancel, hands the writer.
     struct Handover: Equatable {
         /// What happened to the money, or nil where none stood against the draft.
         let money: CancelledInvoiceMoney?
@@ -144,11 +157,33 @@ struct DraftDeletionForm: Equatable {
 
     // MARK: what it says
 
-    /// What deleting does, naming this client and this shoot.
+    /// The panel's title: the menu entry's words for a delete, the cancel panel's
+    /// question for a cancel. The delete's is written out because the menu's own
+    /// constant is the main actor's and this form is read off it.
+    var title: String {
+        switch facts.closing {
+        case .delete: return "Delete this draft"
+        case .cancel(let number): return CancelInvoice.question(number: number)
+        }
+    }
+
+    /// What deleting or cancelling does, naming this client and this shoot.
     var says: Phrase {
-        Phrase(before: "\(facts.client) will not be billed for ", strong: facts.shoot,
-               after: ". This draft is deleted and does not come back."
-                   + (facts.deposit == nil ? " Nothing else about the shoot changes." : ""))
+        let what: String
+        switch facts.closing {
+        case .delete: what = ". This draft is deleted and does not come back."
+        case .cancel: what = ". This invoice is canceled and keeps its number."
+        }
+        return Phrase(before: "\(facts.client) will not be billed for ", strong: facts.shoot,
+                      after: what + (facts.deposit == nil ? " Nothing else about the shoot changes." : ""))
+    }
+
+    /// What the panel says while the write is running.
+    var working: String {
+        switch facts.closing {
+        case .delete: return "Deleting"
+        case .cancel: return "Canceling"
+        }
     }
 
     /// The question about the money, naming it by amount, method and date, or nil
@@ -172,7 +207,7 @@ struct DraftDeletionForm: Equatable {
         }
     }
 
-    /// Why Delete is inert, or nil where it may be pressed.
+    /// Why the panel's button, Delete or Cancel, is inert, or nil where it may be pressed.
     var whyNot: String? {
         guard let deposit = facts.deposit else { return nil }
         switch answer {
@@ -187,7 +222,7 @@ struct DraftDeletionForm: Equatable {
         }
     }
 
-    /// What Delete hands the writer, or nil while Delete is inert.
+    /// What the panel's button hands the writer, or nil while it is inert.
     var handsOver: Handover? {
         guard whyNot == nil else { return nil }
         guard facts.deposit != nil else { return Handover(money: nil) }
@@ -202,7 +237,7 @@ struct DraftDeletionForm: Equatable {
     }
 
     /// Where every dollar of the deposit goes and what the client will then hold,
-    /// or nil until the answer is one Delete can act on.
+    /// or nil until the answer is one the panel's button can act on.
     var outcome: String? {
         guard let deposit = facts.deposit, let money = handsOver?.money else { return nil }
         let name = facts.clientShort
@@ -226,13 +261,18 @@ struct DraftDeletionForm: Equatable {
         }
     }
 
-    /// The delete button's word, which names what pressing it does.
+    /// The panel button's word, Delete or Cancel, which names what pressing it does.
     var deleteWord: String {
-        guard facts.deposit != nil else { return "Delete it" }
+        let verb: String
+        switch facts.closing {
+        case .delete: verb = "Delete"
+        case .cancel: verb = "Cancel"
+        }
+        guard facts.deposit != nil else { return "\(verb) it" }
         switch answer {
-        case nil: return "Delete it"
-        case .kept: return "Delete and keep it on \(facts.clientShort)"
-        case .refunded: return "Delete and record the refund"
+        case nil: return "\(verb) it"
+        case .kept: return "\(verb) and keep it on \(facts.clientShort)"
+        case .refunded: return "\(verb) and record the refund"
         }
     }
 

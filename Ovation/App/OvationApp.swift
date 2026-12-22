@@ -446,6 +446,23 @@ struct OvationApp: App {
             // draft from scratch a quit left with no client and nothing on it is open
             // on no screen.
             await BlankDraftsLeftAtQuit.discard(over: container, problems: store, now: Date())
+            // ovation#1119. A launch that may touch nothing real has no documents
+            // folder, and so nothing kept to look for.
+            if let documentsRoot = DocumentStore.liveRoot() {
+                await MissingSentPDFs.check(over: container, documentsRoot: documentsRoot, problems: store,
+                                            now: Date())
+                // ovation#1124. Before any screen has the store, so no send is
+                // between keeping a PDF and saving the record naming it.
+                await UnusedPDFs.sweep(over: container, documentsRoot: documentsRoot, problems: store,
+                                       now: Date())
+            }
+            // ovation#1054. Before any screen has the store, so a client's page first
+            // draws with the past addresses found from its sends. A build that may not
+            // send has no sending settings to tell Dan's addresses from a client's, so
+            // it leaves its clients to be read by one that has.
+            let yourAddresses = await PastAddressesFromSends.find(
+                over: container, settingsFile: StoreLocation.liveSendingSettingsFile(),
+                problems: store, now: Date.init)
             rosterPair = RosterLaunch.presenters(
                 fetchClients: { try container.reading { try $0.fetch(FetchDescriptor<Client>()) } },
                 write: RosterPresenter.writer(over: container),
@@ -457,13 +474,11 @@ struct OvationApp: App {
             // list only ever reads, so it makes a fresh context per read and sees
             // whatever is committed.
             // ovation#1055, PRD 38e. The address Dan's sends are from, so a
-            // client's address used before that is his own says so. Where the
-            // sending settings cannot be read, no line says it.
+            // client's address used before that is his own says so. Read through
+            // the launch pass's reading, so sending settings that cannot be read
+            // are the one problem the pass's reading raised.
             list = InvoiceListSource(over: container, problems: store, now: Date.init,
-                                     sendingAddress: {
-                                         StoreLocation.liveSendingSettingsFile()
-                                             .flatMap { try? SendingSettings.read(from: $0).get().fromEmail }
-                                     })
+                                     sendingAddress: { yourAddresses?.sendingAddress() })
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
             checking = SentFolderCheck(over: container, problems: store, now: Date.init,
                                            probePass: SentMatchProbePass(defaults: .standard))

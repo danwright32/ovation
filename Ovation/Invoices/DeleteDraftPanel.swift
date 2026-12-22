@@ -13,12 +13,16 @@
 // it, so every sentence here is one a test can read without a view.
 //
 // A CLICK AWAY OR ESCAPE IS Keep it, which changes nothing, so neither asks.
+//
+// A NUMBERED DRAFT NEVER SENT THAT HOLDS A DEPOSIT IS CANCELLED THROUGH THIS PANEL
+// (Dan, ovation#946), asked about its money the same way, with the cancel
+// question as its title and Cancel as its verb.
 import SwiftUI
 
 struct DeleteDraftPanel: View {
 
     let facts: DraftDeletion
-    /// Why the last press deleted nothing, in the writer's own words.
+    /// Why the last press deleted or canceled nothing, in the writer's own words.
     let refused: String?
     /// Whether a press is being written now, so the panel says it started and
     /// cannot be pressed twice while it is.
@@ -62,7 +66,7 @@ struct DeleteDraftPanel: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Delete this draft")
+            Text(form.title)
                 .font(.system(size: 21, design: .serif))
                 .designLine(size: 21, multiple: 1.55, design: .serif)
                 .foregroundStyle(OvationPalette.ink)
@@ -112,7 +116,7 @@ struct DeleteDraftPanel: View {
         .overlay(RoundedRectangle(cornerRadius: FloatingSheet<EmptyView>.cornerRadius)
             .strokeBorder(OvationPalette.rule, lineWidth: 1))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Delete this draft")
+        .accessibilityLabel(form.title)
     }
 
     /// A sentence with the one thing it is about set in the ink's weight.
@@ -127,7 +131,7 @@ struct DeleteDraftPanel: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// ONE ROW WHERE IT FITS, as the design draws it: why Delete is inert at the
+    /// ONE ROW WHERE IT FITS, as the design draws it: why Delete or Cancel is inert at the
     /// left, the two buttons at the right. The button names the outcome and the
     /// client, so with a long name or a long reason the row is wider than the
     /// panel, and the reason then takes a line of its own above the buttons
@@ -150,7 +154,7 @@ struct DeleteDraftPanel: View {
     }
 
     @ViewBuilder private var whyNot: some View {
-        if let why = isDeleting ? "Deleting" : form.whyNot {
+        if let why = isDeleting ? form.working : form.whyNot {
             Text(why)
                 .font(.system(size: 12))
                 .designLine(size: 12, multiple: 1.55)
@@ -188,7 +192,7 @@ struct DeleteDraftPanel: View {
         delete(handover.money)
     }
 
-    /// Not while a delete is being written: the draft may already be gone, and the
+    /// Not while a delete or cancel is being written: the draft may already be closed, and the
     /// answer to the press is what closes the panel then.
     private func keepIt() {
         guard !isDeleting else { return }

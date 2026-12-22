@@ -634,6 +634,13 @@ actor ReadsThatFail: SentFolderRecording {
         -> CorrectionSender.FoundOutcome {
         try await real.settleCorrection(lost, foundAt: foundAt, now: now)
     }
+
+    func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
+
+    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
+        -> InvoiceSender.ResendSettled {
+        try await real.settleResend(resend, as: verdict)
+    }
 }
 
 /// The sleeps a loop asked for; the second one ends it.
