@@ -9,7 +9,8 @@ import SwiftData
 enum NamedDocuments {
 
     /// The tables whose rows `paths(in:)` reads, as SQLite names them.
-    static let tables: Set<String> = ["ZSENTMESSAGE", "ZINVOICE", "ZINVOICECORRECTION", "ZEXPENSE"]
+    static let tables: Set<String> = ["ZSENTMESSAGE", "ZINVOICE", "ZINVOICECORRECTION", "ZEXPENSE",
+                                      "ZUNSENTANSWER"]
 
     /// The relative path of every document a record committed to the store names.
     static func paths(in context: ModelContext) throws -> Set<String> {
@@ -30,6 +31,9 @@ enum NamedDocuments {
         }
         for expense in try context.fetch(FetchDescriptor<Expense>()) {
             if case .file(_, let relativePath) = expense.receipt { named.insert(relativePath) }
+        }
+        for answer in try context.fetch(FetchDescriptor<UnsentAnswer>()) {
+            if let document = answer.document { named.insert(document.relativePath) }
         }
         return named
     }
