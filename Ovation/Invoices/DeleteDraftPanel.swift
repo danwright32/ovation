@@ -131,7 +131,7 @@ struct DeleteDraftPanel: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// ONE ROW WHERE IT FITS, as the design draws it: why Delete is inert at the
+    /// ONE ROW WHERE IT FITS, as the design draws it: why Delete or Cancel is inert at the
     /// left, the two buttons at the right. The button names the outcome and the
     /// client, so with a long name or a long reason the row is wider than the
     /// panel, and the reason then takes a line of its own above the buttons
@@ -192,7 +192,7 @@ struct DeleteDraftPanel: View {
         delete(handover.money)
     }
 
-    /// Not while a delete is being written: the draft may already be gone, and the
+    /// Not while a delete or cancel is being written: the draft may already be closed, and the
     /// answer to the press is what closes the panel then.
     private func keepIt() {
         guard !isDeleting else { return }

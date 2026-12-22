@@ -14,7 +14,8 @@ import ViewInspector
 /// is legitimate at every layer, and a layer that forgets it draws exactly the
 /// screen of a launch that cannot write. That suite counts `writeCancellation` among
 /// RootView's writers and leaves the pressing of it to this one, because it is
-/// reached through a panel on a sent invoice rather than by one press on a draft.
+/// reached through a panel (the question on a sent invoice, the deposit panel on a
+/// numbered draft never sent) rather than by one press on a draft.
 ///
 /// What the panel says at each step, as a value, is
 /// `OvationTests/CancelInvoiceTests.swift`. This holds that the value reaches the

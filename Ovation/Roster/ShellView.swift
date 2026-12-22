@@ -918,7 +918,8 @@ struct ShellView: View {
         landed(on: id) { $0.refusedHeldMoney = refusal }
     }
 
-    /// The Delete this draft panel's controls, or nil where nothing can delete.
+    /// The deposit panel's controls, for Delete this draft or for canceling a
+    /// numbered draft never sent, or nil where the writer that panel presses is missing.
     private func deletionControls(for held: OnScreen) -> InvoiceScreenView.DeletionControls? {
         // The writer the open panel presses: cancel's where it cancels.
         guard held.depositPanelCancels ? writeCancellation != nil : writeDeletion != nil else { return nil }
