@@ -66,6 +66,11 @@ enum TestInvoiceRefusal: Error, Equatable {
     case sentOutsideOvation(SentRoute)
     /// A correction to it may have gone out.
     case correctionMayHaveGone
+    /// A send Dan said did not go was addressed to the client (ovation#955): he can be
+    /// wrong, so it may have reached them.
+    case unsentSendWasToTheClient
+    /// A send Dan said did not go names nobody, so where it would have gone is not known.
+    case unsentSendNamesNoRecipient
     /// A payment was put against it, or a refund recorded against it.
     case carriesMoney
     /// It, or a shoot on it, answers for a booking.
@@ -105,6 +110,14 @@ enum TestInvoiceRefusal: Error, Equatable {
                 + "it is not deleted. Cancel it instead. Nothing has been changed."
         case .correctionMayHaveGone:
             return "A correction to this invoice may have gone to its client, so it is not deleted. "
+                + "Nothing has been changed."
+        case .unsentSendWasToTheClient:
+            return "A send of this invoice that you said did not go was addressed to its client's own "
+                + "address, and it may have reached them, so the invoice is not deleted. Cancel it "
+                + "instead. Nothing has been changed."
+        case .unsentSendNamesNoRecipient:
+            return "A send of this invoice that you said did not go names nobody it was addressed to, "
+                + "so Ovation cannot tell that it missed the client, and the invoice is not deleted. "
                 + "Nothing has been changed."
         case .carriesMoney:
             return "A payment or a refund is recorded against this invoice, so it is not deleted. "
@@ -156,6 +169,10 @@ extension Invoice {
             if message.recipients.isEmpty { return .sendNamesNoRecipient }
             if own.areAmong(message.recipients) { return .reachedTheClient }
         }
+        for answer in unsentAnswers {
+            if answer.destination.isEmpty { return .unsentSendNamesNoRecipient }
+            if own.areAmong(answer.destination) { return .unsentSendWasToTheClient }
+        }
         switch sentStatus {
         case .notSent, .sent(route: .ovationSentIt, at: _): break
         case .attempting: return .ownSendUnderWay
@@ -192,12 +209,13 @@ extension Invoice {
         return nil
     }
 
-    /// Every PDF kept for a send of this invoice, one with each sent record. A send
-    /// under way keeps one too, the invoice's or its correction's, and an invoice
-    /// with either is refused before this is read.
+    /// Every PDF kept for a send of this invoice, one with each sent record and each
+    /// send Dan said did not go. A send under way keeps one too, the invoice's or its
+    /// correction's, and an invoice with either is refused before this is read.
     fileprivate var keptDocuments: [DocumentReference] {
         var seen = Set<String>()
-        return everySentMessageRow.compactMap(\.document).filter { seen.insert($0.relativePath).inserted }
+        return (everySentMessageRow.compactMap(\.document) + unsentAnswers.compactMap(\.document))
+            .filter { seen.insert($0.relativePath).inserted }
     }
 }
 
@@ -329,6 +347,7 @@ actor TestInvoiceDeleter {
                     context.delete(correction)
                 }
                 invoice.everySentMessageRow.forEach { context.delete($0) }
+                invoice.unsentAnswers.forEach { context.delete($0) }
                 invoice.lineItems.forEach { context.delete($0) }
                 invoice.shoots.forEach { context.delete($0) }
                 context.delete(invoice)

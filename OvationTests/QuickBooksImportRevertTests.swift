@@ -184,6 +184,32 @@ struct QuickBooksImportRevertTests {
                                            reasons: [.messageSentAboutIt, .referralCreditSpentOnIt])]))
     }
 
+    /// ovation#955. A correction Dan said did not go out may have reached the client, and
+    /// his answer is the only record naming its PDF, so deleting the invoice with it
+    /// would leave that page for the launch tidy.
+    @Test("an imported invoice holding a send Dan said did not go refuses the revert, and nothing is deleted")
+    func asendSaidNotToHaveGoneRefuses() async throws {
+        let container = try Fixture.store()
+        let batch = UUID()
+        try await Fixture.write(Fixture.run([Spec(number: "1041")]), into: container, batch: batch)
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        let kept = DocumentReference(relativePath: "ab/abc.pdf", sha256: "abc", byteCount: 3)
+        UnsentAnswer.record(.correction, clearing: SendAttempt(destination: ["office@fictive.example"],
+                                                               wasRedirected: false, renderSHA256: "abc",
+                                                               startedAt: Date(timeIntervalSince1970: 1_794_531_600),
+                                                               document: kept),
+                            on: invoice, in: context)
+        try context.save()
+
+        let outcome = try await Self.allocator(container).revertImport(batch, takeVerifiedBackup: Backups(container).take)
+
+        #expect(outcome == .refused([.init(row: .invoice(number: 1_041), reasons: [.sendSaidNotToHaveGone])]))
+        let after = ModelContext(container)
+        #expect(try after.fetch(FetchDescriptor<Invoice>()).count == 1)
+        #expect(try after.fetch(FetchDescriptor<UnsentAnswer>()).map(\.document) == [kept])
+    }
+
     /// ovation#46. A waiting correction is Dan's own edit to the invoice, and deleting
     /// the invoice would take it too, so the revert refuses and names it.
     @Test("an imported invoice with a correction waiting refuses the revert, and nothing is deleted")
