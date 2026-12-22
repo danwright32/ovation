@@ -235,6 +235,11 @@ struct CorrectionReferralCreditDesignScoreTests {
         let now = try await Self.corrected(fixture)
 
         #expect(now.review.message == Self.message(fixture))
+        // THE PAGE IS HANDED TO THE SHEET BEFORE ITS PICTURE, so a blank page in the
+        // score's picture is never a page the sheet was not given.
+        let page = InvoicePage()
+        try now.review.presenter.show(on: page)
+        #expect(page.bytes?.isEmpty == false, "the sheet was handed no page")
         let panel = try AskingPanel(content: try Self.wentOut(now), press: { _ in }).inspect()
             .findAll(ViewType.Text.self).compactMap { try? $0.string() }
         #expect(panel.contains("Count the correction to invoice \(fixture.number)?"), "\(panel)")
