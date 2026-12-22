@@ -199,24 +199,28 @@ struct InvoiceScreenView: View {
         var remove: (PersistentIdentifier) -> Void
     }
 
-    /// ovation#96, ovation#692, PRD 1b and 14o. The Delete this draft panel's state
-    /// and what its buttons do, or nil where the caller has nowhere for a delete
-    /// to go, in which case the Edit menu's entry is disabled and no panel opens.
+    /// ovation#96, ovation#692, PRD 1b and 14o. The deposit panel's state and what
+    /// its buttons do, for Delete this draft or for canceling a numbered draft never
+    /// sent (ovation#946), or nil where the caller has nowhere for the press to go,
+    /// in which case the Edit menu's entry is disabled and no panel opens.
     var deletion: DeletionControls?
 
     struct DeletionControls {
         var isOpen = false
-        /// Whether a delete is being written now, so the panel says it started
-        /// and cannot be pressed twice while it is.
+        /// Whether a delete or cancel is being written now, so the panel says it
+        /// started and cannot be pressed twice while it is.
         var isDeleting = false
-        /// Why the last press deleted nothing, in the writer's own words.
+        /// Why the last press deleted or canceled nothing, in the writer's own words.
         var refused: String?
-        /// Delete, handed what happened to any money on the draft.
+        /// Delete, or Cancel where `cancels`, handed what happened to any money on the draft.
         var delete: (CancelledInvoiceMoney?) -> Void
         var close: () -> Void
         /// The panel's answer changed, so a refusal of the last press no longer
         /// answers anything.
         var edited: () -> Void = {}
+        /// Whether the open panel cancels a numbered draft never sent rather than
+        /// deleting one, asking about its deposit the same way (ovation#946).
+        var cancels = false
     }
 
     /// Opening the review, or nil where the caller has nowhere for it to go yet.
@@ -350,7 +354,8 @@ struct InvoiceScreenView: View {
             // date panel reach the whole window, as their settled designs draw them.
             // The payment sheet and the new service type panel reach this screen
             // alone.
-            if let deletion, deletion.isOpen, let facts = presenter.deletion {
+            if let deletion, deletion.isOpen,
+               let facts = deletion.cancels ? presenter.cancelling?.deposit : presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
                                  close: deletion.close, edited: deletion.edited)
