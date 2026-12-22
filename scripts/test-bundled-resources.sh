@@ -6,8 +6,8 @@
 # manifest pins (ovation#167, plan A1).
 #
 # Ovation/Resources/bundled-resources.sha256 records the SHA-256 of every file
-# bundled from outside this repository: the Lato and Merriweather fonts from
-# google/fonts at a pinned commit, their OFL licences, and the cleaned vector
+# bundled from outside this repository: every font from google/fonts at a
+# pinned commit, their OFL licences, and the cleaned vector
 # mark. A manifest only checked against the source tree says what was committed,
 # never what shipped, and the invoice PDF is drawn from whatever the BUNDLE holds
 # (L416, L25). So this reads the copy inside each built app.
