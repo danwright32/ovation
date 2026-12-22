@@ -13,6 +13,10 @@
 // it, so every sentence here is one a test can read without a view.
 //
 // A CLICK AWAY OR ESCAPE IS Keep it, which changes nothing, so neither asks.
+//
+// A NUMBERED DRAFT NEVER SENT THAT HOLDS A DEPOSIT IS CANCELLED THROUGH THIS PANEL
+// (Dan, ovation#946), asked about its money the same way, with the cancel
+// question as its title and Cancel as its verb.
 import SwiftUI
 
 struct DeleteDraftPanel: View {
@@ -62,7 +66,7 @@ struct DeleteDraftPanel: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Delete this draft")
+            Text(form.title)
                 .font(.system(size: 21, design: .serif))
                 .designLine(size: 21, multiple: 1.55, design: .serif)
                 .foregroundStyle(OvationPalette.ink)
@@ -112,7 +116,7 @@ struct DeleteDraftPanel: View {
         .overlay(RoundedRectangle(cornerRadius: FloatingSheet<EmptyView>.cornerRadius)
             .strokeBorder(OvationPalette.rule, lineWidth: 1))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Delete this draft")
+        .accessibilityLabel(form.title)
     }
 
     /// A sentence with the one thing it is about set in the ink's weight.
@@ -150,7 +154,7 @@ struct DeleteDraftPanel: View {
     }
 
     @ViewBuilder private var whyNot: some View {
-        if let why = isDeleting ? "Deleting" : form.whyNot {
+        if let why = isDeleting ? form.working : form.whyNot {
             Text(why)
                 .font(.system(size: 12))
                 .designLine(size: 12, multiple: 1.55)

@@ -254,6 +254,10 @@ struct ShellView: View {
         /// Outlives the refusal's sentence, which an edit to the panel clears, so
         /// closing the panel still reads the refused draft again.
         var deletionWasRefused = false
+        /// ovation#946. Whether that panel is open to cancel a numbered draft never
+        /// sent that holds a deposit, rather than to delete one. The state above is
+        /// the panel's either way.
+        var depositPanelCancels = false
         /// ovation#47. The asking panel for cancelling this invoice, or nil while it
         /// is closed. A panel kept inside the screen would lose the outcome it was
         /// about to say when the screen is rebuilt after the write.
@@ -398,8 +402,9 @@ struct ShellView: View {
             return "A payment is being recorded. Close it before starting a new invoice."
         }
         if onScreen?.deletingIsOpen == true {
-            return "The \(InvoiceEditCommand.deleteDraftTitle) panel is open. "
-                 + "Close it before starting a new invoice."
+            let title = onScreen?.depositPanelCancels == true
+                ? InvoiceEditCommand.cancelInvoiceTitle : InvoiceEditCommand.deleteDraftTitle
+            return "The \(title) panel is open. Close it before starting a new invoice."
         }
         if onScreen?.cancelAsking != nil {
             return "The \(InvoiceEditCommand.cancelInvoiceTitle) panel is open. "
@@ -914,13 +919,45 @@ struct ShellView: View {
 
     /// The Delete this draft panel's controls, or nil where nothing can delete.
     private func deletionControls(for held: OnScreen) -> InvoiceScreenView.DeletionControls? {
-        guard writeDeletion != nil else { return nil }
+        // The writer the open panel presses: cancel's where it cancels.
+        guard held.depositPanelCancels ? writeCancellation != nil : writeDeletion != nil else { return nil }
         return InvoiceScreenView.DeletionControls(
             isOpen: held.deletingIsOpen, isDeleting: held.deletionIsRunning,
             refused: held.refusedDeletion,
-            delete: { money in Task { await deleted(money) } },
+            delete: { money in
+                Task {
+                    if held.depositPanelCancels {
+                        await cancelledSettlingTheDeposit(money)
+                    } else {
+                        await deleted(money)
+                    }
+                }
+            },
             close: { closeTheDeletePanel() },
-            edited: { onScreen?.refusedDeletion = nil })
+            edited: { onScreen?.refusedDeletion = nil },
+            cancels: held.depositPanelCancels)
+    }
+
+    /// Cancels the numbered draft on screen with the panel's answer about its
+    /// deposit, then reads it again, so the band, the foot and the menu all say it
+    /// was cancelled. A refusal stays on the panel, beside the button it answers,
+    /// as a delete's does.
+    private func cancelledSettlingTheDeposit(_ money: CancelledInvoiceMoney?) async {
+        guard let write = writeCancellation, let held = onScreen, !held.deletionIsRunning else { return }
+        onScreen?.deletionIsRunning = true
+        let outcome = await write(held.id, .cancelSettlingTheDeposit(money))
+        guard onScreen?.id == held.id else { return }
+        onScreen?.deletionIsRunning = false
+        switch outcome {
+        case .cancelled, .redrafted:
+            onScreen?.deletingIsOpen = false
+            onScreen?.depositPanelCancels = false
+            readAgain()
+            publishWhatIsOpen()
+        case .refused(let sentence):
+            onScreen?.refusedDeletion = sentence
+            onScreen?.deletionWasRefused = true
+        }
     }
 
     /// Deletes the draft on screen, then leaves it for the list, where a deleted
@@ -951,6 +988,7 @@ struct ShellView: View {
     private func closeTheDeletePanel() {
         guard var held = onScreen else { return }
         held.deletingIsOpen = false
+        held.depositPanelCancels = false
         guard held.deletionWasRefused else {
             onScreen = held
             return
@@ -1072,6 +1110,7 @@ struct ShellView: View {
             guard var held = onScreen, held.id == invoice else { return }
             held.refusedDeletion = nil
             held.deletionWasRefused = false
+            held.depositPanelCancels = false
             held.deletingIsOpen = true
             onScreen = held
         }
@@ -1109,9 +1148,20 @@ struct ShellView: View {
     /// ONLY FOR THE INVOICE ON SCREEN, and only where it has something to cancel:
     /// the panel floats over that screen and names its number, so a press that
     /// arrives about any other invoice opens nothing.
+    ///
+    /// A NUMBERED DRAFT NEVER SENT THAT HOLDS A DEPOSIT OPENS THE DEPOSIT PANEL in
+    /// place of the question (Dan, ovation#946), because cancelling it needs an
+    /// answer about the money that the question has nowhere to ask.
     private func askToCancel(_ invoice: PersistentIdentifier) {
-        guard let held = onScreen, held.id == invoice, !held.isAsking,
+        guard let held = onScreen, held.id == invoice, !held.isAsking, !held.deletingIsOpen,
               let facts = held.presenter?.cancelling else { return }
+        if facts.refusal == nil, facts.deposit != nil {
+            onScreen?.refusedDeletion = nil
+            onScreen?.deletionWasRefused = false
+            onScreen?.depositPanelCancels = true
+            onScreen?.deletingIsOpen = true
+            return
+        }
         onScreen?.cancelAsking = CancelInvoiceAsking(
             invoice: invoice, number: facts.number, refusal: facts.refusal,
             refusalKeepsTheQuestion: facts.refusalKeepsTheQuestion)

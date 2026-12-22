@@ -49,7 +49,7 @@ struct CancelInvoicePanelTests {
         }
     }
 
-    private static func world(paid: Money? = nil) throws -> World {
+    private static func world(paid: Money? = nil, sent: Bool = true) throws -> World {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
@@ -64,7 +64,9 @@ struct CancelInvoicePanelTests {
         invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
                                     describedAs: "Photography", for: shoot))
         invoice.number = 1_042
-        invoice.recordSendState(.sent(route: .ovationSentIt, at: noon))
+        if sent {
+            invoice.recordSendState(.sent(route: .ovationSentIt, at: noon))
+        }
         if let paid {
             let payment = Payment(client: client, amount: paid, method: .zelle, receivedOn: today)
             context.insert(payment)
@@ -197,6 +199,63 @@ struct CancelInvoicePanelTests {
         let ask = try #require(edits.cancelInvoice, "the menu was given nothing to run for Cancel this invoice")
         ask(world.id)
         return shell
+    }
+
+    // MARK: a numbered draft never sent that holds a deposit (ovation#946)
+
+    /// Delete refuses it for its number, so Cancel is its only way out of the list,
+    /// and cancelling it has to say what happened to the deposit first.
+    @Test("Cancel on a numbered draft never sent holding a deposit opens the deposit panel in place of the question, and cancels with the money kept on the client")
+    func aDepositOnANeverSentDraftIsAskedAbout() async throws {
+        let world = try Self.world(paid: Money(dollars: 200), sent: false)
+        let heard = Heard()
+        let shell = try await Self.asked(world, heard: heard, edits: InvoiceEditCommand(),
+                                         writer: Self.realWriter(world, heard))
+        defer { ViewHosting.expel() }
+
+        // THE SCREEN'S OWN CONTROLS, read through the shell, because a search cannot
+        // pass the floating sheet the panel is drawn in. What the panel then says
+        // from these facts is `DraftDeletionTests`'.
+        func screen() async throws -> InvoiceScreenView? {
+            var found: InvoiceScreenView?
+            try await shell.inspection.inspect { view in
+                found = try? view.find(InvoiceScreenView.self).actualView()
+            }
+            return found
+        }
+        var current = try await screen()
+        for _ in 0..<300 where current?.deletion?.isOpen != true {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            current = try await screen()
+        }
+        let controls = try #require(current?.deletion, "the screen was given no deposit panel")
+        #expect(controls.isOpen, "Cancel opened no deposit panel")
+        #expect(controls.cancels, "the panel that opened deletes rather than cancels")
+        #expect(try await Self.look(at: shell).panel == nil, "the short question opened as well")
+        let facts = try #require(current?.presenter.cancelling?.deposit, "the panel has no deposit to ask about")
+        let form = DraftDeletionForm(facts)
+        #expect(form.title == "Cancel invoice 1042?")
+        #expect(form.handsOver == nil, "Cancel could be pressed before the deposit was answered")
+        #expect(heard.choices.isEmpty)
+
+        controls.delete(.heldForTheClient)
+
+        var stored = try world.stored(world.id)
+        for _ in 0..<300 where stored?.closure == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+            stored = try world.stored(world.id)
+        }
+        #expect(heard.choices == [.cancelSettlingTheDeposit(.heldForTheClient)])
+        guard case .cancelled? = stored?.closure else {
+            Issue.record("it was not cancelled: \(String(describing: stored?.closure))")
+            return
+        }
+        #expect(stored?.number == 1_042, "the number was not kept")
+        #expect(stored?.amountPaid == .zero, "the deposit still stands against the cancelled invoice")
+        #expect(stored?.client?.moneyHeld == Money(dollars: 200), "the kept deposit is not on the client")
+        let seen = try await Self.wait(in: shell) { $0.band != nil }
+        #expect(seen.band == "Cancelled 12 Nov 2026")
+        #expect(try await screen()?.deletion?.isOpen != true, "the deposit panel stayed open over the cancelled invoice")
     }
 
     // MARK: D1 and D2

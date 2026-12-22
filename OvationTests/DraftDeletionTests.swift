@@ -39,6 +39,32 @@ struct DraftDeletionTests {
         return form
     }
 
+    // MARK: cancelling a numbered draft never sent (ovation#946)
+
+    @Test("the panel cancelling a numbered draft says Cancel where delete says Delete, and keeps the deposit sentences")
+    func cancellingSaysCancel() throws {
+        let deleting = try Self.facts()
+        let facts = DraftDeletion(client: deleting.client, clientShort: deleting.clientShort,
+                                  shoot: deleting.shoot, deposit: deleting.deposit,
+                                  heldBefore: deleting.heldBefore, today: deleting.today,
+                                  closing: .cancel(number: 1_042))
+        var form = DraftDeletionForm(facts)
+        #expect(form.title == "Cancel invoice 1042?")
+        #expect(form.says.whole == "Cedar Hill Youth Orchestra will not be billed for "
+            + "Side by Side concert, 29 Aug 2026. This invoice is canceled and keeps its number.")
+        #expect(form.asks == DraftDeletionForm(deleting).asks)
+        #expect(form.working == "Canceling")
+        #expect(form.deleteWord == "Cancel it")
+        form.answer = .kept
+        #expect(form.deleteWord == "Cancel and keep it on Cedar Hill")
+        form.answer = .refunded
+        #expect(form.deleteWord == "Cancel and record the refund")
+
+        let delete = DraftDeletionForm(deleting)
+        #expect(delete.title == "Delete this draft")
+        #expect(delete.working == "Deleting")
+    }
+
     // MARK: the outcome line (D5)
 
     @Test("a kept deposit's line says all of it stays on the client and what they will then hold")

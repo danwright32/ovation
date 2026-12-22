@@ -157,10 +157,11 @@ struct DraftDeletionForm: Equatable {
     // MARK: what it says
 
     /// The panel's title: the menu entry's words for a delete, the cancel panel's
-    /// question for a cancel.
+    /// question for a cancel. The delete's is written out because the menu's own
+    /// constant is the main actor's and this form is read off it.
     var title: String {
         switch facts.closing {
-        case .delete: return InvoiceEditCommand.deleteDraftTitle
+        case .delete: return "Delete this draft"
         case .cancel(let number): return CancelInvoice.question(number: number)
         }
     }

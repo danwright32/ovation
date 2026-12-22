@@ -18,16 +18,29 @@ import Testing
 @MainActor
 struct NeverSentWayOutTests {
 
+    /// THE RULE ACCEPTING IT IS NOT ENOUGH: the writer that rule stands for is run
+    /// on the state the walk ends in, first with no answer about money, which a
+    /// deposit must refuse, then with the answer the panel would hand over, and the
+    /// invoice must then be closed with nothing standing against it.
     @Test("no never sent invoice is left with no way out of the list")
-    func everyNeverSentStateHasAWayOut() throws {
+    func everyNeverSentStateHasAWayOut() async throws {
         let world = try World()
         var stranded: [String] = []
+        var closed = 0
         for state in State.neverSent {
-            if let why = try world.wayOut(from: state).stranded {
+            let way = try world.wayOut(from: state)
+            if let why = way.stranded {
                 stranded.append("\(state): \(why)")
+                continue
+            }
+            if let why = try await world.leave(way) {
+                stranded.append("\(state): \(why)")
+            } else {
+                closed += 1
             }
         }
         #expect(stranded.isEmpty, Comment(rawValue: "stranded:\n" + stranded.joined(separator: "\n")))
+        #expect(closed == State.neverSent.count)
     }
 
     @Test("the walk covers every never sent send state, both money sources and every correction")
@@ -137,7 +150,10 @@ struct NeverSentWayOutTests {
             // Edit and resend corrects an invoice and takes nothing out of the list,
             // and it is offered only on one that was sent.
             return nil
-        case .neverIssued, .fromAPriorTaxYear, .alreadyClosed, .noSuchInvoice:
+        // The two about a deposit are the writer's, answered in the panel, and the
+        // rule never gives them.
+        case .neverIssued, .fromAPriorTaxYear, .alreadyClosed, .noSuchInvoice,
+             .depositIsNotAccountedFor, .refundExceedsWhatWasPaid:
             return nil
         }
     }
@@ -178,9 +194,13 @@ struct NeverSentWayOutTests {
         /// How a state leaves the list: the rule that accepts it and the steps taken
         /// to reach that, or why it cannot.
         struct WayOut {
+            enum Writer { case cancel, delete }
             var steps: [String] = []
-            var acceptedBy: String?
+            var acceptedBy: Writer?
             var stranded: String?
+            /// The invoice in the state the steps left, which the writer is run on.
+            var invoice: PersistentIdentifier?
+            var state: State?
         }
 
         func wayOut(from start: State) throws -> WayOut {
@@ -191,12 +211,14 @@ struct NeverSentWayOutTests {
                 let open = InvoiceEditCommand.Open(invoice)
                 let cancelRefusal = CancellationRefusal.refusing(invoice, now: Self.now)
                 let deleteRefusal = invoice.whyItIsNotADraftToDelete
+                way.invoice = invoice.persistentModelID
+                way.state = state
                 if cancelRefusal == nil, InvoiceEditCommand.offersToCancel(open) {
-                    way.acceptedBy = "cancel"
+                    way.acceptedBy = .cancel
                     return way
                 }
                 if deleteRefusal == nil, InvoiceEditCommand.offersToDeleteTheDraft(open) {
-                    way.acceptedBy = "delete"
+                    way.acceptedBy = .delete
                     return way
                 }
                 let step = cancelRefusal.flatMap { NeverSentWayOutTests.step(clearing: $0, from: state) }
@@ -213,6 +235,53 @@ struct NeverSentWayOutTests {
             way.stranded = "the steps went round without reaching a rule that accepts it: "
                 + way.steps.joined(separator: ", then ")
             return way
+        }
+
+        /// Runs the writer the accepting rule stands for, and says what went wrong,
+        /// or nil where the invoice left the list with its deposit accounted for.
+        ///
+        /// A payment is answered as refunded and held money as kept, so both of the
+        /// panel's answers are written.
+        func leave(_ way: WayOut) async throws -> String? {
+            guard let id = way.invoice, let state = way.state, let writer = way.acceptedBy else {
+                return "the walk accepted it without an invoice to write"
+            }
+            let closer = InvoiceCloser(modelContainer: container)
+            let today = BusinessDate.stamping(Self.now)
+            let answer: CancelledInvoiceMoney?
+            switch state.money {
+            case .none: answer = nil
+            case .standing(.recordedWithThePayment):
+                answer = .refunded(amount: Money(dollars: 200), on: today, method: .zelle)
+            case .standing(.heldMoney): answer = .heldForTheClient
+            }
+            func write(_ money: CancelledInvoiceMoney?) async throws {
+                switch writer {
+                case .cancel: try await closer.cancel(id, reason: "walk", money: money, on: today, now: Self.now)
+                case .delete: try await closer.delete(id, reason: "walk", money: money, on: today)
+                }
+            }
+            if answer != nil {
+                do {
+                    try await write(nil)
+                    return "\(writer) wrote it with no answer about the deposit"
+                } catch let refusal as CancellationRefusal {
+                    guard case .depositIsNotAccountedFor = refusal else { return "\(writer) refused \(refusal)" }
+                } catch let refusal as DraftDeletionRefusal {
+                    guard case .moneyIsNotAccountedFor = refusal else { return "\(writer) refused \(refusal)" }
+                }
+            }
+            do {
+                try await write(answer)
+            } catch {
+                return "\(writer) refused it after \(way.steps): \(error)"
+            }
+            guard let read = ModelContext(container).model(for: id) as? Invoice else {
+                return "the invoice is gone from the store"
+            }
+            if read.closure == nil { return "\(writer) left it open" }
+            if read.amountPaid != .zero { return "\(read.amountPaid) still stands against it" }
+            return nil
         }
 
         /// An invoice in the state, saved, so the rules read what a store holds.

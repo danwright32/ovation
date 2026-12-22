@@ -217,6 +217,9 @@ struct InvoiceScreenView: View {
         /// The panel's answer changed, so a refusal of the last press no longer
         /// answers anything.
         var edited: () -> Void = {}
+        /// Whether the open panel cancels a numbered draft never sent rather than
+        /// deleting one, asking about its deposit the same way (ovation#946).
+        var cancels = false
     }
 
     /// Opening the review, or nil where the caller has nowhere for it to go yet.
@@ -350,7 +353,8 @@ struct InvoiceScreenView: View {
             // date panel reach the whole window, as their settled designs draw them.
             // The payment sheet and the new service type panel reach this screen
             // alone.
-            if let deletion, deletion.isOpen, let facts = presenter.deletion {
+            if let deletion, deletion.isOpen,
+               let facts = deletion.cancels ? presenter.cancelling?.deposit : presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
                                  close: deletion.close, edited: deletion.edited)
