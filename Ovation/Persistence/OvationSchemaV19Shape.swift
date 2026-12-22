@@ -8,7 +8,7 @@
 // correction where it fails to describe what was actually on disk.
 //
 // `SchemaFingerprintTests` pins what version 19 writes, and this copy passes that
-// pin, which is the proof it describes the stores version 18 wrote rather than a
+// pin, which is the proof it describes the stores version 19 wrote rather than a
 // guess at them.
 //
 // WHY ALL OF THEM, for the reason version 1's copy records: SwiftData keys an
