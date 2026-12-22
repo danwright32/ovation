@@ -238,7 +238,8 @@ struct AnotherDatePanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 0) {
-                    sentence(Self.words(asks.title, .system(size: 21, design: .serif)), OvationPalette.ink)
+                    sentence(Self.words(asks.title, OvationType.panelTitle.font), OvationPalette.ink)
+                        .designLine(.panelTitle)
                         .padding(.bottom, 12)
                         .accessibilityAddTraits(.isHeader)
                     sentence(Self.words(asks.label, .system(size: 12)), OvationPalette.quiet)

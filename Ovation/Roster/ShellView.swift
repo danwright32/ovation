@@ -1457,7 +1457,7 @@ struct ShellView: View {
             // the state has a sentence if it is ever reached (L10).
             VStack(alignment: .leading, spacing: 6) {
                 Text(shell.selected.title)
-                    .font(.system(size: 22, weight: .regular, design: .serif))
+                    .typeStyle(.pageTitle)
                     .foregroundStyle(OvationPalette.ink)
                 Text("This screen has not been built yet.")
                     .font(.system(size: 13))
@@ -1473,7 +1473,7 @@ struct ShellView: View {
     private var clientsCouldNotBeRead: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The clients could not be read")
-                .font(.system(size: 22, weight: .regular, design: .serif))
+                .typeStyle(.pageTitle)
                 .foregroundStyle(OvationPalette.ink)
             Text("No client's details can be seen or corrected until this is fixed. "
                  + "What went wrong is at the foot of the rail.")
@@ -1491,7 +1491,7 @@ struct ShellView: View {
     private var couldNotBeRead: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("The invoices could not be read")
-                .font(.system(size: 22, weight: .regular, design: .serif))
+                .typeStyle(.pageTitle)
                 .foregroundStyle(OvationPalette.ink)
             Text("Nothing can be sent, chased or marked paid until this is fixed. "
                  + "What went wrong is at the foot of the rail.")

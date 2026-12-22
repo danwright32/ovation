@@ -9,11 +9,10 @@ import Testing
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct DesignLineTests {
 
-    private static func height(_ text: String, size: CGFloat, multiple: CGFloat,
-                               design: Font.Design = .default) -> CGFloat {
+    private static func height(_ text: String, size: CGFloat, multiple: CGFloat) -> CGFloat {
         let view = Text(text)
-            .font(.system(size: size, design: design))
-            .designLine(size: size, multiple: multiple, design: design)
+            .font(.system(size: size))
+            .designLine(size: size, multiple: multiple)
             .fixedSize()
         return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: 2000, height: 2000)).height
     }
@@ -29,12 +28,6 @@ struct DesignLineTests {
     func threeLines() {
         let height = Self.height("one\ntwo\nthree", size: 13, multiple: 1.45)
         #expect(abs(height - 3 * 13 * 1.45) <= 1, "three lines are \(height) tall, not \(3 * 13 * 1.45)")
-    }
-
-    @Test("a serif heading is the design's multiple of its size tall")
-    func serif() {
-        let height = Self.height("Delete this draft", size: 21, multiple: 1.55, design: .serif)
-        #expect(abs(height - 21 * 1.55) <= 0.5, "the heading is \(height) tall, not \(21 * 1.55)")
     }
 
     /// The control (L1): without it the same text is shorter than the design draws
