@@ -283,23 +283,43 @@ class HostedWindow: NSWindow {
     /// sets it: `close` takes queued events off without sending them.
     private(set) var hadWindowMovedEvent = false
 
-    /// Every event of AppKit's own kind its event loop has handed this window, by
-    /// name, in the order they came, so a window still held says what it was sent.
-    private(set) var appKitEventsSent: [String] = []
+    /// What became of each event of AppKit's own kind for this window, and when it
+    /// was closed, in the order it happened, so a window still held says whether
+    /// its events were sent to it or taken off the queue unsent, before or after
+    /// its close.
+    private enum Step {
+        case sent(String)
+        case closed
+        case taken(String)
+        case putBack(String)
+
+        var said: String {
+            switch self {
+            case .sent(let name): "\(name) sent to it"
+            case .closed: "closed"
+            case .taken(let name): "\(name) taken off the queue unsent"
+            case .putBack(let name): "\(name) with its window number but not naming it put back on the queue"
+            }
+        }
+    }
+
+    private var steps: [Step] = []
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .appKitDefined {
             if event.subtype == .windowMoved { hadWindowMovedEvent = true }
-            appKitEventsSent.append(Self.name(of: event.subtype))
+            steps.append(.sent(Self.name(of: event.subtype)))
         }
         super.sendEvent(event)
     }
 
-    /// The sentence a held window's message ends with, naming `appKitEventsSent`.
+    /// The sentence a held window's message ends with, naming its `steps`.
     var appKitEventsSaid: String {
-        appKitEventsSent.isEmpty
-            ? "AppKit sent it no event of its own kind."
-            : "AppKit sent it, of its own kind of event: \(appKitEventsSent.joined(separator: ", "))."
+        let events = steps.filter { if case .closed = $0 { false } else { true } }
+        guard !events.isEmpty else {
+            return "AppKit sent it no event of its own kind, and closing it took none off the queue."
+        }
+        return "Of AppKit's own kind of event, in order: \(steps.map(\.said).joined(separator: ", then "))."
     }
 
     private static func name(of subtype: NSEvent.EventSubtype) -> String {
@@ -323,10 +343,15 @@ class HostedWindow: NSWindow {
     /// presses and releases `RealClick` posts and takes itself stay queued.
     override func close() {
         super.close()
+        if let last = steps.last, case .closed = last {} else { steps.append(.closed) }
         var others: [NSEvent] = []
         while let event = NSApp.nextEvent(matching: .appKitDefined, until: .distantPast, inMode: .default,
                                           dequeue: true) {
-            if event.window === self { continue }
+            if event.window === self {
+                steps.append(.taken(Self.name(of: event.subtype)))
+                continue
+            }
+            if event.windowNumber == windowNumber { steps.append(.putBack(Self.name(of: event.subtype))) }
             others.append(event)
         }
         for event in others { NSApp.postEvent(event, atStart: false) }

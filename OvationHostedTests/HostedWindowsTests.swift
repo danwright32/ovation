@@ -118,7 +118,7 @@ struct HostedWindowsTests {
             return said.contains("the planted case")
                 && said.contains("still holds a window")
                 && said.contains("\"Kept\"")
-                && said.contains("AppKit sent it no event of its own kind")
+                && said.contains("AppKit sent it no event of its own kind, and closing it took none off the queue")
         }
         #expect(kept?.isVisible == false, "the window the case kept was left open as well as held")
         kept = nil
@@ -146,8 +146,34 @@ struct HostedWindowsTests {
         let line = said.first ?? ""
         #expect(line.contains("the planted case") && line.contains("\"Moved\""),
                 "the report names neither the case nor the window: \(line)")
-        #expect(line.contains("AppKit sent it, of its own kind of event: ") && line.contains("window moved"),
+        #expect(line.contains("Of AppKit's own kind of event, in order: window moved sent to it"),
                 "the report does not name the events AppKit sent the window: \(line)")
+    }
+
+    /// The test host's own loop never ran between the post and the close, so the
+    /// close takes the queued event off, and the held window says so, after its close.
+    @Test("a window still held names an event its close took off the queue unsent, after the close")
+    func aHeldWindowNamesWhatItsCloseTookOff() async throws {
+        var kept: HostedWindow?
+        try await withKnownIssue("the planted case kept its window after it ended") {
+            try await HostedWindows.run("the planted case", releaseDeadline: .zero) {
+                let window = HostedWindows.offscreen(Self.window())
+                window.title = "Taken"
+                kept = window
+                let moved = try #require(NSEvent.otherEvent(
+                    with: .appKitDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil,
+                    subtype: NSEvent.EventSubtype.windowMoved.rawValue, data1: 0, data2: 0))
+                NSApp.postEvent(moved, atStart: false)
+            }
+        } matching: { issue in
+            let said = String(describing: issue)
+            return said.contains("still holds a window")
+                && said.contains("\"Taken\"")
+                && said.contains("in order: closed, then window moved taken off the queue unsent")
+        }
+        #expect(kept?.hadWindowMovedEvent == false, "a window moved event taken off unsent was counted as sent")
+        kept = nil
     }
 
     /// The window shapes the hosted cases put up: the plain titled one, the camera's,
