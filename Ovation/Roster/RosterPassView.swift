@@ -3,7 +3,8 @@
 // TRANSLATED FROM `docs/design/clients.html`, NOT COPIED. The design record
 // names the web idioms in that file that must be translated rather than carried
 // across: an action is a word with padding and no underline, the window chrome
-// and traffic lights are drawn by the system, and type is the system's.
+// and traffic lights are drawn by the system, and headings are set in the bundled
+// faces through `typeStyle` (ovation#1057), other type the system's until ovation#941.
 //
 // ORDERED BY COST, NOT BY COUNT (Dan, 2026-09-07). One unsendable address sits
 // above twenty five missing tax statuses, because frequency earns real estate on

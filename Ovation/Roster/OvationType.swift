@@ -166,24 +166,29 @@ enum OvationFonts {
     enum Refusal: Error, Equatable {
         /// A face file missing from the folder or not a font, by its file name.
         case fontUnreadable(String)
+        /// The app has no resources folder to read any face from.
+        case noResourceFolder
     }
 
     static let allFiles: [String] = OvationType.Face.allCases.flatMap(\.files)
 
     static let registration: Result<Void, Refusal> = {
-        guard let folder = Bundle(for: BundleMarker.self).resourceURL else {
-            return .failure(.fontUnreadable(allFiles[0]))
+        let result: Result<Void, Refusal>
+        if let folder = Bundle(for: BundleMarker.self).resourceURL {
+            do throws(Refusal) { try register(folder: folder); result = .success(()) }
+            catch { result = .failure(error) }
+        } else {
+            result = .failure(.noResourceFolder)
         }
-        do { try register(folder: folder) } catch let refusal as Refusal {
-            log.fault("a bundled face could not be registered: \(String(describing: refusal), privacy: .public)")
-            return .failure(refusal)
-        } catch { return .failure(.fontUnreadable(allFiles[0])) }
-        return .success(())
+        if case .failure(let refusal) = result {
+            log.fault("the bundled faces could not be registered: \(String(describing: refusal), privacy: .public)")
+        }
+        return result
     }()
 
     /// Registers every face file in a folder holding them flat, as Xcode copies them
     /// into Contents/Resources, and refuses the first one that cannot be read.
-    static func register(folder: URL) throws {
+    static func register(folder: URL) throws(Refusal) {
         for name in allFiles {
             let url = folder.appending(path: name)
             guard let found = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],

@@ -2,7 +2,8 @@
 // one client's page on the right (shape C of ovation#98).
 //
 // TRANSLATED FROM docs/design/clients.html, NOT COPIED, the way the roster pass
-// is: type is the system's, an action is `ActionWord`, and the two values that
+// is: headings are set in the bundled faces through `typeStyle` (ovation#1057),
+// other type is the system's until ovation#941, an action is `ActionWord`, and the two values that
 // are controls (Sales tax and Payment terms) take round D's treatment, a quiet
 // ruled box, so they read as one kind of thing (PRD 51j, 51j1).
 //

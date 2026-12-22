@@ -26,8 +26,17 @@ import Testing
           arguments: [(OvationType.body, 400), (.meta, 500), (.action, 600), (.label, 700)])
     func archivoWeight(_ style: OvationType, _ weight: Int) throws {
         let font = try #require(style.resolved())
-        let axes = CTFontCopyVariation(font) as? [NSNumber: NSNumber] ?? [:]
-        let drawn = axes[NSNumber(value: 0x7767_6874)]?.intValue ?? 600
+        let wght = 0x7767_6874
+        let weightAxis = try #require(
+            (CTFontCopyVariationAxes(font) as? [[String: Any]] ?? []).first {
+                ($0[kCTFontVariationAxisIdentifierKey as String] as? NSNumber)?.intValue == wght
+            },
+            "\(style) has no weight axis, so its weight cannot be read")
+        let axisDefault = try #require(
+            (weightAxis[kCTFontVariationAxisDefaultValueKey as String] as? NSNumber)?.intValue,
+            "\(style)'s weight axis states no default")
+        let set = (CTFontCopyVariation(font) as? [NSNumber: NSNumber])?[NSNumber(value: wght)]?.intValue
+        let drawn = set ?? axisDefault
         #expect(drawn == weight, "\(style) is drawn at weight \(drawn)")
     }
 
