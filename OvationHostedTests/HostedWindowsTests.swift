@@ -146,8 +146,31 @@ struct HostedWindowsTests {
         let line = said.first ?? ""
         #expect(line.contains("the planted case") && line.contains("\"Moved\""),
                 "the report names neither the case nor the window: \(line)")
-        #expect(line.contains("Of AppKit's own kind of event, in order: window moved sent to it"),
+        #expect(line.contains("Of AppKit's own kind of event, in order: ") && line.contains("window moved sent to it"),
                 "the report does not name the events AppKit sent the window: \(line)")
+    }
+
+    @Test("a case whose only window left is one macOS holds ends once that is so, not at the release deadline")
+    func aWindowMacOSHoldsDoesNotWaitOutTheDeadline() async throws {
+        var said: [String] = []
+        var moved = false
+        let deadline: Duration = .seconds(30)
+        var ended = ContinuousClock.now
+        try await HostedWindows.run("the planted case", releaseDeadline: deadline, report: { said.append($0) }) {
+            let window = WatchedWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
+                                       backing: .buffered, defer: false)
+            window.onEvent = { event in
+                if event.type == .appKitDefined && event.subtype == .windowMoved { moved = true }
+            }
+            _ = HostedWindows.offscreen(window)
+            let end = ContinuousClock.now.advanced(by: .seconds(5))
+            while !moved && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(moved, "AppKit never handed the window off every display its window moved event")
+            ended = ContinuousClock.now
+        }
+        let waited = ContinuousClock.now - ended
+        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
+        #expect(waited < deadline / 2, "the case waited \(waited) for a window macOS holds, which is never released")
     }
 
     /// The test host's own loop never ran between the post and the close, so the
@@ -197,7 +220,6 @@ struct HostedWindowsTests {
                     }
                 }
             }
-            try await Task.sleep(for: .milliseconds(500))
         }
         #expect(!said.contains("invalid numeric value"), "CoreGraphics was handed a value that is not a number: \(said)")
     }

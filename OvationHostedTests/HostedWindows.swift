@@ -102,8 +102,8 @@ enum HostedWindows {
     }
 
     /// How long a case's closed windows are given to be released. A window nothing
-    /// holds goes within a pass of the run loop, so only a window something still
-    /// holds waits all of it.
+    /// holds goes within a pass of the run loop, and the wait ends once every window
+    /// left is one macOS holds, so only a window the case still holds waits all of it.
     static let releaseDeadline: Duration = .seconds(2)
 
     /// Runs one case under its own scope, then closes what it put up and fails it
@@ -206,23 +206,26 @@ enum HostedWindows {
         // past the look.
         func alive() -> [HostedWindow] { autoreleasepool { scope.made.allObjects } }
         let clock = ContinuousClock()
-        let end = clock.now.advanced(by: deadline)
-        while !alive().isEmpty && clock.now < end {
+        let start = clock.now
+        let end = start.advanced(by: deadline)
+        while !alive().allSatisfy(\.hadWindowMovedEvent) && clock.now < end {
             // A cancelled case cannot suspend, and its time limit has already
             // failed it, so what it still holds is not weighed.
             do { try await Task.sleep(for: .milliseconds(10)) } catch { return }
         }
+        let elapsed = (clock.now - start).components
+        let waited = String(format: "%.1f seconds", Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18)
         for window in alive() {
             if window.hadWindowMovedEvent {
                 report("""
-                    Held by macOS, not failed: \(scope.test) made a window still alive \(deadline) after it ended: \
+                    Held by macOS, not failed: \(scope.test) made a window still alive \(waited) after it ended: \
                     \(describe(window)). AppKit handed it its window moved event while it was up off every display, \
                     and holds every window it has done that to (ovation#1056). \(window.appKitEventsSaid)
                     """)
                 continue
             }
             Issue.record("""
-                \(scope.test) still holds a window it made, \(deadline) after it ended: \(describe(window)). \
+                \(scope.test) still holds a window it made, \(waited) after it ended: \(describe(window)). \
                 Something the case keeps (a static, a closure, a task still running) refers to it, so it stays \
                 in memory for the rest of the run. \(window.appKitEventsSaid)
                 """, sourceLocation: location)
