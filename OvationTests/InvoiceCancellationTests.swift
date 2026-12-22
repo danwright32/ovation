@@ -14,9 +14,10 @@ import Testing
 ///
 /// A SENT INVOICE CARRYING MONEY IS REFUSED. Refunds happen only with deposits,
 /// which belong to drafts, so a sent invoice with money on it is corrected by
-/// editing and resending, and nothing is written. The refund writer `cancel`
-/// used to share is now reached only by deleting a draft that holds a deposit, so
-/// its cases here go through `delete`; `DepositTests` holds the rest of them.
+/// editing and resending, and nothing is written. The refund writer is reached by
+/// deleting a draft that holds a deposit and by canceling a numbered draft never
+/// sent that holds one; most of its cases here go through `delete`, and
+/// `DepositTests` holds the rest of them.
 ///
 /// AND IT IS A VERSION RATHER THAN AN ERASURE. The number is not reused. A gap in
 /// a sequence is explainable; a number that means two things is not.
@@ -151,7 +152,7 @@ struct InvoiceCancellationTests {
         #expect(try world.reread(payment).unallocated == .zero)
     }
 
-    // MARK: the refund writer, reached through deleting a draft that holds a deposit
+    // MARK: the refund writer, reached through deleting or canceling a draft that holds a deposit
 
     @Test("deleting releases the allocations rather than destroying them")
     func deletingReleasesRatherThanDestroys() async throws {
