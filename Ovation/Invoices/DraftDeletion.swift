@@ -8,8 +8,9 @@
 // and the sentence saying where the money goes is derived in one place a plain
 // test reaches.
 //
-// THE FIGURES ARE THE ONES THE DELETE WRITES. The deposit is `Invoice.amountPaid`,
-// which is what `InvoiceCloser.delete` releases and refunds against, and what the
+// THE FIGURES ARE THE ONES THE WRITER USES. The deposit is `Invoice.amountPaid`,
+// which is what `InvoiceCloser.delete` releases and refunds against, and so does
+// `InvoiceCloser.cancel` on a numbered draft never sent (`Closing.cancel`), and what the
 // client will then hold is `Client.moneyHeld` plus whatever of the deposit is not
 // refunded, which is what releasing the allocations leaves. A second derivation
 // in the view would be a second answer about money.

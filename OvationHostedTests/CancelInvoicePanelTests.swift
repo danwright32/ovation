@@ -4,7 +4,8 @@ import Testing
 import ViewInspector
 @testable import Ovation
 
-/// ovation#47, PRD 13 and 13a. Cancelling a sent invoice, driven the way Dan drives
+/// ovation#47, PRD 13 and 13a. Cancelling a numbered invoice, sent or a draft never
+/// sent that holds a deposit (ovation#946), driven the way Dan drives
 /// it: the invoice opened from its row, the Edit menu's action pressed, and the
 /// asking panel answered, against a real store with the real writer.
 ///
@@ -195,7 +196,7 @@ struct CancelInvoicePanelTests {
         host(shell)
         try await open(world, in: shell)
         #expect(InvoiceEditCommand.offersToCancel(edits.open),
-                "the menu was not told a sent invoice is open, so it draws no Cancel this invoice")
+                "the menu was not told a numbered invoice is open, so it draws no Cancel this invoice")
         let ask = try #require(edits.cancelInvoice, "the menu was given nothing to run for Cancel this invoice")
         ask(world.id)
         return shell

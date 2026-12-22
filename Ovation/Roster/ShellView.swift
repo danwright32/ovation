@@ -92,8 +92,9 @@ struct ShellView: View {
     /// what happened to any money on it, answering with a sentence where it
     /// deleted nothing. Nil where this launch has no store to write to.
     var writeDeletion: ((PersistentIdentifier, CancelledInvoiceMoney?) async -> String?)?
-    /// ovation#47, PRD 13 and 13a. Cancelling the sent invoice on screen, or
-    /// cancelling and redrafting it, answering with what happened. Nil where this
+    /// ovation#47, PRD 13 and 13a. Cancelling the numbered invoice on screen, or
+    /// cancelling and redrafting it, or canceling a numbered draft never sent with its
+    /// deposit answered (ovation#946), answering with what happened. Nil where this
     /// launch has no store to write to, and then the Edit menu has no action.
     var writeCancellation: ((PersistentIdentifier, CancelInvoice.Choice) async -> CancelInvoice.Outcome)?
     /// ovation#1017, PRD 1f. Deleting the test invoice on screen outright, answering
