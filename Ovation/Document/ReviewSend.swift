@@ -163,7 +163,7 @@ struct ReviewOutcome: View {
     }
 
     private func big(_ text: String) -> some View {
-        Text(text).font(.system(size: 22, weight: .regular, design: .serif))
+        Text(text).typeStyle(.outcome)
             .foregroundStyle(OvationPalette.ink)
     }
 }

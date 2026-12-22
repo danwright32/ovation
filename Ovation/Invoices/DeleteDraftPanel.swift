@@ -67,8 +67,7 @@ struct DeleteDraftPanel: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(form.title)
-                .font(.system(size: 21, design: .serif))
-                .designLine(size: 21, multiple: 1.55, design: .serif)
+                .typeStyle(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
                 .padding(.bottom, -2)
             paragraph(form.says)
