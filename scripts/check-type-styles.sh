@@ -63,4 +63,54 @@ if [ -n "$FOUND" ]; then
     exit 1
 fi
 
-echo "OK: no font is set by hand in $COUNT Swift files; every one comes from $LIST."
+ROOTS="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" '
+    function ended() {
+        if (scene && !rooted) printf "BARE     %s:%d  a window with no .typeRoot() on its root\n", file, scene
+        scene = 0
+    }
+    FNR == 1 { ended(); file = FILENAME }
+    {
+        line = $0
+        sub(/(^|[ \t])\/\/.*$/, "", line)
+        gsub(/"([^"\\]|\\.)*"/, "\"\"", line)
+        if (FILENAME != list && line ~ /NSHosting(View|Controller|Menu)[ \t]*[(<]/)
+            printf "HOSTED     %s:%d  a view hosted by hand\n", FILENAME, FNR
+        if (!scene && line ~ /^[ \t]*(Window|WindowGroup|Settings|MenuBarExtra|DocumentGroup|UtilityWindow)[ \t]*(\(.*\))?[ \t]*\{[ \t]*$/) {
+            scene = FNR; depth = 1; rooted = 0; scenes++
+            next
+        }
+        if (scene) {
+            if (depth == 1 && line ~ /^[ \t]*\.typeRoot\(\)/) rooted = 1
+            depth += gsub(/\{/, "{", line) - gsub(/\}/, "}", line)
+            if (depth <= 0) ended()
+        }
+    }
+    END { ended(); printf "SCENES %d\n", scenes }
+')"
+
+WINDOWS="$(printf '%s\n' "$ROOTS" | awk '$1 == "SCENES" { total += $2 } END { print total + 0 }')"
+UNROOTED="$(printf '%s\n' "$ROOTS" | grep -E '^(BARE|HOSTED) ' | sed -E 's/^(BARE|HOSTED) //')"
+
+if [ "$WINDOWS" -eq 0 ]; then
+    echo "REFUSED: this check found no window in $COUNT Swift files, so it held none of them"
+    echo "         to the body style (ovation#941). It looks for the scenes an app is made of,"
+    echo "         Window, WindowGroup, Settings and MenuBarExtra among them, each opening its"
+    echo "         braces at the end of its own line. Say here how the app makes its windows now."
+    exit 1
+fi
+
+if [ -n "$UNROOTED" ]; then
+    echo "REFUSED: a window that gives its text no default style (ovation#941)."
+    echo "         A text given no style of its own is drawn in the system font, which no"
+    echo "         settled design names. So the root of every window sets the list's body"
+    echo "         style, and a text nobody styled is drawn in it."
+    printf '%s\n' "$UNROOTED"
+    echo "         Put .typeRoot() on the root view, straight inside the window's braces."
+    echo "         A view the app hosts by hand is hosted from $LIST,"
+    echo "         where it is given the same root."
+    exit 1
+fi
+
+if [ "$WINDOWS" -eq 1 ]; then HELD="the 1 window the app makes sets"; else HELD="each of the $WINDOWS windows the app makes sets"; fi
+echo "OK: no font is set by hand in $COUNT Swift files; every one comes from $LIST,"
+echo "    and $HELD the body style on its root."

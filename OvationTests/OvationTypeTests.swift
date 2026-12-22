@@ -84,7 +84,8 @@ import Testing
 
     @Test("a style's stronger companion is the same face and size at weight 600",
           arguments: [(OvationType.detail, OvationType.action), (.body, .bodyStrong), (.sentence, .sentenceStrong),
-                      (.row, .rowStrong), (.item, .itemStrong), (.base, .baseStrong)])
+                      (.row, .rowStrong), (.item, .itemStrong), (.base, .baseStrong),
+                      (.figureDetail, .figureDetailStrong)])
     func strongCompanion(_ plain: OvationType, _ strong: OvationType) {
         #expect(plain.strong == strong)
         #expect(strong.weight == 600)

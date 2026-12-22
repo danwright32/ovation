@@ -34,7 +34,11 @@ struct LaunchAndProblemsShotTests {
                         progress: LaunchProgress(now: { at }))
     }
 
-    @Test("the window that lists problems and the launch screen are captured in light and in dark, or it says it captured nothing")
+    private static func asTheWindowRootsIt(_ root: RootView) -> some View {
+        root.ovationAppearance()
+    }
+
+    @Test("the window that lists problems and the launch screen are captured, and dark draws the same, or it says it captured nothing")
     func captureBothWindows() throws {
         #expect(throws: Never.self) { try Self.problemsWindow().inspect().find(text: "Problems") }
         #expect(throws: Never.self) { try Self.launchScreen().inspect().find(text: OvationBuild.displayName) }
@@ -47,12 +51,18 @@ struct LaunchAndProblemsShotTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
         var written: [String] = []
-        for (scheme, name) in [(ColorScheme.light, "light"), (.dark, "dark")] {
-            let problems = directory.appending(path: "problems-\(name).png")
-            try OffscreenShot.capture(Self.problemsWindow(), size: Self.window, scheme: scheme, to: problems)
-            let launch = directory.appending(path: "launch-\(name).png")
-            try OffscreenShot.capture(Self.launchScreen(), size: Self.window, scheme: scheme, to: launch)
-            written += [problems.lastPathComponent, launch.lastPathComponent]
+        let screens = [(name: "problems", root: Self.problemsWindow(), holdsStill: true),
+                       (name: "launch", root: Self.launchScreen(), holdsStill: false)]
+        for screen in screens {
+            let light = directory.appending(path: "\(screen.name)-light.png")
+            try OffscreenShot.capture(Self.asTheWindowRootsIt(screen.root), size: Self.window, scheme: .light, to: light)
+            let dark = directory.appending(path: "\(screen.name)-dark.png")
+            try OffscreenShot.capture(Self.asTheWindowRootsIt(screen.root), size: Self.window, scheme: .dark, to: dark)
+            if screen.holdsStill {
+                #expect(try Data(contentsOf: light) == Data(contentsOf: dark),
+                        "\(screen.name) draws differently in dark, so something on it takes a color from the system and not from the window's pin to light")
+            }
+            written += [light.lastPathComponent, dark.lastPathComponent]
         }
         for file in written {
             let size = try #require(try directory.appending(path: file).resourceValues(forKeys: [.fileSizeKey]).fileSize)

@@ -166,6 +166,7 @@ enum OvationType: CaseIterable {
         case .row: .rowStrong
         case .item: .itemStrong
         case .base: .baseStrong
+        case .figureDetail: .figureDetailStrong
         default: self
         }
     }
@@ -270,7 +271,7 @@ extension Font.Weight {
 }
 
 extension OvationType {
-    static let systemMenuNote: Font = .footnote
+    static let menuNote: OvationType = .tiny
 
     static func signature(size: CGFloat, bold: Bool, italic: Bool) -> Font {
         _ = OvationFonts.registration
@@ -293,5 +294,9 @@ extension View {
 
     func typeFace(_ style: OvationType, linesApart: CGFloat = 0) -> some View {
         font(style.font).systemLine(style, apart: linesApart)
+    }
+
+    func typeRoot() -> some View {
+        font(OvationType.body.font)
     }
 }

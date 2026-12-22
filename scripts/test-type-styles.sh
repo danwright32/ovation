@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "type style check tests" 39
+harness_begin "type style check tests" 56
 
 TARGET="scripts/check-type-styles.sh"
 require_target "$TARGET"
@@ -10,13 +10,15 @@ harness_temp_dir WORK
 
 LIST_BODY='enum OvationType { case body; var font: Font { Font(NSFont.systemFont(ofSize: 13) as CTFont) } }'
 PDF_BODY='let found = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL); let font = self.font(face, px: 9)'
+APP_FILE="Ovation/App/OvationApp.swift"
 
 stage() {
     local root="$WORK/$1"
     rm -rf "$root"
-    mkdir -p "$root/Ovation/Roster" "$root/Ovation/Document" "$root/Ovation/Invoices"
+    mkdir -p "$root/Ovation/Roster" "$root/Ovation/Document" "$root/Ovation/Invoices" "$root/Ovation/App"
     printf '%s\n' "$LIST_BODY" > "$root/Ovation/Roster/OvationType.swift"
     printf '%s\n' "$PDF_BODY" > "$root/Ovation/Document/InvoicePDF.swift"
+    printf 'Window("Ovation", id: "main") {\n    RootView()\n        .typeRoot()\n}\n' > "$root/$APP_FILE"
     printf '%s' "$root"
 }
 
@@ -37,7 +39,8 @@ OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a tree whose every font is a list style passes" "$STATUS" "0"
 check "and it names the list it held them to" "$(says "$OUT" "Ovation/Roster/OvationType.swift")" "yes"
-check "and how many files it read" "$(says "$OUT" "3 Swift files")" "yes"
+check "and how many files it read" "$(says "$OUT" "4 Swift files")" "yes"
+check "and how many windows it held to the body style" "$(says "$OUT" "the 1 window the app makes")" "yes"
 
 ROOT="$(stage planted)"
 printf 'Text("Send")\n    .font(.system(size: 13))\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
@@ -147,6 +150,65 @@ STATUS=$?
 check "a list file that no longer holds the list is refused" "$STATUS" "1"
 check "and it says the file is exempt by accident" "$(says "$OUT" "exempt by accident")" "yes"
 
+ROOT="$(stage barewindow)"
+printf 'Settings {\n    SettingsView()\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a window whose root sets no default style is refused" "$STATUS" "1"
+check "and the refusal names the file and the line the window starts on" "$(says "$OUT" "$APP_FILE:1  a window with no .typeRoot() on its root")" "yes"
+check "and what a text with no style is drawn in" "$(says "$OUT" "drawn in the system font")" "yes"
+
+ROOT="$(stage secondwindow)"
+printf 'Window("Ovation", id: "main") {\n    RootView()\n        .typeRoot()\n}\nSettings {\n    SettingsView()\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a second window with no default style is refused beside a first that has one" "$STATUS" "1"
+check "and it is the second that is named" "$(says "$OUT" "$APP_FILE:5  a window")" "yes"
+check "and the first is not" "$(says "$OUT" "$APP_FILE:1  a window")" "no"
+
+ROOT="$(stage deeper)"
+printf 'Window("Ovation", id: "main") {\n    RootView(open: { thing in\n        Text(thing)\n            .typeRoot()\n    })\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a default style set only on something inside the root is refused" "$STATUS" "1"
+
+ROOT="$(stage commented)"
+printf 'Window("Ovation", id: "main") {\n    RootView()\n        // .typeRoot()\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a default style named only in a comment is refused" "$STATUS" "1"
+
+ROOT="$(stage braces)"
+printf 'WindowGroup {\n    RootView(says: "}") // }\n        .typeRoot()\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a closing brace in a sentence or a comment does not end the window early" "$STATUS" "0"
+
+ROOT="$(stage hosted)"
+printf 'let host = NSHostingView(rootView: view)\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a view hosted by hand outside the list is refused" "$STATUS" "1"
+check "and the refusal names its file and line" "$(says "$OUT" "InvoiceListView.swift:1  a view hosted by hand")" "yes"
+
+ROOT="$(stage hostedcontroller)"
+printf 'let host = NSHostingController<AnyView>(rootView: view)\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "and so is a hosting controller" "$STATUS" "1"
+
+ROOT="$(stage nowindow)"
+rm "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a tree in which no window is found is refused" "$STATUS" "1"
+check "and it says the windows were not found" "$(says "$OUT" "found no window")" "yes"
+
+ROOT="$(stage quietwindow)"
+printf 'Window("Ada Example at Example Hall", id: "main") {\n    RootView()\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+check "the window's refusal prints nothing the line says" "$(says "$OUT" "Ada Example")" "no"
+
 ROOT="$WORK/empty"
 rm -rf "$ROOT"
 mkdir -p "$ROOT/Ovation"
@@ -159,5 +221,6 @@ OUT="$("./$TARGET" 2>&1)"
 STATUS=$?
 check "the app as committed sets no font by hand" "$STATUS" "0"
 check "and the check read the app's own files" "$(says "$OUT" "Swift files")" "yes"
+check "and it found the app's two windows, the main one and Settings" "$(says "$OUT" "each of the 2 windows the app makes")" "yes"
 
 harness_end

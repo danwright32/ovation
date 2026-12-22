@@ -44,7 +44,7 @@ struct DueDateControl: View {
             // than a second copy of the treatment. `check-one-action-word.sh`
             // refuses an underline written anywhere else, which is what caught
             // this one being hand rolled.
-            ActionWord(word: due.isEmpty ? "Set a date" : due, style: .detail,
+            ActionWord(word: due.isEmpty ? "Set a date" : due, style: .figureDetail,
                        press: canBeChanged ? { listIsOpen.toggle() } : nil,
                        notYet: whyNot)
         }
