@@ -9,33 +9,49 @@ extension InvoiceScreenView {
         static let below: CGFloat = 15
         static let line: CGFloat = 14.5 * 1.55
         static let gap: CGFloat = 16
+        static let height: CGFloat = rule + above + line + below
     }
 
-    /// Where the foot's date and each sentence beside it were laid out, so a hosted
-    /// test can hold the date to one line on the laid out screen (ovation#930).
+    /// Where the foot, its date, its More word and each warning above it were laid
+    /// out, so a hosted test can hold the foot to one row on the laid out screen
+    /// (ovation#930, ovation#1080).
     struct FootLaid: Equatable {
+        var band: CGRect?
         var date: CGRect?
+        var more: CGRect?
         var sentences: [CGRect] = []
+    }
+
+    enum FootPlace {
+        case band, date, more, sentence
     }
 
     struct FootLaidKey: PreferenceKey {
         static let defaultValue = FootLaid()
         static func reduce(value: inout FootLaid, nextValue: () -> FootLaid) {
             let next = nextValue()
+            value.band = value.band ?? next.band
             value.date = value.date ?? next.date
+            value.more = value.more ?? next.more
             value.sentences += next.sentences
         }
     }
 }
 
 extension View {
-    /// Reports this view's frame as the foot's date, or as a sentence beside it.
-    func reportsFootPlace(asDate: Bool) -> some View {
+    /// Reports this view's frame as one place in the invoice's foot.
+    func reportsFootPlace(_ place: InvoiceScreenView.FootPlace) -> some View {
         background {
             GeometryReader { space in
                 let frame = space.frame(in: .global)
-                Color.clear.preference(key: InvoiceScreenView.FootLaidKey.self,
-                                       value: asDate ? .init(date: frame) : .init(sentences: [frame]))
+                Color.clear.preference(key: InvoiceScreenView.FootLaidKey.self, value: {
+                    switch place {
+                    case .band: return .init(band: frame)
+                    case .date: return .init(date: frame)
+                    case .more: return .init(more: frame)
+                    case .sentence: return .init(sentences: [frame])
+                    }
+                }())
             }
         }
     }
