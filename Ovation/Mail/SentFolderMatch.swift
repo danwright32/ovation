@@ -73,7 +73,7 @@ enum SentFolderAddressee: Equatable, Sendable {
 /// message a recorded row already holds is that row's, and is never taken for
 /// another send. The first send's look, a correction's, a reminder's or a copy's,
 /// and each settle under the write gate all ask `isRecorded`, so no message sent
-/// since version 19 is matched to a row by timing alone. A row that holds no id is
+/// since version 20 is matched to a row by timing alone. A row that holds no id is
 /// one from before then, and only it is still told apart by the timing rules.
 ///
 /// HERE, beside the match, because the sent match probe compiles this file and

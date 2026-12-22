@@ -57,6 +57,7 @@ struct InvoiceChargesSchemaTests {
             "replacedBy": .identity("the link Cancel and redraft makes between two invoices"),
             "replaces": .identity("the link Cancel and redraft makes between two invoices"),
             "correction": .identity("the correction waiting to be sent, which counts for nothing until its send is accepted"),
+            "unsentAnswers": .identity("each send Dan said did not go, which belongs with the sends"),
         ],
         "LineItem": [
             "id": .charges("Line.id"),

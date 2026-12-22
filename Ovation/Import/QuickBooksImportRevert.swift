@@ -82,6 +82,9 @@ struct ImportRevertBlocker: Equatable, Sendable {
         case paymentRecordedAgainstIt
         case refundRecorded
         case messageSentAboutIt
+        /// A send about it that Dan said did not go (ovation#955). It may have reached
+        /// the client, and his answer is what keeps its PDF, so the invoice stays.
+        case sendSaidNotToHaveGone
         case referralCreditSpentOnIt
         /// A correction to it is waiting to be sent. That is Dan's own edit, and he
         /// discards it; a revert never does (ovation#46).
@@ -206,6 +209,7 @@ private struct BatchRows {
             }
             if !invoice.refunds.isEmpty { reasons.append(.refundRecorded) }
             if !invoice.everySentMessageRow.isEmpty { reasons.append(.messageSentAboutIt) }
+            if !invoice.unsentAnswers.isEmpty { reasons.append(.sendSaidNotToHaveGone) }
             if spent.contains(invoice.id) { reasons.append(.referralCreditSpentOnIt) }
             if invoice.correction != nil { reasons.append(.correctionIsWaiting) }
             if !reasons.isEmpty { found.append(.init(row: .invoice(number: invoice.number), reasons: reasons)) }

@@ -112,7 +112,7 @@ struct GmailMessageIdentityTests {
         #expect(rows.map(\.sentAt) == [Self.begun.addingTimeInterval(5), Self.minuteOn.addingTimeInterval(5)])
     }
 
-    /// The row from before version 19 is written as one was: confirmed, holding
+    /// The row from before version 20 is written as one was: confirmed, holding
     /// neither Gmail's id nor a Message-ID. Holding Gmail's id is the one difference
     /// between the two cases, so the rule that settles the second is the id.
     @Test("a row from before the id was kept still holds a lost send near it unconfirmed, and the same row holding an id does not",

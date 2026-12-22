@@ -1,4 +1,4 @@
-// ovation#1165. WHAT VERSION 18 HELD, frozen, so version 19 has something to migrate
+// ovation#955. WHAT VERSION 18 HELD, frozen, so version 19 has something to migrate
 // FROM.
 //
 // THIS FILE IS HISTORY AND IS NEVER EDITED TO MATCH THE APP, for the reason
@@ -18,8 +18,8 @@
 //
 // THE DIFFERENCE FROM VERSION 17 is whether a sent message is still waiting on
 // Gmail, `SentMessage.unconfirmedSince` and `SentMessage.threadAskedFor`
-// (ovation#1150). The difference from version 19 is the absence of
-// `SentMessage.gmailMessageID` (ovation#1165).
+// (ovation#1150). The difference from version 19 is the absence of `UnsentAnswer`
+// and `Invoice.unsentAnswers` (ovation#955).
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation every older
 // copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`, `SentStatus`,

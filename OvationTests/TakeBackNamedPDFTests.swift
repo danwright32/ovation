@@ -115,6 +115,7 @@ struct TakeBackNamedPDFTests {
         case receipt = "an expense's receipt"
         case correctionAttempt = "a correction's send under way"
         case correctionBegun = "a correction's send begun whose outcome could not be told"
+        case unsentAnswer = "Dan's answer that a send did not go"
     }
 
     @Test("a take back leaves a file that a saved record names, though this caller wrote it",
@@ -300,6 +301,12 @@ struct TakeBackNamedPDFTests {
             invoice.recordSendState(.attempting(SendAttempt(destination: recipients, wasRedirected: false,
                                                             renderSHA256: reference.sha256, startedAt: later,
                                                             document: reference)))
+        case .unsentAnswer:
+            let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
+            UnsentAnswer.record(.invoice, clearing: SendAttempt(destination: recipients, wasRedirected: false,
+                                                                renderSHA256: reference.sha256, startedAt: later,
+                                                                document: reference),
+                                on: invoice, in: context)
         case .receipt:
             context.insert(Expense(amount: Money(dollars: 20), incurredOn: .stamping(later),
                                    receipt: .file(sha256: reference.sha256, relativePath: reference.relativePath)))

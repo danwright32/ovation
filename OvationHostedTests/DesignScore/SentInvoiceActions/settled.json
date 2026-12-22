@@ -1,0 +1,83 @@
+{
+ "title": "Invoice actions in a sent invoice's foot",
+ "intro": "Cancel this invoice and Edit and resend, brought out of the Edit menu into the foot of a sent invoice (ovation#1015). Settled by Dan on 2026-12-18 over two rounds: where Cancel sits, and how far to go.",
+ "requirements": [
+  {
+   "number": "13d",
+   "text": "A sent invoice's foot offers Edit and resend and Cancel this invoice, in that order, before Remind and Record a payment, each drawn exactly where the Edit menu offers it and opening what that entry opens (ovation#1015)."
+  },
+  {
+   "number": "13e",
+   "text": "Every action the Edit menu offers a sent invoice is also in its foot, and a test fails when one is not (ovation#1015)."
+  }
+ ],
+ "chrome": {
+  "captured": "invoice-chrome.html",
+  "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the edit and resend design's own capture)",
+  "slot": "#mainslot",
+  "width": 1112
+ },
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "offer": "toolu_011mL3jQwVK9Ua5NsFqWc849",
+  "chose": "ambitious"
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "A sent invoice with money owed",
+   "width": 1112,
+   "variant": {
+    "far": "ambitious"
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "Cancel this invoice sits first of Remind and Record a payment, quiet like Remind",
+   "why": "Round 1, 2026-12-18: Dan chose it over the left by the dates and last after Record a payment.",
+   "requirement": "13d",
+   "check": "The foot's actions read Edit and resend, Cancel this invoice, Remind, Record a payment, in that order",
+   "frames": [
+    "f1"
+   ]
+  },
+  {
+   "id": "D2",
+   "decision": "Edit and resend joins it, ahead of it",
+   "why": "Round 2, 2026-12-18: Dan picked the ambitious direction; Edit and resend was hidden in the Edit menu the same way.",
+   "requirement": "13d",
+   "check": "The foot holds Edit and resend styled as Remind is",
+   "frames": [
+    "f1"
+   ]
+  },
+  {
+   "id": "D3",
+   "decision": "Each is drawn exactly where its Edit menu entry is offered, and opens what that entry opens",
+   "why": "The menu and the screen must agree, as the issue asks.",
+   "requirement": "13d",
+   "verify": "elsewhere",
+   "provenBy": "A test reading the same rule for the menu entry and the foot on sent, canceled, paid and correction waiting invoices"
+  },
+  {
+   "id": "D4",
+   "decision": "A test fails when the Edit menu offers a sent invoice an action its foot lacks",
+   "why": "Round 2, 2026-12-18: so no action is hidden in the menu again.",
+   "requirement": "13e",
+   "verify": "elsewhere",
+   "provenBy": "The test 13e names"
+  },
+  {
+   "id": "D5",
+   "decision": "No loading state of its own",
+   "why": "The foot draws with the invoice, from the store, with nothing to wait for.",
+   "noCode": "Nothing loads",
+   "verify": "picture"
+  }
+ ],
+ "exceptions": []
+}

@@ -202,7 +202,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV19 {
+extension OvationSchemaV20 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -494,6 +494,13 @@ extension OvationSchemaV19 {
         /// has. `InvoiceCorrector` is its writer.
         @Relationship(deleteRule: .cascade, inverse: \InvoiceCorrection.invoice)
         var correction: InvoiceCorrection?
+
+        /// Every send of this invoice or its correction that Dan said did not go,
+        /// with the PDF each kept (ovation#955, schema version 19). CASCADE, because
+        /// an answer about a send of no invoice keeps a page nobody can be sent again.
+        /// Written only through `UnsentAnswer.record`.
+        @Relationship(deleteRule: .cascade, inverse: \UnsentAnswer.invoice)
+        var unsentAnswers: [UnsentAnswer] = []
 
         /// The send that issued this invoice, where Ovation recorded it: what a
         /// reminder replies onto. Nil for an invoice sent before version 7 or found
@@ -858,6 +865,6 @@ extension OvationSchemaV19 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV19.Invoice
+typealias Invoice = OvationSchemaV20.Invoice
 
-extension OvationSchemaV19.Invoice: SentTaxStamping {}
+extension OvationSchemaV20.Invoice: SentTaxStamping {}

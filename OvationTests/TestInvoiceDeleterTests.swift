@@ -161,6 +161,23 @@ struct TestInvoiceDeleterTests {
         #expect(invoice.whyItIsNotATestInvoice == .correctionMayHaveGone)
     }
 
+    /// ovation#955. Dan can be wrong that a send did not go, so one he cleared counts
+    /// as a send on record would: to the client, or to nobody, it is not a test.
+    @Test("a send Dan said did not go, to the client or naming nobody, stops the invoice counting as a test, each by name")
+    func asendSaidNotToHaveGoneCounts() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let toDan = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
+        Self.answer(on: toDan, to: [Self.dansOwn], in: context)
+        let toTheClient = Self.invoice(in: context, number: 1_124, sentTo: [[Self.dansOwn]])
+        Self.answer(on: toTheClient, to: ["Accounts@Client.example"], in: context)
+        let toNobody = Self.invoice(in: context, number: 1_125, sentTo: [[Self.dansOwn]])
+        Self.answer(on: toNobody, to: [], in: context)
+
+        #expect(toDan.whyItIsNotATestInvoice == nil, "a cleared send to Dan's own address is still a test")
+        #expect(toTheClient.whyItIsNotATestInvoice == .unsentSendWasToTheClient)
+        #expect(toNobody.whyItIsNotATestInvoice == .unsentSendNamesNoRecipient)
+    }
+
     @Test("an invoice whose own send is under way, could not be determined, or was established outside Ovation is not a test invoice, each by name")
     func itsOwnSendMayHaveReachedTheClient() throws {
         let states: [(SentStatus, TestInvoiceRefusal)] = [
@@ -227,6 +244,29 @@ struct TestInvoiceDeleterTests {
             #expect(try documents.allFiles() == [theirs.relativePath])
             #expect(documents.verify(theirs) == .verified)
             _ = real
+        }
+    }
+
+    /// ovation#955. A cleared send to Dan's own address goes with the test invoice, by
+    /// name, and the PDF it kept is removed with the delete's own checks rather than
+    /// left for the launch tidy.
+    @Test("deleting a test invoice removes the answers on it by name, and the PDFs they kept")
+    func itsAnswersAndTheirPDFsGo() async throws {
+        try await ScratchStore.with("delete-test-invoice-answer") { url in
+            let container = try OvationSchema.container(at: url)
+            let documents = Self.documents(beside: url)
+            let context = ModelContext(container)
+            let sent = try documents.store(Data("the test invoice".utf8), extension: "pdf")
+            let cleared = try documents.store(Data("the send said not to have gone".utf8), extension: "pdf")
+            let test = Self.invoice(in: context, number: 1_124, sentTo: [[Self.dansOwn]], keeping: [sent])
+            Self.answer(on: test, to: [Self.dansOwn], keeping: cleared, in: context)
+            try context.save()
+
+            let done = try await Self.delete(test, in: container, documents: documents)
+
+            #expect(done == TestInvoiceDeletion(number: 1_124, filesRemoved: 2, filesLeft: [:]))
+            #expect(try ModelContext(container).fetchCount(FetchDescriptor<UnsentAnswer>()) == 0)
+            #expect(try documents.allFiles().isEmpty, "the PDF the answer kept was left for the launch tidy")
         }
     }
 
@@ -471,7 +511,8 @@ struct TestInvoiceDeleterTests {
 
         let all: [TestInvoiceRefusal] = [.neverSent, .sendNamesNoRecipient, .reachedTheClient,
                                          .ownSendUnderWay, .ownSendUndetermined,
-                                         .correctionMayHaveGone, .carriesMoney, .answersForABooking,
+                                         .correctionMayHaveGone, .unsentSendWasToTheClient,
+                                         .unsentSendNamesNoRecipient, .carriesMoney, .answersForABooking,
                                          .spentAReferralCredit, .noSuchInvoice, .stillThere]
             + SentRoute.allCases.map(TestInvoiceRefusal.sentOutsideOvation)
         #expect(Set(all.map(\.sentence)).count == all.count)
@@ -755,6 +796,15 @@ struct TestInvoiceDeleterTests {
         }
         if !sends.isEmpty { invoice.recordSendState(.sent(route: .ovationSentIt, at: noon)) }
         return invoice
+    }
+
+    /// Dan's answer that a send of the invoice addressed to `destination` did not go.
+    private static func answer(on invoice: Invoice, to destination: [String],
+                               keeping document: DocumentReference? = nil, in context: ModelContext) {
+        UnsentAnswer.record(.correction, clearing: SendAttempt(destination: destination, wasRedirected: false,
+                                                               renderSHA256: document?.sha256 ?? "0f",
+                                                               startedAt: noon, document: document),
+                            on: invoice, in: context)
     }
 
     /// A correction waiting on the invoice, with a line and a shoot of its own.

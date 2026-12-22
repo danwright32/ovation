@@ -28,7 +28,8 @@
 // number rule nor a reading that could not tell makes a draft he marked unsent
 // could not determine again, so the sentence's two steps, Mark unsent and then
 // cancel, work whenever a pass lands between them. A sent message the mailbox shows
-// still marks it sent, since he can be wrong about whether it went. And where he has
+// still marks it sent, since he can be wrong about whether it went, and is recorded
+// as a sent message naming the PDF the send he cleared kept (ovation#955). And where he has
 // marked EVERY invoice on a shared number unsent, the rule still holds them all:
 // nothing then accounts for the number, and each draft could be sent with it.
 //
@@ -139,11 +140,39 @@ actor SentFolderRecorder: SentFolderRecording {
                 let next = onIt.count > 1 ? Self.unsure(invoice, answersStand: answersStand, now: now)
                     : Self.next(invoice, given: verdict, now: now)
                 guard let next, next != invoice.sentStatus else { continue }
+                if case .sent(.foundInTheMailbox, let at) = next, case .sentByUser(let found, _) = verdict {
+                    Self.recordFound(invoice, at: at, gmailMessageID: found, in: context)
+                }
                 invoice.recordSendState(next)
                 changed += 1
             }
             return { [changed] in changed }
         }
+    }
+
+    /// A message found going on an invoice whose send Dan marked unsent is recorded
+    /// naming the PDF that send kept (ovation#955), in the same save as the sent
+    /// state. The latest send he cleared that began by the moment Gmail recorded is
+    /// the one that can be it; a message from before any began names no PDF, and
+    /// the answers keep theirs named.
+    ///
+    /// NO SUBJECT, THREAD OR MESSAGE-ID, because none was read: a reminder then
+    /// keeps its own subject and starts its own thread, as one on an invoice found
+    /// in the mailbox always has. Gmail's own id for the message found is kept
+    /// (ovation#1165), so no resend can be matched to it. No figures, since nothing
+    /// kept what that page said.
+    private static func recordFound(_ invoice: Invoice, at: Date, gmailMessageID: String,
+                                    in context: ModelContext) {
+        guard let cleared = invoice.unsentAnswers
+            .filter({ $0.send == .invoice && $0.startedAt <= at && $0.document != nil })
+            .max(by: { ($0.startedAt, $0.id.uuidString) < ($1.startedAt, $1.id.uuidString) })
+        else { return }
+        let found = SentMessage(kind: .invoice, recipients: cleared.destination, sentAt: at, subject: nil,
+                                gmailThreadID: nil, messageID: nil, gmailMessageID: gmailMessageID,
+                                document: cleared.document, figures: nil)
+        found.establishedBy = .foundInTheMailbox
+        context.insert(found)
+        found.invoice = invoice
     }
 
     /// Writes the shared number rule for `number`, decided from the store before Gmail

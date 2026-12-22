@@ -55,8 +55,9 @@ struct SchemaMigrationTests {
         // and 16 SINCE ovation#933, which records that a draft's not sent is Dan's answer,
         // and 17 SINCE ovation#1054, which marks the past addresses found from sends,
         // and 18 SINCE ovation#1150, which marks a resend Gmail has not answered,
-        // and 19 SINCE ovation#1165, which keeps Gmail's own id for each message.
-        #expect(OvationSchema.versionedSchema.versionIdentifier == Schema.Version(19, 0, 0))
+        // and 19 SINCE ovation#955, which keeps each send Dan said did not go,
+        // and 20 SINCE ovation#1165, which keeps Gmail's own id for each message.
+        #expect(OvationSchema.versionedSchema.versionIdentifier == Schema.Version(20, 0, 0))
     }
 
     @Test("the version's models are exactly the ones the store holds")
@@ -77,7 +78,8 @@ struct SchemaMigrationTests {
                           Schema.Version(9, 0, 0), Schema.Version(10, 0, 0), Schema.Version(11, 0, 0),
                           Schema.Version(12, 0, 0), Schema.Version(13, 0, 0),
                           Schema.Version(14, 0, 0), Schema.Version(15, 0, 0), Schema.Version(16, 0, 0),
-                          Schema.Version(17, 0, 0), Schema.Version(18, 0, 0), Schema.Version(19, 0, 0)])
+                          Schema.Version(17, 0, 0), Schema.Version(18, 0, 0), Schema.Version(19, 0, 0),
+                          Schema.Version(20, 0, 0)])
     }
 
     @Test("and every consecutive pair has a stage carrying a store across it")
@@ -126,6 +128,7 @@ struct SchemaMigrationTests {
             ("version 17", OvationSchemaV17.models),
             ("version 18", OvationSchemaV18.models),
             ("version 19", OvationSchemaV19.models),
+            ("version 20", OvationSchemaV20.models),
         ]
         for (name, models) in versions {
             #expect(Set(models.map(ObjectIdentifier.init)).count == models.count,
