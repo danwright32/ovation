@@ -94,14 +94,16 @@ enum CancellationRefusal: Error, Equatable {
     case noSuchInvoice
 
     /// Why this invoice may not be cancelled, or nil when it may: every refusal a
-    /// cancellation makes, in the order it makes them, read without writing.
-    /// Money on a draft never sent is not a reason here: the panel asks about it,
-    /// as delete's does.
+    /// cancellation makes about the invoice itself, in the order it makes them,
+    /// read without writing. Money on a draft never sent is not a reason here: the
+    /// panel asks about it, as delete's does.
     ///
     /// ONE RULE FOR THE WRITER AND THE SCREEN. `InvoiceCloser` throws what this
     /// answers, and the invoice screen asks it before it asks Dan, so the panel
     /// cannot refuse an invoice the writer would cancel, nor ask about one it
-    /// would refuse.
+    /// would refuse. The writer's two other refusals, `depositIsNotAccountedFor`
+    /// and `refundExceedsWhatWasPaid`, judge the answer about the money, which the
+    /// deposit panel holds back until it is complete.
     static func refusing(_ invoice: Invoice, now: Date) -> CancellationRefusal? {
         if let closure = invoice.closure {
             return .alreadyClosed(on: closure.closedOn.dayKey)

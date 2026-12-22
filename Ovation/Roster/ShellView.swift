@@ -247,8 +247,8 @@ struct ShellView: View {
         /// the shell, is what opens it.
         var historyIsOpen = false
         var historyMarks: Set<String> = []
-        /// Whether the Delete this draft panel is open, whether a delete is being
-        /// written, and why the last one deleted nothing.
+        /// Whether the deposit panel is open, whether its delete or cancel is being
+        /// written, and why the last press closed nothing.
         var deletingIsOpen = false
         var deletionIsRunning = false
         var refusedDeletion: String?

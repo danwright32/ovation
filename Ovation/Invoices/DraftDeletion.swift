@@ -1,6 +1,6 @@
-// ovation#96, ovation#692, PRD 1b and 14o. Deleting a draft, as values: what the
-// panel knows about the draft, what it holds while it is open, and every word it
-// says.
+// ovation#96, ovation#692, PRD 1b and 14o. Deleting a draft, or canceling a
+// numbered draft never sent (ovation#946), as values: what the panel knows about
+// the draft, what it holds while it is open, and every word it says.
 //
 // THE RULES LIVE HERE AND NOT IN THE VIEW, for the reason `PaymentForm` gives: a
 // view tree test cannot type into a field and then read what a view's own state
