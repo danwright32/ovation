@@ -1,0 +1,14 @@
+{
+  "chrome": {
+    "captured": "below-chrome.png",
+    "from": "frame f2 of docs/design/settled/invoice-nothing-due.html, drawn by chrome-picture.mjs at 816 wide with the money block hidden",
+    "slot": [
+      476,
+      380,
+      284,
+      184
+    ],
+    "width": 816
+  },
+  "fixture": "fixture.json"
+}

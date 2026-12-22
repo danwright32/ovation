@@ -1,7 +1,7 @@
 {
   "chrome": {
     "captured": "chrome.png",
-    "from": "frame f1 of docs/design/settled/invoice-nothing-due.html, drawn by chrome-picture.mjs at 816 wide with the amount due box emptied",
+    "from": "frame f1 of docs/design/settled/invoice-nothing-due.html, drawn by chrome-picture.mjs at 816 wide with the amount due box hidden",
     "slot": [
       676,
       46,
