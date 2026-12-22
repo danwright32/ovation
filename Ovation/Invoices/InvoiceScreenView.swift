@@ -1763,8 +1763,6 @@ struct InvoiceScreenView: View {
             if presenter.footMenuEntries.isEmpty {
                 footRow(allWords: true)
             } else {
-                // Where the menu's words and the foot's own do not fit one row beside
-                // the date, the menu's go behind More, so the foot keeps one row (ovation#1080).
                 ViewThatFits(in: .horizontal) {
                     footRow(allWords: true)
                     footRow(allWords: false)
@@ -1801,8 +1799,6 @@ struct InvoiceScreenView: View {
         }
     }
 
-    // Review's refusal belongs to Review, so a sent invoice, which offers no Review,
-    // does not carry it beside its payment.
     private var footSentences: [(words: String, color: Color)] {
         switch presenter.footAction {
         case .review:
@@ -1830,7 +1826,6 @@ struct InvoiceScreenView: View {
                            // screen and the panel would open later, unasked.
                            askAnotherDate: canAskAnotherDate
                                ? { askForADate { anotherDateIsOpen = true } } : nil)
-                // The date keeps its whole width, on one line at every width (ovation#930).
                 .fixedSize()
                 .reportsFootPlace(.date)
             Spacer(minLength: 0)

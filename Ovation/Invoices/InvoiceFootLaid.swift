@@ -1,23 +1,16 @@
 import SwiftUI
 
 extension InvoiceScreenView {
-    /// The settled designs' `.invfoot`: a one point rule, 14 points above and 15
-    /// below a line as tall as the action word's 14.5 point type at 1.55.
     enum FootBand {
         static let rule: CGFloat = 1
         static let above: CGFloat = 14
         static let below: CGFloat = 15
         static let line: CGFloat = 14.5 * 1.55
         static let gap: CGFloat = 16
-        /// Between the actions where they are drawn with More, as the settled
-        /// design's frames at the narrowest width draw them (ovation#1080).
         static let narrowGap: CGFloat = 12
         static let height: CGFloat = rule + above + line + below
     }
 
-    /// Where the foot, its date, its More word and each warning above it were laid
-    /// out, so a hosted test can hold the foot to one row on the laid out screen
-    /// (ovation#930, ovation#1080).
     struct FootLaid: Equatable {
         var band: CGRect?
         var date: CGRect?

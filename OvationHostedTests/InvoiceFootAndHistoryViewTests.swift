@@ -219,7 +219,6 @@ struct InvoiceFootAndHistoryViewTests {
         if width < 856 {
             let more = try #require(laid.more, "at \(width) the foot drew no More")
             let remind = try #require(laid.second, "at \(width) the foot reported no Remind")
-            // The settled design's frames at this width space the actions 12 apart (ovation#1080).
             #expect(abs(remind.minX - more.maxX - InvoiceScreenView.FootBand.narrowGap) <= 0.5,
                     "More and Remind are \(remind.minX - more.maxX) points apart, not \(InvoiceScreenView.FootBand.narrowGap)")
         } else {
@@ -244,8 +243,6 @@ struct InvoiceFootAndHistoryViewTests {
                                      menuActions: [.editAndResend: { asked.menu.append(.editAndResend) },
                                                    .cancel: { asked.menu.append(.cancel) }])
         let order = ["Edit and resend", "Cancel this invoice", "Remind", "Record a payment"]
-        // The foot holds both of its rows, the one with every word and the one with
-        // the menu's words behind More, and lays out whichever fits (ovation#1080).
         #expect(try Self.words(order + ["More"], in: view) == order + ["More", "Remind", "Record a payment"])
 
         try Self.button("Edit and resend", in: view).tap()
