@@ -451,6 +451,10 @@ struct OvationApp: App {
             if let documentsRoot = DocumentStore.liveRoot() {
                 await MissingSentPDFs.check(over: container, documentsRoot: documentsRoot, problems: store,
                                             now: Date())
+                // ovation#1124. Before any screen has the store, so no send is
+                // between keeping a PDF and saving the record naming it.
+                await UnusedPDFs.sweep(over: container, documentsRoot: documentsRoot, problems: store,
+                                       now: Date())
             }
             // ovation#1054. Before any screen has the store, so a client's page first
             // draws with the past addresses found from its sends. A build that may not

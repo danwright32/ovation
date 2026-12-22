@@ -153,6 +153,108 @@ struct RefusedSendPDFTests {
         }
     }
 
+    // MARK: a delete while Gmail has a first send (ovation#1124)
+
+    /// Every way the app removes an invoice, or deletes one Dan made, tried while Gmail
+    /// holds the invoice's first send, each answering by its own refusal. So the
+    /// refusal that follows finds its invoice and takes the PDF back.
+    ///
+    /// THE INVOICE IS ONE THE TEST INVOICE DELETE ACCEPTS before the send: its one
+    /// earlier message went to an address that is not the client's. Draft deletion
+    /// and both from scratch removals cannot be given such an invoice, since a first
+    /// send needs a number and a client and each of those refuses either; draft
+    /// deletion asks the send state first, so its refusal still names the send.
+    ///
+    /// A QuickBooks import revert is not tried: it removes only imported invoices,
+    /// which the import records as sent, so none of them can be in a first send.
+    @Test("no delete lands while Gmail is refusing an invoice's first send, so the refusal still takes its PDF back")
+    func noDeleteLandsDuringARefusedFirstSend() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let documents = ScratchDocuments()
+        let id = try Self.draft(in: container)
+        try Self.sentEarlier(id, to: "dan.own@studio.example", in: container)
+        let before = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        #expect(before.whyItIsNotDeletedAsATest == nil, "the test invoice delete would refuse it unsent too")
+        #expect(before.whyItIsNotADraftToDelete == .numbered(1_123))
+        let tried = DeletesTried()
+        let gmail = TakeBackNamedPDFTests.ScriptedGmail(accepts: false) { [root = documents.root] in
+            await Self.tryEveryDelete(of: id, in: container, documentsRoot: root, noting: tried)
+        }
+
+        let answeredAt = Self.later
+        let outcome = await InvoiceSender(modelContainer: container).send(
+            id, render: try Self.render(of: id, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
+            settings: Self.settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: Self.recipients,
+            through: SendingRoute(sender: gmail, ready: { nil }), keepingIn: documents.root,
+            clock: { answeredAt })
+
+        #expect(tried.answers == [
+            DeletesTried.Answer(delete: "delete a draft",
+                                said: String(describing: DraftDeletionRefusal.sendIsUnsettled), invoiceIsThere: true),
+            DeletesTried.Answer(delete: "leave a draft from scratch",
+                                said: String(describing: FromScratchLeaving.keptWithItsClient), invoiceIsThere: true),
+            DeletesTried.Answer(delete: "discard blank drafts", said: "0", invoiceIsThere: true),
+            DeletesTried.Answer(delete: "delete a test invoice",
+                                said: String(describing: TestInvoiceRefusal.ownSendUnderWay), invoiceIsThere: true),
+        ])
+        guard case .refused = outcome else { Issue.record("ended as \(outcome)"); return }
+        #expect(try documents.store.allFiles().isEmpty, "the refused send left its PDF")
+    }
+
+    /// What each delete answered, a result or the error it threw, and whether the
+    /// invoice was still there after it.
+    private final class DeletesTried: @unchecked Sendable {
+        struct Answer: Equatable, CustomStringConvertible {
+            let delete: String
+            let said: String
+            let invoiceIsThere: Bool
+            var description: String { "\(delete): \(said), \(invoiceIsThere ? "still there" : "removed")" }
+        }
+        private(set) var answers: [Answer] = []
+        func note(_ delete: String, _ said: String, invoiceIsThere: Bool) {
+            answers.append(Answer(delete: delete, said: said, invoiceIsThere: invoiceIsThere))
+        }
+    }
+
+    private static func tryEveryDelete(of id: PersistentIdentifier, in container: ModelContainer,
+                                       documentsRoot: URL, noting tried: DeletesTried) async {
+        func isThere() -> Bool {
+            ((try? ModelContext(container).fetch(FetchDescriptor<Invoice>())) ?? [])
+                .contains { $0.persistentModelID == id }
+        }
+        func said(_ answer: () async throws -> Any) async -> String {
+            do { return String(describing: try await answer()) } catch { return String(describing: error) }
+        }
+        let draft = await said {
+            try await InvoiceCloser(modelContainer: container).delete(id, reason: "", money: nil, on: .stamping(later))
+            return "deleted"
+        }
+        tried.note("delete a draft", draft, invoiceIsThere: isThere())
+        let left = await said { try await FromScratchDrafter(modelContainer: container).leave(id) }
+        tried.note("leave a draft from scratch", left, invoiceIsThere: isThere())
+        let discarded = await said { try await FromScratchDrafter(modelContainer: container).discardDraftsLeftBlank() }
+        tried.note("discard blank drafts", discarded, invoiceIsThere: isThere())
+        let test = await said {
+            try await TestInvoiceDeleter(modelContainer: container)
+                .delete(id, documentsRoot: documentsRoot, stillReferenced: { [] })
+        }
+        tried.note("delete a test invoice", test, invoiceIsThere: isThere())
+    }
+
+    /// An earlier message of the invoice, to `address`, as a send to Dan's own
+    /// address leaves one.
+    private static func sentEarlier(_ id: PersistentIdentifier, to address: String,
+                                    in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        let message = SentMessage(kind: .invoice, recipients: [address], sentAt: later, subject: "Invoice 1123",
+                                  gmailThreadID: nil, messageID: nil, document: nil, figures: nil)
+        context.insert(message)
+        message.invoice = invoice
+        try context.save()
+    }
+
     /// Folders made read only for a case, and given back afterwards.
     private final class LockedFolders: @unchecked Sendable {
         private var folders: [URL] = []
