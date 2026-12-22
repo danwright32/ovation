@@ -2,7 +2,8 @@
 // one client's page on the right (shape C of ovation#98).
 //
 // TRANSLATED FROM docs/design/clients.html, NOT COPIED, the way the roster pass
-// is: type is the system's, an action is `ActionWord`, and the two values that
+// is: headings are set in the bundled faces through `typeStyle` (ovation#1057),
+// other type is the system's until ovation#941, an action is `ActionWord`, and the two values that
 // are controls (Sales tax and Payment terms) take round D's treatment, a quiet
 // ruled box, so they read as one kind of thing (PRD 51j, 51j1).
 //
@@ -135,7 +136,7 @@ struct ClientsView: View {
     private var toolbar: some View {
         HStack(alignment: .firstTextBaseline) {
             Text(Destination.clients.title)
-                .font(.system(size: 22, weight: .regular, design: .serif))
+                .typeStyle(.pageTitle)
                 .foregroundStyle(OvationPalette.ink)
             Spacer()
             Text(presenter.count == 1 ? "1 client" : "\(presenter.count) clients")
@@ -202,7 +203,7 @@ struct ClientsView: View {
     private func pageView(_ page: ClientsPresenter.Page) -> some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(page.name)
-                .font(.system(size: 25, weight: .regular, design: .serif))
+                .typeStyle(.headName)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
 

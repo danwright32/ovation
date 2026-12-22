@@ -40,7 +40,7 @@ struct FromScratchHeading: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(client)
-                    .font(.system(size: 25, weight: .regular, design: .serif))
+                    .typeStyle(.headName)
                     .foregroundStyle(OvationPalette.ink)
                     .lineLimit(1)
                 // NO WORD WHERE THE CLIENTS COULD NOT BE READ. A word that opens a
