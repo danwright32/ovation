@@ -97,7 +97,7 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(try Self.button("Remind", in: view).isDisabled())
     }
 
-    @Test("why the sheet did not open is said at the foot, beside the word")
+    @Test("why the sheet did not open is said on the line above the foot")
     func arefusalIsSaid() throws {
         let view = InvoiceScreenView(presenter: Self.present(Self.sent(try Self.context())), close: {},
                                      resend: { _ in }, refusedResend: "That invoice is no longer there.")
@@ -197,8 +197,9 @@ struct InvoiceFootAndHistoryViewTests {
                 "the foot is \(band.height) points tall where one row is \(InvoiceScreenView.FootBand.height)")
         let sentence = try #require(laid.sentences.first, "no sentence was reported with the foot")
         #expect(sentence.maxY <= band.minY + 0.5, "the refusal at \(sentence) is not above the foot at \(band)")
-        #expect(abs(sentence.maxX - (narrowest - 24)) <= 1,
-                "the refusal ends at \(sentence.maxX), not at the foot's right margin \(narrowest - 24)")
+        let margin = narrowest - InvoiceScreenView.Column.sideMargin
+        #expect(abs(sentence.maxX - margin) <= 1,
+                "the refusal ends at \(sentence.maxX), not at the foot's right margin \(margin)")
         #expect(sentence.minX < date.maxX, "the refusal at \(sentence) does not use the width under the date")
     }
 

@@ -227,8 +227,8 @@ struct InvoiceScreenView: View {
     /// NIL DRAWS THE WORD QUIET RATHER THAN HIDING IT, so the foot does not change
     /// shape depending on what is wired (L678).
     var review: (() -> Void)?
-    /// Why the last Review could not be opened, or nil (ovation#42). Said at the foot,
-    /// beside the word it answers, so a press that opened nothing is never silent.
+    /// Why the last Review could not be opened, or nil (ovation#42). Said on the line
+    /// above the foot, so a press that opened nothing is never silent (ovation#1080).
     var refusedReview: String?
 
     /// ovation#548. Sending this sent invoice again, as a reminder or a copy, through
@@ -305,7 +305,7 @@ struct InvoiceScreenView: View {
 
     /// The design record's own column widths, named once so the header and every
     /// row are laid out by one declaration and cannot drift apart (L553).
-    private enum Column {
+    enum Column {
         static let hours: CGFloat = 66
         static let rate: CGFloat = 92
         static let amount: CGFloat = 96
@@ -1755,9 +1755,9 @@ struct InvoiceScreenView: View {
         presenter.mayEdit && dueSetter != nil && !presenter.dueChoices.isEmpty
     }
 
-    /// WHAT THE FOOT CARRIES CHANGES WITH THE INVOICE'S STATE (round 9), and the
-    /// refusal sits beside the action rather than replacing it: a greyed control
-    /// with no reason is a dead control (L109).
+    /// WHAT THE FOOT CARRIES CHANGES WITH THE INVOICE'S STATE (round 9). A refusal
+    /// is said on the line above it rather than replacing the action: a greyed
+    /// control with no reason is a dead control (L109, ovation#1080).
     private var foot: some View {
         Group {
             if presenter.footMenuEntries.isEmpty {

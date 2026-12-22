@@ -182,9 +182,8 @@ struct SentInvoiceActionsDesignScoreTests {
     }
 
     /// The invoice screen with every control the shell gives a sent invoice, so each
-    /// word in its foot is drawn as Dan sees it, in the state the frame's variant names.
-    /// The warning is the review's own sentence for no contact details, the one the
-    /// design draws.
+    /// word in its foot is drawn as Dan sees it. Narrow opens the history, which
+    /// leaves the invoice the narrowest width it is laid out at.
     private static func screen(_ presenter: InvoiceScreenPresenter, narrow: Bool = false) -> InvoiceScreenView {
         InvoiceScreenView(
             presenter: presenter, close: {},
@@ -226,7 +225,7 @@ struct SentInvoiceActionsDesignScoreTests {
         let bandIsOneRow = band.map { $0.height <= oneRow + 0.5 } ?? false
         let gap = laid.more.flatMap { more in laid.second.map { $0.minX - more.maxX } }
         let sentence = laid.sentences.first
-        let rightMargin = band.map { $0.maxX - 24 }
+        let rightMargin = band.map { $0.maxX - InvoiceScreenView.Column.sideMargin }
         let dateLine = InvoiceFootAndHistoryViewTests.dateLine
         return [
             DesignScoreCheck("D6", ok: laid.more != nil && laid.menuWords.isEmpty && bandIsOneRow
