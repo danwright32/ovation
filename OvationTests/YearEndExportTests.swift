@@ -624,7 +624,7 @@ struct YearEndExportTests {
                      hour: Int, minute: Int, second: Int = 0, document: DocumentReference?) {
             let message = SentMessage(kind: kind, recipients: ["booker@example.com"],
                                       sentAt: instant(dayKey, hour: hour, minute: minute, second: second),
-                                      subject: "Invoice", gmailThreadID: nil, messageID: nil,
+                                      subject: "Invoice", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                       document: document, figures: nil)
             context.insert(message)
             message.invoice = invoice

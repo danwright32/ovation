@@ -667,7 +667,7 @@ struct InvoiceListSourceTests {
         let kept = try DocumentStore(root: root).store(Data("%PDF-1.7 as it went".utf8), extension: "pdf")
         let message = SentMessage(kind: .invoice, recipients: ["booker@example.com"], sentAt: Self.noon,
                                   subject: "Invoice 1123", gmailThreadID: "thread-1",
-                                  messageID: "<m1@messages.example>", document: kept, figures: nil)
+                                  messageID: "<m1@messages.example>", gmailMessageID: nil, document: kept, figures: nil)
         setUp.insert(message)
         message.invoice = invoice
         try setUp.save()

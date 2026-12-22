@@ -35,7 +35,7 @@ struct MissingSentPDFsTests {
             for (kind, at, document) in [(SentMessageKind.invoice, firstSent, first),
                                          (.reminder, reminded, reminder)] {
                 let message = SentMessage(kind: kind, recipients: ["booker@client.example"], sentAt: at,
-                                          subject: "Invoice 1123", gmailThreadID: nil, messageID: nil,
+                                          subject: "Invoice 1123", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                           document: document, figures: nil)
                 context.insert(message)
                 message.invoice = invoice

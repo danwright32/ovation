@@ -134,7 +134,7 @@ struct CorrectionReferralCreditDesignScoreTests {
         sent.recordSendState(.sent(route: .ovationSentIt, at: firstSentAt))
         let issued = SentMessage(kind: .invoice, recipients: fixture.sheet.to, sentAt: firstSentAt,
                                  subject: "Invoice 1042, Side by Side concert", gmailThreadID: "thread-first",
-                                 messageID: "<first@messages.example>", document: nil, figures: SentFigures(of: sent))
+                                 messageID: "<first@messages.example>", gmailMessageID: nil, document: nil, figures: SentFigures(of: sent))
         sending.insert(issued)
         issued.invoice = sent
         try sending.save()

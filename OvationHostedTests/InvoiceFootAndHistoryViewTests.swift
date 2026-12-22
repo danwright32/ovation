@@ -365,7 +365,7 @@ struct InvoiceFootAndHistoryViewTests {
         let message = SentMessage(kind: kind, recipients: ["booker@example.com"],
                                   sentAt: noon.addingTimeInterval(TimeInterval(-daysAgo) * 86_400),
                                   subject: "Invoice 1123", gmailThreadID: "thread-1",
-                                  messageID: "<\(daysAgo)@messages.example>", document: document, figures: nil)
+                                  messageID: "<\(daysAgo)@messages.example>", gmailMessageID: nil, document: document, figures: nil)
         context.insert(message)
         message.invoice = invoice
     }

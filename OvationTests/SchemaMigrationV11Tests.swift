@@ -75,10 +75,10 @@ struct SchemaMigrationV11Tests {
                                   owed: Money(cents: 83_875), chargedUnder: .notExempt, taxRate: .newYorkCity)
         let message = SentMessage(kind: .invoice, recipients: ["office@calder.example"],
                                   sentAt: Date(timeIntervalSince1970: 1_794_531_600),
-                                  subject: "Invoice 1133", gmailThreadID: nil, messageID: nil,
+                                  subject: "Invoice 1133", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                   document: reference, figures: figures)
         let bare = SentMessage(kind: .reminder, recipients: [], sentAt: Date(timeIntervalSince1970: 1_794_531_700),
-                               subject: nil, gmailThreadID: nil, messageID: nil,
+                               subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                document: nil, figures: nil)
         context.insert(message)
         context.insert(bare)
