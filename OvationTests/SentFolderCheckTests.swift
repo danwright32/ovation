@@ -630,9 +630,9 @@ actor ReadsThatFail: SentFolderRecording {
         try await real.correctionsToCheck()
     }
 
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
         -> CorrectionSender.FoundOutcome {
-        try await real.settleCorrection(lost, foundAt: foundAt, now: now)
+        try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
     }
 
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }

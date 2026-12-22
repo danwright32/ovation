@@ -1558,7 +1558,7 @@ struct WritersReachTheScreenTests {
         let kept = try DocumentStore(root: root).store(bytes, extension: "pdf")
         let message = SentMessage(kind: .invoice, recipients: ["booker@example.com"], sentAt: Self.noon,
                                   subject: "Invoice 1123", gmailThreadID: "thread-1",
-                                  messageID: "<m1@messages.example>", document: kept, figures: nil)
+                                  messageID: "<m1@messages.example>", gmailMessageID: nil, document: kept, figures: nil)
         draft.context.insert(message)
         message.invoice = draft.invoice
         try draft.context.save()

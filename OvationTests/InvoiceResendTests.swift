@@ -524,7 +524,7 @@ struct InvoiceResendTests {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
         let issuing = SentMessage(kind: .invoice, recipients: ["booker@client.example"], sentAt: firstSent,
-                                  subject: subject, gmailThreadID: thread, messageID: messageID,
+                                  subject: subject, gmailThreadID: thread, messageID: messageID, gmailMessageID: nil,
                                   document: nil, figures: nil)
         context.insert(issuing)
         issuing.invoice = invoice
@@ -620,7 +620,7 @@ struct InvoiceResendTests {
         let corrected = SentMessage(kind: .correction, recipients: ["booker@client.example"],
                                     sentAt: firstSent.addingTimeInterval(3_600),
                                     subject: correctedAsItWent, gmailThreadID: "thread-corrected",
-                                    messageID: "<corrected@messages.example>", document: nil, figures: nil)
+                                    messageID: "<corrected@messages.example>", gmailMessageID: nil, document: nil, figures: nil)
         corrected.establishedBy = .gmailAccepted
         corrected.appliedAt = firstSent.addingTimeInterval(3_600)
         context.insert(corrected)

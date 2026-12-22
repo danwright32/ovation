@@ -184,6 +184,7 @@ final class SentFolderCheck {
                 // test email left in Gmail under this number settles nothing.
                 let verdict = await SentFolderMatch.read(number: invoice.number,
                                                          addressedTo: .client(invoice.client),
+                                                         recorded: invoice.recordedGmailIDs,
                                                          from: mailbox).verdict
                 if verdict == .mailboxUnreachable {
                     reachable = false
@@ -244,15 +245,17 @@ final class SentFolderCheck {
             let verdict = await SentFolderMatch.readCorrection(
                 number: correction.number,
                 addressedTo: .client(ClientAddresses(fields: correction.attempt.destination)),
-                sentSince: correction.attempt.startedAt, from: mailbox).verdict
+                sentSince: correction.attempt.startedAt, recorded: correction.recordedGmailIDs,
+                from: mailbox).verdict
             if verdict == .mailboxUnreachable { break }
-            guard case .sentByUser(_, let at) = verdict else { continue }
+            guard case .sentByUser(let gmailMessageID, let at) = verdict else { continue }
             // A SAVE THAT THREW IS LOOKED FOR AGAIN NEXT PASS, and found again, so
             // the finding is not lost; the correction stays waiting, and is raised
             // in the problems list, until then. One found but not applied is already
             // recorded as sent, and the launch's pass or opening the invoice puts its
             // charges on, so no outcome needs anything more here.
-            _ = try? await recorder.settleCorrection(correction, foundAt: at, now: now())
+            _ = try? await recorder.settleCorrection(correction, foundAt: at, gmailMessageID: gmailMessageID,
+                                                     now: now())
         }
         return nil
     }
@@ -261,14 +264,22 @@ final class SentFolderCheck {
     /// sender what was found (ovation#1150, `UnconfirmedResends`). A read of them
     /// that failed is handed back. One begun in this session too recently to have
     /// ended is not looked for.
+    ///
+    /// EVERY ONE IS READ BEFORE ANY IS SETTLED (ovation#1165), so the rows read are
+    /// decided together by Gmail's ids, and two sends close in time are each
+    /// settled onto their own message rather than both left for being close.
     private func settleUnconfirmedResends(from mailbox: any GmailMailboxReading) async -> (any Error)? {
         let listed: [ResendToCheck]
         do { listed = try await recorder.resendsToCheck() } catch { return error }
         let moment = now()
         let ended = listed.filter { Self.hasEnded(begunAt: $0.since, now: moment, launchedAt: launchedAt) }
+        var readings: [(ResendToCheck, ResendReading)] = []
         for resend in Self.turn(of: ended, from: &nextResendStart, taking: perPass) {
-            let verdict = await UnconfirmedResends.read(resend, from: mailbox)
-            if verdict == .mailboxUnreachable { break }
+            let reading = await UnconfirmedResends.read(resend, from: mailbox)
+            if reading == .stopped(.mailboxUnreachable) { break }
+            readings.append((resend, reading))
+        }
+        for (resend, verdict) in zip(readings.map(\.0), UnconfirmedResends.verdicts(for: readings)) {
             // A SAVE THAT THREW IS LOOKED FOR AGAIN NEXT PASS, the row unchanged.
             _ = try? await recorder.settleResend(resend, as: verdict)
         }

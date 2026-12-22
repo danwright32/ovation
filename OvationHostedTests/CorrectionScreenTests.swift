@@ -1508,7 +1508,7 @@ struct CorrectionScreenTests {
         let invoice = try #require(correction.invoice)
         let settlement = try #require(CorrectionSettlement(of: invoice))
         let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: moment,
-                                   subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil,
+                                   subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                    document: nil, figures: settlement.figures)
         accepted.establishedBy = .gmailAccepted
         context.insert(accepted)

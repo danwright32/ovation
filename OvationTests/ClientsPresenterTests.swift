@@ -568,7 +568,7 @@ struct ClientsPresenterTests {
 
     private static func send(_ invoice: Invoice, to recipients: [String], in context: ModelContext) {
         let message = SentMessage(kind: .invoice, recipients: recipients, sentAt: noon, subject: "Invoice",
-                                  gmailThreadID: nil, messageID: nil, document: nil, figures: nil)
+                                  gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         context.insert(message)
         message.invoice = invoice
         sent(invoice)

@@ -295,7 +295,7 @@ struct TakeBackNamedPDFTests {
         switch namer {
         case .sentMessage:
             context.insert(SentMessage(kind: .copy, recipients: recipients, sentAt: later, subject: "Invoice",
-                                       gmailThreadID: nil, messageID: nil, document: reference, figures: nil))
+                                       gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: reference, figures: nil))
         case .invoiceAttempt:
             let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
             invoice.recordSendState(.attempting(SendAttempt(destination: recipients, wasRedirected: false,

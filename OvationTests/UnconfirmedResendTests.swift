@@ -45,7 +45,7 @@ struct UnconfirmedResendTests {
         let invoice = try Self.invoice(id, in: context)
         let issuing = SentMessage(kind: .invoice, recipients: [client], sentAt: firstSent,
                                   subject: "Invoice 1123, Autumn Evensong", gmailThreadID: "thread-first",
-                                  messageID: "<first@messages.example>", document: nil, figures: nil)
+                                  messageID: "<first@messages.example>", gmailMessageID: nil, document: nil, figures: nil)
         context.insert(issuing)
         issuing.invoice = invoice
         try context.save()
@@ -270,7 +270,8 @@ struct UnconfirmedResendTests {
         let client = try #require(try Self.invoice(id, in: ModelContext(container)).client)
         #expect(client.addressesItsSendsWentToElsewhere(skipping: []).isEmpty)
 
-        row.confirm(at: Self.begun, gmailThreadID: "thread-first", messageID: "<copy@messages.example>", by: nil)
+        row.confirm(at: Self.begun, gmailThreadID: "thread-first", messageID: "<copy@messages.example>",
+                    gmailMessageID: "gm-copy", by: nil)
         try context.save()
         let confirmed = try #require(try Self.invoice(id, in: ModelContext(container)).client)
         #expect(confirmed.addressesItsSendsWentToElsewhere(skipping: []) == ["elsewhere@client.example"],
@@ -481,7 +482,7 @@ struct UnconfirmedResendTests {
         let resends = try await recorder.resendsToCheck()
         #expect(resends.count == 2)
         let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
-                                        messageID: "<one@messages.example>")
+                                        messageID: "<one@messages.example>", gmailMessageID: nil)
 
         let first = try await recorder.settleResend(resends[0], as: found)
         let second = try await recorder.settleResend(resends[1], as: found)
@@ -501,7 +502,7 @@ struct UnconfirmedResendTests {
         let resends = try await recorder.resendsToCheck()
         #expect(resends.count == 2)
         let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
-                                        messageID: nil)
+                                        messageID: nil, gmailMessageID: nil)
 
         let first = try await recorder.settleResend(resends[0], as: found)
         let second = try await recorder.settleResend(resends[1], as: found)

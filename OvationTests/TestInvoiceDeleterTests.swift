@@ -788,7 +788,7 @@ struct TestInvoiceDeleterTests {
         for (index, recipients) in sends.enumerated() {
             let message = SentMessage(kind: index == 0 ? .invoice : .reminder, recipients: recipients,
                                       sentAt: noon.addingTimeInterval(TimeInterval(index) * 60),
-                                      subject: "Invoice", gmailThreadID: nil, messageID: nil,
+                                      subject: "Invoice", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                       document: index < documents.count ? documents[index] : nil,
                                       figures: nil)
             context.insert(message)
