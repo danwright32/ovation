@@ -176,6 +176,32 @@ struct HostedWindowsTests {
         kept = nil
     }
 
+    @Test("a window showing a PDF page is released without PDFKit drawing the page through a value that is not a number")
+    func aPageWindowIsReleasedCleanly() async throws {
+        let picture = FileManager.default.temporaryDirectory.appending(path: "hosted-windows-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: picture) }
+        let said = try await StandardError.during {
+            for samples in [[ReviewSample.ordinary, .ordinary, .pastDue, .dueSoon, .genuineOverride, .nowhereToSend],
+                            [.ordinary]] {
+                try await HostedWindows.run("the planted case") {
+                    for (index, sample) in samples.enumerated() {
+                        let presenter = try ReviewSampleWorld.presenter(for: sample)
+                        let page = InvoicePage()
+                        if index == 1 { try presenter.open(on: page) } else { try presenter.show(on: page) }
+                        let shot = try OffscreenShot.capture(
+                            ReviewSheet(presenter: presenter, page: page, close: {}),
+                            size: index == 1 ? CGSize(width: 1680, height: 1050) : CGSize(width: 1352, height: 878),
+                            scheme: .light, to: picture)
+                        try #require(!shot.substitutedPages.isEmpty || sample == .nowhereToSend,
+                                     "the sheet showed no page, so its release proves nothing")
+                    }
+                }
+            }
+            try await Task.sleep(for: .milliseconds(500))
+        }
+        #expect(!said.contains("invalid numeric value"), "CoreGraphics was handed a value that is not a number: \(said)")
+    }
+
     /// The window shapes the hosted cases put up: the plain titled one, the camera's,
     /// the main window's own style, and the click harness's, which is made key.
     private static func shapes() -> [(name: String, window: HostedWindow, key: Bool)] {
@@ -270,5 +296,52 @@ struct HostedWindowsTests {
         defer { ViewHosting.expel() }
         #expect(NSApp.windows.contains(where: HostedWindows.isInspectionWindow),
                 "no window was recognized as the inspection library's")
+    }
+}
+
+@MainActor
+private enum StandardError {
+    private final class Collected: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        private var saved: Int32
+
+        init(saved: Int32) { self.saved = saved }
+
+        func append(_ more: Data) {
+            lock.withLock {
+                data.append(more)
+                guard saved >= 0 else { return }
+                _ = more.withUnsafeBytes { write(saved, $0.baseAddress, more.count) }
+            }
+        }
+
+        func finish() -> String {
+            lock.withLock {
+                if saved >= 0 { close(saved) }
+                saved = -1
+                return String(decoding: data, as: UTF8.self)
+            }
+        }
+    }
+
+    static func during(_ body: () async throws -> Void) async throws -> String {
+        let pipe = Pipe()
+        let saved = dup(STDERR_FILENO)
+        let collected = Collected(saved: dup(saved))
+        fflush(stderr)
+        dup2(pipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+        pipe.fileHandleForReading.readabilityHandler = { collected.append($0.availableData) }
+        var failure: (any Error)?
+        do { try await body() } catch { failure = error }
+        fflush(stderr)
+        dup2(saved, STDERR_FILENO)
+        close(saved)
+        try? pipe.fileHandleForWriting.close()
+        pipe.fileHandleForReading.readabilityHandler = nil
+        collected.append(pipe.fileHandleForReading.readDataToEndOfFile())
+        let text = collected.finish()
+        if let failure { throw failure }
+        return text
     }
 }

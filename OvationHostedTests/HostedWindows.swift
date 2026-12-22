@@ -46,6 +46,7 @@
 // the whole run and hosts every inspected view in, made by the first case that
 // inspects a view and never closed, by design.
 import AppKit
+import PDFKit
 import Testing
 @testable import Ovation
 
@@ -342,6 +343,7 @@ class HostedWindow: NSWindow {
     /// first, it holds nothing. Only AppKit's own kind of event is taken, so the
     /// presses and releases `RealClick` posts and takes itself stay queued.
     override func close() {
+        if let content = contentView { Self.letGoOfPages(in: content) }
         super.close()
         if let last = steps.last, case .closed = last {} else { steps.append(.closed) }
         var others: [NSEvent] = []
@@ -355,6 +357,11 @@ class HostedWindow: NSWindow {
             others.append(event)
         }
         for event in others { NSApp.postEvent(event, atStart: false) }
+    }
+
+    private static func letGoOfPages(in view: NSView) {
+        if let pages = view as? PDFView { pages.document = nil }
+        view.subviews.forEach(letGoOfPages(in:))
     }
 }
 
