@@ -214,21 +214,25 @@ struct SentInvoiceActionsDesignScoreTests {
 
     /// D6, D8 and D9, read off the screen laid out in the design's main area, since
     /// whether a row fits, and where a sentence ends, exist only once it is laid out.
-    private static func laidChecks(_ view: InvoiceScreenView, presenter: InvoiceScreenPresenter,
-                                   width: CGFloat) -> [DesignScoreCheck] {
-        let laid = InvoiceFootAndHistoryViewTests.footLaid(of: view, at: width)
+    private static func laidChecks(_ view: InvoiceScreenView, width: CGFloat) -> [DesignScoreCheck] {
+        laidChecks(InvoiceFootAndHistoryViewTests.footLaid(of: view, at: width))
+    }
+
+    /// The judgment alone, so each part of it can be shown refusing a laid foot that
+    /// is off by the smallest amount the design would notice.
+    private static func laidChecks(_ laid: InvoiceScreenView.FootLaid) -> [DesignScoreCheck] {
         let oneRow = InvoiceScreenView.FootBand.height
         let band = laid.band
         let bandIsOneRow = band.map { $0.height <= oneRow + 0.5 } ?? false
         let gap = laid.more.flatMap { more in laid.second.map { $0.minX - more.maxX } }
         let sentence = laid.sentences.first
         let rightMargin = band.map { $0.maxX - 24 }
-        let dateLine = InvoiceFootAndHistoryViewTests.unwrapped(
-            DueDateControl(issued: presenter.issued, due: presenter.due, choices: presenter.dueChoices)).height
+        let dateLine = InvoiceFootAndHistoryViewTests.dateLine
         return [
-            DesignScoreCheck("D6", ok: laid.more != nil && bandIsOneRow
+            DesignScoreCheck("D6", ok: laid.more != nil && laid.menuWords.isEmpty && bandIsOneRow
                                  && gap.map { abs($0 - InvoiceScreenView.FootBand.narrowGap) <= 0.5 } == true,
-                             detail: "More drawn: \(laid.more != nil), the foot \(band?.height ?? 0) points tall "
+                             detail: "More drawn: \(laid.more != nil), menu words beside it: \(laid.menuWords.count), "
+                                 + "the foot \(band?.height ?? 0) points tall "
                                  + "where one row is \(oneRow), More to Remind \(gap.map { "\($0)" } ?? "unmeasured")"),
             DesignScoreCheck("D8", ok: bandIsOneRow && sentence.map { said in
                                  band.map { said.maxY <= $0.minY + 0.5 } == true
@@ -236,7 +240,7 @@ struct SentInvoiceActionsDesignScoreTests {
                              detail: "the warning at \(sentence.map { "\($0)" } ?? "nowhere"), the foot at "
                                  + "\(band.map { "\($0)" } ?? "nowhere"), its right margin at \(rightMargin ?? 0)"),
             DesignScoreCheck("D9", ok: laid.date.map { $0.height <= dateLine + 0.5 } == true,
-                             detail: "the date is \(laid.date?.height ?? 0) points tall where one line is \(dateLine)"),
+                             detail: "the date is \(laid.date?.height ?? 0) points tall where one line of its type is \(dateLine)"),
         ]
     }
 
@@ -289,8 +293,7 @@ struct SentInvoiceActionsDesignScoreTests {
         #expect(!narrow.isEmpty, "the settled design has no frame at the narrowest width, so nothing was read")
         for frame in narrow {
             let owed = settled.decisions[frame.id] ?? []
-            let checks = Self.laidChecks(shown.screen(frame), presenter: frame.warning ? shown.draft : shown.sent,
-                                         width: spec.slot.width).filter { owed.contains($0.id) }
+            let checks = Self.laidChecks(shown.screen(frame), width: spec.slot.width).filter { owed.contains($0.id) }
             #expect(!checks.isEmpty, "\(frame.id) owes none of D6, D8 and D9")
             for check in checks {
                 #expect(check.ok, "\(frame.id) \(check.id): \(check.detail)")
@@ -302,11 +305,60 @@ struct SentInvoiceActionsDesignScoreTests {
     func laidChecksCanFail() throws {
         let spec = try DesignScoreSpec(Self.specPath)
         let shown = try Shown(try spec.fixture(SentInvoiceActionsFixture.self))
-        let full = Self.laidChecks(Self.screen(shown.sent), presenter: shown.sent, width: spec.slot.width)
-        let quiet = Self.laidChecks(Self.screen(shown.sent, narrow: true), presenter: shown.sent,
-                                    width: spec.slot.width)
+        let full = Self.laidChecks(Self.screen(shown.sent), width: spec.slot.width)
+        let quiet = Self.laidChecks(Self.screen(shown.sent, narrow: true), width: spec.slot.width)
         #expect(full.first { $0.id == "D6" }?.ok == false)
         #expect(quiet.first { $0.id == "D8" }?.ok == false)
+    }
+
+    /// Each moved by the least the design would see: a point past the tolerance, and
+    /// the warning a point past the rule wherever it sits above it.
+    enum OffByOne: CaseIterable {
+        case gapAsWide, twoRows, menuWordBeside, warningOverTheRule, warningShortOfTheMargin, dateOnTwoLines
+
+        var breaks: String {
+            switch self {
+            case .gapAsWide, .twoRows, .menuWordBeside: "D6"
+            case .warningOverTheRule, .warningShortOfTheMargin: "D8"
+            case .dateOnTwoLines: "D9"
+            }
+        }
+
+        func moved(_ laid: InvoiceScreenView.FootLaid) -> InvoiceScreenView.FootLaid {
+            var laid = laid
+            switch self {
+            case .gapAsWide: laid.second = laid.second?.offsetBy(dx: 1.5, dy: 0)
+            case .twoRows: laid.band = laid.band.map { CGRect(x: $0.minX, y: $0.minY, width: $0.width,
+                                                              height: $0.height + 1.5) }
+            case .menuWordBeside: laid.menuWords = [laid.more ?? .zero]
+            case .warningOverTheRule:
+                let rule = laid.band?.minY ?? 0
+                laid.sentences = laid.sentences.map { $0.offsetBy(dx: 0, dy: rule - $0.maxY + 1.5) }
+            case .warningShortOfTheMargin: laid.sentences = laid.sentences.map { $0.offsetBy(dx: -2, dy: 0) }
+            case .dateOnTwoLines: laid.date = laid.date.map { CGRect(x: $0.minX, y: $0.minY, width: $0.width,
+                                                                     height: $0.height * 2) }
+            }
+            return laid
+        }
+    }
+
+    @Test("each laid out check passes its narrow frame as laid, and refuses it moved off the design in the one part it judges",
+          arguments: OffByOne.allCases)
+    func laidChecksRefuseEachPart(_ moved: OffByOne) throws {
+        let spec = try DesignScoreSpec(Self.specPath)
+        let shown = try Shown(try spec.fixture(SentInvoiceActionsFixture.self))
+        let warning = try #require(try Settled(beside: spec).frames.first { $0.narrow && $0.warning },
+                                   "the settled design has no narrow frame with a warning")
+        let sentNarrow = try #require(try Settled(beside: spec).frames.first { $0.narrow && !$0.warning },
+                                      "the settled design has no narrow frame of the sent invoice")
+        let frame = moved.breaks == "D6" ? sentNarrow : warning
+        let laid = InvoiceFootAndHistoryViewTests.footLaid(of: shown.screen(frame), at: spec.slot.width)
+
+        let asLaid = try #require(Self.laidChecks(laid).first { $0.id == moved.breaks })
+        let offTheDesign = try #require(Self.laidChecks(moved.moved(laid)).first { $0.id == moved.breaks })
+
+        #expect(asLaid.ok, "as laid out, \(moved.breaks) fails: \(asLaid.detail)")
+        #expect(!offTheDesign.ok, "\(moved) left \(moved.breaks) passing: \(offTheDesign.detail)")
     }
 
     @Test("the screen drawn for the score reads Edit and resend, Cancel this invoice, Remind, Record a payment, the first quiet like Remind")
@@ -350,8 +402,7 @@ struct SentInvoiceActionsDesignScoreTests {
                     do {
                         let view = shown.screen(frame)
                         checks = try (Self.checks(view)
-                            + Self.laidChecks(view, presenter: frame.warning ? shown.draft : shown.sent,
-                                              width: spec.slot.width))
+                            + Self.laidChecks(view, width: spec.slot.width))
                             .filter { owed.contains($0.id) }
                     } catch {
                         unread.append("\(id): \(error)")

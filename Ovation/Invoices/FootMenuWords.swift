@@ -17,15 +17,11 @@ struct FootMenuWords: View {
     var body: some View {
         ForEach(entries, id: \.self) { entry in
             QuietFootWord(word: InvoiceEditCommand.title(entry, open), press: actions[entry])
+                .reportsFootPlace(.menuWord)
         }
     }
 }
 
-/// A quiet word in the invoice's foot, the design record's `.actsecond`: not the
-/// underlined word, which is kept for the action the foot is for (ovation#450).
-///
-/// NIL DRAWS THE WORD UNPRESSABLE rather than hiding it, so the foot does not
-/// change shape with what is wired.
 /// The Edit menu's words behind one quiet More word, where the foot has no room to
 /// draw them beside its own (ovation#1080). The list is the product's one popup
 /// list, keyboard reachable, and closes on Escape as a popover does.
@@ -47,6 +43,7 @@ struct FootMoreWord: View {
     var body: some View {
         let rows = Self.rows(for: entries, open: open, actions: actions)
         QuietFootWord(word: "More", press: rows.isEmpty ? nil : { isOpen.toggle() })
+            .accessibilityLabel("More actions")
             .popover(isPresented: $isOpen, arrowEdge: .top) {
                 PopupList(choices: rows,
                           whenEmpty: .init(says: "Nothing more can be done to this invoice."),
@@ -76,6 +73,11 @@ struct FootMoreWord: View {
     }
 }
 
+/// A quiet word in the invoice's foot, the design record's `.actsecond`: not the
+/// underlined word, which is kept for the action the foot is for (ovation#450).
+///
+/// NIL DRAWS THE WORD UNPRESSABLE rather than hiding it, so the foot does not
+/// change shape with what is wired.
 struct QuietFootWord: View {
     let word: String
     let press: (() -> Void)?

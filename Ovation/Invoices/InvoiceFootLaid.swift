@@ -24,10 +24,12 @@ extension InvoiceScreenView {
         var more: CGRect?
         var second: CGRect?
         var sentences: [CGRect] = []
+        /// The Edit menu's words drawn in the row itself, none where they are behind More.
+        var menuWords: [CGRect] = []
     }
 
     enum FootPlace {
-        case band, date, more, second, sentence
+        case band, date, more, second, sentence, menuWord
     }
 
     struct FootLaidKey: PreferenceKey {
@@ -39,6 +41,7 @@ extension InvoiceScreenView {
             value.more = value.more ?? next.more
             value.second = value.second ?? next.second
             value.sentences += next.sentences
+            value.menuWords += next.menuWords
         }
     }
 }
@@ -56,6 +59,7 @@ extension View {
                     case .more: return .init(more: frame)
                     case .second: return .init(second: frame)
                     case .sentence: return .init(sentences: [frame])
+                    case .menuWord: return .init(menuWords: [frame])
                     }
                 }())
             }

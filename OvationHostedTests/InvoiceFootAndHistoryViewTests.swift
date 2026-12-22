@@ -122,7 +122,7 @@ struct InvoiceFootAndHistoryViewTests {
     /// The foot as laid out in a window `width` wide, which the sent invoice actions
     /// design score reads too, so both judge one layout.
     @MainActor
-    static func footLaid(of view: InvoiceScreenView, at width: CGFloat) -> InvoiceScreenView.FootLaid {
+    static func footLaid(of view: some View, at width: CGFloat) -> InvoiceScreenView.FootLaid {
         let seen = SeenFoot()
         let measured = view
             .frame(width: width, height: 560)
@@ -142,6 +142,27 @@ struct InvoiceFootAndHistoryViewTests {
     static func unwrapped(_ view: some View) -> CGSize {
         NSHostingController(rootView: view.fixedSize())
             .sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
+    }
+
+    /// One line of the date's type, which a wrapped date is taller than whatever its
+    /// own size says, since the date is laid out at its own size (ovation#930).
+    @MainActor
+    static var dateLine: CGFloat {
+        unwrapped(Text("Dated").font(.system(size: 12.5, design: .monospaced))).height
+    }
+
+    @Test("the date's reading sees a wrapped date: squeezed to 120 points it is taller than one line of its type")
+    @MainActor
+    func aWrappedDateIsSeen() throws {
+        let presenter = Self.present(Self.sent(try Self.context()))
+        let squeezed = DueDateControl(issued: presenter.issued, due: presenter.due, choices: presenter.dueChoices)
+            .frame(width: 120)
+            .reportsFootPlace(.date)
+
+        let date = try #require(Self.footLaid(of: squeezed, at: 300).date, "the squeezed date reported nothing")
+
+        #expect(date.height > Self.dateLine + 0.5,
+                "squeezed, the date is \(date.height) points tall, where one line of its type is \(Self.dateLine)")
     }
 
     static var longestRefusal: String {
@@ -167,8 +188,8 @@ struct InvoiceFootAndHistoryViewTests {
         let date = try #require(laid.date, "the foot reported no date, so nothing was measured")
         let oneLine = Self.unwrapped(DueDateControl(issued: presenter.issued, due: presenter.due,
                                                     choices: presenter.dueChoices))
-        #expect(date.height <= oneLine.height + 0.5,
-                "the date is \(date.height) points tall where one line is \(oneLine.height)")
+        #expect(date.height <= Self.dateLine + 0.5,
+                "the date is \(date.height) points tall where one line of its type is \(Self.dateLine)")
         #expect(date.width >= oneLine.width - 0.5,
                 "the date was given \(date.width) points and needs \(oneLine.width)")
         let band = try #require(laid.band, "the foot reported no band")
@@ -252,6 +273,45 @@ struct InvoiceFootAndHistoryViewTests {
     /// The popovers a window has opened, which are windows of their own.
     private static func popovers(over host: NSWindow) -> [NSWindow] {
         NSApp.windows.filter { $0 !== host && $0.isVisible && $0.parent === host }
+    }
+
+    @Test("More is read to VoiceOver as More actions, saying what it holds")
+    func moreIsReadAsMoreActions() throws {
+        let presenter = Self.present(Self.sent(try Self.context()))
+        let more = FootMoreWord(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                                actions: [.editAndResend: {}, .cancel: {}])
+
+        let said = try more.inspect().find(QuietFootWord.self).accessibilityLabel().string()
+
+        #expect(said == "More actions")
+    }
+
+    /// RUNS ONLY WITH THE MAC'S KEYBOARD NAVIGATION ON: a button takes the keyboard
+    /// only then, and a test cannot turn it on (ClientHistoryTests measured it forced
+    /// on in the test process, and Space opened nothing). Measured 2026-12-22 with it
+    /// off: the window was not key, Tab left the first responder on the window, and
+    /// Tab then Space opened no list. So with it off this reports skipped, never a
+    /// pass, and the accessibility tree is no route either, being empty in a test
+    /// run (RealClick).
+    @Test("with keyboard navigation on, Tab then Space opens More's list",
+          .enabled("UNMEASURED: the Mac's Keyboard navigation setting is off, so no button takes the keyboard") {
+              await MainActor.run { NSApplication.shared.isFullKeyboardAccessEnabled }
+          })
+    func moreOpensFromTheKeyboard() async throws {
+        let presenter = Self.present(Self.sent(try Self.context()))
+        let host = RealClick.host(FootMoreWord(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                                               actions: [.editAndResend: {}, .cancel: {}])
+                                    .padding(40),
+                                  size: CGSize(width: 320, height: 240))
+        host.makeKey()
+        #expect(Self.popovers(over: host).isEmpty, "More's list was open before More was pressed")
+        let before = String(describing: host.firstResponder)
+        let tab = RealKey.press(keyCode: 48, characters: "\t", in: host)
+        let afterTab = String(describing: host.firstResponder)
+        let space = RealKey.press(keyCode: 49, characters: " ", in: host)
+        let opened = await RealKey.eventually { !Self.popovers(over: host).isEmpty }
+
+        #expect(opened, "Tab then Space opened no list: key \(host.isKeyWindow), keyboard navigation \(NSApp.isFullKeyboardAccessEnabled), first responder \(before) then \(afterTab), Tab \(tab), Space \(space)")
     }
 
     @Test("a real Escape closes More's list")
