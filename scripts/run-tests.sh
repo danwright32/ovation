@@ -269,6 +269,27 @@ unset OVATION_TEST_LOCK_PRIORITY
 # should have been.
 STATUS=0
 
+# THIS REPOSITORY'S OWN HOOKS ARE PUT BACK IN THE RELATIVE FORM BEFORE ANYTHING
+# RUNS. Claude Code writes core.hooksPath as an absolute path into the main
+# checkout whenever it makes an agent worktree (claude-config#5608), and the push
+# gate refuses that form. The check's own --repair takes exactly the form the gate refuses and
+# nothing else, so a run leaves the machine as the installer would. Its words are
+# shown unless it found nothing to do. It does NOT decide this run's verdict: the
+# suites are what a run measures, and a repair that could not land is refused by
+# the push gate, which runs the same check plainly. A seam, because the runner's
+# own suite starts hundreds of inner runs in this checkout and none of them may
+# write its shared config (L375). A tree without the check, which is how other
+# suites stage this runner, has nothing to repair with, and the push gate refuses
+# a tree missing a check it names.
+HOOKS_PATH_CHECK="${OVATION_HOOKS_PATH_CHECK:-${REPO_ROOT}/scripts/check-hooks-path.sh}"
+if [ -x "${HOOKS_PATH_CHECK}" ]; then
+  HOOKS_PATH_SAID="$(cd "${REPO_ROOT}" && "${HOOKS_PATH_CHECK}" --repair 2>&1)"
+  case "${HOOKS_PATH_SAID}" in
+    OK:*) ;;
+    *) printf '==> Hooks path: %s\n' "${HOOKS_PATH_SAID}" ;;
+  esac
+fi
+
 # Same reason: the bracket is opened inside the locked phase, so the compare at
 # the end has to be able to see that it never was, and, when it was TRIED and
 # could not be opened, why (ovation#581).
