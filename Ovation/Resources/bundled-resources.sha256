@@ -1,6 +1,9 @@
 # SHA-256 of every file bundled from outside this repository (ovation#167).
-# Fonts from google/fonts at commit 809e4d8b8d7e, each verified against the git blob
-# GitHub lists for it at that commit before it was committed here. Check with
+# Lato and Merriweather from google/fonts at commit 809e4d8b8d7e, and Instrument Serif,
+# Archivo and IBM Plex Mono (the settled designs' faces, ovation#1057) at commit
+# ba5b6e57f9ba, each verified against the git blob GitHub lists for it at that commit
+# before it was committed here. Archivo-Variable.ttf is ofl/archivo/Archivo[wdth,wght].ttf
+# renamed. Check with
 #   shasum -a 256 -c Ovation/Resources/bundled-resources.sha256
 # DanWright-black.pdf is Dan's vector mark (Watermark/Logo Pdf/DanWright black.pdf)
 # redrawn into a fresh PDF, which drops the Illustrator editing data, layer list and
@@ -12,4 +15,11 @@ d636e4683231f931eda222d588e944d082bfd3bdba02f928bee461c0f185b251  Ovation/Resour
 74ba064d03f1f1c4a952da936c3eb71866c34404916734de3cae73b34357e59e  Ovation/Resources/Fonts/Lato-OFL.txt
 d0ed0e359e396af7ad05e73dffd11a3a4c326ea0d0283c56bd9361cb2cc86a96  Ovation/Resources/Fonts/Merriweather-Variable.ttf
 715bd349bfa6116f99e351e1548321dcfa25b91df65502d22ca8d624557697d2  Ovation/Resources/Fonts/Merriweather-OFL.txt
+498efd461f6ddfcb7a111bf9a565709d2085d48201d501ead960d93e84ffbb88  Ovation/Resources/Fonts/InstrumentSerif-Regular.ttf
+129ed7618959716959f2941fdd5b49e0ad6e6c1d78726761786a00253d865521  Ovation/Resources/Fonts/InstrumentSerif-OFL.txt
+0e094a7d3c7c4c25cf1310c4b30014f1dae9332220b1c2c88f4fa996f0b05053  Ovation/Resources/Fonts/Archivo-Variable.ttf
+108b4e57c9c796d3d38d0428ca7ee39de47ad93187302718d9b2d8864b9b716b  Ovation/Resources/Fonts/Archivo-OFL.txt
+6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46  Ovation/Resources/Fonts/IBMPlexMono-Regular.ttf
+a9b4c49bb299e05b5f6c481e7fb5e78943d2793249a0c8874ab574a2d1ea6755  Ovation/Resources/Fonts/IBMPlexMono-Medium.ttf
+7e6b2818edbd8f6a01ae80641cc8f16a51080d08fb4e532be3a0b6f74adb07da  Ovation/Resources/Fonts/IBMPlexMono-OFL.txt
 c589e0aa3d1ebb7b419176f88d9676b4da048dd32dbf645edd5e5a32322c8f08  Ovation/Resources/DanWright-black.pdf

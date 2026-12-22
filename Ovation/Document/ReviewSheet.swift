@@ -112,19 +112,25 @@ struct ReviewSheet: View {
 
     // MARK: the head
 
-    private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 14) {
-            Text("Review and send")
-                .font(.system(size: 22, weight: .regular, design: .serif))
-            Text(presenter.subtitle)
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
+    var header: some View {
+        // The button is centered on the title's line rather than set on its baseline,
+        // where it hangs below the title's line and makes the bar taller than the
+        // smallest window leaves room for.
+        HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .firstTextBaseline, spacing: 14) {
+                Text("Review and send")
+                    .typeStyle(.pageTitle)
+                Text(presenter.subtitle)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button("Close", action: close)
                 .disabled(review?.state.holdsTheSheetOpen == true)
         }
         .padding(.horizontal, 20)
-        .padding(.vertical, 14)
+        .padding(.top, 14)
+        .padding(.bottom, 12)
     }
 
     // MARK: the document

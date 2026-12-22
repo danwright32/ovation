@@ -79,7 +79,7 @@ struct CorrectionLinePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Change \(line.name)")
-                .font(.system(size: 21, design: .serif))
+                .typeStyle(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 16)
