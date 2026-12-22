@@ -115,12 +115,8 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(!said.contains("Send a copy"))
     }
 
-    // MARK: the foot's date on one line (ovation#930)
-
     private final class SeenFoot { var laid = InvoiceScreenView.FootLaid() }
 
-    /// The foot as laid out in a window `width` wide, which the sent invoice actions
-    /// design score reads too, so both judge one layout.
     @MainActor
     static func footLaid(of view: some View, at width: CGFloat) -> InvoiceScreenView.FootLaid {
         let seen = SeenFoot()
@@ -144,11 +140,9 @@ struct InvoiceFootAndHistoryViewTests {
             .sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
     }
 
-    /// One line of the date's type, which a wrapped date is taller than whatever its
-    /// own size says, since the date is laid out at its own size (ovation#930).
     @MainActor
     static var dateLine: CGFloat {
-        unwrapped(Text("Dated").font(.system(size: 12.5, design: .monospaced))).height
+        unwrapped(Text("Dated").font(DueDateControl.font)).height
     }
 
     @Test("the date's reading sees a wrapped date: squeezed to 120 points it is taller than one line of its type")
@@ -268,7 +262,6 @@ struct InvoiceFootAndHistoryViewTests {
                 "More offered a row with nothing to run")
     }
 
-    /// The popovers a window has opened, which are windows of their own.
     private static func popovers(over host: NSWindow) -> [NSWindow] {
         NSApp.windows.filter { $0 !== host && $0.isVisible && $0.parent === host }
     }
@@ -284,13 +277,6 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(said == "More actions")
     }
 
-    /// RUNS ONLY WITH THE MAC'S KEYBOARD NAVIGATION ON: a button takes the keyboard
-    /// only then, and a test cannot turn it on (ClientHistoryTests measured it forced
-    /// on in the test process, and Space opened nothing). Measured 2026-12-22 with it
-    /// off: the window was not key, Tab left the first responder on the window, and
-    /// Tab then Space opened no list. So with it off this reports skipped, never a
-    /// pass, and the accessibility tree is no route either, being empty in a test
-    /// run (RealClick).
     @Test("with keyboard navigation on, Tab then Space opens More's list",
           .enabled("UNMEASURED: the Mac's Keyboard navigation setting is off, so no button takes the keyboard") {
               await MainActor.run { NSApplication.shared.isFullKeyboardAccessEnabled }

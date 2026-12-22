@@ -227,8 +227,6 @@ struct InvoiceScreenView: View {
     /// NIL DRAWS THE WORD QUIET RATHER THAN HIDING IT, so the foot does not change
     /// shape depending on what is wired (L678).
     var review: (() -> Void)?
-    /// Why the last Review could not be opened, or nil (ovation#42). Said on the line
-    /// above the foot, so a press that opened nothing is never silent (ovation#1080).
     var refusedReview: String?
 
     /// ovation#548. Sending this sent invoice again, as a reminder or a copy, through
@@ -236,8 +234,6 @@ struct InvoiceScreenView: View {
     /// DRAWS THE WORD UNPRESSABLE rather than hiding it, as Review's nil does, so the
     /// foot does not change shape with what is wired (L678).
     var resend: ((InvoiceMailKind) -> Void)?
-    /// Why the last Remind or Send a copy did not open the sheet, said on the line
-    /// above the foot (L109, ovation#1080).
     var refusedResend: String?
 
     /// ovation#1015, PRD 13d. What the Edit menu runs for each of its entries the
@@ -1755,9 +1751,6 @@ struct InvoiceScreenView: View {
         presenter.mayEdit && dueSetter != nil && !presenter.dueChoices.isEmpty
     }
 
-    /// WHAT THE FOOT CARRIES CHANGES WITH THE INVOICE'S STATE (round 9). A refusal
-    /// is said on the line above it rather than replacing the action: a greyed
-    /// control with no reason is a dead control (L109, ovation#1080).
     private var foot: some View {
         Group {
             if presenter.footMenuEntries.isEmpty {
@@ -1778,8 +1771,6 @@ struct InvoiceScreenView: View {
         .reportsFootPlace(.band)
     }
 
-    /// The warnings that belong to the foot's actions, on their own line above it so
-    /// the foot keeps one row at every width (ovation#1080).
     @ViewBuilder
     private var footWarnings: some View {
         let said = footSentences

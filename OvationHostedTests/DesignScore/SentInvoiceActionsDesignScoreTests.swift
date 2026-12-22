@@ -13,13 +13,6 @@
 // capture names, because the design is settled again in later rounds (ovation#1080), and
 // a frame this suite did not know of would otherwise be drawn as another frame.
 //
-// WHAT IS DRAWN IN THE SLOT IS THE INVOICE SCREEN ITSELF, built from a store holding the
-// fixture's invoice, sent on 12 Sep for 691.36 with 555.26 paid by check, and given
-// every control the shell gives a sent invoice, so its foot draws what Dan sees. A
-// variant's `narrow` opens the history pane, which leaves the invoice its narrowest
-// width, and `warning` draws the same invoice as an unsent draft whose launch day is not
-// confirmed, so its foot says the longest warning there is (ovation#1080).
-//
 // TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so the
 // picture half of a screen made of words cannot reach 100% however it is built.
 import Foundation
@@ -135,11 +128,12 @@ struct SentInvoiceActionsDesignScoreTests {
         try #require(BusinessCalendar.day(forKey: key))
     }
 
-    /// Invoice 1042 as the fixture has it: the concert, 7:00 to 9:00 PM, two hours at
-    /// 250.00, Gallery prints and Album design, sent on 12 Sep, and a check for 555.26
-    /// received on 26 Sep and cleared on 2 Oct.
-    private static func sentWithMoneyOwed(_ fixture: SentInvoiceActionsFixture,
-                                          asDraft: Bool = false) throws -> InvoiceScreenPresenter {
+    enum FixtureState {
+        case sentWithMoneyOwed, unsentDraft
+    }
+
+    private static func presented(_ fixture: SentInvoiceActionsFixture,
+                                  as state: FixtureState) throws -> InvoiceScreenPresenter {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: fixture.client, taxStatus: .notExempt)
@@ -159,7 +153,7 @@ struct SentInvoiceActionsDesignScoreTests {
                                     describedAs: "Concert photography", for: shoot))
         invoice.add(LineItem.flat(Money(dollars: 60), describedAs: "Gallery prints"))
         invoice.add(LineItem.flat(Money(dollars: 75), describedAs: "Album design"))
-        if asDraft {
+        if state == .unsentDraft {
             try context.save()
             return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .notConfirmed, today: today,
                                           serviceTypes: [], documentsRoot: nil)
@@ -181,9 +175,6 @@ struct SentInvoiceActionsDesignScoreTests {
                                       serviceTypes: [], documentsRoot: nil)
     }
 
-    /// The invoice screen with every control the shell gives a sent invoice, so each
-    /// word in its foot is drawn as Dan sees it. Narrow opens the history, which
-    /// leaves the invoice the narrowest width it is laid out at.
     private static func screen(_ presenter: InvoiceScreenPresenter, narrow: Bool = false) -> InvoiceScreenView {
         InvoiceScreenView(
             presenter: presenter, close: {},
@@ -195,15 +186,14 @@ struct SentInvoiceActionsDesignScoreTests {
             history: .init(isOpen: narrow, marked: [], toggle: {}, openPDF: { _ in }))
     }
 
-    /// The sent invoice, or for a warning frame the same invoice as a draft.
     @MainActor
     private struct Shown {
         let sent: InvoiceScreenPresenter
         let draft: InvoiceScreenPresenter
 
         init(_ fixture: SentInvoiceActionsFixture) throws {
-            sent = try SentInvoiceActionsDesignScoreTests.sentWithMoneyOwed(fixture)
-            draft = try SentInvoiceActionsDesignScoreTests.sentWithMoneyOwed(fixture, asDraft: true)
+            sent = try SentInvoiceActionsDesignScoreTests.presented(fixture, as: .sentWithMoneyOwed)
+            draft = try SentInvoiceActionsDesignScoreTests.presented(fixture, as: .unsentDraft)
         }
 
         func screen(_ frame: Settled.Frame) -> InvoiceScreenView {
@@ -211,14 +201,10 @@ struct SentInvoiceActionsDesignScoreTests {
         }
     }
 
-    /// D6, D8 and D9, read off the screen laid out in the design's main area, since
-    /// whether a row fits, and where a sentence ends, exist only once it is laid out.
     private static func laidChecks(_ view: InvoiceScreenView, width: CGFloat) -> [DesignScoreCheck] {
         laidChecks(InvoiceFootAndHistoryViewTests.footLaid(of: view, at: width))
     }
 
-    /// The judgment alone, so each part of it can be shown refusing a laid foot that
-    /// is off by the smallest amount the design would notice.
     private static func laidChecks(_ laid: InvoiceScreenView.FootLaid) -> [DesignScoreCheck] {
         let oneRow = InvoiceScreenView.FootBand.height
         let band = laid.band
@@ -247,8 +233,6 @@ struct SentInvoiceActionsDesignScoreTests {
     private static func checks(_ view: InvoiceScreenView) throws -> [DesignScoreCheck] {
         let drawn = try view.inspect()
         let texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-        // The foot holds its row of every word first, then the row with More that it
-        // lays out where that one does not fit (ovation#1080); D1 reads the first.
         let order = Array(texts.filter(Self.footWords.contains).prefix(Self.footWords.count))
         let quiet = drawn.findAll(QuietFootWord.self).compactMap { try? $0.actualView() }
         func quietAndPressable(_ word: String) -> Bool {
@@ -310,8 +294,6 @@ struct SentInvoiceActionsDesignScoreTests {
         #expect(quiet.first { $0.id == "D8" }?.ok == false)
     }
 
-    /// Each moved by the least the design would see: a point past the tolerance, and
-    /// the warning a point past the rule wherever it sits above it.
     enum OffByOne: CaseIterable {
         case gapAsWide, twoRows, menuWordBeside, warningOverTheRule, warningShortOfTheMargin, dateOnTwoLines
 
@@ -364,7 +346,7 @@ struct SentInvoiceActionsDesignScoreTests {
     func drawsTheSettledFoot() throws {
         let spec = try DesignScoreSpec(Self.specPath)
         let fixture = try spec.fixture(SentInvoiceActionsFixture.self)
-        let presenter = try Self.sentWithMoneyOwed(fixture)
+        let presenter = try Self.presented(fixture, as: .sentWithMoneyOwed)
         #expect(presenter.correction == nil, "a correction waits, so the foot holds two words back")
         for check in try Self.checks(Self.screen(presenter)) {
             #expect(check.ok, "\(check.id): \(check.detail)")

@@ -1,10 +1,3 @@
-// ovation#1015, PRD 13d and 13e. The Edit menu's actions a sent invoice's foot
-// also offers, Edit and resend and Cancel this invoice, drawn ahead of the foot's
-// own words, and the quiet word they share with Remind and Send a copy.
-//
-// WHAT IS DRAWN IS THE PRESENTER'S `footMenuEntries`, read from the menu's own
-// rule, and each word is the menu entry's own title, so the foot and the menu
-// cannot name or offer different things.
 import SwiftUI
 
 struct FootMenuWords: View {
@@ -22,9 +15,6 @@ struct FootMenuWords: View {
     }
 }
 
-/// The Edit menu's words behind one quiet More word, where the foot has no room to
-/// draw them beside its own (ovation#1080). The list is the product's one popup
-/// list, keyboard reachable, and closes on Escape as a popover does.
 struct FootMoreWord: View {
     let entries: [InvoiceEditCommand.Entry]
     let open: InvoiceEditCommand.Open
@@ -55,9 +45,6 @@ struct FootMoreWord: View {
             .reportsFootPlace(.more)
     }
 
-    /// NAMED AND STATIC SO IT CAN BE TESTED, as `DueDateControl.rows` is: the list
-    /// is presented in a popover, its own window, which no view tree search reaches.
-    /// An entry with nothing to run is left out, as the menu leaves it unpressable.
     static func rows(for entries: [InvoiceEditCommand.Entry], open: InvoiceEditCommand.Open,
                      actions: [InvoiceEditCommand.Entry: () -> Void]) -> [PopupList.Choice] {
         entries.filter { actions[$0] != nil }.map {
@@ -65,7 +52,6 @@ struct FootMoreWord: View {
         }
     }
 
-    /// Runs what the Edit menu's entry the row names runs.
     static func run(_ choice: PopupList.Choice, of entries: [InvoiceEditCommand.Entry],
                     open: InvoiceEditCommand.Open, actions: [InvoiceEditCommand.Entry: () -> Void]) {
         guard let entry = entries.first(where: { InvoiceEditCommand.title($0, open) == choice.id }) else { return }

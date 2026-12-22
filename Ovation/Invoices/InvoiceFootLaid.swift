@@ -17,7 +17,6 @@ extension InvoiceScreenView {
         var more: CGRect?
         var second: CGRect?
         var sentences: [CGRect] = []
-        /// The Edit menu's words drawn in the row itself, none where they are behind More.
         var menuWords: [CGRect] = []
     }
 
@@ -40,7 +39,6 @@ extension InvoiceScreenView {
 }
 
 extension View {
-    /// Reports this view's frame as one place in the invoice's foot.
     func reportsFootPlace(_ place: InvoiceScreenView.FootPlace) -> some View {
         background {
             GeometryReader { space in
