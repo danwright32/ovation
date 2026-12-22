@@ -5,3 +5,6 @@
 .emptylist { top: calc(100% + 6px); left: 0px; width: 280px; }
 .emptysays { margin: 0; padding: 4px 16px 6px; font-size: 13px; line-height: 1.4; color: var(--soft); white-space: normal; }
 .poplist button.golink { padding: 2px 16px 5px; }
+/* ovation#1080: a foot warning sits on its own line above the foot, as the sent invoice actions design draws it. */
+.footwarn { margin-top: auto; padding: 8px 24px 8px; text-align: right; font-size: 13px; color: var(--quiet); }
+.footwarn + .invfoot { margin-top: 0; }
