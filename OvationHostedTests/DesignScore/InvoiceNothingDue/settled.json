@@ -1,18 +1,28 @@
 {
- "title": "Ovation, the invoice page when a correction comes to nothing",
- "intro": "For the client reading a corrected invoice that comes to $0.00 with nothing paid on it, such as one a referral credit now covers (ovation#1059). Drawn on the settled invoice page from ovation#1019's corrected invoice 1042. Dan chose Amount due $0.00 with no date by picker on 2026-12-18, saw it on the page in one round and approved it the same day.",
+ "title": "Ovation, the invoice page when it comes to nothing or below it",
+ "intro": "For the client reading a corrected invoice that comes to $0.00 with nothing paid on it, such as one a referral credit now covers (ovation#1059). Drawn on the settled invoice page from ovation#1019's corrected invoice 1042. Dan chose Amount due $0.00 with no date by picker on 2026-12-18, saw it on the page in one round and approved it the same day. A second frame, added for ovation#1102 by Dan's choice on 2026-12-20, draws the money block of an invoice whose total is below zero with nothing paid, in the wording he approved for ovation#983 on 2026-12-16: Total with its minus, then Balance due $0.00.",
  "requirements": [
   {
    "number": "11t",
    "text": "When an invoice comes to $0.00 with nothing paid, its page reads Amount due $0.00 with no date under it, matching the message's \"so nothing is due\"; an invoice with money owed keeps its date, and one paid in full keeps Paid in full (ovation#1059)."
   }
  ],
- "chrome": {
-  "captured": "pdf-chrome.html",
-  "from": "docs/design/invoice-pdf.html's page code drawing ovation#1019's corrected invoice 1042, captured headless at 816 wide on 2026-12-18; the amount due box emptied",
-  "slot": "#dueslot",
-  "width": 816
- },
+ "chromes": [
+  {
+   "captured": "pdf-chrome.html",
+   "from": "docs/design/invoice-pdf.html's page code drawing ovation#1019's corrected invoice 1042, captured headless at 816 wide on 2026-12-18; the amount due box emptied",
+   "slot": "#dueslot",
+   "width": 816,
+   "name": "due"
+  },
+  {
+   "name": "below",
+   "captured": "below-chrome.html",
+   "from": "docs/design/invoice-pdf.html's page code, its money block ending as ovation#983 prints it, drawing invoice 1042 under a referral credit of 750.00, captured headless at 816 wide on 2026-12-21; the money block emptied",
+   "slot": "#moneyslot",
+   "width": 816
+  }
+ ],
  "builder": "builder.js",
  "styles": "screen.css",
  "fixture": "fixture.json",
@@ -26,6 +36,16 @@
    "width": 816,
    "variant": {
     "date": false
+   },
+   "chrome": "due"
+  },
+  {
+   "id": "f2",
+   "title": "A total below zero with nothing paid",
+   "chrome": "below",
+   "width": 816,
+   "variant": {
+    "money": true
    }
   }
  ],
@@ -39,6 +59,16 @@
     "f1"
    ],
    "check": "The amount due box reads Amount due over $0.00, with no line under the amount."
+  },
+  {
+   "id": "D2",
+   "decision": "A total below zero with nothing paid ends the money block Total with its minus, then Balance due $0.00",
+   "why": "Dan, 2026-12-16 (ovation#983): the total is printed as it is, as the list and the invoice screen show it, and what is owed beneath it reads $0.00, so one Total due row never has to carry both figures.",
+   "noCode": "InvoiceDocument has printed it since ovation#983; this frame records the approved wording so the score checks it (Dan, 2026-12-20, ovation#1102)",
+   "frames": [
+    "f2"
+   ],
+   "check": "The money block's last two rows read Total -$206.86 then Balance due $0.00, and no row reads Total due."
   }
  ],
  "exceptions": []
