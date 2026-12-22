@@ -39,15 +39,15 @@ struct BackupsPaneView: View {
     private func laidOut(withList: Bool) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Where backups go").font(.headline)
+                Text("Where backups go").typeFace(.bodyStrong)
                 Text(folder)
                 // THE SENTENCE IS COMPOSED FROM THE RULE, not typed beside it (L679).
-                Text(retention).font(.callout).foregroundStyle(.secondary)
+                Text(retention).typeFace(.small).foregroundStyle(.secondary)
                 Button("Choose a folder", action: choose)
             }
             Divider()
             VStack(alignment: .leading, spacing: 8) {
-                Text("Put a backup back").font(.headline)
+                Text("Put a backup back").typeFace(.bodyStrong)
                 switch archives {
                 case .loading:
                     HStack(spacing: 8) {
@@ -71,7 +71,7 @@ struct BackupsPaneView: View {
                 }
             }
             if let outcome {
-                Text(outcome).font(.callout).foregroundStyle(.secondary)
+                Text(outcome).typeFace(.small).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -87,7 +87,7 @@ struct BackupsPaneView: View {
                 // rotted must not be offered as though it were sound (L336).
                 if !row.verifies {
                     Text("This backup no longer checks out")
-                        .font(.callout)
+                        .typeFace(.small)
                         .foregroundStyle(.secondary)
                 }
             }

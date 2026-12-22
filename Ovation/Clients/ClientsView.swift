@@ -2,8 +2,8 @@
 // one client's page on the right (shape C of ovation#98).
 //
 // TRANSLATED FROM docs/design/clients.html, NOT COPIED, the way the roster pass
-// is: headings are set in the bundled faces through `typeStyle` (ovation#1057),
-// other type is the system's until ovation#941, an action is `ActionWord`, and the two values that
+// is: every text is set in the bundled faces through the list of type styles
+// (ovation#1057, ovation#941), an action is `ActionWord`, and the two values that
 // are controls (Sales tax and Payment terms) take round D's treatment, a quiet
 // ruled box, so they read as one kind of thing (PRD 51j, 51j1).
 //
@@ -140,7 +140,7 @@ struct ClientsView: View {
                 .foregroundStyle(OvationPalette.ink)
             Spacer()
             Text(presenter.count == 1 ? "1 client" : "\(presenter.count) clients")
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.quiet)
         }
         .padding(.horizontal, 24)
@@ -169,14 +169,14 @@ struct ClientsView: View {
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(row.name)
-                    .font(.system(size: 14, weight: isHere ? .semibold : .regular))
+                    .typeFace(isHere ? .itemStrong : .item)
                     .foregroundStyle(OvationPalette.ink)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 0)
                 if let held {
                     Text(held)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .typeFace(.figureNote)
                         .foregroundStyle(OvationPalette.soft)
                         .fixedSize()
                 }
@@ -227,7 +227,7 @@ struct ClientsView: View {
 
             if let refused {
                 Text(refused)
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -264,7 +264,7 @@ struct ClientsView: View {
             if page.addressProblem != nil {
                 // The record's `.field.bad`: the value as it is, boxed, quiet.
                 Text(value)
-                    .font(.system(size: 12, design: .monospaced))
+                    .typeFace(.figureSmall)
                     .foregroundStyle(OvationPalette.quiet)
                     .lineLimit(1)
                     .padding(.horizontal, 9)
@@ -345,14 +345,14 @@ struct ClientsView: View {
                              on page: ClientsPresenter.Page) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(question.sentence)
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.soft)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 18) {
-                ActionWord(word: question.change, size: 12.5, press: {
+                ActionWord(word: question.change, style: .detail, press: {
                     if let status = interaction.change() { record(status, on: page) }
                 })
-                ActionWord(word: question.keep, size: 12.5, press: { interaction.keep() })
+                ActionWord(word: question.keep, style: .detail, press: { interaction.keep() })
             }
         }
         .padding(.horizontal, 12)
@@ -417,7 +417,7 @@ struct ClientsView: View {
     /// Said beside the thing a write in flight changes.
     static var savingWord: some View {
         Text("Saving")
-            .font(.system(size: 12))
+            .typeFace(.small)
             .foregroundStyle(OvationPalette.quiet)
     }
 
@@ -428,7 +428,7 @@ struct ClientsView: View {
             if saving == .shared {
                 Self.savingWord
             } else {
-                ActionWord(word: "That is correct", size: 12.5,
+                ActionWord(word: "That is correct", style: .detail,
                            press: acknowledgeShared == nil || saving != nil ? nil : {
                                guard let acknowledgeShared else { return }
                                saving = .shared
@@ -452,7 +452,7 @@ struct ClientsView: View {
             if let held = page.held {
                 box(label: "Money held") {
                     Text(held)
-                        .font(.system(size: 19, weight: .medium, design: .monospaced))
+                        .typeFace(.figureLarge)
                         .foregroundStyle(OvationPalette.ink)
                     if let said = page.heldSaid { note(said) }
                     ForEach(Array(page.arrivals.enumerated()), id: \.offset) { _, arrival in
@@ -460,7 +460,7 @@ struct ClientsView: View {
                             note(arrival.words)
                             Spacer(minLength: 10)
                             Text(arrival.amount)
-                                .font(.system(size: 11.5, design: .monospaced))
+                                .typeFace(.figureNote)
                                 .foregroundStyle(OvationPalette.faint)
                         }
                     }
@@ -469,7 +469,7 @@ struct ClientsView: View {
             if let referral = page.referral {
                 box(label: "Referral credit") {
                     Text(referral)
-                        .font(.system(size: 19, weight: .medium))
+                        .typeFace(.largeWord)
                         .foregroundStyle(OvationPalette.ink)
                     note("Earned by referring. Comes off an invoice in its own block above the subtotal")
                 }
@@ -483,7 +483,7 @@ struct ClientsView: View {
     private func box(label: String, @ViewBuilder content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label)
-                .font(.system(size: 10.5, weight: .bold))
+                .typeFace(.label)
                 .textCase(.uppercase)
                 .kerning(1.2)
                 .foregroundStyle(OvationPalette.faint)
@@ -498,7 +498,7 @@ struct ClientsView: View {
 
     private func note(_ said: String) -> some View {
         Text(said)
-            .font(.system(size: 11.5))
+            .typeFace(.note)
             .foregroundStyle(OvationPalette.faint)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -514,7 +514,7 @@ struct ClientsView: View {
     private func invoices(_ page: ClientsPresenter.Page) -> some View {
         VStack(alignment: .leading, spacing: ClientInvoiceRows.gap) {
             Text("Invoices")
-                .font(.system(size: 10.5, weight: .bold))
+                .typeFace(.label)
                 .textCase(.uppercase)
                 .kerning(1.3)
                 .foregroundStyle(OvationPalette.faint)
@@ -630,13 +630,13 @@ struct ClientInvoiceRows: View {
 
     private func amount(_ line: ClientsPresenter.InvoiceLine) -> some View {
         Text(line.amount)
-            .font(.system(size: 13, weight: .medium, design: .monospaced))
+            .typeFace(.figureStrong)
             .foregroundStyle(OvationPalette.ink)
     }
 
     private func status(_ line: ClientsPresenter.InvoiceLine) -> some View {
         Text(line.status)
-            .font(.system(size: 12.5))
+            .typeFace(.detail)
             .foregroundStyle(OvationPalette.faint)
             .lineLimit(1)
     }
@@ -658,7 +658,7 @@ struct ClientInvoiceRows: View {
     /// baseline, which the frame hands on from the mark inside it.
     private var chevron: some View {
         Text(Self.chevron)
-            .font(.system(size: 16))
+            .typeFace(.mark)
             .foregroundStyle(OvationPalette.faint)
             .fixedSize()
             .frame(width: Column.chevron, height: 0, alignment: .trailing)
@@ -667,7 +667,7 @@ struct ClientInvoiceRows: View {
 
     private func shoot(_ line: ClientsPresenter.InvoiceLine) -> some View {
         Text(line.shoot)
-            .font(.system(size: 13.5))
+            .typeFace(.row)
             .foregroundStyle(OvationPalette.ink)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -675,7 +675,7 @@ struct ClientInvoiceRows: View {
 
     private func figure(_ said: String) -> some View {
         Text(said)
-            .font(.system(size: 12.5, design: .monospaced))
+            .typeFace(.figureDetail)
             .foregroundStyle(OvationPalette.soft)
             .lineLimit(1)
     }
@@ -733,7 +733,7 @@ struct SharedAddressNotice<Answer: View>: View {
     var placed: ((SharedAddressNoticePart, CGRect) -> Void)?
 
     private static var space: String { "shared address notice" }
-    static var size: CGFloat { SharedAddressNoticeMetrics.size }
+    static var style: OvationType { SharedAddressNoticeMetrics.style }
     static var wordSpace: CGFloat { SharedAddressNoticeMetrics.wordSpace }
 
     var body: some View {
@@ -744,14 +744,14 @@ struct SharedAddressNotice<Answer: View>: View {
                     // screen reader hears the sentence once, whole, instead of the
                     // separate words it is laid out in (review of ovation#616, L20,
                     // L577). Each name is still its own button.
-                    ActionWord(word: named.sharer.name, size: Self.size,
+                    ActionWord(word: named.sharer.name, style: Self.style,
                                press: { open(named.sharer.clientID) }, spoken: named.spoken)
                         .fixedSize()
                         .modifier(ReportsPlacement(key: .name(named.sharer.clientID),
                                                    in: Self.space, to: placed))
                     ForEach(Array(Self.words(after: named).enumerated()), id: \.offset) { _, word in
                         Text(word.text)
-                            .font(.system(size: Self.size))
+                            .typeFace(Self.style)
                             .foregroundStyle(OvationPalette.soft)
                             .fixedSize()
                             .accessibilityHidden(true)
@@ -789,16 +789,9 @@ enum SharedAddressNoticePart: Hashable {
     case answer
 }
 
-/// The notice's type size, and the space between its words at that size.
-///
-/// MEASURED ONCE (ovation#665). The space was measured through AppKit on every
-/// drawing of the Clients page, for a value that never changes while the app
-/// runs. It lives outside the notice because a generic view cannot hold a stored
-/// static.
 enum SharedAddressNoticeMetrics {
-    static let size: CGFloat = 13
-    static let wordSpace: CGFloat =
-        (" " as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: size)]).width
+    static let style: OvationType = .body
+    static let wordSpace: CGFloat = style.spaceWidth
 }
 
 /// Reports where a view was drawn, in a named space, to a test that asked; with
@@ -844,7 +837,7 @@ private struct ValueButton: View {
         if let press {
             Button(action: press) {
                 Text(says)
-                    .font(.system(size: 13.5))
+                    .typeFace(.row)
                     .foregroundStyle(isAbsent ? OvationPalette.faint : OvationPalette.ink)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 2)
@@ -860,7 +853,7 @@ private struct ValueButton: View {
             .accessibilityAddTraits(.isButton)
         } else {
             Text(says)
-                .font(.system(size: 13.5))
+                .typeFace(.row)
                 .foregroundStyle(isAbsent ? OvationPalette.faint : OvationPalette.ink)
         }
     }

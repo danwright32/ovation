@@ -3,8 +3,8 @@
 // TRANSLATED FROM `docs/design/clients.html`, NOT COPIED. The design record
 // names the web idioms in that file that must be translated rather than carried
 // across: an action is a word with padding and no underline, the window chrome
-// and traffic lights are drawn by the system, and headings are set in the bundled
-// faces through `typeStyle` (ovation#1057), other type the system's until ovation#941.
+// and traffic lights are drawn by the system, and every text is set in the bundled
+// faces through the list of type styles (ovation#1057, ovation#941).
 //
 // ORDERED BY COST, NOT BY COUNT (Dan, 2026-09-07). One unsendable address sits
 // above twenty five missing tax statuses, because frequency earns real estate on
@@ -57,7 +57,7 @@ struct RosterPassView: View {
             Text(presenter.isSettled
                  ? "Settled"
                  : "\(presenter.remaining) of \(presenter.rosterSize) clients")
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.quiet)
         }
         .padding(.horizontal, 24)
@@ -68,7 +68,7 @@ struct RosterPassView: View {
     /// L415. A write that did not land says so, where the change was made.
     private func failureBanner(_ sentence: String) -> some View {
         Text(sentence)
-            .font(.system(size: 12.5))
+            .typeFace(.detail)
             .foregroundStyle(OvationPalette.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 24)
@@ -84,17 +84,17 @@ struct RosterPassView: View {
     private var settled: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Nothing left to settle")
-                .font(.system(size: 15, weight: .semibold))
+                .typeFace(.baseStrong)
                 .foregroundStyle(OvationPalette.ink)
             Text("Every client can be invoiced.")
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.soft)
             // ONE WORD FOR ONE THING (L118). The settled design file calls it
             // the sidebar, so the screen does too. `rail` survives in the code
             // comments, where no reader of the product meets it.
             Text("This screen is gone from the sidebar. It comes back if a new client arrives "
                  + "without a tax status, or an address stops working.")
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -140,16 +140,16 @@ struct RosterPassView: View {
     private func sectionHead(_ title: String, count: Int, said: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
+                .typeFace(.groupLabel)
                 .textCase(.uppercase)
                 .kerning(0.9)
                 .foregroundStyle(OvationPalette.faint)
             Text("\(count)")
-                .font(.system(size: 12, design: .monospaced))
+                .typeFace(.figureSmall)
                 .foregroundStyle(OvationPalette.soft)
             Spacer()
             Text(said)
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.quiet)
         }
         .padding(.horizontal, 24)
@@ -164,18 +164,18 @@ struct RosterPassView: View {
     private func addressRow(_ client: Client) -> some View {
         HStack(spacing: 16) {
             Text(client.name)
-                .font(.system(size: 14))
+                .typeFace(.item)
                 .foregroundStyle(OvationPalette.ink)
                 .lineLimit(1)
             Spacer()
             ForEach(Array(client.contactProblems).sorted(by: { $0.rawValue < $1.rawValue }),
                     id: \.self) { problem in
                 Text(problem.sentence)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .foregroundStyle(OvationPalette.quiet)
             }
             Text(client.email.isEmpty ? "nothing recorded" : client.email)
-                .font(.system(size: 12, design: .monospaced))
+                .typeFace(.figureSmall)
                 .foregroundStyle(OvationPalette.quiet)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
@@ -190,7 +190,7 @@ struct RosterPassView: View {
     private func taxRow(_ client: Client) -> some View {
         HStack(spacing: 16) {
             Text(client.name)
-                .font(.system(size: 14))
+                .typeFace(.item)
                 .foregroundStyle(OvationPalette.ink)
                 .lineLimit(1)
             Spacer()
@@ -215,11 +215,11 @@ struct RosterPassView: View {
     private var startedWithFoot: some View {
         HStack(alignment: .firstTextBaseline, spacing: 16) {
             Text("Started with \(presenter.startedWith) of \(presenter.rosterSize)")
-                .font(.system(size: 12.5, weight: .semibold))
+                .typeFace(.action)
                 .foregroundStyle(OvationPalette.ink)
             Text("Ovation says the number it began with, so this reads as a one time pass "
                  + "rather than a standing nag. Once it is empty this screen is gone.")
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }

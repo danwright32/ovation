@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 160
+harness_begin "output privacy tests" 162
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1197,6 +1197,19 @@ check "the one action word check prints no identity from the file it refuses" \
     "$(leaks_in "$WORD_OUT")" "clean"
 check "and it really did refuse, so the case reached the lines that name a file" \
     "$(printf '%s' "$WORD_OUT" | grep -c 'REFUSED')" "1"
+
+TYPE_TREE="$WORK/type-style-tree"
+mkdir -p "$TYPE_TREE/Ovation/Roster" "$TYPE_TREE/Ovation/Document" "$TYPE_TREE/Ovation/Invoices"
+printf 'enum OvationType { case body }\n' > "$TYPE_TREE/Ovation/Roster/OvationType.swift"
+printf 'let faces = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL)\n' \
+    > "$TYPE_TREE/Ovation/Document/InvoicePDF.swift"
+printf 'Text("%s at %s").font(.system(size: 13))\n' \
+    "$CLIENT" "$VENUE" > "$TYPE_TREE/Ovation/Invoices/InvoiceListView.swift"
+TYPE_OUT="$(OVATION_REPO_ROOT="$TYPE_TREE" ./scripts/check-type-styles.sh 2>&1)"
+check "the type style check prints no identity from the file it refuses" \
+    "$(leaks_in "$TYPE_OUT")" "clean"
+check "and it really did refuse, naming the file and the line and nothing of the line" \
+    "$(printf '%s' "$TYPE_OUT" | grep -c 'REFUSED'):$(printf '%s' "$TYPE_OUT" | grep -c 'InvoiceListView.swift:1  a system font$')" "1:1"
 
 # ---------------------------------------------------------------------------
 # THE ONE TAX CHIP CHECK (ovation#480). It reads every Swift file under the app

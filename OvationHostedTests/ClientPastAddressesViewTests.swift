@@ -75,8 +75,8 @@ struct ClientPastAddressesViewTests {
         return placed.value
     }
 
-    /// The system face draws the found line wider than the settled design's 428
-    /// point value column holds (443 points), so something on it must give way.
+    static let gapBeforeTheFactsSpacer: CGFloat = 12
+
     @Test("a line too long for its column shortens the address and keeps its count line and Remove whole",
           arguments: [428, 300] as [CGFloat])
     func theAddressGivesWay(column: CGFloat) throws {
@@ -88,8 +88,9 @@ struct ClientPastAddressesViewTests {
         let address = try #require(whole[.address(found.address)])
         let said = try #require(whole[.said(found.address)])
         let remove = try #require(whole[.remove(found.address)])
-        #expect(address.width + said.width + remove.width + 24 > column,
-                "the line fits in \(column), so nothing here had to give way")
+        let room = column - Self.gapBeforeTheFactsSpacer
+        #expect(address.width + said.width + remove.width + 24 > room,
+                "the line fits in the \(room) points the fact leaves its value, so nothing here had to give way")
         let shortened = try #require(drawn[.address(found.address)])
         let saidDrawn = try #require(drawn[.said(found.address)])
         let removeDrawn = try #require(drawn[.remove(found.address)])

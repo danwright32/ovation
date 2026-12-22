@@ -29,32 +29,39 @@ enum OvationType: CaseIterable {
     case detail
     /// A word that acts: `.act`, `.heldbtn`.
     case action
-    /// A sentence in a panel: `.askpanel p`, `.actsecond`.
     case body
-    /// The words a sentence leans on: `.aword`, `.sheet h5`.
     case bodyStrong
-    /// A row's own words: `.fact`, `.disc`, `.dsub`.
     case row
-    /// An item in a list to pick from: `.item`, `.drow`.
     case item
-    /// The one action a screen is for: `.invact`, `.payform .pdo`.
     case prominentAction
-    /// Text set at the screen's own size: `.screen`, `.row`.
     case base
 
-    /// A figure in the smallest line: `.hev .hwhen`, `.nheld`.
+    case railLabel
+    case tiny
+    case groupLabel
+    case faultName
+    case sentence
+    case sentenceStrong
+    case bodyMedium
+    case railName
+    case rowStrong
+    case itemStrong
+    case line
+    case baseStrong
+    case mark
+    case step
+    case largeWord
+
     case figureNote
-    /// A figure in a field or a count: `.field`, `.passhead .n`.
     case figureSmall
-    /// A held or aged figure, set heavier: `.age`, `.railheld b`.
     case figureSmallStrong
-    /// A date or number in a row: `.invwhen`, `.row .when`, `.calday`.
     case figureDetail
-    /// A figure being entered: `.dval`, `.payform .pval`.
+    case figureDetailStrong
     case figure
-    /// An amount on a line of the invoice: `.lrow .fig`, `.lamt`.
+    case figureStrong
     case figureRow
-    /// The large figure a money panel turns on: `.mval`.
+    case figureRowStrong
+    case figureTotal
     case figureLarge
 
     enum Face: CaseIterable, Equatable {
@@ -73,7 +80,27 @@ enum OvationType: CaseIterable {
             switch self {
             case .display: ["InstrumentSerif-Regular.ttf"]
             case .text: ["Archivo-Variable.ttf"]
-            case .figures: ["IBMPlexMono-Regular.ttf", "IBMPlexMono-Medium.ttf"]
+            case .figures: ["IBMPlexMono-Regular.ttf", "IBMPlexMono-Medium.ttf", "IBMPlexMono-SemiBold.ttf"]
+            }
+        }
+
+        func postScriptName(weight: Int) -> String {
+            switch self {
+            case .display:
+                return "InstrumentSerif-Regular"
+            case .figures:
+                switch weight {
+                case 600...: return "IBMPlexMono-SemiBold"
+                case 500: return "IBMPlexMono-Medium"
+                default: return "IBMPlexMono-Regular"
+                }
+            case .text:
+                switch weight {
+                case 700...: return "ArchivoRoman-Bold"
+                case 600: return "Archivo-SemiBold"
+                case 500: return "ArchivoRoman-Medium"
+                default: return "ArchivoRoman-Regular"
+                }
             }
         }
     }
@@ -81,8 +108,8 @@ enum OvationType: CaseIterable {
     var face: Face {
         switch self {
         case .pageTitle, .headName, .panelTitle, .outcome: .display
-        case .figureNote, .figureSmall, .figureSmallStrong, .figureDetail, .figure, .figureRow,
-             .figureLarge: .figures
+        case .figureNote, .figureSmall, .figureSmallStrong, .figureDetail, .figureDetailStrong, .figure,
+             .figureStrong, .figureRow, .figureRowStrong, .figureTotal, .figureLarge: .figures
         default: .text
         }
     }
@@ -93,54 +120,73 @@ enum OvationType: CaseIterable {
         case .headName: 25
         case .panelTitle: 21
         case .outcome: 40
+        case .railLabel: 10
         case .label: 10.5
+        case .tiny, .groupLabel: 11
         case .note, .figureNote: 11.5
         case .small, .meta, .figureSmall, .figureSmallStrong: 12
-        case .detail, .action, .figureDetail: 12.5
-        case .body, .bodyStrong, .figure: 13
-        case .row, .figureRow: 13.5
-        case .item: 14
-        case .prominentAction: 14.5
-        case .base: 15
-        case .figureLarge: 19
+        case .detail, .action, .faultName, .figureDetail, .figureDetailStrong: 12.5
+        case .body, .bodyMedium, .bodyStrong, .railName, .sentence, .sentenceStrong, .figure, .figureStrong: 13
+        case .row, .rowStrong, .figureRow, .figureRowStrong: 13.5
+        case .item, .itemStrong: 14
+        case .line, .prominentAction: 14.5
+        case .base, .baseStrong: 15
+        case .figureTotal: 15.5
+        case .mark: 16
+        case .step: 17
+        case .largeWord, .figureLarge: 19
         }
     }
 
-    /// The CSS weight the design sets.
     var weight: Int {
         switch self {
-        case .label: 700
-        case .action, .bodyStrong, .prominentAction: 600
-        case .meta, .figureSmallStrong, .figureLarge: 500
+        case .railLabel, .label, .groupLabel, .faultName, .railName: 700
+        case .action, .bodyStrong, .sentenceStrong, .rowStrong, .itemStrong, .prominentAction, .baseStrong,
+             .figureDetailStrong: 600
+        case .meta, .bodyMedium, .largeWord, .figureSmallStrong, .figureStrong, .figureRowStrong, .figureTotal,
+             .figureLarge: 500
         default: 400
         }
     }
 
-    /// The design's line height as a multiple of the size; text inside `.screen`
-    /// inherits its 1.55.
     var lineHeight: CGFloat {
         switch self {
-        case .pageTitle, .outcome: 1
+        case .pageTitle, .outcome, .mark, .step: 1
         case .headName: 1.1
+        case .sentence, .sentenceStrong: 1.45
         default: 1.55
         }
     }
 
-    /// The instance of the face this style is drawn in.
-    var postScriptName: String {
-        switch face {
-        case .display:
-            return "InstrumentSerif-Regular"
-        case .figures:
-            return weight >= 500 ? "IBMPlexMono-Medium" : "IBMPlexMono-Regular"
-        case .text:
-            switch weight {
-            case 700: return "ArchivoRoman-Bold"
-            case 600: return "Archivo-SemiBold"
-            case 500: return "ArchivoRoman-Medium"
-            default: return "ArchivoRoman-Regular"
-            }
+    var strong: OvationType {
+        switch self {
+        case .detail: .action
+        case .body: .bodyStrong
+        case .sentence: .sentenceStrong
+        case .row: .rowStrong
+        case .item: .itemStrong
+        case .base: .baseStrong
+        default: self
         }
+    }
+
+    func strong(if condition: Bool) -> OvationType { condition ? strong : self }
+
+    var postScriptName: String { face.postScriptName(weight: weight) }
+
+    var systemLine: CGFloat {
+        let system = NSFont.systemFont(ofSize: size)
+        return (system.ascender - system.descender + system.leading).rounded(.up)
+    }
+
+    var ownLine: CGFloat {
+        let font = resolved() ?? NSFont.systemFont(ofSize: size)
+        return font.ascender.rounded() + (-font.descender).rounded() + font.leading.rounded()
+    }
+
+    var spaceWidth: CGFloat {
+        let font = resolved() ?? NSFont.systemFont(ofSize: size)
+        return (" " as NSString).size(withAttributes: [.font: font]).width
     }
 
     /// The style's font, or nil where its face is not registered in this process.
@@ -186,14 +232,15 @@ enum OvationFonts {
         return result
     }()
 
-    /// Registers every face file in a folder holding them flat, as Xcode copies them
-    /// into Contents/Resources, and refuses the first one that cannot be read.
     static func register(folder: URL) throws(Refusal) {
         for name in allFiles {
             let url = folder.appending(path: name)
             guard let found = CTFontManagerCreateFontDescriptorsFromURL(url as CFURL) as? [CTFontDescriptor],
                   !found.isEmpty
             else { throw Refusal.fontUnreadable(name) }
+        }
+        for name in allFiles {
+            let url = folder.appending(path: name)
             var error: Unmanaged<CFError>?
             if !CTFontManagerRegisterFontsForURL(url as CFURL, .process, &error) {
                 let code = error.map { CFErrorGetCode($0.takeRetainedValue()) }
@@ -222,9 +269,29 @@ extension Font.Weight {
     }
 }
 
+extension OvationType {
+    static let systemMenuNote: Font = .footnote
+
+    static func signature(size: CGFloat, bold: Bool, italic: Bool) -> Font {
+        _ = OvationFonts.registration
+        let name = Face.text.postScriptName(weight: bold ? 600 : 400)
+        guard let upright = NSFont(name: name, size: size) else {
+            OvationFonts.reportMissing(name)
+            let system = Font.system(size: size, weight: bold ? .semibold : .regular)
+            return italic ? system.italic() : system
+        }
+        guard italic else { return Font(upright as CTFont) }
+        var slant = CGAffineTransform(a: 1, b: 0, c: 0.25, d: 1, tx: 0, ty: 0)
+        return Font(CTFontCreateCopyWithAttributes(upright as CTFont, size, &slant, nil))
+    }
+}
+
 extension View {
-    /// Draws text in a style, at the line height its design gives it.
     func typeStyle(_ style: OvationType) -> some View {
         font(style.font).designLine(style)
+    }
+
+    func typeFace(_ style: OvationType, linesApart: CGFloat = 0) -> some View {
+        font(style.font).systemLine(style, apart: linesApart)
     }
 }

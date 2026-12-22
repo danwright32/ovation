@@ -48,7 +48,7 @@ STATUS=$?
 check "a second underlined control is refused" "$STATUS" "1"
 check "and the refusal names the file" "$(says "$OUT" "InvoiceListView.swift")" "yes"
 check "and the line it is on" "$(says "$OUT" "InvoiceListView.swift:2")" "yes"
-check "and what to use instead" "$(says "$OUT" "ActionWord(word:size:press:notYet:)")" "yes"
+check "and what to use instead" "$(says "$OUT" "ActionWord(word:style:press:notYet:)")" "yes"
 
 # ---------------------------------------------------------------------------
 # 3. MORE THAN ONE COPY IS ALL REPORTED, not only the first. A guard that stops

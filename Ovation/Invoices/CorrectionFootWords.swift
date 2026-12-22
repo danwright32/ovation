@@ -65,12 +65,12 @@ struct CorrectionFootWords: View {
         case .review?:
             quiet(Self.discard, press: controls.askToDiscard)
             if let review = controls.review {
-                ActionWord(word: Self.review, size: 14, press: review, notYet: nil)
+                ActionWord(word: Self.review, style: .item, press: review, notYet: nil)
             }
         case .unsettled?:
             if let ask = controls.askDidNotGoOut { quiet(Self.didNotGoOut, press: ask) }
             if let ask = controls.askWentOut {
-                ActionWord(word: Self.wentOut, size: 14, press: ask, notYet: nil)
+                ActionWord(word: Self.wentOut, style: .item, press: ask, notYet: nil)
             }
         case .accepted?, nil:
             EmptyView()
@@ -80,7 +80,7 @@ struct CorrectionFootWords: View {
     private func quiet(_ word: String, press: @escaping () -> Void) -> some View {
         Button(word, action: press)
             .buttonStyle(WholeTarget())
-            .font(.system(size: 13))
+            .typeFace(.body)
             .foregroundStyle(OvationPalette.quiet)
     }
 }
@@ -98,7 +98,7 @@ struct CorrectionTryAgain: View {
 
     var body: some View {
         if correcting.accepted != nil, case .failed? = controls?.applying, let tryAgain = controls?.tryAgain {
-            ActionWord(word: Self.word, size: 13, press: tryAgain, treatment: .heldBack)
+            ActionWord(word: Self.word, style: .body, press: tryAgain, treatment: .heldBack)
                 .fixedSize()
         }
     }

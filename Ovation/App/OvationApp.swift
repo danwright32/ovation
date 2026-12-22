@@ -991,12 +991,12 @@ struct OvationApp: App {
                 .keyboardShortcut("n", modifiers: .command)
                 .disabled(newInvoice.whyItCannotRun(container: opened) != nil)
                 if let why = newInvoice.whyItCannotRun(container: opened) {
-                    Text(why).font(.footnote)
+                    Text(why).font(OvationType.systemMenuNote)
                 }
                 Button(YearEndExportCommand.title) { runExport() }
                     .disabled(whyTheExportCannotRun != nil)
                 if let why = whyTheExportCannotRun {
-                    Text(why).font(.footnote)
+                    Text(why).font(OvationType.systemMenuNote)
                 }
                 // ovation#461. Nothing in Ovation created an invoice before
                 // this, so ovation#42 had nothing to send. Same shape as the
@@ -1005,7 +1005,7 @@ struct OvationApp: App {
                 Button(BookingDraftCommand.title) { runDraftFromTheQueue() }
                     .disabled(whyTheDraftCannotRun != nil)
                 if let why = whyTheDraftCannotRun {
-                    Text(why).font(.footnote)
+                    Text(why).font(OvationType.systemMenuNote)
                 }
             }
             // ovation#457, PRD 5.4a. The rare actions on an invoice live in the
@@ -1039,7 +1039,7 @@ struct OvationApp: App {
                         Button(InvoiceEditCommand.title(entry, edits.open)) { press(entry) }
                             .disabled(why != nil)
                         if let why {
-                            Text(why).font(.footnote)
+                            Text(why).font(OvationType.systemMenuNote)
                         }
                     }
                 }
@@ -1052,7 +1052,7 @@ struct OvationApp: App {
                     Button(InvoiceEditCommand.deleteTestInvoiceTitle) { deleteTheTestInvoice() }
                         .disabled(edits.whyTheDeleteTestInvoiceEntryIsDisabled(container: opened) != nil)
                     if let why = edits.whyTheDeleteTestInvoiceEntryIsDisabled(container: opened) {
-                        Text(why).font(.footnote)
+                        Text(why).font(OvationType.systemMenuNote)
                     }
                 }
             }

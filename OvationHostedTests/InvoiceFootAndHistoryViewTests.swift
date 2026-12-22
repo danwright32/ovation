@@ -434,9 +434,9 @@ struct InvoiceFootAndHistoryViewTests {
             .filter { $0.word == InvoiceHistory.openPDFWord }
         try #require(words.count == 2)
         for word in words {
-            #expect(word.size == 11.5)
+            #expect(word.style == .note)
             #expect(word.treatment == .heldBack)
-            #expect(word.weight == .regular)
+            #expect(word.drawn == .note)
             #expect(word.ink == OvationPalette.accent)
         }
     }
@@ -507,7 +507,7 @@ struct InvoiceFootAndHistoryViewTests {
             .find(viewWithAccessibilityIdentifier: InvoiceScreenView.historyPaneID)
             .findAll(ActionWord.self).map { try $0.actualView() }.first { $0.word == "Try again" })
         #expect(word.treatment == .heldBack)
-        #expect(word.size == 11.5)
+        #expect(word.style == .note)
     }
 
     @Test("with nothing to open a file with, Open PDF is drawn and cannot be pressed")

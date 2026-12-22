@@ -66,7 +66,7 @@ struct PaymentSheet: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Record a payment on invoice \(number)")
-                .font(.system(size: 13, weight: .semibold))
+                .typeFace(.bodyStrong)
                 .foregroundStyle(OvationPalette.ink)
             PaymentFields(form: $form, dateLabel: "Received",
                           spoken: .init(amount: "Amount", date: "Received",
@@ -85,22 +85,22 @@ struct PaymentSheet: View {
         HStack(spacing: 16) {
             if isRecording {
                 Text("Recording")
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .foregroundStyle(OvationPalette.quiet)
             } else if let why = refused ?? form.whyNot {
                 Text(why)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
             Button("Cancel", action: close)
                 .buttonStyle(WholeTarget())
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.quiet)
             Button("Record", action: pressRecord)
                 .buttonStyle(WholeTarget())
-                .font(.system(size: 14.5, weight: .semibold))
+                .typeFace(.prominentAction)
                 .foregroundStyle(mayRecord ? OvationPalette.accent : OvationPalette.faint)
                 .disabled(!mayRecord)
         }
@@ -110,17 +110,17 @@ struct PaymentSheet: View {
     private var askBeforeClosing: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Close without recording this payment?")
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.ink)
             HStack(spacing: 16) {
                 Spacer(minLength: 0)
                 Button("Keep editing") { asking = false }
                     .buttonStyle(WholeTarget())
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .foregroundStyle(OvationPalette.quiet)
                 Button("Close", action: close)
                     .buttonStyle(WholeTarget())
-                    .font(.system(size: 14.5, weight: .semibold))
+                    .typeFace(.prominentAction)
                     .foregroundStyle(OvationPalette.accent)
             }
         }

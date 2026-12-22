@@ -31,9 +31,7 @@ import SwiftUI
 struct ActionWord: View {
 
     let word: String
-    /// The design record gives the list's action 12.5 and the invoice screen's
-    /// Review 14, so the size is the caller's and everything else is not.
-    let size: CGFloat
+    let style: OvationType
     /// What pressing it does, or nil where nothing does that yet.
     var press: (() -> Void)?
     /// Why it cannot be pressed, said after the word to a screen reader. A
@@ -62,11 +60,10 @@ struct ActionWord: View {
         case remedy
     }
 
-    /// The weight a pressable word is drawn in.
-    var weight: Font.Weight {
+    var drawn: OvationType {
         switch treatment {
-        case .action, .remedy: return .semibold
-        case .heldBack: return .regular
+        case .action, .remedy: return style.strong
+        case .heldBack: return style
         }
     }
 
@@ -94,15 +91,14 @@ struct ActionWord: View {
 
     var body: some View {
         if let press {
-            Button(word, action: press)
+            Button(action: press) { Text(word).typeFace(drawn) }
                 .buttonStyle(WholeTarget())
-                .font(.system(size: size, weight: weight))
                 .foregroundStyle(ink)
                 .underline()
                 .accessibilityLabel(spoken ?? word)
         } else {
             Text(word)
-                .font(.system(size: size))
+                .typeFace(style)
                 .foregroundStyle(OvationPalette.faint)
                 .accessibilityLabel(notYet.map { "\(word), not yet: \($0)" } ?? word)
         }

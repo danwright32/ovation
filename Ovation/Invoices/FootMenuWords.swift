@@ -33,7 +33,7 @@ struct QuietFootWord: View {
     var body: some View {
         Button(word) { press?() }
             .buttonStyle(WholeTarget())
-            .font(.system(size: 13))
+            .typeFace(.body)
             .foregroundStyle(press == nil ? OvationPalette.faint : OvationPalette.quiet)
             .disabled(press == nil)
     }

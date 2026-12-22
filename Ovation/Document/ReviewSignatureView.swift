@@ -80,7 +80,7 @@ struct ReviewSignaturePlace: View {
             }
             if let stillLoading = review.signatureStillLoading {
                 Text(stillLoading)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .monospacedDigit()
                     .foregroundStyle(OvationPalette.soft)
                     .frame(height: Self.stillLoadingLine)
@@ -96,10 +96,10 @@ struct ReviewSignaturePlace: View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(InvoiceMail.signatureDidNotLoad)
                 .foregroundStyle(OvationPalette.refusal)
-            ActionWord(word: "Try again", size: SignatureDrawing.unsized,
+            ActionWord(word: "Try again", style: .detail,
                        press: { review.tryLoadingSignatureAgain() }, treatment: .remedy)
         }
-        .font(.system(size: SignatureDrawing.unsized))
+        .typeFace(.detail)
         .frame(minHeight: SignatureDrawing.unsized * SignatureDrawing.lineHeight)
         .padding(.top, 8)
         .padding(.bottom, 10)
@@ -303,9 +303,7 @@ private struct SignatureLine: View {
 
     private static func run(_ text: String, _ style: SignatureMarkup.Style) -> AttributedString {
         var run = AttributedString(text)
-        var font = Font.system(size: points(style), weight: style.bold ? .semibold : .regular)
-        if style.italic { font = font.italic() }
-        run.font = font
+        run.font = OvationType.signature(size: points(style), bold: style.bold, italic: style.italic)
         run.foregroundColor = SignatureDrawing.color(of: style)
         if style.underlined { run.underlineStyle = .single }
         if style.struck { run.strikethroughStyle = .single }

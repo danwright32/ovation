@@ -38,13 +38,13 @@ struct DueDateControl: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(issuedAndDue)
-                .font(.system(size: 12.5, design: .monospaced))
+                .typeFace(.figureDetail)
                 .foregroundStyle(OvationPalette.soft)
             // THE PRODUCT'S ONE WORD THAT IS A CONTROL (ovation#450), rather
             // than a second copy of the treatment. `check-one-action-word.sh`
             // refuses an underline written anywhere else, which is what caught
             // this one being hand rolled.
-            ActionWord(word: due.isEmpty ? "Set a date" : due, size: 12.5,
+            ActionWord(word: due.isEmpty ? "Set a date" : due, style: .detail,
                        press: canBeChanged ? { listIsOpen.toggle() } : nil,
                        notYet: whyNot)
         }
@@ -238,15 +238,17 @@ struct AnotherDatePanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 22) {
                 VStack(alignment: .leading, spacing: 0) {
-                    sentence(Self.words(asks.title, OvationType.panelTitle.font), OvationPalette.ink)
+                    sentence(Self.words(asks.title, .panelTitle), OvationPalette.ink)
                         .designLine(.panelTitle)
                         .padding(.bottom, 12)
                         .accessibilityAddTraits(.isHeader)
-                    sentence(Self.words(asks.label, .system(size: 12)), OvationPalette.quiet)
+                    sentence(Self.words(asks.label, .small), OvationPalette.quiet)
+                        .systemLine(.small)
                         .padding(.bottom, 3)
                     DateDigitsField(spoken: asks.spoken, date: $picked, digits: $digits, change: pick)
                     if let refused {
-                        sentence(Self.words(refused, .system(size: 12)), OvationPalette.soft)
+                        sentence(Self.words(refused, .small), OvationPalette.soft)
+                            .systemLine(.small)
                             .padding(.top, 10)
                     }
                 }
@@ -257,6 +259,7 @@ struct AnotherDatePanel: View {
                                  pick: { digits.settle(); pick($0) }, show: { showing = $0 })
                     ForEach(booked.filter { $0.day.dayKey == picked.dayKey }) { booking in
                         sentence(Self.words(naming: booking), OvationPalette.ink)
+                            .systemLine(.body)
                             .padding(.top, 10)
                     }
                 }
@@ -270,11 +273,11 @@ struct AnotherDatePanel: View {
                     .foregroundStyle(AskingPanel.color(of: .quiet))
                 Button("Save", action: commit)
                     .buttonStyle(WholeTarget())
-                    .fontWeight(.semibold)
+                    .font(OvationType.rowStrong.font)
                     .foregroundStyle(AskingPanel.color(of: .accent))
                     .keyboardShortcut(.defaultAction)
             }
-            .font(.system(size: 13.5))
+            .typeFace(.row)
         }
         .padding(.top, 16)
         .padding(.horizontal, 18)
@@ -292,18 +295,15 @@ struct AnotherDatePanel: View {
             .modifier(ReportsWhereItIsLaid(words: words))
     }
 
-    /// A sentence's words in the type they are drawn in.
-    static func words(_ says: String, _ font: Font) -> AttributedString {
+    static func words(_ says: String, _ style: OvationType) -> AttributedString {
         var words = AttributedString(says)
-        words.font = font
+        words.font = style.font
         return words
     }
 
-    /// "Side by Side concert, booked 7:00 to 9:00 PM", the booking's name in the
-    /// heavier weight the settled design gives it.
     static func words(naming booking: ClientBooking) -> AttributedString {
-        words(booking.name, .system(size: 13, weight: .semibold))
-            + words(String(booking.said.dropFirst(booking.name.count)), .system(size: 13))
+        words(booking.name, .bodyStrong)
+            + words(String(booking.said.dropFirst(booking.name.count)), .body)
     }
 
     /// The one way the date changes, from the field or from the calendar.
