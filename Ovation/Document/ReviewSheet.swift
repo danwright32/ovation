@@ -112,7 +112,7 @@ struct ReviewSheet: View {
 
     // MARK: the head
 
-    private var header: some View {
+    var header: some View {
         // The button is centered on the title's line rather than set on its baseline,
         // where it hangs below the title's line and makes the bar taller than the
         // smallest window leaves room for.
