@@ -825,9 +825,7 @@ enum OvationSchemaV18: VersionedSchema {
 ///
 /// ONE ADDED OPTIONAL FIELD ON A SENT MESSAGE, so the stage below is lightweight,
 /// measured in `SchemaMigrationV19Tests`. EVERY MESSAGE A VERSION 18 STORE HELD
-/// ARRIVES WITH IT NIL, and nothing fills it (Dan, 2026-12-21, "Leave them"): a row
-/// that holds no Gmail id is matched to the Sent folder by the timing rules it was
-/// matched by before (`SentFolderIdentity`).
+/// ARRIVES WITH IT NIL, and nothing fills it (Dan, 2026-12-21, "Leave them").
 ///
 /// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
 /// THIS version with a `typealias` in each file pointing the bare name here. That

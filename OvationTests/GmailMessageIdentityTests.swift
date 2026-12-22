@@ -165,6 +165,118 @@ struct GmailMessageIdentityTests {
         #expect(held.count == 1)
     }
 
+    // MARK: the checks under the write gate, reached directly
+
+    /// A reminder and a copy, so their subjects differ and neither could be the
+    /// other's message by the timing rule; the first row confirmed holds Gmail's id
+    /// and no Message-ID, so only the id can stop the second settle.
+    @Test("a Gmail id one row was confirmed with is never confirmed onto a second row")
+    func agmailIDIsTakenOnce() async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        _ = await Self.resend(.reminder, id, at: Self.begun, in: container, gmail: Self.unanswered(),
+                              documents: documents.root)
+        _ = await Self.resend(.copy, id, at: Self.begun, in: container, gmail: Self.unanswered(),
+                              documents: documents.root)
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let resends = try await recorder.resendsToCheck()
+        #expect(resends.count == 2)
+        let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
+                                        messageID: nil, gmailMessageID: "gm-one")
+
+        let first = try await recorder.settleResend(resends[0], as: found)
+        let second = try await recorder.settleResend(resends[1], as: found)
+
+        #expect(first == .confirmed)
+        #expect(second == .nothingToSettle)
+        #expect(try SentMessages.awaitingGmail(in: ModelContext(container)).count == 1)
+        let holding = try Self.reread(id, in: container).orderedSentMessages.filter { $0.gmailMessageID == "gm-one" }
+        #expect(holding.count == 1)
+    }
+
+    @Test("a first send found as a message a row has come to hold since the look is not recorded as sent")
+    func arecordedFirstSendIsNotWritten() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        client.setEmail(Self.client)
+        context.insert(client)
+        let other = Invoice(client: client, kind: .photography,
+                            invoiceDate: BusinessCalendar.day(forKey: "2026-11-10"),
+                            hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        other.number = 1_122
+        other.recordSendState(.sent(route: .ovationSentIt, at: Self.firstSent))
+        context.insert(other)
+        let holding = SentMessage(kind: .invoice, recipients: [Self.client], sentAt: Self.firstSent,
+                                  subject: "Invoice 1122", gmailThreadID: "thread-old", messageID: nil,
+                                  gmailMessageID: "gm-held", document: nil, figures: nil)
+        context.insert(holding)
+        holding.invoice = other
+        let unsure = Invoice(client: client, kind: .photography,
+                             invoiceDate: BusinessCalendar.day(forKey: "2026-11-14"),
+                             hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        unsure.number = 1_123
+        unsure.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
+        context.insert(unsure)
+        try context.save()
+        let unsureID = unsure.persistentModelID
+
+        let changed = try await SentFolderRecorder(modelContainer: container)
+            .record(.sentByUser(messageID: "gm-held", at: Self.noon), number: 1_123, now: Self.checkedAt)
+
+        #expect(changed == 0)
+        let status = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == unsureID }).sentStatus
+        #expect(status == .couldNotDetermine(checkedAt: Self.noon))
+    }
+
+    @Test("a lost correction is not settled by a message a row has come to hold since the look")
+    func arecordedCorrectionIsNotSettled() async throws {
+        let (world, invoice, _) = try await CorrectionSenderTests.unsettled()
+        let context = ModelContext(world.container)
+        let held = SentMessage(kind: .reminder, recipients: CorrectionSenderTests.recipients,
+                               sentAt: CorrectionWorld.firstSentAt.addingTimeInterval(86_400),
+                               subject: "Re: Invoice 1042", gmailThreadID: "thread-r", messageID: nil,
+                               gmailMessageID: "gm-held", document: nil, figures: nil)
+        context.insert(held)
+        held.invoice = try Self.invoice(invoice.persistentModelID, in: context)
+        try context.save()
+        let attempt = try #require(try world.reread(invoice).correction?.sendAttempt)
+
+        let outcome = try await CorrectionSender(modelContainer: world.container)
+            .settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
+                                     foundAt: CorrectionSenderTests.later.addingTimeInterval(30),
+                                     gmailMessageID: "gm-held", now: CorrectionWorld.now.addingTimeInterval(3_600))
+
+        #expect(outcome == .nothingToSettle)
+        #expect(try CorrectionSenderTests.corrections(on: invoice, in: world).isEmpty)
+    }
+
+    /// Two copies begun together, so either could be the message by the timing
+    /// rule. The second one's own look came back without it, as Gmail can answer
+    /// two searches differently, so the pairing never weighed it against the first.
+    @Test("a row read in the same pass whose own look did not see the message still holds the other back")
+    func arowWhoseLookMissedTheMessageStillHoldsBack() async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        _ = await Self.resend(.copy, id, at: Self.begun, in: container, gmail: Self.unanswered(),
+                              documents: documents.root)
+        _ = await Self.resend(.copy, id, at: Self.begun, in: container, gmail: Self.unanswered(),
+                              documents: documents.root)
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let resends = try await recorder.resendsToCheck()
+        #expect(resends.count == 2)
+        let match = UnconfirmedResends.Match(gmailMessageID: "gm-one", at: Self.begun.addingTimeInterval(20),
+                                             threadID: "thread-own", messageID: nil)
+
+        let verdicts = UnconfirmedResends.verdicts(for: [(resends[0], .matches([match])),
+                                                         (resends[1], .matches([]))])
+        let settled = try await recorder.settleResend(resends[0], as: verdicts[0])
+
+        #expect(settled == .nothingToSettle, "the row whose look missed the message was taken as ruled out")
+        #expect(try SentMessages.awaitingGmail(in: ModelContext(container)).count == 2)
+    }
+
     // MARK: a first send's look
 
     /// The invoice the number was on before was canceled after it went; its message

@@ -18,8 +18,8 @@
 // no later than `window` after, the thread the reminder was sent into where it was
 // sent into one, and a Message-ID no message of the invoice known to have gone
 // carries. Never the subject alone. A message of the invoice known to have gone near
-// that moment that holds neither Gmail's id nor a Message-ID, which only a row from
-// before version 19 can be, leaves it as it is: the message could be that send.
+// that moment that holds neither Gmail's id nor a Message-ID leaves it as it is:
+// the message could be that send.
 //
 // EVERY ROW READ IN ONE PASS IS DECIDED TOGETHER (ovation#1165), by Gmail's ids. A
 // row is confirmed onto a message only where it is matched to that message in every
@@ -63,9 +63,10 @@ struct ResendToCheck: Equatable, Sendable {
 
 enum ResendVerdict: Equatable, Sendable {
     /// The one message in the Sent folder this is, at Gmail's moment, decided
-    /// beside the rows `readBeside` names, which the same pass read.
+    /// against the rows `weighedAgainst` names: those the same pass read whose own
+    /// look also found that message.
     case found(at: Date, gmailThreadID: String?, messageID: String?, gmailMessageID: String? = nil,
-               readBeside: Set<UUID> = [])
+               weighedAgainst: Set<UUID> = [])
     /// Left as it is, and why.
     case cannotTell(String)
     /// Gmail could not be read at all.
@@ -137,8 +138,10 @@ enum UnconfirmedResends {
             choices.append(matches.filter { seen.insert($0.gmailMessageID).inserted })
             whose.append(index)
         }
-        let readBeside = Set(whose.map { readings[$0].0.row })
         let ids = choices.map { $0.map(\.gmailMessageID) }
+        func weighedAgainst(_ message: String) -> Set<UUID> {
+            Set(ids.indices.filter { ids[$0].contains(message) }.map { readings[whose[$0]].0.row })
+        }
         let largest = largestPairing(ids)
         var decided: [Int: ResendVerdict] = [:]
         for (place, matches) in choices.enumerated() {
@@ -150,7 +153,7 @@ enum UnconfirmedResends {
             if let forced {
                 decided[whose[place]] = .found(at: forced.at, gmailThreadID: forced.threadID,
                                                messageID: forced.messageID, gmailMessageID: forced.gmailMessageID,
-                                               readBeside: readBeside)
+                                               weighedAgainst: weighedAgainst(forced.gmailMessageID))
             } else if matches.isEmpty {
                 decided[whose[place]] = .cannotTell("no message in the Sent folder is this one")
             } else if matches.count > 1 {
@@ -308,10 +311,10 @@ extension InvoiceSender {
     /// THE STORE IS READ AGAIN HERE, not taken from when the pass listed the rows,
     /// since an earlier settle in the same pass may have confirmed one. A message
     /// whose Gmail id any row holds, or whose Message-ID another row of the invoice
-    /// holds, is that row's. A row from before version 19 that holds no identity
-    /// near the send leaves it, as does another unconfirmed row the pass did not
-    /// read beside this one that could equally be the message: one message is never
-    /// counted as two sends.
+    /// holds, is that row's. A confirmed row that holds no identity near the
+    /// send leaves it, as does another unconfirmed row that could equally
+    /// be the message unless the pass weighed it against this one, its own look
+    /// having found the same message: one message is never counted as two sends.
     func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws -> ResendSettled {
         switch verdict {
         case .found: break
@@ -324,7 +327,7 @@ extension InvoiceSender {
             guard let row = try SentMessages.row(resend.row, in: context),
                   row.unconfirmedSince == resend.since else { return { .nothingToSettle } }
             switch verdict {
-            case .found(let at, let thread, let messageID, let gmailMessageID, let readBeside):
+            case .found(let at, let thread, let messageID, let gmailMessageID, let weighedAgainst):
                 if try SentMessages.recordedGmailIDs(in: context).isRecorded(gmailMessageID) {
                     return { .nothingToSettle }
                 }
@@ -338,7 +341,7 @@ extension InvoiceSender {
                     return { .nothingToSettle }
                 }
                 if others.contains(where: {
-                    !readBeside.contains($0.id) && UnconfirmedResends.couldAlsoBe($0, row, at: at, thread: thread)
+                    !weighedAgainst.contains($0.id) && UnconfirmedResends.couldAlsoBe($0, row, at: at, thread: thread)
                 }) {
                     return { .nothingToSettle }
                 }

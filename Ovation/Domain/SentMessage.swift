@@ -32,8 +32,9 @@
 // search returned for a message found there. It is what a message found in the
 // Sent folder is matched to a row by first (`RecordedGmailIDs`), so one message is
 // never taken for two sends and two sends close in time are never told apart by
-// timing alone. Nil on every message from before version 19, and nothing fills it
-// (Dan, 2026-12-21): those rows keep the timing rules (`holdsNoIdentity`).
+// timing alone. Nil on every message from before version 19, as nothing fills it
+// (Dan, 2026-12-21), on a send whose acceptance carried no id, and on a correction
+// Dan said went out. A row with neither id keeps the timing rules.
 //
 // WHO IT WENT TO IS WHO IT WENT TO, the addresses on the message as it left, which
 // can differ from the client's addresses today (L443). They are not re-derived
@@ -201,10 +202,8 @@ extension SentMessage {
     /// Whether this message is known to have gone.
     var isConfirmed: Bool { unconfirmedSince == nil }
 
-    /// Whether nothing on this row can tell it from a message found in the Sent
-    /// folder: it keeps neither Gmail's id nor a Message-ID, as a message recorded
-    /// before version 19 whose Message-ID Gmail did not report. Only such a row is
-    /// still matched by the timing rules (`UnconfirmedResends.unidentified`).
+    /// A row only the timing rules can match: one from before version 19, a send
+    /// whose acceptance carried no id, or a correction Dan said went out.
     var holdsNoIdentity: Bool { gmailMessageID == nil && messageID == nil }
 
     /// Records that this message went, at `sentAt`, under the identifiers Gmail
