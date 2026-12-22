@@ -68,6 +68,34 @@ enum SentFolderAddressee: Equatable, Sendable {
     case notJudged
 }
 
+/// Gmail's own ids of the messages Ovation has recorded (ovation#1165), and THE ONE
+/// RULE every match of a Sent folder message to a send asks before any other: a
+/// message a recorded row already holds is that row's, and is never taken for
+/// another send. The first send's look, a correction's, a reminder's or a copy's,
+/// and each settle under the write gate all ask `isRecorded`, so no message sent
+/// since version 19 is matched to a row by timing alone. A row that holds no id is
+/// one from before then, and only it is still told apart by the timing rules.
+///
+/// HERE, beside the match, because the sent match probe compiles this file and
+/// asks with `.none`: it reads no store.
+struct RecordedGmailIDs: Equatable, Sendable {
+    let ids: Set<String>
+
+    /// From the ids rows hold, a missing or empty one holding none.
+    init(_ held: [String?]) {
+        ids = Set(held.compactMap { $0 }.filter { !$0.isEmpty })
+    }
+
+    /// No message is recorded: the probe's, which reads no store.
+    static let none = RecordedGmailIDs([])
+
+    /// Whether the message Gmail calls `found` is one a row already holds.
+    func isRecorded(_ found: String?) -> Bool {
+        guard let found else { return false }
+        return ids.contains(found)
+    }
+}
+
 struct SentFolderSearchPage: Equatable, Sendable {
     let messageIDs: [String]
     /// Gmail has more matches than were returned.
@@ -162,9 +190,15 @@ enum SentFolderMatch {
     /// Reads Gmail for one invoice number. A message counts as the invoice's send
     /// only where the mailbox really sent it, it carries a recipient that can be
     /// read and, for `.client`, one of them is that client.
+    ///
+    /// A MESSAGE A RECORDED ROW HOLDS IS NOT READ AT ALL (`RecordedGmailIDs`): it is
+    /// that row's send, never this one. `recorded` is `.none` only for the probe,
+    /// which reads no store, and for a case that records nothing.
     static func read(number: Int64, addressedTo addressee: SentFolderAddressee,
+                     recorded: RecordedGmailIDs = .none,
                      from mailbox: any GmailMailboxReading) async -> SentFolderReading {
-        await read(query(for: number), number: number, sentSince: nil, addressedTo: addressee, from: mailbox)
+        await read(query(for: number), number: number, sentSince: nil, addressedTo: addressee,
+                   recorded: recorded, from: mailbox)
     }
 
     /// Reads Gmail for the correction to one invoice whose send began at
@@ -176,13 +210,14 @@ enum SentFolderMatch {
     /// more than the send took leaves the correction unfound and waiting for Dan's
     /// answer, the harmless side.
     static func readCorrection(number: Int64, addressedTo addressee: SentFolderAddressee, sentSince: Date,
+                               recorded: RecordedGmailIDs = .none,
                                from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         await read(correctionQuery(for: number), number: number, sentSince: sentSince, addressedTo: addressee,
-                   from: mailbox)
+                   recorded: recorded, from: mailbox)
     }
 
     private static func read(_ query: String, number: Int64, sentSince: Date?,
-                             addressedTo addressee: SentFolderAddressee,
+                             addressedTo addressee: SentFolderAddressee, recorded: RecordedGmailIDs,
                              from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         func ending(_ candidates: [SentFolderCandidate], _ verdict: SentFolderVerdict) -> SentFolderReading {
             SentFolderReading(number: number, candidates: candidates, verdict: verdict)
@@ -198,7 +233,7 @@ enum SentFolderMatch {
         var sent: [(id: String, at: Date?)] = []
         var firstUnlabelled: String?
         var firstWithoutRecipients: String?
-        for id in page.messageIDs.prefix(candidatesRead) {
+        for id in page.messageIDs.prefix(candidatesRead) where !recorded.isRecorded(id) {
             let data: Data
             do {
                 data = try await mailbox.message(id)

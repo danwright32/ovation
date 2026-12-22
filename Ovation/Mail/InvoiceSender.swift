@@ -215,16 +215,18 @@ actor InvoiceSender {
         let reported = reported(receipt)
         return SentMessage(kind: kind, recipients: recipients, sentAt: sentAt, subject: subject,
                            gmailThreadID: reported.thread, messageID: reported.messageID,
-                           document: kept, figures: figures)
+                           gmailMessageID: reported.gmailMessageID, document: kept, figures: figures)
     }
 
-    /// The thread and Message-ID Gmail reported, each nil where it was degraded or
-    /// empty.
-    static func reported(_ receipt: SentReceipt) -> (thread: String?, messageID: String?) {
+    /// The thread, Message-ID and Gmail's own id for the message Gmail reported,
+    /// each nil where it was degraded or empty.
+    static func reported(_ receipt: SentReceipt) -> (thread: String?, messageID: String?, gmailMessageID: String?) {
         let thread = receipt.threadId.trimmingCharacters(in: .whitespacesAndNewlines)
         let messageID = receipt.messageID?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let gmailMessageID = receipt.gmailMessageID?.trimmingCharacters(in: .whitespacesAndNewlines)
         return (receipt.threadIdDegraded || thread.isEmpty ? nil : thread,
-                receipt.messageIDDegraded || (messageID ?? "").isEmpty ? nil : messageID)
+                receipt.messageIDDegraded || (messageID ?? "").isEmpty ? nil : messageID,
+                (gmailMessageID ?? "").isEmpty ? nil : gmailMessageID)
     }
 
     /// What a reminder is threaded with: the message that carried the version the
@@ -410,7 +412,8 @@ actor InvoiceSender {
                         throw RecordNotWritten.removed
                     }
                     let reported = Self.reported(receipt)
-                    row.confirm(at: sentAt, gmailThreadID: reported.thread, messageID: reported.messageID, by: nil)
+                    row.confirm(at: sentAt, gmailThreadID: reported.thread, messageID: reported.messageID,
+                                gmailMessageID: reported.gmailMessageID, by: nil)
                     return {}
                 }
             } catch RecordNotWritten.unreadable(let error) {

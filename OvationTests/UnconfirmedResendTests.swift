@@ -270,7 +270,8 @@ struct UnconfirmedResendTests {
         let client = try #require(try Self.invoice(id, in: ModelContext(container)).client)
         #expect(client.addressesItsSendsWentToElsewhere(skipping: []).isEmpty)
 
-        row.confirm(at: Self.begun, gmailThreadID: "thread-first", messageID: "<copy@messages.example>", by: nil)
+        row.confirm(at: Self.begun, gmailThreadID: "thread-first", messageID: "<copy@messages.example>",
+                    gmailMessageID: "gm-copy", by: nil)
         try context.save()
         let confirmed = try #require(try Self.invoice(id, in: ModelContext(container)).client)
         #expect(confirmed.addressesItsSendsWentToElsewhere(skipping: []) == ["elsewhere@client.example"],

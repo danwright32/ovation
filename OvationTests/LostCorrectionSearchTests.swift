@@ -269,9 +269,9 @@ actor FirstListAgain: SentFolderRecording {
         return read
     }
 
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
         -> CorrectionSender.FoundOutcome {
-        let outcome = try await real.settleCorrection(lost, foundAt: foundAt, now: now)
+        let outcome = try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
         outcomes.append(outcome)
         return outcome
     }
@@ -309,9 +309,9 @@ actor Listing: SentFolderRecording {
         return corrections
     }
 
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, now: Date) async throws
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
         -> CorrectionSender.FoundOutcome {
-        try await real.settleCorrection(lost, foundAt: foundAt, now: now)
+        try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
     }
 
     func numbersToCheck() async throws -> [InvoiceToCheck] { try await real.numbersToCheck() }

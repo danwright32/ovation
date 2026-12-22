@@ -54,7 +54,8 @@ packages:
   # changes the token file, so an installed login carries over; the Ovation side
   # of both is asserted in OvationTests/OvationGmailTests.swift. 0.6.0 since
   # ovation#1012: it reads the signature the Gmail account keeps
-  # (backstage#313), which every email Ovation sends now carries. Noticing the
+  # (backstage#313), which every email Ovation sends now carries. 0.7.0 since ovation#1165: the send receipt carries Gmail's own message id
+  # (backstage#322), which each sent message row keeps. Noticing the
   # NEXT release is .github/workflows/backstage-release.yml (ovation#576).
   #
   # IT IS 0.x DELIBERATELY: backstage#12 and backstage#15 are open questions about
@@ -73,7 +74,7 @@ packages:
   # an error about a missing module (L11).
   BackstageGoogle:
     url: https://github.com/danwright32/backstage
-    exactVersion: "0.6.0"
+    exactVersion: "0.7.0"
 options:
   bundleIdPrefix: com.danwright
   deploymentTarget:

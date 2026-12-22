@@ -189,7 +189,7 @@ actor CorrectionSender {
                     throw CorrectionSettleRefusal.nothingKeptOfTheSend
                 }
                 let said = Self.message(of: attempt, on: invoice, sentAt: attempt.startedAt, by: .danSaidSo,
-                                        in: context)
+                                        gmailMessageID: nil, in: context)
                 try CorrectionApply.apply(said, to: invoice, at: now, in: context)
             }
             return {}
@@ -204,14 +204,15 @@ actor CorrectionSender {
     /// have carried the rest, never arrived. THE DAY IS THE PAGE'S, the day the
     /// attempt began, whatever moment `sentAt` is.
     private static func message(of attempt: SendAttempt, on invoice: Invoice, sentAt: Date,
-                                by evidence: SendEvidence, in context: ModelContext) -> SentMessage {
+                                by evidence: SendEvidence, gmailMessageID: String?,
+                                in context: ModelContext) -> SentMessage {
         let correction = invoice.correction
         let made = SentMessage(
             kind: .correction, recipients: attempt.destination, sentAt: sentAt,
             subject: invoice.number.map {
                 InvoiceMail.correctedSubject(number: $0, shoots: correction?.charges.shoots.map(\.name) ?? [])
             },
-            gmailThreadID: nil, messageID: nil,
+            gmailThreadID: nil, messageID: nil, gmailMessageID: gmailMessageID,
             document: attempt.document, figures: correction?.figuresSent)
         made.establishedBy = evidence
         made.sentOn = .stamping(attempt.startedAt)
@@ -249,15 +250,20 @@ actor CorrectionSender {
     /// WHERE THE APPLY CANNOT BE SAVED, WHAT WAS FOUND IS SAVED ALONE, as Gmail's
     /// acceptance is: the correction is then recorded as sent and its charges are
     /// put on by the launch or by opening the invoice.
+    ///
+    /// GMAIL'S ID FOR THE MESSAGE FOUND IS KEPT ON ITS ROW (ovation#1165), and a
+    /// message a row already holds is that row's send, never this correction
+    /// (`RecordedGmailIDs`), asked again here under the gate.
     func settleFoundInTheMailbox(_ invoiceID: PersistentIdentifier, attempt searched: SendAttempt,
-                                 foundAt: Date, now: Date, save: SettleSave? = nil) async throws -> FoundOutcome {
+                                 foundAt: Date, gmailMessageID: String? = nil, now: Date,
+                                 save: SettleSave? = nil) async throws -> FoundOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
         /// What was found, written onto whatever the store holds now, or nil where
         /// nothing waits to be settled by it.
-        func recordFound(in context: ModelContext) -> (Invoice, SentMessage)? {
+        func recordFound(in context: ModelContext) throws -> (Invoice, SentMessage)? {
             guard let invoice = invoice(invoiceID, in: context), let correction = invoice.correction else {
                 return nil
             }
@@ -265,10 +271,12 @@ actor CorrectionSender {
             case .attempting, .couldNotDetermine: break
             case .notSent, .sent: return nil
             }
-            guard let attempt = correction.sendAttempt, attempt == searched, foundAt >= attempt.startedAt else {
+            guard let attempt = correction.sendAttempt, attempt == searched, foundAt >= attempt.startedAt,
+                  !(try SentMessages.recordedGmailIDs(in: context).isRecorded(gmailMessageID)) else {
                 return nil
             }
-            let found = Self.message(of: attempt, on: invoice, sentAt: foundAt, by: .foundInTheMailbox, in: context)
+            let found = Self.message(of: attempt, on: invoice, sentAt: foundAt, by: .foundInTheMailbox,
+                                     gmailMessageID: gmailMessageID, in: context)
             correction.recordSendState(.sent(route: .foundInTheMailbox, at: foundAt))
             return (invoice, found)
         }
@@ -276,7 +284,7 @@ actor CorrectionSender {
         let whyNotApplied: String
         do {
             return try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> FoundOutcome in
-                guard let (invoice, found) = recordFound(in: context) else { return { .nothingToSettle } }
+                guard let (invoice, found) = try recordFound(in: context) else { return { .nothingToSettle } }
                 try CorrectionApply.apply(found, to: invoice, at: now, in: context)
                 return { .applied }
             }
@@ -284,7 +292,7 @@ actor CorrectionSender {
             whyNotApplied = Self.sentence(for: error)
         }
         return try modelContainer.saveUndoingOnFailure(using: save) { context -> () -> FoundOutcome in
-            guard recordFound(in: context) != nil else { return { .nothingToSettle } }
+            guard try recordFound(in: context) != nil else { return { .nothingToSettle } }
             return { .foundNotApplied(whyNotApplied) }
         }
     }

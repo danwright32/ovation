@@ -27,6 +27,14 @@
 // stand in would read as a real value and send a reply to a thread that does not
 // exist (backstage#483, backstage#2647).
 //
+// GMAIL'S OWN ID FOR THE MESSAGE IS KEPT TOO (ovation#1165, schema version 19),
+// `gmailMessageID`: the `id` Gmail's send answers with, or the one the Sent folder
+// search returned for a message found there. It is what a message found in the
+// Sent folder is matched to a row by first (`RecordedGmailIDs`), so one message is
+// never taken for two sends and two sends close in time are never told apart by
+// timing alone. Nil on every message from before version 19, and nothing fills it
+// (Dan, 2026-12-21): those rows keep the timing rules (`holdsNoIdentity`).
+//
 // WHO IT WENT TO IS WHO IT WENT TO, the addresses on the message as it left, which
 // can differ from the client's addresses today (L443). They are not re-derived
 // from the client when the history is drawn.
@@ -73,7 +81,7 @@ enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
     case danSaidSo = "dan-said-so"
 }
 
-extension OvationSchemaV18 {
+extension OvationSchemaV19 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -127,10 +135,15 @@ extension OvationSchemaV18 {
         /// a thread of its own, and once the message is confirmed.
         var threadAskedFor: String?
 
+        /// Gmail's own id for the message, not its Message-ID header, or nil on a
+        /// message from before version 19, one still waiting on Gmail, and one
+        /// whose acceptance carried none (schema version 19).
+        var gmailMessageID: String?
+
         /// `document` and `figures` HAVE NO DEFAULT, so a sender cannot forget them
         /// and record a message that silently kept nothing.
         init(kind: SentMessageKind, recipients: [String], sentAt: Date, subject: String?,
-             gmailThreadID: String?, messageID: String?,
+             gmailThreadID: String?, messageID: String?, gmailMessageID: String? = nil,
              document: DocumentReference?, figures: SentFigures?) {
             self.kind = kind
             self.recipients = recipients
@@ -139,6 +152,7 @@ extension OvationSchemaV18 {
             self.subject = subject
             self.gmailThreadID = gmailThreadID
             self.messageID = messageID
+            self.gmailMessageID = gmailMessageID
             self.document = document
             self.figures = figures
         }
@@ -187,14 +201,22 @@ extension SentMessage {
     /// Whether this message is known to have gone.
     var isConfirmed: Bool { unconfirmedSince == nil }
 
+    /// Whether nothing on this row can tell it from a message found in the Sent
+    /// folder: it keeps neither Gmail's id nor a Message-ID, as a message recorded
+    /// before version 19 whose Message-ID Gmail did not report. Only such a row is
+    /// still matched by the timing rules (`UnconfirmedResends.unidentified`).
+    var holdsNoIdentity: Bool { gmailMessageID == nil && messageID == nil }
+
     /// Records that this message went, at `sentAt`, under the identifiers Gmail
     /// reported, on the evidence given: nil for Gmail accepting it, as every
     /// reminder and copy has always been recorded, or `.foundInTheMailbox`.
-    func confirm(at sentAt: Date, gmailThreadID: String?, messageID: String?, by evidence: SendEvidence?) {
+    func confirm(at sentAt: Date, gmailThreadID: String?, messageID: String?, gmailMessageID: String?,
+                 by evidence: SendEvidence?) {
         self.sentAt = sentAt
         sentOn = .stamping(sentAt)
         self.gmailThreadID = gmailThreadID
         self.messageID = messageID
+        self.gmailMessageID = gmailMessageID
         establishedBy = evidence
         unconfirmedSince = nil
         threadAskedFor = nil
@@ -249,8 +271,14 @@ enum SentMessages {
     static func everyRow(in context: ModelContext) throws -> [SentMessage] {
         try context.fetch(FetchDescriptor<SentMessage>())
     }
+
+    /// Gmail's id of every message any row in the store holds, which no message
+    /// found in the Sent folder is taken for another send by (ovation#1165).
+    static func recordedGmailIDs(in context: ModelContext) throws -> RecordedGmailIDs {
+        RecordedGmailIDs(try everyRow(in: context).map(\.gmailMessageID))
+    }
 }
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV18.SentMessage
+typealias SentMessage = OvationSchemaV19.SentMessage
