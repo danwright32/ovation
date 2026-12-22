@@ -63,7 +63,7 @@ struct AskingPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             if let title = content.title {
                 Text(title)
-                    .font(.system(size: 21, design: .serif))
+                    .typeStyle(.panelTitle)
                     .foregroundStyle(OvationPalette.ink)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 16)
