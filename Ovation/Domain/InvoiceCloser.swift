@@ -69,8 +69,10 @@ enum CancelledInvoiceMoney: Equatable, Sendable {
 enum CancellationRefusal: Error, Equatable {
     /// The income was reported on a return that has been filed.
     case fromAPriorTaxYear(year: Int)
-    /// Money stands against it, a payment or held money applied. Refunds happen
-    /// only with deposits, so it is corrected by editing and resending instead.
+    /// Money stands against a sent invoice, a payment or held money applied.
+    /// Refunds happen only with deposits, so it is corrected by editing and
+    /// resending instead. A numbered draft never sent is asked about its deposit
+    /// in the deposit panel and never refused this way (ovation#946).
     case paidAgainst(amount: Money)
     /// An unnumbered draft never sent. Deleting is the word for that (ovation#150,
     /// PRD 1b).

@@ -3,7 +3,8 @@ import SwiftData
 import Testing
 
 /// ovation#96 and ovation#692, PRD 1b and 14o. What the Delete this draft panel
-/// says, asks and hands the delete, as values, with no view drawn.
+/// says, asks and hands the delete, as values, with no view drawn, and what the
+/// same panel says when it cancels a numbered draft never sent (ovation#946).
 ///
 /// THE SENTENCES ARE THE SETTLED DESIGN'S, `docs/design/settled/delete-with-deposit.html`
 /// decisions D1 to D6, and its fixture is the one drawn here: Cedar Hill, a $500.00
