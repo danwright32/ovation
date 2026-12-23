@@ -501,8 +501,6 @@ final class InvoiceScreenPresenter {
     /// entry on the same test.
     let deletingTheTest: DeletingTheTest?
 
-    /// What a cancelled invoice says above its lines, "Cancelled 3 Oct 2026": the
-    /// fact and the day, nothing else (Dan, ovation#47). Nil on any other invoice.
     let cancelledBand: String?
 
     /// A cancelled invoice has no foot, because neither its dates nor its actions

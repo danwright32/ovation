@@ -302,9 +302,6 @@ struct ShellView: View {
     /// confirmation, with the sentence naming what it does to that invoice.
     @State private var settling: Settling?
     @State private var saidOnTheList: String?
-    /// The same, said on the client's page an invoice opened there returned to,
-    /// with whose page that is (ovation#1022). Dropped also when another client
-    /// is picked or the window leaves Clients.
     @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
 
     /// What a destination with no screen behind it says about itself. A constant
