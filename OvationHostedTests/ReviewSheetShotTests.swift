@@ -115,7 +115,8 @@ struct ReviewSheetShotTests {
                 let presenter = try ReviewSampleWorld.presenter(for: .ordinary)
                 let page = InvoicePage()
                 try presenter.show(on: page)
-                let floating = FloatingSheet(below: ShellView.titleBarHeight, dim: .deep) {
+                let floating = FloatingSheet(below: ShellView.titleBarHeight, dim: .deep, reach: .container,
+                                             place: .centered, lift: .sheet) {
                     ReviewSheet(presenter: presenter, page: page, close: {})
                 }
                 let name = "20-floating-\(Int(size.width))x\(Int(size.height))-"

@@ -346,11 +346,6 @@ struct InvoiceScreenView: View {
         .background(OvationPalette.background)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .overlay {
-            // FLOATING, never a system sheet, which would hang from the title bar
-            // (PRD 48a). Delete this draft, the asking panel, the line panel and a
-            // date panel reach the whole window, as their settled designs draw them.
-            // The payment sheet and the new service type panel reach this screen
-            // alone.
             if let deletion, deletion.isOpen,
                let facts = deletion.cancels ? presenter.cancelling?.deposit : presenter.deletion {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
@@ -542,38 +537,26 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// The asking panel as this screen floats it: over the whole window, on the
-    /// veil its settled designs draw, closing on Escape only where the panel allows.
-    /// Named so the design score draws the same composition the screen does.
     static func askingSheet(_ asking: AskingControls) -> some View {
-        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
-                      lift: .panel, escape: asking.escape) {
+        InvoicePanel(.asking, escape: asking.escape) {
             AskingPanel(content: asking.panel, press: asking.press)
         }
     }
 
     static func newTypeSheet(name: Binding<String>, usual: Binding<String>, refused: String?,
                              create: @escaping () -> Void, cancel: @escaping () -> Void) -> some View {
-        FloatingSheet(below: 0, escape: cancel) {
+        InvoicePanel(.newType, escape: cancel) {
             NewServiceTypePanel(name: name, usual: usual, refused: refused, create: create, cancel: cancel)
         }
     }
 
-    /// The panel that changes one written line of a correction, as this screen
-    /// floats it: over the asking panel's own veil, which its settled design draws
-    /// it on. Named so the design score draws the same composition the screen does.
-    ///
-    /// IT LEAVES THE PANEL OPEN ON SAVE AND ON REMOVE: whoever hears the corrector's
-    /// answer closes it once the change is saved, and hands a refusal back as
-    /// `refused`.
     static func lineSheet(_ line: InvoiceScreenPresenter.LineChange,
                           types: [InvoiceScreenPresenter.ServiceChoice],
                           refused: String? = nil,
                           change: @escaping (CorrectionChange) -> Void,
                           close: @escaping () -> Void,
                           edited: @escaping () -> Void = {}) -> some View {
-        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
-                      lift: .panel, escape: close) {
+        InvoicePanel(.asking, escape: close) {
             CorrectionLinePanel(
                 line: line, types: types, refused: refused,
                 save: { type, priced in
@@ -603,13 +586,8 @@ struct InvoiceScreenView: View {
                                    close: close, edited: edited))
     }
 
-    /// A date panel as this screen floats it, whichever date it asks for: on the
-    /// asking panel's veil over the whole window, its top where the settled design
-    /// puts it. Named so the design score and the hosted tests draw the
-    /// composition the screen does.
     static func dateSheet(_ panel: AnotherDatePanel) -> some View {
-        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(56), lift: .panel,
-                      escape: panel.close) { panel }
+        InvoicePanel(.date, escape: panel.close) { panel }
     }
 
     // MARK: asking for a date

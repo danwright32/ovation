@@ -19,7 +19,6 @@ struct NewServiceTypePanel: View {
             TextField("", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .typeFace(.row)
-                .frame(width: 280)
                 .accessibilityLabel("Name")
             Text("What it usually charges, if it has a usual amount")
                 .typeFace(.small)
@@ -27,7 +26,6 @@ struct NewServiceTypePanel: View {
             TextField("", text: $usual)
                 .textFieldStyle(.roundedBorder)
                 .typeFace(.figureRow)
-                .frame(width: 280)
                 .accessibilityLabel("What it usually charges")
                 .onSubmit(create)
             if let refused {
@@ -35,23 +33,12 @@ struct NewServiceTypePanel: View {
                     .typeFace(.small)
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 280, alignment: .leading)
             }
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
-                Button("Cancel", action: cancel)
-                    .buttonStyle(WholeTarget())
-                    .foregroundStyle(OvationPalette.quiet)
-                Button("Create", action: create)
-                    .buttonStyle(WholeTarget())
-                    .font(OvationType.row.strong(if: InvoiceScreenView.canCreate(name)).font)
-                    .foregroundStyle(InvoiceScreenView.canCreate(name)
-                                     ? OvationPalette.accent : OvationPalette.faint)
-                    .disabled(!InvoiceScreenView.canCreate(name))
+                PanelButton("Cancel", .quiet, press: cancel)
+                PanelButton("Create", .accent, isOff: !InvoiceScreenView.canCreate(name), press: create)
             }
-            .typeFace(.row)
         }
-        .padding(20)
-        .frame(minWidth: 344, alignment: .leading)
     }
 }
