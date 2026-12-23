@@ -94,6 +94,21 @@ struct HeldMoneyViewTests {
         #expect(asked.applied.isEmpty)
     }
 
+    @Test("the applied line's Remove is drawn semibold, as the action word it is")
+    func removeIsDrawnSemibold() async throws {
+        let world = try Self.world(holding: Money(dollars: 500))
+        try await PaymentAllocator(modelContainer: world.container).placeHeldMoney(on: Self.today)
+        let view = InvoiceScreenView(presenter: try world.present(), close: {},
+                                     heldMoney: Asked().controls())
+
+        let words = try view.inspect().findAll(ActionWord.self).map { try $0.actualView() }
+            .filter { $0.word == "Remove" }
+        try #require(words.count == 1)
+        #expect(words[0].treatment == .action)
+        #expect(words[0].drawn == .action)
+        #expect(words[0].drawn.weight == 600)
+    }
+
     @Test("with two open invoices the offer says why, and Use it here hands back this invoice")
     func useItHereHandsBackTheInvoice() throws {
         let world = try Self.world(holding: Money(dollars: 500), alsoOpen: 1)

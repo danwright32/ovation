@@ -71,7 +71,7 @@ struct AddingLineRow: View {
             // screen has not been given is never drawn as one.
             TextField("", text: $line.amount)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13.5, design: .monospaced))
+                .typeFace(.figureRow)
                 .multilineTextAlignment(.trailing)
                 .frame(width: columns.amount)
                 .accessibilityLabel("Amount")
@@ -146,7 +146,7 @@ struct TypeChooser: View {
                     .fill(OvationPalette.faint)
                     .frame(width: 8, height: 5)
             }
-            .font(.system(size: 13.5))
+            .typeFace(.row)
             .foregroundStyle(OvationPalette.soft)
             .padding(.horizontal, 8)
             .padding(.vertical, 1)

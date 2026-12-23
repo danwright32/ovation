@@ -28,7 +28,7 @@ struct ClientFact<Value: View>: View {
             value
             Spacer(minLength: 0)
         }
-        .font(.system(size: 13.5))
+        .typeFace(.row)
     }
 }
 
@@ -68,18 +68,13 @@ struct ClientUsedBefore: View {
                             if saving == line.address {
                                 ClientsView.savingWord
                             } else {
-                                // THE ADDRESS GIVES WAY, in its middle: the system face
-                                // draws a found line wider than the settled 428 point
-                                // column, and only the address stays readable cut short.
-                                // Remove outranks the count, so a column too narrow for
-                                // both still keeps the control whole.
                                 Text(line.said)
-                                    .font(.system(size: 12.5))
+                                    .typeFace(.detail)
                                     .foregroundStyle(OvationPalette.faint)
                                     .lineLimit(1)
                                     .modifier(ReportsPlacement(key: .said(line.address), in: Self.space, to: placed))
                                     .layoutPriority(1)
-                                ActionWord(word: "Remove", size: 12.5,
+                                ActionWord(word: "Remove", style: .detail,
                                            press: pressRemove.map { press in { press(line.address) } },
                                            spoken: "Remove \(line.address)")
                                     .modifier(ReportsPlacement(key: .remove(line.address), in: Self.space, to: placed))
@@ -107,12 +102,12 @@ struct ClientUsedBefore: View {
     private func asking(_ line: ClientsPresenter.PastAddress) -> some View {
         let question = HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(line.asking)
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .firstTextBaseline, spacing: 12) {
-                ActionWord(word: "Remove", size: 12.5, press: confirm, spoken: "Remove \(line.address)")
-                ActionWord(word: "Keep", size: 12.5, press: keep)
+                ActionWord(word: "Remove", style: .detail, press: confirm, spoken: "Remove \(line.address)")
+                ActionWord(word: "Keep", style: .detail, press: keep)
             }
         }
         return ViewThatFits(in: .horizontal) {

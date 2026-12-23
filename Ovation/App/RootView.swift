@@ -214,7 +214,7 @@ struct LaunchNoticeView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(problem.sentence)
-                .font(.headline)
+                .typeFace(.bodyStrong)
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 12) {
@@ -240,7 +240,7 @@ struct ProblemsListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Problems").font(.title3)
+            Text("Problems").typeFace(.panelTitle)
 
             if problems.isEmpty {
                 Text(Self.nothingWrong).foregroundStyle(.secondary)
@@ -285,7 +285,7 @@ struct RunningExportView: View {
                     .environment(\.colorScheme, onRail ? .dark : scheme)
                 if onRail {
                     Text(sentence(at: context.date))
-                        .font(.system(size: 11.5))
+                        .typeFace(.note)
                         .foregroundStyle(OvationPalette.railFault)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
@@ -321,7 +321,7 @@ struct StartingView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(OvationBuild.displayName)
-                .font(.title2)
+                .typeFace(.panelTitle)
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
                 Text(progress.sentence)
@@ -331,7 +331,7 @@ struct StartingView: View {
             // this whole surface exists to replace.
             if progress.isTakingLongerThanExpected {
                 Text("This is taking longer than usual. Ovation is still working.")
-                    .font(.callout)
+                    .typeFace(.small)
                     .foregroundStyle(.secondary)
             }
         }

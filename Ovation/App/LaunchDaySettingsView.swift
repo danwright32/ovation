@@ -30,12 +30,12 @@ struct LaunchDaySettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Launch day").font(.headline)
+                Text("Launch day").typeFace(.bodyStrong)
                     .accessibilityAddTraits(.isHeader)
                 // THE DOMAIN, said once (L604): what the day decides, which the
                 // reader cannot know from the control.
                 Text(LaunchCutoff.whatTheDayDecides)
-                    .font(.callout)
+                    .typeFace(.small)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
@@ -62,7 +62,7 @@ struct LaunchDaySettingsView: View {
             // day, "confirmed as 8 Oct" beside "Confirm 1 Oct" reads as the new day
             // being confirmed (L680).
             if let outcome, chosen == cutoff.confirmed {
-                Text(outcome).font(.callout).foregroundStyle(.secondary)
+                Text(outcome).typeFace(.small).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
@@ -84,10 +84,10 @@ struct LaunchDaySettingsView: View {
         let said = Self.status(for: cutoff)
         if cutoff.confirmed == nil {
             Label(said, systemImage: "exclamationmark.triangle.fill")
-                .font(.caption)
+                .typeFace(.tiny)
                 .foregroundStyle(.orange)
         } else {
-            Text(said).font(.caption).foregroundStyle(.secondary)
+            Text(said).typeFace(.tiny).foregroundStyle(.secondary)
         }
     }
 

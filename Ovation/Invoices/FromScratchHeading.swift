@@ -49,7 +49,7 @@ struct FromScratchHeading: View {
                 if let clients = head.clients {
                     ActionWord(word: head.clientIsChosen
                                    ? "Change" : InvoiceListPresenter.Action.chooseAClient,
-                               size: 13,
+                               style: .body,
                                press: { clientsAreOpen.toggle() },
                                spoken: head.clientIsChosen ? "Change the client" : "Choose a client")
                         .fixedSize()
@@ -59,15 +59,15 @@ struct FromScratchHeading: View {
                 }
             }
             HStack(alignment: .firstTextBaseline, spacing: 0) {
-                ActionWord(word: head.kind ?? "Choose a kind", size: 13,
+                ActionWord(word: head.kind ?? "Choose a kind", style: .body,
                            press: { kindsAreOpen.toggle() },
                            spoken: head.kind.map { "Kind, \($0)" } ?? "Choose a kind")
                     .popover(isPresented: $kindsAreOpen, arrowEdge: .bottom) { kindList }
                 Text(", ")
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .foregroundStyle(OvationPalette.quiet)
                     .accessibilityHidden(true)
-                ActionWord(word: head.workDay ?? "Set the date of the work", size: 13, press: askForTheDate,
+                ActionWord(word: head.workDay ?? "Set the date of the work", style: .body, press: askForTheDate,
                            spoken: head.workDay.map { "Date of the work, \($0)" }
                                ?? "Set the date of the work")
             }

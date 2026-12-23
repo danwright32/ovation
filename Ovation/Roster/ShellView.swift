@@ -640,12 +640,12 @@ struct ShellView: View {
     private var card: some View {
         VStack(alignment: .leading, spacing: 5) {
             Text("Needs you")
-                .font(.system(size: 10, weight: .bold))
+                .typeFace(.railLabel)
                 .textCase(.uppercase)
                 .kerning(1.3)
                 .foregroundStyle(OvationPalette.railCardHeading)
             Text("Nothing waiting")
-                .font(.system(size: 12.5))
+                .typeFace(.detail)
                 .foregroundStyle(OvationPalette.railCardLine)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -664,7 +664,7 @@ struct ShellView: View {
         } label: {
             HStack(spacing: 8) {
                 Text(destination.title)
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .foregroundStyle(isHere ? OvationPalette.railOnText : OvationPalette.railItem)
                 Spacer()
                 if !destination.isBuilt {
@@ -672,7 +672,7 @@ struct ShellView: View {
                     // present and silent is a dead control nobody can ask about,
                     // and one that is simply absent teaches nothing (L49, L109).
                     Text(Self.notBuiltMark)
-                        .font(.system(size: 10.5))
+                        .typeFace(.tiny)
                         .foregroundStyle(OvationPalette.railDim)
                 }
             }
@@ -721,7 +721,7 @@ struct ShellView: View {
                 if let more = RailFoot.moreSentence(lines.more) {
                     // A CONTROL LIKE READ (Dan, 2026-09-26): what it opens lists every
                     // open thing, so nothing past the first two is out of reach.
-                    ActionWord(word: more, size: RailFoot.textSize,
+                    ActionWord(word: more, style: RailFoot.readStyle,
                                press: { shell.readEverything() },
                                ground: .rail, spoken: "Read all \(problems.open.count) open")
                         .popover(isPresented: readingEverythingBinding, arrowEdge: .trailing) {
@@ -729,7 +729,7 @@ struct ShellView: View {
                         }
                 }
                 Text(RailFoot.onlyWhileOpen)
-                    .font(.system(size: 11.5))
+                    .typeFace(.note)
                     .foregroundStyle(OvationPalette.railDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1314,7 +1314,7 @@ struct ShellView: View {
     /// and a client's page's alike, reserved at the foot rather than laid over rows.
     private func footSentence(_ said: String, id: String) -> some View {
         Text(said)
-            .font(.system(size: 12.5))
+            .typeFace(.detail)
             .foregroundStyle(OvationPalette.ink)
             .padding(.horizontal, 24)
             .padding(.vertical, 10)
@@ -1460,7 +1460,7 @@ struct ShellView: View {
                     .typeStyle(.pageTitle)
                     .foregroundStyle(OvationPalette.ink)
                 Text("This screen has not been built yet.")
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .foregroundStyle(OvationPalette.soft)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1477,7 +1477,7 @@ struct ShellView: View {
                 .foregroundStyle(OvationPalette.ink)
             Text("No client's details can be seen or corrected until this is fixed. "
                  + "What went wrong is at the foot of the rail.")
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.soft)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1495,7 +1495,7 @@ struct ShellView: View {
                 .foregroundStyle(OvationPalette.ink)
             Text("Nothing can be sent, chased or marked paid until this is fixed. "
                  + "What went wrong is at the foot of the rail.")
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.soft)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -1510,7 +1510,8 @@ struct ShellView: View {
 enum RailFoot {
     /// The most open things named before the rest become "and N more".
     static let most = 2
-    static let textSize: CGFloat = 12.5
+    static let nameStyle: OvationType = .faultName
+    static let readStyle: OvationType = .detail
     /// The space between a name and its Read, the design record's `gap: 8px`.
     static let gap: CGFloat = 8
     static let readWord = "Read"
@@ -1643,11 +1644,11 @@ struct RailFootLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(name)
-                .font(.system(size: RailFoot.textSize, weight: .bold))
+                .typeFace(RailFoot.nameStyle)
                 .foregroundStyle(OvationPalette.railFault)
                 .lineLimit(1)
             Spacer(minLength: RailFoot.gap)
-            ActionWord(word: RailFoot.readWord, size: RailFoot.textSize, press: read,
+            ActionWord(word: RailFoot.readWord, style: RailFoot.readStyle, press: read,
                        ground: .rail, spoken: "\(RailFoot.readWord): \(name)")
                 .popover(isPresented: $isReading, arrowEdge: .trailing) { reading }
         }
@@ -1664,12 +1665,11 @@ struct FootReading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(sentence)
-                .font(.system(size: 13))
+                .typeFace(.body, linesApart: 2)
                 .foregroundStyle(OvationPalette.ink)
-                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            ActionWord(word: RailFoot.readIt, size: 13, press: done)
+            ActionWord(word: RailFoot.readIt, style: .body, press: done)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -1701,15 +1701,14 @@ struct FootReadingList: View {
                         // Headed by the name the foot calls it, as the design record
                         // draws the list (rules/rail-foot.js, PRD 44f).
                         Text(name)
-                            .font(.system(size: 13, weight: .bold))
+                            .typeFace(.railName)
                             .foregroundStyle(OvationPalette.ink)
                         Text(RailFoot.sentence(for: members))
-                            .font(.system(size: 13))
+                            .typeFace(.body, linesApart: 2)
                             .foregroundStyle(OvationPalette.ink)
-                            .lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
-                        ActionWord(word: RailFoot.readIt, size: 13,
+                        ActionWord(word: RailFoot.readIt, style: .body,
                                    press: { members.forEach(read) },
                                    spoken: "\(RailFoot.readIt): \(name)")
                     }

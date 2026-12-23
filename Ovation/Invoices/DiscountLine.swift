@@ -42,13 +42,13 @@ struct DiscountLine: View {
         HStack(spacing: 7) {
             Spacer(minLength: 0)
             Text("Discount")
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.quiet)
             unit("%", wanted: true)
             unit("$", wanted: false)
             TextField("", text: $value)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13, design: .monospaced))
+                .typeFace(.figure)
                 .multilineTextAlignment(.trailing)
                 .frame(width: 64)
                 .accessibilityLabel("Discount value")
@@ -64,7 +64,7 @@ struct DiscountLine: View {
                 }
             Button("Remove", action: remove)
                 .buttonStyle(WholeTarget())
-                .font(.system(size: 11.5))
+                .typeFace(.note)
                 .foregroundStyle(OvationPalette.faint)
         }
         .frame(width: width, alignment: .trailing)

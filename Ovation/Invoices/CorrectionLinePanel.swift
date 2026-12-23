@@ -105,7 +105,7 @@ struct CorrectionLinePanel: View {
             // The date panel's sentence for a refusal, above the words it answers.
             if let refused {
                 Text(refused)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 12)
@@ -113,7 +113,7 @@ struct CorrectionLinePanel: View {
             HStack(spacing: 14) {
                 Button("Remove the line", action: remove)
                     .buttonStyle(WholeTarget())
-                    .fontWeight(.semibold)
+                    .font(OvationType.rowStrong.font)
                     .foregroundStyle(AskingPanel.color(of: .destructive))
                 Spacer(minLength: 0)
                 Button("Cancel", action: close)
@@ -123,12 +123,12 @@ struct CorrectionLinePanel: View {
                 // type panel's Create is.
                 Button("Save", action: commit)
                     .buttonStyle(WholeTarget())
-                    .fontWeight(priced == nil ? .regular : .semibold)
+                    .font(OvationType.row.strong(if: priced != nil).font)
                     .foregroundStyle(priced == nil ? OvationPalette.faint
                                                    : AskingPanel.color(of: .accent))
                     .disabled(priced == nil)
             }
-            .font(.system(size: 13.5))
+            .typeFace(.row)
         }
         .padding(.top, 16)
         .padding(.horizontal, 18)
@@ -158,7 +158,7 @@ struct CorrectionLinePanel: View {
             }
             .padding(.bottom, 10)
             Text(workedOut)
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.soft)
                 .padding(.bottom, 16)
         }
@@ -175,14 +175,14 @@ struct CorrectionLinePanel: View {
     private func field(_ text: Binding<String>, spoken: String) -> some View {
         TextField("", text: text)
             .textFieldStyle(.roundedBorder)
-            .font(.system(size: 13.5, design: .monospaced))
+            .typeFace(.figureRow)
             .accessibilityLabel(spoken)
             .onSubmit(commit)
     }
 
     private func label(_ words: String) -> some View {
         Text(words)
-            .font(.system(size: 12))
+            .typeFace(.small)
             .foregroundStyle(OvationPalette.quiet)
             .padding(.bottom, 5)
     }

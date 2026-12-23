@@ -49,7 +49,7 @@ struct InvoiceSettingsView: View {
                 // rather than an explanation of the boxes, and repeating it on each
                 // field would be three copies of one sentence.
                 Text("These appear at the foot of every invoice you send.")
-                    .font(.callout)
+                    .typeFace(.small)
                     .foregroundStyle(.secondary)
 
                 field("Payment instructions",
@@ -85,16 +85,16 @@ struct InvoiceSettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
             // A HEADING, AND SAID TO BE ONE, so the pane can be moved through by
             // heading as well as by control.
-            Text(title).font(.headline)
+            Text(title).typeFace(.bodyStrong)
                 .accessibilityAddTraits(.isHeader)
             // HIDDEN FROM THE CONTROL TREE BECAUSE THE BOX NOW CARRIES IT. Left
             // visible it is announced a second time, once as a loose sentence and
             // once as the box's hint, which is one fact said twice on one surface
             // (L605). The sighted reader still has it: this hides nothing on screen.
-            Text(help).font(.caption).foregroundStyle(.secondary)
+            Text(help).typeFace(.tiny).foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextEditor(text: text)
-                .font(.body)
+                .typeFace(.body)
                 .frame(minHeight: 58)
                 .padding(6)
                 .background(
@@ -124,7 +124,7 @@ struct InvoiceSettingsView: View {
                 // (L80, L287).
                 Label(Self.blockingSentence,
                       systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
+                    .typeFace(.tiny)
                     .foregroundStyle(.orange)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("\(title): \(Self.blockingSentence)")

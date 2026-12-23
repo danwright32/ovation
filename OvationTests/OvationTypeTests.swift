@@ -47,12 +47,105 @@ import Testing
         #expect(NSFont(name: "InstrumentSerif-Absent", size: 29) == nil)
     }
 
+    @Test("each body and figure style is the face, size and weight its design rule sets",
+          arguments: [
+            (OvationType.railLabel, OvationType.Face.text, 10.0, 700),
+            (.tiny, .text, 11.0, 400),
+            (.groupLabel, .text, 11.0, 700),
+            (.faultName, .text, 12.5, 700),
+            (.sentence, .text, 13.0, 400),
+            (.sentenceStrong, .text, 13.0, 600),
+            (.bodyMedium, .text, 13.0, 500),
+            (.railName, .text, 13.0, 700),
+            (.rowStrong, .text, 13.5, 600),
+            (.itemStrong, .text, 14.0, 600),
+            (.line, .text, 14.5, 400),
+            (.baseStrong, .text, 15.0, 600),
+            (.mark, .text, 16.0, 400),
+            (.step, .text, 17.0, 400),
+            (.largeWord, .text, 19.0, 500),
+            (.figureDetailStrong, .figures, 12.5, 600),
+            (.figureStrong, .figures, 13.0, 500),
+            (.figureRowStrong, .figures, 13.5, 500),
+            (.figureTotal, .figures, 15.5, 500),
+          ])
+    func bodyAndFigureStyles(_ style: OvationType, _ face: OvationType.Face, _ size: Double, _ weight: Int) {
+        #expect(style.face == face)
+        #expect(Double(style.size) == size)
+        #expect(style.weight == weight)
+    }
+
+    @Test("a figure at weight 600 is drawn in the bundled SemiBold, and a lighter one is not")
+    func semiBoldFigures() throws {
+        #expect(try #require(OvationType.figureDetailStrong.resolved()).fontName == "IBMPlexMono-SemiBold")
+        #expect(try #require(OvationType.figureStrong.resolved()).fontName == "IBMPlexMono-Medium")
+        #expect(try #require(OvationType.figureDetail.resolved()).fontName == "IBMPlexMono-Regular")
+    }
+
+    @Test("a style's stronger companion is the same face and size at weight 600",
+          arguments: [(OvationType.detail, OvationType.action), (.body, .bodyStrong), (.sentence, .sentenceStrong),
+                      (.row, .rowStrong), (.item, .itemStrong), (.base, .baseStrong),
+                      (.figureDetail, .figureDetailStrong)])
+    func strongCompanion(_ plain: OvationType, _ strong: OvationType) {
+        #expect(plain.strong == strong)
+        #expect(strong.weight == 600)
+        #expect(strong.size == plain.size)
+        #expect(strong.face == plain.face)
+        #expect(strong.lineHeight == plain.lineHeight)
+    }
+
+    @Test("a style the designs draw no heavier word in is its own stronger companion",
+          arguments: [OvationType.note, .small, .tiny])
+    func noStrongerCompanion(_ style: OvationType) {
+        #expect(style.strong == style)
+    }
+
+    @Test("a sentence in a panel is set on the tighter line its design gives it")
+    func sentenceLine() {
+        #expect(OvationType.sentence.lineHeight == 1.45)
+        #expect(OvationType.sentenceStrong.lineHeight == 1.45)
+        #expect(OvationType.body.lineHeight == 1.55)
+        #expect(OvationType.mark.lineHeight == 1)
+        #expect(OvationType.step.lineHeight == 1)
+    }
+
+    @Test("no two styles are the same face, size, weight and line height")
+    func noTwoStylesAlike() {
+        let drawn = OvationType.allCases.map { "\($0.face) \($0.size) \($0.weight) \($0.lineHeight)" }
+        #expect(Set(drawn).count == drawn.count)
+    }
+
+    @Test("the line a style stands in for the system's is the system face's own at that size",
+          arguments: [(OvationType.body, 16.0), (.small, 15.0), (.label, 13.0)])
+    func systemLine(_ style: OvationType, _ tall: Double) {
+        #expect(Double(style.systemLine) == tall)
+    }
+
     @Test("a missing face file is refused by its file name", arguments: OvationFonts.allFiles)
     func aMissingFileIsRefused(_ missing: String) throws {
         let folder = try Self.folderWithout(missing)
         defer { try? FileManager.default.removeItem(at: folder) }
         #expect(throws: OvationFonts.Refusal.fontUnreadable(missing)) {
             try OvationFonts.register(folder: folder)
+        }
+    }
+
+    @Test("a folder that is refused registers none of its faces, so deleting it leaves no face behind")
+    func aRefusedFolderRegistersNothing() throws {
+        let missing = try #require(OvationFonts.allFiles.last)
+        let folder = try Self.folderWithout(missing)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(throws: OvationFonts.Refusal.fontUnreadable(missing)) {
+            try OvationFonts.register(folder: folder)
+        }
+        let present = OvationFonts.allFiles.filter { $0 != missing }
+        #expect(present.count == OvationFonts.allFiles.count - 1)
+        for name in present {
+            var error: Unmanaged<CFError>?
+            let wasRegistered = CTFontManagerUnregisterFontsForURL(folder.appending(path: name) as CFURL, .process, &error)
+            let code = error.map { CFErrorGetCode($0.takeRetainedValue()) }
+            #expect(!wasRegistered, "\(name) was registered from the refused folder")
+            #expect(code == CTFontManagerError.notRegistered.rawValue, "\(name) was refused for another reason: \(String(describing: code))")
         }
     }
 

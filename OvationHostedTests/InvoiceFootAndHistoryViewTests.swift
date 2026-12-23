@@ -142,7 +142,7 @@ struct InvoiceFootAndHistoryViewTests {
 
     @MainActor
     static var dateLine: CGFloat {
-        unwrapped(Text("Dated").font(DueDateControl.font)).height
+        unwrapped(Text("Dated").typeFace(DueDateControl.dateStyle)).height
     }
 
     @Test("the date's reading sees a wrapped date: squeezed to 120 points it is taller than one line of its type")
@@ -609,9 +609,9 @@ struct InvoiceFootAndHistoryViewTests {
             .filter { $0.word == InvoiceHistory.openPDFWord }
         try #require(words.count == 2)
         for word in words {
-            #expect(word.size == 11.5)
+            #expect(word.style == .note)
             #expect(word.treatment == .heldBack)
-            #expect(word.weight == .regular)
+            #expect(word.drawn == .note)
             #expect(word.ink == OvationPalette.accent)
         }
     }
@@ -682,7 +682,7 @@ struct InvoiceFootAndHistoryViewTests {
             .find(viewWithAccessibilityIdentifier: InvoiceScreenView.historyPaneID)
             .findAll(ActionWord.self).map { try $0.actualView() }.first { $0.word == "Try again" })
         #expect(word.treatment == .heldBack)
-        #expect(word.size == 11.5)
+        #expect(word.style == .note)
     }
 
     @Test("with nothing to open a file with, Open PDF is drawn and cannot be pressed")
