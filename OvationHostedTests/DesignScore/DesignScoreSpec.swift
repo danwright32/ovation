@@ -103,7 +103,56 @@ struct DesignScoreSpec {
               let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw refuse("the chrome picture \(chromeURL.path) could not be read")
         }
+        guard let stray = Self.strayPixels(in: picture, slot: slot, window: window, radius: windowRadius) else {
+            throw refuse("the chrome picture \(chromeURL.path) could not be read inside its slot")
+        }
+        if stray.count > 0 {
+            throw refuse("its chrome picture holds \(stray.count) pixels unlike the rest of its slot, the first at "
+                + "(\(stray.firstX), \(stray.firstY)), so the build would be drawn over a saved picture of the screen "
+                + "it is scored against. Empty that area in the chrome picture and draw the live screen there (ovation#1193)")
+        }
         chrome = picture
+    }
+
+    private static func strayPixels(in picture: CGImage, slot: CGRect, window: CGRect, radius: CGFloat)
+        -> (count: Int, firstX: Int, firstY: Int)? {
+        let (left, top, wide, high) = (Int(slot.minX), Int(slot.minY), Int(slot.width), Int(slot.height))
+        guard let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let cropped = picture.cropping(to: CGRect(x: left, y: top, width: wide, height: high)),
+              cropped.width == wide, cropped.height == high else { return nil }
+        var pixels = [UInt32](repeating: 0, count: wide * high)
+        let drawn = pixels.withUnsafeMutableBytes { buffer -> Bool in
+            guard let context = CGContext(data: buffer.baseAddress, width: wide, height: high, bitsPerComponent: 8,
+                                          bytesPerRow: wide * 4, space: srgb,
+                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+            context.draw(cropped, in: CGRect(x: 0, y: 0, width: wide, height: high))
+            return true
+        }
+        guard drawn else { return nil }
+        let corner = Int(radius.rounded(.up))
+        func inACorner(_ x: Int, _ y: Int) -> Bool {
+            (x < Int(window.minX) + corner || x >= Int(window.maxX) - corner)
+                && (y < Int(window.minY) + corner || y >= Int(window.maxY) - corner)
+        }
+        var blank: UInt32?
+        var count = 0
+        var first = (x: 0, y: 0)
+        pixels.withUnsafeBufferPointer { row in
+            for y in 0..<high {
+                for x in 0..<wide where !inACorner(left + x, top + y) {
+                    let pixel = row[y * wide + x]
+                    guard let wanted = blank else {
+                        blank = pixel
+                        continue
+                    }
+                    if pixel != wanted {
+                        if count == 0 { first = (left + x, top + y) }
+                        count += 1
+                    }
+                }
+            }
+        }
+        return (count, first.x, first.y)
     }
 
     /// The committed fixture, decoded as the screen's own data.

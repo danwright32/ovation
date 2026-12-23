@@ -1,25 +1,3 @@
-// ovation#96 and ovation#692. The Delete this draft panel as built, drawn for the
-// design match score against docs/design/settled/delete-with-deposit.html:
-//
-//     bash scripts/design-score.sh delete-with-deposit
-//
-// DRAWN FROM A STORE, NOT FROM THE FIXTURE'S OWN WORDS. The fixture is seeded into
-// a store as the records it describes, a client, a draft and a deposit paid toward
-// it, and the panel is drawn from what the invoice screen reads back. So a fact
-// the design draws and the app keeps nowhere is scored as the difference it is,
-// rather than handed to the panel by the test. The fixture's `clientShort` is the
-// one such fact: a `Client` has a name and no shorter one.
-//
-// TWO SPEC FILES, ONE FIXTURE. settled.json is the round's own, and names the
-// chrome as HTML and its slot as an element, which a SwiftUI snapshot cannot draw.
-// built.json names the same window as a picture, drawn from the settled file with
-// the round's slot emptied, and the slot as the rectangle the invoice screen
-// covers. Both name fixture.json, and the first test holds them to that.
-//
-// THE PANEL REACHES THE WHOLE WINDOW, as the design draws it: the veil over the
-// rail and the title bar too, and the panel centered on the window, 64 points
-// below its top. built.json names the window in the chrome picture, so the panel
-// drawn in the slot finds it as it finds ShellView's window in the app.
 import Foundation
 import SwiftData
 import SwiftUI
@@ -115,6 +93,59 @@ struct DeleteWithDepositDesignScoreTests {
             throw Unseedable(description: "the invoice screen offers no delete for the seeded draft")
         }
         return deletion
+    }
+
+    enum BehindThePanel {
+        case waitingOnTheTimes, timed
+    }
+
+    static let behindThePanel = BehindThePanel.waitingOnTheTimes
+
+    static func screenBehindThePanel(_ fixture: DeleteWithDepositFixture,
+                                     _ state: BehindThePanel = behindThePanel) throws -> InvoiceScreenView {
+        guard let comma = fixture.shoot.range(of: ", ", options: .backwards),
+              let shot = PaymentTerms.read(String(fixture.shoot[comma.upperBound...])),
+              let today = PaymentTerms.read(fixture.today),
+              let due = BusinessCalendar.day(forKey: "2026-09-12") else {
+            throw Unseedable(description: "the fixture's shoot or dates are not ones the app reads")
+        }
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let client = Client(name: fixture.client, taxStatus: .exempt)
+        context.insert(client)
+        let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: shot)
+        invoice.dueDate = due
+        context.insert(invoice)
+        let shoot = Shoot(name: String(fixture.shoot[..<comma.lowerBound]), when: .dayOnly(shot), venue: nil)
+        if state == .timed {
+            shoot.shotFrom = ClockTime("19:00")
+            shoot.shotUntil = ClockTime("20:30")
+        }
+        invoice.add(shoot)
+        let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                   describedAs: "Concert photography", for: shoot)
+        line.hours = nil
+        invoice.add(line)
+        try context.save()
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                               today: today, documentsRoot: nil)
+        return InvoiceScreenView(
+            presenter: presenter, close: {},
+            setTime: { _, _, _ in },
+            setDueDate: { _ in },
+            deletion: .init(delete: { _ in }, close: {}),
+            review: {},
+            history: .init(isOpen: false, marked: [], toggle: {}, openPDF: { _ in }))
+    }
+
+    static func built(_ panel: DeleteDraftPanel, over screen: InvoiceScreenView,
+                      in spec: DesignScoreSpec) -> AnyView {
+        spec.framed(
+            ZStack {
+                screen
+                panel
+            }
+        )
     }
 
     private static func panel(_ facts: DraftDeletion, _ variant: Variant?) -> DeleteDraftPanel {
@@ -223,6 +254,25 @@ struct DeleteWithDepositDesignScoreTests {
         #expect(part.delete == "Delete and record the refund")
     }
 
+    @Test("the score draws the live draft under the panel, its line waiting on the times as the design draws it, and priced once timed")
+    func drawsTheLiveScreenUnderThePanel() throws {
+        let built = try DesignScoreSpec(Self.builtPath)
+        let fixture = try built.fixture(DeleteWithDepositFixture.self)
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let panel = Self.panel(try Self.facts(fixture, in: context), try Self.variants()["f1"])
+        #expect(Self.behindThePanel == .waitingOnTheTimes, "the score is drawn over a draft the settled design does not draw")
+        let waiting = try CancelInvoiceDesignScoreTests.footWords(under: Self.built(
+            panel, over: Self.screenBehindThePanel(fixture, .waitingOnTheTimes), in: built))
+        #expect(waiting.contains(fixture.client) && waiting.contains("Side by Side concert, 29 Aug 2026"),
+                "the screen under the panel reads \(waiting)")
+        #expect(waiting.contains("Needs the times") && !waiting.contains("375.00"),
+                "the screen under the panel reads \(waiting)")
+        let timed = try CancelInvoiceDesignScoreTests.footWords(under: Self.built(
+            panel, over: Self.screenBehindThePanel(fixture, .timed), in: built))
+        #expect(timed.contains("375.00") && !timed.contains("Needs the times"),
+                "the timed screen under the panel reads \(timed)")
+    }
+
     @Test("the Delete this draft panel as built, drawn for the design score")
     func matchesTheSettledDesign() throws {
         guard let folder = DesignScoreSpec.captureFolder else {
@@ -234,11 +284,12 @@ struct DeleteWithDepositDesignScoreTests {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let facts = try Self.facts(fixture, in: context)
         let variants = try Self.variants()
+        let screen = try Self.screenBehindThePanel(fixture)
         var unread: [String] = []
         try DesignScoreCapture.capture(
             folder: folder,
-            build: "DeleteDraftPanel",
-            view: { frame in built.framed(Self.panel(facts, variants[frame])) },
+            build: "InvoiceScreenView of a draft waiting on its times, under DeleteDraftPanel",
+            view: { frame in Self.built(Self.panel(facts, variants[frame]), over: screen, in: built) },
             checks: { frame in
                 do {
                     let drawn = try Drawn(Self.panel(facts, variants[frame]), facts: facts)

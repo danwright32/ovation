@@ -1,12 +1,12 @@
 {
   "chrome": {
     "captured": "chrome-f1.png",
-    "from": "frame f1 of docs/design/settled/correction-referral-credit.html, drawn by chrome-picture.mjs at 1112 wide with #reviewslot emptied",
+    "from": "frame f1 of docs/design/settled/correction-referral-credit.html, drawn by chrome-picture.mjs at 1112 wide with #reviewslot and the window's main area emptied",
     "slot": [
-      24,
-      24,
-      1064,
-      620
+      232,
+      62,
+      856,
+      582
     ],
     "window": [
       24,

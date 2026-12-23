@@ -1,25 +1,3 @@
-// Draws the two pictures the built side of the referral credit correction design score
-// is framed in.
-//
-//     node OvationHostedTests/DesignScore/CorrectionReferralCredit/chrome-picture.mjs
-//
-// This design's chromes are captured pages (sheet-chrome.html, the settled review and
-// send sheet's window, and invoice-chrome.html, the settled invoice window), and a
-// SwiftUI snapshot can only draw a picture's chrome. So the settled file's own frames
-// are drawn here, by the same Chromium the score's design side uses: f1 for the sheet
-// chrome and f2 for the invoice chrome, each with what the round drew in its slot
-// emptied, and that picture is what the snapshot draws around the app's own sheet or
-// screen.
-//
-// THE SHEET'S SLOT IS THE WHOLE WINDOW. The round's root holds the scrim and the sheet,
-// which place themselves against the window, as the app floats its review sheet over
-// the whole window. So with #reviewslot emptied the slot is the mock window's box.
-// The invoice's slot is #mainslot, below the title bar and beside the rail, measured
-// before it is emptied. Both windows are the mock window's own box and corner.
-//
-// Run it again whenever docs/design/settled/correction-referral-credit.html is settled
-// again. It reads that file and writes chrome-f1.png, chrome-f2.png, built-f1.json and
-// built-f2.json in this folder, nothing else.
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -33,8 +11,8 @@ const web = await import(pathToFileURL(join(tools, "capture-web.mjs")).href);
 
 const width = 1112;
 const pictures = [
-  { frame: "f1", slot: "reviewslot", wholeWindow: true },
-  { frame: "f2", slot: "mainslot", wholeWindow: false },
+  { frame: "f1", slot: "reviewslot", emptiesMain: true },
+  { frame: "f2", slot: "mainslot", emptiesMain: false },
 ];
 
 const playwright = web.loadPlaywright(web.findPlaywright({ repo }));
@@ -47,7 +25,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     await page.setContent(doc, { waitUntil: "load" });
     await web.settle(page, width);
-    const measured = await page.evaluate(({ slotID, wholeWindow }) => {
+    const measured = await page.evaluate(({ slotID, emptiesMain }) => {
       const boxOf = (element) => {
         const box = element.getBoundingClientRect();
         return [box.x + window.scrollX, box.y + window.scrollY, box.width, box.height];
@@ -55,17 +33,22 @@ try {
       const slot = document.getElementById(slotID);
       if (!slot || !slot.firstElementChild) return null;
       const win = slot.closest(".win") || document.querySelector(".win");
-      if (!win) return null;
+      const main = win && win.querySelector(".main");
+      if (!win || (emptiesMain && !main)) return null;
       const at = {
-        slot: wholeWindow ? boxOf(win) : boxOf(slot),
+        slot: emptiesMain ? boxOf(main) : boxOf(slot),
         window: boxOf(win),
-        radius: parseFloat(getComputedStyle(win).borderTopLeftRadius) || 0,
+        radius: parseFloat(getComputedStyle(win).borderTopLeftRadius),
       };
       slot.replaceChildren();
+      if (emptiesMain) main.replaceChildren();
       return at;
-    }, { slotID: picture.slot, wholeWindow: picture.wholeWindow });
+    }, { slotID: picture.slot, emptiesMain: picture.emptiesMain });
     if (!measured) {
-      throw new Error(`frame ${picture.frame} draws nothing in #${picture.slot}, or no .win holds it, so there is no slot to measure`);
+      throw new Error(`frame ${picture.frame} draws nothing in #${picture.slot}, or no .win holds it, or no .main to empty, so there is no slot to measure`);
+    }
+    if (!Number.isInteger(measured.radius)) {
+      throw new Error(`frame ${picture.frame}'s window corner radius reads ${measured.radius}, not a whole number of pixels a picture can name`);
     }
     for (const [name, box] of [["slot", measured.slot], ["window", measured.window]]) {
       if (box.some((n) => !Number.isInteger(n))) {
@@ -79,7 +62,7 @@ try {
     const built = {
       chrome: {
         captured: png,
-        from: `frame ${picture.frame} of docs/design/settled/correction-referral-credit.html, drawn by chrome-picture.mjs at ${width} wide with #${picture.slot} emptied`,
+        from: `frame ${picture.frame} of docs/design/settled/correction-referral-credit.html, drawn by chrome-picture.mjs at ${width} wide with #${picture.slot}${picture.emptiesMain ? " and the window's main area" : ""} emptied`,
         slot: measured.slot,
         window: measured.window,
         windowRadius: measured.radius,
