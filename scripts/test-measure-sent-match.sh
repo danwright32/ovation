@@ -345,7 +345,7 @@ check "and each says which message its own search found again (of 2)" \
     "$(grep -c -E '^(REMINDED|COPIED) BY OVATION [0-9]+: 1 in Sent, found again by the app.s own search: m[0-9]+$' <<< "$RESENDS_OUT")" "2"
 PASS_DOMAIN="$WORK/defaults/reminder-only"
 check "a reminder given without a copy records no pass for copies" \
-    "$(judge_on "$WORK/resends.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1201 >/dev/null 2>&1; echo $?):$(passes "$PASS_DOMAIN")" \
+    "$(status_or_words 0 judge_on "$WORK/resends.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1201):$(passes "$PASS_DOMAIN")" \
     "0:first-send reminder"
 for spec in "m reminded 1201:S+D+m a reminder its own search does not find" \
             "w reminded 1201:S+D+w a reminder whose search finds only another message" \
@@ -356,7 +356,7 @@ for spec in "m reminded 1201:S+D+m a reminder its own search does not find" \
     mailbox "$WORK/resend-$name.json" "$candidates" 1202:S
     PASS_DOMAIN="$WORK/defaults/resend-$name"
     check "$what is 1, and records nothing" \
-        "$(judge_on "$WORK/resend-$name.json" ${LISTS[@]+"${LISTS[@]}"} "--$flag" 1201 >/dev/null 2>&1; echo $?):$(passes "$PASS_DOMAIN")" "1:"
+        "$(status_or_words 1 judge_on "$WORK/resend-$name.json" ${LISTS[@]+"${LISTS[@]}"} "--$flag" 1201):$(passes "$PASS_DOMAIN")" "1:"
 done
 unset PASS_DOMAIN
 check_exit "a reminder of an invoice known not sent is 4" 4 judge --ovation 1201 --not-sent 1220 --reminded 1220
