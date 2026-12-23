@@ -91,10 +91,19 @@ let last = "greyhound sombrero concise precise initialism de minimis check story
 BRITISH="$WORK/british.swift"
 AMERICAN="$WORK/american.swift"
 ROWS="$(grep -c '' "$LIST")"
-awk -F '\t' '$1 == "ise" { printf "let w%d = \"%se %sing %sation\"\n", NR, $2, $2, $2; next }
-             { printf "let w%d = \"%s\"\n", NR, $2 }' "$LIST" > "$BRITISH"
-awk -F '\t' '$1 == "ise" { printf "let w%d = \"%se %sing %sation\"\n", NR, $3, $3, $3; next }
-             { printf "let w%d = \"%s\"\n", NR, $3 }' "$LIST" > "$AMERICAN"
+: > "$BRITISH"
+: > "$AMERICAN"
+ROW=0
+while IFS=$'\t' read -r KIND UK US; do
+    ROW=$((ROW + 1))
+    if [ "$KIND" = "ise" ]; then
+        printf 'let w%d = "%se %sing %sation"\n' "$ROW" "$UK" "$UK" "$UK" >> "$BRITISH"
+        printf 'let w%d = "%se %sing %sation"\n' "$ROW" "$US" "$US" "$US" >> "$AMERICAN"
+    else
+        printf 'let w%d = "%s"\n' "$ROW" "$UK" >> "$BRITISH"
+        printf 'let w%d = "%s"\n' "$ROW" "$US" >> "$AMERICAN"
+    fi
+done < "$LIST"
 ROOT="$(stage every-british)"
 cp "$BRITISH" "$ROOT/Ovation/Invoices/Planted.swift"
 OUT="$(run_check "$ROOT")"
