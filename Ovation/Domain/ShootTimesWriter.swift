@@ -71,10 +71,6 @@ enum ShootTimesRefusal: Error, Equatable {
 @ModelActor
 actor ShootTimesWriter {
 
-    /// Records when the shoot started, or clears it.
-    ///
-    /// A shorter shoot can return referral credit hours to the client's bank, and
-    /// that return is a ledger entry dated `day` (ovation#1006).
     func setStart(_ time: ClockTime?, on shootID: PersistentIdentifier,
                   on day: BusinessDate) async throws {
         try await write(shootID, on: day) { charges, id in try charges.settingStart(time, ofShoot: id) }

@@ -13,19 +13,31 @@
 # writer or a command takes its clock as a parameter WITH NO DEFAULT, so a call
 # site that hands it none fails to build, and a test hands it a fixed one.
 #
-# WHAT IS REFUSED, on any line outside the root, comments excepted (anything after
-# `//` on a line is not read, because a comment naming the defect is not the
-# defect):
+# WHAT IS REFUSED, on any line outside the root. A `//` comment is not read, since
+# a comment naming the defect is not the defect, but a `//` inside a string is
+# string, so a URL does not hide the rest of its line:
 #
 #   Date()  NSDate()         a read of the clock, a default or a `?? Date()` alike
 #   Date.init                passed as a function, which is the clock itself;
 #                            `Date.init(timeIntervalSince1970:)` and the like
 #                            build a fixed date and pass
-#   Date.now  `: .now`  `= .now`  `(.now`
-#                            the clock by name, written out or inferred
+#   .init()                  an inferred empty init, which for a Date is the
+#                            clock. The scan cannot infer a type, and no app
+#                            file wrote one when this was added, so any type is
+#                            refused: write the type's name, `Foo()`
+#   Date.now  .now           the clock by name, written out or inferred, in any
+#                            position: `?? .now`, `{ .now }`, `return .now`,
+#                            `[.now`, `? .now :`. A `.now` on a name, such as
+#                            `ContinuousClock.now` or `hand.now`, is not this one
 #   timeIntervalSinceNow     an interval from the clock, on either side
 #   Date.timeIntervalSinceReferenceDate  CFAbsoluteTimeGetCurrent
 #                            the clock as a number
+#   isDateInToday  isDateInYesterday  isDateInTomorrow
+#                            Calendar's own read of today
+#   style: .relative  .timer  .offset   .relative(
+#                            a Text or a format style that counts from now
+#   localizedString(for:     without `relativeTo:` on the line, which is now
+#   Timer.publish            each value it sends is the clock
 #   TimelineView             its context's date is the real clock; a screen that
 #                            needs a tick uses `EverySecond`, which hands its
 #                            content no date at all
@@ -35,10 +47,13 @@
 #   App/OvationApp.swift     the app root, the one place the real clock is read
 #   App/EverySecond.swift    TimelineView only: the one tick, which redraws its
 #                            content every second and passes it no date, so the
-#                            screen still reads the clock it was handed
+#                            screen still reads the clock it was handed. Held to
+#                            that here: in this file a named closure parameter,
+#                            `$0` or a `.date` read is refused, so the context
+#                            cannot reach the content
 #
-# OUT OF SCOPE, on purpose: `ContinuousClock` measures how long something took and
-# never a date, so no band, deadline or stamp can age by it.
+# OUT OF SCOPE, on purpose: `ContinuousClock` and `DispatchTime` measure how long
+# something took and never a date, so no band, deadline or stamp can age by them.
 #
 # ONE PASS OF AWK OVER EVERY FILE (L297), and its own count of the files it read
 # must match the files found, or the answer is CANNOT MEASURE: a scanner that
@@ -79,26 +94,41 @@ if [ "${#files[@]}" -eq 0 ]; then
 fi
 
 said="$(awk -v source="$SOURCE_DIR/" -v root="$ROOT_FILE" -v tick="$TICK_FILE" '
+    function code(text,    i, c, out, quoted) {
+        out = ""
+        quoted = 0
+        for (i = 1; i <= length(text); i++) {
+            c = substr(text, i, 1)
+            if (quoted && c == "\\") { out = out c substr(text, i + 1, 1); i++; continue }
+            if (c == "\"") quoted = !quoted
+            if (!quoted && c == "/" && substr(text, i + 1, 1) == "/") break
+            out = out c
+        }
+        return out
+    }
+    function refuse(form) { print relative ":" FNR ": " form }
     FNR == 1 {
         read++
         relative = substr(FILENAME, length(source) + 1)
     }
-    {
-        line = $0
-        cut = index(line, "//")
-        if (cut > 0) line = substr(line, 1, cut - 1)
-        if (relative != root) {
-            if (line ~ /(^|[^A-Za-z0-9_])(NS)?Date\(\)/) print relative ":" FNR ": Date()"
-            if (line ~ /(^|[^A-Za-z0-9_])Date\.init([^A-Za-z0-9_(]|\(\)|$)/) print relative ":" FNR ": Date.init"
-            if (line ~ /(^|[^A-Za-z0-9_])Date\.now([^A-Za-z0-9_]|$)/) print relative ":" FNR ": Date.now"
-            if (line ~ /[(:,=][[:space:]]*\.now([^A-Za-z0-9_(]|$)/) print relative ":" FNR ": .now"
-            if (line ~ /timeIntervalSinceNow/) print relative ":" FNR ": timeIntervalSinceNow"
-            if (line ~ /Date\.timeIntervalSinceReferenceDate|CFAbsoluteTimeGetCurrent/) print relative ":" FNR ": the clock as a number"
-            if (relative != tick && line ~ /(^|[^A-Za-z0-9_])TimelineView([^A-Za-z0-9_]|$)/) print relative ":" FNR ": TimelineView"
-        }
+    relative != root {
+        line = code($0)
+        if (line ~ /(^|[^A-Za-z0-9_])(NS)?Date\(\)/) refuse("Date()")
+        if (line ~ /(^|[^A-Za-z0-9_])Date\.init([^A-Za-z0-9_(]|\(\)|$)/) refuse("Date.init")
+        if (line ~ /(^|[^A-Za-z0-9_])\.init\(\)/) refuse(".init()")
+        if (line ~ /(^|[^A-Za-z0-9_])Date\.now([^A-Za-z0-9_]|$)/) refuse("Date.now")
+        if (line ~ /(^|[^A-Za-z0-9_])\.now([^A-Za-z0-9_(]|$)/) refuse(".now")
+        if (line ~ /timeIntervalSinceNow/) refuse("timeIntervalSinceNow")
+        if (line ~ /Date\.timeIntervalSinceReferenceDate|CFAbsoluteTimeGetCurrent/) refuse("the clock as a number")
+        if (line ~ /isDateIn(Today|Yesterday|Tomorrow)/) refuse("today by the calendar")
+        if (line ~ /style:[[:space:]]*\.(relative|timer|offset)([^A-Za-z0-9_]|$)|\.relative\(/) refuse("a time counted from now")
+        if (line ~ /localizedString\(for:/ && line !~ /relativeTo:/) refuse("a time counted from now")
+        if (line ~ /Timer\.publish/) refuse("Timer.publish")
+        if (relative != tick && line ~ /(^|[^A-Za-z0-9_])TimelineView([^A-Za-z0-9_]|$)/) refuse("TimelineView")
+        if (relative == tick && line ~ /\{[[:space:]]*[A-Za-z][A-Za-z0-9_]*[[:space:]]+in([^A-Za-z0-9_]|$)|\$0|\.date([^A-Za-z0-9_]|$)/) refuse("the tick handing on its date")
     }
     END { print "SCANNED " read }
-' "${files[@]}")"  # never empty: an empty list answered CANNOT MEASURE above
+' "${files[@]+"${files[@]}"}")"
 awk_status=$?
 
 if [ "$awk_status" -ne 0 ]; then

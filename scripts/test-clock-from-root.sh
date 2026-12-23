@@ -10,7 +10,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "clock from root tests" 44
+harness_begin "clock from root tests" 82
 
 TARGET="scripts/check-clock-from-root.sh"
 require_target "$TARGET"
@@ -34,6 +34,10 @@ let business = BusinessDate.stamping(day)
 let updated = BusinessDate()
 // comparing stored dates against Date() could never be tested
 init(now: @escaping () -> Date) { self.now = now }
+let link = "https://example.com" // Date() named in a comment after a string
+let handed = hand.now
+let said = RelativeDateTimeFormatter().localizedString(for: due, relativeTo: now())
+var face: some View { Text(due, style: .date) }
 SWIFT
     printf '%s' "$root"
 }
@@ -86,6 +90,56 @@ plant "the clock as a reference date number" \
 plant "a timeline outside the tick" \
     '    var body: some View { TimelineView(.periodic(from: since, by: 1)) { context in Text("\(context.date)") } }' \
     "TimelineView"
+
+plant "a fallback to the inferred clock" \
+    '    let when = stamped ?? .now' ".now"
+plant "a closure default returning the inferred clock" \
+    '    var now: () -> Date = { .now }' ".now"
+plant "a function returning the inferred clock" \
+    '    func at() -> Date { return .now }' ".now"
+plant "the inferred clock in a list" \
+    '    let days = [.now, due]' ".now"
+plant "the inferred clock in a choice" \
+    '    let day = late ? .now : due' ".now"
+plant "an inferred empty init of a date" \
+    '    let day: Date = .init()' ".init()"
+plant "today by the calendar" \
+    '    let today = Calendar.current.isDateInToday(due)' "today by the calendar"
+plant "yesterday by the calendar" \
+    '    let past = Calendar.current.isDateInYesterday(due)' "today by the calendar"
+plant "tomorrow by the calendar" \
+    '    let soon = Calendar.current.isDateInTomorrow(due)' "today by the calendar"
+plant "a relative text" \
+    '    var body: some View { Text(due, style: .relative) }' "a time counted from now"
+plant "a timer text" \
+    '    var body: some View { Text(due, style: .timer) }' "a time counted from now"
+plant "an offset text" \
+    '    var body: some View { Text(due, style: .offset) }' "a time counted from now"
+plant "a relative format style" \
+    '    let said = due.formatted(.relative(presentation: .named))' "a time counted from now"
+plant "a relative formatter with no reference date" \
+    '    let said = RelativeDateTimeFormatter().localizedString(for: due)' "a time counted from now"
+plant "a timer publisher" \
+    '    let ticks = Timer.publish(every: 1, on: .main, in: .common).autoconnect()' "Timer.publish"
+plant "a read after a string holding two slashes" \
+    '    let url = "https://example.com"; let finished = Date()' "Date()"
+
+tick_case() {
+    local name="$1" body="$2" tree out status
+    tree="$(stage "$name")"
+    printf 'struct EverySecond<Content: View>: View {\n%s\n}\n' "$body" > "$tree/Ovation/App/EverySecond.swift"
+    out="$(run_check "$tree")"; status=$?
+    check "$name is refused" "$status" "1"
+    check "and the refusal names the tick's line" \
+        "$(says "$out" "App/EverySecond.swift:2: the tick handing on its date")" "yes"
+}
+
+tick_case "a tick handing its context's date to its content" \
+    '    var body: some View { TimelineView(.periodic(from: .distantPast, by: 1)) { context in content(context.date) } }'
+tick_case "a tick handing on its date through the shorthand" \
+    '    var body: some View { TimelineView(.periodic(from: .distantPast, by: 1)) { content($0.date) } }'
+tick_case "a tick handing its whole context to its content" \
+    '    var body: some View { TimelineView(.periodic(from: .distantPast, by: 1)) { ctx in content(ctx) } }'
 
 TICK="$(stage tick-reads-clock)"
 printf 'let now = Date()\n' >> "$TICK/Ovation/App/EverySecond.swift"
