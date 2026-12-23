@@ -36,6 +36,13 @@ enum LostSendFixture {
         return invoice.persistentModelID
     }
 
+    static func cancel(_ id: PersistentIdentifier, in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+            .closure = .cancelled(on: try #require(BusinessCalendar.day(forKey: "2026-11-13")), reason: "a duplicate")
+        try context.save()
+    }
+
     static func sendAgain(_ id: PersistentIdentifier, _ status: SentStatus, in container: ModelContainer) throws {
         let context = ModelContext(container)
         try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })

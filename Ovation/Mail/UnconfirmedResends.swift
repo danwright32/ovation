@@ -9,7 +9,7 @@ extension UnconfirmedResends {
     static func couldAlsoBe(_ other: SentMessage, _ row: SentMessage, at: Date, thread: String?) -> Bool {
         guard !other.isConfirmed, let since = other.unconfirmedSince, other.subject == row.subject,
               Set(other.recipients.map(ClientAddresses.normalized)) == Set(row.recipients.map(ClientAddresses.normalized)),
-              at >= since, at <= since.addingTimeInterval(window) else { return false }
+              SentFolderMatch.window(from: since).contains(at) else { return false }
         if let asked = other.threadAskedFor, thread != asked { return false }
         return true
     }

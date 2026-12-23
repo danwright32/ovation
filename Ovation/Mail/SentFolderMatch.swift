@@ -85,6 +85,7 @@ struct SentFolderCandidate: Equatable, Sendable {
     /// Nil where the message is not one the mailbox sent, which is never asked.
     let recipientsRead: Bool?
     let addressedAsTheSendWas: Bool?
+    let datedToAWholeSecond: Bool?
 }
 
 /// Why a reading could not answer. Each is its own case so the probe can count them
@@ -148,7 +149,8 @@ enum SentFolderMatch {
     static let sendUnderWayAtMost: TimeInterval = 600
 
     static func window(from begun: Date) -> ClosedRange<Date> {
-        begun...begun.addingTimeInterval(sendUnderWayAtMost)
+        let openingSecond = Date(timeIntervalSince1970: begun.timeIntervalSince1970.rounded(.down))
+        return openingSecond...begun.addingTimeInterval(sendUnderWayAtMost)
     }
 
     static func read(number: Int64, addressedTo addressee: SentFolderAddressee, within window: ClosedRange<Date>?,
@@ -163,6 +165,10 @@ enum SentFolderMatch {
                                from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         await read(correctionQuery(for: number), number: number, addressedTo: addressee, within: window,
                    recorded: recorded, from: mailbox)
+    }
+
+    private static func isAWholeSecond(_ moment: Date?) -> Bool? {
+        moment.map { $0.timeIntervalSince1970.rounded(.down) == $0.timeIntervalSince1970 }
     }
 
     private static func read(_ query: String, number: Int64, addressedTo addressee: SentFolderAddressee,
@@ -221,7 +227,8 @@ enum SentFolderMatch {
                                                   carriesDraft: labels?.contains("DRAFT") ?? false,
                                                   acceptedAsSent: accepted,
                                                   recipientsRead: recipientsRead,
-                                                  addressedAsTheSendWas: addressed))
+                                                  addressedAsTheSendWas: addressed,
+                                                  datedToAWholeSecond: accepted ? isAWholeSecond(moment(of: message)) : nil))
             if counts { sent.append((id, moment(of: message))) }
             if labels == nil, firstUnlabelled == nil { firstUnlabelled = id }
         }

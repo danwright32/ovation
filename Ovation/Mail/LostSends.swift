@@ -12,6 +12,10 @@ enum LostSend: Equatable, Sendable {
         }
     }
 
+    func wentToTheSameAddresses(as other: LostSend) -> Bool {
+        ClientAddresses(fields: destination) == ClientAddresses(fields: other.destination)
+    }
+
     var startedAt: Date {
         switch self {
         case .neverAnswered(let attempt): return attempt.startedAt
@@ -25,6 +29,13 @@ struct LostSendToCheck: Equatable, Sendable {
     let number: Int64
     let send: LostSend
     var recordedGmailIDs: RecordedGmailIDs
+}
+
+extension [Invoice] {
+    var numbersCarriedOnce: Set<Int64> {
+        let carried = Dictionary(grouping: filter { $0.closure == nil }.compactMap(\.number)) { $0 }
+        return Set(carried.filter { $0.value.count == 1 }.keys)
+    }
 }
 
 extension Invoice {
@@ -65,11 +76,12 @@ extension InvoiceSender {
         await gate.lock()
         defer { gate.unlock() }
         return try modelContainer.saveUndoingOnFailure(using: save) { context in
-            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
-                    .first(where: { $0.persistentModelID == lost.invoice }),
-                  invoice.number == lost.number,
+            let invoices = try context.fetch(FetchDescriptor<Invoice>())
+            guard let invoice = invoices.first(where: { $0.persistentModelID == lost.invoice }),
+                  invoice.number == lost.number, invoices.numbersCarriedOnce.contains(lost.number),
                   invoice.firstSendsNeverHeardBack.first(where: {
-                      SentFolderMatch.window(from: $0.startedAt).contains(foundAt)
+                      $0.wentToTheSameAddresses(as: lost.send)
+                          && SentFolderMatch.window(from: $0.startedAt).contains(foundAt)
                   }) == lost.send,
                   !(try SentMessages.recordedGmailIDs(in: context).isRecorded(gmailMessageID))
             else { return { .nothingToSettle } }

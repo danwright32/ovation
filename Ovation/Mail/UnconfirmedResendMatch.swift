@@ -143,7 +143,7 @@ enum UnconfirmedResends {
 
     static func isThisOne(_ candidate: Candidate, _ resend: ResendToCheck) -> Bool {
         guard candidate.sent, let at = candidate.at, candidate.sameSubject, candidate.sameRecipients,
-              at >= resend.since, at <= resend.since.addingTimeInterval(window) else { return false }
+              SentFolderMatch.window(from: resend.since).contains(at) else { return false }
         if let id = candidate.messageID, resend.recorded.contains(id) { return false }
         if let asked = resend.threadAskedFor, candidate.threadID != asked { return false }
         return true

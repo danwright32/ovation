@@ -26,8 +26,10 @@ actor SentFolderRecorder: SentFolderRecording {
     func lostSendsToCheck() throws -> [LostSendToCheck] {
         try modelContainer.reading { context in
             let recorded = try SentMessages.recordedGmailIDs(in: context)
-            return try context.fetch(FetchDescriptor<Invoice>()).flatMap { invoice -> [LostSendToCheck] in
-                guard let number = invoice.number else { return [] }
+            let invoices = try context.fetch(FetchDescriptor<Invoice>())
+            let carriedOnce = invoices.numbersCarriedOnce
+            return invoices.flatMap { invoice -> [LostSendToCheck] in
+                guard let number = invoice.number, carriedOnce.contains(number) else { return [] }
                 return invoice.firstSendsNeverHeardBack.map {
                     LostSendToCheck(invoice: invoice.persistentModelID, number: number, send: $0,
                                     recordedGmailIDs: recorded)

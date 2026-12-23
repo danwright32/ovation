@@ -457,6 +457,34 @@ struct UnconfirmedResendTests {
         #expect(invoice.orderedSentMessages.map(\.messageID) == ["<first@messages.example>", "<second@messages.example>"])
     }
 
+    @Test("a reminder's ten minutes open with the whole second it began in, and close ten minutes after it began",
+          arguments: [(-1, false), (0, true), (600_750, true), (600_751, false)])
+    func theTenMinutesOpenOnTheWholeSecond(milliseconds: Int, isInside: Bool) {
+        let resend = ResendToCheck(kind: .reminder, row: UUID(), number: 1_123, recipients: [Self.client],
+                                   subject: "Re: Invoice 1123", since: Self.noon.addingTimeInterval(0.75),
+                                   threadAskedFor: nil, recorded: [], unidentifiedNearby: false, recordedGmailIDs: .none)
+        let candidate = UnconfirmedResends.Candidate(
+            gmailMessageID: "m1", sent: true, at: Self.noon.addingTimeInterval(Double(milliseconds) / 1_000),
+            sameRecipients: true, sameSubject: true, threadID: nil, messageID: nil)
+
+        #expect(UnconfirmedResends.isThisOne(candidate, resend) == isInside)
+    }
+
+    @Test("a second unanswered reminder could be the message over the same ten minutes",
+          arguments: [(-1, false), (0, true), (600_750, true), (600_751, false)])
+    func aSecondReminderIsWeighedOverTheSameTenMinutes(milliseconds: Int, isInside: Bool) {
+        func reminder() -> SentMessage {
+            SentMessage(kind: .reminder, recipients: [Self.client], sentAt: Self.noon, subject: "Re: Invoice 1123",
+                        gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
+        }
+        let other = reminder()
+        other.unconfirmedSince = Self.noon.addingTimeInterval(0.75)
+
+        #expect(UnconfirmedResends.couldAlsoBe(other, reminder(),
+                                               at: Self.noon.addingTimeInterval(Double(milliseconds) / 1_000),
+                                               thread: nil) == isInside)
+    }
+
     @Test("one Sent folder message that either of two unanswered reminders could be confirms neither")
     func onemessageTwoRowsConfirmsNeither() async throws {
         let (container, id, subject, documents) = try await Self.waiting(.reminder)

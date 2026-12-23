@@ -167,6 +167,30 @@ struct SentFolderMatchTests {
         #expect((reading.verdict == .noSentMessage) == (seconds == 601))
     }
 
+    @Test("the ten minutes open with the whole second a send began in, and close ten minutes after it began",
+          arguments: [(-1, false), (0, true), (600_750, true), (600_751, false)])
+    func theTenMinutesOpenOnTheWholeSecond(milliseconds: Int, isInside: Bool) {
+        let second = Date(timeIntervalSince1970: 1_794_506_400)
+        let begun = second.addingTimeInterval(0.75)
+        let moment = second.addingTimeInterval(Double(milliseconds) / 1_000)
+
+        #expect(SentFolderMatch.window(from: begun).contains(moment) == isInside)
+    }
+
+    @Test("a sent message says whether Gmail dated it to a whole second, and a draft or an undated one says nothing",
+          arguments: [("1794506400000", ["SENT"], true), ("1794506400250", ["SENT"], false),
+                      (nil, ["SENT"], nil), ("1794506400250", ["DRAFT"], nil)] as [(String?, [String], Bool?)])
+    func aSentMessageSaysWhetherItsMomentIsAWholeSecond(internalDate: String?, labels: [String], isWhole: Bool?) async {
+        let mailbox = FakeMailbox(ids: ["m1"], messages: [
+            "m1": Self.message("m1", labels: labels, at: internalDate),
+        ])
+
+        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, within: nil, recorded: .none,
+                                                 from: mailbox)
+
+        #expect(reading.candidates.map(\.datedToAWholeSecond) == [isWhole])
+    }
+
     @Test("a correction left as a draft, or sent to somebody else, finds nothing",
           arguments: ["draft", "somebody else"])
     func adraftOrAnotherAddresseeIsNotTheCorrection(shape: String) async {
@@ -256,7 +280,8 @@ struct SentFolderMatchTests {
         #expect(reading.verdict == .noSentMessage)
         #expect(reading.candidates == [SentFolderCandidate(messageID: "d1", hasLabelIds: true, carriesSent: false,
                                                            carriesDraft: true, acceptedAsSent: false,
-                                                           recipientsRead: nil, addressedAsTheSendWas: nil)])
+                                                           recipientsRead: nil, addressedAsTheSendWas: nil,
+                                                           datedToAWholeSecond: nil)])
     }
 
     @Test("a message carrying both SENT and DRAFT is not accepted")
@@ -418,7 +443,7 @@ struct SentFolderMatchTests {
         #expect(!printed.contains("zzyzxfictional"))
         #expect(Mirror(reflecting: try #require(reading.candidates.first)).children.compactMap(\.label)
             == ["messageID", "hasLabelIds", "carriesSent", "carriesDraft", "acceptedAsSent",
-                "recipientsRead", "addressedAsTheSendWas"])
+                "recipientsRead", "addressedAsTheSendWas", "datedToAWholeSecond"])
     }
 }
 

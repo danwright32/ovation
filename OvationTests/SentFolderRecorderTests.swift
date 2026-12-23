@@ -190,20 +190,60 @@ struct SentFolderRecorderTests {
         #expect(try Fixture.reread(id, in: container).everySentMessageRow.isEmpty)
     }
 
-    @Test("where two sends' windows both hold the moment, the message is the later send's")
-    func theLaterSendHoldsAMessageBothCouldBe() async throws {
-        let container = try OvationSchema.container(inMemory: true)
+    private static func twoLostSends(secondTo recipients: [String], in container: ModelContainer) async throws
+        -> (invoice: PersistentIdentifier, listed: [LostSendToCheck]) {
         let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
         try await Fixture.markUnsent(id, in: container)
-        try Fixture.sendAgain(id, .attempting(Fixture.attempt(from: Fixture.begun.addingTimeInterval(60),
-                                                              to: ["later@client.example"])), in: container)
+        try Fixture.sendAgain(id, .attempting(Fixture.attempt(from: Fixture.begun.addingTimeInterval(60), to: recipients)),
+                              in: container)
         try await Fixture.markUnsent(id, in: container)
-        let listed = try await SentFolderRecorder(modelContainer: container).lostSendsToCheck()
+        return (id, try await SentFolderRecorder(modelContainer: container).lostSendsToCheck())
+    }
+
+    @Test("where two sends to the same addresses could both be a message, it is the later send's")
+    func theLaterSendHoldsAMessageBothCouldBe() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let again = ["Accounts <ACCOUNTS@client.example>", "booker@client.example"]
+        let (id, listed) = try await Self.twoLostSends(secondTo: again, in: container)
         let both = Fixture.begun.addingTimeInterval(90)
 
         #expect(try await Self.settle(try #require(listed.last), foundAt: both, in: container) == .nothingToSettle)
         #expect(try await Self.settle(try #require(listed.first), foundAt: both, in: container) == .recorded)
-        #expect(try Fixture.reread(id, in: container).orderedSentMessages.map(\.recipients) == [["later@client.example"]])
+        #expect(try Fixture.reread(id, in: container).orderedSentMessages.map(\.recipients) == [again])
+    }
+
+    @Test("a send's message is still its own where a later send to other addresses began before it arrived")
+    func aLaterSendToSomebodyElseDoesNotTakeIt() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let (id, listed) = try await Self.twoLostSends(secondTo: ["later@client.example"], in: container)
+
+        #expect(try await Self.settle(try #require(listed.last), foundAt: Fixture.begun.addingTimeInterval(90),
+                                      in: container) == .recorded)
+        #expect(try Fixture.reread(id, in: container).orderedSentMessages.map(\.recipients) == [Fixture.recipients])
+    }
+
+    @Test("a lost send whose number another open invoice carries is never looked for, and is again once that one is canceled",
+          arguments: [SentStatus.notSent, .couldNotDetermine(checkedAt: Date(timeIntervalSince1970: 1_794_535_200)),
+                      .sent(route: .ovationSentIt, at: Date(timeIntervalSince1970: 1_794_535_200))])
+    func aSharedNumberIsNeverPickedBetween(other: SentStatus) async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let lost = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let sharing = try Fixture.add(other, to: container)
+        #expect(try await SentFolderRecorder(modelContainer: container).lostSendsToCheck().isEmpty)
+
+        try Fixture.cancel(sharing, in: container)
+        #expect(try await Self.onlyLostSend(in: container).invoice == lost)
+    }
+
+    @Test("a number another invoice came to carry since the send was listed is not settled")
+    func aNumberSharedSinceItWasListedWritesNothing() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let lost = try await Self.onlyLostSend(in: container)
+        _ = try Fixture.add(.notSent, to: container)
+
+        #expect(try await Self.settle(lost, in: container) == .nothingToSettle)
+        #expect(try Fixture.reread(id, in: container).sentStatus == .attempting(Fixture.attempt()))
     }
 
     @Test("an invoice stored as could not determine can be marked unsent, and is then a draft again")

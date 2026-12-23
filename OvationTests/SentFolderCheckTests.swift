@@ -94,6 +94,17 @@ struct SentFolderCheckTests {
             == .couldNotDetermine(checkedAt: Fixture.begun))
     }
 
+    @Test("a send Gmail dates to the whole second it began in is found, though it began partway through that second")
+    func aSendAcceptedInTheSecondItBeganIsFound() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt(from: Fixture.begun.addingTimeInterval(0.75))), to: container)
+
+        await Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message(at: Fixture.begun)])).pass()
+
+        #expect(try Fixture.reread(id, in: container).sentStatus
+            == .sent(route: .foundInTheMailbox, at: Fixture.begun))
+    }
+
     @Test("a send begun in this session is not looked for until ten minutes have passed")
     func aSendInFlightIsNotLookedFor() async throws {
         let container = try OvationSchema.container(inMemory: true)
