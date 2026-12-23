@@ -124,12 +124,12 @@ struct EditAndResendDesignScoreTests {
         let draftHourly: InvoiceScreenPresenter
     }
 
-    /// The fixture's client's unsent draft for the concert, 7:00 to 9:00 PM, and the
-    /// next day's matinee, 2:00 to 4:00 PM, which came from a booking.
     private static func venue() throws -> String {
         try DesignScoreSpec(specPath).fixture(EditAndResendFixture.self).venue
     }
 
+    /// The fixture's client's unsent draft for the concert, 7:00 to 9:00 PM, and the
+    /// next day's matinee, 2:00 to 4:00 PM, which came from a booking.
     private static func draftOfTwoShoots(editing: Bool) throws -> InvoiceScreenPresenter {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
