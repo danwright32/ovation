@@ -1,3 +1,4 @@
+
 /* Edit and resend, on the settled invoice window and the settled PDF page. */
 .corrroot { display: contents; }
 .corrband { margin: 0; padding: 9px 24px; background: var(--sunk); border-bottom: 1px solid var(--rule);
@@ -17,5 +18,11 @@
 .corrlinepanel .hourderived { margin: 0 0 16px; font-size: 13px; color: var(--soft); }
 .manytimes { display: flex; flex-direction: column; gap: 5px; }
 .shootrow { align-items: baseline; }
+/* ovation#1080: the date keeps one line, and a foot warning sits above the foot. */
+.invfoot .invwhen, .invfoot .acts > * { white-space: nowrap; }
+.footwarn { margin-top: auto; padding: 8px 24px 8px; text-align: right; font-size: 13px; color: var(--quiet); }
+.invfoot.narrowfoot .acts { gap: 12px; }
+.footwarn + .invfoot { margin-top: 0; }
 .shootrow .shootname { color: var(--ink); }
 .shootrow .removeshoot { margin-left: 6px; }
+

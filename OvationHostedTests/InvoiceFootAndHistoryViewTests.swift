@@ -97,7 +97,7 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(try Self.button("Remind", in: view).isDisabled())
     }
 
-    @Test("why the sheet did not open is said at the foot, beside the word")
+    @Test("why the sheet did not open is said on the line above the foot")
     func arefusalIsSaid() throws {
         let view = InvoiceScreenView(presenter: Self.present(Self.sent(try Self.context())), close: {},
                                      resend: { _ in }, refusedResend: "That invoice is no longer there.")
@@ -113,6 +113,111 @@ struct InvoiceFootAndHistoryViewTests {
         let said = try Self.text(in: view)
         #expect(!said.contains("Remind"))
         #expect(!said.contains("Send a copy"))
+    }
+
+    private final class SeenFoot { var laid = InvoiceScreenView.FootLaid() }
+
+    @MainActor
+    static func footLaid(of view: some View, at width: CGFloat) -> InvoiceScreenView.FootLaid {
+        let seen = SeenFoot()
+        let measured = view
+            .frame(width: width, height: 560)
+            .onPreferenceChange(InvoiceScreenView.FootLaidKey.self) { seen.laid = $0 }
+        let window = HostedWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 560),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: measured)
+        HostedWindows.offscreen(window)
+        window.layoutIfNeeded()
+        window.displayIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        window.close()
+        return seen.laid
+    }
+
+    @MainActor
+    static func unwrapped(_ view: some View) -> CGSize {
+        NSHostingController(rootView: view.fixedSize())
+            .sizeThatFits(in: CGSize(width: 10_000, height: 10_000))
+    }
+
+    @MainActor
+    static var dateLine: CGFloat {
+        unwrapped(Text("Dated").font(DueDateControl.font)).height
+    }
+
+    @Test("the date's reading sees a wrapped date: squeezed to 120 points it is taller than one line of its type")
+    @MainActor
+    func aWrappedDateIsSeen() throws {
+        let presenter = Self.present(Self.sent(try Self.context()))
+        let squeezed = DueDateControl(issued: presenter.issued, due: presenter.due, choices: presenter.dueChoices)
+            .frame(width: 120)
+            .reportsFootPlace(.date)
+
+        let date = try #require(Self.footLaid(of: squeezed, at: 300).date, "the squeezed date reported nothing")
+
+        #expect(date.height > Self.dateLine + 0.5,
+                "squeezed, the date is \(date.height) points tall, where one line of its type is \(Self.dateLine)")
+    }
+
+    static var longestRefusal: String {
+        let said = InvoiceRefusal.allCases.map(ReviewGate.sentence(for:))
+            + InvoiceDocument.Refusal.allCases.map(ReviewGate.sentence(forCannotBeDrawn:))
+        return said.max { $0.count < $1.count } ?? ""
+    }
+
+    @Test("at the narrowest width the invoice is laid out at, the foot's date stays on one line, the foot keeps one row, and the longest refusal sits on its own line above it, right aligned across the whole width")
+    @MainActor
+    func theFootsDateStaysOnOneLine() throws {
+        let invoice = Self.sent(try Self.context())
+        invoice.recordSendState(.notSent)
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed,
+                                               launch: .notConfirmed,
+                                               today: Self.today, documentsRoot: nil)
+        let refusal = try #require(presenter.refusalAtTheFoot)
+        #expect(refusal == Self.longestRefusal, "the fixture's refusal is not the longest the foot can say")
+        let narrowest = InvoiceScreenView.HistoryLayout.narrowestInvoice
+
+        let laid = Self.footLaid(of: InvoiceScreenView(presenter: presenter, close: {}, review: {}), at: narrowest)
+
+        let date = try #require(laid.date, "the foot reported no date, so nothing was measured")
+        let oneLine = Self.unwrapped(DueDateControl(issued: presenter.issued, due: presenter.due,
+                                                    choices: presenter.dueChoices))
+        #expect(date.height <= Self.dateLine + 0.5,
+                "the date is \(date.height) points tall where one line of its type is \(Self.dateLine)")
+        #expect(date.width >= oneLine.width - 0.5,
+                "the date was given \(date.width) points and needs \(oneLine.width)")
+        let band = try #require(laid.band, "the foot reported no band")
+        #expect(band.height <= InvoiceScreenView.FootBand.height + 0.5,
+                "the foot is \(band.height) points tall where one row is \(InvoiceScreenView.FootBand.height)")
+        let sentence = try #require(laid.sentences.first, "no sentence was reported with the foot")
+        #expect(sentence.maxY <= band.minY + 0.5, "the refusal at \(sentence) is not above the foot at \(band)")
+        let margin = narrowest - InvoiceScreenView.Column.sideMargin
+        #expect(abs(sentence.maxX - margin) <= 1,
+                "the refusal ends at \(sentence.maxX), not at the foot's right margin \(margin)")
+        #expect(sentence.minX < date.maxX, "the refusal at \(sentence) does not use the width under the date")
+    }
+
+    @Test("a sent invoice's foot keeps one row: at the narrowest width Edit and resend and Cancel this invoice go behind More, and at the full width all four words stay",
+          arguments: [InvoiceScreenView.HistoryLayout.narrowestInvoice, 856])
+    @MainActor
+    func aSentFootKeepsOneRow(width: CGFloat) throws {
+        let view = InvoiceScreenView(presenter: Self.present(Self.sent(try Self.context())), close: {},
+                                     resend: { _ in },
+                                     menuActions: [.editAndResend: {}, .cancel: {}])
+
+        let laid = Self.footLaid(of: view, at: width)
+
+        let band = try #require(laid.band, "the foot reported no band")
+        #expect(band.height <= InvoiceScreenView.FootBand.height + 0.5,
+                "at \(width) the foot is \(band.height) points tall where one row is \(InvoiceScreenView.FootBand.height)")
+        if width < 856 {
+            let more = try #require(laid.more, "at \(width) the foot drew no More")
+            let remind = try #require(laid.second, "at \(width) the foot reported no Remind")
+            #expect(abs(remind.minX - more.maxX - InvoiceScreenView.FootBand.narrowGap) <= 0.5,
+                    "More and Remind are \(remind.minX - more.maxX) points apart, not \(InvoiceScreenView.FootBand.narrowGap)")
+        } else {
+            #expect(laid.more == nil, "at \(width) the foot drew More where all four words fit")
+        }
     }
 
     // MARK: the Edit menu's actions in the foot (ovation#1015, PRD 13d and 13e)
@@ -132,11 +237,81 @@ struct InvoiceFootAndHistoryViewTests {
                                      menuActions: [.editAndResend: { asked.menu.append(.editAndResend) },
                                                    .cancel: { asked.menu.append(.cancel) }])
         let order = ["Edit and resend", "Cancel this invoice", "Remind", "Record a payment"]
-        #expect(try Self.words(order, in: view) == order)
+        #expect(try Self.words(order + ["More"], in: view) == order + ["More", "Remind", "Record a payment"])
 
         try Self.button("Edit and resend", in: view).tap()
         try Self.button("Cancel this invoice", in: view).tap()
         #expect(asked.menu == [.editAndResend, .cancel])
+    }
+
+    @Test("More's list offers Edit and resend then Cancel this invoice, and each row runs what that Edit menu entry runs")
+    func moreListsTheMenuActions() throws {
+        let asked = Asked()
+        let presenter = Self.present(Self.sent(try Self.context()))
+        let actions: [InvoiceEditCommand.Entry: () -> Void] = [.editAndResend: { asked.menu.append(.editAndResend) },
+                                                               .cancel: { asked.menu.append(.cancel) }]
+
+        let rows = FootMoreWord.rows(for: presenter.footMenuEntries, open: presenter.editMenuFacts, actions: actions)
+        #expect(rows.map(\.says) == ["Edit and resend", "Cancel this invoice"])
+        for row in rows {
+            FootMoreWord.run(row, of: presenter.footMenuEntries, open: presenter.editMenuFacts, actions: actions)
+        }
+
+        #expect(asked.menu == [.editAndResend, .cancel])
+        #expect(FootMoreWord.rows(for: presenter.footMenuEntries, open: presenter.editMenuFacts, actions: [:]).isEmpty,
+                "More offered a row with nothing to run")
+    }
+
+    private static func popovers(over host: NSWindow) -> [NSWindow] {
+        NSApp.windows.filter { $0 !== host && $0.isVisible && $0.parent === host }
+    }
+
+    @Test("More is read to VoiceOver as More actions, saying what it holds")
+    func moreIsReadAsMoreActions() throws {
+        let presenter = Self.present(Self.sent(try Self.context()))
+        let more = FootMoreWord(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                                actions: [.editAndResend: {}, .cancel: {}])
+
+        let said = try more.inspect().find(QuietFootWord.self).accessibilityLabel().string()
+
+        #expect(said == "More actions")
+    }
+
+    @Test("with keyboard navigation on, Tab then Space opens More's list",
+          .enabled("UNMEASURED: the Mac's Keyboard navigation setting is off, so no button takes the keyboard") {
+              await MainActor.run { NSApplication.shared.isFullKeyboardAccessEnabled }
+          })
+    func moreOpensFromTheKeyboard() async throws {
+        let presenter = Self.present(Self.sent(try Self.context()))
+        let host = RealClick.host(FootMoreWord(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                                               actions: [.editAndResend: {}, .cancel: {}])
+                                    .padding(40),
+                                  size: CGSize(width: 320, height: 240))
+        host.makeKey()
+        #expect(Self.popovers(over: host).isEmpty, "More's list was open before More was pressed")
+        let before = String(describing: host.firstResponder)
+        let tab = RealKey.press(keyCode: 48, characters: "\t", in: host)
+        let afterTab = String(describing: host.firstResponder)
+        let space = RealKey.press(keyCode: 49, characters: " ", in: host)
+        let opened = await RealKey.eventually { !Self.popovers(over: host).isEmpty }
+
+        #expect(opened, "Tab then Space opened no list: key \(host.isKeyWindow), keyboard navigation \(NSApp.isFullKeyboardAccessEnabled), first responder \(before) then \(afterTab), Tab \(tab), Space \(space)")
+    }
+
+    @Test("a real Escape closes More's list")
+    func escapeClosesMore() async throws {
+        let presenter = Self.present(Self.sent(try Self.context()))
+        let host = RealClick.host(FootMoreWord(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                                               actions: [.editAndResend: {}, .cancel: {}], startsOpen: true)
+                                    .padding(40),
+                                  size: CGSize(width: 320, height: 240))
+        let opened = await RealKey.eventually { !Self.popovers(over: host).isEmpty }
+        let list = try #require(Self.popovers(over: host).first,
+                                "More's list never opened, so Escape had nothing to close (opened: \(opened))")
+
+        #expect(RealKey.escape(in: list) != .notSent)
+
+        #expect(await RealKey.eventually { Self.popovers(over: host).isEmpty }, "a real Escape left More's list open")
     }
 
     @Test("where the Edit menu's entry would run nothing, the foot's word is drawn and cannot be pressed, as Remind's is")

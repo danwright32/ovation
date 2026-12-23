@@ -227,8 +227,6 @@ struct InvoiceScreenView: View {
     /// NIL DRAWS THE WORD QUIET RATHER THAN HIDING IT, so the foot does not change
     /// shape depending on what is wired (L678).
     var review: (() -> Void)?
-    /// Why the last Review could not be opened, or nil (ovation#42). Said at the foot,
-    /// beside the word it answers, so a press that opened nothing is never silent.
     var refusedReview: String?
 
     /// ovation#548. Sending this sent invoice again, as a reminder or a copy, through
@@ -236,7 +234,6 @@ struct InvoiceScreenView: View {
     /// DRAWS THE WORD UNPRESSABLE rather than hiding it, as Review's nil does, so the
     /// foot does not change shape with what is wired (L678).
     var resend: ((InvoiceMailKind) -> Void)?
-    /// Why the last Remind or Send a copy did not open the sheet, said beside it (L109).
     var refusedResend: String?
 
     /// ovation#1015, PRD 13d. What the Edit menu runs for each of its entries the
@@ -304,7 +301,7 @@ struct InvoiceScreenView: View {
 
     /// The design record's own column widths, named once so the header and every
     /// row are laid out by one declaration and cannot drift apart (L553).
-    private enum Column {
+    enum Column {
         static let hours: CGFloat = 66
         static let rate: CGFloat = 92
         static let amount: CGFloat = 96
@@ -526,7 +523,10 @@ struct InvoiceScreenView: View {
                 }
             }
             Spacer(minLength: 0)
-            if presenter.drawsTheFoot { foot }
+            if presenter.drawsTheFoot {
+                footWarnings
+                foot
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         // THE WIDTH IT WAS LAID OUT AT, published so the promise that the invoice
@@ -1751,11 +1751,60 @@ struct InvoiceScreenView: View {
         presenter.mayEdit && dueSetter != nil && !presenter.dueChoices.isEmpty
     }
 
-    /// WHAT THE FOOT CARRIES CHANGES WITH THE INVOICE'S STATE (round 9), and the
-    /// refusal sits beside the action rather than replacing it: a greyed control
-    /// with no reason is a dead control (L109).
     private var foot: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
+        Group {
+            if presenter.footMenuEntries.isEmpty {
+                footRow(allWords: true)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    footRow(allWords: true)
+                    footRow(allWords: false)
+                }
+            }
+        }
+        .frame(minHeight: FootBand.line)
+        .padding(.horizontal, Column.sideMargin)
+        .padding(.top, FootBand.rule + FootBand.above)
+        .padding(.bottom, FootBand.below)
+        .background(OvationPalette.sunk)
+        .overlay(alignment: .top) { Divider().overlay(OvationPalette.rule) }
+        .reportsFootPlace(.band)
+    }
+
+    @ViewBuilder
+    private var footWarnings: some View {
+        let said = footSentences
+        if !said.isEmpty {
+            VStack(alignment: .trailing, spacing: 4) {
+                ForEach(Array(said.enumerated()), id: \.offset) { _, sentence in
+                    Text(sentence.words)
+                        .font(.system(size: 13))
+                        .foregroundStyle(sentence.color)
+                        .multilineTextAlignment(.trailing)
+                        .reportsFootPlace(.sentence)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.horizontal, Column.sideMargin)
+            .padding(.bottom, 8)
+        }
+    }
+
+    private var footSentences: [(words: String, color: Color)] {
+        switch presenter.footAction {
+        case .review:
+            return [presenter.refusalAtTheFoot.map { ($0, OvationPalette.quiet) },
+                    refusedReview.map { ($0, OvationPalette.soft) }].compactMap { $0 }
+        case .recordPayment, .paidInFull:
+            return [payment?.refusedClearing.map { ($0, OvationPalette.soft) },
+                    refusedResend.map { ($0, OvationPalette.soft) }].compactMap { $0 }
+        case .correction, .none:
+            return []
+        }
+    }
+
+    private func footRow(allWords: Bool) -> some View {
+        HStack(alignment: .center, spacing: allWords ? FootBand.gap : FootBand.narrowGap) {
             // ovation#473. WHEN IT WAS WRITTEN AND WHEN IT IS DUE, and the second
             // is a control. PRD 5.7 makes the due date overridable per invoice and
             // the app printed it as text, so the one thing the requirement says can
@@ -1768,48 +1817,28 @@ struct InvoiceScreenView: View {
                            // screen and the panel would open later, unasked.
                            askAnotherDate: canAskAnotherDate
                                ? { askForADate { anotherDateIsOpen = true } } : nil)
+                .fixedSize()
+                .reportsFootPlace(.date)
             Spacer(minLength: 0)
             // ovation#1015, PRD 13d. FIRST OF THE ACTIONS, whatever the foot's own.
-            FootMenuWords(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
-                          actions: menuActions)
+            if allWords {
+                FootMenuWords(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                              actions: menuActions)
+            } else {
+                FootMoreWord(entries: presenter.footMenuEntries, open: presenter.editMenuFacts,
+                             actions: menuActions)
+            }
             // THE FOOT DOES NOT REPEAT WHAT THE BODY IS ALREADY ANSWERING, which
             // the presenter decides, because a view deciding it could only be
             // checked by rendering (L605).
             switch presenter.footAction {
             case .review:
-                // Review's refusal belongs to Review, so a sent invoice, which
-                // offers no Review, does not carry it beside its payment.
-                if let refusal = presenter.refusalAtTheFoot {
-                    Text(refusal)
-                        .font(.system(size: 13))
-                        .foregroundStyle(OvationPalette.quiet)
-                        .multilineTextAlignment(.trailing)
-                }
-                if let refusedReview {
-                    Text(refusedReview)
-                        .font(.system(size: 13))
-                        .foregroundStyle(OvationPalette.soft)
-                        .multilineTextAlignment(.trailing)
-                }
                 reviewWord
             case .recordPayment:
-                if let refusedClearing = payment?.refusedClearing {
-                    Text(refusedClearing)
-                        .font(.system(size: 13))
-                        .foregroundStyle(OvationPalette.soft)
-                        .multilineTextAlignment(.trailing)
-                }
-                resendRefusal
                 secondWord
+                    .reportsFootPlace(.second)
                 ActionWord(word: "Record a payment", size: 14, press: payment?.open, notYet: nil)
             case .paidInFull:
-                if let refusedClearing = payment?.refusedClearing {
-                    Text(refusedClearing)
-                        .font(.system(size: 13))
-                        .foregroundStyle(OvationPalette.soft)
-                        .multilineTextAlignment(.trailing)
-                }
-                resendRefusal
                 Text("Paid in full")
                     .font(.system(size: 12.5))
                     .foregroundStyle(OvationPalette.quiet)
@@ -1823,9 +1852,6 @@ struct InvoiceScreenView: View {
                 EmptyView()
             }
         }
-        .padding(.horizontal, Column.sideMargin)
-        .padding(.vertical, 12)
-        .overlay(alignment: .top) { Divider().overlay(OvationPalette.rule) }
     }
 
     /// THE WORD IS DRAWN QUIET AND UNPRESSABLE WHEN IT CANNOT BE PRESSED, rather
@@ -1842,17 +1868,6 @@ struct InvoiceScreenView: View {
     private var secondWord: some View {
         if let kind = presenter.footSecond {
             QuietFootWord(word: kind.footWord, press: resend.map { resend in { resend(kind) } })
-        }
-    }
-
-    /// Why Remind or Send a copy opened nothing, beside the word (L109, L148).
-    @ViewBuilder
-    private var resendRefusal: some View {
-        if let refusedResend {
-            Text(refusedResend)
-                .font(.system(size: 13))
-                .foregroundStyle(OvationPalette.soft)
-                .multilineTextAlignment(.trailing)
         }
     }
 
