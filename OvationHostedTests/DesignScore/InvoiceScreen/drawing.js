@@ -156,8 +156,10 @@ var InvoiceDrawing = (function () {
     return sum;
   }
 
-  function foot(f) {
-    var box = part("div", "invfoot", f.narrow ? "narrowfoot" : "");
+  function foot(f, beside) {
+    var menu = f.menu || [];
+    var behindMore = menu.length > 0 && beside;
+    var box = part("div", "invfoot", behindMore ? "narrowfoot" : "");
     var when = part("div", "invwhen");
     if (f.dueFixed) {
       when.textContent = f.dated + f.due;
@@ -167,7 +169,7 @@ var InvoiceDrawing = (function () {
       when.append(el("span", null, f.dated), pop);
     }
     var acts = el("div", "acts");
-    (f.actions || []).forEach(function (word) {
+    (behindMore ? ["More"] : menu).concat(f.actions || []).forEach(function (word) {
       acts.append(el("span", word === "More" ? "actsecond moreword" : "actsecond", word));
     });
     if (f.primary) {
@@ -222,7 +224,7 @@ var InvoiceDrawing = (function () {
     if (m.band) inv.append(band(m.band));
     inv.append(head(m), scroll);
     if (m.warning) inv.append(el("div", "footwarn", m.warning));
-    inv.append(foot(m.foot));
+    inv.append(foot(m.foot, !!(m.history && m.history.open)));
     wrap.append(inv);
     if (m.history) wrap.append(pane(m.history));
     var root = el("div", "corrroot");
@@ -282,7 +284,7 @@ var InvoiceDrawing = (function () {
       state: kind === "draft" ? "Draft" : "Invoice " + F.number,
       history: { open: false, entries: historyOf(F) },
       written: [F.extra, F.second].filter(Boolean).map(function (line) {
-        return { name: line.name, amount: line.amount, change: kind === "waiting" };
+        return { name: line.name, hours: line.hours, rate: line.rate, amount: line.amount, change: kind === "waiting" };
       }),
       addLine: editable,
       needsHours: F.needsHours,
@@ -292,6 +294,7 @@ var InvoiceDrawing = (function () {
     if (kind === "draft") {
       m.foot.primary = "Review"; m.foot.greyed = !!F.reviewWaitsOn; m.foot.tip = F.reviewWaitsOn;
     } else if (kind === "sent") {
+      m.foot.menu = ["Edit and resend", "Cancel this invoice"];
       m.foot.actions = ["Remind"]; m.foot.primary = "Record a payment";
     } else if (kind === "waiting") {
       m.band = { says: "Correction to invoice " + F.number + ", not sent. The client has the version sent "

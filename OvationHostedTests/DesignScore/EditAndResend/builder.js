@@ -87,10 +87,6 @@ function withMany(F, model) {
   return many;
 }
 
-function hourly(line) {
-  return { name: line.name, amount: line.amount, hours: line.hours, rate: line.rate, change: true };
-}
-
 function removing(F, sentence) {
   var M = F.many.shoots[1];
   return "Its line, " + M.hours + " hours for " + M.amount + ", comes off " + sentence + F.many.afterRemoval + ".";
@@ -99,7 +95,8 @@ function removing(F, sentence) {
 function draftFrame(variant) {
   var F = window.DESIGN_FIXTURE;
   var M = F.many.shoots[1];
-  var draft = withMany(F, "draft");
+  var byTheHour = Object.assign({}, F, { second: F.hourly.line });
+  var draft = withMany(variant.draft === "hourpanel" ? byTheHour : F, "draft");
   draft.sums = { owed: false, rows: draft.sums.rows.slice(0, 3) };
   switch (variant.draft) {
     case "shoots": break;
@@ -110,11 +107,10 @@ function draftFrame(variant) {
         [["Keep it"], ["Bill it on its own invoice"], ["Never bill it", "go harm"]]);
       break;
     case "hourpanel":
-      draft.written[1] = hourly(F.hourly.line);
       draft.sums.rows.forEach(function (row, at) {
         row.figure = [F.draftHourly.corrected.subtotal, F.draftHourly.corrected.tax, F.draftHourly.corrected.total][at];
       });
-      draft.overlay = hourPanel(Object.assign({}, F, { second: F.hourly.line }));
+      draft.overlay = hourPanel(byTheHour);
       break;
     default: throw new Error("No draft frame called " + variant.draft);
   }

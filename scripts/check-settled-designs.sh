@@ -16,7 +16,7 @@ Settled designs live in docs/design/settled/, apart from the hand drawn record,
 because they are a different kind of file: drawn inside the captured chrome
 rather than the record's window shell, so the record checks, which list only
 docs/design/*.html, would refuse every one. This check is theirs instead, and
-holds every file in that folder to three things:
+holds every file in that folder to four things:
 
   - its seal holds, as `design_file.py --sealed` reads it, which also refuses a
     file whose decision map or frames block is missing or is not JSON;
@@ -27,9 +27,10 @@ holds every file in that folder to three things:
     design-score.sh gives no score, so a design could be settled and never
     scored with nothing to say so (ovation#1172);
   - where it shows the invoice screen, that screen is drawn by the one drawing,
-    OvationHostedTests/DesignScore/InvoiceScreen/drawing.js, as that file is now
-    (ovation#1178). Five settled designs each kept a builder that drew the invoice
-    screen and three more carried one frozen in their captured page; the copies
+    OvationHostedTests/DesignScore/InvoiceScreen/drawing.js, as that file and its
+    styles, drawing.css beside it, are now (ovation#1178). Five settled designs
+    each kept a builder that drew the invoice screen and three more carried one
+    frozen in their captured page; the copies
     drifted, and lost the venue line and the 2.0 Dan had chosen. A settled page
     carries its builder and its captured page as the text of a script, so both are
     read there, where they ship: a quoted run of class names holding a part the
@@ -37,10 +38,13 @@ holds every file in that folder to three things:
     drawing's own) anywhere but in the drawing's text is the page drawing that part
     itself, and is refused, naming the parts. A style rule or a selector naming a
     part draws nothing and is not refused. A page that uses the drawing and does
-    not hold its text, or the text of a rule it reads (docs/design/rules/
-    hours-figure.js), was made before one of them changed, and is refused until it
-    is remade with InvoiceScreen/settle.py. A page that shows no invoice screen is
-    not held to any of this.
+    not hold its text, the text of its styles, or the text of a rule it reads
+    (docs/design/rules/hours-figure.js), was made before one of them changed, and
+    is refused until it is remade with InvoiceScreen/settle.py. The styles are
+    held as the drawing is because a rule changed in drawing.css moves every
+    design's pixels as surely as a line changed in drawing.js, and a page left on
+    the old rules would go on being scored as the design. A page that shows no
+    invoice screen is not held to any of this.
 
 BOTH ANSWERS COME FROM THE SKILL'S OWN TOOLS, never logic written here. The seal
 and the map are the skill's rules, and a reader written again agrees with the
@@ -70,8 +74,9 @@ OVATION_DESIGN_ROUNDS, the skill's folder the copies are compared with (default
 ~/.claude/skills/design-rounds); OVATION_VENDORED_DESIGN_ROUNDS, the copies
 (default vendor/design-rounds); OVATION_DESIGN_SCORE_SUITES, the folder the
 suites are looked for in (default OvationHostedTests); OVATION_INVOICE_DRAWING, the
-one drawing of the invoice screen, and OVATION_INVOICE_DRAWING_RULES, the rule
-files it reads, separated as a PATH is.
+one drawing of the invoice screen, OVATION_INVOICE_DRAWING_STYLES, its styles
+(default drawing.css beside the drawing), and OVATION_INVOICE_DRAWING_RULES, the
+rule files it reads, separated as a PATH is.
 
 Exit codes, one per outcome. There is no CANNOT MEASURE: the tools are in
 the tree, and the python3 they need is the one running this.
@@ -99,6 +104,8 @@ SUITES = os.environ.get("OVATION_DESIGN_SCORE_SUITES") or os.path.join(REPO, "Ov
 SUITE_LIB = os.path.join(REPO, "scripts", "lib", "design-score-suite.sh")
 DRAWING = os.environ.get("OVATION_INVOICE_DRAWING") or os.path.join(
     REPO, "OvationHostedTests", "DesignScore", "InvoiceScreen", "drawing.js")
+DRAWING_STYLES = os.environ.get("OVATION_INVOICE_DRAWING_STYLES") or os.path.join(
+    os.path.dirname(DRAWING), "drawing.css")
 DRAWING_RULES = (os.environ.get("OVATION_INVOICE_DRAWING_RULES") or os.path.join(
     REPO, "docs", "design", "rules", "hours-figure.js")).split(os.pathsep)
 SETTLE = "OvationHostedTests/DesignScore/InvoiceScreen/settle.py"
@@ -192,13 +199,11 @@ def suite_problem(name):
 
 
 def invoice_drawing():
-    """The one drawing of the invoice screen: its text, the text of each rule it reads,
-    and the parts it draws, read from its own part(...) calls."""
     texts = []
-    for path in [DRAWING] + DRAWING_RULES:
+    for path in [DRAWING, DRAWING_STYLES] + DRAWING_RULES:
         if not os.path.isfile(path):
-            raise ToolFault("the invoice screen's drawing or a rule it reads is not at %s, so no "
-                            "settled design could be held to it" % shown(path))
+            raise ToolFault("the invoice screen's drawing, its styles or a rule it reads is not at "
+                            "%s, so no settled design could be held to it" % shown(path))
         with open(path, encoding="utf-8") as handle:
             texts.append(handle.read())
     parts = sorted(set(re.findall(r'\bpart\(\s*"[a-z0-9]+"\s*,\s*"([a-z][a-z0-9-]*)"', texts[0])))
@@ -213,8 +218,6 @@ UNQUOTE = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
 
 
 def unquoted(text):
-    """The page with what its scripts hold as quoted text read as the text itself, which is
-    how a settled page carries its builder and its captured page."""
     def one(match):
         code = match.group(1)
         if code[0] == "u" and len(code) == 5:
@@ -223,15 +226,14 @@ def unquoted(text):
     return re.sub(r"\\(u[0-9a-fA-F]{4}|.)", one, text, flags=re.S)
 
 
-def drawing_problem(path, drawing, rules, parts):
-    """(refusal or None, whether the page is made from the drawing as it is now)."""
+def drawing_problem(path, drawing, shipped, parts):
     with open(path, encoding="utf-8", errors="replace") as handle:
         page = unquoted(handle.read())
     held = drawing in page
-    if DRAWING_NAME in page and not (held and all(rule in page for rule in rules)):
-        return ("it was made from an older invoice drawing: %s or a rule it reads has changed "
-                "since. Remake it with python3 %s <its settled.json> <a new file>, then copy "
-                "that file in" % (shown(DRAWING), SETTLE)), False
+    if DRAWING_NAME in page and not (held and all(text in page for text in shipped)):
+        return ("it was made from an older invoice drawing: %s, its styles in %s or a rule it "
+                "reads has changed since. Remake it with python3 %s <its settled.json> <a new "
+                "file>, then copy that file in" % (shown(DRAWING), shown(DRAWING_STYLES), SETTLE)), False
     drawn = set()
     for run in re.findall(r"""["']([A-Za-z0-9_ -]+)["']""", page.replace(drawing, "")):
         drawn.update(name for name in run.split() if name in parts)
@@ -309,7 +311,7 @@ def main():
     try:
         if pages and not os.path.isdir(SUITES):
             raise ToolFault("there is no folder %s to look for the score suites in" % shown(SUITES))
-        drawing, rules, parts = invoice_drawing() if pages else ("", [], [])
+        drawing, shipped, parts = invoice_drawing() if pages else ("", [], [])
         from_drawing = 0
         for name in pages:
             path = os.path.join(ROOT, name)
@@ -322,7 +324,7 @@ def main():
             undrawn = suite_problem(name)
             if undrawn is not None:
                 refused.append((name, undrawn, []))
-            own, held = drawing_problem(path, drawing, rules, parts)
+            own, held = drawing_problem(path, drawing, shipped, parts)
             from_drawing += 1 if held and own is None else 0
             if own is not None:
                 refused.append((name, own, []))
@@ -341,7 +343,9 @@ def main():
               "only by running make-settled.py again from its round's spec, which reseals "
               "it; a decision is given its owner in that spec. To read a map's decisions "
               "in full: python3 %s <file>. A design no suite draws needs that suite, never "
-              "an edit to the design." % (len(refused), shown(ROOT), MAP_TOOL))
+              "an edit to the design. A design that shows the invoice screen is remade with "
+              "%s in make-settled.py's place."
+              % (len(refused), shown(ROOT), MAP_TOOL, SETTLE))
         return 1
 
     print("OK: %d settled design(s) under %s, each exactly as make-settled.py sealed it, "

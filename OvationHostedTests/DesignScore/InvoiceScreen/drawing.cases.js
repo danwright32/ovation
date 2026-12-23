@@ -107,6 +107,39 @@ function cases(Drawing) {
   same("a draft from scratch has no History and still has Back to the list",
     all(scratch, "hdright")[0].children.map(words), ["Draft", "Back to the list"]);
 
+  function footWords(drawn) { return all(drawn, "acts")[0].children.map(words); }
+  function footIsNarrow(drawn) { return all(drawn, "narrowfoot").length === 1; }
+  function withHistoryOpen(invoice) { invoice.history.open = true; return Drawing.screen(invoice); }
+
+  same("a sent invoice's foot offers Edit and resend and Cancel this invoice ahead of Remind and Record a payment",
+    footWords(sent), ["Edit and resend", "Cancel this invoice", "Remind", "Record a payment"]);
+  same("with the history closed its foot keeps the wide gap", footIsNarrow(sent), false);
+  const beside = withHistoryOpen(Drawing.of(SENT, "sent"));
+  same("with the history open the first two go behind More",
+    footWords(beside), ["More", "Remind", "Record a payment"]);
+  same("and the foot takes the narrow gap", footIsNarrow(beside), true);
+  const TIMED = Object.assign({}, SENT, {
+    start: ["7", "00", "PM"], figures: Object.assign({}, SENT.figures, { endHour: "9", endMin: "00" }),
+  });
+  const CORRECTED = Object.assign({}, TIMED, { sentOn: "29 Aug", sentTotal: "544.38", attemptOn: "6 Oct" });
+  same("while a correction waits the foot holds both back, with no More in their place",
+    [footWords(Drawing.screen(Drawing.of(CORRECTED, "waiting"))),
+     footWords(withHistoryOpen(Drawing.of(CORRECTED, "waiting")))],
+    [["Discard correction", "Review"], ["Discard correction", "Review"]]);
+  same("and holds them back while a correction may have gone out",
+    footWords(withHistoryOpen(Drawing.of(CORRECTED, "maybe"))), ["It did not go out", "It went out"]);
+  const draftBeside = withHistoryOpen(Drawing.of(TIMED, "draft"));
+  same("a draft's foot has neither, nor the narrow gap, with the history open",
+    [footWords(draftBeside), footIsNarrow(draftBeside)], [["Review"], false]);
+
+  const byTheHour = Drawing.screen(Drawing.of(Object.assign({}, CORRECTED, {
+    extra: { name: "Gallery prints", amount: "60.00" },
+    second: { name: "Editing", amount: "150.00", hours: "2", rate: "75.00" },
+  }), "waiting"));
+  same("a written line billed by the hour keeps its hours and its rate, and a flat one has neither",
+    all(byTheHour, "lrow").slice(1).map((row) => all(row, "fig").map(words)),
+    [["", "", "60.00"], ["2.0", "75.00", "150.00"]]);
+
   return { ran, failures };
 }
 
