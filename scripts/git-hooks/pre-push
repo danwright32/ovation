@@ -362,6 +362,13 @@ gate_check check-one-tax-chip.sh "a second chip treatment for the tax status que
 # Fast: one grep per Swift file under Ovation/.
 gate_check check-whole-target.sh "a plain style button outside WholeTarget, which answers only on its words."
 
+# ovation#1176. The correction review sheet judged its due date band by the real
+# clock, because its presenter fell back to Date.init when the reviewer handed it
+# none, and a default lets every call site forget the clock and still compile. Only
+# the app root reads the real clock; everything below it takes one with no default.
+# Fast: one awk pass over the Swift files under Ovation/.
+gate_check check-clock-from-root.sh "the real clock is read below the app root, so a fixed clock test cannot reach it."
+
 # ovation#652. The hosted suite prints its results only when the run ends, so a
 # hosted test that hangs holds CI silent until the job is cancelled and never
 # says which test it was. A time limit on every hosted suite turns that hang into

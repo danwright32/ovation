@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 160
+harness_begin "output privacy tests" 162
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1236,6 +1236,22 @@ check "the whole target check prints no identity from the file it refuses" \
     "$(leaks_in "$TARGET_OUT")" "clean"
 check "and it really did refuse, so the case reached the lines that name a file" \
     "$(printf '%s' "$TARGET_OUT" | grep -c 'REFUSED')" "1"
+
+# ---------------------------------------------------------------------------
+# THE CLOCK FROM ROOT CHECK (ovation#1176). It prints the PATH, LINE and FORM of
+# each real clock read, never the line itself: a sample or a preview beside it is
+# where a client's name sits.
+# ---------------------------------------------------------------------------
+CLOCK_TREE="$WORK/clock-tree"
+mkdir -p "$CLOCK_TREE/Ovation/App" "$CLOCK_TREE/Ovation/Document"
+printf 'let progress = LaunchProgress(now: Date.init)\n' > "$CLOCK_TREE/Ovation/App/OvationApp.swift"
+printf 'let sample = Sample(client: "%s", venue: "%s", sentAt: Date())\n' \
+    "$CLIENT" "$VENUE" > "$CLOCK_TREE/Ovation/Document/Sample.swift"
+CLOCK_OUT="$(OVATION_REPO_ROOT="$CLOCK_TREE" ./scripts/check-clock-from-root.sh 2>&1)"
+check "the clock from root check prints no identity from the file it refuses" \
+    "$(leaks_in "$CLOCK_OUT")" "clean"
+check "and it really did refuse, so the case reached the lines that name a file" \
+    "$(printf '%s' "$CLOCK_OUT" | grep -c 'REFUSED')" "1"
 
 # ---------------------------------------------------------------------------
 # THE HOSTED TIME LIMIT CHECK (ovation#652). It reads every hosted test file and
