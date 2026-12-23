@@ -1,13 +1,20 @@
 {
   "chrome": {
     "captured": "chrome.png",
-    "from": "frame f1 of docs/design/settled/delete-test-invoice.html, drawn by chrome-picture.mjs at 1112 wide with the round's slot emptied",
+    "from": "frame f1 of docs/design/settled/delete-test-invoice.html, drawn by chrome-picture.mjs at 1112 wide with the round's panel and the window's main area emptied",
     "slot": [
+      232,
+      62,
+      856,
+      522
+    ],
+    "window": [
       24,
       24,
       1064,
       560
     ],
+    "windowRadius": 10,
     "width": 1112
   },
   "fixture": "fixture.json"

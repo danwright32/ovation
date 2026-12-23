@@ -1,31 +1,9 @@
-// ovation#1017. The built side of the delete test invoice panel's design score,
-// against docs/design/settled/delete-test-invoice.html:
-//
-//     bash scripts/design-score.sh delete-test-invoice
-//
-// THE DESIGN'S CHROME IS A CAPTURED PAGE, the settled invoice window, and a SwiftUI
-// snapshot can only draw a picture's chrome. So DeleteTestInvoice/chrome-picture.mjs
-// draws the settled file's own frame with the round's slot emptied, and writes that
-// picture and the slot it measured into DeleteTestInvoice/built.json, which is the
-// spec this reads. DeleteTestInvoice/settled.json is the round's own spec, kept
-// beside it unchanged; the first test below holds the two to the same fixture and
-// width.
-//
-// WHAT IS DRAWN IN THE SLOT IS THE SCREEN'S OWN COMPOSITION, `InvoiceScreenView.
-// askingSheet`, put where the app puts the invoice screen: in the window below its
-// title bar and beside the rail. From there it reaches the whole window, as the
-// design's frame does. It is the panel the cancel question is asked in, given this
-// question's words, so the two cannot come to look different.
-//
-// TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so
-// the picture half of a panel made of words cannot reach 100% however it is built.
 import SwiftData
 import SwiftUI
 import Testing
 import ViewInspector
 @testable import Ovation
 
-/// The round's committed data, the same file the settled design's builder draws.
 struct DeleteTestInvoiceFixture: Decodable {
     let number: String
 }
@@ -40,7 +18,6 @@ struct DeleteTestInvoiceDesignScoreTests {
     static let question = "Delete test invoice 1042?"
     static let sentence = "It and its sent email record are removed for good."
 
-    /// The panel the screen asks with for the fixture's invoice.
     private static func panel(for fixture: DeleteTestInvoiceFixture) throws -> AskingPanelContent {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let invoice = Invoice(client: nil, kind: .photography, invoiceDate: nil,
@@ -51,18 +28,6 @@ struct DeleteTestInvoiceDesignScoreTests {
                                        refusal: nil).panel
     }
 
-    /// The asking panel as the invoice screen floats it, from where that screen sits
-    /// in the window the chrome pictures: below the title bar and beside the rail.
-    private static func built(_ panel: AskingPanelContent, in spec: DesignScoreSpec) -> AnyView {
-        spec.framed(
-            InvoiceScreenView.askingSheet(.init(panel: panel, press: { _ in }, escape: nil))
-                .padding(.leading, OvationWindow.railWidth)
-                .padding(.top, ShellView.titleBarHeight)
-        )
-    }
-
-    /// What the panel draws, read off the view rather than the value it was given,
-    /// so a check passes only on words and a color that reached the picture.
     @MainActor
     private struct Drawn {
         let besidesButtons: [String]
@@ -80,15 +45,14 @@ struct DeleteTestInvoiceDesignScoreTests {
         }
     }
 
-    @Test("the built spec names the picture of the design's own frame, the slot its veil covers, and the round's fixture and width")
+    @Test("the built spec names the picture of the design's window with its main area emptied, that area and the window, and the round's fixture and width")
     func readsTheSpec() throws {
         let spec = try DesignScoreSpec(Self.specPath)
         #expect(spec.chromeSize.width == 1112)
-        #expect(spec.slot == CGRect(x: 24, y: 24, width: 1064, height: 560))
+        #expect(spec.slot == CGRect(x: 232, y: 62, width: 856, height: 522))
+        #expect(spec.window == CGRect(x: 24, y: 24, width: 1064, height: 560))
         #expect(try spec.fixture(DeleteTestInvoiceFixture.self).number == "1042")
 
-        // The round's own spec, which made the settled file, agrees on what both
-        // sides draw: the same fixture file, at the same width.
         let repository = spec.fixtureURL.deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let settled = try #require(try JSONSerialization.jsonObject(
@@ -110,6 +74,17 @@ struct DeleteTestInvoiceDesignScoreTests {
         #expect(AskingPanel.destructive == Color(hex: 0x8C4A3C), "the design record's button.harm")
     }
 
+    @Test("the score draws the live invoice screen under the panel, its foot offering Remind and Record a payment")
+    func drawsTheLiveScreenUnderThePanel() throws {
+        let spec = try DesignScoreSpec(Self.specPath)
+        let fixture = try spec.fixture(DeleteTestInvoiceFixture.self)
+        let words = try CancelInvoiceDesignScoreTests.footWords(under: CancelInvoiceDesignScoreTests.built(
+            Self.panel(for: fixture),
+            over: CancelInvoiceDesignScoreTests.screenBehindThePanel(number: fixture.number), in: spec))
+        #expect(words.contains("Record a payment") && words.contains("Remind"), "the screen under the panel reads \(words)")
+        #expect(words.contains("Invoice 1042"), "the screen under the panel reads \(words)")
+    }
+
     @Test("the delete test invoice panel as built, drawn for the design score")
     func matchesTheSettledDesign() throws {
         guard let folder = DesignScoreSpec.captureFolder else {
@@ -117,12 +92,14 @@ struct DeleteTestInvoiceDesignScoreTests {
             return
         }
         let spec = try DesignScoreSpec(Self.specPath)
-        let panel = try Self.panel(for: spec.fixture(DeleteTestInvoiceFixture.self))
+        let fixture = try spec.fixture(DeleteTestInvoiceFixture.self)
+        let panel = try Self.panel(for: fixture)
+        let screen = try CancelInvoiceDesignScoreTests.screenBehindThePanel(number: fixture.number)
         let drawn = try Drawn(panel)
         try DesignScoreCapture.capture(
             folder: folder,
-            build: "InvoiceScreenView.askingSheet",
-            view: { _ in Self.built(panel, in: spec) },
+            build: "InvoiceScreenView of a sent invoice still owed, under InvoiceScreenView.askingSheet",
+            view: { _ in CancelInvoiceDesignScoreTests.built(panel, over: screen, in: spec) },
             checks: { _ in
                 [
                     DesignScoreCheck("D2", ok: drawn.besidesButtons.first == Self.question,

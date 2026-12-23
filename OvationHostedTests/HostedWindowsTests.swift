@@ -4,8 +4,11 @@ import Testing
 import ViewInspector
 @testable import Ovation
 
-/// ovation#1043, ovation#1050. A window a case put up is closed however the case
-/// ends, and a window a case leaves open any other way fails that case by name.
+/// ovation#1043, ovation#1050, ovation#1056. A window a case put up is closed and
+/// released however the case ends, a window a case leaves open any other way fails
+/// that case by name, and so does a window it made that is still held once it ends,
+/// unless AppKit queued that window its window moved event, when it is reported in
+/// the run's output instead.
 ///
 /// Each case runs a planted case through `HostedWindows.run`, the same scope
 /// `.leavesNoWindow` gives every hosted case, so what the guard records is caught
@@ -22,27 +25,60 @@ struct HostedWindowsTests {
                  backing: .buffered, defer: false)
     }
 
-    @Test("a window a case put up is closed once the case ends")
-    func aWindowPutUpIsClosed() async throws {
-        var hosted: NSWindow?
-        try await HostedWindows.run("the planted case") {
-            hosted = HostedWindows.offscreen(Self.window())
-            #expect(hosted?.isVisible == true, "the window was never put up, so its closing proves nothing")
+    /// A window that says when it is closed, so a case can learn it was closed
+    /// without holding it, which the guard would fail.
+    private final class NotingWindow: HostedWindow {
+        var onClose: () -> Void = {}
+        override func close() {
+            onClose()
+            super.close()
         }
-        #expect(hosted?.isVisible == false, "the window was still open after its case ended")
     }
 
-    @Test("a window a case put up is closed when the case throws before closing it")
+    /// A window that says when AppKit's own event loop hands it an event, so a case
+    /// can wait for that without holding the window.
+    private final class WatchedWindow: HostedWindow {
+        var onEvent: (NSEvent) -> Void = { _ in }
+        override func sendEvent(_ event: NSEvent) {
+            onEvent(event)
+            super.sendEvent(event)
+        }
+    }
+
+    private static func notingWindow(_ onClose: @escaping () -> Void) -> NotingWindow {
+        let window = NotingWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+        window.onClose = onClose
+        return window
+    }
+
+    @Test("a window a case put up is closed and released once the case ends")
+    func aWindowPutUpIsClosed() async throws {
+        var closed = false
+        weak var hosted: NSWindow?
+        try await HostedWindows.run("the planted case") {
+            hosted = HostedWindows.offscreen(Self.notingWindow { closed = true })
+            #expect(hosted?.isVisible == true, "the window was never put up, so its closing proves nothing")
+        }
+        #expect(closed, "the window was still open after its case ended")
+        #expect(hosted == nil, "the window was still in memory after its case ended")
+    }
+
+    @Test("a window a case put up is closed and released when the case throws before closing it")
     func aWindowPutUpIsClosedWhenTheCaseThrows() async throws {
-        var hosted: NSWindow?
+        var putUp = false
+        var closed = false
+        weak var hosted: NSWindow?
         await #expect(throws: Planted.self) {
             try await HostedWindows.run("the planted case") {
-                hosted = HostedWindows.offscreen(Self.window())
+                hosted = HostedWindows.offscreen(Self.notingWindow { closed = true })
+                putUp = hosted != nil
                 throw Planted()
             }
         }
-        #expect(hosted != nil, "the planted case put nothing up")
-        #expect(hosted?.isVisible == false, "a case that threw left its window open")
+        #expect(putUp, "the planted case put nothing up")
+        #expect(closed, "a case that threw left its window open")
+        #expect(hosted == nil, "a case that threw left its window in memory")
     }
 
     @Test("a window a case leaves open fails that case, by name, and is taken off screen")
@@ -65,6 +101,125 @@ struct HostedWindowsTests {
         }
         #expect(!left.isVisible, "the guard named the window and left it on screen for the next case")
         left.close()
+    }
+
+    @Test("a window a case still holds once it has ended fails that case, by name")
+    func aWindowStillHeldFailsTheCase() async throws {
+        var kept: HostedWindow?
+        try await withKnownIssue("the planted case kept its window after it ended") {
+            // No wait: the window is held on purpose, so it is never released.
+            try await HostedWindows.run("the planted case", releaseDeadline: .zero) {
+                let window = HostedWindows.offscreen(Self.window())
+                window.title = "Kept"
+                kept = window
+            }
+        } matching: { issue in
+            let said = String(describing: issue)
+            return said.contains("the planted case")
+                && said.contains("still holds a window")
+                && said.contains("\"Kept\"")
+                && said.contains("AppKit sent it no event of its own kind, and closing it took none off the queue")
+        }
+        #expect(kept?.isVisible == false, "the window the case kept was left open as well as held")
+        kept = nil
+    }
+
+    @Test("a window macOS still holds after its window moved event is named in the run's output, without failing the case")
+    func aWindowMacOSHoldsIsReportedNotFailed() async throws {
+        var said: [String] = []
+        var moved = false
+        try await HostedWindows.run("the planted case", releaseDeadline: .zero, report: { said.append($0) }) {
+            let window = WatchedWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
+                                       backing: .buffered, defer: false)
+            window.onEvent = { event in
+                if event.type == .appKitDefined && event.subtype == .windowMoved { moved = true }
+            }
+            _ = HostedWindows.offscreen(window)
+            window.title = "Moved"
+            // Waits for AppKit's own loop to hand the window its window moved event,
+            // which is what leaves macOS holding it.
+            let end = ContinuousClock.now.advanced(by: .seconds(5))
+            while !moved && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(moved, "AppKit never handed the window off every display its window moved event")
+        }
+        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
+        let line = said.first ?? ""
+        #expect(line.contains("the planted case") && line.contains("\"Moved\""),
+                "the report names neither the case nor the window: \(line)")
+        #expect(line.contains("Of AppKit's own kind of event, in order: ") && line.contains("window moved sent to it"),
+                "the report does not name the events AppKit sent the window: \(line)")
+    }
+
+    @Test("a case whose only window left is one macOS holds ends once that is so, not at the release deadline")
+    func aWindowMacOSHoldsDoesNotWaitOutTheDeadline() async throws {
+        var said: [String] = []
+        var moved = false
+        let deadline: Duration = .seconds(30)
+        var ended = ContinuousClock.now
+        try await HostedWindows.run("the planted case", releaseDeadline: deadline, report: { said.append($0) }) {
+            let window = WatchedWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
+                                       backing: .buffered, defer: false)
+            window.onEvent = { event in
+                if event.type == .appKitDefined && event.subtype == .windowMoved { moved = true }
+            }
+            _ = HostedWindows.offscreen(window)
+            let end = ContinuousClock.now.advanced(by: .seconds(5))
+            while !moved && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(moved, "AppKit never handed the window off every display its window moved event")
+            ended = ContinuousClock.now
+        }
+        let waited = ContinuousClock.now - ended
+        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
+        #expect(waited < deadline / 2, "the case waited \(waited) for a window macOS holds, which is never released")
+    }
+
+    @Test("a window whose window moved event its close took off the queue unsent, and which is still alive, is named as one macOS holds, without failing the case")
+    func aWindowWhoseMovedEventWasTakenOffIsReportedNotFailed() async throws {
+        var said: [String] = []
+        var stillAlive: HostedWindow?
+        try await HostedWindows.run("the planted case", releaseDeadline: .zero, report: { said.append($0) }) {
+            let window = HostedWindows.offscreen(Self.window())
+            window.title = "Taken"
+            stillAlive = window
+            let moved = try #require(NSEvent.otherEvent(
+                with: .appKitDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil,
+                subtype: NSEvent.EventSubtype.windowMoved.rawValue, data1: 0, data2: 0))
+            NSApp.postEvent(moved, atStart: false)
+        }
+        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
+        let line = said.first ?? ""
+        #expect(line.hasPrefix("Held by macOS, not failed: the planted case") && line.contains("\"Taken\""),
+                "the report names neither the case nor the window: \(line)")
+        #expect(line.contains("in order: closed, then window moved taken off the queue unsent"),
+                "the report does not say the window moved event was taken off after the close: \(line)")
+        #expect(stillAlive?.isVisible == false, "the window was left open as well as alive")
+        stillAlive = nil
+    }
+
+    @Test("a window showing a PDF page is released without PDFKit drawing the page through a value that is not a number")
+    func aPageWindowIsReleasedCleanly() async throws {
+        let picture = FileManager.default.temporaryDirectory.appending(path: "hosted-windows-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: picture) }
+        let said = try await StandardError.during {
+            for samples in [[ReviewSample.ordinary, .ordinary, .pastDue, .dueSoon, .genuineOverride, .nowhereToSend],
+                            [.ordinary]] {
+                try await HostedWindows.run("the planted case") {
+                    for (index, sample) in samples.enumerated() {
+                        let presenter = try ReviewSampleWorld.presenter(for: sample)
+                        let page = InvoicePage()
+                        if index == 1 { try presenter.open(on: page) } else { try presenter.show(on: page) }
+                        let shot = try OffscreenShot.capture(
+                            ReviewSheet(presenter: presenter, page: page, close: {}),
+                            size: index == 1 ? CGSize(width: 1680, height: 1050) : CGSize(width: 1352, height: 878),
+                            scheme: .light, to: picture)
+                        try #require(!shot.substitutedPages.isEmpty || sample == .nowhereToSend,
+                                     "the sheet showed no page, so its release proves nothing")
+                    }
+                }
+            }
+        }
+        #expect(!said.contains("invalid numeric value"), "CoreGraphics was handed a value that is not a number: \(said)")
     }
 
     /// The window shapes the hosted cases put up: the plain titled one, the camera's,
@@ -161,5 +316,52 @@ struct HostedWindowsTests {
         defer { ViewHosting.expel() }
         #expect(NSApp.windows.contains(where: HostedWindows.isInspectionWindow),
                 "no window was recognized as the inspection library's")
+    }
+}
+
+@MainActor
+private enum StandardError {
+    private final class Collected: @unchecked Sendable {
+        private let lock = NSLock()
+        private var data = Data()
+        private var saved: Int32
+
+        init(saved: Int32) { self.saved = saved }
+
+        func append(_ more: Data) {
+            lock.withLock {
+                data.append(more)
+                guard saved >= 0 else { return }
+                _ = more.withUnsafeBytes { write(saved, $0.baseAddress, more.count) }
+            }
+        }
+
+        func finish() -> String {
+            lock.withLock {
+                if saved >= 0 { close(saved) }
+                saved = -1
+                return String(decoding: data, as: UTF8.self)
+            }
+        }
+    }
+
+    static func during(_ body: () async throws -> Void) async throws -> String {
+        let pipe = Pipe()
+        let saved = dup(STDERR_FILENO)
+        let collected = Collected(saved: dup(saved))
+        fflush(stderr)
+        dup2(pipe.fileHandleForWriting.fileDescriptor, STDERR_FILENO)
+        pipe.fileHandleForReading.readabilityHandler = { collected.append($0.availableData) }
+        var failure: (any Error)?
+        do { try await body() } catch { failure = error }
+        fflush(stderr)
+        dup2(saved, STDERR_FILENO)
+        close(saved)
+        try? pipe.fileHandleForWriting.close()
+        pipe.fileHandleForReading.readabilityHandler = nil
+        collected.append(pipe.fileHandleForReading.readDataToEndOfFile())
+        let text = collected.finish()
+        if let failure { throw failure }
+        return text
     }
 }
