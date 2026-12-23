@@ -147,6 +147,8 @@ struct DeleteTestInvoicePanelTests {
         var listIsShowing = false
         /// Whether the list's foot draws the sentence a delete came to.
         var listSaysItWasDeleted = false
+        var listFoot: String?
+        var reviewIsOpen = false
         /// Whether a client's page's foot draws it.
         var clientsPageSaysItWasDeleted = false
     }
@@ -166,7 +168,9 @@ struct DeleteTestInvoicePanelTests {
                 seen.state = try screen.actualView().presenter.state
             }
             seen.listIsShowing = (try? view.find(InvoiceListView.self)) != nil
-            seen.listSaysItWasDeleted = Self.foot(ShellView.listFootID, in: view) == deletedSentence
+            seen.listFoot = Self.foot(ShellView.listFootID, in: view)
+            seen.listSaysItWasDeleted = seen.listFoot == deletedSentence
+            seen.reviewIsOpen = (try? view.find(ReviewSheet.self)) != nil
             seen.clientsPageSaysItWasDeleted = Self.foot(ShellView.clientsPageFootID, in: view) == deletedSentence
         }
         return seen
@@ -178,9 +182,9 @@ struct DeleteTestInvoicePanelTests {
     }
 
     /// Waits, at a bound, for what a press starts in a task of its own.
-    private static func wait(in shell: ShellView, until done: (Seen) -> Bool) async throws -> Seen {
+    private static func wait(in shell: ShellView, looks: Int = 300, until done: (Seen) -> Bool) async throws -> Seen {
         var seen = try await look(at: shell)
-        for _ in 0..<300 where !done(seen) {
+        for _ in 0..<looks where !done(seen) {
             try await Task.sleep(nanoseconds: 10_000_000)
             seen = try await look(at: shell)
         }
@@ -429,6 +433,116 @@ struct DeleteTestInvoicePanelTests {
         #expect(try world.count() == 0, "the invoice is still in the store")
         #expect(seen.listIsShowing, "the screen did not return to the list")
         #expect(seen.listSaysItWasDeleted, "the old refusal is still said where the delete's sentence belongs")
+    }
+
+    private static func reviewer(_ world: World) -> InvoiceReviewer {
+        let noon = Self.noon
+        return InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
+                               settingsFile: nil,
+                               makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                               loadSignature: HostedSignatures.loads,
+                               documentsRoot: nil, clock: { noon })
+    }
+
+    private static func another(_ number: Int64, _ status: SentStatus, in world: World) throws -> PersistentIdentifier {
+        let invoice = Invoice(client: world.invoice.client, kind: .photography, invoiceDate: today,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        invoice.dueDate = .stamping(noon.addingTimeInterval(14 * 86_400))
+        world.context.insert(invoice)
+        let shoot = Shoot(name: "Winter Gala", when: .dayOnly(today), venue: "St Anne's")
+        invoice.add(shoot)
+        invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                    describedAs: "Photography", for: shoot))
+        invoice.number = number
+        invoice.recordSendState(status)
+        try world.context.save()
+        return invoice.persistentModelID
+    }
+
+    private static func deletedOnTheList(_ world: World, presenter: ShellPresenter? = nil) async throws -> ShellView {
+        let edits = InvoiceEditCommand()
+        let shell = try shell(of: window(world, edits: edits, writer: realWriter(world, Heard()),
+                                         reviewer: reviewer(world), shell: presenter))
+        ViewHosting.host(view: shell)
+        try await open(world, in: shell)
+        let ask = try #require(edits.deleteTestInvoice, "the menu was given nothing to run for Delete test invoice")
+        ask(world.id)
+        _ = try await wait(in: shell) { $0.panel != nil }
+        try await press("Delete it", in: shell)
+        let seen = try await wait(in: shell) { $0.listSaysItWasDeleted }
+        try #require(seen.listSaysItWasDeleted, "the list never said what was done, so what follows proves nothing")
+        return shell
+    }
+
+    private static func onTheList(of shell: ShellView, _ act: @escaping (InvoiceListView) throws -> Void) async throws {
+        try await shell.inspection.inspect { view in
+            try act(try view.find(InvoiceListView.self).actualView())
+        }
+    }
+
+    @Test("after a delete is said on the list, the next thing done on the list leaves nothing said at its foot",
+          arguments: ["Send", "Remind"])
+    func theNextListActionClearsTheSentence(action: String) async throws {
+        let world = try Self.world()
+        let draft = try Self.another(1_043, .notSent, in: world)
+        let sent = try Self.another(1_044, .sent(route: .ovationSentIt, at: Self.noon), in: world)
+        let shell = try await Self.deletedOnTheList(world)
+        defer { ViewHosting.expel() }
+
+        try await Self.onTheList(of: shell) { list in
+            let press = try #require(action == "Send" ? list.review : list.remind, "the list was given no \(action)")
+            press(action == "Send" ? draft : sent)
+        }
+
+        let after = try await Self.wait(in: shell, looks: 60) { $0.reviewIsOpen }
+        try #require(after.reviewIsOpen, "\(action) opened no review, so the list was not acted on")
+        #expect(after.listFoot == nil, "after \(action) the list's foot says \(after.listFoot ?? "")")
+    }
+
+    @Test("a refusal said after a delete, then cleared by a Send that works, does not bring the delete's sentence back")
+    func anOldSentenceNeverReturns() async throws {
+        let world = try Self.world()
+        let draft = try Self.another(1_043, .notSent, in: world)
+        let shell = try await Self.deletedOnTheList(world)
+        defer { ViewHosting.expel() }
+        let elsewhere = ModelContext(try OvationSchema.container(inMemory: true))
+        let gone = Client(name: "Gone", taxStatus: .notExempt)
+        elsewhere.insert(gone)
+        try elsewhere.save()
+        let goneID = gone.persistentModelID
+
+        try await Self.onTheList(of: shell) { list in
+            let settle = try #require(list.settle, "the list was given no Mark unsent")
+            settle(goneID)
+        }
+        let refused = try await Self.wait(in: shell) { $0.listFoot == SendSettleRefusal.noSuchInvoice.sentence }
+        try #require(refused.listFoot == SendSettleRefusal.noSuchInvoice.sentence,
+                     "no refusal was said on the list, so what follows proves nothing")
+
+        try await Self.onTheList(of: shell) { list in
+            let send = try #require(list.review, "the list was given no Send")
+            send(draft)
+        }
+        let sending = try await Self.wait(in: shell, looks: 60) { $0.reviewIsOpen }
+        try #require(sending.reviewIsOpen, "Send opened no review, so the refusal was not cleared by an action that worked")
+        #expect(sending.listFoot == nil, "once Send works the list's foot says \(sending.listFoot ?? "")")
+    }
+
+    @Test("after a delete is said on the list, leaving Invoices and coming back leaves nothing said at its foot")
+    func leavingTheListClearsTheSentence() async throws {
+        let world = try Self.world()
+        let presenter = ShellPresenter(selected: .invoices, rosterHasWork: { true })
+        let shell = try await Self.deletedOnTheList(world, presenter: presenter)
+        defer { ViewHosting.expel() }
+
+        presenter.go(to: .clients)
+        let away = try await Self.wait(in: shell) { !$0.listIsShowing }
+        try #require(!away.listIsShowing, "the window never left the list, so coming back proves nothing")
+        presenter.go(to: .invoices)
+
+        let back = try await Self.wait(in: shell, looks: 30) { $0.listIsShowing && $0.listFoot == nil }
+        #expect(back.listIsShowing, "the window did not come back to the list")
+        #expect(back.listFoot == nil, "the list's foot still says \(back.listFoot ?? "") from an earlier visit")
     }
 
     // MARK: where it is not offered
