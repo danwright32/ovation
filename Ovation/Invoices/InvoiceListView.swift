@@ -155,7 +155,7 @@ struct InvoiceListView: View {
             Text("Amount").frame(width: Column.amount, alignment: .trailing)
             Text("Action").frame(width: Column.action, alignment: .trailing)
         }
-        .typeFace(.label)
+        .typeFace(.railLabel)
         .foregroundStyle(OvationPalette.quiet)
         .padding(.horizontal, Column.sideMargin)
         .padding(.top, 10)

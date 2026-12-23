@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "type style check tests" 78
+harness_begin "type style check tests" 97
 
 TARGET="scripts/check-type-styles.sh"
 require_target "$TARGET"
@@ -286,6 +286,57 @@ ROOT="$(stage quietwindow)"
 printf 'Window("Ada Example at Example Hall", id: "main") {\n    RootView()\n}\n' > "$ROOT/$APP_FILE"
 OUT="$(run_check "$ROOT")"
 check "the window's refusal prints nothing the line says" "$(says "$OUT" "Ada Example")" "no"
+
+REAL_AWK="$(command -v awk)"
+FAKES="$WORK/fakes"
+
+fake() {
+    mkdir -p "$FAKES/$1"
+    printf '#!/bin/bash\n%s\n' "$3" > "$FAKES/$1/$2"
+    chmod +x "$FAKES/$1/$2"
+    printf '%s' "$FAKES/$1"
+}
+
+run_check_with() { PATH="$1:$PATH" OVATION_REPO_ROOT="$2" "./$TARGET" 2>&1; }
+
+ROOT="$(stage deadawk)"
+printf 'Text("Send").font(.system(size: 13))\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check_with "$(fake deadawk awk 'exit 2')" "$ROOT")"
+STATUS=$?
+check "a planted font is not passed when the tool that reads the files fails" "$STATUS" "1"
+check "and the check says it could not read them" "$(says "$OUT" "could not read")" "yes"
+check "and it does not say OK" "$(says "$OUT" "OK:")" "no"
+
+ROOT="$(stage halfawk)"
+OUT="$(run_check_with "$(fake halfawk awk "\"$REAL_AWK\" \"\$@\"; exit 2")" "$ROOT")"
+STATUS=$?
+check "a tool that prints a clean reading and then fails is not a clean reading" "$STATUS" "1"
+check "and the check says it could not read the files" "$(says "$OUT" "could not read")" "yes"
+check "and it does not say OK either" "$(says "$OUT" "OK:")" "no"
+
+ROOT="$(stage deadxargs)"
+printf 'Text("Send").font(.system(size: 13))\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check_with "$(fake deadxargs xargs 'exit 1')" "$ROOT")"
+STATUS=$?
+check "a planted font is not passed when the tool that hands the files over fails" "$STATUS" "1"
+check "and the check does not say OK then" "$(says "$OUT" "OK:")" "no"
+
+ROOT="$(stage deadfind)"
+OUT="$(run_check_with "$(fake deadfind find 'exit 1')" "$ROOT")"
+STATUS=$?
+check "a tree whose files cannot be listed is refused" "$STATUS" "1"
+check "and the check says it could not list them" "$(says "$OUT" "could not list")" "yes"
+
+for NTH in 2 3 4; do
+    ROOT="$(stage "awk$NTH")"
+    COUNTER="$WORK/awk$NTH.count"
+    BODY="n=\$(( \$(cat \"$COUNTER\" 2>/dev/null || echo 0) + 1 )); echo \$n > \"$COUNTER\"; if [ \$n -eq $NTH ]; then exit 2; fi; exec \"$REAL_AWK\" \"\$@\""
+    OUT="$(run_check_with "$(fake "awk$NTH" awk "$BODY")" "$ROOT")"
+    STATUS=$?
+    check "a clean tree is not passed when the check's use number $NTH of awk fails" "$STATUS" "1"
+    check "and the check does not say OK after failure number $NTH" "$(says "$OUT" "OK:")" "no"
+    check "and awk was used at least $NTH times" "$(if [ "$(cat "$COUNTER" 2>/dev/null || echo 0)" -ge "$NTH" ]; then echo yes; else echo no; fi)" "yes"
+done
 
 ROOT="$WORK/empty"
 rm -rf "$ROOT"

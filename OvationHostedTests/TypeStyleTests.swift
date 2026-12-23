@@ -28,7 +28,7 @@ struct TypeStyleTests {
                 "\(style) is \(height) tall, not \(style.size * style.lineHeight)")
     }
 
-    @Test("a signature's words are drawn in the text face, and its italic and bold runs differ from plain")
+    @Test("a signature's words are drawn in the text face, and its bold run is wider than plain")
     func signatureRuns() {
         func width(bold: Bool, italic: Bool) -> CGFloat {
             var words = AttributedString("Warm regards, Avery")

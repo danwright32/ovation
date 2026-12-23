@@ -38,7 +38,7 @@ struct LaunchAndProblemsShotTests {
         root.ovationAppearance()
     }
 
-    @Test("the window that lists problems and the launch screen are captured, and dark draws the same, or it says it captured nothing")
+    @Test("the window that lists problems and the launch screen are captured, and the problems window draws the same in dark, or it says it captured nothing")
     func captureBothWindows() throws {
         #expect(throws: Never.self) { try Self.problemsWindow().inspect().find(text: "Problems") }
         #expect(throws: Never.self) { try Self.launchScreen().inspect().find(text: OvationBuild.displayName) }

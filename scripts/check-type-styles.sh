@@ -27,8 +27,18 @@ if [ -f "$PDF" ] && ! grep -q 'CTFontManagerCreateFontDescriptorsFromURL' "$PDF"
     exit 1
 fi
 
-FILES="$(find Ovation -name '*.swift' -type f | sort)"
-COUNT="$(printf '%s\n' "$FILES" | grep -c .)"
+broke() {
+    echo "REFUSED: this check could not $1, so it held no font and no window to the list (ovation#941)."
+    echo "         $2 ended with status $3. Nothing was checked, which is not the same as nothing found."
+    echo "         Run scripts/check-type-styles.sh by hand and read what is printed above this."
+    exit 1
+}
+
+FILES="$(find Ovation -name '*.swift' -type f | sort)" || broke "list the Swift files under Ovation/" "find or sort" "$?"
+if [ -z "$FILES" ]; then
+    broke "list the Swift files under Ovation/" "find, which named no file at all," "0"
+fi
+COUNT="$(printf '%s\n' "$FILES" | wc -l | tr -d ' ')" || broke "count the Swift files under Ovation/" "wc or tr" "$?"
 
 FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v pdf="$PDF" '
     function flag(kind) { printf "    %s:%d  %s\n", FILENAME, FNR, kind }
@@ -53,7 +63,7 @@ FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v
         else if (line ~ /\.font\.[A-Za-z]|\.(weight|leading)\(/) flag("a list style changed by hand")
         else if (rest ~ /\.font\(|\.font = /) flag("a font that is not a list style")
     }
-')"
+')" || broke "read the Swift files under Ovation/ for fonts" "tr, xargs or awk" "$?"
 
 if [ -n "$FOUND" ]; then
     echo "REFUSED: a font set by hand outside the list of text styles (ovation#941)."
@@ -92,10 +102,15 @@ ROOTS="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" '
         }
     }
     END { ended(); printf "SCENES %d\n", scenes }
-')"
+')" || broke "read the Swift files under Ovation/ for windows" "tr, xargs or awk" "$?"
 
-WINDOWS="$(printf '%s\n' "$ROOTS" | awk '$1 == "SCENES" { total += $2 } END { print total + 0 }')"
-UNROOTED="$(printf '%s\n' "$ROOTS" | grep -E '^(BARE|HOSTED|UNREAD) ' | sed -E 's/^(BARE|HOSTED|UNREAD) //')"
+WINDOWS="$(printf '%s\n' "$ROOTS" | awk '$1 == "SCENES" { total += $2 } END { print total + 0 }')" \
+    || broke "read how many windows it found" "awk" "$?"
+case "$WINDOWS" in
+    ''|*[!0-9]*) broke "read how many windows it found" "awk, which printed no number," "0" ;;
+esac
+UNROOTED="$(printf '%s\n' "$ROOTS" | awk '$1 == "BARE" || $1 == "HOSTED" || $1 == "UNREAD" { sub(/^[A-Z]+ /, ""); print }')" \
+    || broke "read which windows it refused" "awk" "$?"
 
 if [ "$WINDOWS" -eq 0 ]; then
     echo "REFUSED: this check found no window in $COUNT Swift files, so it held none of them"

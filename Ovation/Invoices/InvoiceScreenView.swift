@@ -1624,7 +1624,7 @@ struct InvoiceScreenView: View {
                 // PRD 14i: Remove sits on the held money line, beside the
                 // words it acts on, and is the same word the discount uses.
                 if let invoice = row.takesOffHeld, let heldMoney {
-                    ActionWord(word: "Remove", style: .note,
+                    ActionWord(word: "Remove", style: .detail,
                                press: { heldMoney.remove(invoice) }, notYet: nil)
                 }
                 Text(row.value)
