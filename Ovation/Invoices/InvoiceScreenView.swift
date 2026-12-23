@@ -363,7 +363,10 @@ struct InvoiceScreenView: View {
                              isRecording: payment.isRecording, record: payment.record,
                              close: payment.close, edited: payment.edited)
             } else if panelIsOpen {
-                FloatingSheet(below: 0, escape: cancelTheNewType) { newTypePanel }
+                Self.newTypeSheet(name: $typedName, usual: $typedUsual, refused: waiting.newType.refused,
+                                  create: commitType, cancel: cancelTheNewType)
+                    .onChange(of: typedName) { _, _ in drop(\.newType) }
+                    .onChange(of: typedUsual) { _, _ in drop(\.newType) }
             } else if let line = lineBeingChanged, let change = changeTheLines {
                 Self.lineSheet(line, types: presenter.serviceTypes, refused: waiting.line.refused,
                                change: change, close: cancelTheLine,
@@ -546,6 +549,13 @@ struct InvoiceScreenView: View {
         FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(AskingPanel.top),
                       lift: .panel, escape: asking.escape) {
             AskingPanel(content: asking.panel, press: asking.press)
+        }
+    }
+
+    static func newTypeSheet(name: Binding<String>, usual: Binding<String>, refused: String?,
+                             create: @escaping () -> Void, cancel: @escaping () -> Void) -> some View {
+        FloatingSheet(below: 0, escape: cancel) {
+            NewServiceTypePanel(name: name, usual: usual, refused: refused, create: create, cancel: cancel)
         }
     }
 
@@ -1457,63 +1467,6 @@ struct InvoiceScreenView: View {
         guard let written = lineBeingAdded?.written else { return }
         lineAdder?(written.type, written.amount)
         lineBeingAdded = nil
-    }
-
-    /// A NEW SERVICE TYPE. It asks one question beyond the name, what the type
-    /// usually charges, which a `ServiceType` genuinely carries and none of the
-    /// three seeded ones has, and which is what prefills every line it is used on.
-    ///
-    /// IT DOES NOT ASK FOR THE ROLE. That is code's rather than Dan's: exactly one
-    /// type is the hourly photography line and a second would make the invoice's
-    /// own pricing ambiguous, so everything made here is ordinary.
-    private var newTypePanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("A new service type")
-                .typeStyle(.panelTitle)
-                .foregroundStyle(OvationPalette.ink)
-            Text("Name")
-                .typeFace(.small)
-                .foregroundStyle(OvationPalette.quiet)
-            TextField("", text: $typedName)
-                .textFieldStyle(.roundedBorder)
-                .typeFace(.row)
-                .frame(width: 280)
-                .accessibilityLabel("Name")
-            Text("What it usually charges, if it has a usual amount")
-                .typeFace(.small)
-                .foregroundStyle(OvationPalette.quiet)
-            TextField("", text: $typedUsual)
-                .textFieldStyle(.roundedBorder)
-                .typeFace(.figureRow)
-                .frame(width: 280)
-                .accessibilityLabel("What it usually charges")
-                .onSubmit(commitType)
-            if let refused = waiting.newType.refused {
-                Text(refused)
-                    .typeFace(.small)
-                    .foregroundStyle(OvationPalette.quiet)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(width: 280, alignment: .leading)
-            }
-            HStack(spacing: 14) {
-                Spacer(minLength: 0)
-                Button("Cancel", action: cancelTheNewType)
-                    .buttonStyle(WholeTarget())
-                    .foregroundStyle(OvationPalette.quiet)
-                Button("Create", action: commitType)
-                    .buttonStyle(WholeTarget())
-                    .font(OvationType.row.strong(if: Self.canCreate(typedName)).font)
-                    .foregroundStyle(Self.canCreate(typedName)
-                                     ? OvationPalette.accent : OvationPalette.faint)
-                    .disabled(!Self.canCreate(typedName))
-            }
-            .typeFace(.row)
-        }
-        .padding(20)
-        .frame(minWidth: 344, alignment: .leading)
-        // A refusal answers the type that was typed when Create was pressed.
-        .onChange(of: typedName) { _, _ in drop(\.newType) }
-        .onChange(of: typedUsual) { _, _ in drop(\.newType) }
     }
 
     /// Asks for the type, leaving the panel open until the answer: it closes once
