@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 68
+harness_begin "sent match probe tests" 77
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -126,9 +126,11 @@ judge_on() {
 # header at all, D a draft, N a message with no labelIds field. M is a sent reminder and C a
 # sent copy, each found again by the app's own search for it; m and c are the same sent
 # messages, which that search does not find, and w is a reminder whose search finds only
-# another message. X in place of candidates is a Gmail that cannot be reached for that search,
-# E one that answers 500. A number not named has no candidates at all. A number written with c
-# in front answers the correction's own search for it (ovation#1002) in place of the invoice's.
+# another message. B is a sent reminder beside another exactly like it, each found by the search
+# for either. U is sent with no date, and F sent and dated to a fraction of a second. X in place
+# of candidates is a Gmail that cannot be reached for that search, E one that answers 500. A
+# number not named has no candidates at all. A number written with c in front answers the
+# correction's own search for it (ovation#1002) in place of the invoice's.
 mailbox() {
     python3 -B - "$@" <<'PY'
 import json, sys
@@ -142,22 +144,28 @@ for spec in sys.argv[2:]:
     if candidates in ("X", "E"):
         searches[number] = {"fail": "unreachable" if candidates == "X" else 500}
         continue
-    ids = []
+    ids, alike = [], []
     for kind in candidates.split("+"):
         n += 1
         mid = "m%d" % n
         ids.append(mid)
         message = {"id": mid, "internalDate": "1700000000000", "threadId": "t" + number}
-        if kind in "SRMCmcw":
+        if kind in "SRMCmcwBUF":
             message["labelIds"] = ["SENT"]
         if kind == "D":
             message["labelIds"] = ["DRAFT"]
-        if kind in "SMCmcw":
+        if kind == "U":
+            del message["internalDate"]
+        if kind == "F":
+            message["internalDate"] = "1700000000250"
+        if kind == "B":
+            alike.append(mid)
+        if kind in "SMCmcwBUF":
             message["payload"] = {"headers": [to]}
-        if kind in "MCmcw":
+        if kind in "MCmcwB":
             subject = ("Copy: " if kind in "Cc" else "Re: ") + "Invoice " + number
             message["payload"]["headers"] = [to, {"name": "Subject", "value": subject}]
-            found = {"M": [mid], "C": [mid], "w": [ids[0]]}.get(kind, [])
+            found = {"M": [mid], "C": [mid], "w": [ids[0]], "B": alike}.get(kind, [])
             resends[mid] = {"number": int(number), "ids": found}
         messages[mid] = message
     searches[number] = {"ids": ids}
@@ -244,6 +252,29 @@ check "a number whose only sent message has no recipient is read as could not de
     "$(judge_on "$WORK/only-no-recipients.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1 \
         | grep -c ' 1202: 1 candidates; with the addressee not judged, the reading came to: could not determine (a sent candidate has no recipient it can read)$')" "1"
 
+# FOUND MEANS WHAT THE APP SETTLES ON, never only that a sent message came back: one with no
+# date, or a number with more matches than the app reads, is a lost send it could never settle.
+mailbox "$WORK/undated.json" 1201:S+D 1202:U
+UNDATED="$(judge_on "$WORK/undated.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; UNDATED_STATUS=$?
+check "a sent message the app could not date is not found, and is 1" \
+    "$UNDATED_STATUS:$(grep -c '^  Found: MISSED (missed: 1202)$' <<< "$UNDATED")" "1:1"
+mailbox "$WORK/crowded.json" 1201:S+D 1202:S+S+S+S+S+S+S+S+S+S+S
+CROWDED="$(judge_on "$WORK/crowded.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; CROWDED_STATUS=$?
+check "a number with more matches than the app reads is not found, and is 1" \
+    "$CROWDED_STATUS:$(grep -c '^  Found: MISSED (missed: 1202)$' <<< "$CROWDED")" "1:1"
+mailbox "$WORK/correction-undated.json" 1201:S+D 1202:S c1230:U
+check "a correction the app could not date is not found (1 = yes)" \
+    "$(judge_on "$WORK/correction-undated.json" ${LISTS[@]+"${LISTS[@]}"} --corrected 1230 2>&1 \
+        | grep -c '^  Correction found: MISSED (missed: 1230)$')" "1"
+
+# HOW GMAIL DATES A MESSAGE IS COUNTED, since the app's ten minutes open on a whole second.
+check "messages dated to the whole second are counted as such (1 = yes)" \
+    "$(grep -c '^  sent candidates Gmail dated to a fraction of a second: 0 of 2$' <<< "$MET_OUT")" "1"
+mailbox "$WORK/fraction.json" 1201:S+D 1202:F
+check "and one dated to a fraction of it is counted (1 = yes)" \
+    "$(judge_on "$WORK/fraction.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1 \
+        | grep -c '^  sent candidates Gmail dated to a fraction of a second: 1 of 2$')" "1"
+
 # 2: UNMEASURED.
 check_exit "one invoice Ovation sent is too few, and is 2" 2 \
     judge_on "$WORK/met.json" --ovation 1201 --not-sent 1220,1221,1222
@@ -293,6 +324,16 @@ check "and none of them records a pass (nothing named)" \
 check_exit "a run over a stand in for Gmail naming no domain for its pass is 4, before reading" 4 \
     env OVATION_SENT_MATCH_FIXTURE="$WORK/no-draft.json" OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" \
         "$BUILT" ${LISTS[@]+"${LISTS[@]}"}
+
+# NOR MAY IT NAME THE INSTALLED APP'S, however it is written. The mailbox is one that meets no
+# full pass, so a refusal that stopped working still records nothing where Ovation reads it.
+INSTALLED="$(awk '/PRODUCT_BUNDLE_IDENTIFIER:/ { print $2; exit }' project.yml)"
+for named in "$INSTALLED" "$WORK/Library/Preferences/$INSTALLED" "$WORK/Library/Preferences/$INSTALLED.plist"; do
+    PASS_DOMAIN="$named"
+    check_exit "a run over a stand in for Gmail naming the installed app's own domain is 4 (${named#"$WORK"})" 4 \
+        judge_on "$WORK/no-draft.json" ${LISTS[@]+"${LISTS[@]}"}
+done
+unset PASS_DOMAIN
 
 # A CORRECTION'S OWN SEARCH (ovation#1002) must find each corrected invoice's correction, and
 # must find nothing for an invoice never corrected, so a first send cannot answer for it.
@@ -349,6 +390,7 @@ check "a reminder given without a copy records no pass for copies" \
     "0:first-send reminder"
 for spec in "m reminded 1201:S+D+m a reminder its own search does not find" \
             "w reminded 1201:S+D+w a reminder whose search finds only another message" \
+            "alike reminded 1201:S+D+B+B a reminder the app could not tell from another" \
             "none reminded 1201:S+D an invoice whose reminder is not in Sent" \
             "c copied 1201:S+D+c a copy its own search does not find" \
             "swap copied 1201:S+D+M a reminder given as a copy"; do

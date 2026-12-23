@@ -43,8 +43,9 @@ of it:
 1. Search Gmail with the app's query for that number. The query covers the Sent folder AND the
    Drafts folder on purpose, so a draft comes back and the judgment has to tell it apart (L181).
 2. Fetch each candidate restricted by Gmail's own `fields` parameter to the message id,
-   `labelIds`, `internalDate` and its To, Cc and Bcc headers, so no subject, snippet or body
-   reaches the probe.
+   `labelIds`, `internalDate` and its To, Cc and Bcc headers. A reminder or a copy is matched on
+   more, so for those Gmail is also asked for the thread id, the Subject and the Message-ID, which
+   are compared and dropped. No snippet and no body reaches the probe.
 3. Judge each candidate with backstage's shared `GmailSentStatus.wasSentByUser`: `SENT` present
    and `DRAFT` absent, refusing when `labelIds` is missing.
 
@@ -88,24 +89,31 @@ and must find nothing there, which is what shows a first send never answers for 
 
 | Mark | What counts | Threshold |
 | --- | --- | --- |
-| Found | SENT BY OVATION numbers with at least one candidate accepted as sent | every one of them |
+| Found | SENT BY OVATION numbers the app's own judgment came to sent for | every one of them |
 | No false positives | KNOWN NOT SENT numbers with any candidate accepted as sent | zero |
 | Drafts refused | candidates carrying DRAFT that were accepted as sent | zero |
 | Drafts seen | candidates carrying DRAFT, over all numbers | at least one, or the run is UNMEASURED |
 | Labels present | candidate responses with no `labelIds` field | zero (each one is reported by id) |
 | Recipients present | candidates accepted as sent whose To, Cc and Bcc headers carried no address that could be read | zero (each one is reported by id) |
 | Enough cases | numbers given in each needed list | at least 2 SENT BY OVATION and 3 KNOWN NOT SENT, or UNMEASURED |
-| Correction found | CORRECTED BY OVATION numbers whose correction search has at least one candidate accepted as sent | every one of them |
+| Correction found | CORRECTED BY OVATION numbers whose correction search the app's own judgment came to sent for | every one of them |
 | Correction told apart | numbers of the first two lists whose correction search has any candidate accepted as sent | zero |
-| Reminder found | REMINDED BY OVATION numbers with a reminder in Sent that the app's own search finds again | every one of them |
-| Copy found | COPIED BY OVATION numbers with a copy in Sent that the app's own search finds again | every one of them |
+| Reminder found | REMINDED BY OVATION numbers with a reminder in Sent that the app's own judgment would confirm | every one of them |
+| Copy found | COPIED BY OVATION numbers with a copy in Sent that the app's own judgment would confirm | every one of them |
+
+**Found needs the verdict the app settles on**, never only a message accepted as sent: one Gmail
+gave no date, or a number with more matches than the app reads, is a send it could never settle.
+The marks that must find nothing are held to any message accepted as sent, which is stricter there.
 
 The first seven are judged on every run, the last four only where their list is given. The
 candidates of a correction search are held to the marks about drafts, labels and recipients as
 every other candidate is.
 
 Reported and not judged: numbers with more than one candidate accepted as sent, and numbers whose
-search returned more candidates than the app reads in one pass.
+search returned more candidates than the app reads in one pass. Also how many sent candidates of
+the invoice and correction searches Gmail dated to a fraction of a second. The ten minutes open
+at the start of the whole second a send began in, in case Gmail drops the fraction; the first run
+on Dan's mailbox says whether it does.
 
 ## The passes the app waits for
 
@@ -158,7 +166,7 @@ left out:
 | 1 | a mark missed |
 | 2 | UNMEASURED: every mark that could be judged was met, but a case count or the draft is short |
 | 3 | could not run: Gmail could not be read, there is no sign in, or the probe did not build, so nothing was judged |
-| 4 | used wrongly: an argument is missing or malformed, or a run over a stand in for Gmail names no domain for its passes |
+| 4 | used wrongly: an argument is missing or malformed, or a run over a stand in for Gmail names no domain for its passes, or the installed app's own |
 | 5 | every mark met, but a pass could not be recorded where Ovation reads it |
 
 **A missed mark wins over UNMEASURED**, because the miss is a finding whatever else is short. A

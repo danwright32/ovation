@@ -49,7 +49,7 @@
 #   3  could not run: Gmail could not be read, there is no sign in, or the probe did not build,
 #      so nothing was judged
 #   4  used wrongly: an argument is missing or malformed, or a run over a stand in names no
-#      domain for its passes
+#      domain for its passes, or the installed app's own
 #   5  every mark met, but a pass could not be recorded where
 #      Ovation reads it
 #
@@ -58,7 +58,8 @@
 #   OVATION_SENT_MATCH_PACKAGE          the Swift package, defaulting to the one beside this
 #   OVATION_SENT_MATCH_BUILD_DIR        where it is built, defaulting to the user's Caches folder
 #   OVATION_SENT_MATCH_PASS_DOMAIN      the defaults domain the passes go to, in place of the
-#                                       installed app's; a run using either seam below must name it
+#                                       installed app's; a run using either seam below must name
+#                                       one, and never the installed app's own
 #   OVATION_SENT_MATCH_FIXTURE          a file standing in for Gmail (read by the probe itself)
 #   OVATION_SENT_MATCH_CREDENTIALS_DIR  a folder standing in for the app's sign in (likewise)
 set -uo pipefail

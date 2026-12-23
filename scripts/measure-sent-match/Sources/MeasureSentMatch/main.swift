@@ -313,11 +313,15 @@ struct ResendSearch: Sendable {
                       let resend = SentResend(message, id: id, kind: kind, number: number),
                       kind.subjectBeginnings.contains(where: resend.subject.hasPrefix) else { continue }
                 search.inSent.append(id)
-                switch await UnconfirmedResends.read(resend.asIfItsAnswerWereLost, from: reader) {
-                case .matches(let matches):
-                    if matches.contains(where: { $0.gmailMessageID == id }) { search.foundAgain.append(id) }
+                let lost = resend.asIfItsAnswerWereLost
+                let reading = await UnconfirmedResends.read(lost, from: reader)
+                switch reading {
+                case .matches: break
                 case .stopped(.cannotTell(let why)): return .failure(Refusal(why))
                 case .stopped: return .failure(Refusal("Gmail could not be reached"))
+                }
+                if case .found(_, _, _, id, _) = UnconfirmedResends.verdicts(for: [(lost, reading)])[0] {
+                    search.foundAgain.append(id)
                 }
             }
             return .success(search)
@@ -359,12 +363,22 @@ func list(_ numbers: [Int64]) -> String { list(numbers.map { String($0) }) }
 func list(_ words: [String]) -> String { words.isEmpty ? "none" : words.joined(separator: ", ") }
 
 func passDomain(environment: [String: String]) -> Result<String, Refusal> {
-    if let named = environment["OVATION_SENT_MATCH_PASS_DOMAIN"], !named.isEmpty { return .success(named) }
-    if environment["OVATION_SENT_MATCH_FIXTURE"] != nil || environment["OVATION_SENT_MATCH_CREDENTIALS_DIR"] != nil {
-        return .failure(Refusal("a run over a stand in for Gmail or for the sign in must name "
-            + "OVATION_SENT_MATCH_PASS_DOMAIN, so it can never record a pass for the installed app."))
+    let named = environment["OVATION_SENT_MATCH_PASS_DOMAIN"].flatMap { $0.isEmpty ? nil : $0 }
+    let domain = named ?? SentMatchProbePass.shippingDomain
+    let overAStandIn = environment["OVATION_SENT_MATCH_FIXTURE"] != nil
+        || environment["OVATION_SENT_MATCH_CREDENTIALS_DIR"] != nil
+    if overAStandIn, isTheInstalledAppsOwn(domain) {
+        return .failure(Refusal("a run over a stand in for Gmail or for the sign in must name an "
+            + "OVATION_SENT_MATCH_PASS_DOMAIN other than the installed app's own, so it can never record "
+            + "a pass for it."))
     }
-    return .success(SentMatchProbePass.shippingDomain)
+    return .success(domain)
+}
+
+func isTheInstalledAppsOwn(_ domain: String) -> Bool {
+    let file = URL(fileURLWithPath: domain).lastPathComponent.lowercased()
+    let shipping = SentMatchProbePass.shippingDomain.lowercased()
+    return file == shipping || file == shipping + ".plist"
 }
 
 func recordThePass(for kind: SentMatchKind, met marks: Set<SentMatchMark>, in domain: String) -> Bool {
@@ -392,7 +406,11 @@ struct FolderSearch: Sendable {
     let reading: SentFolderReading
 
     var number: Int64 { reading.number }
-    var findsASentMessage: Bool { reading.candidates.contains(where: \.acceptedAsSent) }
+    var acceptsASentMessage: Bool { reading.candidates.contains(where: \.acceptedAsSent) }
+    var isSettledByTheApp: Bool {
+        if case .sentByUser = reading.verdict { return true }
+        return false
+    }
 
     static func read(_ list: ProbeList, number: Int64, forItsCorrection: Bool,
                      from reader: any GmailMailboxReading) async -> Result<FolderSearch, Refusal> {
@@ -421,8 +439,13 @@ struct Judgment {
 
     var draftsSeen: Int { candidates.filter(\.carriesDraft).count }
 
-    func firstSends(_ list: ProbeList, found: Bool) -> [Int64] {
-        folder.filter { !$0.forItsCorrection && $0.list == list && $0.findsASentMessage == found }.map(\.number)
+    var momentsOfSentCandidates: [Bool] {
+        let sent = candidates.compactMap { found in found.datedToAWholeSecond.map { (found.messageID, $0) } }
+        return Array(Dictionary(sent, uniquingKeysWith: { first, _ in first }).values)
+    }
+
+    func firstSends(_ list: ProbeList) -> [FolderSearch] {
+        folder.filter { !$0.forItsCorrection && $0.list == list }
     }
 
     func resendsNotFoundAgain(_ kind: SentMatchKind) -> [Int64] {
@@ -432,10 +455,10 @@ struct Judgment {
     func judge(_ mark: SentMatchMark) -> (met: Bool, detail: String) {
         switch mark {
         case .found:
-            let missed = firstSends(.ovation, found: false)
+            let missed = firstSends(.ovation).filter { !$0.isSettledByTheApp }.map(\.number)
             return (missed.isEmpty, "missed: \(list(missed))")
         case .noFalsePositives:
-            let accepted = firstSends(.notSent, found: true)
+            let accepted = firstSends(.notSent).filter(\.acceptsASentMessage).map(\.number)
             return (accepted.isEmpty, "accepted as sent: \(list(accepted))")
         case .draftsRefused:
             let accepted = candidates.filter { $0.carriesDraft && $0.acceptedAsSent }.map(\.messageID)
@@ -453,11 +476,11 @@ struct Judgment {
             let gaps = short.map { "\((lists[$0] ?? []).count) of \($0.fewestCases) \($0.title)" }
             return (gaps.isEmpty, gaps.isEmpty ? "all" : gaps.joined(separator: "; "))
         case .correctionFound:
-            let missed = folder.filter { $0.list == .corrected && !$0.findsASentMessage }.map(\.number)
+            let missed = folder.filter { $0.list == .corrected && !$0.isSettledByTheApp }.map(\.number)
             return (missed.isEmpty, "missed: \(list(missed))")
         case .correctionToldApart:
             let confused = folder
-                .filter { $0.forItsCorrection && $0.list != .corrected && $0.findsASentMessage }.map(\.number)
+                .filter { $0.forItsCorrection && $0.list != .corrected && $0.acceptsASentMessage }.map(\.number)
             return (confused.isEmpty,
                     "never corrected, yet the correction search accepted a message as sent: \(list(confused))")
         case .reminderFound:
@@ -578,6 +601,9 @@ func run() async -> Never {
         .map(\.number)
     out.append("  numbers with more than one candidate accepted as sent: \(list(several))")
     out.append("  numbers with more matches than the app reads in one pass: \(list(tooMany))")
+    let moments = judgment.momentsOfSentCandidates
+    out.append("  sent candidates Gmail dated to a fraction of a second: "
+        + "\(moments.filter { !$0 }.count) of \(moments.count)")
     out.append("  who each first send and correction went to, and when it began: the app also counts only a "
         + "message to an address that send went to, within ten minutes of it, and the probe knows neither")
 
