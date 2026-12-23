@@ -39,12 +39,11 @@ struct LostCorrectionSearchTests {
                               problems: ProblemsStore = ProblemsStore(journal: InMemoryProblemsJournal()),
                               now: @escaping () -> Date = { checkedAt }, launchedAt: Date = checkedAt,
                               perPass: Int = 50,
-                              correctionsPassed: @escaping @MainActor () -> Bool = { true }) -> SentFolderCheck {
+                              hasPassed: @escaping @MainActor (SentMatchKind) -> Bool = { _ in true }) -> SentFolderCheck {
         SentFolderCheck(recorder: recorder ?? SentFolderRecorder(modelContainer: world.container),
                         mailbox: { mailbox.map { .readable($0) } ?? .notSignedIn },
-                        problems: problems, now: now, mayRecord: { true },
-                        maySettleCorrections: correctionsPassed, launchedAt: launchedAt,
-                        invoicesPerPass: perPass, sleep: { _ in throw CancellationError() })
+                        problems: problems, now: now, hasPassed: hasPassed, launchedAt: launchedAt,
+                        sendsPerPass: perPass, sleep: { _ in throw CancellationError() })
     }
 
     /// The lost correction is still waiting, unsettled, its charges not on the invoice.
@@ -98,7 +97,7 @@ struct LostCorrectionSearchTests {
     }
 
     @Test("a search that matches only a message that is not the correction leaves it waiting",
-          arguments: ["an earlier correction", "a draft", "a message to somebody else", "the first send"])
+          arguments: ["an earlier correction", "a correction sent later", "a draft", "a message to somebody else", "the first send"])
     func amessageThatIsNotTheCorrectionLeavesItWaiting(shape: String) async throws {
         let (world, invoice, _) = try await Fixture.unsettled()
         let before = try world.reread(invoice).charges
@@ -107,6 +106,9 @@ struct LostCorrectionSearchTests {
         case "an earlier correction":
             mailbox = QueryMailbox(answers: [Self.query: ["old"]],
                                    messages: ["old": Self.message("old", at: CorrectionWorld.firstSentAt)])
+        case "a correction sent later":
+            mailbox = QueryMailbox(answers: [Self.query: ["new"]],
+                                   messages: ["new": Self.message("new", at: Fixture.later.addingTimeInterval(601))])
         case "a draft":
             mailbox = QueryMailbox(answers: [Self.query: ["d1"]],
                                    messages: ["d1": Self.message("d1", at: Self.foundAt, labels: ["DRAFT"])])
@@ -141,15 +143,15 @@ struct LostCorrectionSearchTests {
         let mailbox = Self.holdingTheCorrection()
         let throwaway = try ThrowawayDefaults()
         let pass = SentMatchProbePass(defaults: throwaway.defaults)
-        pass.record(at: Self.checkedAt)
-        let check = Self.check(world, mailbox, correctionsPassed: { pass.hasPassedForCorrections })
+        pass.record(.firstSend, met: SentMatchKind.firstSend.requiredMarks, at: Self.checkedAt)
+        let check = Self.check(world, mailbox, hasPassed: { pass.hasPassed($0) })
 
         await check.pass()
 
-        #expect(await mailbox.queries.isEmpty, "the invoice pass alone let the correction be searched")
+        #expect(await mailbox.queries.isEmpty, "the first send pass alone let the correction be searched")
         try Self.expectStillWaiting(invoice, in: world, charging: before)
 
-        pass.recordForCorrections(at: Self.checkedAt)
+        pass.record(.correction, met: SentMatchKind.correction.requiredMarks, at: Self.checkedAt)
         await check.pass()
 
         #expect(try world.reread(invoice).correction == nil)
@@ -160,7 +162,7 @@ struct LostCorrectionSearchTests {
         let (world, invoice, sheet) = try await Fixture.unsettled()
         let before = try world.reread(invoice).charges
         let mailbox = Self.holdingTheCorrection()
-        let clock = HandClock(Fixture.later.addingTimeInterval(SentFolderCheck.sendUnderWayAtMost - 1))
+        let clock = HandClock(Fixture.later.addingTimeInterval(SentFolderMatch.sendUnderWayAtMost - 1))
         let check = Self.check(world, mailbox, now: { clock.now }, launchedAt: Fixture.later.addingTimeInterval(-60))
 
         await check.pass()
@@ -168,7 +170,7 @@ struct LostCorrectionSearchTests {
         #expect(await mailbox.queries.isEmpty)
         try Self.expectStillWaiting(invoice, in: world, charging: before)
 
-        clock.now = Fixture.later.addingTimeInterval(SentFolderCheck.sendUnderWayAtMost)
+        clock.now = Fixture.later.addingTimeInterval(SentFolderMatch.sendUnderWayAtMost)
         await check.pass()
 
         #expect(try world.reread(invoice).charges == sheet.charges)
@@ -276,14 +278,11 @@ actor FirstListAgain: SentFolderRecording {
         return outcome
     }
 
-    func numbersToCheck() async throws -> [InvoiceToCheck] { try await real.numbersToCheck() }
-    func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) async throws -> Int {
-        try await real.record(verdict, number: number, now: now)
+    func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
+    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String) async throws
+        -> InvoiceSender.FoundOutcome {
+        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID)
     }
-    func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int {
-        try await real.recordSharedNumber(number, now: now)
-    }
-    func stuck() async throws -> [StuckInvoice] { try await real.stuck() }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
     func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
         -> InvoiceSender.ResendSettled {
@@ -314,14 +313,11 @@ actor Listing: SentFolderRecording {
         try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
     }
 
-    func numbersToCheck() async throws -> [InvoiceToCheck] { try await real.numbersToCheck() }
-    func record(_ verdict: SentFolderVerdict, number: Int64, now: Date) async throws -> Int {
-        try await real.record(verdict, number: number, now: now)
+    func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
+    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String) async throws
+        -> InvoiceSender.FoundOutcome {
+        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID)
     }
-    func recordSharedNumber(_ number: Int64, now: Date) async throws -> Int {
-        try await real.recordSharedNumber(number, now: now)
-    }
-    func stuck() async throws -> [StuckInvoice] { try await real.stuck() }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
     func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
         -> InvoiceSender.ResendSettled {
@@ -329,9 +325,8 @@ actor Listing: SentFolderRecording {
     }
 }
 
-/// A moment a case moves by hand.
 @MainActor
-private final class HandClock {
+final class HandClock {
     var now: Date
     init(_ now: Date) { self.now = now }
 }

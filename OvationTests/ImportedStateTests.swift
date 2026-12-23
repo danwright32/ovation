@@ -240,13 +240,7 @@ struct ImportedStateTests {
             try await SendSettler(modelContainer: container).markNotSent(id)
         }
         let recorder = SentFolderRecorder(modelContainer: container)
-        #expect(try await recorder.numbersToCheck().isEmpty, "the hourly Gmail check reads an imported invoice")
-        let verdicts: [SentFolderVerdict] = [.sentByUser(messageID: "m1", at: Self.noon), .noSentMessage,
-                                              .couldNotDetermine(.gmailFailed(status: 500))]
-        for verdict in verdicts {
-            #expect(try await recorder.record(verdict, number: 1_041, now: Self.noon) == 0,
-                    "the Sent folder check moved an imported invoice on \(verdict)")
-        }
+        #expect(try await recorder.lostSendsToCheck().isEmpty, "the hourly Gmail check reads an imported invoice")
 
         let after = try Self.theInvoice(in: container)
         #expect(after.sentStatus == stamped)

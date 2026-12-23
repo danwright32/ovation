@@ -292,25 +292,6 @@ extension OvationSchemaV20 {
         /// rather than a scan (L613).
         private(set) var sentStatus: SentStatus = SentStatus.notSent
 
-        /// Whether `sentStatus` reads not sent because Dan said so with Mark unsent,
-        /// rather than because nothing has been judged (ovation#933, schema version 16).
-        ///
-        /// WHAT IT IS FOR. The hourly Gmail check writes could not determine on a
-        /// draft whose number another invoice carries, or whose reading could not
-        /// tell, and cancel refuses an unsettled send. Without this, a check landing
-        /// between Mark unsent and cancel undid the first step. The check reads it
-        /// and leaves his answer alone (`SentFolderRecorder`), except that a message
-        /// Gmail shows was sent still settles it: he can be wrong about whether it
-        /// went, and the mailbox is what says so.
-        ///
-        /// SET ONLY BY `recordDansAnswerNotSent`, and ENDED BY ANY SEND STATE
-        /// RECORDED AFTER IT, through `recordSendState(_:)`: his answer was about the
-        /// send that was in question, and a later send is a new question. PRIVATE TO
-        /// SET, so the compiler keeps writes to those two methods;
-        /// `SendSettlerTests` scans that only `SendSettler` calls the first.
-        ///
-        /// FALSE ON EVERY INVOICE FROM BEFORE VERSION 16: nothing recorded then whose
-        /// answer a not sent was.
         private(set) var notSentIsDansAnswer: Bool = false
 
         /// The client's sales tax status when this invoice went out, or nil while it
@@ -503,8 +484,7 @@ extension OvationSchemaV20 {
         var unsentAnswers: [UnsentAnswer] = []
 
         /// The send that issued this invoice, where Ovation recorded it: what a
-        /// reminder replies onto. Nil for an invoice sent before version 7 or found
-        /// in the mailbox, which Ovation did not record.
+        /// reminder replies onto. Nil for an invoice sent before version 7.
         var issuingMessage: SentMessage? {
             orderedSentMessages.last { $0.kind.issuesTheInvoice }
         }
@@ -690,9 +670,7 @@ extension OvationSchemaV20 {
             }
         }
 
-        /// Dan's Mark unsent: the send in question did not go, and the hourly Gmail
-        /// check is to leave that answer as he gave it. Called only by `SendSettler`,
-        /// by the convention `notSentIsDansAnswer` describes.
+        /// Dan's Mark unsent: the send in question did not go. Called only by `SendSettler`.
         func recordDansAnswerNotSent() {
             recordSendState(.notSent)
             notSentIsDansAnswer = true

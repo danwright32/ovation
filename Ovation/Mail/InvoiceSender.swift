@@ -184,24 +184,20 @@ actor InvoiceSender {
             do {
                 receipt = try await sender.send(mail)
             } catch let refusal as GmailSendError {
-                return await backToDraft(invoiceID, saying: Self.sentence(for: refusal), pdf: pdf)
+                return await backToDraft(invoiceID, from: attempt, saying: Self.sentence(for: refusal), pdf: pdf)
             } catch let refusal as MailSenderError {
-                return await backToDraft(invoiceID,
-                                   saying: "\(refusal.localizedDescription) Nothing was sent, and this is still a draft.",
-                                   pdf: pdf)
+                return await backToDraft(invoiceID, from: attempt,
+                                         saying: "\(refusal.localizedDescription) Nothing was sent, and this is still a draft.",
+                                         pdf: pdf)
             } catch {
                 // NO ANSWER. Left attempting, deliberately: the message may have gone.
                 return .couldNotTell("Gmail did not answer (\(error.localizedDescription)), so Ovation cannot tell whether it went. It will not be sent again until that is settled.")
             }
 
             let sentAt = clock()
-            // THE MESSAGE IS RECORDED IN THE SAME SAVE AS THE SENT STATE (ovation#596), so
-            // an invoice cannot be recorded as sent without who it went to, or the other
-            // way round; a save that fails loses both, and says so.
-            return settle(invoiceID, as: .sent(route: .ovationSentIt, at: sentAt),
-                          recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
-                                                  receipt: receipt, kept: kept, figures: render.figures),
-                          then: .sent(at: sentAt, to: recipients))
+            return await accepted(invoiceID, at: sentAt, to: recipients,
+                                  recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
+                                                  receipt: receipt, kept: kept, figures: render.figures))
         }
     }
 
@@ -233,7 +229,7 @@ actor InvoiceSender {
     /// client holds, the send that issued the invoice or the correction applied since
     /// (ovation#1003), where Ovation recorded both its thread and its Message-ID
     /// (ovation#596). An invoice with no such message recorded (sent before messages
-    /// were kept, or from outside Ovation) has neither, and its reminder starts a thread of its own
+    /// were kept) has neither, and its reminder starts a thread of its own
     /// rather than replying onto a guess. A copy starts its own thread, since it may go
     /// to someone who was not on the first message.
     static func threading(_ kind: InvoiceMailKind,
@@ -466,43 +462,44 @@ actor InvoiceSender {
         }
     }
 
-    /// Records how the attempt ended. A save that fails AFTER Gmail accepted leaves the
-    /// invoice attempting, which is the honest state: it went, and Ovation could not write
-    /// that down, so it needs a person rather than a guess (L12).
-    private func settle(_ invoiceID: PersistentIdentifier, as status: SentStatus,
-                        recording message: SentMessage? = nil,
-                        then outcome: InvoiceSendOutcome) -> InvoiceSendOutcome {
+    private func accepted(_ invoiceID: PersistentIdentifier, at sentAt: Date, to recipients: [String],
+                          recording message: SentMessage) async -> InvoiceSendOutcome {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
         do {
-            try record(invoiceID, as: status, recording: message)
-            return outcome
+            try modelContainer.saveUndoingOnFailure { context in
+                guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
+                if try SentMessages.recordedGmailIDs(in: context).isRecorded(message.gmailMessageID) { return {} }
+                if case .sent = invoice.sentStatus {
+                    guard message.gmailMessageID != nil else { return {} }
+                } else {
+                    invoice.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
+                }
+                context.insert(message)
+                message.invoice = invoice
+                return {}
+            }
+            return .sent(at: sentAt, to: recipients)
         } catch {
             return Self.answerNotRecorded(error)
         }
     }
 
-    /// Gmail said no, so the invoice goes back to a draft, and the PDF its attempt
-    /// named is taken back once that is saved (`SendPDF`), both under the write gate.
-    private func backToDraft(_ invoiceID: PersistentIdentifier, saying sentence: String,
+    private func backToDraft(_ invoiceID: PersistentIdentifier, from refused: SendAttempt, saying sentence: String,
                              pdf: SendPDF) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         let held = await gate.lock()
         defer { gate.unlock() }
-        switch pdf.refused(sentence, holding: held, onceSaved: { try record(invoiceID, as: .notSent) }) {
+        switch pdf.refused(sentence, holding: held, onceSaved: {
+            try modelContainer.saveUndoingOnFailure { context in
+                guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
+                if invoice.sentStatus == .attempting(refused) { invoice.recordSendState(.notSent) }
+                return {}
+            }
+        }) {
         case .success(let said): return .refused(said)
         case .failure(let error): return Self.answerNotRecorded(error)
-        }
-    }
-
-    private func record(_ invoiceID: PersistentIdentifier, as status: SentStatus,
-                        recording message: SentMessage? = nil) throws {
-        try modelContainer.saveUndoingOnFailure { context in
-            guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
-            invoice.recordSendState(status)
-            if let message {
-                context.insert(message)
-                message.invoice = invoice
-            }
-            return {}
         }
     }
 
@@ -592,8 +589,7 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     /// read from its record rather than composed again (Dan, 2026-09-28), because Gmail
     /// joins a message to a thread only when the subjects match, and an invoice's
     /// shoots can be renamed after it went. Where no message carrying that version
-    /// was recorded (an invoice sent before messages were kept, or sent from outside
-    /// Ovation) there is no thread to join, so it keeps its own
+    /// was recorded (an invoice sent before messages were kept) there is no thread to join, so it keeps its own
     /// "Reminder: Invoice 1123, Autumn Evensong".
     ///
     /// A COPY KEEPS ITS OWN, "Copy: Invoice 1123, Autumn Evensong", since it may go to
@@ -668,7 +664,7 @@ enum InvoiceMail {
         return named.isEmpty ? "Invoice \(number)" : "Invoice \(number), " + named.joined(separator: " and ")
     }
 
-    static func filename(number: Int64) -> String { "Invoice \(number).pdf" }
+    static func filename(number: Int64) -> String { SentFolderMatch.attachmentName(for: number) }
 
     /// Said when the send would go to anyone other than who the review sheet showed.
     static let recipientsChanged = "Who this would go to changed after it was opened, so nothing was sent. Close it and review it again."

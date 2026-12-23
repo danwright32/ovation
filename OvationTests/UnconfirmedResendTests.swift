@@ -319,11 +319,12 @@ struct UnconfirmedResendTests {
     }
 
     private static func check(_ container: ModelContainer, _ mailbox: Mailbox, now: Date = checkedAt,
-                              launchedAt: Date = checkedAt, probePassed: Bool = true) -> SentFolderCheck {
+                              launchedAt: Date = checkedAt,
+                              passed: Set<SentMatchKind> = Set(SentMatchKind.allCases)) -> SentFolderCheck {
         SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container),
                         mailbox: { .readable(mailbox) },
                         problems: ProblemsStore(journal: InMemoryProblemsJournal()), now: { now },
-                        mayRecord: { probePassed }, maySettleCorrections: { false }, launchedAt: launchedAt,
+                        hasPassed: { passed.contains($0) }, launchedAt: launchedAt,
                         sleep: { _ in throw CancellationError() })
     }
 
@@ -512,16 +513,21 @@ struct UnconfirmedResendTests {
         #expect(try Self.waitingRows(container).count == 1)
     }
 
-    @Test("nothing is written before the sent match probe has passed")
-    func nothingBeforeTheProbe() async throws {
-        let (container, _, subject, _) = try await Self.waiting(.copy)
+    @Test("a reminder or a copy is not looked for until its own kind has a probe pass",
+          arguments: [InvoiceMailKind.reminder, .copy])
+    func nothingBeforeItsOwnPass(kind: InvoiceMailKind) async throws {
+        let (container, _, subject, _) = try await Self.waiting(kind)
+        let own: SentMatchKind = kind == .copy ? .copy : .reminder
         let mailbox = Mailbox(precise: ["m1"], messages: [
             "m1": Self.message("m1", at: Self.begun.addingTimeInterval(20), subject: subject),
         ])
 
-        await Self.check(container, mailbox, probePassed: false).pass()
-
+        await Self.check(container, mailbox, passed: Set(SentMatchKind.allCases).subtracting([own])).pass()
         #expect(try Self.waitingRows(container).count == 1)
+        #expect(await mailbox.queries.isEmpty)
+
+        await Self.check(container, mailbox, passed: [own]).pass()
+        #expect(try Self.waitingRows(container).isEmpty)
     }
 
     @Test("a send begun in this session that may still be with Gmail is not looked for")

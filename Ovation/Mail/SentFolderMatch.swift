@@ -1,37 +1,3 @@
-// ovation#45, PRD 5.10a. Whether Gmail holds a message establishing that one invoice
-// was sent, judged by Gmail's own committed state marker.
-//
-// THE JUDGMENT IS BACKSTAGE'S, never a copy: `GmailSentStatus.wasSentByUser`, SENT
-// present and DRAFT absent, refusing when `labelIds` is missing. Gmail returns
-// unsent drafts in the same collections as real mail, and every other attribute a
-// match could use (the number, the attachment, the recipient) is carried identically
-// by a draft started in Spark and abandoned (L181).
-//
-// A MESSAGE NOT ADDRESSED TO THE INVOICE'S CLIENT IS IGNORED (ovation#1017, PRD 1g).
-// A test send carries the invoice's number in its subject and goes to an address of
-// Dan's own, and it stays in Gmail Sent after the test invoice is deleted and its
-// number is given to a real one. So a message Gmail really sent counts only where
-// one of its recipients is the client's own address, judged by
-// `ClientAddresses.areAmong`, the same question a test invoice is recognized by. A
-// sent message whose recipients cannot be read is a refusal by name, never taken as
-// addressed to the client and never as not.
-//
-// THE PROBE COMPILES THIS SAME FILE (scripts/measure-sent-match.sh, ovation#41), so
-// what the probe measures against the real mailbox is what the app runs. That is
-// why it imports nothing of Ovation's own but `ClientAddresses`, which the probe
-// compiles beside it. THE PROBE READS NO STORE AND SO KNOWS NO CLIENT: it asks with
-// `.notJudged`, and what it measures is the search, the draft judgment, and that
-// Gmail returns a sent message's recipients, which are read whoever is asked about.
-//
-// NO SUBJECT, SNIPPET OR BODY EVER ARRIVES. Each message is asked for with Gmail's
-// `fields` parameter restricted to its id, `labelIds`, `internalDate` and its To, Cc
-// and Bcc headers. The recipients are compared with the client's addresses and
-// dropped: a reading keeps only whether one matched, and has nowhere to hold an
-// address (docs/PRIVACY-FLOOR.md). THE ONE EXCEPTION is `messageForAResend`
-// (ovation#1150), which also asks for the Subject and Message-ID headers and the
-// thread, because a reminder or copy Gmail never answered is confirmed only by its
-// exact subject; `UnconfirmedResends` compares the subject and drops it the same
-// way, and the probe never asks for it.
 import BackstageGoogle
 import Foundation
 
@@ -56,15 +22,8 @@ extension GmailMailboxReading {
     }
 }
 
-/// Who a sent message must have been addressed to for it to count (PRD 1g).
 enum SentFolderAddressee: Equatable, Sendable {
-    /// The invoice's client, or for a correction the addresses its own send went to.
-    /// A sent message none of whose recipients is theirs is ignored. What the app
-    /// always asks with.
-    case client(ClientAddresses)
-    /// Nobody in particular. The sent match probe's only, which is given numbers
-    /// and reads no store. A sent message still has to carry a recipient that can
-    /// be read to count; which recipient is the one thing left unasked.
+    case whoTheSendWentTo(ClientAddresses)
     case notJudged
 }
 
@@ -125,10 +84,7 @@ struct SentFolderCandidate: Equatable, Sendable {
     /// Whether its To, Cc and Bcc headers carried an address that could be read.
     /// Nil where the message is not one the mailbox sent, which is never asked.
     let recipientsRead: Bool?
-    /// Whether one of its recipients is the client's own address. Nil where that was
-    /// not judged: the message is not one the mailbox sent, the reading asked about
-    /// nobody, or its recipients could not be read.
-    let addressedToTheClient: Bool?
+    let addressedAsTheSendWas: Bool?
 }
 
 /// Why a reading could not answer. Each is its own case so the probe can count them
@@ -187,37 +143,30 @@ enum SentFolderMatch {
         #"{in:sent in:drafts} "Corrected invoice \#(number)""#
     }
 
-    /// Reads Gmail for one invoice number. A message counts as the invoice's send
-    /// only where the mailbox really sent it, it carries a recipient that can be
-    /// read and, for `.client`, one of them is that client.
-    ///
-    /// A MESSAGE A RECORDED ROW HOLDS IS NOT READ AT ALL (`RecordedGmailIDs`): it is
-    /// that row's send, never this one. `recorded` is `.none` only for the probe,
-    /// which reads no store, and for a case that records nothing.
-    static func read(number: Int64, addressedTo addressee: SentFolderAddressee,
+    static func attachmentName(for number: Int64) -> String { "Invoice \(number).pdf" }
+
+    static let sendUnderWayAtMost: TimeInterval = 600
+
+    static func window(from begun: Date) -> ClosedRange<Date> {
+        begun...begun.addingTimeInterval(sendUnderWayAtMost)
+    }
+
+    static func read(number: Int64, addressedTo addressee: SentFolderAddressee, within window: ClosedRange<Date>?,
                      recorded: RecordedGmailIDs,
                      from mailbox: any GmailMailboxReading) async -> SentFolderReading {
-        await read(query(for: number), number: number, sentSince: nil, addressedTo: addressee,
+        await read(query(for: number), number: number, addressedTo: addressee, within: window,
                    recorded: recorded, from: mailbox)
     }
 
-    /// Reads Gmail for the correction to one invoice whose send began at
-    /// `sentSince` (ovation#1002), judged as `read` judges an invoice's send.
-    ///
-    /// A MESSAGE SENT BEFORE THE SEND BEGAN IS NOT THIS CORRECTION: it is an
-    /// earlier correction to the same invoice, under the same subject. Gmail's
-    /// moment is compared with the Mac's, so a Mac clock running ahead of Gmail's by
-    /// more than the send took leaves the correction unfound and waiting for Dan's
-    /// answer, the harmless side.
-    static func readCorrection(number: Int64, addressedTo addressee: SentFolderAddressee, sentSince: Date,
-                               recorded: RecordedGmailIDs,
+    static func readCorrection(number: Int64, addressedTo addressee: SentFolderAddressee,
+                               within window: ClosedRange<Date>?, recorded: RecordedGmailIDs,
                                from mailbox: any GmailMailboxReading) async -> SentFolderReading {
-        await read(correctionQuery(for: number), number: number, sentSince: sentSince, addressedTo: addressee,
+        await read(correctionQuery(for: number), number: number, addressedTo: addressee, within: window,
                    recorded: recorded, from: mailbox)
     }
 
-    private static func read(_ query: String, number: Int64, sentSince: Date?,
-                             addressedTo addressee: SentFolderAddressee, recorded: RecordedGmailIDs,
+    private static func read(_ query: String, number: Int64, addressedTo addressee: SentFolderAddressee,
+                             within window: ClosedRange<Date>?, recorded: RecordedGmailIDs,
                              from mailbox: any GmailMailboxReading) async -> SentFolderReading {
         func ending(_ candidates: [SentFolderCandidate], _ verdict: SentFolderVerdict) -> SentFolderReading {
             SentFolderReading(number: number, candidates: candidates, verdict: verdict)
@@ -257,8 +206,8 @@ enum SentFolderMatch {
             if accepted {
                 if let recipients = recipients(of: message) {
                     recipientsRead = true
-                    if case .client(let client) = addressee {
-                        addressed = client.areAmong(recipients)
+                    if case .whoTheSendWentTo(let addresses) = addressee {
+                        addressed = addresses.areAmong(recipients)
                         counts = addressed == true
                     }
                 } else {
@@ -272,7 +221,7 @@ enum SentFolderMatch {
                                                   carriesDraft: labels?.contains("DRAFT") ?? false,
                                                   acceptedAsSent: accepted,
                                                   recipientsRead: recipientsRead,
-                                                  addressedToTheClient: addressed))
+                                                  addressedAsTheSendWas: addressed))
             if counts { sent.append((id, moment(of: message))) }
             if labels == nil, firstUnlabelled == nil { firstUnlabelled = id }
         }
@@ -284,7 +233,7 @@ enum SentFolderMatch {
             return ending(candidates, .couldNotDetermine(.sentMomentMissing(messageID: undated.id)))
         }
         let dated = sent.compactMap { found in found.at.map { (id: found.id, at: $0) } }
-            .filter { found in sentSince.map { found.at >= $0 } ?? true }
+            .filter { found in window.map { $0.contains(found.at) } ?? true }
         if let earliest = dated.min(by: { $0.at < $1.at }) {
             return ending(candidates, .sentByUser(messageID: earliest.id, at: earliest.at))
         }

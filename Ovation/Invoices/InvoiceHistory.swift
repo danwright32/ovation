@@ -273,11 +273,12 @@ struct InvoiceHistory: Equatable {
         switch invoice.sentStatus {
         case .sent(let route, let at):
             let more: String?
-            // ONLY A SEND OVATION MADE HAS A PDF TO KEEP: one found in the mailbox or
-            // billed in QuickBooks went out from somewhere else.
             let pdf: KeptPDF?
             switch route {
-            case .foundInTheMailbox: more = Self.foundInGmailsSentFolder; pdf = nil
+            case .foundInTheMailbox:
+                let found = invoice.messageFoundInTheMailbox
+                more = found.map { Self.goneTo($0) } ?? Self.foundInGmailsSentFolder
+                pdf = found.map { KeptPDF($0) }
             case .billedInQuickBooks: more = "billed in QuickBooks"; pdf = nil
             case .ovationSentIt:
                 more = issuing.map { Self.goneTo($0) } ?? nil

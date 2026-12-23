@@ -246,7 +246,6 @@ extension ProblemKind {
         .sentPDFsUnchecked: "PDFs unchecked",
         .unusedPDFsTrashed: "PDFs trashed",
         .unusedPDFsLeft: "Unused PDFs left",
-        // Not a fault: the hourly check waits for the sent match probe (ovation#45).
         .sendWaitingOnGmailCheck: "Waiting on Gmail",
     ]
 
@@ -291,7 +290,6 @@ extension ProblemKind {
     /// for the same reason (ovation#655).
     static let sharingOneLine: Set<ProblemKind> = [
         .archiveNoLongerVerifies, .bookingRecordUnreadable, .bookingDraftAlsoBilledInQuickBooks,
-        // ovation#45. Raised by invoice number, so several stuck invoices share a line.
         .sendCouldNotBeDetermined, .sendWaitingOnGmailCheck,
         // ovation#1003. Raised by invoice number, as those are.
         .correctionSendUnconfirmed,

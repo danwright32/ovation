@@ -396,8 +396,7 @@ extension Invoice {
     }
 
     /// The day the version the client holds went out, or nil where the invoice was
-    /// never sent. An invoice sent before messages were kept, or from outside
-    /// Ovation, has only its sent state to say so.
+    /// never sent. An invoice sent before messages were kept has only its sent state to say so.
     var versionHeldSentOn: BusinessDate? {
         if let message = messageOfTheVersionHeld { return message.sentOn }
         if case .sent(_, let at) = sentStatus { return .stamping(at) }

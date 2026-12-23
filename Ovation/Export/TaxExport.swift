@@ -10,8 +10,7 @@
 //
 // ISSUED MEANS SENT ESTABLISHED, NEVER CREATED (PRD 24b, ovation#45). Sent is
 // only ever observed, so the set of invoices on a return is exactly the set whose
-// Sent was established. That puts the derived Gmail match on the tax path: an
-// invoice Dan sent from Spark that the match misses is MISSING INCOME. So the two
+// Sent was established. A lost send nobody settles is MISSING INCOME. So the two
 // states that are not "sent" are COUNTED, separately, rather than silently left
 // out, and they are counted separately from each other because a draft is a
 // decision Dan has not made and an undetermined Sent is a question Ovation could

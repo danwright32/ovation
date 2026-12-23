@@ -599,6 +599,20 @@ struct InvoiceHistoryTests {
         #expect(try Self.entry("Send started", in: invoice).pdf == .kept(reference))
     }
 
+    @Test("a lost send found in Gmail says who it went to and where it was found, and carries its PDF")
+    func aFoundSendSaysWhoItWentTo() throws {
+        let context = try Self.context()
+        let invoice = Self.invoice(context)
+        let reference = DocumentReference(relativePath: "ab/abc.pdf", sha256: "abc", byteCount: 9)
+        invoice.recordSendState(.sent(route: .foundInTheMailbox, at: Self.noon))
+        Self.record(.invoice, on: invoice, dayOffset: 0, document: reference, in: context)
+            .establishedBy = .foundInTheMailbox
+
+        let entry = try Self.entry("Sent", in: invoice)
+        #expect(entry.more == "to booker@example.com, found in Gmail's Sent folder")
+        #expect(entry.pdf == .kept(reference))
+    }
+
     @Test("a send Ovation did not make carries no PDF, and one it made before recording sends kept none")
     func asendOvationDidNotMakeHasNoPDF() throws {
         let context = try Self.context()

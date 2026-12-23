@@ -277,7 +277,8 @@ actor CorrectionSender {
             case .attempting, .couldNotDetermine: break
             case .notSent, .sent: return nil
             }
-            guard let attempt = correction.sendAttempt, attempt == searched, foundAt >= attempt.startedAt,
+            guard let attempt = correction.sendAttempt, attempt == searched,
+                  SentFolderMatch.window(from: attempt.startedAt).contains(foundAt),
                   !(try SentMessages.recordedGmailIDs(in: context).isRecorded(gmailMessageID)) else {
                 return nil
             }
