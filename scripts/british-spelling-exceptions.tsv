@@ -1,0 +1,4 @@
+Ovation/Invoices/CancelInvoice.swift	Cancelled from the invoice screen	The reason already stored on every invoice canceled from its screen, which no screen shows. Stored data is never rewritten (Dan, 2026-12-23, ovation#1025).
+Ovation/Invoices/InvoiceScreenView.swift	invoice-cancelled-band	An accessibility identifier the tests find the band by, which nobody reads on screen (ovation#1025).
+Ovation/Mail/SignatureMarkup.swift	grey	A CSS color keyword read out of the Gmail signature's own HTML, which spells it either way (Dan, 2026-12-18, ovation#1025: a value another system spells its own way).
+Ovation/Domain/Vocabularies.swift	contract-labour	The value stored on every expense filed under contract labor, which no screen or export shows. Stored data is never rewritten (Dan, 2026-12-23, ovation#1025).
