@@ -8,15 +8,16 @@
 # vendored in vendor/design-rounds/, verbatim, so this measures on every runner,
 # and the check refuses while a copy differs from the skill's file on a machine
 # that has the skill. The third is a score suite that draws the design
-# (ovation#1172). The fourth is the invoice screen drawn by its one drawing, as
-# the drawing, its styles and its rule are now (ovation#1178): the pages for
-# those cases are written as make-settled.py writes one, the builder, the styles
-# and the captured page as the text of one quoted script, and settle.py is run
-# against a stand in for make-settled.py that writes the same shape. Last,
-# InvoiceScreen/drawing.cases.js runs in node over the real drawing and over
-# copies with one decision taken out each, and each copy is proved to differ
-# before its failure counts, since a sed that matched nothing leaves a sound
-# drawing whose pass would read as a case that cannot fail (L100).
+# (ovation#1172). The fourth is the invoice screen drawn by its one drawing,
+# with a record of the drawing, its styles and its rule exactly as those files
+# are now (ovation#1178). The pages for those cases hold the builder, the styles
+# and the captured page as the text of one quoted script, as make-settled.py
+# writes one, and their record is reckoned here from its published form (the
+# SHA-256 of each file) rather than by settle.py, so settle.py's own record is
+# judged against a second reading. settle.py runs against a stand in for
+# make-settled.py that writes the same shape. InvoiceScreen/drawing.cases.js
+# runs in node over the real drawing and over copies with one decision taken out
+# each; a copy must differ from the drawing before its failure counts (L100).
 #
 # THE SETTLED PAGE HERE IS BUILT AND SEALED BY THIS SUITE, from the seal's
 # published form (the last line, the SHA-256 of every byte above it), not by the
@@ -26,7 +27,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 76
+harness_begin "settled design check tests" 89
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -48,8 +49,9 @@ printf '@MainActor\nstruct SettledDesignScoreTests {}\nstruct ClientsDesignScore
 DRAWING="$WORK/drawing.js"
 RULE="$WORK/hours-figure.js"
 STYLES="$WORK/drawing.css"
-printf '.drawn { display: block; }\n.drawn .says { content: "a \\"quoted\\" word"; }\n' > "$STYLES"
+printf '.drawn { display: block; }\n.drawn .says { content: "a \\"quoted\\" word"; }\n.drawn .foot { gap: 28px; }\n' > "$STYLES"
 cat > "$DRAWING" <<'JS'
+var drawnOn = document;
 var InvoiceDrawing = (function () {
   function part(tag, name) { var e = document.createElement(tag); e.className = name; return e; }
   function screen(model) {
@@ -61,13 +63,23 @@ var InvoiceDrawing = (function () {
   return { screen: screen };
 }());
 JS
-printf 'function hoursFigure(h) { return h.toFixed(1); }\n' > "$RULE"
+printf 'function hoursFigure(h) { return h.toFixed(1); }\nfunction hoursWithUnit(h) { return hoursFigure(h) + " hrs"; }\n' > "$RULE"
+SETTLE="OvationHostedTests/DesignScore/InvoiceScreen/settle.py"
 run_on() {
     OVATION_SETTLED_ROOT="$1" OVATION_DESIGN_ROUNDS="${SKILL:-$NO_SKILL}" \
         OVATION_DESIGN_SCORE_SUITES="${DRAWN:-$SUITES}" \
         OVATION_INVOICE_DRAWING="${DRAWN_BY:-$DRAWING}" OVATION_INVOICE_DRAWING_RULES="${RULES:-$RULE}" \
-        OVATION_INVOICE_DRAWING_STYLES="${STYLED_BY:-$STYLES}" \
+        OVATION_INVOICE_DRAWING_STYLES="${STYLED_BY:-$STYLES}" OVATION_INVOICE_SETTLE="${SETTLED_BY:-}" \
         "./$TARGET" 2>&1
+}
+
+record_of() {
+    python3 - "$@" <<'PY'
+import hashlib, json, sys
+digest = lambda path: hashlib.sha256(open(path, "rb").read()).hexdigest()
+print("var InvoiceDrawingMadeFrom = %s;" % json.dumps(
+    {"drawing": digest(sys.argv[1]), "styles": digest(sys.argv[2]), "rules": [digest(p) for p in sys.argv[3:]]}))
+PY
 }
 
 # seal <page> <out>: the page with the seal line added, as make-settled.py adds it.
@@ -277,7 +289,8 @@ script = "<script>var FRAME = %s;</script>\n</body>" % json.dumps(frame).replace
 open(out, "w", encoding="utf-8").write(open(page, encoding="utf-8").read().replace("</body>", script))
 PY
 }
-cat "$RULE" "$DRAWING" > "$WORK/shared.js"
+record_of "$DRAWING" "$STYLES" "$RULE" > "$WORK/record.js"
+cat "$WORK/record.js" "$RULE" "$DRAWING" > "$WORK/shared.js"
 printf 'function buildScreen(variant) { return InvoiceDrawing.screen({client: "Cedar Hill"}); }\n' > "$WORK/own.js"
 cat "$WORK/shared.js" "$WORK/own.js" > "$WORK/made.js"
 FROM="$WORK/from-drawing"
@@ -338,15 +351,58 @@ printf '.drawn { display: flex; }\n' > "$WORK/newer-drawing.css"
 OUT="$(STYLED_BY="$WORK/newer-drawing.css" run_on "$FROM")"; ST=$?
 check "and one made with the drawing's styles as they were before they changed, naming the stylesheet" \
     "$ST $(grep -c '^REFUSED: settled.html: it was made from an older invoice drawing' <<< "$OUT") $(grep -c 'newer-drawing.css' <<< "$OUT")" "1 1 1"
+shortened() {
+    sed "$3" "$2" > "$WORK/shortened-$1"
+    OUT="$(DRAWN_BY="${4:-$DRAWING}" STYLED_BY="${5:-$STYLES}" RULES="${6:-$RULE}" run_on "$FROM")"; ST=$?
+    DIFFERS="$(cmp -s "$2" "$WORK/shortened-$1"; echo $?)"
+    REFUSED="$DIFFERS $ST $(grep -c '^REFUSED: settled.html: it was made from an older invoice drawing' <<< "$OUT")"
+}
+shortened end.css "$STYLES" '$d' "" "$WORK/shortened-end.css"
+check "a design made before the last rule of the drawing's styles was taken out is refused" "$REFUSED" "1 1 1"
+shortened start.css "$STYLES" '1d' "" "$WORK/shortened-start.css"
+check "and so is one made before their first rule was taken out" "$REFUSED" "1 1 1"
+shortened middle.css "$STYLES" '2s/quoted/plain/' "" "$WORK/shortened-middle.css"
+check "and one made before a rule in the middle of them changed" "$REFUSED" "1 1 1"
+shortened end.js "$DRAWING" '$d' "$WORK/shortened-end.js"
+check "a design made before the last line of the drawing was taken out is refused" "$REFUSED" "1 1 1"
+shortened start.js "$DRAWING" '1d' "$WORK/shortened-start.js"
+check "and so is one made before its first line was taken out" "$REFUSED" "1 1 1"
+shortened end-rule.js "$RULE" '$d' "" "" "$WORK/shortened-end-rule.js"
+check "a design made before the last line of the hours rule was taken out is refused" "$REFUSED" "1 1 1"
+shortened start-rule.js "$RULE" '1d' "" "" "$WORK/shortened-start-rule.js"
+check "and so is one made before its first line was taken out" "$REFUSED" "1 1 1"
+REAL_STYLES="OvationHostedTests/DesignScore/InvoiceScreen/drawing.css"
+sed '$d' "$REAL_STYLES" > "$WORK/real-less-its-last-rule.css"
+OUT="$(OVATION_DESIGN_ROUNDS="$NO_SKILL" OVATION_INVOICE_DRAWING_STYLES="$WORK/real-less-its-last-rule.css" "./$TARGET" 2>&1)"; ST=$?
+OLDER="$(grep -c '^REFUSED: .*: it was made from an older invoice drawing' <<< "$OUT")"
+check "with the last rule of the real drawing.css taken out, each committed design made from it is refused ($OLDER are)" \
+    "$(cmp -s "$REAL_STYLES" "$WORK/real-less-its-last-rule.css"; echo $?) $ST $([ "$OLDER" -ge 9 ] && echo yes || echo no)" "1 1 yes"
+
+cat "$RULE" "$DRAWING" "$WORK/own.js" > "$WORK/unrecorded.js"
+UNRECORDED="$WORK/unrecorded"
+mkdir -p "$UNRECORDED"
+frame_page "$WORK/unrecorded-page.html" '<p class="note">one</p>' "$WORK/unrecorded.js"
+seal "$WORK/unrecorded-page.html" "$UNRECORDED/settled.html"
+OUT="$(run_on "$UNRECORDED")"; ST=$?
+check "a design that holds the drawing whole and does not record what it was made from is refused" \
+    "$ST $(grep -c '^REFUSED: settled.html: it does not record the invoice drawing it was made from' <<< "$OUT") $(grep -c 'InvoiceScreen/settle.py <its settled.json>' <<< "$OUT")" "1 1 1"
 UNSTYLED="$WORK/unstyled"
 mkdir -p "$UNSTYLED"
 frame_page "$WORK/unstyled-page.html" '<p class="note">one</p>' "$WORK/made.js" /dev/null
 seal "$WORK/unstyled-page.html" "$UNSTYLED/settled.html"
 OUT="$(run_on "$UNSTYLED")"; ST=$?
-check "a design drawn by the drawing with none of its styles is refused the same way" \
-    "$ST $(grep -c '^REFUSED: settled.html: it was made from an older invoice drawing' <<< "$OUT")" "1 1"
+check "a design whose record is of the styles as they are now, and that holds none of them, is refused" \
+    "$ST $(grep -c '^REFUSED: settled.html: it records the invoice drawing as it is now and does not hold' <<< "$OUT")" "1 1"
 check "and the refusals end by naming settle.py as how a design of the invoice screen is remade" \
     "$(tail -1 <<< "$OUT" | grep -c 'InvoiceScreen/settle.py')" "1"
+printf 'import sys\nprint("no record today")\nsys.exit(3)\n' > "$WORK/settle-that-fails.py"
+OUT="$(SETTLED_BY="$WORK/settle-that-fails.py" run_on "$FROM")"; ST=$?
+check "a settle.py that cannot say what a design is made from now is a fault in the check, not a pass" \
+    "$ST $(grep -c '^CHECK FAULT: .*--made-from' <<< "$OUT")" "4 1"
+printf 'print("made from the drawing")\n' > "$WORK/settle-that-rambles.py"
+OUT="$(SETTLED_BY="$WORK/settle-that-rambles.py" run_on "$FROM")"; ST=$?
+check "nor is one that answers with something other than a record" \
+    "$ST $(grep -c '^CHECK FAULT: .*--made-from' <<< "$OUT")" "4 1"
 
 check_exit "a design that shows no invoice screen is not held to the drawing" 0 run_on "$GOOD"
 OUT="$(DRAWN_BY="$WORK/no-drawing.js" run_on "$GOOD")"; ST=$?
@@ -360,7 +416,6 @@ OUT="$(STYLED_BY="$WORK/no-drawing.css" run_on "$GOOD")"; ST=$?
 check "nor is a stylesheet of the drawing that is not there" \
     "$ST $(grep -c '^CHECK FAULT: .*no-drawing.css' <<< "$OUT")" "4 1"
 
-SETTLE="OvationHostedTests/DesignScore/InvoiceScreen/settle.py"
 STAND_IN="$WORK/stand-in-skill"
 mkdir -p "$STAND_IN" "$WORK/round" "$WORK/settled-by"
 cat > "$STAND_IN/make-settled.py" <<'PY'
@@ -389,6 +444,13 @@ check "settle.py writes a design from its spec" "$ST $(ls "$WORK/settled-by" | t
 OUT="$(run_on "$WORK/settled-by")"; ST=$?
 check "and the check finds it made from the drawing, its styles and the rule as they are" \
     "$ST $(grep -c '1 of them made from the invoice drawing' <<< "$OUT")" "0 1"
+[ "$ST" -eq 0 ] || grep '^REFUSED: \|^CHECK FAULT: ' <<< "$OUT" | cut -c1-200 | sed 's/^/      /'
+check "the record settle.py writes is the SHA-256 of each file it joined, as this suite reckons them" \
+    "$(settle --made-from)" "$(cat "$WORK/record.js")"
+OUT="$(OVATION_DESIGN_ROUNDS="$STAND_IN" OVATION_INVOICE_DRAWING="$DRAWING" OVATION_INVOICE_DRAWING_RULES="$RULE" \
+    python3 "$SETTLE" "$WORK/round/settled.json" "$WORK/beside.html" 2>&1)"; ST=$?
+check "with another drawing named and no styles, settle.py takes the drawing.css beside that drawing" \
+    "$ST $(grep -c '\.drawn { display: block; }' "$WORK/beside.html") $(grep -c 'corrroot' "$WORK/beside.html")" "0 1 0"
 check "with the drawing's styles ahead of the design's own" \
     "$(grep -c '\.drawn { display: block; }.*\.ownpanel { width: 380px; }' "$WORK/settled-by/settled.html")" "1"
 check "and it leaves the round's own builder and styles as they were" \
