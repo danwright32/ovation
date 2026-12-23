@@ -42,6 +42,7 @@ struct CorrectionReferralCreditFixture: Decodable {
     struct WentOut: Decodable { let settled: String }
     let number: String
     let client: String
+    let shootName: String
     let sheet: Sheet
     let message: Message
     let wentOut: WentOut
@@ -194,13 +195,60 @@ struct CorrectionReferralCreditDesignScoreTests {
             + fixture.message.closing
     }
 
-    /// The review sheet as `ShellView` floats it over the window, its page drawn first.
     private static func sheet(_ now: Corrected) throws -> AnyView {
         let page = InvoicePage()
         try now.review.presenter.show(on: page)
         return AnyView(
             FloatingSheet(below: ShellView.titleBarHeight, dim: .deep) {
                 ReviewSheet(presenter: now.review.presenter, review: now.review, page: page, close: {})
+            }
+        )
+    }
+
+    enum UnderTheSheet {
+        case timed, waitingOnTheTimes
+    }
+
+    static let underTheSheet = UnderTheSheet.timed
+
+    static func draftUnderTheSheet(_ fixture: CorrectionReferralCreditFixture,
+                                   _ state: UnderTheSheet = underTheSheet) throws -> InvoiceScreenView {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let client = Client(name: fixture.client, taxStatus: .notExempt)
+        context.insert(client)
+        let shot = try day("2026-08-29")
+        let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: shot)
+        invoice.dueDate = try day("2026-09-12")
+        context.insert(invoice)
+        let shoot = Shoot(name: fixture.shootName, when: .dayOnly(shot), venue: nil)
+        if state == .timed {
+            shoot.shotFrom = ClockTime("18:30")
+            shoot.shotUntil = ClockTime("21:00")
+        }
+        invoice.add(shoot)
+        let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                   describedAs: "Concert photography", for: shoot)
+        line.hours = nil
+        invoice.add(line)
+        invoice.add(LineItem.flat(Money(dollars: 75), describedAs: "Preview images"))
+        try context.save()
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                               today: today, documentsRoot: nil)
+        return InvoiceScreenView(
+            presenter: presenter, close: {},
+            setTime: { _, _, _ in },
+            setDueDate: { _ in },
+            review: {},
+            history: .init(isOpen: false, marked: [], toggle: {}, openPDF: { _ in }))
+    }
+
+    static func sheet(_ sheet: AnyView, over screen: InvoiceScreenView, in spec: DesignScoreSpec) -> AnyView {
+        spec.framed(
+            screen.overlay(alignment: .topLeading) {
+                sheet
+                    .frame(width: spec.window.width, height: spec.window.height)
+                    .offset(x: spec.window.minX - spec.slot.minX, y: spec.window.minY - spec.slot.minY)
             }
         )
     }
@@ -229,8 +277,8 @@ struct CorrectionReferralCreditDesignScoreTests {
         let sheet = try DesignScoreSpec(Self.sheetSpecPath)
         let invoice = try DesignScoreSpec(Self.invoiceSpecPath)
         #expect(sheet.chromeSize.width == 1112)
-        #expect(sheet.slot == CGRect(x: 24, y: 24, width: 1064, height: 620))
-        #expect(sheet.window == sheet.slot)
+        #expect(sheet.slot == CGRect(x: 232, y: 62, width: 856, height: 582))
+        #expect(sheet.window == CGRect(x: 24, y: 24, width: 1064, height: 620))
         #expect(invoice.chromeSize.width == 1112)
         #expect(invoice.slot == CGRect(x: 232, y: 62, width: 856, height: 522))
         #expect(invoice.window == CGRect(x: 24, y: 24, width: 1064, height: 560))
@@ -264,6 +312,64 @@ struct CorrectionReferralCreditDesignScoreTests {
         }
     }
 
+    @Test("the sheet is drawn over the live draft the design draws behind it, timed and priced, and over a draft waiting on its times once they are taken away")
+    func drawsTheLiveScreenUnderTheSheet() async throws {
+        let spec = try DesignScoreSpec(Self.sheetSpecPath)
+        let fixture = try spec.fixture(CorrectionReferralCreditFixture.self)
+        let repository = spec.fixtureURL.deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let design = try String(contentsOf: repository.appending(path: "docs/design/settled/correction-referral-credit.html"),
+                                encoding: .utf8)
+        let drawn: UnderTheSheet = design.contains("billed as 2.5 hours") ? .timed : .waitingOnTheTimes
+        #expect(Self.underTheSheet == drawn, "the score is drawn over a \(Self.underTheSheet) draft and the settled design draws a \(drawn) one")
+        try await Self.withSettings { settings in
+            let now = try await Self.corrected(fixture, settings: settings)
+            let sheet = try Self.sheet(now)
+            let timed = try CancelInvoiceDesignScoreTests.footWords(under: Self.sheet(
+                sheet, over: Self.draftUnderTheSheet(fixture, .timed), in: spec))
+            #expect(timed.contains(fixture.client) && timed.contains("Preview images"),
+                    "the screen under the sheet reads \(timed)")
+            #expect(timed.contains("625.00") && !timed.contains("Needs the times"),
+                    "the screen under the sheet reads \(timed)")
+            let waiting = try CancelInvoiceDesignScoreTests.footWords(under: Self.sheet(
+                sheet, over: Self.draftUnderTheSheet(fixture, .waitingOnTheTimes), in: spec))
+            #expect(waiting.contains("Needs the times") && !waiting.contains("625.00"),
+                    "the untimed screen under the sheet reads \(waiting)")
+        }
+    }
+
+    @Test("the sheet drawn from the main area still dims the rail below the title bar, and leaves the title bar undimmed")
+    func dimsTheWholeWindowBelowTheTitleBar() async throws {
+        let spec = try DesignScoreSpec(Self.sheetSpecPath)
+        let fixture = try spec.fixture(CorrectionReferralCreditFixture.self)
+        let chrome = try Pixels(spec.chromeURL)
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "design-score-referral-dim-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await Self.withSettings { settings in
+            let now = try await Self.corrected(fixture, settings: settings)
+            try DesignScoreCapture.render(
+                Self.sheet(try Self.sheet(now), over: Self.draftUnderTheSheet(fixture), in: spec),
+                width: Int(spec.chromeSize.width), height: Int(spec.chromeSize.height), to: file)
+        }
+        let drawn = try Pixels(file)
+        func channels(_ picture: Pixels, _ x: Int, _ y: Int) -> [Int] {
+            let at = (y * picture.width + x) * 4
+            return picture.bytes[at..<at + 3].map { Int($0) }
+        }
+        let rail = (x: Int(spec.window.minX) + 76, y: Int(spec.window.minY) + 376)
+        let titleBar = (x: Int(spec.slot.minX) + 368, y: Int(spec.window.minY) + 16)
+        #expect(rail.x < Int(spec.slot.minX) && titleBar.y < Int(spec.slot.minY), "the points read are not outside the slot")
+        let railBefore = channels(chrome, rail.x, rail.y)
+        let railAfter = channels(drawn, rail.x, rail.y)
+        #expect(zip(railBefore, railAfter).allSatisfy { $0 - $1 >= 2 },
+                "the rail at \(rail) went from \(railBefore) to \(railAfter), not dimmed")
+        let barBefore = channels(chrome, titleBar.x, titleBar.y)
+        let barAfter = channels(drawn, titleBar.x, titleBar.y)
+        #expect(zip(barBefore, barAfter).allSatisfy { abs($0 - $1) <= 2 },
+                "the title bar at \(titleBar) went from \(barBefore) to \(barAfter)")
+    }
+
     @Test("the referral credit correction as built, drawn for the design score")
     func matchesTheSettledDesign() async throws {
         guard let folder = DesignScoreSpec.captureFolder else {
@@ -275,17 +381,18 @@ struct CorrectionReferralCreditDesignScoreTests {
         let fixture = try sheetSpec.fixture(CorrectionReferralCreditFixture.self)
         let settled = try Settled(beside: sheetSpec)
         let chromes = Dictionary(uniqueKeysWithValues: settled.frames.map { ($0.id, $0.chrome) })
+        let draft = try Self.draftUnderTheSheet(fixture)
         try await Self.withSettings { settings in
             let now = try await Self.corrected(fixture, settings: settings)
 
             var unread: [String] = []
             try DesignScoreCapture.capture(
                 folder: folder,
-                build: "ReviewSheet for a correction, and InvoiceScreenView with It went out asking",
+                build: "ReviewSheet for a correction over the InvoiceScreenView of a timed draft, and InvoiceScreenView with It went out asking",
                 view: { frame in
                     do {
                         switch chromes[frame] {
-                        case "sheet": return sheetSpec.framed(try Self.sheet(now))
+                        case "sheet": return Self.sheet(try Self.sheet(now), over: draft, in: sheetSpec)
                         case "invoice": return invoiceSpec.framed(try Self.invoiceScreen(now))
                         default: unread.append("\(frame): no chrome named for it")
                         }

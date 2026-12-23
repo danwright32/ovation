@@ -79,6 +79,54 @@ struct ProofDesignScoreTests {
         }
     }
 
+    @Test("a chrome picture holding a saved screen where the build draws is refused, and the same picture emptied there is read")
+    func refusesAPictureWhereTheBuildDraws() throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "design-score-backdrop-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let real = try DesignScoreSpec("OvationHostedTests/DesignScore/CancelInvoice/built.json")
+        try FileManager.default.copyItem(at: real.chromeURL.deletingLastPathComponent().appending(path: "built.json"),
+                                         to: folder.appending(path: "built.json"))
+        try FileManager.default.copyItem(at: real.chromeURL, to: folder.appending(path: "chrome.png"))
+        _ = try DesignScoreSpec(url: folder.appending(path: "built.json"))
+
+        let blank = try Pixels(real.chromeURL)
+        var planted = blank.bytes
+        let width = blank.width
+        for y in 120..<122 {
+            for x in 260..<400 {
+                let at = (y * width + x) * 4
+                planted.replaceSubrange(at..<at + 4, with: [0x3B, 0x2B, 0x21, 0xFF])
+            }
+        }
+        try Pixels.write(planted, width: width, height: planted.count / 4 / width,
+                         to: folder.appending(path: "chrome.png"))
+        do {
+            _ = try DesignScoreSpec(url: folder.appending(path: "built.json"))
+            Issue.record("a chrome picture with a line of the screen drawn in its slot was read")
+        } catch let DesignScoreCaptureError.unreadable(why) {
+            #expect(why.contains("280 pixels") && why.contains("(260, 120)"), "the refusal reads: \(why)")
+        }
+    }
+
+    @Test("every built side spec of every design score is read, so no chrome picture holds a saved screen where its build draws")
+    func readsEveryBuiltSpec() throws {
+        let scores = try DesignScoreSpec(Self.specPath).chromeURL
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let specs = try FileManager.default.contentsOfDirectory(at: scores, includingPropertiesForKeys: nil)
+            .flatMap { folder in
+                ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                    .filter { $0.lastPathComponent.hasPrefix("built") && $0.pathExtension == "json" }
+            }
+        #expect(specs.count >= 20, "only \(specs.count) built side specs were found under \(scores.path)")
+        for spec in specs {
+            #expect(throws: Never.self, "\(spec.lastPathComponent) in \(spec.deletingLastPathComponent().lastPathComponent)") {
+                _ = try DesignScoreSpec(url: spec)
+            }
+        }
+    }
+
     @Test("a framed view draws the chrome around it and itself in the slot")
     func framesTheViewInTheSlot() throws {
         let spec = try DesignScoreSpec(Self.specPath)
@@ -103,12 +151,10 @@ struct ProofDesignScoreTests {
             .appending(path: "design-score-chrome-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        // Every pixel unlike its neighbours, so any smoothing between pixels moves it. Each channel is
-        // kept inside what any display shows, since a color it cannot show comes back changed anyway.
         let (width, height) = (96, 64)
         var seed: UInt32 = 927
         var chrome = [UInt8](repeating: 255, count: width * height * 4)
-        for at in stride(from: 0, to: chrome.count, by: 4) {
+        for at in stride(from: 0, to: chrome.count, by: 4) where (at / 4) % width < 88 || at / 4 / width < 56 {
             for channel in 0..<3 {
                 seed = seed &* 1_664_525 &+ 1_013_904_223
                 chrome[at + channel] = UInt8(40 + Int(seed >> 24) % 176)
@@ -150,8 +196,7 @@ struct ProofDesignScoreTests {
     }
 }
 
-/// A PNG's pixels in sRGB, for asserting what a capture drew where.
-private struct Pixels {
+struct Pixels {
     let width: Int
     let bytes: [UInt8]
 
