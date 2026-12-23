@@ -1,10 +1,3 @@
-// ovation#1015, PRD 13d and 13e. The Edit menu's actions a sent invoice's foot
-// also offers, Edit and resend and Cancel this invoice, drawn ahead of the foot's
-// own words, and the quiet word they share with Remind and Send a copy.
-//
-// WHAT IS DRAWN IS THE PRESENTER'S `footMenuEntries`, read from the menu's own
-// rule, and each word is the menu entry's own title, so the foot and the menu
-// cannot name or offer different things.
 import SwiftUI
 
 struct FootMenuWords: View {
@@ -17,7 +10,52 @@ struct FootMenuWords: View {
     var body: some View {
         ForEach(entries, id: \.self) { entry in
             QuietFootWord(word: InvoiceEditCommand.title(entry, open), press: actions[entry])
+                .reportsFootPlace(.menuWord)
         }
+    }
+}
+
+struct FootMoreWord: View {
+    let entries: [InvoiceEditCommand.Entry]
+    let open: InvoiceEditCommand.Open
+    let actions: [InvoiceEditCommand.Entry: () -> Void]
+
+    @State private var isOpen: Bool
+
+    init(entries: [InvoiceEditCommand.Entry], open: InvoiceEditCommand.Open,
+         actions: [InvoiceEditCommand.Entry: () -> Void], startsOpen: Bool = false) {
+        self.entries = entries
+        self.open = open
+        self.actions = actions
+        _isOpen = State(initialValue: startsOpen)
+    }
+
+    var body: some View {
+        let rows = Self.rows(for: entries, open: open, actions: actions)
+        QuietFootWord(word: "More", press: rows.isEmpty ? nil : { isOpen.toggle() })
+            .accessibilityLabel("More actions")
+            .popover(isPresented: $isOpen, arrowEdge: .top) {
+                PopupList(choices: rows,
+                          whenEmpty: .init(says: "Nothing more can be done to this invoice."),
+                          choose: { choice in
+                              isOpen = false
+                              Self.run(choice, of: entries, open: open, actions: actions)
+                          })
+            }
+            .reportsFootPlace(.more)
+    }
+
+    static func rows(for entries: [InvoiceEditCommand.Entry], open: InvoiceEditCommand.Open,
+                     actions: [InvoiceEditCommand.Entry: () -> Void]) -> [PopupList.Choice] {
+        entries.filter { actions[$0] != nil }.map {
+            PopupList.Choice(id: InvoiceEditCommand.title($0, open), says: InvoiceEditCommand.title($0, open))
+        }
+    }
+
+    static func run(_ choice: PopupList.Choice, of entries: [InvoiceEditCommand.Entry],
+                    open: InvoiceEditCommand.Open, actions: [InvoiceEditCommand.Entry: () -> Void]) {
+        guard let entry = entries.first(where: { InvoiceEditCommand.title($0, open) == choice.id }) else { return }
+        actions[entry]?()
     }
 }
 

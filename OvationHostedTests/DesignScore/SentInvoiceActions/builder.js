@@ -418,3 +418,36 @@ buildScreen = function (variant) {
   }
   return root;
 };
+
+// ovation#1080, round 1 (2026-12-22): with the history open the invoice is 556 wide, where
+// the four words do not fit one row beside the date, so Edit and resend and Cancel this
+// invoice go behind More. Round 2 (2026-12-22): a warning about a foot action sits on its
+// own line above the foot, right aligned, and the foot keeps one row. The warning frame is a
+// draft, where the app says its longest warning, the launch day's, beside Review. Dan chose
+// both on 2026-12-22, and to narrow the gap between the actions in these frames so Record a
+// payment ends inside the margin in the design's own fonts.
+var LAUNCH_DAY = "Confirm Ovation's launch day in Settings, under Bookings, first. Work before that day "
+  + "is billed in QuickBooks, and sending it from here would bill the client twice.";
+var fullBuild = buildScreen;
+buildScreen = function (variant) {
+  if (!variant.narrow) return fullBuild(variant);
+  var root = baseBuild({ frame: "sent" });
+  var foot = root.querySelector(".invfoot");
+  foot.classList.add("narrowfoot");
+  var acts = foot.querySelector(".acts");
+  if (!variant.warning) {
+    acts.insertBefore(el("span", "actsecond moreword", "More"), acts.firstChild);
+    return root;
+  }
+  root.querySelector(".invstate").textContent = "Draft";
+  var sum = root.querySelector(".invsum");
+  var lines = sum.querySelectorAll(".sline");
+  for (var i = 3; i < lines.length; i++) lines[i].remove();
+  var events = root.querySelectorAll(".hev");
+  for (var j = 1; j < events.length; j++) events[j].remove();
+  acts.textContent = "";
+  var w = el("div", "sendwrap"); w.append(el("div", "invact", "Review"));
+  acts.append(w);
+  foot.parentNode.insertBefore(el("div", "footwarn", LAUNCH_DAY), foot);
+  return root;
+};

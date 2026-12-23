@@ -35,16 +35,18 @@ struct DueDateControl: View {
 
     @State private var listIsOpen = false
 
+    static let dateStyle: OvationType = .figureDetail
+
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(issuedAndDue)
-                .typeFace(.figureDetail)
+                .typeFace(Self.dateStyle)
                 .foregroundStyle(OvationPalette.soft)
             // THE PRODUCT'S ONE WORD THAT IS A CONTROL (ovation#450), rather
             // than a second copy of the treatment. `check-one-action-word.sh`
             // refuses an underline written anywhere else, which is what caught
             // this one being hand rolled.
-            ActionWord(word: due.isEmpty ? "Set a date" : due, style: .figureDetail,
+            ActionWord(word: due.isEmpty ? "Set a date" : due, style: Self.dateStyle,
                        press: canBeChanged ? { listIsOpen.toggle() } : nil,
                        notYet: whyNot)
         }
