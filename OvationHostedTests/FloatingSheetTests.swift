@@ -17,6 +17,8 @@ import ViewInspector
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct FloatingSheetTests {
 
+    private static let day = Date(timeIntervalSince1970: 1_790_000_000)
+
     /// A colour the palette uses nowhere, so the card is found by it alone.
     private static let card = NSColor(srgbRed: 0, green: 0.8, blue: 0.2, alpha: 1)
 
@@ -123,7 +125,7 @@ struct FloatingSheetTests {
     @Test("the review sheet asks for 560 points and gives way to a shorter window")
     func theReviewSheetGivesWay() throws {
         let presenter = try ReviewSampleWorld.presenter(mainAddress: "booker@example.com",
-                                                        overrideAddress: nil)
+                                                        overrideAddress: nil, now: { Self.day })
         let host = NSHostingController(rootView: ReviewSheet(presenter: presenter, close: {}))
         let roomy = host.sizeThatFits(in: CGSize(width: 800, height: 900))
         let short = host.sizeThatFits(in: CGSize(width: 800, height: 520))

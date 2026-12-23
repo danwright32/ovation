@@ -27,6 +27,8 @@ import ViewInspector
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct FixedSurfaceHeightTests {
 
+    private static let day = Date(timeIntervalSince1970: 1_790_000_000)
+
     // MARK: the backups pane, captured directly
 
     /// ITS TALLEST STATE: the folder cannot be reached, the archive list is replaced by
@@ -201,7 +203,7 @@ struct FixedSurfaceHeightTests {
 
     @Test("the review sheet's header is the design's bar: 14 above, the title's 29 point line, 12 below")
     func theReviewSheetHeaderIsTheDesignsBar() throws {
-        let presenter = try ReviewSampleWorld.presenter(mainAddress: "client@example.com")
+        let presenter = try ReviewSampleWorld.presenter(mainAddress: "client@example.com", now: { Self.day })
         let sheet = ReviewSheet(presenter: presenter, close: {})
         let height = Self.height(of: sheet.header, width: ReviewSheet.size.width)
 
@@ -217,7 +219,7 @@ struct FixedSurfaceHeightTests {
     @Test("the recipients scroll inside a box of their own")
     func theRecipientsScrollInTheirOwnBox() throws {
         let many = (1...40).map { "person\($0)@example.com" }.joined(separator: ", ")
-        let presenter = try ReviewSampleWorld.presenter(mainAddress: many)
+        let presenter = try ReviewSampleWorld.presenter(mainAddress: many, now: { Self.day })
         let sheet = ReviewSheet(presenter: presenter, close: {})
 
         let box = try sheet.inspect().find(ViewType.ViewThatFits.self)

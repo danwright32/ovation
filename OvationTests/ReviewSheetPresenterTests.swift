@@ -151,8 +151,10 @@ struct ReviewSheetPresenterTests {
         let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
         let session = ReviewSession(document: document, resources: try InvoicePDFResources.bundled())
         return ReviewSheetPresenter(session: session, document: document, client: client,
-                                    dueDate: invoice.dueDate)
+                                    dueDate: invoice.dueDate, now: { Self.noon })
     }
+
+    private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
 }
 
 /// A page that records what it was handed, so a test reads the scale and the bytes
