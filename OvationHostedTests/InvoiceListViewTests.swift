@@ -392,7 +392,7 @@ struct InvoiceListViewTests {
         let drawn = try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
         for heading in ["Send it today", "Chase it", "Should have been sent",
                         "Confirm it cleared", "Waiting on them", "Nothing to do yet",
-                        "Paid or cleared", "Cancelled"] {
+                        "Paid or cleared", "Canceled"] {
             #expect(!drawn.contains(heading), "a band heading is drawn: \(heading)")
         }
     }
