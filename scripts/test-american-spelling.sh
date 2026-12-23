@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "american spelling tests" 62
+harness_begin "american spelling tests" 73
 
 TARGET="scripts/check-american-spelling.sh"
 LIST="scripts/british-spellings.tsv"
@@ -73,6 +73,20 @@ refused_for "a word after a literal holding two slashes" \
     'let link = "https://example.example/a"; let said = "It was cancelled."' 1 "cancelled, write canceled"
 refused_for "a word after a block comment on its line" \
     'let said = /* why */ "It was cancelled."' 1 "cancelled, write canceled"
+refused_for "a whole word that follows a new line written as an escape" \
+    'let said = "Total\ngrey band"' 1 "grey, write gray"
+refused_for "a whole word that follows a tab written as an escape" \
+    'let said = "\tcheque"' 1 "cheque, write check"
+refused_for "a whole word that follows a return written as an escape" \
+    'let said = "Paid\r\nmaths"' 1 "maths, write math"
+refused_for "a whole word that follows an escape in a raw literal" \
+    'let said = #"Total\#ngrey band"#' 1 "grey, write gray"
+refused_for "a whole word after escapes, on the line it is on" \
+    'let first = "one\ntwo\tthree"
+let said = "Total\n\u{2014}\tgrey band"' 2 "grey, write gray"
+passes "an American word that follows an escape" \
+    'let said = "Total\ngray band\tcheck \u{2014}\0\"center\"\\meters"
+let raw = #"Total\#ngray band\#tcheck"#'
 
 passes "a British spelling in a comment" '// It was cancelled, in grey.
 let count = 1 // the colour

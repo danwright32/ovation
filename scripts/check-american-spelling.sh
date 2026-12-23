@@ -114,12 +114,14 @@ def read_string(text, opened, at, hashes, triple, found):
             pieces.append((start, text[start:match.start()]))
             found.append((opened, text[body:match.start()], pieces))
             return match.end()
+        pieces.append((start, text[start:match.start()]))
         if text.startswith("(", match.end()):
-            pieces.append((start, text[start:match.start()]))
             at = read_code(text, match.end() + 1, found, opened)
-            start = at
+        elif text.startswith("u{", match.end()) and "}" in text[match.end():match.end() + 12]:
+            at = text.index("}", match.end()) + 1
         else:
             at = match.end() + 1
+        start = at
 
 
 def skip_block(text, at):
