@@ -32,6 +32,7 @@ struct DatePanelFixture: Decodable {
     let number: String
     let shootName: String
     let shootDate: String
+    let venue: String
 }
 
 @MainActor
@@ -93,7 +94,7 @@ struct DatePanelDesignScoreTests {
     }
 
     private static func booked(_ fixture: DatePanelFixture) async throws -> Booked {
-        let world = try CorrectionScreenTests.world(year: 2026)
+        let world = try CorrectionScreenTests.world(year: 2026, venue: fixture.venue)
         let writer = ModelContext(world.container)
         let client = try #require(try writer.fetch(FetchDescriptor<Client>()).first)
         let concert = try #require(try writer.fetch(FetchDescriptor<Shoot>()).first { $0.name == fixture.shootName })

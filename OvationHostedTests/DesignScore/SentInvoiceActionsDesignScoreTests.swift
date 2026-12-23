@@ -32,6 +32,7 @@ struct SentInvoiceActionsFixture: Decodable {
     }
     let number: String
     let client: String
+    let venue: String
     let corrected: Corrected
     let paid: Paid
     let owedOnceSent: String
@@ -145,7 +146,7 @@ struct SentInvoiceActionsDesignScoreTests {
         invoice.dueDate = try day("2026-09-12")
         invoice.number = try #require(Int64(fixture.number), "the fixture's number is not a number")
         context.insert(invoice)
-        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot), venue: "Cedar Hill Arts Center")
+        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot), venue: fixture.venue)
         shoot.shotFrom = ClockTime("19:00")
         shoot.shotUntil = ClockTime("21:00")
         invoice.add(shoot)

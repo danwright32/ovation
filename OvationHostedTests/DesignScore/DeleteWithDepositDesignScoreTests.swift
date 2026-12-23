@@ -12,9 +12,13 @@ struct DeleteWithDepositFixture: Decodable {
         let method: String
         let on: String
     }
+    struct Figures: Decodable { let hours: String? }
     let client: String
     let clientShort: String
     let shoot: String
+    let venue: String
+    let shootDate: String
+    let figures: Figures
     let deposit: Deposit
     let heldBefore: Double
     let today: String
@@ -78,7 +82,7 @@ struct DeleteWithDepositDesignScoreTests {
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: shot)
         context.insert(invoice)
         let shoot = Shoot(name: String(fixture.shoot[..<comma.lowerBound]), when: .dayOnly(shot),
-                          venue: "The Armory")
+                          venue: fixture.venue)
         invoice.add(shoot)
         // Priced, because a draft with no price takes no payment against it and
         // the whole deposit would be held for the client instead.
@@ -116,7 +120,8 @@ struct DeleteWithDepositDesignScoreTests {
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: shot)
         invoice.dueDate = due
         context.insert(invoice)
-        let shoot = Shoot(name: String(fixture.shoot[..<comma.lowerBound]), when: .dayOnly(shot), venue: nil)
+        let shoot = Shoot(name: String(fixture.shoot[..<comma.lowerBound]), when: .dayOnly(shot),
+                          venue: fixture.venue)
         if state == .timed {
             shoot.shotFrom = ClockTime("19:00")
             shoot.shotUntil = ClockTime("20:30")
@@ -260,11 +265,7 @@ struct DeleteWithDepositDesignScoreTests {
         let fixture = try built.fixture(DeleteWithDepositFixture.self)
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let panel = Self.panel(try Self.facts(fixture, in: context), try Self.variants()["f1"])
-        let repository = built.fixtureURL.deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        let design = try String(contentsOf: repository.appending(path: "docs/design/settled/delete-with-deposit.html"),
-                                encoding: .utf8)
-        let drawn: BehindThePanel = design.contains("Needs hours") ? .waitingOnTheTimes : .timed
+        let drawn: BehindThePanel = fixture.figures.hours == nil ? .waitingOnTheTimes : .timed
         #expect(Self.behindThePanel == drawn, "the score is drawn over a \(Self.behindThePanel) draft and the settled design draws a \(drawn) one")
         let waiting = try CancelInvoiceDesignScoreTests.footWords(under: Self.built(
             panel, over: Self.screenBehindThePanel(fixture, .waitingOnTheTimes), in: built))
@@ -272,6 +273,8 @@ struct DeleteWithDepositDesignScoreTests {
                 "the screen under the panel reads \(waiting)")
         #expect(waiting.contains("Needs the times") && !waiting.contains("375.00"),
                 "the screen under the panel reads \(waiting)")
+        #expect(waiting.contains("\(fixture.venue), \(fixture.shootDate)"),
+                "the screen under the panel does not write the fixture's venue under its shoot: \(waiting)")
         let timed = try CancelInvoiceDesignScoreTests.footWords(under: Self.built(
             panel, over: Self.screenBehindThePanel(fixture, .timed), in: built))
         #expect(timed.contains("375.00") && !timed.contains("Needs the times"),

@@ -6,6 +6,8 @@ import ViewInspector
 
 struct CancelInvoiceFixture: Decodable {
     let number: String
+    let venue: String
+    let shootDate: String
 }
 
 @MainActor
@@ -35,8 +37,8 @@ struct CancelInvoiceDesignScoreTests {
         try #require(BusinessCalendar.day(forKey: key))
     }
 
-    static func screenBehindThePanel(number: String, _ state: BehindThePanel = behindThePanel)
-        throws -> InvoiceScreenView {
+    static func screenBehindThePanel(number: String, venue: String,
+                                     _ state: BehindThePanel = behindThePanel) throws -> InvoiceScreenView {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
         client.setEmail("office@cedarhillyo.example")
@@ -47,7 +49,7 @@ struct CancelInvoiceDesignScoreTests {
         invoice.dueDate = try day("2026-09-12")
         invoice.number = try #require(Int64(number), "the fixture's number is not a number")
         context.insert(invoice)
-        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot), venue: nil)
+        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot), venue: venue)
         shoot.shotFrom = ClockTime("19:00")
         shoot.shotUntil = ClockTime("20:30")
         invoice.add(shoot)
@@ -128,11 +130,13 @@ struct CancelInvoiceDesignScoreTests {
         let panel = try Self.panel(for: fixture)
         #expect(Self.behindThePanel == .owed, "the score is drawn over an invoice the settled design does not draw")
         let owed = try Self.footWords(under: Self.built(
-            panel, over: Self.screenBehindThePanel(number: fixture.number, .owed), in: spec))
+            panel, over: Self.screenBehindThePanel(number: fixture.number, venue: fixture.venue, .owed), in: spec))
         #expect(owed.contains("Record a payment") && owed.contains("Remind"), "the screen under the panel reads \(owed)")
         #expect(owed.contains("Invoice 1042"), "the screen under the panel reads \(owed)")
+        #expect(owed.contains("\(fixture.venue), \(fixture.shootDate)"),
+                "the screen under the panel does not write the fixture's venue under its shoot: \(owed)")
         let paid = try Self.footWords(under: Self.built(
-            panel, over: Self.screenBehindThePanel(number: fixture.number, .paid), in: spec))
+            panel, over: Self.screenBehindThePanel(number: fixture.number, venue: fixture.venue, .paid), in: spec))
         #expect(paid.contains("Paid in full") && !paid.contains("Record a payment"),
                 "the paid screen under the panel reads \(paid)")
     }
@@ -146,7 +150,7 @@ struct CancelInvoiceDesignScoreTests {
         let spec = try DesignScoreSpec(Self.specPath)
         let fixture = try spec.fixture(CancelInvoiceFixture.self)
         let panel = try Self.panel(for: fixture)
-        let screen = try Self.screenBehindThePanel(number: fixture.number)
+        let screen = try Self.screenBehindThePanel(number: fixture.number, venue: fixture.venue)
         let drawn = try AskingPanel(content: panel, press: { _ in }).inspect()
         let texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
         let buttons = drawn.findAll(ViewType.Button.self)
