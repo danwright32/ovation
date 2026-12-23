@@ -1,29 +1,9 @@
-// ovation#47. The built side of the cancel panel's design score, against
-// docs/design/settled/cancel-invoice.html:
-//
-//     bash scripts/design-score.sh cancel-invoice
-//
-// THE DESIGN'S CHROME IS A CAPTURED PAGE, the settled invoice window, and a SwiftUI
-// snapshot can only draw a picture's chrome. So CancelInvoice/chrome-picture.mjs
-// draws the settled file's own frame with the round's slot emptied, and writes that
-// picture and the slot it measured into CancelInvoice/built.json, which is the spec
-// this reads. CancelInvoice/settled.json is the round's own spec, kept beside it
-// unchanged; the first test below holds the two to the same fixture and width.
-//
-// WHAT IS DRAWN IN THE SLOT IS THE SCREEN'S OWN COMPOSITION, `InvoiceScreenView.
-// askingSheet`, put where the app puts the invoice screen: in the window below its
-// title bar and beside the rail. From there it reaches the whole window, as the
-// design's frame does, dimming it all and centering the panel across it.
-//
-// TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so
-// the picture half of a panel made of words cannot reach 100% however it is built.
 import SwiftData
 import SwiftUI
 import Testing
 import ViewInspector
 @testable import Ovation
 
-/// The round's committed data, the same file the settled design's builder draws.
 struct CancelInvoiceFixture: Decodable {
     let number: String
 }
@@ -35,7 +15,12 @@ struct CancelInvoiceDesignScoreTests {
     static let specPath = "OvationHostedTests/DesignScore/CancelInvoice/built.json"
     static let settledPath = "OvationHostedTests/DesignScore/CancelInvoice/settled.json"
 
-    /// The panel the screen asks with for the fixture's invoice.
+    enum BehindThePanel {
+        case owed, paid
+    }
+
+    static let behindThePanel = BehindThePanel.owed
+
     private static func panel(for fixture: CancelInvoiceFixture) throws -> AskingPanelContent {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let invoice = Invoice(client: nil, kind: .photography, invoiceDate: nil,
@@ -46,25 +31,77 @@ struct CancelInvoiceDesignScoreTests {
                                    refusal: nil).panel
     }
 
-    /// The asking panel as the invoice screen floats it, from where that screen sits
-    /// in the window the chrome pictures: below the title bar and beside the rail.
-    private static func built(_ panel: AskingPanelContent, in spec: DesignScoreSpec) -> AnyView {
+    private static func day(_ key: String) throws -> BusinessDate {
+        try #require(BusinessCalendar.day(forKey: key))
+    }
+
+    static func screenBehindThePanel(number: String, _ state: BehindThePanel = behindThePanel)
+        throws -> InvoiceScreenView {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        client.setEmail("office@cedarhillyo.example")
+        context.insert(client)
+        let shot = try day("2026-08-29")
+        let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+        invoice.dueDate = try day("2026-09-12")
+        invoice.number = try #require(Int64(number), "the fixture's number is not a number")
+        context.insert(invoice)
+        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot), venue: nil)
+        shoot.shotFrom = ClockTime("19:00")
+        shoot.shotUntil = ClockTime("20:30")
+        invoice.add(shoot)
+        invoice.add(LineItem.hourly(hours: Hours(quarters: 6), at: Money(dollars: 250),
+                                    describedAs: "Concert photography", for: shoot))
+        let sent = try day("2026-09-12")
+        invoice.recordSendState(.sent(route: .ovationSentIt, at: sent.instant))
+        if state == .paid {
+            let paid = Money(cents: 40_828)
+            let payment = Payment(client: client, amount: paid, method: .check, receivedOn: sent)
+            context.insert(payment)
+            let allocation = PaymentAllocation(payment: payment, invoice: invoice, amount: paid,
+                                               allocatedOn: sent, source: .recordedWithThePayment)
+            context.insert(allocation)
+            payment.allocations.append(allocation)
+            invoice.allocations.append(allocation)
+        }
+        try context.save()
+        try #require(invoice.total == .priced(Money(cents: 40_828)), "the invoice no longer comes to 408.28")
+        let presenter = InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                               today: sent, serviceTypes: [], documentsRoot: nil)
+        return InvoiceScreenView(
+            presenter: presenter, close: {},
+            setDueDate: { _ in },
+            payment: .init(open: {}, record: { _ in }, close: {}, markCleared: { _ in }),
+            review: {},
+            resend: { _ in },
+            menuActions: [.editAndResend: {}, .cancel: {}],
+            history: .init(isOpen: false, marked: [], toggle: {}, openPDF: { _ in }))
+    }
+
+    static func built(_ panel: AskingPanelContent, over screen: InvoiceScreenView,
+                      in spec: DesignScoreSpec) -> AnyView {
         spec.framed(
-            InvoiceScreenView.askingSheet(.init(panel: panel, press: { _ in }, escape: nil))
-                .padding(.leading, OvationWindow.railWidth)
-                .padding(.top, ShellView.titleBarHeight)
+            ZStack {
+                screen
+                InvoiceScreenView.askingSheet(.init(panel: panel, press: { _ in }, escape: nil))
+            }
         )
     }
 
-    @Test("the built spec names the picture of the design's own frame, the slot its veil covers, and the round's fixture and width")
+    static func footWords(under built: AnyView) throws -> [String] {
+        try built.inspect().find(InvoiceScreenView.self).findAll(ViewType.Text.self)
+            .compactMap { try? $0.string() }
+    }
+
+    @Test("the built spec names the picture of the design's window with its main area emptied, that area and the window, and the round's fixture and width")
     func readsTheSpec() throws {
         let spec = try DesignScoreSpec(Self.specPath)
         #expect(spec.chromeSize.width == 1112)
-        #expect(spec.slot == CGRect(x: 24, y: 24, width: 1064, height: 560))
+        #expect(spec.slot == CGRect(x: 232, y: 62, width: 856, height: 522))
+        #expect(spec.window == CGRect(x: 24, y: 24, width: 1064, height: 560))
         #expect(try spec.fixture(CancelInvoiceFixture.self).number == "1042")
 
-        // The round's own spec, which made the settled file, agrees on what both
-        // sides draw: the same fixture file, at the same width.
         let repository = spec.fixtureURL.deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let settled = try #require(try JSONSerialization.jsonObject(
@@ -84,6 +121,22 @@ struct CancelInvoiceDesignScoreTests {
         #expect(texts == ["Cancel invoice 1042?", "Keep it", "Cancel it", "Cancel and redraft"])
     }
 
+    @Test("the score draws the live invoice screen under the panel, its foot offering Remind and Record a payment while owed and Paid in full once paid")
+    func drawsTheLiveScreenUnderThePanel() throws {
+        let spec = try DesignScoreSpec(Self.specPath)
+        let fixture = try spec.fixture(CancelInvoiceFixture.self)
+        let panel = try Self.panel(for: fixture)
+        #expect(Self.behindThePanel == .owed, "the score is drawn over an invoice the settled design does not draw")
+        let owed = try Self.footWords(under: Self.built(
+            panel, over: Self.screenBehindThePanel(number: fixture.number, .owed), in: spec))
+        #expect(owed.contains("Record a payment") && owed.contains("Remind"), "the screen under the panel reads \(owed)")
+        #expect(owed.contains("Invoice 1042"), "the screen under the panel reads \(owed)")
+        let paid = try Self.footWords(under: Self.built(
+            panel, over: Self.screenBehindThePanel(number: fixture.number, .paid), in: spec))
+        #expect(paid.contains("Paid in full") && !paid.contains("Record a payment"),
+                "the paid screen under the panel reads \(paid)")
+    }
+
     @Test("the cancel panel as built, drawn for the design score")
     func matchesTheSettledDesign() throws {
         guard let folder = DesignScoreSpec.captureFolder else {
@@ -91,9 +144,9 @@ struct CancelInvoiceDesignScoreTests {
             return
         }
         let spec = try DesignScoreSpec(Self.specPath)
-        let panel = try Self.panel(for: spec.fixture(CancelInvoiceFixture.self))
-        // What the panel draws, read off the view rather than the value it was
-        // given, so a check passes only on words that reached the picture.
+        let fixture = try spec.fixture(CancelInvoiceFixture.self)
+        let panel = try Self.panel(for: fixture)
+        let screen = try Self.screenBehindThePanel(number: fixture.number)
         let drawn = try AskingPanel(content: panel, press: { _ in }).inspect()
         let texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
         let buttons = drawn.findAll(ViewType.Button.self)
@@ -101,8 +154,8 @@ struct CancelInvoiceDesignScoreTests {
         let besides = texts.filter { !buttons.contains($0) }
         try DesignScoreCapture.capture(
             folder: folder,
-            build: "InvoiceScreenView.askingSheet",
-            view: { _ in Self.built(panel, in: spec) },
+            build: "InvoiceScreenView of a sent invoice still owed, under InvoiceScreenView.askingSheet",
+            view: { _ in Self.built(panel, over: screen, in: spec) },
             checks: { _ in
                 [
                     DesignScoreCheck("D1", ok: besides == ["Cancel invoice 1042?"],
