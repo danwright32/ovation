@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "design score runner tests" 28
+harness_begin "design score runner tests" 29
 
 TARGET="scripts/design-score.sh"
 require_target "$TARGET"
@@ -154,5 +154,9 @@ check "a post that failed is said, not passed off as the score" "$ST $(grep -c '
 OUT="$(run proof --design elsewhere/other.html)"; ST=$?
 check "a design file kept elsewhere can be named instead" \
     "$ST $(grep -c "^capture --design $REPO/elsewhere/other.html " "$LOG")" "0 1"
+
+OUT="$(run nowhere)"; ST=$?
+check "a design that is not there gets no score, and is told both ways a settled design is made" \
+    "$ST $(grep -c 'no settled design at docs/design/settled/nowhere.html' <<< "$OUT") $(grep -c 'make-settled.py' <<< "$OUT") $(grep -c 'InvoiceScreen/settle.py' <<< "$OUT")" "2 1 1 1"
 
 harness_end
