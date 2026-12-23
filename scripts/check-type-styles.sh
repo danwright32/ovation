@@ -38,16 +38,19 @@ FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v
         sub(/(^|[ \t])\/\/.*$/, "", line)
         if (line == "") next
         rest = line
-        gsub(/\.font\(OvationType\./, "", rest)
-        gsub(/\.font\([a-z][A-Za-z]*(\.[a-z][A-Za-z]*)*\.font\)/, "", rest)
-        gsub(/\.font = OvationType\./, "", rest)
-        gsub(/\.font = [a-z][A-Za-z]*(\.[a-z][A-Za-z]*)*\.font[ \t]*$/, "", rest)
+        gsub(/\.font\(OvationType\.[a-z][A-Za-z]*(\.strong\(if: ([^()]|\([^()]*\))*\))?\.font\)/, "", rest)
+        gsub(/\.font\(style\.font\)/, "", rest)
+        gsub(/\.font = OvationType\.[a-z][A-Za-z]*\.font[ \t]*$/, "", rest)
+        gsub(/\.font = OvationType\.signature\(([^()]|\([^()]*\))*\)[ \t]*$/, "", rest)
+        gsub(/\.font = style\.font[ \t]*$/, "", rest)
         if (line ~ /\.system\(/) flag("a system font")
         else if (line ~ /NSFont/) flag("an AppKit font")
         else if (line ~ /CTFont/) flag("a Core Text font")
         else if (line ~ /(^|[^A-Za-z])Font\./) flag("a font made by hand")
         else if (line ~ /\.custom\("/) flag("a font made by hand")
         else if (line ~ /\.(fontWeight|fontDesign|fontWidth)\(|\.(bold|italic|monospaced)\(\)/) flag("a weight or design set by hand")
+        else if (line ~ /\\\.font([^A-Za-z0-9_]|$)/) flag("a default font set outside the list")
+        else if (line ~ /\.font\.[A-Za-z]|\.(weight|leading)\(/) flag("a list style changed by hand")
         else if (rest ~ /\.font\(|\.font = /) flag("a font that is not a list style")
     }
 ')"
@@ -75,10 +78,13 @@ ROOTS="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" '
         gsub(/"([^"\\]|\\.)*"/, "\"\"", line)
         if (FILENAME != list && line ~ /NSHosting(View|Controller|Menu)[ \t]*[(<]/)
             printf "HOSTED     %s:%d  a view hosted by hand\n", FILENAME, FNR
-        if (!scene && line ~ /^[ \t]*(Window|WindowGroup|Settings|MenuBarExtra|DocumentGroup|UtilityWindow)[ \t]*(\(.*\))?[ \t]*\{[ \t]*$/) {
-            scene = FNR; depth = 1; rooted = 0; scenes++
+        named = (line ~ /(^|[^A-Za-z0-9_])(Window|WindowGroup|Settings|MenuBarExtra|DocumentGroup|UtilityWindow)[ \t]*([({<]|$)/)
+        if (named) scenes++
+        if (named && !scene && line ~ /^[ \t]*(Window|WindowGroup|Settings|MenuBarExtra|DocumentGroup|UtilityWindow)[ \t]*(\(.*\))?[ \t]*\{([ \t]*[^{}]*[ \t]in)?[ \t]*$/) {
+            scene = FNR; depth = 1; rooted = 0
             next
         }
+        if (named) printf "UNREAD     %s:%d  a window this check cannot read\n", FILENAME, FNR
         if (scene) {
             if (depth == 1 && line ~ /^[ \t]*\.typeRoot\(\)/) rooted = 1
             depth += gsub(/\{/, "{", line) - gsub(/\}/, "}", line)
@@ -89,7 +95,7 @@ ROOTS="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" '
 ')"
 
 WINDOWS="$(printf '%s\n' "$ROOTS" | awk '$1 == "SCENES" { total += $2 } END { print total + 0 }')"
-UNROOTED="$(printf '%s\n' "$ROOTS" | grep -E '^(BARE|HOSTED) ' | sed -E 's/^(BARE|HOSTED) //')"
+UNROOTED="$(printf '%s\n' "$ROOTS" | grep -E '^(BARE|HOSTED|UNREAD) ' | sed -E 's/^(BARE|HOSTED|UNREAD) //')"
 
 if [ "$WINDOWS" -eq 0 ]; then
     echo "REFUSED: this check found no window in $COUNT Swift files, so it held none of them"
@@ -106,6 +112,8 @@ if [ -n "$UNROOTED" ]; then
     echo "         style, and a text nobody styled is drawn in it."
     printf '%s\n' "$UNROOTED"
     echo "         Put .typeRoot() on the root view, straight inside the window's braces."
+    echo "         This check reads a window written with its opening brace at the end of the line that names it,"
+    echo "         and refuses one written any other way, since it cannot see that one's root."
     echo "         A view the app hosts by hand is hosted from $LIST,"
     echo "         where it is given the same root."
     exit 1

@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "type style check tests" 56
+harness_begin "type style check tests" 78
 
 TARGET="scripts/check-type-styles.sh"
 require_target "$TARGET"
@@ -31,6 +31,8 @@ ROOT="$(stage clean)"
     printf 'Text("Sent").typeStyle(.sentence)\n'
     printf 'Button("Go", action: go).font(OvationType.rowStrong.font)\n'
     printf 'TextField("", text: $typed).font(style.font)\n'
+    printf 'words.font = style.font\n'
+    printf 'Text(typed).font(OvationType.row.strong(if: Self.canCreate(typedName)).font)\n'
     printf 'strong.font = OvationType.sentenceStrong.font\n'
     printf 'run.font = OvationType.signature(size: 12, bold: true, italic: false)\n'
     printf 'Text(amount).monospacedDigit()\n'
@@ -88,6 +90,22 @@ check "a run of text given a font of another name is refused" \
     "$(refused_for 'run.font = mine' "a font that is not a list style")" "refused"
 check "a system font after a web address on its line is refused" \
     "$(refused_for 'Link("Help", destination: URL(string: "https://example.com")!).font(.system(size: 12))' "a system font")" "refused"
+check "a list style given another weight after the list is refused" \
+    "$(refused_for 'Text("a").font(OvationType.body.font.weight(.bold))' "a list style changed by hand")" "refused"
+check "a list style given another line spacing after the list is refused" \
+    "$(refused_for 'Text("a").font(OvationType.body.font.leading(.loose))' "a list style changed by hand")" "refused"
+check "a strong list style changed after the list is refused" \
+    "$(refused_for 'Text("a").font(OvationType.row.strong(if: on).font.leading(.tight))' "a list style changed by hand")" "refused"
+check "a list style changed on its way into a variable is refused" \
+    "$(refused_for 'let mine = OvationType.body.font.weight(.bold)' "a list style changed by hand")" "refused"
+check "a default font set through the environment is refused" \
+    "$(refused_for 'Text("a").environment(\.font, mine)' "a default font set outside the list")" "refused"
+check "the font of something that is not named as a style is refused" \
+    "$(refused_for 'Text("a").font(other.font)' "a font that is not a list style")" "refused"
+check "a run of text given the font of something not named as a style is refused" \
+    "$(refused_for 'run.font = other.font' "a font that is not a list style")" "refused"
+check "a list style whose call is left open at the end of its line is refused" \
+    "$(refused_for 'Text("a").font(OvationType.body.font' "a font that is not a list style")" "refused"
 
 ROOT="$(stage several)"
 printf 'Text(a).font(.system(size: 12))\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
@@ -183,6 +201,66 @@ printf 'WindowGroup {\n    RootView(says: "}") // }\n        .typeRoot()\n}\n' >
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a closing brace in a sentence or a comment does not end the window early" "$STATUS" "0"
+
+ROOTED_WINDOW='Window("Ovation", id: "main") {\n    RootView()\n        .typeRoot()\n}\n'
+
+ROOT="$(stage oneline)"
+printf "$ROOTED_WINDOW"'WindowGroup(id: "x") { Text("bare") }\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a window written on one line is refused beside a first that is rooted" "$STATUS" "1"
+check "and the refusal names its file and line" "$(says "$OUT" "$APP_FILE:5  a window this check cannot read")" "yes"
+check "and how to write it" "$(says "$OUT" "opening brace at the end of the line that names it")" "yes"
+
+ROOT="$(stage nextline)"
+printf "$ROOTED_WINDOW"'WindowGroup(id: "x")\n{\n    Text("bare")\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a window whose brace opens on the next line is refused" "$STATUS" "1"
+check "and the refusal names the line that names the window" "$(says "$OUT" "$APP_FILE:5  a window this check cannot read")" "yes"
+
+ROOT="$(stage barename)"
+printf "$ROOTED_WINDOW"'Settings\n{\n    SettingsView()\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a window named alone on its line is refused" "$STATUS" "1"
+
+ROOT="$(stage nextlinerooted)"
+printf "$ROOTED_WINDOW"'WindowGroup(id: "x")\n{\n    Text("rooted")\n        .typeRoot()\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a window this check cannot read is refused even where its root is set" "$STATUS" "1"
+
+ROOT="$(stage elsewhere)"
+printf 'MenuBarExtra("Ovation") { Text("bare") }\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check "$ROOT")"
+check "a window in another file is found" "$(says "$OUT" "InvoiceListView.swift:1  a window this check cannot read")" "yes"
+
+ROOT="$(stage handed)"
+printf "$ROOTED_WINDOW"'WindowGroup(for: Thing.self) { $thing in\n    ThingView(thing)\n        .typeRoot()\n}\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a rooted window whose braces open by naming what it is handed passes" "$STATUS" "0"
+check "and it is counted" "$(says "$OUT" "each of the 2 windows the app makes")" "yes"
+
+ROOT="$(stage notwindows)"
+{
+    printf 'let window = HostedWindow(contentRect: rect)\n'
+    printf 'let other = NSWindow(contentRect: rect)\n'
+    printf 'let wide = OvationWindow.minimumWidth\n'
+    printf 'SettingsView(settings: AppSettings())\n'
+    printf 'Text("Settings")\n'
+} > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a name that only holds a window's word is not a window" "$STATUS" "0"
+check "and it is not counted as one" "$(says "$OUT" "the 1 window the app makes")" "yes"
+
+ROOT="$(stage quietunread)"
+printf "$ROOTED_WINDOW"'WindowGroup("Ada Example at Example Hall", id: "x") { Text("bare") }\n' > "$ROOT/$APP_FILE"
+OUT="$(run_check "$ROOT")"
+check "the refusal of a window it cannot read names the line" "$(says "$OUT" "$APP_FILE:5")" "yes"
+check "and prints nothing the line says" "$(says "$OUT" "Ada Example")" "no"
 
 ROOT="$(stage hosted)"
 printf 'let host = NSHostingView(rootView: view)\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"

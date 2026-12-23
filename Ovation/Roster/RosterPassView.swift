@@ -1,11 +1,5 @@
 // ovation#40, PRD 5a. The roster pass, drawn.
 //
-// TRANSLATED FROM `docs/design/clients.html`, NOT COPIED. The design record
-// names the web idioms in that file that must be translated rather than carried
-// across: an action is a word with padding and no underline, the window chrome
-// and traffic lights are drawn by the system, and every text is set in the bundled
-// faces through the list of type styles (ovation#1057, ovation#941).
-//
 // ORDERED BY COST, NOT BY COUNT (Dan, 2026-09-07). One unsendable address sits
 // above twenty five missing tax statuses, because frequency earns real estate on
 // a list read daily and consequence earns it on a list cleared once.
