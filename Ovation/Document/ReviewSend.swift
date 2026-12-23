@@ -20,13 +20,13 @@ struct ReviewMessage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ReviewFieldLabel(text: "Subject")
-            Text(review.subject).font(.system(size: 13))
+            Text(review.subject).typeFace(.body)
 
             ReviewMessageField(review: review, signatureAtItsSmallest: signatureAtItsSmallest)
 
             if let waiting = review.whyMessageIsWaiting {
                 Text(waiting)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .foregroundStyle(OvationPalette.soft)
             }
 
@@ -65,7 +65,7 @@ struct ReviewMessageField: View {
             // the order the client reads them in; only the message is edited.
             VStack(alignment: .leading, spacing: 0) {
                 TextEditor(text: $review.message)
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .frame(minHeight: ReviewMessage.smallestMessage)
                     .padding(6)
                     .scrollContentBackground(.hidden)
@@ -87,7 +87,7 @@ private struct ReviewFieldLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 11, weight: .semibold))
+            .typeFace(.label)
             .foregroundStyle(.secondary)
             .padding(.top, 4)
     }
@@ -111,7 +111,7 @@ struct ReviewOutcome: View {
                 TimelineView(.periodic(from: since, by: 1)) { context in
                     let seconds = max(0, Int(context.date.timeIntervalSince(since)))
                     Text("Sending through Gmail, \(seconds)s")
-                        .font(.system(size: 13))
+                        .typeFace(.body)
                         .foregroundStyle(OvationPalette.soft)
                 }
             case .sent(let at, let to, let notRecorded):
@@ -121,16 +121,16 @@ struct ReviewOutcome: View {
                 let time = at.formatted(date: .omitted, time: .shortened)
                 big(review.sentHeading)
                 Text(review.sentLine(time: time, to: to))
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                 if let notRecorded {
                     Text(notRecorded)
-                        .font(.system(size: 13))
+                        .typeFace(.body)
                         .foregroundStyle(OvationPalette.soft)
                 }
                 Button("Done", action: close).keyboardShortcut(.defaultAction)
             case .refused(let sentence):
                 big("Not sent")
-                Text(sentence).font(.system(size: 13))
+                Text(sentence).typeFace(.body)
                 HStack(spacing: 12) {
                     Button("Try again") { review.tryAgain() }
                         .keyboardShortcut(.defaultAction)
@@ -138,7 +138,7 @@ struct ReviewOutcome: View {
                 }
             case .couldNotTell(let sentence):
                 big("Could not tell whether it went")
-                Text(sentence).font(.system(size: 13))
+                Text(sentence).typeFace(.body)
                 // ovation#471. The one thing Dan may say about it: that it did not go.
                 // Only about the FIRST send, which issued the invoice (ovation#548).
                 HStack(spacing: 12) {

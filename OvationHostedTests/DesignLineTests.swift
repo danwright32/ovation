@@ -3,39 +3,80 @@ import SwiftUI
 import Testing
 @testable import Ovation
 
-/// Text given a design record's line height is as tall as the browser draws it:
-/// every line the multiple of its size, the first and the last included.
 @MainActor
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct DesignLineTests {
 
-    private static func height(_ text: String, size: CGFloat, multiple: CGFloat) -> CGFloat {
-        let view = Text(text)
-            .font(.system(size: size))
-            .designLine(size: size, multiple: multiple)
-            .fixedSize()
-        return NSHostingController(rootView: view).sizeThatFits(in: CGSize(width: 2000, height: 2000)).height
+    private static func height(_ view: some View) -> CGFloat {
+        NSHostingController(rootView: view.fixedSize())
+            .sizeThatFits(in: CGSize(width: 2000, height: 2000)).height
     }
 
-    @Test("a line of text is the design's multiple of its size tall, at the sizes the panels use",
-          arguments: [(13.0, 1.45), (12.0, 1.55), (13.5, 1.55)])
-    func oneLine(_ size: Double, _ multiple: Double) {
-        let height = Self.height("Delete it", size: size, multiple: multiple)
-        #expect(abs(height - size * multiple) <= 0.5, "one line is \(height) tall, not \(size * multiple)")
+    private static let three = "one\ntwo\nthree"
+
+    @Test("a line of text is the design's multiple of its size tall, in the styles the panels use",
+          arguments: [OvationType.sentence, .sentenceStrong, .small, .row, .rowStrong])
+    func oneLine(_ style: OvationType) {
+        let height = Self.height(Text("Delete it").typeStyle(style))
+        let designs = style.size * style.lineHeight
+        #expect(abs(height - designs) <= 0.5, "one line of \(style) is \(height) tall, not \(designs)")
     }
 
     @Test("three lines are three times one, so the spacing between lines is the design's too")
     func threeLines() {
-        let height = Self.height("one\ntwo\nthree", size: 13, multiple: 1.45)
-        #expect(abs(height - 3 * 13 * 1.45) <= 1, "three lines are \(height) tall, not \(3 * 13 * 1.45)")
+        let style = OvationType.sentence
+        let height = Self.height(Text(Self.three).typeStyle(style))
+        let designs = 3 * style.size * style.lineHeight
+        #expect(abs(height - designs) <= 1, "three lines are \(height) tall, not \(designs)")
     }
 
-    /// The control (L1): without it the same text is shorter than the design draws
-    /// it, so the tests above measure the line height and not the text.
-    @Test("text left at SwiftUI's own line height is shorter than the design's")
+    @Test("text left at the face's own line height is shorter than the design's")
     func theControl() {
-        let plain = Text("one\ntwo\nthree").font(.system(size: 13)).fixedSize()
-        let height = NSHostingController(rootView: plain).sizeThatFits(in: CGSize(width: 2000, height: 2000)).height
-        #expect(height < 3 * 13 * 1.45 - 2, "plain text is already \(height) tall")
+        let style = OvationType.sentence
+        let height = Self.height(Text(Self.three).font(style.font))
+        #expect(height < 3 * style.size * style.lineHeight - 2, "plain text is already \(height) tall")
+    }
+
+    @Test("a line in a style's face takes the room the system font took at that size, so no row moves",
+          arguments: [OvationType.body, .small, .detail, .row, .note, .label, .item, .line,
+                      .figure, .figureRow, .figureDetail, .figureNote, .figureTotal])
+    func theSystemFontsRoom(_ style: OvationType) {
+        let one = Self.height(Text("Delete it").typeFace(style))
+        let was = Self.height(Text("Delete it").font(.system(size: style.size)))
+        #expect(abs(one - was) <= 0.5, "one line of \(style) is \(one) tall, and the system font's was \(was)")
+    }
+
+    @Test("wrapped text in the text face keeps the system font's room on every line",
+          arguments: [OvationType.body, .small, .detail, .row, .note, .label, .item, .line])
+    func wrappedTextKeepsItsRoom(_ style: OvationType) {
+        let three = Self.height(Text(Self.three).typeFace(style))
+        let was = Self.height(Text(Self.three).font(.system(size: style.size)))
+        #expect(abs(three - was) <= 1, "three lines of \(style) are \(three) tall, and the system font's were \(was)")
+    }
+
+    @Test("a wrapped figure stands at its own face's line past the first, which is taller than the system font's",
+          arguments: [OvationType.figure, .figureRow, .figureDetail, .figureNote, .figureTotal])
+    func aWrappedFigureIsTaller(_ style: OvationType) {
+        let three = Self.height(Text(Self.three).typeFace(style))
+        let was = Self.height(Text(Self.three).font(.system(size: style.size)))
+        let grows = 2 * (style.ownLine - style.systemLine)
+        #expect(grows > 0, "\(style)'s own line is no taller than the system font's")
+        #expect(abs(three - was - grows) <= 1, "three lines of \(style) are \(three) tall beside the system font's \(was)")
+    }
+
+    @Test("lines set further apart keep the same space between them in the style's face")
+    func linesApart() {
+        let style = OvationType.body
+        let three = Self.height(Text(Self.three).typeFace(style, linesApart: 4))
+        let was = Self.height(Text(Self.three).font(.system(size: style.size)).lineSpacing(4))
+        #expect(abs(three - was) <= 1, "three lines are \(three) tall, and the system font's were \(was)")
+    }
+
+    @Test("a figure left at its own face's line height is taller than the system font's line")
+    func theFaceAloneMovesARow() {
+        let style = OvationType.figureRow
+        let bare = Self.height(Text(Self.three).font(style.font))
+        let was = Self.height(Text(Self.three).font(.system(size: style.size)))
+        #expect(abs(bare - was) > 2, "the bare face is \(bare) tall beside the system font's \(was)")
     }
 }

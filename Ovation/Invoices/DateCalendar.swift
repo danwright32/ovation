@@ -31,7 +31,7 @@ struct DateCalendar: View {
                 step("\u{2039}", to: showing.previous, spoken: "Previous month")
                 Spacer(minLength: 0)
                 Text(showing.title)
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .typeFace(.rowStrong)
                     .foregroundStyle(OvationPalette.ink)
                 Spacer(minLength: 0)
                 step("\u{203A}", to: showing.next, spoken: "Next month")
@@ -41,7 +41,7 @@ struct DateCalendar: View {
             HStack(spacing: 0) {
                 ForEach(Array(["S", "M", "T", "W", "T", "F", "S"].enumerated()), id: \.offset) { _, letter in
                     Text(letter)
-                        .font(.system(size: 11))
+                        .typeFace(.tiny)
                         .foregroundStyle(OvationPalette.quiet)
                         .frame(width: Self.column, height: 17)
                         .padding(.top, 2)
@@ -65,7 +65,7 @@ struct DateCalendar: View {
     private func step(_ mark: String, to month: CalendarMonth?, spoken: String) -> some View {
         Button { if let month { show(month) } } label: {
             Text(mark)
-                .font(.system(size: 17))
+                .typeFace(.step)
                 .foregroundStyle(OvationPalette.soft)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 2)
@@ -80,7 +80,7 @@ struct DateCalendar: View {
         let isBooked = booked.contains(day.date.dayKey)
         return Button { pick(day.date) } label: {
             Text("\(day.number)")
-                .font(.system(size: 12.5, weight: isPicked ? .semibold : .regular, design: .monospaced))
+                .typeFace(isPicked ? .figureDetailStrong : .figureDetail)
                 .foregroundStyle(isPicked ? OvationPalette.background
                                  : day.isInMonth ? OvationPalette.ink : OvationPalette.faint.opacity(0.55))
                 .frame(width: Self.disc, height: Self.disc)

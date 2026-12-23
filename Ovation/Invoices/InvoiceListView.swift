@@ -131,7 +131,7 @@ struct InvoiceListView: View {
     /// there are invoices, and none of them is this.
     private var nothingMatches: some View {
         Text(Self.nothingMatches(presenter.query))
-            .font(.system(size: 13))
+            .typeFace(.body)
             .foregroundStyle(OvationPalette.soft)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(Column.sideMargin)
@@ -155,7 +155,7 @@ struct InvoiceListView: View {
             Text("Amount").frame(width: Column.amount, alignment: .trailing)
             Text("Action").frame(width: Column.action, alignment: .trailing)
         }
-        .font(.system(size: 11, weight: .semibold))
+        .typeFace(.railLabel)
         .foregroundStyle(OvationPalette.quiet)
         .padding(.horizontal, Column.sideMargin)
         .padding(.top, 10)
@@ -176,7 +176,7 @@ struct InvoiceListView: View {
     /// about the row you were on rather than a condition of the list.
     private func rowHasGone(_ said: String) -> some View {
         Text(said)
-            .font(.system(size: 12.5))
+            .typeFace(.detail)
             .foregroundStyle(OvationPalette.quiet)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Column.sideMargin)
@@ -191,7 +191,7 @@ struct InvoiceListView: View {
     /// is not one where every invoice is paid.
     private var empty: some View {
         Text(presenter.emptySentence)
-            .font(.system(size: 13))
+            .typeFace(.body)
             .foregroundStyle(OvationPalette.soft)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(Column.sideMargin)
@@ -256,7 +256,7 @@ struct InvoiceListView: View {
             Text("\(held) held")
                 .monospacedDigit()
         }
-        .font(.system(size: 13))
+        .typeFace(.body)
         .foregroundStyle(OvationPalette.quiet)
         .padding(.horizontal, Column.sideMargin)
         .padding(.vertical, 9)
@@ -328,13 +328,13 @@ struct InvoiceListLine: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(row.shootDate)
-                .font(.system(size: 12.5, design: .monospaced))
+                .typeFace(.figureDetail)
                 .monospacedDigit()
                 .foregroundStyle(OvationPalette.soft)
                 .frame(width: Column.shootDate, alignment: .leading)
 
             Text(row.number)
-                .font(.system(size: 12.5, design: .monospaced))
+                .typeFace(.figureDetail)
                 .monospacedDigit()
                 .foregroundStyle(OvationPalette.soft)
                 .frame(width: Column.number, alignment: .leading)
@@ -344,8 +344,7 @@ struct InvoiceListLine: View {
             // cannot afford. A word in this column is drawn quieter so it is not
             // read as a figure.
             Text(row.amount)
-                .font(.system(size: 13.5, weight: InvoiceListView.isWord(row.amount) ? .regular : .medium,
-                              design: .monospaced))
+                .typeFace(InvoiceListView.isWord(row.amount) ? .figureRow : .figureRowStrong)
                 .monospacedDigit()
                 .foregroundStyle(idle || InvoiceListView.isWord(row.amount)
                                  ? OvationPalette.quiet : OvationPalette.ink)
@@ -416,7 +415,7 @@ struct InvoiceListLine: View {
 
     private func client(_ row: InvoiceListPresenter.Row, idle: Bool) -> some View {
         Text(row.client)
-            .font(.system(size: 13))
+            .typeFace(.body)
             .foregroundStyle(idle ? OvationPalette.quiet : OvationPalette.soft)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -424,7 +423,7 @@ struct InvoiceListLine: View {
 
     private func shoot(_ row: InvoiceListPresenter.Row, idle: Bool) -> some View {
         Text(row.shoot)
-            .font(.system(size: 15, weight: .semibold))
+            .typeFace(.baseStrong)
             .foregroundStyle(idle ? OvationPalette.quiet : OvationPalette.ink)
             .lineLimit(1)
             .truncationMode(.tail)
@@ -434,7 +433,7 @@ struct InvoiceListLine: View {
     private func furtherShoots(_ row: InvoiceListPresenter.Row) -> some View {
         if row.otherShoots > 0 {
             Text(InvoiceListView.moreShoots(row.otherShoots))
-                .font(.system(size: 11.5, design: .monospaced))
+                .typeFace(.figureNote)
                 .foregroundStyle(OvationPalette.faint)
                 .fixedSize()
         }
@@ -445,7 +444,7 @@ struct InvoiceListLine: View {
         HStack(alignment: .firstTextBaseline, spacing: 11) {
             if let age = row.age {
                 Text(age)
-                    .font(.system(size: 11.5, design: .monospaced))
+                    .typeFace(.figureNote)
                     .monospacedDigit()
                     .foregroundStyle(OvationPalette.faint)
             }
@@ -467,7 +466,7 @@ struct InvoiceListLine: View {
                 // this ROW does everywhere along its length. What the quiet
                 // treatment withdraws is the OFFER that the word itself will do
                 // what it says.
-                ActionWord(word: action, size: 12.5,
+                ActionWord(word: action, style: .detail,
                            press: Self.press(action, on: row, open: open, settle: settle, review: review,
                                              remind: remind),
                            notYet: Self.notYet(action, on: row))

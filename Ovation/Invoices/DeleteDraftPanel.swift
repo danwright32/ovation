@@ -94,14 +94,13 @@ struct DeleteDraftPanel: View {
             }
             if let outcome = form.outcome {
                 Text(outcome)
-                    .font(.system(size: 13))
-                    .designLine(size: 13, multiple: 1.45)
+                    .typeStyle(.sentence)
                     .foregroundStyle(OvationPalette.ink)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let refused {
                 Text(refused)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -121,11 +120,10 @@ struct DeleteDraftPanel: View {
     /// A sentence with the one thing it is about set in the ink's weight.
     private func paragraph(_ phrase: DraftDeletionForm.Phrase) -> some View {
         var strong = AttributedString(phrase.strong)
-        strong.font = .system(size: 13, weight: .semibold)
+        strong.font = OvationType.sentenceStrong.font
         strong.foregroundColor = OvationPalette.ink
         return Text(AttributedString(phrase.before) + strong + AttributedString(phrase.after))
-            .font(.system(size: 13))
-            .designLine(size: 13, multiple: 1.45)
+            .typeStyle(.sentence)
             .foregroundStyle(OvationPalette.soft)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -155,8 +153,7 @@ struct DeleteDraftPanel: View {
     @ViewBuilder private var whyNot: some View {
         if let why = isDeleting ? form.working : form.whyNot {
             Text(why)
-                .font(.system(size: 12))
-                .designLine(size: 12, multiple: 1.55)
+                .typeStyle(.small)
                 .foregroundStyle(OvationPalette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -165,21 +162,19 @@ struct DeleteDraftPanel: View {
     @ViewBuilder private var buttons: some View {
         Button(action: keepIt) {
             Text("Keep it")
-                .designLine(size: 13.5, multiple: 1.55)
+                .typeStyle(.row)
         }
         .buttonStyle(WholeTarget())
-        .font(.system(size: 13.5))
         .foregroundStyle(OvationPalette.quiet)
         .fixedSize()
         Button(action: pressDelete) {
             Text(form.deleteWord)
-                .designLine(size: 13.5, multiple: 1.55, weight: mayDelete ? .semibold : .regular)
+                .typeStyle(OvationType.row.strong(if: mayDelete))
                 .multilineTextAlignment(.trailing)
                 .fixedSize(horizontal: false, vertical: true)
         }
         // Inert, it is drawn in `faint` alone, the design's grayed word.
         .buttonStyle(WholeTarget(fadesWhenDisabled: false))
-        .font(.system(size: 13.5, weight: mayDelete ? .semibold : .regular))
         .foregroundStyle(mayDelete ? OvationPalette.harm : OvationPalette.faint)
         .disabled(!mayDelete)
     }

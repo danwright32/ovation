@@ -74,7 +74,7 @@ struct ReviewSheet: View {
             // treatment used for nothing else (L623), before anything can be pressed.
             if let redirected = review?.destinationWarning {
                 Text(redirected)
-                    .font(.system(size: 12.5, weight: .semibold))
+                    .typeFace(.action)
                     .foregroundStyle(OvationPalette.onRedirectBand)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)
@@ -87,7 +87,7 @@ struct ReviewSheet: View {
             // date, which is not done from here.
             if let due = presenter.dueDateWarning {
                 Text(due)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -121,7 +121,7 @@ struct ReviewSheet: View {
                 Text("Review and send")
                     .typeStyle(.pageTitle)
                 Text(presenter.subtitle)
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .foregroundStyle(.secondary)
             }
             Spacer()
@@ -141,11 +141,11 @@ struct ReviewSheet: View {
         VStack(alignment: .center, spacing: 10) {
             Button(openLabel, action: togglePage)
                 .buttonStyle(.link)
-                .font(.system(size: 12))
+                .typeFace(.small)
 
             if let failure {
                 Text(failure)
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
@@ -173,12 +173,12 @@ struct ReviewSheet: View {
     private func rail(withRecipients: Bool) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Going to")
-                .font(.system(size: 11, weight: .semibold))
+                .typeFace(.label)
                 .foregroundStyle(.secondary)
                 .textCase(.none)
 
             if let nowhere = presenter.noRecipientsSentence, review?.destinationWarning == nil {
-                Text(nowhere).font(.system(size: 13))
+                Text(nowhere).typeFace(.body)
             } else {
                 // WHERE IT ACTUALLY GOES (L64): the test address when sends are
                 // redirected, never the client it will not reach. In a box of its own
@@ -188,7 +188,7 @@ struct ReviewSheet: View {
                     ScrollsWhenLong {
                         VStack(alignment: .leading, spacing: 8) {
                             ForEach(review?.goingTo ?? presenter.recipients, id: \.self) { address in
-                                Text(address).font(.system(size: 13))
+                                Text(address).typeFace(.body)
                             }
                         }
                     }
@@ -198,7 +198,7 @@ struct ReviewSheet: View {
                 // redirected send, whose recipient is nobody who booked anything.
                 if let passedOver = presenter.passedOver, review?.destinationWarning == nil {
                     Text("not \(passedOver), who booked it")
-                        .font(.system(size: 12))
+                        .typeFace(.small)
                         .foregroundStyle(.secondary)
                 }
             }

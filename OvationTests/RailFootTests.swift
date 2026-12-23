@@ -100,8 +100,8 @@ struct RailFootTests {
         }
     }
 
-    private static func width(_ text: String, _ weight: NSFont.Weight) -> CGFloat {
-        let font = NSFont.systemFont(ofSize: RailFoot.textSize, weight: weight)
+    private static func width(_ text: String, _ style: OvationType) throws -> CGFloat {
+        let font = try #require(style.resolved(), "no font named \(style.postScriptName)")
         return (text as NSString).size(withAttributes: [.font: font]).width
     }
 
@@ -110,11 +110,11 @@ struct RailFootTests {
     /// the column the foot really has, with Read and the gap beside it.
     @Test("every short name fits one line of the foot with Read beside it")
     func everyShortNameFits() throws {
-        let read = Self.width(RailFoot.readWord, .semibold)
+        let read = try Self.width(RailFoot.readWord, RailFoot.readStyle.strong)
         let room = RailFoot.column - RailFoot.gap - read
         let names = try Self.everyDrawableName()
         #expect(names.count > 40)
-        let tooLong = names.filter { Self.width($0, .bold) > room }
+        let tooLong = try names.filter { try Self.width($0, RailFoot.nameStyle) > room }
         #expect(tooLong.isEmpty,
                 "wider than the \(Int(room)) points the foot has: \(tooLong.sorted())")
     }
