@@ -17,7 +17,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 61
+harness_begin "settled design check tests" 68
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -390,6 +390,48 @@ printf 'import sys\nprint("the frame f1 is 1100 wide, not 1112")\nsys.exit(1)\n'
 OUT="$(settle "$WORK/round/settled.json" "$WORK/settled-by/refused.html")"; ST=$?
 check "what make-settled.py refuses, settle.py refuses in its words" \
     "$ST $(grep -c 'the frame f1 is 1100 wide, not 1112' <<< "$OUT")" "1 1"
+
+# WHAT THE DRAWING MUST DRAW (ovation#1178, ovation#1175). Dan's decisions for the invoice
+# screen are cases over the drawing itself, InvoiceScreen/drawing.cases.js, run in node on a
+# stand in for the page's document: Back to the list in the head, the venue and the date under
+# a shoot's name, hours written by the hours rule, and the shoot's name on its line. Each is
+# also run on a copy of the drawing with that one decision taken out, and must fail naming it,
+# with the copy proved to differ first: a sed that matched nothing leaves a sound drawing, and
+# its pass would read as the case being unable to fail (L100).
+CASES="OvationHostedTests/DesignScore/InvoiceScreen/drawing.cases.js"
+REAL_DRAWING="OvationHostedTests/DesignScore/InvoiceScreen/drawing.js"
+REAL_RULE="docs/design/rules/hours-figure.js"
+NODE=""
+for candidate in node "$HOME"/.local/state/fnm_multishells/*/bin/node /opt/homebrew/bin/node /usr/local/bin/node; do
+    if command -v "$candidate" >/dev/null 2>&1; then NODE="$(command -v "$candidate")"; break; fi
+    if [ -x "$candidate" ]; then NODE="$candidate"; break; fi
+done
+check "node is here to run the drawing's cases (without it they are not measured, which is a failure)" \
+    "$([ -n "$NODE" ] && echo found || echo missing)" "found"
+OUT="$("${NODE:-node}" "$CASES" "$REAL_RULE" "$REAL_DRAWING" 2>&1)"; ST=$?
+check "the drawing draws every decision, and its cases said how many they ran" \
+    "$ST $(grep -c '^drawing cases: [1-9][0-9]* ran, 0 failed$' <<< "$OUT")" "0 1"
+[ "$ST" -eq 0 ] || sed 's/^/      /' <<< "$OUT" | cut -c1-200
+without() {
+    sed "$2" "$REAL_DRAWING" > "$WORK/without-$1.js"
+    OUT="$("${NODE:-node}" "$CASES" "$REAL_RULE" "$WORK/without-$1.js" 2>&1)"; ST=$?
+    DIFFERS="$(cmp -s "$REAL_DRAWING" "$WORK/without-$1.js"; echo $?)"
+}
+without back '/button("Back to the list", "backbtn")/d'
+check "a drawing with no Back to the list fails its cases, naming it" \
+    "$DIFFERS $ST $(grep -c '^FAILED: .*Back to the list' <<< "$OUT" | sed 's/[1-9][0-9]*/some/')" "1 1 some"
+without venue '/"lbeneath"/d'
+check "a drawing with no venue line under a shoot's name fails its cases, naming it" \
+    "$DIFFERS $ST $(grep -c '^FAILED: .*venue' <<< "$OUT" | sed 's/[1-9][0-9]*/some/')" "1 1 some"
+without rule 's/hoursFigure(Number(h))/String(h)/'
+check "a drawing that writes hours without the hours rule fails its cases, naming the figure" \
+    "$DIFFERS $ST $(grep -c '^FAILED: .*2\.0' <<< "$OUT" | sed 's/[1-9][0-9]*/some/')" "1 1 some"
+without name 's/el("div", "ldesc", shoot.name)/el("div", "ldesc", shoot.kind)/'
+check "a drawing that names a shoot's line by anything but the shoot fails its cases" \
+    "$DIFFERS $ST $(grep -c '^FAILED: .*shoot.s name' <<< "$OUT" | sed 's/[1-9][0-9]*/some/')" "1 1 some"
+OUT="$("${NODE:-node}" "$CASES" "$REAL_RULE" "$WORK/no-such-drawing.js" 2>&1)"; ST=$?
+check "a drawing that is not there is a fault in the cases, never a pass" \
+    "$ST $(grep -c '^CASES FAULT: ' <<< "$OUT")" "4 1"
 
 COPIES="$WORK/copies"
 mkdir -p "$COPIES"
