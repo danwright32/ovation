@@ -4,7 +4,7 @@
   "requirements": [
     {"number": "14o", "text": "Deleting a draft that holds a deposit asks what happened to the money before anything is deleted: the client keeps it for their next invoice, or it was refunded, with the refund's amount, date and method. The panel names the deposit by amount, method and date, says before the press where every dollar goes and what the client will then hold, and its button names the outcome."}
   ],
-  "chrome": {"captured": "chrome.html", "from": "docs/design/invoice.html at de9baee, the draft state with the delete panel open, drawn headless at 1180 wide on 2026-12-13; the panel's slot emptied", "slot": "#askslot", "width": 1112},
+  "chrome": {"captured": "invoice-chrome.html", "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the edit and resend design's own capture)", "slot": "#mainslot", "width": 1112},
   "builder": "builder.js",
   "styles": "screen.css",
   "fixture": "fixture.json",

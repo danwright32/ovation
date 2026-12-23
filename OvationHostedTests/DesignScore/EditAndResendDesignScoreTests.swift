@@ -426,7 +426,7 @@ struct EditAndResendDesignScoreTests {
                 DesignScoreCheck(
                     "D1",
                     ok: words.follows("Total", fixture.corrected.total)
-                        && lines == ["Concert photography", fixture.extra.name, fixture.second.name]
+                        && lines == [fixture.shootName, fixture.extra.name, fixture.second.name]
                         && bandAt != nil && clientAt != nil && bandAt! < clientAt!,
                     detail: "Total is followed by \(fixture.corrected.total): \(words.follows("Total", fixture.corrected.total)); "
                         + "the lines read \(lines); the band is text \(String(describing: bandAt)) "
@@ -673,10 +673,7 @@ struct EditAndResendDesignScoreTests {
                 said[check.id, default: ""] += check.detail
             }
         }
-        // D1 names the shoot's line by its service, Concert photography, where the
-        // app draws the shoot's own name there (ovation#95), so it is scored and
-        // not asserted here.
-        for id in Self.builtHere where id != "D1" {
+        for id in Self.builtHere {
             #expect(met[id] == true, "\(id): \(said[id] ?? "no frame checked it")")
         }
     }

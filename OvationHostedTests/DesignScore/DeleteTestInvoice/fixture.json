@@ -1,1 +1,11 @@
-{"number": "1042"}
+{"number": "1042",
+ "client": "Cedar Hill Youth Orchestra",
+ "shootName": "Side by Side concert",
+ "shootDate": "29 Aug 2026",
+ "venue": "Cedar Hill Arts Center",
+ "ran": "Ran 7:00 PM to 8:30 PM",
+ "rate": "250.00",
+ "taxLabel": "Sales tax, 8.875%",
+ "figures": {"duration": "1h 30m", "hours": "1.5", "amount": "375.00", "subtotal": "375.00", "tax": "33.28", "total": "408.28"},
+ "dated": "29 Aug 2026",
+ "due": "12 Sep 2026"}

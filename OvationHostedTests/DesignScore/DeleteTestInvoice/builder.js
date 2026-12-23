@@ -1,10 +1,7 @@
-// Draws the veil and the Delete test invoice confirmation in the settled cancel panel's own
-// classes, title and buttons fixed. The one variable is what the panel says under its title.
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function button(text, cls) { var b = el("button", cls, text); b.type = "button"; return b; }
 
-function buildScreen(variant) {
-  var F = window.DESIGN_FIXTURE;
+function deletePanel(F, variant) {
   var holder = el("div");
   holder.append(el("div", "newveil"));
   var panel = el("div", "newpanel askpanel cancelask");
@@ -16,4 +13,11 @@ function buildScreen(variant) {
   acts.append(button("Keep it"), button("Delete it", "go harm"));
   panel.append(acts);
   return holder;
+}
+
+function buildScreen(variant) {
+  var F = window.DESIGN_FIXTURE;
+  var model = InvoiceDrawing.of(F, "sent");
+  model.overlay = deletePanel(F, variant);
+  return InvoiceDrawing.screen(model);
 }

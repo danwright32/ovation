@@ -26,20 +26,18 @@ try {
       const box = element.getBoundingClientRect();
       return [box.x + window.scrollX, box.y + window.scrollY, box.width, box.height];
     };
-    const ask = document.getElementById("askslot");
-    const win = document.querySelector(".win");
-    const main = win && win.querySelector(".main");
-    if (!ask || !ask.querySelector(".newveil") || !main) return null;
+    const main = document.getElementById("mainslot");
+    const win = main && main.closest(".win");
+    if (!win || !main.querySelector(".newveil")) return null;
     const at = {
       slot: boxOf(main),
       window: boxOf(win),
       radius: parseFloat(getComputedStyle(win).borderTopLeftRadius),
     };
-    ask.replaceChildren();
     main.replaceChildren();
     return at;
   });
-  if (!measured) throw new Error("the frame draws no veil in #askslot or no .main inside a .win, so there is no slot to measure");
+  if (!measured) throw new Error("the frame draws no veil in #mainslot, or no .win holds it, so there is no slot to measure");
   if (!Number.isInteger(measured.radius)) {
     throw new Error(`the window's corner radius reads ${measured.radius}, not a whole number of pixels a picture can name`);
   }
