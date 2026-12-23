@@ -46,7 +46,7 @@ final class LaunchProgress {
     private let now: @MainActor () -> Date
     private var stepStartedAt: Date
 
-    init(now: @escaping @MainActor () -> Date = Date.init) {
+    init(now: @escaping @MainActor () -> Date) {
         self.now = now
         self.stepStartedAt = now()
     }

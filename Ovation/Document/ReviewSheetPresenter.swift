@@ -35,7 +35,7 @@ final class ReviewSheetPresenter {
     private(set) var scale: InvoicePageScale = .fitted
 
     init(session: ReviewSession, document: InvoiceDocument, client: Client,
-         dueDate: BusinessDate?, isCorrection: Bool = false, now: @escaping () -> Date = Date.init) {
+         dueDate: BusinessDate?, isCorrection: Bool = false, now: @escaping () -> Date) {
         self.isCorrection = isCorrection
         self.session = session
         self.document = document

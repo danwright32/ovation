@@ -86,6 +86,29 @@ struct CorrectionReviewTests {
         #expect(try world.reread(invoice).charges.shoots.count == 2, "opening the review changed the invoice")
     }
 
+    @Test("the correction's due date band is judged by the reviewer's clock, not the real one")
+    func theCorrectionBandReadsTheReviewersClock() async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let twoDaysPastDue = CorrectionWorld.now.addingTimeInterval(8 * 86_400)
+
+        let review = try await Self.reviewer(world, at: twoDaysPastDue).openCorrection(invoice.persistentModelID).get()
+
+        #expect(review.presenter.dueDateWarning == "This is already 2 days past its due date of 3 Jun 2026.")
+    }
+
+    @Test("a correction that leaves nothing owed shows no due date band, however late the day")
+    func aCorrectionOwingNothingHasNoBand() async throws {
+        let (world, invoice) = try await CreditedCorrection.chargesLess.waiting()
+        let twoDaysPastDue = CorrectionWorld.now.addingTimeInterval(8 * 86_400)
+
+        let review = try await Self.reviewer(world, at: twoDaysPastDue).openCorrection(invoice.persistentModelID).get()
+
+        #expect(try review.presenter.rendered().figures.owed == .zero)
+        #expect(review.presenter.dueDateWarning == nil)
+    }
+
     @Test("the message says what is still owed where the money on the invoice does not cover the correction")
     func theMessageSaysWhatIsOwed() {
         let partly = InvoiceMail.correctionMessage(

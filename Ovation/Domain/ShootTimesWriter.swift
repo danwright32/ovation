@@ -71,19 +71,14 @@ enum ShootTimesRefusal: Error, Equatable {
 @ModelActor
 actor ShootTimesWriter {
 
-    /// Records when the shoot started, or clears it.
-    ///
-    /// A shorter shoot can return referral credit hours to the client's bank, and
-    /// that return is a ledger entry dated `day`. Tests pass the day; the default
-    /// is for the app's call, which passes none (ovation#1006).
     func setStart(_ time: ClockTime?, on shootID: PersistentIdentifier,
-                  on day: BusinessDate = BusinessDate.stamping(Date())) async throws {
+                  on day: BusinessDate) async throws {
         try await write(shootID, on: day) { charges, id in try charges.settingStart(time, ofShoot: id) }
     }
 
     /// Records when the shoot ended, or clears it.
     func setEnd(_ time: ClockTime?, on shootID: PersistentIdentifier,
-                on day: BusinessDate = BusinessDate.stamping(Date())) async throws {
+                on day: BusinessDate) async throws {
         try await write(shootID, on: day) { charges, id in try charges.settingEnd(time, ofShoot: id) }
     }
 

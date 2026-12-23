@@ -239,8 +239,7 @@ struct ReviewSheetShotTests {
         let invoice = Invoice(client: client, kind: .fromABooking, invoiceDate: issued,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
         context.insert(invoice)
-        // DUE TODAY is judged against the real clock, which is what the warning reads.
-        invoice.dueDate = BusinessDate.stamping(dueToday ? Date() : day.addingTimeInterval(14 * 86_400))
+        invoice.dueDate = BusinessDate.stamping(dueToday ? day : day.addingTimeInterval(14 * 86_400))
         let shoot = Shoot(name: "Autumn Concert", when: .dayOnly(issued), venue: "Calder Street Theatre")
         shoot.shotFrom = ClockTime("19:00")
         shoot.shotUntil = ClockTime("21:30")

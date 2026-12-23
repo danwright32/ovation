@@ -101,6 +101,31 @@ struct InvoiceReviewerTests {
         #expect(review.numberTakenHere == number)
     }
 
+    @Test("the review's due date band is judged by the reviewer's clock, not the real one")
+    func theBandReadsTheReviewersClock() async throws {
+        let (container, id) = try Self.draft()
+        let due = BusinessDate.stamping(Self.noon)
+        try #require(try container.mainContext.fetch(FetchDescriptor<Invoice>()).first).dueDate = due
+        try container.mainContext.save()
+
+        let written = try #require(BusinessCalendar.shortDate(due))
+
+        let review = try await Self.reviewer(container, settings: nil).open(id).get()
+
+        #expect(review.presenter.dueDateWarning == "This is due today, \(written).")
+    }
+
+    @Test("a send in flight counts its seconds on the reviewer's clock")
+    func theSendingSecondsReadTheReviewersClock() async throws {
+        let (container, id) = try Self.draft()
+        let review = try await Self.reviewer(container, settings: nil).open(id).get()
+        #expect(review.secondsSending == nil)
+
+        review.state = .working(since: Self.noon.addingTimeInterval(-5))
+
+        #expect(review.secondsSending == 5)
+    }
+
     @Test("closing the review without sending gives the number back")
     func closingUnsentGivesItBack() async throws {
         let (container, id) = try Self.draft()

@@ -192,7 +192,7 @@ struct ClientHistoryTests {
         let roster = RosterPresenter(clients: [blocking], write: { _, _ in })
         let container = world.container
         return RootView(
-            presenter: LaunchPresenter(store: store), store: store,
+            presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: roster,
             shell: shell,
             invoices: InvoiceListPresenter(invoices: world.client.invoices, heldMoney: [:], today: today),

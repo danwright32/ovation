@@ -174,8 +174,9 @@ final class YearEndExportCommand {
     /// and belong to the context that fetched them, so the read AND the export
     /// both happen inside the task and only the outcome, which is a value,
     /// returns.
-    func press(now: Date, container: ModelContainer?, problems: ProblemsStore,
+    func press(clock: @escaping @MainActor () -> Date, container: ModelContainer?, problems: ProblemsStore,
                afterwards: @escaping @MainActor () -> Void = {}) {
+        let now = clock()
         guard let container, mayRun, let directory, let runRecord, let documents else {
             // ALWAYS SAYS SOMETHING, and the fallback is a sentence rather than
             // silence. This was written as "if there is a reason, say it", which
@@ -203,9 +204,10 @@ final class YearEndExportCommand {
                                                      documents: documents,
                                                      range: range, now: now,
                                                      container: container)
-            self.finished(outcome: outcome, at: Date())
+            let finished = clock()
+            self.finished(outcome: outcome, at: finished)
             Self.report(outcome: outcome, year: year, directory: directory,
-                        problems: problems, now: Date())
+                        problems: problems, now: finished)
             afterwards()
         }
     }

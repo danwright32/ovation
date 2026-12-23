@@ -31,16 +31,10 @@ import SwiftData
 @ModelActor
 actor InvoiceLineWriter {
 
-    /// Adds one flat line of this service type, charged at this amount.
-    ///
-    /// A negative line can leave less charged than the referral credit covers,
-    /// and the hours that no longer fit go back to the client's bank in a ledger
-    /// entry dated `day`. Tests pass the day; the default is for the app's call,
-    /// which passes none (ovation#1006).
     func addLine(ofType typeID: PersistentIdentifier,
                  amount: Money,
                  to invoiceID: PersistentIdentifier,
-                 on day: BusinessDate = BusinessDate.stamping(Date())) async throws {
+                 on day: BusinessDate) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }

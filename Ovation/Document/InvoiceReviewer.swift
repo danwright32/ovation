@@ -126,7 +126,7 @@ final class InvoiceReviewer {
             // a warning about nothing (L11).
             let isPaid = numbered.isPaidInFull
             let presenter = ReviewSheetPresenter(session: session, document: document, client: client,
-                                                 dueDate: isPaid ? nil : numbered.dueDate)
+                                                 dueDate: isPaid ? nil : numbered.dueDate, now: clock)
             let settings = settingsFile.map { SendingSettings.read(from: $0) }
             let number = numbered.number ?? 0
             let shoots = numbered.shoots.map(\.name)
@@ -215,7 +215,8 @@ final class InvoiceReviewer {
             let session = ReviewSession(document: document, resources: try InvoicePDFResources.bundled())
             let presenter = ReviewSheetPresenter(
                 session: session, document: document, client: client,
-                dueDate: settlement.isPaidInFull ? nil : settlement.charges.dueDate, isCorrection: true)
+                dueDate: settlement.owed > .zero ? settlement.charges.dueDate : nil, isCorrection: true,
+                now: clock)
             let settings = settingsFile.map { SendingSettings.read(from: $0) }
             let shoots = settlement.charges.shoots.map(\.name)
             return .success(InvoiceReview(
@@ -458,6 +459,11 @@ final class InvoiceReview: Identifiable {
         self.everySecond = everySecond
         // Opening a sheet never opens a browser, so this ask may not sign in.
         askForSignature(mayAskToSignIn: false)
+    }
+
+    var secondsSending: Int? {
+        guard case .working(let since) = state else { return nil }
+        return max(0, Int(clock().timeIntervalSince(since)))
     }
 
     /// What the sheet says under the box while the message is empty, or nil.
