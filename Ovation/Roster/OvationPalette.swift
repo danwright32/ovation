@@ -138,6 +138,7 @@ extension View {
         environment(\.colorScheme, .light)
             .preferredColorScheme(.light)
             .background(LightWindowPin())
+            .typeRoot()
     }
 }
 

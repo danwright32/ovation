@@ -31,6 +31,7 @@ check-motion-owner.sh	merged	Reads the app's Swift sources in the tree.
 check-invoice-footer-source.sh	merged	Reads the invoice page's Swift sources in the tree.
 check-waiting-sentences-agree.sh	merged	Reads the app's sentences and the design record in the tree.
 check-one-action-word.sh	merged	Reads the app's Swift sources in the tree.
+check-type-styles.sh	merged	Reads the app's Swift sources in the tree.
 check-one-tax-chip.sh	merged	Reads the app's Swift sources and the design files in the tree.
 check-whole-target.sh	merged	Reads the app's Swift sources in the tree.
 check-clock-from-root.sh	merged	Reads the app's Swift sources in the tree.

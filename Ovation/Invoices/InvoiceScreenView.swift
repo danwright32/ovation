@@ -429,18 +429,18 @@ struct InvoiceScreenView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                 if let kind = correcting.bandSends, let word = correcting.bandWord, let resend {
-                    ActionWord(word: word, size: 13, press: { resend(kind) }, treatment: .heldBack)
+                    ActionWord(word: word, style: .body,press: { resend(kind) }, treatment: .heldBack)
                         .fixedSize()
                 }
                 CorrectionTryAgain(correcting: correcting, controls: self.correcting)
             }
             if let refusedResend {
                 Text(refusedResend)
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -684,7 +684,7 @@ struct InvoiceScreenView: View {
     /// strength, so the invoice as it was sent is still legible.
     private func cancelledBand(_ says: String) -> some View {
         Text(says)
-            .font(.system(size: 13, weight: .medium))
+            .typeFace(.bodyMedium)
             .foregroundStyle(OvationPalette.ink)
             .padding(.horizontal, Column.sideMargin)
             .padding(.vertical, 9)
@@ -711,7 +711,7 @@ struct InvoiceScreenView: View {
     private func historyPane(_ history: HistoryControls, covering: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("History")
-                .font(.system(size: 10.5, weight: .bold))
+                .typeFace(.label)
                 .tracking(1.37)
                 .textCase(.uppercase)
                 .foregroundStyle(OvationPalette.faint)
@@ -735,7 +735,7 @@ struct InvoiceScreenView: View {
                     // rather than guessed at (L192).
                     ForEach(presenter.history.unrecorded, id: \.self) { missing in
                         Text(missing)
-                            .font(.system(size: 11.5))
+                            .typeFace(.note)
                             .foregroundStyle(OvationPalette.quiet)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 18)
@@ -804,7 +804,7 @@ struct InvoiceScreenView: View {
                             marked: Bool, last: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(entry.when)
-                .font(.system(size: 11.5, design: .monospaced))
+                .typeFace(.figureNote)
                 .monospacedDigit()
                 .foregroundStyle(OvationPalette.faint)
                 .frame(width: 74, alignment: .leading)
@@ -813,11 +813,11 @@ struct InvoiceScreenView: View {
             VStack(alignment: .leading, spacing: 3) {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(entry.what)
-                        .font(.system(size: 13))
+                        .typeFace(.body)
                         .foregroundStyle(OvationPalette.ink)
                     ForEach([entry.more, entry.was].compactMap { $0 }, id: \.self) { quiet in
                         Text(quiet)
-                            .font(.system(size: 11.5))
+                            .typeFace(.note)
                             .foregroundStyle(OvationPalette.quiet)
                             .fixedSize(horizontal: false, vertical: true)
                     }
@@ -829,7 +829,7 @@ struct InvoiceScreenView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Self.spoken(entry, marked: marked, said: pdf?.said))
                 if let pdf, let word = pdf.word {
-                    ActionWord(word: word, size: 11.5,
+                    ActionWord(word: word, style: .note,
                                press: open.map { open in { open(entry) } },
                                notYet: Self.nothingOpensAFile,
                                spoken: InvoiceHistory.spokenOpenPDF(entry, again: pdf != .openPDF),
@@ -852,8 +852,7 @@ struct InvoiceScreenView: View {
     /// everywhere on this screen (`.hpdfsaid`).
     private func pdfSaid(_ sentence: String, isAFault: Bool) -> some View {
         Text(sentence)
-            .font(.system(size: isAFault ? 12.5 : 11.5))
-            .lineSpacing(isAFault ? 2 : 0)
+            .typeFace(isAFault ? .detail : .note, linesApart: isAFault ? 2 : 0)
             .foregroundStyle(isAFault ? OvationPalette.soft : OvationPalette.quiet)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -891,7 +890,7 @@ struct InvoiceScreenView: View {
                 // said in, and on its own lines beneath the heading: the heading's
                 // row has no room for a sentence at half the screen.
                 Text(InvoiceScreenPresenter.FromScratchHead.clientsCouldNotBeRead)
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 4)
@@ -911,7 +910,7 @@ struct InvoiceScreenView: View {
     /// only where something genuinely is (PRD 5.45).
     private func refusedInTheHead(_ says: String) -> some View {
         Text(says)
-            .font(.system(size: 12.5))
+            .typeFace(.detail)
             .foregroundStyle(OvationPalette.soft)
             .padding(.top, 4)
     }
@@ -938,7 +937,7 @@ struct InvoiceScreenView: View {
                         .lineLimit(1)
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(presenter.shoot)
-                            .font(.system(size: 13))
+                            .typeFace(.body)
                             .foregroundStyle(OvationPalette.quiet)
                             .lineLimit(1)
                         // THE ONE SHOOT OF A CORRECTION OR A DRAFT IS REDATED BESIDE
@@ -959,7 +958,7 @@ struct InvoiceScreenView: View {
             // THE WORDS AT THE RIGHT NEVER WRAP; the client's name gives way first,
             // which is what its own one line limit is for.
             Text(presenter.state)
-                .font(.system(size: 12, weight: .medium))
+                .typeFace(.meta)
                 .foregroundStyle(OvationPalette.faint)
                 .fixedSize()
                 // Said once, in the element above, never twice (L605). A draft made
@@ -970,14 +969,14 @@ struct InvoiceScreenView: View {
             if let history {
                 Button(history.isOpen ? "Hide history" : "History", action: history.toggle)
                     .buttonStyle(WholeTarget())
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.quiet)
                     .accessibilityValue(history.isOpen ? "expanded" : "collapsed")
                     .fixedSize()
             }
             Button("Back to the list", action: close)
                 .buttonStyle(WholeTarget())
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.quiet)
                 .fixedSize()
         }
@@ -1017,14 +1016,14 @@ struct InvoiceScreenView: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             // A name too long for the line wraps, so it is never cut short.
             Text(shoot.name)
-                .font(.system(size: 12.5))
+                .typeFace(.detail)
                 .foregroundStyle(OvationPalette.quiet)
                 .fixedSize(horizontal: false, vertical: true)
             // With more than one shoot the head names only the first,
             // so each is redated in its own row, beside its date.
             if let day = shootDay(of: shoot) {
                 Text(day.day)
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize()
                 changeDay(day)
@@ -1033,13 +1032,13 @@ struct InvoiceScreenView: View {
             // which shoot comes off.
             if let day = shootDay(of: shoot), day.removal != nil,
                let ask = correcting?.askToRemoveShoot {
-                ActionWord(word: "Remove", size: 12, press: { ask(day) },
+                ActionWord(word: "Remove", style: .small,press: { ask(day) },
                            spoken: "Remove \(day.name)", treatment: .heldBack)
                     .fixedSize()
                     .padding(.leading, 6)
             }
             if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
-                ActionWord(word: "Remove", size: 12, press: { ask(shoot.charged, removal) },
+                ActionWord(word: "Remove", style: .small,press: { ask(shoot.charged, removal) },
                            spoken: "Remove \(shoot.name)", treatment: .heldBack)
                     .fixedSize()
                     .padding(.leading, 6)
@@ -1050,15 +1049,15 @@ struct InvoiceScreenView: View {
     /// A shoot's times: Ran, when it started, to, when it ended, then what is billed.
     private func timesLine(_ shoot: InvoiceScreenPresenter.TimedShoot) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("Ran").font(.system(size: 12.5))
+            Text("Ran").typeFace(.detail)
                 .foregroundStyle(OvationPalette.quiet)
             timeField(shoot, .start, shoot.start, label: "Start time")
-            Text("to").font(.system(size: 12.5))
+            Text("to").typeFace(.detail)
                 .foregroundStyle(OvationPalette.quiet)
             timeField(shoot, .end, shoot.end, label: "End time")
             if !shoot.derived.isEmpty {
                 Text(shoot.derived)
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.quiet)
             }
         }
@@ -1093,7 +1092,7 @@ struct InvoiceScreenView: View {
     /// Change, beside the date it changes, in the held back treatment the settled
     /// design gives every such word.
     private func changeDay(_ day: InvoiceScreenPresenter.Correcting.ShootDay) -> some View {
-        ActionWord(word: "Change", size: 12, press: { askForADate { shootDayBeingChanged = day } },
+        ActionWord(word: "Change", style: .small,press: { askForADate { shootDayBeingChanged = day } },
                    spoken: "Change the date of \(day.name)", treatment: .heldBack)
             .fixedSize()
     }
@@ -1132,7 +1131,7 @@ struct InvoiceScreenView: View {
                 Button("Not given") { revealed.insert(Self.key(shoot, edge)) }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.faint)
                     .accessibilityLabel("\(label) for \(shoot.name), not given")
             } else {
@@ -1153,7 +1152,7 @@ struct InvoiceScreenView: View {
             // priced a document a client holds, and a control that opens onto a
             // refusal is a dead control (L651, L109).
             Text(time.map(Self.written) ?? "not given")
-                .font(.system(size: 13, design: .monospaced))
+                .typeFace(.figure)
                 .foregroundStyle(time == nil ? OvationPalette.faint : OvationPalette.ink)
         }
     }
@@ -1210,7 +1209,7 @@ struct InvoiceScreenView: View {
             Text(InvoiceScreenPresenter.columns[2]).frame(width: Column.rate, alignment: .trailing)
             Text(InvoiceScreenPresenter.columns[3]).frame(width: Column.amount, alignment: .trailing)
         }
-        .font(.system(size: 10.5, weight: .bold))
+        .typeFace(.label)
         .tracking(1.26)
         .textCase(.uppercase)
         .foregroundStyle(OvationPalette.faint)
@@ -1226,20 +1225,20 @@ struct InvoiceScreenView: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(row.describes)
-                        .font(.system(size: 14.5))
+                        .typeFace(.line)
                         .foregroundStyle(OvationPalette.ink)
                         .lineLimit(1)
                     // A WRITTEN LINE OF A CORRECTION OR A DRAFT CARRIES CHANGE BESIDE
                     // ITS NAME (D6, D27).
                     if let changes = row.changes, changeTheLines != nil {
-                        ActionWord(word: "Change", size: 12, press: { ask(\.line) { lineBeingChanged = changes } },
+                        ActionWord(word: "Change", style: .small,press: { ask(\.line) { lineBeingChanged = changes } },
                                    spoken: "Change \(changes.name)", treatment: .heldBack)
                             .fixedSize()
                     }
                 }
                 if !row.beneath.isEmpty {
                     Text(row.beneath)
-                        .font(.system(size: 12.5))
+                        .typeFace(.detail)
                         .foregroundStyle(OvationPalette.quiet)
                         .lineLimit(1)
                 }
@@ -1258,7 +1257,7 @@ struct InvoiceScreenView: View {
                 // other, so the word takes the width it needs and runs leftward
                 // into the space the figures are not using.
                 Text(row.amount)
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: true, vertical: false)
                     .frame(minWidth: Column.amount, alignment: .trailing)
@@ -1280,7 +1279,7 @@ struct InvoiceScreenView: View {
     /// A figure, in tabular monospaced digits so the columns line up down the page.
     private func figure(_ text: String, width: CGFloat) -> some View {
         Text(text)
-            .font(.system(size: 13.5, design: .monospaced))
+            .typeFace(.figureRow)
             .monospacedDigit()
             .foregroundStyle(OvationPalette.ink)
             .frame(width: width, alignment: .trailing)
@@ -1304,7 +1303,7 @@ struct InvoiceScreenView: View {
     /// attempt leaves pressing it again as the only diagnosis (L148, L109).
     private func refusal(_ sentence: String) -> some View {
         Text(sentence)
-            .font(.system(size: 12))
+            .typeFace(.small)
             .foregroundStyle(OvationPalette.quiet)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, Column.sideMargin)
@@ -1352,7 +1351,7 @@ struct InvoiceScreenView: View {
     private func quietWord(_ words: String, _ action: @escaping () -> Void) -> some View {
         Button(words, action: action)
             .buttonStyle(WholeTarget())
-            .font(.system(size: 13.5))
+            .typeFace(.row)
             .foregroundStyle(OvationPalette.quiet)
             .padding(.horizontal, Column.sideMargin)
             .padding(.top, 10)
@@ -1473,25 +1472,25 @@ struct InvoiceScreenView: View {
                 .typeStyle(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
             Text("Name")
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.quiet)
             TextField("", text: $typedName)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13.5))
+                .typeFace(.row)
                 .frame(width: 280)
                 .accessibilityLabel("Name")
             Text("What it usually charges, if it has a usual amount")
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.quiet)
             TextField("", text: $typedUsual)
                 .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13.5, design: .monospaced))
+                .typeFace(.figureRow)
                 .frame(width: 280)
                 .accessibilityLabel("What it usually charges")
                 .onSubmit(commitType)
             if let refused = waiting.newType.refused {
                 Text(refused)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(width: 280, alignment: .leading)
@@ -1503,12 +1502,12 @@ struct InvoiceScreenView: View {
                     .foregroundStyle(OvationPalette.quiet)
                 Button("Create", action: commitType)
                     .buttonStyle(WholeTarget())
-                    .fontWeight(Self.canCreate(typedName) ? .semibold : .regular)
+                    .font(OvationType.row.strong(if: Self.canCreate(typedName)).font)
                     .foregroundStyle(Self.canCreate(typedName)
                                      ? OvationPalette.accent : OvationPalette.faint)
                     .disabled(!Self.canCreate(typedName))
             }
-            .font(.system(size: 13.5))
+            .typeFace(.row)
         }
         .padding(20)
         .frame(minWidth: 344, alignment: .leading)
@@ -1561,7 +1560,7 @@ struct InvoiceScreenView: View {
     /// quiet, under the figures, the design record's `.heldwhy`.
     private func heldSentence(_ words: String) -> some View {
         Text(words)
-            .font(.system(size: 12))
+            .typeFace(.small)
             .foregroundStyle(OvationPalette.quiet)
             .frame(width: Self.totalsWidth, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -1576,10 +1575,10 @@ struct InvoiceScreenView: View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(row.label)
-                    .font(.system(size: 13))
+                    .typeFace(.body)
                     .foregroundStyle(OvationPalette.soft)
                 Text(row.value)
-                    .font(.system(size: 13, design: .monospaced))
+                    .typeFace(.figure)
                     .monospacedDigit()
                     .foregroundStyle(OvationPalette.ink)
             }
@@ -1587,7 +1586,7 @@ struct InvoiceScreenView: View {
             if let heldMoney {
                 Button { heldMoney.apply(offer.invoice) } label: {
                     Text(offer.word)
-                        .font(.system(size: 12.5, weight: .semibold))
+                        .typeFace(.action)
                         .foregroundStyle(OvationPalette.accent)
                         .padding(.horizontal, 11)
                         .padding(.vertical, 3)
@@ -1612,27 +1611,25 @@ struct InvoiceScreenView: View {
             HStack(spacing: Column.gap) {
                 Spacer(minLength: 0)
                 Text(row.label)
-                    .font(.system(size: row.isTotal ? 14 : (row.isQuiet ? 12.5 : 13),
-                                  weight: row.isTotal ? .semibold : .regular))
+                    .typeFace(row.isTotal ? .rowStrong : (row.isQuiet ? .detail : .body))
                     .foregroundStyle(row.isTotal ? OvationPalette.ink : OvationPalette.quiet)
                 // BESIDE THE WORDS IT ACTS ON, the way held money carries
                 // Remove (PRD 51n, rounds 2 and 5). Only a check that has not
                 // cleared carries one, and only where something can clear it.
                 // ActionWord, the one underlined control (ovation#450).
                 if let check = row.clears, let payment {
-                    ActionWord(word: "Mark cleared", size: 12,
+                    ActionWord(word: "Mark cleared", style: .detail,
                                press: { payment.markCleared(check) }, notYet: nil)
                 }
                 // PRD 14i: Remove sits on the held money line, beside the
                 // words it acts on, and is the same word the discount uses.
                 if let invoice = row.takesOffHeld, let heldMoney {
-                    ActionWord(word: "Remove", size: 11.5,
+                    ActionWord(word: "Remove", style: .detail,
                                press: { heldMoney.remove(invoice) }, notYet: nil)
                 }
                 Text(row.value)
-                    .font(.system(size: row.isTotal ? 15 : 13.5, design: .monospaced))
+                    .typeFace(row.isTotal ? .figureTotal : .figureRow)
                     .monospacedDigit()
-                    .fontWeight(row.isTotal ? .semibold : .regular)
                     // The held money figure is the design's softer ink
                     // (`.heldline .fig`): money moved, not money charged.
                     .foregroundStyle(row.takesOffHeld == nil ? OvationPalette.ink
@@ -1724,7 +1721,7 @@ struct InvoiceScreenView: View {
     private func taxQuestion(_ question: InvoiceScreenPresenter.TaxQuestion) -> some View {
         VStack(alignment: .trailing, spacing: 6) {
             Text(question.says)
-                .font(.system(size: 12.5))
+                .typeFace(.detail)
                 .foregroundStyle(OvationPalette.quiet)
                 .multilineTextAlignment(.trailing)
             if let answerTax {
@@ -1733,7 +1730,7 @@ struct InvoiceScreenView: View {
             }
             if let refusedTax {
                 Text(refusedTax)
-                    .font(.system(size: 12))
+                    .typeFace(.small)
                     .foregroundStyle(OvationPalette.quiet)
                     .multilineTextAlignment(.trailing)
             }
@@ -1778,7 +1775,7 @@ struct InvoiceScreenView: View {
             VStack(alignment: .trailing, spacing: 4) {
                 ForEach(Array(said.enumerated()), id: \.offset) { _, sentence in
                     Text(sentence.words)
-                        .font(.system(size: 13))
+                        .typeFace(.body)
                         .foregroundStyle(sentence.color)
                         .multilineTextAlignment(.trailing)
                         .reportsFootPlace(.sentence)
@@ -1837,10 +1834,10 @@ struct InvoiceScreenView: View {
             case .recordPayment:
                 secondWord
                     .reportsFootPlace(.second)
-                ActionWord(word: "Record a payment", size: 14, press: payment?.open, notYet: nil)
+                ActionWord(word: "Record a payment", style: .item, press: payment?.open, notYet: nil)
             case .paidInFull:
                 Text("Paid in full")
-                    .font(.system(size: 12.5))
+                    .typeFace(.detail)
                     .foregroundStyle(OvationPalette.quiet)
                 secondWord
             case .correction:
@@ -1872,7 +1869,7 @@ struct InvoiceScreenView: View {
     }
 
     private var reviewWord: some View {
-        ActionWord(word: "Review", size: 14,
+        ActionWord(word: "Review", style: .item,
                    press: presenter.mayReview ? review : nil,
                    notYet: presenter.refusal)
     }

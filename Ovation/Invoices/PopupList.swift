@@ -92,9 +92,8 @@ struct PopupList: View {
     /// setting the popover's width to its own length on one line.
     @ViewBuilder private var empty: some View {
         Text(whenEmpty.says)
-            .font(.system(size: 13))
+            .typeFace(.body, linesApart: 3)
             .foregroundStyle(OvationPalette.soft)
-            .lineSpacing(3)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
             .padding(.top, 4)
@@ -114,7 +113,7 @@ struct PopupList: View {
         // padding is inside the label, where a click on it lands.
         Button(action: action) {
             Text(words)
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.soft)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 5)
@@ -128,12 +127,12 @@ struct PopupList: View {
     private func row(_ choice: Choice) -> some View {
         HStack(spacing: 18) {
             Text(choice.says)
-                .font(.system(size: 13))
+                .typeFace(.body)
                 .foregroundStyle(OvationPalette.ink)
             if !choice.beside.isEmpty {
                 Spacer(minLength: 12)
                 Text(choice.beside)
-                    .font(.system(size: 13, design: .monospaced))
+                    .typeFace(.figure)
                     .foregroundStyle(OvationPalette.faint)
             }
         }

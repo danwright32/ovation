@@ -48,7 +48,7 @@ struct DateDigitsField: View {
                 slash
                 part(.year)
             }
-            .font(.system(size: 13.5, design: .monospaced))
+            .typeFace(.figureRow)
             .padding(.horizontal, 8)
             .background { DateDigitsKeys(holder: keys, took: took, lost: { keyboard = nil }, press: press) }
             Rectangle().fill(OvationPalette.rule).frame(width: 1)

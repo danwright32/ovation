@@ -24,7 +24,7 @@ struct ActionWordTests {
     @Test("a word with somewhere to go is a control, and pressing it does that thing")
     func alivewordIsAControl() throws {
         var pressed = 0
-        let view = ActionWord(word: "Add hours", size: 12.5, press: { pressed += 1 })
+        let view = ActionWord(word: "Add hours", style: .detail, press: { pressed += 1 })
 
         #expect(try Self.buttons(in: view) == ["Add hours"])
 
@@ -37,7 +37,7 @@ struct ActionWordTests {
     /// and it does not read as pressable.
     @Test("a word with nowhere to go is not a control, and still says the word")
     func aquietWordIsNotAControl() throws {
-        let view = ActionWord(word: "Mark cleared", size: 12.5)
+        let view = ActionWord(word: "Mark cleared", style: .detail)
 
         #expect(try Self.buttons(in: view).isEmpty, "a word with nowhere to go was a button")
         #expect(try Self.text(in: view) == ["Mark cleared"],
@@ -48,7 +48,7 @@ struct ActionWordTests {
     /// can infer from a colour is not a refusal (PRD 47, L111, L577).
     @Test("the quiet word tells a screen reader it is not yet, and why")
     func thequietWordSaysWhyToAScreenReader() throws {
-        let view = ActionWord(word: "Review", size: 14, notYet: "Waiting on the shoot's times.")
+        let view = ActionWord(word: "Review", style: .item, notYet: "Waiting on the shoot's times.")
 
         let spoken = try view.inspect().find(ViewType.Text.self).accessibilityLabel().string()
 
@@ -59,7 +59,7 @@ struct ActionWordTests {
     /// the phrase "not yet" trailing off into nothing (L440).
     @Test("a quiet word with no reason recorded is spoken as itself")
     func aquietWordWithNoReasonIsSpokenAsItself() throws {
-        let view = ActionWord(word: "Remind", size: 12.5)
+        let view = ActionWord(word: "Remind", style: .detail)
 
         let spoken = try view.inspect().find(ViewType.Text.self).accessibilityLabel().string()
 
@@ -73,13 +73,15 @@ struct ActionWordTests {
     /// beside an entry does not outweigh the entry.
     @Test("a held back word is the regular weight in the accent, where an action word is semibold in its ground's ink")
     func aheldBackWordIsLighter() {
-        let held = ActionWord(word: "Open PDF", size: 11.5, press: {}, treatment: .heldBack)
-        let action = ActionWord(word: "Open PDF", size: 11.5, press: {})
-        let onTheRail = ActionWord(word: "Read", size: 12, press: {}, ground: .rail)
+        let held = ActionWord(word: "Open PDF", style: .detail, press: {}, treatment: .heldBack)
+        let action = ActionWord(word: "Open PDF", style: .detail, press: {})
+        let onTheRail = ActionWord(word: "Read", style: .small, press: {}, ground: .rail)
 
-        #expect(held.weight == .regular)
+        #expect(held.drawn == .detail)
+        #expect(held.drawn.weight == 400)
         #expect(held.ink == OvationPalette.accent)
-        #expect(action.weight == .semibold)
+        #expect(action.drawn == .action)
+        #expect(action.drawn.weight == 600)
         #expect(action.ink == OvationPalette.ink)
         #expect(onTheRail.ink == OvationPalette.railRead)
     }
@@ -89,9 +91,9 @@ struct ActionWordTests {
     @Test("a remedy word is semibold in the accent, and a control like any other")
     func aRemedyWordIsSemiboldInTheAccent() throws {
         var pressed = 0
-        let remedy = ActionWord(word: "Try again", size: 13, press: { pressed += 1 }, treatment: .remedy)
+        let remedy = ActionWord(word: "Try again", style: .body, press: { pressed += 1 }, treatment: .remedy)
 
-        #expect(remedy.weight == .semibold)
+        #expect(remedy.drawn == .bodyStrong)
         #expect(remedy.ink == OvationPalette.accent)
         #expect(try Self.buttons(in: remedy) == ["Try again"])
         try remedy.inspect().find(ViewType.Button.self).tap()
@@ -101,12 +103,12 @@ struct ActionWordTests {
     @Test("a held back word is still a control, and with nowhere to go it is quiet like any other")
     func aheldBackWordIsStillAControl() throws {
         var pressed = 0
-        let live = ActionWord(word: "Open PDF", size: 11.5, press: { pressed += 1 }, treatment: .heldBack)
+        let live = ActionWord(word: "Open PDF", style: .note, press: { pressed += 1 }, treatment: .heldBack)
         #expect(try Self.buttons(in: live) == ["Open PDF"])
         try live.inspect().find(ViewType.Button.self).tap()
         #expect(pressed == 1)
 
-        let quiet = ActionWord(word: "Open PDF", size: 11.5, treatment: .heldBack)
+        let quiet = ActionWord(word: "Open PDF", style: .note, treatment: .heldBack)
         #expect(try Self.buttons(in: quiet).isEmpty)
         #expect(try Self.text(in: quiet) == ["Open PDF"])
     }
@@ -126,7 +128,7 @@ struct ActionWordTests {
             try OffscreenShot.capture(
                 ZStack {
                     OvationPalette.chrome
-                    ActionWord(word: "Open PDF", size: 11.5, press: {}, treatment: treatment)
+                    ActionWord(word: "Open PDF", style: .detail, press: {}, treatment: treatment)
                 }
                 .frame(width: size.width, height: size.height),
                 size: size, scheme: scheme, to: file)

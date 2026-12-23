@@ -200,6 +200,11 @@ struct InvoicePaymentViewTests {
         #expect(try Self.text(in: view).contains("Check, not cleared"))
         try Self.button("Mark cleared", in: view).tap()
         #expect(asked.cleared == [check.persistentModelID])
+
+        let words = try view.inspect().findAll(ActionWord.self).map { try $0.actualView() }
+            .filter { $0.word == "Mark cleared" }
+        try #require(words.count == 1)
+        #expect(words[0].drawn == .action, "Mark cleared is not the settled designs' action word, 12.5 semibold")
     }
 
     @Test("with nowhere to record a payment, no Mark cleared is offered")

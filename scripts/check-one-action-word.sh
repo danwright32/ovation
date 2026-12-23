@@ -70,7 +70,7 @@ while IFS= read -r file; do
 done < <(find Ovation -name '*.swift' -type f | sort)
 
 if [ "$found" -eq 1 ]; then
-    echo "         Use ActionWord(word:size:press:notYet:) instead."
+    echo "         Use ActionWord(word:style:press:notYet:) instead."
     exit 1
 fi
 

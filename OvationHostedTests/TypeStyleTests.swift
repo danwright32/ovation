@@ -28,6 +28,50 @@ struct TypeStyleTests {
                 "\(style) is \(height) tall, not \(style.size * style.lineHeight)")
     }
 
+    @Test("a signature's words are drawn in the text face, and its bold run is wider than plain")
+    func signatureRuns() {
+        func width(bold: Bool, italic: Bool) -> CGFloat {
+            var words = AttributedString("Warm regards, Avery")
+            words.font = OvationType.signature(size: 12.5, bold: bold, italic: italic)
+            return Self.size(Text(words)).width
+        }
+        var system = AttributedString("Warm regards, Avery")
+        system.font = .system(size: 12.5)
+        var listed = AttributedString("Warm regards, Avery")
+        listed.font = OvationType.detail.font
+        let plain = width(bold: false, italic: false)
+        #expect(plain == Self.size(Text(listed)).width)
+        #expect(abs(plain - Self.size(Text(system)).width) > 1, "the signature is as wide as the system font draws it")
+        #expect(width(bold: true, italic: false) > plain + 1)
+    }
+
+    @Test("a signature's italic run is drawn slanted, and the same run twice draws the same")
+    func italicSignatureRun() throws {
+        let folder = URL.temporaryDirectory
+            .appending(path: "ovation-type-style-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let size = CGSize(width: 200, height: 40)
+        func picture(italic: Bool, _ name: String) throws -> Data {
+            var words = AttributedString("Warm regards, Avery")
+            words.font = OvationType.signature(size: 14, bold: false, italic: italic)
+            let file = folder.appending(path: name)
+            try OffscreenShot.capture(
+                ZStack {
+                    OvationPalette.chrome
+                    Text(words).foregroundStyle(OvationPalette.ink)
+                }
+                .frame(width: size.width, height: size.height),
+                size: size, scheme: .light, to: file)
+            return try Data(contentsOf: file)
+        }
+
+        let upright = try picture(italic: false, "upright.png")
+        let slanted = try picture(italic: true, "slanted.png")
+        #expect(upright != slanted, "the italic run is drawn exactly as the upright one is")
+        #expect(try picture(italic: true, "slanted-again.png") == slanted)
+    }
+
     /// The control: SwiftUI draws a name it cannot find in a fallback face without
     /// a word, so only resolving the name, as every style does, sees it.
     @Test("a font name SwiftUI cannot find is drawn in another face without a word")

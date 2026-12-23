@@ -297,7 +297,7 @@ struct SharedAddressNoticeLayoutTests {
     static func notice(_ page: ClientsPresenter.Page,
                        placed: ((SharedAddressNoticePart, CGRect) -> Void)? = nil) -> some View {
         SharedAddressNotice(said: page.sharedSaid, open: { _ in }, answer: {
-            ActionWord(word: "That is correct", size: 12.5, press: {})
+            ActionWord(word: "That is correct", style: .detail, press: {})
         }, placed: placed)
     }
 
@@ -341,7 +341,7 @@ struct SharedAddressNoticeLayoutTests {
         for sharer in page.sharesAddressWith {
             let name = sharer.name
             let frame = try #require(placed.value[.name(sharer.clientID)], "\(name) was not drawn")
-            let whole = NSHostingView(rootView: ActionWord(word: name, size: 13, press: {}))
+            let whole = NSHostingView(rootView: ActionWord(word: name, style: .body, press: {}))
                 .fittingSize.width
             #expect(frame.width >= whole - 0.5, "\(name) was cut to \(frame.width) of \(whole)")
             #expect(frame.minX >= 0 && frame.maxX <= width + 0.5, "\(name) ran off the notice")
@@ -380,16 +380,17 @@ struct SharedAddressNoticeLayoutTests {
         #expect(placed.value.count == 3, "two names and the answer, each placed on its own")
     }
 
-    /// ovation#665. The space between the notice's words is measured once rather
-    /// than on every drawing of the page, and it is the space AppKit draws at the
-    /// notice's size, so the constant cannot drift from what a space really is.
-    @Test("the notice's word space is the space AppKit draws at its size")
-    func theWordSpaceIsTheMeasuredSpace() {
-        let measured = (" " as NSString)
+    @Test("the notice's word space is the space AppKit draws in the notice's own face")
+    func theWordSpaceIsTheMeasuredSpace() throws {
+        let face = try #require(SharedAddressNoticeMetrics.style.resolved())
+        let measured = (" " as NSString).size(withAttributes: [.font: face]).width
+        let inTheSystemFont = (" " as NSString)
             .size(withAttributes: [.font: NSFont.systemFont(ofSize: 13)]).width
-        #expect(SharedAddressNoticeMetrics.size == 13)
+        #expect(SharedAddressNoticeMetrics.style == .body)
+        #expect(face.familyName == "Archivo")
         #expect(SharedAddressNoticeMetrics.wordSpace == measured)
         #expect(measured > 0, "AppKit measured nothing, so this compared nothing")
+        #expect(measured != inTheSystemFont, "the two faces draw the same space, so this cannot tell them apart")
     }
 
     /// ovation#665. A single word wider than the flow is placed whole on a line of

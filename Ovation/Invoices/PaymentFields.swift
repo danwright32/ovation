@@ -29,8 +29,7 @@ struct ChoicePill: View {
             // points of padding inside a 1 point border, in `--soft`, and in
             // `--on-ink` on the accent once chosen.
             Text(word)
-                .font(.system(size: 12))
-                .designLine(size: 12, multiple: 1.55)
+                .typeStyle(.small)
                 .foregroundStyle(chosen ? OvationPalette.onInk : OvationPalette.soft)
                 .padding(.horizontal, 7 + 1)
                 .padding(.vertical, 1 + 1)
@@ -99,7 +98,7 @@ struct PaymentFields: View {
 
     private func label(_ words: String) -> some View {
         Text(words)
-            .font(.system(size: 12))
+            .typeFace(.small)
             .foregroundStyle(OvationPalette.quiet)
             .frame(width: labelColumn, alignment: .leading)
     }
@@ -107,7 +106,7 @@ struct PaymentFields: View {
     private func box(_ text: Binding<String>, named name: String) -> some View {
         TextField("", text: text)
             .textFieldStyle(.plain)
-            .font(.system(size: 13, design: .monospaced))
+            .typeFace(.figure)
             .monospacedDigit()
             .multilineTextAlignment(.trailing)
             .padding(.horizontal, 6)

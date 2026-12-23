@@ -71,8 +71,7 @@ struct AskingPanel: View {
             }
             if let says = content.says {
                 Text(says)
-                    .font(.system(size: 13))
-                    .lineSpacing(4)
+                    .typeFace(.body, linesApart: 4)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
@@ -82,11 +81,11 @@ struct AskingPanel: View {
                 ForEach(content.actions) { action in
                     Button(action.word) { press(action) }
                         .buttonStyle(WholeTarget())
-                        .fontWeight(action.look == .quiet ? .regular : .semibold)
+                        .font(OvationType.row.strong(if: action.look != .quiet).font)
                         .foregroundStyle(Self.color(of: action.look))
                 }
             }
-            .font(.system(size: 13.5))
+            .typeFace(.row)
         }
         .padding(.top, 16)
         .padding(.horizontal, 18)

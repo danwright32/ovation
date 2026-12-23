@@ -60,7 +60,7 @@ private struct TaxAnswerChipStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.system(size: 12))
+                .typeFace(.small)
                 .foregroundStyle(OvationPalette.ink)
                 .padding(.horizontal, 9)
                 .padding(.vertical, 2)
