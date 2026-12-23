@@ -98,7 +98,7 @@ said="$(awk -v source="$SOURCE_DIR/" -v root="$ROOT_FILE" -v tick="$TICK_FILE" '
         }
     }
     END { print "SCANNED " read }
-' "${files[@]}")"
+' "${files[@]}")"  # never empty: an empty list answered CANNOT MEASURE above
 awk_status=$?
 
 if [ "$awk_status" -ne 0 ]; then
