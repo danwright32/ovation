@@ -64,14 +64,14 @@ struct CancelInvoiceTests {
         #expect(!asking.escapes)
     }
 
-    @Test("a cancellation that worked says Invoice 1042 cancelled. with only Close")
+    @Test("a cancellation that worked says Invoice 1042 canceled. with only Close")
     func theOutcomeIsSaid() throws {
         let world = try World()
         var asking = world.asking(number: 1_042)
         _ = asking.press(.cancel)
         #expect(asking.finished(.cancelled) == .stay)
         #expect(asking.panel.title == nil)
-        #expect(asking.panel.says == "Invoice 1042 cancelled.")
+        #expect(asking.panel.says == "Invoice 1042 canceled.")
         #expect(asking.panel.actions.map(\.word) == ["Close"])
         #expect(asking.escapes)
         #expect(asking.press(asking.wayOut) == .close)
@@ -133,7 +133,7 @@ struct CancelInvoiceTests {
         #expect(read.replacedBy == nil)
         #expect(try world.invoices().count == 1, "a plain cancel made a draft")
         #expect(read.sentMessages.isEmpty, "cancelling sent the client something")
-        #expect(CancelInvoice.saidWhenCancelled(number: 1_042) == "Invoice 1042 cancelled.")
+        #expect(CancelInvoice.saidWhenCancelled(number: 1_042) == "Invoice 1042 canceled.")
     }
 
     @Test("Cancel and redraft cancels with the same fixed reason and answers with the draft that replaces it")
@@ -159,7 +159,7 @@ struct CancelInvoiceTests {
         let invoice = world.sentInvoice(number: 1_042)
         world.pay(invoice, Money(dollars: 450))
         try world.save()
-        let sentence = "450.00 has been paid against this invoice, so it can't be cancelled. "
+        let sentence = "450.00 has been paid against this invoice, so it can't be canceled. "
             + "To correct it, use Edit and resend. Nothing has been changed."
 
         for choice in [CancelInvoice.Choice.cancel, .cancelAndRedraft] {
@@ -232,14 +232,14 @@ struct CancelInvoiceTests {
         #expect(world.screen(cancelled).cancelling == nil)
     }
 
-    @Test("a cancelled invoice's band reads Cancelled and the day it was cancelled, nothing else, and its foot goes")
+    @Test("a canceled invoice's band reads Canceled and the day it was canceled, nothing else, and its foot goes")
     func theBandReadsCancelledAndTheDate() throws {
         let world = try World()
         let invoice = world.sentInvoice(number: 1_042)
         let day = try #require(BusinessCalendar.day(forKey: "2026-10-03"))
         invoice.closure = .cancelled(on: day, reason: CancelInvoice.reason)
         let screen = world.screen(invoice)
-        #expect(screen.cancelledBand == "Cancelled 3 Oct 2026")
+        #expect(screen.cancelledBand == "Canceled 3 Oct 2026")
         #expect(!screen.drawsTheFoot)
         #expect(!screen.lines.isEmpty, "the lines of the invoice as sent are gone")
     }

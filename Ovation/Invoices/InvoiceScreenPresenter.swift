@@ -801,7 +801,7 @@ final class InvoiceScreenPresenter {
                               refusal: invoice.whyItIsNotDeletedAsATest?.sentence)
             : nil
         if case .cancelled(let on, _) = invoice.closure {
-            cancelledBand = ["Cancelled", BusinessCalendar.shortDate(on)]
+            cancelledBand = ["Canceled", BusinessCalendar.shortDate(on)]
                 .compactMap { $0 }.joined(separator: " ")
         } else {
             cancelledBand = nil

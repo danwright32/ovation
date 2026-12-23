@@ -163,7 +163,7 @@ struct ShootTimesWriterTests {
                                        now: { Self.noon })
         defer { source.stop() }
         let before = try #require(source.screen(for: invoiceID, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
-        #expect(before.lines.first?.amount == "Needs the times")
+        #expect(before.lines.first?.amount == "Needs hours")
 
         let writer = ShootTimesWriter(modelContainer: container)
         try await writer.setStart(ClockTime("19:00"), on: shoot, on: .stamping(Self.noon))

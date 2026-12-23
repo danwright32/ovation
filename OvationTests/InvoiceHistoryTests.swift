@@ -209,15 +209,15 @@ struct InvoiceHistoryTests {
 
         #expect(Self.said(InvoiceHistory(draft).entries).last == "9 Nov | Moved to held money | $100.00")
         #expect(Self.said(InvoiceHistory(cancelled).entries).suffix(2)
-                    == ["11 Nov | Payment released | $100.00", "11 Nov | Cancelled"])
+                    == ["11 Nov | Payment released | $100.00", "11 Nov | Canceled"])
     }
 
-    @Test("a cancelled invoice ends with Cancelled")
+    @Test("a canceled invoice ends with Canceled")
     func cancelled() throws {
         let context = try Self.context()
         let invoice = Self.invoice(context)
         invoice.closure = .cancelled(on: Self.day(0), reason: "")
-        #expect(Self.said(InvoiceHistory(invoice).entries).last == "12 Nov | Cancelled")
+        #expect(Self.said(InvoiceHistory(invoice).entries).last == "12 Nov | Canceled")
     }
 
     // MARK: where the pane goes (ovation#597)

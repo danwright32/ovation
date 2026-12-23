@@ -298,7 +298,7 @@ enum TaxExport {
     private static func statusLabel(for invoice: Invoice) -> String {
         switch invoice.closure {
         case .none: return "Issued"
-        case .cancelled: return "Cancelled"
+        case .cancelled: return "Canceled"
         case .deleted: return "Deleted"
         }
     }
@@ -368,7 +368,7 @@ enum TaxExport {
             .formatted(expense.incurredOn.dayKey),
             // From outside Ovation: a vendor is whatever the receipt said.
             .text(expense.vendor ?? ""),
-            .formatted(expense.category?.exportLabel ?? "Not categorised"),
+            .formatted(expense.category?.exportLabel ?? "Not categorized"),
             // THE EXPENSE'S line, not its category's (ovation#82). An asset is
             // reported on line 13 whatever its category would have said, and
             // reading the category here would leave that flag changing nothing

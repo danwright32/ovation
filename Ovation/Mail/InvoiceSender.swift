@@ -644,7 +644,7 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     /// the order changes nothing for it.
     func refusal(for invoice: Invoice) -> String? {
         switch invoice.closure {
-        case .cancelled: return "This invoice was cancelled, so no \(noun) was sent."
+        case .cancelled: return "This invoice was canceled, so no \(noun) was sent."
         case .deleted: return "This invoice was deleted, so no \(noun) was sent."
         case nil: break
         }

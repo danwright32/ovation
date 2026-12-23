@@ -345,7 +345,7 @@ enum StoreSchemaGuard {
 
         case .unidentifiable(let entityTables):
             return "Ovation cannot tell whether the database at \(path) is its own, because this "
-                + "build declares no models to recognise one by. It carries "
+                + "build declares no models to recognize one by. It carries "
                 + "\(entityTables.count) table(s). \(restraint) This is a fault in Ovation, not "
                 + "in the file."
 

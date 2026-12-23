@@ -329,11 +329,11 @@ struct CorrectionReferralCreditDesignScoreTests {
                 sheet, over: Self.draftUnderTheSheet(fixture, .timed), in: spec))
             #expect(timed.contains(fixture.client) && timed.contains("Preview images"),
                     "the screen under the sheet reads \(timed)")
-            #expect(timed.contains("625.00") && !timed.contains("Needs the times"),
+            #expect(timed.contains("625.00") && !timed.contains("Needs hours"),
                     "the screen under the sheet reads \(timed)")
             let waiting = try CancelInvoiceDesignScoreTests.footWords(under: Self.sheet(
                 sheet, over: Self.draftUnderTheSheet(fixture, .waitingOnTheTimes), in: spec))
-            #expect(waiting.contains("Needs the times") && !waiting.contains("625.00"),
+            #expect(waiting.contains("Needs hours") && !waiting.contains("625.00"),
                     "the untimed screen under the sheet reads \(waiting)")
         }
     }

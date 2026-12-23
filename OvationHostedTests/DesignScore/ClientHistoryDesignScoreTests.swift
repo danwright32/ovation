@@ -93,7 +93,7 @@ struct ClientHistoryWorld {
             switch row.w {
             case "Sent, unpaid":
                 break
-            case "Cancelled":
+            case "Canceled":
                 // CANCELED TWO DAYS AFTER IT IS DATED, so a reader of this world
                 // can tell the day an invoice was canceled from the day on it.
                 let canceledOn = try #require(BusinessCalendar.day(2, after: day),
@@ -226,7 +226,7 @@ struct ClientHistoryDesignScoreTests {
             view: { _ in spec.framed(rows) },
             checks: { _ in
                 [
-                    DesignScoreCheck("D2", ok: canceled.count == 1 && canceled.first?.contains("Cancelled") == true,
+                    DesignScoreCheck("D2", ok: canceled.count == 1 && canceled.first?.contains("Canceled") == true,
                                      detail: "the row for invoice 1128 reads \(canceled)"),
                     DesignScoreCheck("D3", ok: controls == expectedNames.count && named == expectedNames,
                                      detail: "the \(controls) rows are controls named \(named)"),
