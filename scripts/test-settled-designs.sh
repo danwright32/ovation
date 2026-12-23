@@ -17,7 +17,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 41
+harness_begin "settled design check tests" 61
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -36,9 +36,28 @@ SUITES="$WORK/suites"
 mkdir -p "$SUITES/DesignScore"
 printf '@MainActor\nstruct SettledDesignScoreTests {}\nstruct ClientsDesignScoreTests {}\n' \
     > "$SUITES/DesignScore/Drawn.swift"
+# The one drawing of the invoice screen and the rule it reads, as this suite writes them, so
+# no case depends on the repository's own (ovation#1178; its cases are near the end).
+DRAWING="$WORK/drawing.js"
+RULE="$WORK/hours-figure.js"
+cat > "$DRAWING" <<'JS'
+var InvoiceDrawing = (function () {
+  function part(tag, name) { var e = document.createElement(tag); e.className = name; return e; }
+  function screen(model) {
+    var head = part("div", "invhd"), lines = part("div", "invlines"), row = part("div", "lrow");
+    lines.append(row);
+    head.append(lines, part("div", "invfoot"));
+    return head;
+  }
+  return { screen: screen };
+}());
+JS
+printf 'function hoursFigure(h) { return h.toFixed(1); }\n' > "$RULE"
 run_on() {
     OVATION_SETTLED_ROOT="$1" OVATION_DESIGN_ROUNDS="${SKILL:-$NO_SKILL}" \
-        OVATION_DESIGN_SCORE_SUITES="${DRAWN:-$SUITES}" "./$TARGET" 2>&1
+        OVATION_DESIGN_SCORE_SUITES="${DRAWN:-$SUITES}" \
+        OVATION_INVOICE_DRAWING="${DRAWN_BY:-$DRAWING}" OVATION_INVOICE_DRAWING_RULES="${RULES:-$RULE}" \
+        "./$TARGET" 2>&1
 }
 
 # seal <page> <out>: the page with the seal line added, as make-settled.py adds it.
@@ -233,6 +252,144 @@ check "with no suites folder named it reads OvationHostedTests, where no Settled
 OUT="$(OVATION_DESIGN_ROUNDS="$NO_SKILL" "./$TARGET" 2>&1)"; ST=$?
 check "the committed settled designs are each drawn by a suite, and the check said so" \
     "$ST $(grep -c 'no score suite' <<< "$OUT") $(grep -c '^OK: ' <<< "$OUT")" "0 0 1"
+[ "$ST" -eq 0 ] || grep '^REFUSED: \|^CHECK FAULT: ' <<< "$OUT" | cut -c1-160 | sed 's/^/      /'
+MADE="$(sed -n 's/.*; \([0-9][0-9]*\) of them made from the invoice drawing.*/\1/p' <<< "$OUT")"
+check "the nine committed designs that show the invoice screen are still made from the drawing (${MADE:-none} are)" \
+    "$([ "${MADE:-0}" -ge 9 ] && echo yes || echo no)" "yes"
+
+# THE INVOICE SCREEN IS DRAWN BY ONE FILE (ovation#1178). Five settled designs each kept a
+# builder that drew the invoice screen, three more carried one frozen in their captured
+# page, and the copies drifted apart and lost decisions. A settled page carries its builder
+# and captured page as the text of a script, written as make-settled.py writes it, so the
+# pages here are written the same way: frame_page <out> <captured markup> <builder> puts
+# both into one quoted script, as text.
+frame_page() {
+    python3 - "$1" "$2" "$3" "$WORK/page.html" <<'PY'
+import json, sys
+out, markup, builder, page = sys.argv[1:5]
+frame = "<div class=\"main\">%s</div>\n<script>\n%s\n</script>" % (markup, open(builder, encoding="utf-8").read())
+script = "<script>var FRAME = %s;</script>\n</body>" % json.dumps(frame).replace("</", "<\\/")
+open(out, "w", encoding="utf-8").write(open(page, encoding="utf-8").read().replace("</body>", script))
+PY
+}
+cat "$RULE" "$DRAWING" > "$WORK/shared.js"
+printf 'function buildScreen(variant) { return InvoiceDrawing.screen({client: "Cedar Hill"}); }\n' > "$WORK/own.js"
+cat "$WORK/shared.js" "$WORK/own.js" > "$WORK/made.js"
+FROM="$WORK/from-drawing"
+mkdir -p "$FROM"
+frame_page "$WORK/made-page.html" '<p class="note">one</p>' "$WORK/made.js"
+seal "$WORK/made-page.html" "$FROM/settled.html"
+OUT="$(run_on "$FROM")"; ST=$?
+check "a design whose builder draws the invoice screen with the one drawing passes" "$ST" "0"
+check "and the check says how many designs are made from the drawing" \
+    "$(grep -c '^OK: 1 settled design.*1 of them made from the invoice drawing' <<< "$OUT")" "1"
+
+printf 'function buildScreen(variant) {\n  var head = document.createElement("div");\n  head.className = "invhd";\n  var row = el("div", "lrow total");\n  return head;\n}\n' > "$WORK/planted.js"
+PLANTED="$WORK/planted"
+mkdir -p "$PLANTED"
+frame_page "$WORK/planted-page.html" '<p class="note">one</p>' "$WORK/planted.js"
+seal "$WORK/planted-page.html" "$PLANTED/settled.html"
+OUT="$(run_on "$PLANTED")"; ST=$?
+check "a design whose own builder draws the invoice screen is refused" "$ST" "1"
+check "naming the parts it draws and the drawing to use" \
+    "$(grep -c '^REFUSED: settled.html: it draws the invoice screen itself (invhd, lrow)' <<< "$OUT") $(grep -c "$DRAWING" <<< "$OUT")" "1 1"
+
+cat "$WORK/shared.js" "$WORK/planted.js" > "$WORK/both.js"
+BOTH="$WORK/both"
+mkdir -p "$BOTH"
+frame_page "$WORK/both-page.html" '<p class="note">one</p>' "$WORK/both.js"
+seal "$WORK/both-page.html" "$BOTH/settled.html"
+OUT="$(run_on "$BOTH")"; ST=$?
+check "carrying the drawing does not excuse a builder that also draws a part itself" \
+    "$ST $(grep -c '^REFUSED: settled.html: it draws the invoice screen itself (invhd, lrow)' <<< "$OUT")" "1 1"
+
+FROZEN="$WORK/frozen"
+mkdir -p "$FROZEN"
+frame_page "$WORK/frozen-page.html" '<div class="inv"><div class="invfoot narrow">Dated</div></div>' "$WORK/made.js"
+seal "$WORK/frozen-page.html" "$FROZEN/settled.html"
+OUT="$(run_on "$FROZEN")"; ST=$?
+check "an invoice screen frozen in the captured page is refused too" \
+    "$ST $(grep -c '^REFUSED: settled.html: it draws the invoice screen itself (invfoot)' <<< "$OUT")" "1 1"
+
+printf '.invhd { display: block; }\nfunction buildScreen(variant) {\n  var root = InvoiceDrawing.screen({});\n  root.querySelector(".invfoot").hidden = true;\n  return root;\n}\n' > "$WORK/reads.js"
+cat "$WORK/shared.js" "$WORK/reads.js" > "$WORK/reading.js"
+READS="$WORK/reads"
+mkdir -p "$READS"
+frame_page "$WORK/reads-page.html" '<p class="note">one</p>' "$WORK/reading.js"
+seal "$WORK/reads-page.html" "$READS/settled.html"
+check_exit "a style rule or a selector naming a part draws nothing, so it passes" 0 run_on "$READS"
+
+printf '// the drawing moved on\n' >> "$WORK/newer-drawing.js"
+cat "$DRAWING" >> "$WORK/newer-drawing.js"
+OUT="$(DRAWN_BY="$WORK/newer-drawing.js" run_on "$FROM")"; ST=$?
+check "a design made from a drawing that has since changed is refused, naming how to remake it" \
+    "$ST $(grep -c '^REFUSED: settled.html: it was made from an older invoice drawing' <<< "$OUT") $(grep -c 'InvoiceScreen/settle.py <its settled.json>' <<< "$OUT")" "1 1 1"
+printf '// the rule moved on\n' > "$WORK/newer-rule.js"
+cat "$RULE" >> "$WORK/newer-rule.js"
+OUT="$(RULES="$WORK/newer-rule.js" run_on "$FROM")"; ST=$?
+check "and so is one made with a rule the drawing reads that has since changed" \
+    "$ST $(grep -c '^REFUSED: settled.html: it was made from an older invoice drawing' <<< "$OUT")" "1 1"
+
+check_exit "a design that shows no invoice screen is not held to the drawing" 0 run_on "$GOOD"
+OUT="$(DRAWN_BY="$WORK/no-drawing.js" run_on "$GOOD")"; ST=$?
+check "a drawing that is not there is a fault in the check, not a pass" \
+    "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+printf 'var InvoiceDrawing = {};\n' > "$WORK/no-parts.js"
+OUT="$(DRAWN_BY="$WORK/no-parts.js" run_on "$GOOD")"; ST=$?
+check "nor is a drawing that names no part, since nothing could then be refused" \
+    "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+
+# settle.py IS HOW A DESIGN GETS THE DRAWING: it hands make-settled.py the design's spec with
+# the rule, the drawing and the drawing's styles ahead of the design's own. The make-settled.py
+# here is a stand in that writes a page as the real one carries a builder and its styles, so
+# what is measured is what settle.py composed, judged by the check above.
+SETTLE="OvationHostedTests/DesignScore/InvoiceScreen/settle.py"
+STAND_IN="$WORK/stand-in-skill"
+mkdir -p "$STAND_IN" "$WORK/round" "$WORK/settled-by"
+cat > "$STAND_IN/make-settled.py" <<'PY'
+import hashlib, json, os, sys
+spec_path, out = sys.argv[1:3]
+base = os.path.dirname(spec_path)
+spec = json.load(open(spec_path, encoding="utf-8"))
+read = lambda name: open(os.path.join(base, name), encoding="utf-8").read()
+frame = "<style>%s</style><script>%s</script>" % (read(spec["styles"]), read(spec["builder"]))
+body = ("<!DOCTYPE html>\n<html><body>\n"
+        '<script type="application/json" id="design-frames">{"frames": [{"id": "f1", "title": "One", "width": 1112}]}</script>\n'
+        '<script type="application/json" id="decision-map">{"decisions": [{"id": "D1", "decision": "One", "noCode": "drawn"}]}</script>\n'
+        "<script>var FRAME = %s;</script>\n</body></html>\n" % json.dumps(frame).replace("</", "<\\/"))
+open(out, "w", encoding="utf-8").write(
+    body + "<!-- design-settled sha256:%s -->\n" % hashlib.sha256(body.encode("utf-8")).hexdigest())
+PY
+printf '{"builder": "builder.js", "styles": "screen.css", "fixture": "fixture.json"}\n' > "$WORK/round/settled.json"
+cp "$WORK/own.js" "$WORK/round/builder.js"
+printf '.ownpanel { width: 380px; }\n' > "$WORK/round/screen.css"
+printf '.drawn { display: block; }\n' > "$WORK/drawing.css"
+settle() {
+    OVATION_DESIGN_ROUNDS="$STAND_IN" OVATION_INVOICE_DRAWING="$DRAWING" OVATION_INVOICE_DRAWING_RULES="$RULE" \
+        OVATION_INVOICE_DRAWING_STYLES="$WORK/drawing.css" python3 "$SETTLE" "$@" 2>&1
+}
+OUT="$(settle "$WORK/round/settled.json" "$WORK/settled-by/settled.html")"; ST=$?
+check "settle.py writes a design from its spec" "$ST $(ls "$WORK/settled-by" | tr '\n' ' ')" "0 settled.html "
+OUT="$(run_on "$WORK/settled-by")"; ST=$?
+check "and the check finds it made from the drawing and the rule as they are" \
+    "$ST $(grep -c '1 of them made from the invoice drawing' <<< "$OUT")" "0 1"
+check "with the drawing's styles ahead of the design's own" \
+    "$(grep -c '\.drawn { display: block; }.*\.ownpanel { width: 380px; }' "$WORK/settled-by/settled.html")" "1"
+check "and it leaves the round's own builder and styles as they were" \
+    "$(cmp -s "$WORK/own.js" "$WORK/round/builder.js" && echo same) $(cat "$WORK/round/screen.css")" "same .ownpanel { width: 380px; }"
+printf '{"builder": "builder.js", "fixture": "fixture.json"}\n' > "$WORK/round/bare.json"
+OUT="$(settle "$WORK/round/bare.json" "$WORK/bare.html")"; ST=$?
+check "a design with no styles of its own still carries the drawing's" \
+    "$ST $(grep -c '\.drawn { display: block; }' "$WORK/bare.html")" "0 1"
+printf 'function buildScreen(variant) { return document.createElement("div"); }\n' > "$WORK/round/builder.js"
+OUT="$(settle "$WORK/round/settled.json" "$WORK/settled-by/other.html")"; ST=$?
+check "a design whose builder does not use the drawing is refused, and nothing is written" \
+    "$ST $(grep -c 'does not draw with InvoiceDrawing' <<< "$OUT") $(ls "$WORK/settled-by" | tr '\n' ' ')" "1 1 settled.html "
+cp "$WORK/own.js" "$WORK/round/builder.js"
+printf 'import sys\nprint("the frame f1 is 1100 wide, not 1112")\nsys.exit(1)\n' > "$STAND_IN/make-settled.py"
+OUT="$(settle "$WORK/round/settled.json" "$WORK/settled-by/refused.html")"; ST=$?
+check "what make-settled.py refuses, settle.py refuses in its words" \
+    "$ST $(grep -c 'the frame f1 is 1100 wide, not 1112' <<< "$OUT")" "1 1"
 
 COPIES="$WORK/copies"
 mkdir -p "$COPIES"
