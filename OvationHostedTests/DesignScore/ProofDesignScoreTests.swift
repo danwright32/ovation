@@ -196,8 +196,7 @@ struct ProofDesignScoreTests {
     }
 }
 
-/// A PNG's pixels in sRGB, for asserting what a capture drew where.
-private struct Pixels {
+struct Pixels {
     let width: Int
     let bytes: [UInt8]
 

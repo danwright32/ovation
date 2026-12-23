@@ -260,7 +260,12 @@ struct DeleteWithDepositDesignScoreTests {
         let fixture = try built.fixture(DeleteWithDepositFixture.self)
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         let panel = Self.panel(try Self.facts(fixture, in: context), try Self.variants()["f1"])
-        #expect(Self.behindThePanel == .waitingOnTheTimes, "the score is drawn over a draft the settled design does not draw")
+        let repository = built.fixtureURL.deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let design = try String(contentsOf: repository.appending(path: "docs/design/settled/delete-with-deposit.html"),
+                                encoding: .utf8)
+        let drawn: BehindThePanel = design.contains("Needs hours") ? .waitingOnTheTimes : .timed
+        #expect(Self.behindThePanel == drawn, "the score is drawn over a \(Self.behindThePanel) draft and the settled design draws a \(drawn) one")
         let waiting = try CancelInvoiceDesignScoreTests.footWords(under: Self.built(
             panel, over: Self.screenBehindThePanel(fixture, .waitingOnTheTimes), in: built))
         #expect(waiting.contains(fixture.client) && waiting.contains("Side by Side concert, 29 Aug 2026"),

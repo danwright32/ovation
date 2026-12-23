@@ -42,6 +42,7 @@ struct CorrectionReferralCreditFixture: Decodable {
     struct WentOut: Decodable { let settled: String }
     let number: String
     let client: String
+    let shootName: String
     let sheet: Sheet
     let message: Message
     let wentOut: WentOut
@@ -210,16 +211,17 @@ struct CorrectionReferralCreditDesignScoreTests {
 
     static let underTheSheet = UnderTheSheet.timed
 
-    static func draftUnderTheSheet(_ state: UnderTheSheet = underTheSheet) throws -> InvoiceScreenView {
+    static func draftUnderTheSheet(_ fixture: CorrectionReferralCreditFixture,
+                                   _ state: UnderTheSheet = underTheSheet) throws -> InvoiceScreenView {
         let context = ModelContext(try OvationSchema.container(inMemory: true))
-        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        let client = Client(name: fixture.client, taxStatus: .notExempt)
         context.insert(client)
         let shot = try day("2026-08-29")
         let invoice = Invoice(client: client, kind: .photography, invoiceDate: shot,
                               hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: shot)
         invoice.dueDate = try day("2026-09-12")
         context.insert(invoice)
-        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot), venue: nil)
+        let shoot = Shoot(name: fixture.shootName, when: .dayOnly(shot), venue: nil)
         if state == .timed {
             shoot.shotFrom = ClockTime("18:30")
             shoot.shotUntil = ClockTime("21:00")
@@ -314,21 +316,58 @@ struct CorrectionReferralCreditDesignScoreTests {
     func drawsTheLiveScreenUnderTheSheet() async throws {
         let spec = try DesignScoreSpec(Self.sheetSpecPath)
         let fixture = try spec.fixture(CorrectionReferralCreditFixture.self)
-        #expect(Self.underTheSheet == .timed, "the score is drawn over a draft the settled design does not draw")
+        let repository = spec.fixtureURL.deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let design = try String(contentsOf: repository.appending(path: "docs/design/settled/correction-referral-credit.html"),
+                                encoding: .utf8)
+        let drawn: UnderTheSheet = design.contains("billed as 2.5 hours") ? .timed : .waitingOnTheTimes
+        #expect(Self.underTheSheet == drawn, "the score is drawn over a \(Self.underTheSheet) draft and the settled design draws a \(drawn) one")
         try await Self.withSettings { settings in
             let now = try await Self.corrected(fixture, settings: settings)
             let sheet = try Self.sheet(now)
             let timed = try CancelInvoiceDesignScoreTests.footWords(under: Self.sheet(
-                sheet, over: Self.draftUnderTheSheet(.timed), in: spec))
-            #expect(timed.contains("Cedar Hill Youth Orchestra") && timed.contains("Preview images"),
+                sheet, over: Self.draftUnderTheSheet(fixture, .timed), in: spec))
+            #expect(timed.contains(fixture.client) && timed.contains("Preview images"),
                     "the screen under the sheet reads \(timed)")
             #expect(timed.contains("625.00") && !timed.contains("Needs the times"),
                     "the screen under the sheet reads \(timed)")
             let waiting = try CancelInvoiceDesignScoreTests.footWords(under: Self.sheet(
-                sheet, over: Self.draftUnderTheSheet(.waitingOnTheTimes), in: spec))
+                sheet, over: Self.draftUnderTheSheet(fixture, .waitingOnTheTimes), in: spec))
             #expect(waiting.contains("Needs the times") && !waiting.contains("625.00"),
                     "the untimed screen under the sheet reads \(waiting)")
         }
+    }
+
+    @Test("the sheet drawn from the main area still dims the rail below the title bar, and leaves the title bar undimmed")
+    func dimsTheWholeWindowBelowTheTitleBar() async throws {
+        let spec = try DesignScoreSpec(Self.sheetSpecPath)
+        let fixture = try spec.fixture(CorrectionReferralCreditFixture.self)
+        let chrome = try Pixels(spec.chromeURL)
+        let file = FileManager.default.temporaryDirectory
+            .appending(path: "design-score-referral-dim-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await Self.withSettings { settings in
+            let now = try await Self.corrected(fixture, settings: settings)
+            try DesignScoreCapture.render(
+                Self.sheet(try Self.sheet(now), over: Self.draftUnderTheSheet(fixture), in: spec),
+                width: Int(spec.chromeSize.width), height: Int(spec.chromeSize.height), to: file)
+        }
+        let drawn = try Pixels(file)
+        func channels(_ picture: Pixels, _ x: Int, _ y: Int) -> [Int] {
+            let at = (y * picture.width + x) * 4
+            return picture.bytes[at..<at + 3].map { Int($0) }
+        }
+        let rail = (x: Int(spec.window.minX) + 76, y: Int(spec.window.minY) + 376)
+        let titleBar = (x: Int(spec.slot.minX) + 368, y: Int(spec.window.minY) + 16)
+        #expect(rail.x < Int(spec.slot.minX) && titleBar.y < Int(spec.slot.minY), "the points read are not outside the slot")
+        let railBefore = channels(chrome, rail.x, rail.y)
+        let railAfter = channels(drawn, rail.x, rail.y)
+        #expect(zip(railBefore, railAfter).allSatisfy { $0 - $1 >= 2 },
+                "the rail at \(rail) went from \(railBefore) to \(railAfter), not dimmed")
+        let barBefore = channels(chrome, titleBar.x, titleBar.y)
+        let barAfter = channels(drawn, titleBar.x, titleBar.y)
+        #expect(zip(barBefore, barAfter).allSatisfy { abs($0 - $1) <= 2 },
+                "the title bar at \(titleBar) went from \(barBefore) to \(barAfter)")
     }
 
     @Test("the referral credit correction as built, drawn for the design score")
@@ -342,7 +381,7 @@ struct CorrectionReferralCreditDesignScoreTests {
         let fixture = try sheetSpec.fixture(CorrectionReferralCreditFixture.self)
         let settled = try Settled(beside: sheetSpec)
         let chromes = Dictionary(uniqueKeysWithValues: settled.frames.map { ($0.id, $0.chrome) })
-        let draft = try Self.draftUnderTheSheet()
+        let draft = try Self.draftUnderTheSheet(fixture)
         try await Self.withSettings { settings in
             let now = try await Self.corrected(fixture, settings: settings)
 
