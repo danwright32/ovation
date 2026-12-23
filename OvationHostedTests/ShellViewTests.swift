@@ -31,7 +31,7 @@ struct ShellViewTests {
     func theRailDrawsTheUnbuiltThree() throws {
         let view = ShellView(shell: ShellPresenter(selected: .roster, rosterHasWork: { true }),
                              roster: Self.roster(blocking: 25),
-                             problems: Self.noProblems())
+                             problems: Self.noProblems(), now: { Self.at(0) })
 
         for name in ["Invoices", "Expenses", "Clients"] {
             #expect(throws: Never.self) {
@@ -52,7 +52,7 @@ struct ShellViewTests {
     func eachUnbuiltDestinationIsMarked() throws {
         let view = ShellView(shell: ShellPresenter(selected: .roster, rosterHasWork: { true }),
                              roster: Self.roster(blocking: 25),
-                             problems: Self.noProblems())
+                             problems: Self.noProblems(), now: { Self.at(0) })
 
         let marks = try view.inspect().findAll(ViewType.Text.self).filter {
             (try? $0.string()) == ShellView.notBuiltMark
@@ -67,7 +67,7 @@ struct ShellViewTests {
     func rosterIsInTheRailWhileSomethingBlocks() throws {
         let view = ShellView(shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
                              roster: Self.roster(blocking: 25),
-                             problems: Self.noProblems())
+                             problems: Self.noProblems(), now: { Self.at(0) })
 
         #expect(throws: Never.self) {
             try view.inspect().find(text: Destination.roster.title)
@@ -78,7 +78,7 @@ struct ShellViewTests {
     func rosterIsNotDrawnWhenEmptyAndElsewhere() throws {
         let view = ShellView(shell: ShellPresenter(selected: .invoices, rosterHasWork: { false }),
                              roster: Self.roster(blocking: 0),
-                             problems: Self.noProblems())
+                             problems: Self.noProblems(), now: { Self.at(0) })
 
         #expect(throws: (any Error).self) {
             try view.inspect().find(text: Destination.roster.title)
@@ -96,7 +96,7 @@ struct ShellViewTests {
     func theCardSaysNothingIsWaiting() throws {
         let view = ShellView(shell: ShellPresenter(selected: .roster, rosterHasWork: { true }),
                              roster: Self.roster(blocking: 25),
-                             problems: Self.noProblems())
+                             problems: Self.noProblems(), now: { Self.at(0) })
 
         #expect(throws: Never.self) {
             try view.inspect().find(text: "Nothing waiting")

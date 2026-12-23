@@ -133,8 +133,9 @@ final class BookingDraftCommand {
 
     /// One press. Reads the queue, drafts what it can, and says what happened,
     /// on every path including the ones that drafted nothing.
-    func press(now: Date, container: ModelContainer?, problems: ProblemsStore,
+    func press(clock: @escaping @MainActor () -> Date, container: ModelContainer?, problems: ProblemsStore,
                afterwards: @escaping @MainActor () -> Void = {}) {
+        let now = clock()
         guard let container, mayRun, let queue,
               let launchDay = launchCutoff.cutoff.confirmed else {
             // ALWAYS SAYS SOMETHING, and the fallback is a sentence rather than
@@ -152,7 +153,7 @@ final class BookingDraftCommand {
         Task { @MainActor in
             let report = await Self.offTheMainActor(queue: queue, container: container,
                                                     today: .stamping(now), launchDay: launchDay)
-            let finished = Date()
+            let finished = clock()
             for said in report.sentences {
                 _ = problems.raise(kind: said.kind, subject: said.subject,
                                    sentence: said.sentence, now: finished, ifOpenAndRead: .showAgain)

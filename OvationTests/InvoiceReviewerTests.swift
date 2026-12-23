@@ -115,6 +115,17 @@ struct InvoiceReviewerTests {
         #expect(review.presenter.dueDateWarning == "This is due today, \(written).")
     }
 
+    @Test("a send in flight counts its seconds on the reviewer's clock")
+    func theSendingSecondsReadTheReviewersClock() async throws {
+        let (container, id) = try Self.draft()
+        let review = try await Self.reviewer(container, settings: nil).open(id).get()
+        #expect(review.secondsSending == nil)
+
+        review.state = .working(since: Self.noon.addingTimeInterval(-5))
+
+        #expect(review.secondsSending == 5)
+    }
+
     @Test("closing the review without sending gives the number back")
     func closingUnsentGivesItBack() async throws {
         let (container, id) = try Self.draft()

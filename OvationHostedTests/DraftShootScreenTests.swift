@@ -62,7 +62,7 @@ struct DraftShootScreenTests {
         blocking.setEmail("c0@example.example")
         let container = world.container
         return RootView(
-            presenter: LaunchPresenter(store: store), store: store,
+            presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
             shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
             invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today),

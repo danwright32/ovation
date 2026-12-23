@@ -167,13 +167,13 @@ struct FailedSaveTests {
                     .setDiscount(try #require(Discount(percentBasisPoints: 1_000)), on: world.draft)
             case .addLine:
                 try await InvoiceLineWriter(modelContainer: container)
-                    .addLine(ofType: world.serviceType, amount: Money(dollars: 150), to: world.draft)
+                    .addLine(ofType: world.serviceType, amount: Money(dollars: 150), to: world.draft, on: .stamping(FailedSaveTests.noon))
             case .removeLine:
                 try await InvoiceLineWriter(modelContainer: container).removeLine(world.line, on: .stamping(FailedSaveTests.noon))
             case .shootStart:
-                try await ShootTimesWriter(modelContainer: container).setStart(ClockTime("19:00"), on: world.shoot)
+                try await ShootTimesWriter(modelContainer: container).setStart(ClockTime("19:00"), on: world.shoot, on: .stamping(FailedSaveTests.noon))
             case .shootEnd:
-                try await ShootTimesWriter(modelContainer: container).setEnd(ClockTime("21:00"), on: world.shoot)
+                try await ShootTimesWriter(modelContainer: container).setEnd(ClockTime("21:00"), on: world.shoot, on: .stamping(FailedSaveTests.noon))
             case .shootDay:
                 try await ShootTimesWriter(modelContainer: container)
                     .moveShoot(world.shoot, to: try FailedSaveTests.day("2026-11-19"), on: .stamping(FailedSaveTests.noon))

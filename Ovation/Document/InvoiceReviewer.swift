@@ -461,6 +461,11 @@ final class InvoiceReview: Identifiable {
         askForSignature(mayAskToSignIn: false)
     }
 
+    var secondsSending: Int? {
+        guard case .working(let since) = state else { return nil }
+        return max(0, Int(clock().timeIntervalSince(since)))
+    }
+
     /// What the sheet says under the box while the message is empty, or nil.
     var whyMessageIsWaiting: String? {
         message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? InvoiceMail.emptyMessage : nil

@@ -72,7 +72,7 @@ struct OvationApp: App {
     /// opens the draft it makes.
     @State private var newInvoice = NewInvoiceCommand()
     /// ovation#246. What the window shows while the launch runs behind it.
-    @State private var progress = LaunchProgress()
+    @State private var progress = LaunchProgress(now: Date.init)
     /// Whether the second copy check said this one may run, carried from init so
     /// the launch can read it once the window exists.
     @State private var secondInstance: SecondInstance.Verdict = .theOnlyCopy
@@ -572,7 +572,7 @@ struct OvationApp: App {
 
     var body: some Scene {
         Window(OvationBuild.displayName, id: OvationBuild.mainWindowID) {
-            RootView(presenter: presenter, store: store, exportCommand: exportCommand,
+            RootView(presenter: presenter, store: store, now: Date.init, exportCommand: exportCommand,
                      roster: roster, shell: shell, invoices: invoiceList?.list,
                      heldMoney: invoiceList?.heldMoney,
                      // ovation#457. The SOURCE resolves an invoice, because it
@@ -610,8 +610,8 @@ struct OvationApp: App {
                              let writer = ShootTimesWriter(modelContainer: container)
                              do {
                                  switch edge {
-                                 case .start: try await writer.setStart(time, on: shoot)
-                                 case .end: try await writer.setEnd(time, on: shoot)
+                                 case .start: try await writer.setStart(time, on: shoot, on: .stamping(Date()))
+                                 case .end: try await writer.setEnd(time, on: shoot, on: .stamping(Date()))
                                  }
                                  return nil
                              } catch let refusal as ShootTimesRefusal {
@@ -660,7 +660,7 @@ struct OvationApp: App {
                              let writer = InvoiceLineWriter(modelContainer: container)
                              do {
                                  try await writer.addLine(ofType: type, amount: amount,
-                                                          to: invoice)
+                                                          to: invoice, on: .stamping(Date()))
                                  return nil
                              } catch let refusal as InvoiceLineRefusal {
                                  return refusal.sentence
@@ -1170,7 +1170,7 @@ struct OvationApp: App {
     /// launch notices so what it reported is on screen rather than waiting for
     /// the next launch.
     private func runDraftFromTheQueue() {
-        draftCommand.press(now: Date(), container: opened, problems: store) {
+        draftCommand.press(clock: Date.init, container: opened, problems: store) {
             presenter.refresh()
         }
     }
@@ -1180,7 +1180,7 @@ struct OvationApp: App {
     private func runExport() {
         // NO GUARD THAT RETURNS SILENTLY. A press with no open store is a refusal
         // the command states, not a press that quietly does nothing (L109).
-        exportCommand.press(now: Date(), container: opened, problems: store) {
+        exportCommand.press(clock: Date.init, container: opened, problems: store) {
             presenter.refresh()
         }
     }

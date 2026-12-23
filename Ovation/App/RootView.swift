@@ -19,7 +19,7 @@ struct RootView: View {
     @Bindable var store: ProblemsStore
     /// Injected so a test can drive dismissal without reading the clock. The app
     /// passes the real one.
-    var now: () -> Date = Date.init
+    var now: () -> Date
     /// ovation#162. Nil where there is no export control at all, which is every
     /// hosted test that was written before there was one.
     var exportCommand: YearEndExportCommand?
@@ -178,7 +178,7 @@ struct RootView: View {
     private var problemsWindow: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let command = exportCommand, case .running = command.progress {
-                RunningExportView(command: command)
+                RunningExportView(command: command, now: now)
             }
 
             if let problem = presenter.showing {
@@ -270,13 +270,16 @@ struct ProblemsListView: View {
 /// second place the result is stated (L605).
 struct RunningExportView: View {
     let command: YearEndExportCommand
+    let now: () -> Date
     /// Drawn at the foot of the rail (ovation#566), in the rail's own colours and
     /// the foot's size, with a spinner that reads on the dark rail.
     var onRail = false
     @Environment(\.colorScheme) private var scheme
 
+    var said: String { sentence(at: now()) }
+
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        EverySecond {
             HStack(spacing: onRail ? 6 : 8) {
                 ProgressView()
                     .controlSize(onRail ? .mini : .small)
@@ -284,16 +287,16 @@ struct RunningExportView: View {
                     // spinner there is drawn for a dark ground or it cannot be seen.
                     .environment(\.colorScheme, onRail ? .dark : scheme)
                 if onRail {
-                    Text(sentence(at: context.date))
+                    Text(said)
                         .font(.system(size: 11.5))
                         .foregroundStyle(OvationPalette.railFault)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(sentence(at: context.date))
+                    Text(said)
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel(sentence(at: context.date))
+            .accessibilityLabel(said)
         }
     }
 

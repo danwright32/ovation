@@ -81,7 +81,7 @@ struct NewInvoiceScreenTests {
         blocking.setEmail("c0@example.example")
         let rail = ShellPresenter(selected: destination, rosterHasWork: { true })
         let root = RootView(
-            presenter: LaunchPresenter(store: problems), store: problems,
+            presenter: LaunchPresenter(store: problems), store: problems, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
             shell: rail,
             invoices: source.list,

@@ -92,7 +92,7 @@ struct RosterPassRenderTests {
         let view = ShellView(
             shell: ShellPresenter(selected: .roster, rosterHasWork: { true }),
             roster: roster,
-            problems: problems)
+            problems: problems, now: { Date(timeIntervalSince1970: 1_790_000_000) })
 
         // AT THE SETTLED WIDTH AND AT THE HALF SCREEN MINIMUM (ovation#110): the
         // roster's rows give the client name no width of their own, and until

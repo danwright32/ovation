@@ -102,7 +102,7 @@ struct WritersReachTheScreenTests {
         blocking.setEmail("c0@example.example")
         let roster = RosterPresenter(clients: [blocking], write: { _, _ in })
         return RootView(
-            presenter: LaunchPresenter(store: store), store: store,
+            presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: roster,
             shell: ShellPresenter(selected: destination, rosterHasWork: { true }),
             invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today),
@@ -1251,7 +1251,7 @@ struct WritersReachTheScreenTests {
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
         let root = RootView(
-            presenter: LaunchPresenter(store: store), store: store,
+            presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
             shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
             invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today),

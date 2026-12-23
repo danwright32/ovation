@@ -104,13 +104,12 @@ struct ReviewOutcome: View {
             switch review.state {
             case .ready:
                 EmptyView()
-            case .working(let since):
+            case .working:
                 big("Sending")
                 // THE SECONDS COUNT, so a send in progress can never be mistaken for one
                 // that stalled (PRD 33).
-                TimelineView(.periodic(from: since, by: 1)) { context in
-                    let seconds = max(0, Int(context.date.timeIntervalSince(since)))
-                    Text("Sending through Gmail, \(seconds)s")
+                EverySecond {
+                    Text("Sending through Gmail, \(review.secondsSending ?? 0)s")
                         .font(.system(size: 13))
                         .foregroundStyle(OvationPalette.soft)
                 }
