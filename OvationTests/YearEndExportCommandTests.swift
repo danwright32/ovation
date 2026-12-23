@@ -247,7 +247,7 @@ struct YearEndExportCommandTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         var cameBack = false
 
-        command.press(now: Self.now, container: nil, problems: problems) { cameBack = true }
+        command.press(clock: { Self.now }, container: nil, problems: problems) { cameBack = true }
 
         #expect(problems.open.count == 1)
         #expect(problems.open.first?.kind == .exportCouldNotBeRun)
@@ -265,12 +265,45 @@ struct YearEndExportCommandTests {
         // without a window: the sentence carries elapsed time, and it changes.
         let command = try Harness().command()
         command.began(at: Self.now)
-        let view = RunningExportView(command: command)
+        let view = RunningExportView(command: command, now: { Self.now })
         let early = view.sentence(at: Self.now.addingTimeInterval(2))
         let later = view.sentence(at: Self.now.addingTimeInterval(41))
         #expect(early.contains("2s"))
         #expect(later.contains("41s"))
         #expect(early != later)
+    }
+
+    @MainActor
+    @Test("what a run in flight says is counted on the clock the view was handed")
+    func theRunningSentenceReadsTheHandedClock() throws {
+        let command = try Harness().command()
+        command.began(at: Self.now)
+
+        let view = RunningExportView(command: command, now: { Self.now.addingTimeInterval(7) })
+
+        #expect(view.said == "Exporting the year. 7s so far.")
+    }
+
+    @MainActor
+    @Test("a finished export is stamped by the clock it was handed, read again when it finishes")
+    func afinishedExportReadsItsClock() async throws {
+        let command = try Harness().command()
+        let readings = BookingDraftCommandTests.ClockReadings(Self.now, Self.now.addingTimeInterval(60))
+        let container = try OvationSchema.container(inMemory: true)
+
+        await withCheckedContinuation { resumed in
+            command.press(clock: { readings.next() },
+                          container: container,
+                          problems: ProblemsStore(journal: InMemoryProblemsJournal())) {
+                resumed.resume()
+            }
+        }
+
+        guard case .finished(_, let at) = command.progress else {
+            Issue.record("expected a finished export, got \(command.progress)")
+            return
+        }
+        #expect(at == Self.now.addingTimeInterval(60))
     }
 
     private struct Harness {

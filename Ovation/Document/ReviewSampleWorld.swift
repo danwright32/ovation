@@ -26,7 +26,7 @@ enum ReviewSampleWorld {
                           overrideAddress: String? = nil,
                           named name: String = "A Client",
                           dueDate: BusinessDate? = nil,
-                          now: @escaping () -> Date = Date.init) throws -> ReviewSheetPresenter {
+                          now: @escaping () -> Date) throws -> ReviewSheetPresenter {
         let container = try OvationSchema.container(inMemory: true)
         let (client, invoice) = try container.saveUndoingOnFailure { context -> () -> (Client, Invoice) in
             let client = Client(name: name, taxStatus: .notExempt)

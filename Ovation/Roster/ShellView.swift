@@ -32,7 +32,7 @@ struct ShellView: View {
     @Bindable var problems: ProblemsStore
     /// When "I have read this" was pressed, stamped on the acknowledgement. The app
     /// passes the real clock and a test a fixed one, the same seam `RootView` has.
-    var now: () -> Date = Date.init
+    var now: () -> Date
     /// ovation#162. The year end export, so a run in progress is said at the foot
     /// of the rail. Nil where this launch has no export control, and in hosted tests
     /// written before the shell carried it.
@@ -713,7 +713,7 @@ struct ShellView: View {
         let lines = RailFoot.lines(for: problems.open)
         VStack(alignment: .leading, spacing: 5) {
                 if let command = exportCommand, case .running = command.progress {
-                    RunningExportView(command: command, onRail: true)
+                    RunningExportView(command: command, now: now, onRail: true)
                 }
                 ForEach(lines.shown) { problem in
                     footLine(problem, named: lines.grouping.name(of: problem), in: lines.grouping)

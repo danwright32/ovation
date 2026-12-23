@@ -596,7 +596,8 @@ struct WholeRowTests {
         let roster = RosterPresenter(clients: [Client(name: "Client 0", taxStatus: .neverRecorded)],
                                      write: { _, _ in })
         let view = ShellView(shell: shell, roster: roster,
-                             problems: ProblemsStore(journal: InMemoryProblemsJournal()))
+                             problems: ProblemsStore(journal: InMemoryProblemsJournal()),
+                             now: { Date(timeIntervalSince1970: 1_790_000_000) })
         let window = RealClick.host(view, size: CGSize(width: 1100, height: 720))
         var reached: Set<Destination> = []
         // The title bar, the card and the rows, and not the foot, whose words

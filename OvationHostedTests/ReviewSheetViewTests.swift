@@ -139,7 +139,8 @@ struct ReviewSheetViewTests {
         mainAddress: String = "booker@example.com", overrideAddress: String? = nil
     ) throws -> (ReviewSheet, ReviewSheetPresenter) {
         let presenter = try ReviewSampleWorld.presenter(mainAddress: mainAddress,
-                                                        overrideAddress: overrideAddress)
+                                                        overrideAddress: overrideAddress,
+                                                        now: { Date(timeIntervalSince1970: 1_789_000_000) })
         return (ReviewSheet(presenter: presenter, close: {}), presenter)
     }
 }

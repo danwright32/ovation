@@ -51,7 +51,7 @@ struct BookingDraftCommandTests {
     private static func press(_ command: BookingDraftCommand, container: ModelContainer?,
                               problems: ProblemsStore) async {
         await withCheckedContinuation { resumed in
-            command.press(now: Date(), container: container, problems: problems) {
+            command.press(clock: { Date(timeIntervalSince1970: 1_794_531_600) }, container: container, problems: problems) {
                 resumed.resume()
             }
         }
@@ -238,7 +238,7 @@ struct BookingDraftCommandTests {
         let started = Date(timeIntervalSince1970: 1_794_531_600)
         #expect(command.elapsed(now: started) == nil)
 
-        command.press(now: started, container: try OvationSchema.container(inMemory: true),
+        command.press(clock: { started }, container: try OvationSchema.container(inMemory: true),
                       problems: Self.problems())
 
         // Read while it is running, before the press's own task resumes.
@@ -246,6 +246,33 @@ struct BookingDraftCommandTests {
         #expect(command.mayRun == false)
         #expect(command.whyItCannotRun(container: try OvationSchema.container(inMemory: true))?
                     .contains("has not finished") == true)
+    }
+
+    @Test("a finished press is stamped by the clock it was handed, read again when it finishes")
+    func afinishedPressReadsItsClock() async throws {
+        let command = BookingDraftCommand(launchCutoff: try Self.launchedEarlier(), queue: try Self.directory(holding: [:]))
+        let started = Date(timeIntervalSince1970: 1_794_531_600)
+        let readings = ClockReadings(started, started.addingTimeInterval(60))
+        let container = try OvationSchema.container(inMemory: true)
+
+        await withCheckedContinuation { resumed in
+            command.press(clock: { readings.next() }, container: container, problems: Self.problems()) {
+                resumed.resume()
+            }
+        }
+
+        guard case .finished(let at, _) = command.progress else {
+            Issue.record("expected a finished press, got \(command.progress)")
+            return
+        }
+        #expect(at == started.addingTimeInterval(60))
+    }
+
+    @MainActor
+    final class ClockReadings {
+        private var left: [Date]
+        init(_ readings: Date...) { left = readings }
+        func next() -> Date { left.count > 1 ? left.removeFirst() : left[0] }
     }
 
     // MARK: the launch cutoff (ovation#655, PRD 1d)
