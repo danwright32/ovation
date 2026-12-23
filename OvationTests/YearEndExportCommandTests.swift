@@ -284,6 +284,28 @@ struct YearEndExportCommandTests {
         #expect(view.said == "Exporting the year. 7s so far.")
     }
 
+    @MainActor
+    @Test("a finished export is stamped by the clock it was handed, read again when it finishes")
+    func afinishedExportReadsItsClock() async throws {
+        let command = try Harness().command()
+        let readings = BookingDraftCommandTests.ClockReadings(Self.now, Self.now.addingTimeInterval(60))
+        let container = try OvationSchema.container(inMemory: true)
+
+        await withCheckedContinuation { resumed in
+            command.press(clock: { readings.next() },
+                          container: container,
+                          problems: ProblemsStore(journal: InMemoryProblemsJournal())) {
+                resumed.resume()
+            }
+        }
+
+        guard case .finished(_, let at) = command.progress else {
+            Issue.record("expected a finished export, got \(command.progress)")
+            return
+        }
+        #expect(at == Self.now.addingTimeInterval(60))
+    }
+
     private struct Harness {
         let directory: URL
 
