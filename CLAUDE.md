@@ -72,6 +72,15 @@ header says what it runs in what order and why each stop is a 2.
   copied verbatim into `vendor/design-rounds/`, so CI measures them too, and refuses while a copy
   differs from the skill's file, naming the `cp` that refreshes it. To change a settled design,
   run make-settled.py again and copy the result in.
+- **The invoice screen has one drawing** (ovation#1178, ovation#1175):
+  `OvationHostedTests/DesignScore/InvoiceScreen/drawing.js`, with `drawing.css`. A settled design
+  that shows the invoice builds a model, calls `InvoiceDrawing.screen`, and draws only its own
+  panel. Settle it with `python3 OvationHostedTests/DesignScore/InvoiceScreen/settle.py
+  <its settled.json> <out.html>`, never make-settled.py directly, then copy it in with `cp`.
+  The settled designs check refuses a design that draws any part of the invoice itself, or one
+  made from an older drawing or hours rule. Dan's decisions for the screen are cases in
+  `InvoiceScreen/drawing.cases.js`, so change the drawing and its cases together, then remake
+  every design the check names.
 - Each screen needs its settled file (`docs/design/settled/<screen>.html` by default), its round's
   materials in `OvationHostedTests/DesignScore/<Screen>/` (the spec, builder, fixture and chrome
   picture, kept out of the test bundle by `project.yml`), and a hosted suite named
