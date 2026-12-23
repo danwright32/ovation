@@ -2,35 +2,30 @@
 // any run; this decides each one from what it read. Built and run by
 // scripts/measure-sent-match.sh, whose header says how to call it.
 //
-// THE SEARCH AND THE JUDGMENT ARE THE APP'S. `SentFolderMatch.read` is compiled from
-// the app's own file (a symlink beside this one), so a mark met here is met by the code
-// the hourly check runs, not by a neighbor of it.
+// THE SEARCH AND THE JUDGMENT ARE THE APP'S, compiled from the app's own files (symlinks
+// beside this one): `SentFolderMatch.read` for a first send, `readCorrection` for a
+// correction, `UnconfirmedResends.read` for a reminder or a copy. So a mark met here is met
+// by the code the hourly check runs, not by a neighbor of it.
 //
-// IT ALSO MEASURES A CORRECTION'S OWN SEARCH (ovation#1002, Dan's Q4 on ovation#952), given
-// invoices Ovation sent a correction for: `SentFolderMatch.readCorrection`, the search the
-// hourly check settles a lost correction by. Every mark met with those given records a second
-// pass, the one that search waits on; with none given it is not measured and not recorded.
+// ONE PASS PER KIND OF EMAIL (Dan, ovation#41, 2026-12-18 and 2026-12-21). First sends are
+// measured on every run; corrections, reminders and copies only where invoices Ovation sent
+// one of are given. A pass names the marks it was judged against, and the app counts one
+// that lacks a mark it asks for as no pass.
 //
 // IT READS GMAIL ONLY. It asks Google for gmail.readonly alone, it opens no browser, and
-// it writes nothing to Ovation's store or to Gmail. It changes only these: the sign in's
-// own token file, when Google hands back a fresh access token, exactly as the app does on
-// every read, and, when every mark is met and on nothing less, the setting that lets the
-// app's hourly check record what it finds (`SentMatchProbePass`, ovation#45) and, where
-// corrected invoices were given, the one that lets it settle a lost correction.
+// it writes nothing to Ovation's store or to Gmail. It changes only the sign in's own token
+// file, when Google hands back a fresh access token, exactly as the app does on every read,
+// and, when every mark is met and on nothing less, the passes (`SentMatchProbePass`).
 //
-// THE PASS IS READ BACK BY ANOTHER PROCESS before it is reported as recorded. This
-// process's own defaults answer with the value it set even when the write never landed,
-// which was measured in a folder it could not write; `defaults read` answers from what
-// was stored.
+// A PASS IS READ BACK BY ANOTHER PROCESS before it is reported as recorded. This process's
+// own defaults answer with the value it set even when the write never landed, which was
+// measured in a folder it could not write; `defaults read` answers from what was stored.
 //
-// IT PRINTS IDS AND BOOLEANS. Each message is fetched restricted to its id, labelIds,
-// internalDate and its To, Cc and Bcc headers (`GmailRESTMailbox`), which the app
-// compares with a client's addresses (ovation#1017). The match reads them here too,
-// and hands the probe only whether a sent message carried one that could be read.
-// Nothing here prints even the rest beyond the booleans the doc names, so no
-// subject, address or snippet can reach a terminal (docs/PRIVACY-FLOOR.md).
-// scripts/test-output-privacy.sh drives it with a client name planted in a message
-// Gmail should never have returned.
+// IT PRINTS IDS AND BOOLEANS (docs/PRIVACY-FLOOR.md). A message is fetched restricted to its
+// id, labelIds, internalDate and To, Cc and Bcc headers, and one that may be a reminder or a
+// copy also to its thread, Subject and Message-ID, as the app fetches it. Those are compared
+// and dropped, so no subject or address can reach a terminal.
+// scripts/test-output-privacy.sh drives it with a client name planted in both.
 //
 // A RUN THAT COULD NOT READ GMAIL JUDGES NOTHING. Any reading that failed, partway or at
 // the start, ends the run with exit 3 and no marks, because a mark judged on the numbers
@@ -39,7 +34,7 @@
 // OVATION_SENT_MATCH_FIXTURE and OVATION_SENT_MATCH_CREDENTIALS_DIR are test seams, for
 // scripts/test-measure-sent-match.sh: a file standing in for Gmail, and a folder standing
 // in for the app's sign in. OVATION_SENT_MATCH_PASS_DOMAIN names the defaults domain the
-// pass goes to in place of the installed app's, and a run using either of the other two
+// passes go to in place of the installed app's, and a run using either of the other two
 // must name it, so no run over a stand in can record a pass for the installed app. None
 // is needed to run it for real.
 import BackstageGoogle
@@ -54,7 +49,6 @@ enum ProbeExit: Int32 {
     case passNotRecorded = 5
 }
 
-/// Why the probe stopped short of judging, in the sentence it prints.
 struct Refusal: Error {
     let sentence: String
     init(_ sentence: String) { self.sentence = sentence }
@@ -66,71 +60,98 @@ func finish(_ code: ProbeExit, refusal: String? = nil) -> Never {
 }
 
 let usage = """
-Usage: scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
-                                     [--corrected <numbers>]
-       Each list is invoice numbers separated by commas, or "" for none. Every flag is
-       given once, --corrected may be left out, and no number is in two lists.
+Usage: scripts/measure-sent-match.sh --ovation <numbers> --not-sent <numbers>
+                                     [--corrected <numbers>] [--reminded <numbers>] [--copied <numbers>]
+       Each list is invoice numbers separated by commas, or "" for none. The first two are
+       needed and the others may be left out. Each flag is given once.
 """
 
-/// Invoices Ovation sent a correction for that went (ovation#1002). Optional: with
-/// none, a correction's own search is not measured and its pass is not recorded.
-let correctedFlag = "--corrected"
-let correctedTitle = "CORRECTED BY OVATION"
-
-// MARK: the three lists
-
 enum ProbeList: CaseIterable {
-    case outside, ovation, notSent
+    case ovation, notSent, corrected, reminded, copied
+
+    static let needed: [ProbeList] = [.ovation, .notSent]
 
     var flag: String {
         switch self {
-        case .outside: "--outside"
         case .ovation: "--ovation"
         case .notSent: "--not-sent"
+        case .corrected: "--corrected"
+        case .reminded: "--reminded"
+        case .copied: "--copied"
         }
     }
 
     var title: String {
         switch self {
-        case .outside: "SENT FROM OUTSIDE OVATION"
         case .ovation: "SENT BY OVATION"
         case .notSent: "KNOWN NOT SENT"
+        case .corrected: "CORRECTED BY OVATION"
+        case .reminded: "REMINDED BY OVATION"
+        case .copied: "COPIED BY OVATION"
         }
     }
 
-    /// The doc's Enough cases mark.
     var fewestCases: Int {
         switch self {
-        case .outside: 3
         case .ovation: 2
         case .notSent: 3
+        case .corrected, .reminded, .copied: 0
+        }
+    }
+
+    var isAResend: Bool { self == .reminded || self == .copied }
+}
+
+extension SentMatchKind {
+    var list: ProbeList {
+        switch self {
+        case .firstSend: .ovation
+        case .correction: .corrected
+        case .reminder: .reminded
+        case .copy: .copied
+        }
+    }
+
+    var plural: String {
+        switch self {
+        case .firstSend: "first sends"
+        case .correction: "corrections"
+        case .reminder: "reminders"
+        case .copy: "copies"
+        }
+    }
+
+    var subjectBeginnings: [String] {
+        switch self {
+        case .firstSend, .correction: []
+        case .reminder: ["Re: ", "Reminder: "]
+        case .copy: ["Copy: "]
         }
     }
 }
 
-struct GivenLists {
-    let lists: [ProbeList: [Int64]]
-    /// The corrected invoices, empty where none were given.
-    let corrected: [Int64]
+extension SentMatchMark {
+    var title: String {
+        let words = rawValue.replacingOccurrences(of: "-", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
 }
 
+typealias GivenLists = [ProbeList: [Int64]]
+
 func parse(_ arguments: [String]) -> Result<GivenLists, Refusal> {
-    var lists: [ProbeList: [Int64]] = [:]
-    var corrected: [Int64]?
+    var lists: GivenLists = [:]
     var remaining = arguments[...]
     while let flag = remaining.popFirst() {
-        let list = ProbeList.allCases.first(where: { $0.flag == flag })
-        guard list != nil || flag == correctedFlag else {
+        guard let list = ProbeList.allCases.first(where: { $0.flag == flag }) else {
             let place = arguments.count - remaining.count
-            return .failure(Refusal("Argument \(place) is not one of --outside, --ovation, --not-sent or --corrected."))
+            let known = ProbeList.allCases.map(\.flag).joined(separator: ", ")
+            return .failure(Refusal("Argument \(place) is not one of \(known)."))
         }
-        let givenBefore = list.map { lists[$0] != nil } ?? (corrected != nil)
-        guard !givenBefore else { return .failure(Refusal("\(flag) was given twice.")) }
+        guard lists[list] == nil else { return .failure(Refusal("\(flag) was given twice.")) }
         guard let value = remaining.popFirst() else { return .failure(Refusal("\(flag) needs a list of numbers.")) }
         var numbers: [Int64] = []
         if !value.isEmpty {
-            // A REFUSAL NAMES THE ENTRY BY ITS PLACE, never its text: what was typed in
-            // place of a number could be anything, a client's name included.
             for (place, part) in value.split(separator: ",", omittingEmptySubsequences: false).enumerated() {
                 let text = part.trimmingCharacters(in: .whitespaces)
                 guard let number = Int64(text), number > 0, text.allSatisfy(\.isASCII) else {
@@ -139,24 +160,35 @@ func parse(_ arguments: [String]) -> Result<GivenLists, Refusal> {
                 numbers.append(number)
             }
         }
-        if let list { lists[list] = numbers } else { corrected = numbers }
+        lists[list] = numbers
     }
-    for list in ProbeList.allCases where lists[list] == nil {
+    for list in ProbeList.needed where lists[list] == nil {
         return .failure(Refusal("\(list.flag) is missing. Give \"\" where there are none."))
     }
-    var seen: Set<Int64> = []
-    for number in ProbeList.allCases.flatMap({ lists[$0] ?? [] }) + (corrected ?? []) {
-        guard seen.insert(number).inserted else {
-            return .failure(Refusal("Invoice \(number) is given twice, and one invoice cannot be in two lists."))
-        }
-    }
-    return .success(GivenLists(lists: lists, corrected: corrected ?? []))
+    return lists.contradiction.map { .failure(Refusal($0)) } ?? .success(lists)
 }
 
-// MARK: where Gmail is read from
+extension GivenLists {
+    var contradiction: String? {
+        let never = Set(self[.notSent] ?? [])
+        var firstSends: Set<Int64> = []
+        for list in ProbeList.allCases {
+            var here: Set<Int64> = []
+            for number in self[list] ?? [] {
+                if !here.insert(number).inserted { return "Invoice \(number) is given twice in \(list.flag)." }
+                if list != .notSent, never.contains(number) {
+                    return "Invoice \(number) cannot be both known not sent and in \(list.flag)."
+                }
+                if !list.isAResend, !firstSends.insert(number).inserted {
+                    return "Invoice \(number) was corrected, so it cannot also be in --ovation, which shows a "
+                        + "correction's search finds nothing for an invoice never corrected."
+                }
+            }
+        }
+        return nil
+    }
+}
 
-/// The only scope the probe asks for, one the app is approved for
-/// (`OvationGmail.approvedScopes`; test-measure-sent-match.sh holds the two together).
 let readScope = "https://www.googleapis.com/auth/gmail.readonly"
 
 let noSignIn = "COULD NOT RUN: Ovation has no Gmail sign in that can read mail, so nothing was judged. "
@@ -186,16 +218,21 @@ func mailbox(environment: [String: String]) -> Result<any GmailMailboxReading, R
     return .success(GmailRESTMailbox(token: { try await manager.validAccessToken() }))
 }
 
-/// Gmail as a file, for the suite. Searches are keyed by invoice number and answered only
-/// for the app's own query for that number, an invoice's under "searches" and a
-/// correction's under "correctionSearches", so a probe searching anything else finds nothing.
 struct FixtureMailbox: GmailMailboxReading {
     enum Search: Sendable {
         case found(ids: [String], hasMore: Bool)
         case fails(GmailReadFailure)
+
+        init(_ value: [String: Any]) {
+            switch value["fail"] {
+            case let status as Int: self = .fails(.answered(status: status))
+            case let word as String where word == "unreachable": self = .fails(.unreachable)
+            case let word as String where word == "unreadable": self = .fails(.unreadable)
+            default: self = .found(ids: (value["ids"] as? [String]) ?? [], hasMore: (value["hasMore"] as? Bool) ?? false)
+            }
+        }
     }
 
-    /// Every search answered, by the app's own query.
     let searches: [String: Search]
     let messages: [String: Data]
 
@@ -204,36 +241,27 @@ struct FixtureMailbox: GmailMailboxReading {
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return .failure(Refusal("COULD NOT RUN: the fixture mailbox at \(path) could not be read."))
         }
+        let given = (root["messages"] as? [String: [String: Any]]) ?? [:]
         var searches: [String: Search] = [:]
-        let kinds: [(field: String, query: (Int64) -> String)] = [
-            ("searches", SentFolderMatch.query(for:)), ("correctionSearches", SentFolderMatch.correctionQuery(for:)),
-        ]
-        for kind in kinds {
-            for (key, value) in (root[kind.field] as? [String: [String: Any]]) ?? [:] {
-                guard let number = Int64(key) else { continue }
-                let query = kind.query(number)
-                switch value["fail"] {
-                case let status as Int: searches[query] = .fails(.answered(status: status))
-                case let word as String where word == "unreachable": searches[query] = .fails(.unreachable)
-                case let word as String where word == "unreadable": searches[query] = .fails(.unreadable)
-                default:
-                    searches[query] = .found(ids: (value["ids"] as? [String]) ?? [],
-                                             hasMore: (value["hasMore"] as? Bool) ?? false)
-                }
-            }
+        for (key, value) in (root["searches"] as? [String: [String: Any]]) ?? [:] {
+            if let number = Int64(key) { searches[SentFolderMatch.query(for: number)] = Search(value) }
         }
-        var messages: [String: Data] = [:]
-        for (id, value) in (root["messages"] as? [String: Any]) ?? [:] {
-            messages[id] = try? JSONSerialization.data(withJSONObject: value)
+        for (key, value) in (root["correctionSearches"] as? [String: [String: Any]]) ?? [:] {
+            if let number = Int64(key) { searches[SentFolderMatch.correctionQuery(for: number)] = Search(value) }
         }
-        return .success(FixtureMailbox(searches: searches, messages: messages))
+        for (id, value) in (root["resendSearches"] as? [String: [String: Any]]) ?? [:] {
+            guard let message = given[id], let number = (value["number"] as? NSNumber)?.int64Value,
+                  let resend = SentResend(message, id: id, kind: .reminder, number: number) else { continue }
+            searches[UnconfirmedResends.query(for: resend.asIfItsAnswerWereLost)] = Search(value)
+        }
+        return .success(FixtureMailbox(
+            searches: searches,
+            messages: given.compactMapValues { try? JSONSerialization.data(withJSONObject: $0) }))
     }
 
     func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {
-        guard let entry = searches[query] else {
-            return SentFolderSearchPage(messageIDs: [], hasMore: false)
-        }
-        switch entry {
+        switch searches[query] {
+        case nil: return SentFolderSearchPage(messageIDs: [], hasMore: false)
         case .fails(let failure): throw failure
         case .found(let ids, let hasMore):
             return SentFolderSearchPage(messageIDs: Array(ids.prefix(maxResults)),
@@ -245,11 +273,60 @@ struct FixtureMailbox: GmailMailboxReading {
         guard let data = messages[id] else { throw GmailReadFailure.answered(status: 404) }
         return data
     }
+
+    func messageForAResend(_ id: String) async throws -> Data { try await message(id) }
 }
 
-// MARK: reading and judging
+struct SentResend: Sendable {
+    let id: String
+    let subject: String
+    let asIfItsAnswerWereLost: ResendToCheck
 
-/// A reading Gmail did not finish, which says nothing about the invoice.
+    init?(_ message: [String: Any], id: String, kind: SentMatchKind, number: Int64) {
+        guard GmailSentStatus.wasSentByUser(message), let at = SentFolderMatch.moment(of: message),
+              let recipients = SentFolderMatch.recipients(of: message),
+              let subject = UnconfirmedResends.header("Subject", of: message) else { return nil }
+        self.id = id
+        self.subject = subject
+        asIfItsAnswerWereLost = ResendToCheck(
+            kind: kind, row: UUID(), number: number, recipients: recipients, subject: subject, since: at,
+            threadAskedFor: subject.hasPrefix("Re: ") ? message["threadId"] as? String : nil,
+            recorded: [], unidentifiedNearby: false, recordedGmailIDs: .none)
+    }
+}
+
+struct ResendSearch: Sendable {
+    let kind: SentMatchKind
+    let number: Int64
+    var inSent: [String] = []
+    var foundAgain: [String] = []
+
+    static func read(_ kind: SentMatchKind, number: Int64,
+                     from reader: any GmailMailboxReading) async -> Result<ResendSearch, Refusal> {
+        var search = ResendSearch(kind: kind, number: number)
+        do {
+            let page = try await reader.search(SentFolderMatch.query(for: number),
+                                               maxResults: SentFolderMatch.candidatesRead)
+            for id in page.messageIDs {
+                let answer = try JSONSerialization.jsonObject(with: await reader.messageForAResend(id))
+                guard let message = answer as? [String: Any],
+                      let resend = SentResend(message, id: id, kind: kind, number: number),
+                      kind.subjectBeginnings.contains(where: resend.subject.hasPrefix) else { continue }
+                search.inSent.append(id)
+                switch await UnconfirmedResends.read(resend.asIfItsAnswerWereLost, from: reader) {
+                case .matches(let matches):
+                    if matches.contains(where: { $0.gmailMessageID == id }) { search.foundAgain.append(id) }
+                case .stopped(.cannotTell(let why)): return .failure(Refusal(why))
+                case .stopped: return .failure(Refusal("Gmail could not be reached"))
+                }
+            }
+            return .success(search)
+        } catch {
+            return .failure(Refusal("Gmail could not be read"))
+        }
+    }
+}
+
 func failedToRead(_ verdict: SentFolderVerdict) -> String? {
     switch verdict {
     case .mailboxUnreachable: return "Gmail could not be reached, or would not let the probe read"
@@ -261,9 +338,6 @@ func failedToRead(_ verdict: SentFolderVerdict) -> String? {
     }
 }
 
-/// What the reading came to. NOT WHAT THE APP WOULD RECORD: the app also ignores a
-/// sent message that was not addressed to the invoice's client, and the probe asks
-/// about nobody.
 func cameTo(_ verdict: SentFolderVerdict) -> String {
     switch verdict {
     case .sentByUser: "sent"
@@ -278,15 +352,12 @@ func cameTo(_ verdict: SentFolderVerdict) -> String {
 
 func yes(_ value: Bool) -> String { value ? "yes" : "no" }
 
-/// A sent message's recipients, which a message not accepted as sent is never asked.
 func read(_ value: Bool?) -> String { value.map(yes) ?? "not asked" }
 
-func list(_ numbers: [Int64]) -> String {
-    numbers.isEmpty ? "none" : numbers.map { String($0) }.joined(separator: ", ")
-}
+func list(_ numbers: [Int64]) -> String { list(numbers.map { String($0) }) }
 
-/// Where a full pass is recorded: the installed app's own domain, unless a run names
-/// another. A run over a stand in for Gmail or for the sign in must name one.
+func list(_ words: [String]) -> String { words.isEmpty ? "none" : words.joined(separator: ", ") }
+
 func passDomain(environment: [String: String]) -> Result<String, Refusal> {
     if let named = environment["OVATION_SENT_MATCH_PASS_DOMAIN"], !named.isEmpty { return .success(named) }
     if environment["OVATION_SENT_MATCH_FIXTURE"] != nil || environment["OVATION_SENT_MATCH_CREDENTIALS_DIR"] != nil {
@@ -296,13 +367,10 @@ func passDomain(environment: [String: String]) -> Result<String, Refusal> {
     return .success(SentMatchProbePass.shippingDomain)
 }
 
-/// Records a pass, then reads it back through `defaults`, as another process would:
-/// the invoices' pass, or with `forCorrections` the pass a lost correction waits on.
-func recordThePass(in domain: String, forCorrections: Bool = false) -> Bool {
-    guard let defaults = UserDefaults(suiteName: domain) else { return false }
-    let pass = SentMatchProbePass(defaults: defaults)
-    let key = forCorrections ? SentMatchProbePass.correctionsKey : SentMatchProbePass.key
-    if forCorrections { pass.recordForCorrections(at: Date()) } else { pass.record(at: Date()) }
+func recordThePass(for kind: SentMatchKind, met marks: Set<SentMatchMark>, in domain: String) -> Bool {
+    guard let defaults = UserDefaults(suiteName: domain),
+          SentMatchProbePass(defaults: defaults).record(kind, met: marks, at: Date()) else { return false }
+    let key = SentMatchProbePass.key(for: kind)
     defaults.synchronize()
     guard let written = defaults.object(forKey: key) as? String else { return false }
     let reading = Process()
@@ -318,168 +386,201 @@ func recordThePass(in domain: String, forCorrections: Bool = false) -> Bool {
         && readBack.trimmingCharacters(in: .whitespacesAndNewlines) == written
 }
 
-@MainActor
-func run() async -> Never {
-    let lists: [ProbeList: [Int64]]
-    let corrected: [Int64]
-    switch parse(Array(CommandLine.arguments.dropFirst())) {
-    case .success(let parsed):
-        lists = parsed.lists
-        corrected = parsed.corrected
-    case .failure(let problem): finish(.usedWrongly, refusal: "USED WRONGLY: \(problem.sentence)\n\(usage)")
+struct FolderSearch: Sendable {
+    let list: ProbeList
+    let forItsCorrection: Bool
+    let reading: SentFolderReading
+
+    var number: Int64 { reading.number }
+    var findsASentMessage: Bool { reading.candidates.contains(where: \.acceptedAsSent) }
+
+    static func read(_ list: ProbeList, number: Int64, forItsCorrection: Bool,
+                     from reader: any GmailMailboxReading) async -> Result<FolderSearch, Refusal> {
+        let reading = forItsCorrection
+            ? await SentFolderMatch.readCorrection(number: number, addressedTo: .notJudged, within: nil,
+                                                   recorded: .none, from: reader)
+            : await SentFolderMatch.read(number: number, addressedTo: .notJudged, within: nil,
+                                         recorded: .none, from: reader)
+        if let failure = failedToRead(reading.verdict) { return .failure(Refusal(failure)) }
+        return .success(FolderSearch(list: list, forItsCorrection: forItsCorrection, reading: reading))
     }
-    let domain: String
-    switch passDomain(environment: ProcessInfo.processInfo.environment) {
-    case .success(let named): domain = named
-    case .failure(let problem): finish(.usedWrongly, refusal: "USED WRONGLY: \(problem.sentence)")
+}
+
+struct Judgment {
+    let lists: GivenLists
+    let folder: [FolderSearch]
+    let resends: [ResendSearch]
+
+    var measured: [SentMatchKind] {
+        SentMatchKind.allCases.filter { $0 == .firstSend || !(lists[$0.list] ?? []).isEmpty }
     }
 
-    let reader: any GmailMailboxReading
-    switch mailbox(environment: ProcessInfo.processInfo.environment) {
-    case .success(let made): reader = made
-    case .failure(let refusal): finish(.couldNotRun, refusal: refusal.sentence)
+    var candidates: [SentFolderCandidate] { folder.flatMap(\.reading.candidates) }
+
+    var short: [ProbeList] { ProbeList.needed.filter { (lists[$0] ?? []).count < $0.fewestCases } }
+
+    var draftsSeen: Int { candidates.filter(\.carriesDraft).count }
+
+    func firstSends(_ list: ProbeList, found: Bool) -> [Int64] {
+        folder.filter { !$0.forItsCorrection && $0.list == list && $0.findsASentMessage == found }.map(\.number)
     }
 
-    var readings: [(list: ProbeList, reading: SentFolderReading)] = []
-    for list in ProbeList.allCases {
-        for number in lists[list] ?? [] {
-            // NOBODY IN PARTICULAR. The app also ignores a sent message not addressed
-            // to the invoice's client (ovation#1017); the probe is given numbers and
-            // reads no store, so it knows no client. What it can judge of that is
-            // whether each sent message came back with a recipient at all.
-            let reading = await SentFolderMatch.read(number: number, addressedTo: .notJudged,
-                                                     recorded: .none, from: reader)
-            if let failure = failedToRead(reading.verdict) {
-                finish(.couldNotRun, refusal: "COULD NOT RUN: \(failure) while reading invoice \(number), "
-                    + "so nothing was judged and no mark is reported as met.")
-            }
-            readings.append((list, reading))
+    func resendsNotFoundAgain(_ kind: SentMatchKind) -> [Int64] {
+        resends.filter { $0.kind == kind && $0.foundAgain.isEmpty }.map(\.number)
+    }
+
+    func judge(_ mark: SentMatchMark) -> (met: Bool, detail: String) {
+        switch mark {
+        case .found:
+            let missed = firstSends(.ovation, found: false)
+            return (missed.isEmpty, "missed: \(list(missed))")
+        case .noFalsePositives:
+            let accepted = firstSends(.notSent, found: true)
+            return (accepted.isEmpty, "accepted as sent: \(list(accepted))")
+        case .draftsRefused:
+            let accepted = candidates.filter { $0.carriesDraft && $0.acceptedAsSent }.map(\.messageID)
+            return (accepted.isEmpty, "accepted: \(list(accepted))")
+        case .draftsSeen:
+            return (draftsSeen > 0, draftsSeen > 0
+                ? "\(draftsSeen)" : "no candidate carried DRAFT; make the draft control and run again")
+        case .labelsPresent:
+            let without = candidates.filter { !$0.hasLabelIds }.map(\.messageID)
+            return (without.isEmpty, "without labelIds: \(list(without))")
+        case .recipientsPresent:
+            let without = candidates.filter { $0.recipientsRead == false }.map(\.messageID)
+            return (without.isEmpty, "sent with no recipient it could read: \(list(without))")
+        case .enoughCases:
+            let gaps = short.map { "\((lists[$0] ?? []).count) of \($0.fewestCases) \($0.title)" }
+            return (gaps.isEmpty, gaps.isEmpty ? "all" : gaps.joined(separator: "; "))
+        case .correctionFound:
+            let missed = folder.filter { $0.list == .corrected && !$0.findsASentMessage }.map(\.number)
+            return (missed.isEmpty, "missed: \(list(missed))")
+        case .correctionToldApart:
+            let confused = folder
+                .filter { $0.forItsCorrection && $0.list != .corrected && $0.findsASentMessage }.map(\.number)
+            return (confused.isEmpty,
+                    "never corrected, yet the correction search accepted a message as sent: \(list(confused))")
+        case .reminderFound:
+            let missed = resendsNotFoundAgain(.reminder)
+            return (missed.isEmpty, "missed: \(list(missed))")
+        case .copyFound:
+            let missed = resendsNotFoundAgain(.copy)
+            return (missed.isEmpty, "missed: \(list(missed))")
         }
     }
+}
 
-    // A CORRECTION'S OWN SEARCH (ovation#1002), only where corrected invoices are
-    // given: for each of them, where it must find the correction, and for every
-    // invoice in the three lists, which were never corrected, where it must find
-    // nothing, so the first send cannot answer for a correction. The app also
-    // counts only a message sent after the correction's send began, to an address
-    // it went to; the probe knows neither, so it asks from any moment, about nobody.
-    var correctionReadings: [(title: String, wanted: Bool, reading: SentFolderReading)] = []
-    if !corrected.isEmpty {
-        let asked = corrected.map { (correctedTitle, true, $0) }
-            + ProbeList.allCases.flatMap { list in (lists[list] ?? []).map { (list.title, false, $0) } }
-        for (title, wanted, number) in asked {
-            let reading = await SentFolderMatch.readCorrection(number: number, addressedTo: .notJudged,
-                                                               sentSince: .distantPast, recorded: .none, from: reader)
-            if let failure = failedToRead(reading.verdict) {
-                finish(.couldNotRun, refusal: "COULD NOT RUN: \(failure) while reading the correction to invoice "
-                    + "\(number), so nothing was judged and no mark is reported as met.")
-            }
-            correctionReadings.append((title, wanted, reading))
-        }
-    }
-
+func whatEachSearchRead(_ judgment: Judgment) -> [String] {
     var out: [String] = []
-    let printed = readings.map { (heading: $0.list.title, reading: $0.reading) }
-        + correctionReadings.map { (heading: "CORRECTION SEARCH, \($0.title)", reading: $0.reading) }
-    for (heading, reading) in printed {
-        out.append("\(heading) \(reading.number): \(reading.candidates.count) candidates; "
-            + "with the addressee not judged, the reading came to: \(cameTo(reading.verdict))")
-        for candidate in reading.candidates {
+    for search in judgment.folder {
+        let heading = search.forItsCorrection ? "CORRECTION SEARCH, \(search.list.title)" : search.list.title
+        out.append("\(heading) \(search.number): \(search.reading.candidates.count) candidates; "
+            + "with the addressee not judged, the reading came to: \(cameTo(search.reading.verdict))")
+        for candidate in search.reading.candidates {
             out.append("  message \(candidate.messageID): labelIds \(yes(candidate.hasLabelIds)), "
                 + "SENT \(yes(candidate.carriesSent)), DRAFT \(yes(candidate.carriesDraft)), "
                 + "accepted as sent \(yes(candidate.acceptedAsSent)), "
                 + "recipients read \(read(candidate.recipientsRead))")
         }
     }
+    for search in judgment.resends {
+        out.append("\(search.kind.list.title) \(search.number): \(search.inSent.count) in Sent, "
+            + "found again by the app's own search: \(list(search.foundAgain))")
+    }
+    return out
+}
 
-    // NO CLOSURE IS PASSED IN: Xcode 26.6 refuses any closure parameter called from
-    // this nested function ("sending 'test' risks causing data races"), whether
-    // through filter or in a loop, while Xcode 27 accepts both.
-    func numbers(_ list: ProbeList, found wanted: Bool) -> [Int64] {
-        var matched: [Int64] = []
-        for item in readings where item.list == list
-            && item.reading.candidates.contains(where: \.acceptedAsSent) == wanted {
-            matched.append(item.reading.number)
+@MainActor
+func run() async -> Never {
+    let environment = ProcessInfo.processInfo.environment
+    let lists: GivenLists
+    switch parse(Array(CommandLine.arguments.dropFirst())) {
+    case .success(let given): lists = given
+    case .failure(let problem): finish(.usedWrongly, refusal: "USED WRONGLY: \(problem.sentence)\n\(usage)")
+    }
+    let domain: String
+    switch passDomain(environment: environment) {
+    case .success(let named): domain = named
+    case .failure(let problem): finish(.usedWrongly, refusal: "USED WRONGLY: \(problem.sentence)")
+    }
+    let reader: any GmailMailboxReading
+    switch mailbox(environment: environment) {
+    case .success(let made): reader = made
+    case .failure(let refusal): finish(.couldNotRun, refusal: refusal.sentence)
+    }
+
+    func stopped(_ refusal: Refusal, reading what: String) -> Never {
+        finish(.couldNotRun, refusal: "COULD NOT RUN: \(refusal.sentence) while reading \(what), "
+            + "so nothing was judged and no mark is reported as met.")
+    }
+
+    var folder: [FolderSearch] = []
+    for list in ProbeList.needed {
+        for number in lists[list] ?? [] {
+            switch await FolderSearch.read(list, number: number, forItsCorrection: false, from: reader) {
+            case .success(let search): folder.append(search)
+            case .failure(let refusal): stopped(refusal, reading: "invoice \(number)")
+            }
         }
-        return matched
     }
-    // EVERY CANDIDATE, a correction search's too, is held to the marks about drafts,
-    // labels and recipients: the app judges both searches' messages alike.
-    let candidates = printed.flatMap(\.reading.candidates)
-    let correctionsMissed = correctionReadings
-        .filter { $0.wanted && !$0.reading.candidates.contains(where: \.acceptedAsSent) }.map(\.reading.number)
-    let correctionsConfused = correctionReadings
-        .filter { !$0.wanted && $0.reading.candidates.contains(where: \.acceptedAsSent) }.map(\.reading.number)
-    let outsideMissed = numbers(.outside, found: false)
-    let controlMissed = numbers(.ovation, found: false)
-    let falsePositives = numbers(.notSent, found: true)
-    let draftsAccepted = candidates.filter { $0.carriesDraft && $0.acceptedAsSent }.map(\.messageID)
-    let draftsSeen = candidates.filter(\.carriesDraft).count
-    let unlabelled = candidates.filter { !$0.hasLabelIds }.map(\.messageID)
-    let withoutRecipients = candidates.filter { $0.recipientsRead == false }.map(\.messageID)
-    let short = ProbeList.allCases.filter { (lists[$0] ?? []).count < $0.fewestCases }
+    if !(lists[.corrected] ?? []).isEmpty {
+        for list in [ProbeList.corrected] + ProbeList.needed {
+            for number in lists[list] ?? [] {
+                switch await FolderSearch.read(list, number: number, forItsCorrection: true, from: reader) {
+                case .success(let search): folder.append(search)
+                case .failure(let refusal): stopped(refusal, reading: "the correction to invoice \(number)")
+                }
+            }
+        }
+    }
+    var resends: [ResendSearch] = []
+    for kind in [SentMatchKind.reminder, .copy] {
+        for number in lists[kind.list] ?? [] {
+            switch await ResendSearch.read(kind, number: number, from: reader) {
+            case .success(let search): resends.append(search)
+            case .failure(let refusal): stopped(refusal, reading: "the \(kind.rawValue) of invoice \(number)")
+            }
+        }
+    }
 
-    out.append("Totals")
+    let judgment = Judgment(lists: lists, folder: folder, resends: resends)
+    var out = whatEachSearchRead(judgment)
+
+    out.append("Given")
     for list in ProbeList.allCases {
-        let given = lists[list] ?? []
-        let foundSent = numbers(list, found: true).count
-        out.append("  \(list.title): \(given.count) given, \(foundSent) with a candidate accepted as sent")
+        out.append("  \(list.title): \((lists[list] ?? []).count)")
     }
-    out.append("  \(correctedTitle): \(corrected.count) given, "
-        + "\(corrected.count - correctionsMissed.count) whose correction search has a candidate accepted as sent")
-    out.append("  candidates: \(candidates.count), carrying DRAFT: \(draftsSeen), "
-        + "DRAFT accepted as sent: \(draftsAccepted.count), without labelIds: \(unlabelled.count), "
-        + "sent with no recipient it could read: \(withoutRecipients.count)")
 
+    let judged = SentMatchMark.allCases.filter { mark in
+        judgment.measured.contains { $0.requiredMarks.contains(mark) }
+    }
+    var met: Set<SentMatchMark> = []
     var missed: [String] = []
     var unmeasured: [String] = []
-    func mark(_ name: String, _ met: Bool, _ detail: String) {
-        out.append("  \(name): \(met ? "met" : "MISSED") (\(detail))")
-        if !met { missed.append(name) }
-    }
     out.append("Marks")
-    mark("Found outside Ovation", outsideMissed.isEmpty, "missed: \(list(outsideMissed))")
-    mark("Found, control", controlMissed.isEmpty, "missed: \(list(controlMissed))")
-    mark("No false positives", falsePositives.isEmpty, "accepted as sent: \(list(falsePositives))")
-    mark("Drafts refused", draftsAccepted.isEmpty,
-         "accepted: \(draftsAccepted.isEmpty ? "none" : draftsAccepted.joined(separator: ", "))")
-    mark("Labels present", unlabelled.isEmpty,
-         "without labelIds: \(unlabelled.isEmpty ? "none" : unlabelled.joined(separator: ", "))")
-    // THE APP COUNTS A SENT MESSAGE ONLY BY WHO IT WAS ADDRESSED TO, so a mailbox
-    // that hands sent messages back without their recipients is one it records
-    // nothing from, however well the rest is judged.
-    mark("Recipients present", withoutRecipients.isEmpty,
-         "sent with no recipient it could read: "
-            + "\(withoutRecipients.isEmpty ? "none" : withoutRecipients.joined(separator: ", "))")
-    if !corrected.isEmpty {
-        mark("Correction found", correctionsMissed.isEmpty, "missed: \(list(correctionsMissed))")
-        mark("Correction told apart", correctionsConfused.isEmpty,
-             "never corrected, yet the correction search accepted a message as sent: \(list(correctionsConfused))")
-    }
-    if draftsSeen == 0 {
-        out.append("  Drafts seen: UNMEASURED (no candidate carried DRAFT; make the draft control and run again)")
-        unmeasured.append("Drafts seen")
-    } else {
-        out.append("  Drafts seen: met (\(draftsSeen))")
-    }
-    if short.isEmpty {
-        out.append("  Enough cases: met")
-    } else {
-        let gaps = short.map { "\((lists[$0] ?? []).count) of \($0.fewestCases) \($0.title)" }
-        out.append("  Enough cases: UNMEASURED (\(gaps.joined(separator: "; ")))")
-        unmeasured.append("Enough cases")
+    for mark in judged {
+        let (isMet, detail) = judgment.judge(mark)
+        let needsMoreCases = mark == .draftsSeen || mark == .enoughCases
+        out.append("  \(mark.title): \(isMet ? "met" : needsMoreCases ? "UNMEASURED" : "MISSED") (\(detail))")
+        if isMet {
+            met.insert(mark)
+        } else if needsMoreCases {
+            unmeasured.append(mark.title)
+        } else {
+            missed.append(mark.title)
+        }
     }
 
     out.append("Reported, not judged")
-    let several = readings.filter { $0.reading.candidates.filter(\.acceptedAsSent).count > 1 }.map(\.reading.number)
-    let tooMany = readings.filter { $0.reading.verdict == .couldNotDetermine(.moreCandidatesThanRead) }
-        .map(\.reading.number)
+    let firstSearches = folder.filter { !$0.forItsCorrection }
+    let several = firstSearches.filter { $0.reading.candidates.filter(\.acceptedAsSent).count > 1 }.map(\.number)
+    let tooMany = firstSearches.filter { $0.reading.verdict == .couldNotDetermine(.moreCandidatesThanRead) }
+        .map(\.number)
     out.append("  numbers with more than one candidate accepted as sent: \(list(several))")
     out.append("  numbers with more matches than the app reads in one pass: \(list(tooMany))")
-    out.append("  who each sent message was addressed to: the probe knows no client, so a number "
-        + "found here is one the app records only where that message went to the invoice's client")
+    out.append("  who each first send and correction went to, and when it began: the app also counts only a "
+        + "message to an address that send went to, within ten minutes of it, and the probe knows neither")
 
-    // A MISSED MARK WINS OVER UNMEASURED: the miss is a finding whatever else is short.
     let code: ProbeExit
     if !missed.isEmpty {
         out.append("Result: A MARK MISSED (\(missed.joined(separator: ", ")))")
@@ -492,27 +593,20 @@ func run() async -> Never {
         code = .everyMarkMet
     }
     print(out.joined(separator: "\n"))
-    if code == .everyMarkMet {
-        guard recordThePass(in: domain) else {
-            finish(.passNotRecorded, refusal: "COULD NOT RECORD: every mark was met, but the pass could not "
-                + "be written where Ovation reads it, so Ovation still records nothing from Gmail. Run this again.")
+    guard code == .everyMarkMet else { finish(code) }
+
+    for kind in SentMatchKind.allCases {
+        guard judgment.measured.contains(kind) else {
+            print("Not measured: \(kind.plural), since no \(kind.list.flag) invoices were given, so Ovation "
+                + "still settles none of them from Gmail unless an earlier run measured them.")
+            continue
         }
-        print("Recorded the pass where Ovation reads it: from its next hourly check, Ovation records "
-            + "what it finds in Gmail.")
-        // A LOST CORRECTION WAITS ON A PASS THAT MEASURED ITS OWN SEARCH, so a run
-        // given no corrected invoice records only the invoices' pass, and says so.
-        if corrected.isEmpty {
-            print("Corrections: not measured, since no --corrected invoices were given, so Ovation still "
-                + "settles no lost correction from Gmail.")
-        } else {
-            guard recordThePass(in: domain, forCorrections: true) else {
-                finish(.passNotRecorded, refusal: "COULD NOT RECORD: every mark was met, but the corrections' pass "
-                    + "could not be written where Ovation reads it, so Ovation still settles no lost correction "
-                    + "from Gmail. Run this again.")
-            }
-            print("Recorded the corrections' pass where Ovation reads it: from its next hourly check, Ovation "
-                + "settles a lost correction it finds in Gmail.")
+        guard recordThePass(for: kind, met: met, in: domain) else {
+            finish(.passNotRecorded, refusal: "COULD NOT RECORD: every mark was met, but the pass for "
+                + "\(kind.plural) could not be written where Ovation reads it, so Ovation still settles none "
+                + "of them from Gmail. Run this again.")
         }
+        print("Recorded the pass for \(kind.plural) where Ovation reads it.")
     }
     finish(code)
 }

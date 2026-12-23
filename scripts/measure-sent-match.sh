@@ -1,40 +1,40 @@
 #!/bin/bash
-# Probe 6: can an invoice sent outside Ovation be found in Gmail and told apart from a draft.
+# Probe 6: can an email Ovation sent be found again in Gmail and told apart from a draft.
 #
-#     scripts/measure-sent-match.sh --outside <numbers> --ovation <numbers> --not-sent <numbers>
-#                                   [--corrected <numbers>]
+#     scripts/measure-sent-match.sh --ovation <numbers> --not-sent <numbers>
+#                                   [--corrected <numbers>] [--reminded <numbers>] [--copied <numbers>]
 #
-# ovation#41, for ovation#45's found in the mailbox route. The pass marks live in
-# docs/SENT-MATCH-PROBE.md and are fixed before any run. It is given three lists: invoices Dan
-# sent from Spark or Gmail itself, invoices Ovation sent, and numbered drafts that never went.
-# Each list is numbers separated by commas, or "" for none.
+# ovation#41, for the settle of a send that lost touch with Gmail (ovation#45). The pass marks live
+# in docs/SENT-MATCH-PROBE.md and are fixed before any run. It is given invoices Ovation sent and
+# numbers that never went, separated by commas, or "" for none.
 #
-# A FOURTH LIST, OPTIONAL, MEASURES A CORRECTION'S OWN SEARCH (ovation#1002): invoices Ovation
-# sent a correction for that went. With them, every mark met also records the pass the app's
-# hourly check waits on before it settles a lost correction from Gmail; without them that pass
-# is not recorded, and the run says so.
+# IT MEASURES OVATION'S OWN SENDS ONLY (Dan, 2026-12-16): he never sends an invoice from outside
+# Ovation, so there is no list of those.
 #
-# IT RUNS THE APP'S OWN MATCH. The Swift package in scripts/measure-sent-match/ compiles
-# Ovation/Mail/SentFolderMatch.swift through a symlink, never a copy, so a mark met here is met
-# by the code the hourly check runs. A copy would go on passing while the app's file moved on.
+# EACH OPTIONAL LIST MEASURES ONE MORE SEARCH: a correction's (ovation#1002), a reminder's and a
+# copy's (ovation#1150, Dan, 2026-12-21), given invoices Ovation sent one of. Without a list that
+# search is not measured, its pass is not recorded, and the run says so.
+#
+# IT RUNS THE APP'S OWN MATCH. The Swift package in scripts/measure-sent-match/ compiles the app's
+# match files through symlinks, never copies, so a mark met here is met by the code the hourly
+# check runs. A copy would go on passing while the app's file moved on.
 #
 # IT READS GMAIL ONLY. It asks Google for gmail.readonly alone, through the sign in the app
 # already holds, and never opens a browser or writes to Ovation's store or to Gmail. With no sign in that
 # can read mail, which is every grant made before ovation#45 approved that scope, it says so and
 # exits 3: the next Send from Ovation asks Dan to sign in again.
 #
-# EVERY MARK MET, AND NOTHING LESS, RECORDS THE PASS where the installed app reads it, its own
-# defaults domain (ovation#45): until then the app's hourly Gmail check records nothing. The
-# pass is read back by another process before the probe says it was recorded.
+# EVERY MARK MET, AND NOTHING LESS, RECORDS A PASS for each kind of email it measured, where the
+# installed app reads it, its own defaults domain (ovation#45): until then the app settles no lost
+# send of that kind. Each pass names the marks it was judged against, and is read back by another
+# process before the probe says it was recorded.
 #
 # IT PRINTS IDS AND BOOLEANS, never a subject, address or snippet (docs/PRIVACY-FLOOR.md), and
 # scripts/test-output-privacy.sh holds it to that.
 #
-# IT DOES NOT JUDGE WHO A MESSAGE WAS ADDRESSED TO. The app also ignores a sent message not
-# addressed to the invoice's client (ovation#1017), from the To, Cc and Bcc headers the same
-# request returns. The probe is given numbers and reads no store, so it knows no client: a
-# number it reports as sent is one the app records as sent only where that message went to
-# the client.
+# IT DOES NOT JUDGE WHO A FIRST SEND WAS ADDRESSED TO, OR WHEN. The app also ignores a sent message
+# that did not go to an address the lost send went to (ovation#1017), or that went more than ten
+# minutes after it began. The probe is given numbers and reads no store, so it knows neither.
 #
 # BUILT ON EVERY RUN, into a cache outside the repository, at the backstage revision the
 # committed Package.resolved pins and no other (--force-resolved-versions), so a moved tag cannot
@@ -49,15 +49,15 @@
 #   3  could not run: Gmail could not be read, there is no sign in, or the probe did not build,
 #      so nothing was judged
 #   4  used wrongly: an argument is missing or malformed, or a run over a stand in names no
-#      domain for its pass
-#   5  every mark met, but the pass, or the corrections' pass, could not be recorded where
+#      domain for its passes
+#   5  every mark met, but a pass could not be recorded where
 #      Ovation reads it
 #
 # Seams, for scripts/test-measure-sent-match.sh only:
 #
 #   OVATION_SENT_MATCH_PACKAGE          the Swift package, defaulting to the one beside this
 #   OVATION_SENT_MATCH_BUILD_DIR        where it is built, defaulting to the user's Caches folder
-#   OVATION_SENT_MATCH_PASS_DOMAIN      the defaults domain a full pass goes to, in place of the
+#   OVATION_SENT_MATCH_PASS_DOMAIN      the defaults domain the passes go to, in place of the
 #                                       installed app's; a run using either seam below must name it
 #   OVATION_SENT_MATCH_FIXTURE          a file standing in for Gmail (read by the probe itself)
 #   OVATION_SENT_MATCH_CREDENTIALS_DIR  a folder standing in for the app's sign in (likewise)
@@ -98,7 +98,7 @@ fi
 # A RECORDED RESULT NAMES THE COMMIT IT RAN FROM (the doc), so a run from a tree whose probe or
 # matching code differs from that commit says it names none.
 COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
-CHANGED="$(git -C "${REPO_ROOT}" status --porcelain -- Ovation/Mail/SentFolderMatch.swift Ovation/Mail/SentMatchProbePass.swift \
+CHANGED="$(git -C "${REPO_ROOT}" status --porcelain -- Ovation/Mail/SentFolderMatch.swift Ovation/Mail/SentMatchProbePass.swift Ovation/Mail/UnconfirmedResendMatch.swift \
     Ovation/Domain/ClientAddresses.swift \
     Ovation/App/StoreLocation.swift Ovation/App/AppEnvironment.swift \
     scripts/measure-sent-match scripts/measure-sent-match.sh 2>/dev/null)"

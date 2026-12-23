@@ -836,9 +836,9 @@ check "and none when the file cannot be read at all" \
         "$(shasum -a 256 "$BOOKINGS" | cut -d' ' -f1)" 2>&1)")" "clean"
 
 # The sent match probe, ovation#41. It reads Dan's real mailbox, asking Gmail for each
-# message's id, labels, date and recipient headers only (ovation#1017). The fixture mailbox
-# carries an address in a recipient header and a name in a field Gmail should never have
-# returned, and a name is typed in place of an invoice number, so both the
+# message's id, labels, date and recipient headers (ovation#1017), and a reminder's or copy's
+# subject too (ovation#1150). The fixture mailbox carries an address in a recipient header, and
+# a name in that subject and in a field Gmail should never have returned, and a name is typed in place of an invoice number, so both the
 # reading and the refusal are judged. Both name a domain for the pass, which a run over a
 # stand in must, or the probe refuses before reading and the check measures nothing. On a machine that cannot build the probe it refuses
 # before reading, which prints nothing either; scripts/test-measure-sent-match.sh, on the
@@ -848,18 +848,20 @@ cat > "$SENT_MAILBOX" <<JSON
 { "searches": { "1201": { "ids": ["m1", "m2"] } },
   "messages": {
     "m1": { "id": "m1", "labelIds": ["SENT"], "internalDate": "1700000000000",
-            "snippet": "$CLIENT at $VENUE", "payload": { "headers": [ { "name": "To", "value": "someone@$DOMAIN" } ] } },
+            "snippet": "$CLIENT at $VENUE", "payload": { "headers": [
+                { "name": "To", "value": "someone@$DOMAIN" },
+                { "name": "Subject", "value": "Re: Invoice 1201, $CLIENT" } ] } },
     "m2": { "id": "m2", "labelIds": ["DRAFT"], "internalDate": "1700000000000", "snippet": "$SHOOT" } } }
 JSON
 mkdir -p "$WORK/sent-no-sign-in"
 check "the sent match probe prints no identity when it reads a mailbox" \
     "$(leaks_in "$(OVATION_SENT_MATCH_BUILD_DIR="$WORK/sent-build" OVATION_SENT_MATCH_FIXTURE="$SENT_MAILBOX" \
         OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/sent-pass" \
-        ./scripts/measure-sent-match.sh --outside 1201 --ovation "" --not-sent "" 2>&1)")" "clean"
+        ./scripts/measure-sent-match.sh --ovation 1201 --not-sent "" --reminded 1201 2>&1)")" "clean"
 check "and none when it refuses a name given in place of a number" \
     "$(leaks_in "$(OVATION_SENT_MATCH_BUILD_DIR="$WORK/sent-build" \
         OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/sent-pass" \
-        ./scripts/measure-sent-match.sh --outside "$CLIENT" --ovation "" --not-sent "" 2>&1)")" "clean"
+        ./scripts/measure-sent-match.sh --ovation "$CLIENT" --not-sent "" 2>&1)")" "clean"
 
 # ---------------------------------------------------------------------------
 # ---------------------------------------------------------------------------
