@@ -7,7 +7,6 @@ struct FootWaitingWord: View {
 
     @State private var isUnderThePointer = false
     @State private var hasTheKeyboard = false
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private var isShown: Bool { isUnderThePointer || hasTheKeyboard }
 
@@ -27,10 +26,9 @@ struct FootWaitingWord: View {
                     if isShown {
                         FootTip(says: waitsOn)
                             .reportsFootPlace(.tip)
-                            .transition(.opacity)
                     }
                 }
-                .animation(reducesMotion ? nil : .linear(duration: FootTip.fade), value: isShown)
+                .ovationMotion(.fade, value: isShown)
                 .alignmentGuide(.top) { $0[.bottom] + FootTip.above }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -73,7 +71,6 @@ struct TabStop: NSViewRepresentable {
 struct FootTip: View {
     static let width: CGFloat = 244
     static let above: CGFloat = 8
-    static let fade: TimeInterval = 0.12
     static let line: CGFloat = 12 * 1.45
 
     let says: String
