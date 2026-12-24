@@ -100,10 +100,6 @@ struct InvoiceStanding: Equatable, Hashable, Sendable {
         /// The shoot is not happening (PRD 13a). It leaves the list and stays in
         /// its client's history, the way back to it (PRD 13b, 13c).
         case cancelled
-        /// Dan deleted a draft he was never going to bill (PRD 1b, Dan 2026-09-20).
-        /// It leaves the list entirely; the row survives only so the January
-        /// reconcile can tell a shoot deliberately not billed from a shoot lost
-        /// between Downbeat and here (ovation#36, L258).
         case deleted
     }
 
@@ -180,15 +176,6 @@ struct InvoiceStanding: Equatable, Hashable, Sendable {
         self.checkRecordedDay = checkRecordedDay
     }
 
-    /// Whether this invoice is drawn in the list at all.
-    ///
-    /// AN ENDING IS THE ONLY WAY OUT, deleted or canceled (PRD 1b, 13b), and it is
-    /// stated here once so that "absent from the list" is always something Dan
-    /// did. A band that returned nothing for a state it could not place would make
-    /// a defect and a deliberate ending look alike on the list (L622).
-    ///
-    /// THE TWO ENDINGS LEAVE DIFFERENT THINGS BEHIND. A canceled invoice stays in
-    /// its client's history, which reads the store and never asks this.
     var isDrawn: Bool { ending == nil }
 
     /// Whether the invoice is still waiting on money.

@@ -1074,8 +1074,7 @@ struct NewInvoiceScreenTests {
                                           history: .init(isOpen: false, marked: [], toggle: {})),
                         size: size, scheme: scheme, to: url)
                 }
-                #expect(try Data(contentsOf: file) == Data(contentsOf: dark),
-                        "\(name)\(width) draws differently in dark")
+                try LightAndDark.expectSame(file, dark, called: "invoice from scratch \(name)\(width)")
                 try FileManager.default.removeItem(at: dark)
                 written += 1
             }
@@ -1125,8 +1124,7 @@ struct NewInvoiceScreenTests {
                 let dark = directory.appending(path: "dark-check-kept-with-no-client-\(name)\(width).png")
                 try OffscreenShot.capture(view, size: size, scheme: .light, to: file)
                 try OffscreenShot.capture(view, size: size, scheme: .dark, to: dark)
-                #expect(try Data(contentsOf: file) == Data(contentsOf: dark),
-                        "\(name)\(width) draws differently in dark")
+                try LightAndDark.expectSame(file, dark, called: "kept with no client \(name)\(width)")
                 try FileManager.default.removeItem(at: dark)
                 written += 1
             }

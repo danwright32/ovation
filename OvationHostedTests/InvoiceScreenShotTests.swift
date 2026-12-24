@@ -77,9 +77,6 @@ struct InvoiceScreenShotTests {
                 size: Self.windowSize, scheme: .light, to: file)
             written.append(file.lastPathComponent)
 
-            // THE GUARD. The dark capture goes to a throwaway and is compared,
-            // never filed beside the light one: two identical files read as a
-            // comparison somebody made, and nobody made it.
             let darkFile = directory.appending(path: "dark-check-\(state.rawValue).png")
             try OffscreenShot.capture(
                 InvoiceScreenView(presenter: presenter, close: {},
@@ -92,11 +89,8 @@ struct InvoiceScreenShotTests {
                                   review: {}, resend: { _ in },
                                   history: Self.history(for: state, presenter: presenter)),
                 size: Self.windowSize, scheme: .dark, to: darkFile)
-            let light = try Data(contentsOf: file)
-            let dark = try Data(contentsOf: darkFile)
+            try LightAndDark.expectSame(file, darkFile, called: "invoice \(state.rawValue)")
             try FileManager.default.removeItem(at: darkFile)
-            #expect(light == dark,
-                    "\(state.rawValue) draws differently in dark, so something on this screen takes a colour from the system rather than from OvationPalette, whose header records that there is no dark half")
         }
         // THE COUNT IS ASSERTED, so a capture that silently wrote fewer than it
         // meant to is a failure rather than a shorter set nobody counts.
@@ -217,16 +211,9 @@ struct InvoiceScreenShotTests {
                                                  pdfPresses: presses, openPDF: { _ in })
     }
 
-    private static func payment(for state: State) -> InvoiceScreenView.PaymentControls? {
-        switch state {
-        case .sentAndOwed, .recordingAPayment, .partPaidByACheck, .paidByACheckWaiting,
-             .historyOpenAfterRecording, .historyWithRecordedSends:
-            return InvoiceScreenView.PaymentControls(
-                isOpen: state == .recordingAPayment,
-                open: {}, record: { _ in }, close: {}, markCleared: { _ in })
-        default:
-            return nil
-        }
+    private static func payment(for state: State) -> InvoiceScreenView.PaymentControls {
+        InvoiceScreenView.PaymentControls(isOpen: state == .recordingAPayment,
+                                          open: {}, record: { _ in }, close: {}, markCleared: { _ in })
     }
 
     private static func presenter(for state: State) throws -> InvoiceScreenPresenter {

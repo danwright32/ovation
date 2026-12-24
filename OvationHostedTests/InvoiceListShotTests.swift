@@ -72,12 +72,8 @@ struct InvoiceListShotTests {
         try OffscreenShot.capture(view, size: Self.windowSize, scheme: .light, to: file)
         let darkFile = directory.appending(path: "dark-check-invoice-list.png")
         try OffscreenShot.capture(view, size: Self.windowSize, scheme: .dark, to: darkFile)
-        let light = try Data(contentsOf: file)
-        let dark = try Data(contentsOf: darkFile)
+        try LightAndDark.expectSame(file, darkFile, called: "invoice list")
         try FileManager.default.removeItem(at: darkFile)
-
-        #expect(light == dark,
-                "the list draws differently in dark, so something on it takes a colour from the system rather than from OvationPalette")
         // THE PICTURE IS OF SOMETHING, asserted rather than assumed: a capture of
         // an empty list would be a file nobody looks at twice (L98).
         // AND AT THE HALF SCREEN MINIMUM (ovation#110), where the shoot goes under
@@ -127,10 +123,8 @@ struct InvoiceListShotTests {
         try OffscreenShot.capture(view, size: windowSize, scheme: .light, to: file)
         let darkFile = directory.appending(path: "dark-check-\(name).png")
         try OffscreenShot.capture(view, size: windowSize, scheme: .dark, to: darkFile)
-        let light = try Data(contentsOf: file)
-        let dark = try Data(contentsOf: darkFile)
+        try LightAndDark.expectSame(file, darkFile, called: name)
         try FileManager.default.removeItem(at: darkFile)
-        #expect(light == dark, "\(name) draws differently in dark")
     }
 
     /// 2026-11-12, pinned so a picture taken today and one taken next week are the
