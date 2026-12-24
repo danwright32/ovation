@@ -26,7 +26,7 @@ struct BackstagePackageTests {
 
     /// Gmail returns unsent drafts in the same collections as real mail, and every
     /// other attribute a match could use, the invoice number, an attachment, a
-    /// recipient, is carried identically by a draft abandoned in Spark. Since
+    /// recipient, is carried identically by an abandoned draft. Since
     /// Sent cannot be retracted by hand, accepting one would stamp an invoice sent
     /// permanently (L181).
     @Test("a sent message is sent, and an abandoned draft in the same folder is not")

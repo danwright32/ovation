@@ -15,8 +15,8 @@
 // WHY THE LIST IS WHAT IT IS. `gmail.send` is a SENSITIVE scope, while
 // `gmail.readonly`, `gmail.metadata` and `gmail.modify` are RESTRICTED. Each is
 // added by the issue that needs it, paying that cost knowingly. `gmail.readonly`
-// is allowed because the derived Sent match reads the mailbox to find an invoice
-// sent from Spark, which nothing else can see (ovation#45). `gmail.modify` waits
+// is allowed because the hourly check looks in the Sent folder for a send Ovation lost
+// touch with, which nothing else can see (ovation#45). `gmail.modify` waits
 // for ovation#75's receipts route.
 //
 // ADDING A SCOPE ASKS DAN TO SIGN IN AGAIN. A stored grant is judged against
@@ -140,7 +140,7 @@ enum OvationGmail {
         }))
     }
 
-    /// Gmail for the derived Sent match (ovation#45), or why it cannot be read.
+    /// Gmail for the hourly check (ovation#45), or why it cannot be read.
     ///
     /// IT NEVER SIGNS IN. A sign in that is not connected for every approved scope,
     /// which is every grant made before `gmail.readonly` was approved, is `notSignedIn`,

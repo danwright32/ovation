@@ -1,22 +1,3 @@
-// ovation#60, PRD 5.10a. Whether an invoice was sent, which is only ever
-// something Ovation OBSERVED.
-//
-// THERE IS NO WAY TO SAY IT WAS SENT. Dan cannot mark an invoice sent by hand,
-// so this vocabulary offers no case and no route meaning that he said so. A flag
-// written only by actions inside the product is permanently wrong for work done
-// in the mail client instead (L162), which is why the second route exists at all,
-// and the same defect already shipped in Overture as `replyHandledAt`.
-//
-// THERE ARE THREE ANSWERS, NOT TWO, and the third is the point of this type.
-// "Sent", "not sent yet" and "the match ran and could not tell" are different
-// situations needing different work, and collapsing the third into either of the
-// others hides the only one that needs a person (ovation#49, L11). It is not a
-// draft, because somebody may well have sent it; it is not sent, because under
-// the accrual basis that would put money on a tax return on a guess.
-//
-// DELIBERATELY NOT HERE: what MOVES an invoice between these. Ovation's own send
-// is ovation#42, the derived mailbox match and the measurement of its false
-// negative rate before anything is built on it are ovation#41 and ovation#45.
 import Foundation
 
 /// The ways a send can be established, each an observation of a record rather
@@ -24,8 +5,6 @@ import Foundation
 enum SentRoute: String, CaseIterable, Codable, Hashable, Sendable {
     /// Ovation built the message and sent it.
     case ovationSentIt = "ovation-sent-it"
-    /// Ovation found a message carrying this invoice number in the Sent folder,
-    /// which is how an invoice sent from Spark stops claiming to be a draft.
     case foundInTheMailbox = "found-in-the-mailbox"
     /// ovation#68. QuickBooks issued it, and the QuickBooks import read that from
     /// QuickBooks' own record. An observation too, of the system that billed it
@@ -45,34 +24,8 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
     /// QuickBooks carries the invoice's date rather than a moment anybody saw it go.
     case sent(route: SentRoute, at: Date)
 
-    /// The match ran and could not answer. Carries when it FIRST could not: a later
-    /// reading that still cannot answer leaves it, so it says how long the invoice
-    /// has been waiting (ovation#45 raises one waiting over a day).
     case couldNotDetermine(checkedAt: Date)
 
-    /// ovation#460. Ovation is part way through its own send: the attempt was
-    /// written, and Gmail has not yet answered or the app did not survive to hear
-    /// it.
-    ///
-    /// IT EXISTS TO MAKE ONE DEFECT IMPOSSIBLE. `InvoiceNumberAllocator.release`
-    /// refuses `sent` and `couldNotDetermine`, and `notSent` is the state it is
-    /// FOR. Leaving an invoice `notSent` across the Gmail call meant a timeout let
-    /// its number be handed back, and the next review issued the same number to an
-    /// invoice a client may already hold. This is the state that stops it.
-    ///
-    /// IT IS NOT `couldNotDetermine`, and the two must never be folded together.
-    /// That one means the mailbox match RAN and could not answer (ovation#41,
-    /// ovation#45); this means Ovation's own send is unfinished. Different
-    /// findings, different remedies, and one field carrying both would make its
-    /// timestamp mean two things (L11, L53, L55).
-    ///
-    /// WHAT RESOLVES IT is ovation#42's send: an answer from Gmail moves it to
-    /// `sent`, a refusal Gmail gave moves it back to `notSent`, and no answer at
-    /// all leaves it here. The mailbox match (ovation#45) never overwrites it, as
-    /// Dan decided there, a sent message it finds included. Dan settled on 2026-09-21 that he may clear one by hand
-    /// but may never assert a send, and that clearing it does NOT release the
-    /// number, because he can be wrong and keeping the number turns a wrong answer
-    /// into a duplicate of the same document rather than two invoices sharing one.
     case attempting(SendAttempt)
 
     /// Whether this invoice is income under the accrual basis (PRD 24, 24b).
@@ -114,11 +67,6 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
     /// Whether Dan is asked to settle it. A draft resolves itself when it is sent.
     var needsAPerson: Bool {
         switch self {
-        // BOTH ARE WORK FOR DAN, by different routes. Ovation re-reads the mailbox
-        // every hour for an invoice it could not determine (`SentFolderCheck`,
-        // ovation#45), but a match that could not answer may never answer. An
-        // attempt is never re-read: only Ovation's own send or Dan settles it, and it
-        // cannot be re-sent, because re-sending is how a client gets the invoice twice.
         case .couldNotDetermine, .attempting: return true
         case .notSent, .sent: return false
         }
