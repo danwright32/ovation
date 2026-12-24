@@ -57,6 +57,7 @@ struct ClientsPresenter: Equatable {
         /// Whether it carries any sales tax at all, so "charged sales tax" is said
         /// only of one that was. One with no price has charged none yet.
         let chargedTax: Bool
+        var deletedBooking: Invoice.DeletedBooking?
 
         /// What the row is called as the control that opens its invoice (PRD 13c):
         /// the number and the shoot, each where there is one, since a draft has
@@ -65,6 +66,12 @@ struct ClientsPresenter: Equatable {
             let named = number.isEmpty ? "Open invoice" : "Open invoice \(number)"
             return shoot.isEmpty ? named : "\(named), \(shoot)"
         }
+
+        var draftAgainLabel: String {
+            [Self.draftAgain, shoot, date].filter { !$0.isEmpty }.joined(separator: ", ")
+        }
+
+        static let draftAgain = "Draft again"
 
         /// The rest of the row, read as the control's value, so naming the row
         /// for what it opens takes none of its facts away from a screen reader.
@@ -266,11 +273,13 @@ struct ClientsPresenter: Equatable {
             NameRow(clientID: $0.id, name: $0.name,
                     held: $0.moneyHeld > .zero ? PDFText.money($0.moneyHeld) : nil)
         }
+        let openBookings = Invoice.openBookingKeys(in: clients.flatMap(\.invoices))
         var built: [UUID: Page] = [:]
         for client in ordered {
             // In the names' order, so the notice names them the way the list does.
             let others = ordered.filter { $0.id != client.id }
-            built[client.id] = Self.page(for: client, sharingWith: others, sendingAddress: mine)
+            built[client.id] = Self.page(for: client, sharingWith: others, sendingAddress: mine,
+                                         openBookings: openBookings)
         }
         pages = built
     }
@@ -303,7 +312,7 @@ struct ClientsPresenter: Equatable {
     // MARK: one page
 
     private static func page(for client: Client, sharingWith others: [Client],
-                             sendingAddress: String?) -> Page {
+                             sendingAddress: String?, openBookings: Set<String>) -> Page {
         let problem = client.contactProblems.isEmpty ? nil : "Not an address"
         let count = client.recipientsForInvoices.count
         let arrivals = arrivals(of: client)
@@ -335,7 +344,7 @@ struct ClientsPresenter: Equatable {
             heldSaid: heldSaid,
             arrivals: arrivals.count > 1 ? arrivals : [],
             referral: client.referralBalance > .zero ? PDFText.hours(client.referralBalance) : nil,
-            invoices: lines(of: client))
+            invoices: lines(of: client, openBookings: openBookings))
     }
 
     /// The client's addresses used before, each with how many of its invoices went
@@ -420,29 +429,38 @@ struct ClientsPresenter: Equatable {
         }
     }
 
-    /// The client's invoices, newest first, undated drafts at the top. A deleted
-    /// draft is not one of them.
-    private static func lines(of client: Client) -> [InvoiceLine] {
-        client.invoicesKept
-            .sorted { a, b in
-                let left = a.invoiceDate?.dayKey ?? "9999"
-                let right = b.invoiceDate?.dayKey ?? "9999"
-                if left != right { return left > right }
-                return (a.number ?? Int64.max) > (b.number ?? Int64.max)
+    private static func lines(of client: Client, openBookings: Set<String>) -> [InvoiceLine] {
+        client.invoices
+            .filter { invoice in
+                if case .deleted = invoice.closure {
+                    return invoice.deletedBooking(openBookings: openBookings) != nil
+                }
+                return true
             }
+            .sorted { $0.precedesOnItsClientsPage($1) }
             .map { invoice in
-                InvoiceLine(
+                let deletedBooking = invoice.deletedBooking(openBookings: openBookings)
+                let isDeleted = deletedBooking != nil
+                return InvoiceLine(
                     invoiceID: invoice.persistentModelID,
-                    number: invoice.number.map { String($0) } ?? "",
+                    number: invoice.number.map { String($0) } ?? (isDeleted ? "draft" : ""),
                     shoot: invoice.orderedShoots.map(\.name)
                         .filter { !$0.isEmpty }.joined(separator: " and "),
                     date: invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "",
-                    amount: Self.amount(of: invoice.total),
-                    status: status(of: invoice),
+                    amount: isDeleted ? "deleted" : Self.amount(of: invoice.total),
+                    status: deletedBooking.map(Self.said) ?? status(of: invoice),
                     sentUnder: invoice.taxStatusWhenSent,
                     isSent: invoice.sentStatus.wasSent,
-                    chargedTax: invoice.pricing.prices.map { $0.tax > .zero } == true)
+                    chargedTax: invoice.pricing.prices.map { $0.tax > .zero } == true,
+                    deletedBooking: deletedBooking)
             }
+    }
+
+    private static func said(_ booking: Invoice.DeletedBooking) -> String {
+        switch booking {
+        case .mayBeDraftedAgain: return ""
+        case .draftedAgain: return "Drafted again"
+        }
     }
 
     /// Where an invoice stands, in the words the design record draws ("Sent,
@@ -459,6 +477,23 @@ struct ClientsPresenter: Equatable {
             case .unpaid: return "Sent, unpaid"
             }
         }
+    }
+}
+
+private extension Invoice {
+    func precedesOnItsClientsPage(_ other: Invoice) -> Bool {
+        let day = invoiceDate?.dayKey ?? "9999"
+        let otherDay = other.invoiceDate?.dayKey ?? "9999"
+        if day != otherDay { return day > otherDay }
+        if isDeletedDraft != other.isDeletedDraft { return other.isDeletedDraft }
+        let numbered = number ?? Int64.max
+        let otherNumbered = other.number ?? Int64.max
+        return numbered == otherNumbered ? id.uuidString < other.id.uuidString : numbered > otherNumbered
+    }
+
+    var isDeletedDraft: Bool {
+        if case .deleted = closure { return true }
+        return false
     }
 }
 

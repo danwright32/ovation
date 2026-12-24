@@ -37,10 +37,7 @@ enum InvoiceClosure: Equatable, Hashable, Codable, Sendable {
     /// corrected 2026-09-20).
     ///
     /// IT WAS `dismissed` UNTIL 2026-09-20, and the rename is a change of
-    /// behaviour rather than of wording. Dismissing kept the invoice in the list
-    /// in a band of its own; Dan declined that outright ("I'd rather just delete
-    /// it if I'm not going to do anything with it"), so the invoice leaves every
-    /// surface and `InvoiceBand` claims it for nothing. Its shoots still mark their
+    /// behaviour rather than of wording. Its shoots still mark their
     /// days on a date panel's calendar (`ClientBooking`), because deleting a draft
     /// does not call the shoot off.
     ///
@@ -453,15 +450,10 @@ extension OvationSchemaV20 {
         @Relationship(deleteRule: .cascade, inverse: \SentMessage.invoice)
         var sentMessages: [SentMessage] = []
 
-        /// The draft Cancel and redraft made to replace this invoice, and on that
-        /// draft, the invoice it replaces (ovation#47, schema version 10). Nil on
-        /// every invoice not cancelled that way.
-        ///
         /// ONE STORED RELATIONSHIP SEEN FROM BOTH ENDS rather than two ids, so the
         /// two invoices cannot disagree about each other. It is what lets each
         /// history name the other, and what lets a second press of the same Cancel
         /// and redraft find the draft the first one made instead of making another.
-        /// `InvoiceCloser.cancelAndRedraft` is its writer.
         @Relationship(deleteRule: .nullify, inverse: \Invoice.replaces)
         var replacedBy: Invoice?
         var replaces: Invoice?
