@@ -48,7 +48,7 @@ check-design-shell-inline.sh	merged	Reads the design files and docs/design/shell
 check-design-embedded-page.sh	merged	Reads two design files in the tree.
 check-design-dead-rules.sh	merged	Reads the design files in the tree.
 check-design-shared-components.sh	merged	Reads the design files in the tree.
-check-settled-designs.sh	merged	Reads the settled designs and vendored tools in the tree, and the design rounds skill installed on this Mac, which is the same for either tree.
+check-settled-designs.sh	merged	Reads the settled designs, the invoice drawing with its styles and hours rule, and the vendored tools in the tree, and the design rounds skill installed on this Mac, which is the same for either tree.
 check-app-icon-current.sh	merged	Redraws the committed artwork and compares it with the committed icon catalog. Needs Pillow on this Mac, as the branch run does.
 check-xcode-project-current.sh	excluded	Reads the generated Ovation.xcodeproj, which is not committed, so a merged tree has none to read.
 check-package-resolution.sh	excluded	Compares the file on disk with HEAD's copy, a question about the working tree; a tree written out of git always agrees with itself.
