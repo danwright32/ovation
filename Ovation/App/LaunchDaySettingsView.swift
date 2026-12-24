@@ -1,66 +1,34 @@
-// ovation#655, PRD 1d. Where Dan confirms the day Ovation took over billing from
-// QuickBooks, which the draft from the queue command waits on.
-//
-// DAN CHOSE THE SHAPE, 2026-10-08: a field in Settings with a Confirm control, so
-// he can see the day and correct it later. There is no design record for this
-// pane (docs/design has none for Settings), so it follows the invoices pane:
-// a heading, one sentence of domain, the control, and what the last press said.
-//
-// IT IS THE PLATFORM'S DATE CONTROL IN ITS FIELD STYLE, which is the app's own
-// choice for a day or a time (the shoot's times on the invoice screen, whose
-// design record says so in as many words), pinned to the business zone so the
-// day drawn is the day stored on a Mac set to any other zone (L39).
-//
-// NOTHING IS STORED UNTIL CONFIRM IS PRESSED. Moving the date is choosing; the
-// press is the decision, and the button names the day it will record, so what
-// is pressed is what is stored (L64).
-//
-// TWO TYPES, as `InvoiceSettingsView` does it: `LaunchDaySettingsView` draws what
-// it is handed in any state, and `LaunchDaySettingsPane` owns the setting.
 import SwiftUI
 
 struct LaunchDaySettingsView: View {
 
     let cutoff: LaunchCutoff
     @Binding var chosen: LaunchDay
-    /// What the last press said, so a press SAYS it happened (L608, L12).
     let outcome: String?
     let confirm: () -> Void
+
+    @State private var digits = DateDigits()
+    let inspection = Inspection<Self>()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Launch day").typeFace(.bodyStrong)
                     .accessibilityAddTraits(.isHeader)
-                // THE DOMAIN, said once (L604): what the day decides, which the
-                // reader cannot know from the control.
                 Text(LaunchCutoff.whatTheDayDecides)
                     .typeFace(.small)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 12) {
-                    DatePicker("Launch day", selection: dayBinding, displayedComponents: .date)
-                        .datePickerStyle(.field)
-                        .labelsHidden()
-                        .environment(\.timeZone, BusinessCalendar.timeZone)
-                        .environment(\.calendar, Self.businessCalendar)
-                        .accessibilityLabel("Launch day")
-                        .fixedSize()
-                    Button(confirmTitle, action: confirm)
+                    DateDigitsField(spoken: "Launch day", date: day, digits: $digits,
+                                    change: { day.wrappedValue = $0 })
+                    Button(confirmTitle, action: press)
                         .disabled(chosen == cutoff.confirmed)
                 }
-                // NOT DRAWN WHILE THE CONTROL ALREADY SHOWS THE CONFIRMED DAY,
-                // beside a button saying Confirmed: that would be the one fact
-                // said twice (L605). It is drawn when the day is not confirmed,
-                // and when the control has been moved off the confirmed day, which
-                // is the moment the stored one is no longer on screen.
                 if chosen != cutoff.confirmed {
                     status
                 }
             }
-            // ONLY WHILE THE CONTROL SHOWS THE DAY IT IS ABOUT. Moved to another
-            // day, "confirmed as 8 Oct" beside "Confirm 1 Oct" reads as the new day
-            // being confirmed (L680).
             if let outcome, chosen == cutoff.confirmed {
                 Text(outcome).typeFace(.small).foregroundStyle(.secondary)
             }
@@ -69,6 +37,7 @@ struct LaunchDaySettingsView: View {
         .padding(24)
         .frame(maxWidth: .infinity, alignment: .leading)
         .ovationAppearance()
+        .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
     /// "Confirm 8 Oct 2026", naming the day the press records, or "Confirmed"
@@ -104,20 +73,16 @@ struct LaunchDaySettingsView: View {
         }
     }
 
-    /// The picker works in instants; the day is the business day the instant is
-    /// in, read and written through the one calendar (L39).
-    private var dayBinding: Binding<Date> {
-        Binding(get: { chosen.instant ?? Date(timeIntervalSince1970: 0) },
-                set: { chosen = LaunchDay(containing: $0) })
+    private var day: Binding<BusinessDate> {
+        Binding(get: { chosen.day }, set: { chosen = LaunchDay(containing: $0.instant) })
     }
 
-    /// The gregorian calendar pinned to the business zone, so the picker's days
-    /// are New York's days. `Calendar.current` is refused by the forbidden
-    /// constructs scanner for exactly this reason.
-    private static var businessCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = BusinessCalendar.timeZone
-        return calendar
+    private func press() {
+        if digits.isUnsettled(holding: chosen.day) {
+            digits.settle()
+            return
+        }
+        confirm()
     }
 }
 
