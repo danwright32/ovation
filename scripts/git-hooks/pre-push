@@ -347,6 +347,8 @@ gate_check check-one-action-word.sh "a second hand rolled copy of the product's 
 
 gate_check check-type-styles.sh "a font set by hand outside the list of text styles, or a window whose root sets no default text style."
 
+gate_check check-american-spelling.sh "a British spelling in text the app writes, or an exception to the spelling check that excepts nothing."
+
 # ovation#480, PRD 5a2. Two screens asked the tax status question and each drew
 # its own chip, until Dan chose the invoice's by looking with both drawn on both
 # screens. `TaxAnswerChips` is the one component and `.taxpick` in invoice.html

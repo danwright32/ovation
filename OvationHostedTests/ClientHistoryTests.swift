@@ -69,7 +69,7 @@ struct ClientHistoryTests {
         ])
         #expect(try rows.map { try $0.accessibilityValue().string() } == [
             "14 Nov 2026, 1,088.75, Sent, unpaid",
-            "1 Nov 2026, 544.38, Cancelled",
+            "1 Nov 2026, 544.38, Canceled",
             "2 Oct 2026, 816.56, Paid",
             "18 May 2026, 1,360.94, Paid",
             "9 Feb 2026, 680.47, Paid",
@@ -88,7 +88,7 @@ struct ClientHistoryTests {
         for row in rows { try row.tap() }
 
         #expect(opened == world.lines.map(\.invoiceID))
-        let canceled = try #require(world.lines.first { $0.status == "Cancelled" })
+        let canceled = try #require(world.lines.first { $0.status == "Canceled" })
         #expect(opened.contains(canceled.invoiceID), "the canceled invoice was not opened")
     }
 
@@ -244,10 +244,10 @@ struct ClientHistoryTests {
         return shell
     }
 
-    @Test("pressed on a client's page, a canceled invoice opens on the invoice screen showing its Cancelled band")
+    @Test("pressed on a client's page, a canceled invoice opens on the invoice screen showing its Canceled band")
     func aCanceledInvoiceOpensFromItsClientsPage() async throws {
         let world = try Self.world()
-        let canceled = try #require(world.lines.first { $0.status == "Cancelled" })
+        let canceled = try #require(world.lines.first { $0.status == "Canceled" })
         let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
         let shell = try await Self.pressed(canceled, in: world, shell: presenter)
         defer { ViewHosting.expel() }
@@ -258,9 +258,9 @@ struct ClientHistoryTests {
             let open = try screen.actualView().presenter
             #expect(open.state == "Invoice 1128")
             // The day it was canceled, two days after the 1 Nov it is dated.
-            #expect(open.cancelledBand == "Cancelled 3 Nov 2026")
+            #expect(open.cancelledBand == "Canceled 3 Nov 2026")
             #expect(try screen.find(viewWithAccessibilityIdentifier: InvoiceScreenView.cancelledBandID)
-                .text().string() == "Cancelled 3 Nov 2026")
+                .text().string() == "Canceled 3 Nov 2026")
         }
     }
 
@@ -395,7 +395,7 @@ struct ClientHistoryTests {
     @Test("back from a canceled invoice opened from its client's page, the list keeps the row it had selected and says nothing of a missing one")
     func backFromACanceledInvoiceTheListKeepsItsSelection() async throws {
         let world = try Self.world()
-        let canceled = try #require(world.lines.first { $0.status == "Cancelled" })
+        let canceled = try #require(world.lines.first { $0.status == "Canceled" })
         let earlier = try #require(world.lines.first { $0.status == "Sent, unpaid" })
         let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
         let shell = try await Self.pressed(canceled, in: world, shell: presenter,
@@ -414,7 +414,7 @@ struct ClientHistoryTests {
     @Test("back from a canceled invoice with no row selected before, the list selects nothing and says nothing of a missing one")
     func backFromACanceledInvoiceWithNothingSelectedTheListSaysNothing() async throws {
         let world = try Self.world()
-        let canceled = try #require(world.lines.first { $0.status == "Cancelled" })
+        let canceled = try #require(world.lines.first { $0.status == "Canceled" })
         let presenter = ShellPresenter(selected: .clients, rosterHasWork: { true })
         let shell = try await Self.pressed(canceled, in: world, shell: presenter)
         defer { ViewHosting.expel() }

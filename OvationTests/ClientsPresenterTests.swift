@@ -366,7 +366,7 @@ struct ClientsPresenterTests {
 
     // MARK: client history opens each invoice (PRD 13b, 13c)
 
-    @Test("a canceled invoice stays in its client's history, marked Cancelled, carrying the id that opens it")
+    @Test("a canceled invoice stays in its client's history, marked Canceled, carrying the id that opens it")
     func aCanceledInvoiceStaysInTheHistory() throws {
         let context = try Self.store()
         let client = Self.client(context, "Drayton Wind Ensemble")
@@ -381,7 +381,7 @@ struct ClientsPresenterTests {
 
         let lines = try #require(presenter.pages[client.id]).invoices
         #expect(lines.map(\.number) == ["1131", "1128"])
-        #expect(lines.map(\.status) == ["Sent, unpaid", "Cancelled"])
+        #expect(lines.map(\.status) == ["Sent, unpaid", "Canceled"])
         #expect(lines.map(\.invoiceID) == [kept.persistentModelID, canceled.persistentModelID])
     }
 

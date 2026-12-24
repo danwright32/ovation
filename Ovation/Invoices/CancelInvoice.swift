@@ -42,7 +42,7 @@ enum CancelInvoice {
 
     /// What the panel says once an invoice has been cancelled.
     static func saidWhenCancelled(number: Int64?) -> String {
-        number.map { "Invoice \($0) cancelled." } ?? "Invoice cancelled."
+        number.map { "Invoice \($0) canceled." } ?? "Invoice canceled."
     }
 
     /// What the panel asks. Every invoice it asks about has a number; one read without it
@@ -78,7 +78,7 @@ enum CancelInvoice {
         } catch let refusal as CancellationRefusal {
             return .refused(refusal.sentence)
         } catch {
-            return .refused("That invoice could not be cancelled: \(error)")
+            return .refused("That invoice could not be canceled: \(error)")
         }
     }
 }

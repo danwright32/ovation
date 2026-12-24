@@ -161,12 +161,12 @@ enum CancellationRefusal: Error, Equatable {
         switch self {
         case .fromAPriorTaxYear(let year):
             return "This invoice belongs to the \(year) tax year, and that year's income has "
-                + "already been reported. Cancelling it here would take income off a return "
+                + "already been reported. Canceling it here would take income off a return "
                 + "that has been filed, so Ovation has left it standing. Raise it with your "
                 + "accountant and record what they decide."
         case .paidAgainst(let amount):
             return "\(amount.exportAmount) has been paid against this invoice, so it can't be "
-                + "cancelled. To correct it, use Edit and resend. Nothing has been changed."
+                + "canceled. To correct it, use Edit and resend. Nothing has been changed."
         case .neverIssued:
             return "This invoice has never been sent, so there is nothing to cancel: no client "
                 + "has seen it and no income was reported. Delete the draft instead, which "

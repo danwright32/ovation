@@ -110,7 +110,7 @@ final class ReviewSheetPresenter {
     /// COUNTED IN DAYS, from the business day each instant falls in, because two
     /// instants on one day are one day whatever the clock says (L39, ovation#64).
     var dueDateWarning: String? {
-        guard let dueDate,
+        guard document.figures.owed > .zero, let dueDate,
               let dueStart = BusinessCalendar.startOfDay(forDayKey: dueDate.dayKey),
               let written = BusinessCalendar.shortDate(dueDate)
         else { return nil }

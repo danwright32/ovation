@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 166
+harness_begin "output privacy tests" 168
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1225,6 +1225,16 @@ check "the type style check prints no identity from a window it refuses" \
     "$(leaks_in "$ROOT_OUT")" "clean"
 check "and it really did refuse the window, naming its file and line and nothing of the line" \
     "$(printf '%s' "$ROOT_OUT" | grep -c 'REFUSED'):$(printf '%s' "$ROOT_OUT" | grep -c 'OvationApp.swift:1  a window with no .typeRoot() on its root$')" "1:1"
+
+SPELLING_TREE="$WORK/spelling-tree"
+mkdir -p "$SPELLING_TREE/Ovation/Invoices"
+printf 'let said = "The invoice for %s at %s was cancelled."\n' \
+    "$CLIENT" "$VENUE" > "$SPELLING_TREE/Ovation/Invoices/InvoiceListView.swift"
+SPELLING_OUT="$(OVATION_REPO_ROOT="$SPELLING_TREE" ./scripts/check-american-spelling.sh 2>&1)"
+check "the spelling check prints no identity from the literal it refuses" \
+    "$(leaks_in "$SPELLING_OUT")" "clean"
+check "and it really did refuse, naming the file, the line and the word and nothing else of the line" \
+    "$(printf '%s' "$SPELLING_OUT" | grep -c 'REFUSED'):$(printf '%s' "$SPELLING_OUT" | grep -c 'InvoiceListView.swift:1  cancelled, write canceled$')" "1:1"
 
 # ---------------------------------------------------------------------------
 # THE ONE TAX CHIP CHECK (ovation#480). It reads every Swift file under the app

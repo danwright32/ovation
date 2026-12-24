@@ -2691,7 +2691,7 @@ function buildInvoice() {
        (rules/money.js). When there is no credit the lines total and the subtotal
        are the same number, and a quantity stated twice is not drawn. */
     if (t.credit > 0) {
-      sumBox.append(line("Photography", screenMoney(t.lines)));
+      sumBox.append(line("Services", screenMoney(t.lines)));
       sumBox.append(line("Referral credit", "-" + screenMoney(t.credit)));
     }
     sumBox.append(line("Subtotal", screenMoney(t.subtotal)));

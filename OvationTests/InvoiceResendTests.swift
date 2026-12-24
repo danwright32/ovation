@@ -156,8 +156,8 @@ struct InvoiceResendTests {
     /// each says its own. A deleted invoice was a draft, so its closure is asked before
     /// whether it was sent, or it would be refused as never sent.
     @Test("a closed invoice is refused in the words of how it closed", arguments: [
-        (InvoiceMailKind.reminder, "cancelled", true, "This invoice was cancelled, so no reminder was sent."),
-        (.copy, "cancelled", true, "This invoice was cancelled, so no copy was sent."),
+        (InvoiceMailKind.reminder, "cancelled", true, "This invoice was canceled, so no reminder was sent."),
+        (.copy, "cancelled", true, "This invoice was canceled, so no copy was sent."),
         (.reminder, "deleted", false, "This invoice was deleted, so no reminder was sent."),
         (.copy, "deleted", false, "This invoice was deleted, so no copy was sent."),
         (.reminder, "deleted", true, "This invoice was deleted, so no reminder was sent."),
@@ -491,6 +491,26 @@ struct InvoiceResendTests {
         #expect(review.subject.hasPrefix("Copy: Invoice 1123"))
         #expect(review.message.contains("was paid"))
         #expect(review.presenter.dueDateWarning == nil, "a paid invoice is not late")
+    }
+
+    @Test("a copy of a sent invoice that came to $0.00 with no money on it carries no due date warning, though its due date has passed")
+    func acopyOfAnInvoiceOwingNothingHasNoBand() async throws {
+        let (container, id) = try Self.sent()
+        let invoice = try #require(try container.mainContext.fetch(FetchDescriptor<Invoice>()).first)
+        invoice.discount = Discount(percentBasisPoints: 10_000)
+        try container.mainContext.save()
+        try #require(invoice.total.price == .zero && invoice.amountPaid == .zero && !invoice.isPaidInFull,
+                     "the fixture does not come to $0.00 with no money on it")
+        let due = try #require(invoice.dueDate)
+        let dueStart = try #require(BusinessCalendar.startOfDay(forDayKey: due.dayKey))
+        try #require(BusinessCalendar.dayNumber(for: Self.noon) > BusinessCalendar.dayNumber(for: dueStart),
+                     "the fixture is not past its due date")
+
+        let review = try await Self.reviewer(container, settings: try Self.settingsFile())
+            .open(id, as: .copy).get()
+
+        #expect(try review.presenter.rendered().figures.owed == .zero)
+        #expect(review.presenter.dueDateWarning == nil)
     }
 
     @Test("a reminder Gmail never answered offers no Mark unsent, because the first send is not in question")

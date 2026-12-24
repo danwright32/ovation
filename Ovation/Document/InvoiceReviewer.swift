@@ -121,12 +121,8 @@ final class InvoiceReviewer {
                 if let taken { try? await InvoiceNumberAllocator(modelContainer: container).release(taken, from: invoiceID) }
                 return .failure(.couldNotRender("it has no client"))
             }
-            // A PAID INVOICE IS NOT LATE, so a copy of one carries no due date band:
-            // "already 20 days past its due date" over an invoice paid in full would be
-            // a warning about nothing (L11).
-            let isPaid = numbered.isPaidInFull
             let presenter = ReviewSheetPresenter(session: session, document: document, client: client,
-                                                 dueDate: isPaid ? nil : numbered.dueDate, now: clock)
+                                                 dueDate: numbered.dueDate, now: clock)
             let settings = settingsFile.map { SendingSettings.read(from: $0) }
             let number = numbered.number ?? 0
             let shoots = numbered.shoots.map(\.name)
@@ -148,7 +144,7 @@ final class InvoiceReviewer {
                 subject = InvoiceMailKind.copy.subject(number: number, shoots: shoots,
                                                        onto: numbered.messageOfTheVersionHeld)
                 message = InvoiceMail.copyMessage(amountDue: document.amountDue, dueLine: document.dueLine,
-                                                  paidInFull: isPaid, shoots: shoots, signedBy: signedBy)
+                                                  paidInFull: numbered.isPaidInFull, shoots: shoots, signedBy: signedBy)
             }
             return .success(InvoiceReview(
                 invoiceID: invoiceID, number: number, numberTakenHere: taken, presenter: presenter,
@@ -215,7 +211,7 @@ final class InvoiceReviewer {
             let session = ReviewSession(document: document, resources: try InvoicePDFResources.bundled())
             let presenter = ReviewSheetPresenter(
                 session: session, document: document, client: client,
-                dueDate: settlement.owed > .zero ? settlement.charges.dueDate : nil, isCorrection: true,
+                dueDate: settlement.charges.dueDate, isCorrection: true,
                 now: clock)
             let settings = settingsFile.map { SendingSettings.read(from: $0) }
             let shoots = settlement.charges.shoots.map(\.name)
