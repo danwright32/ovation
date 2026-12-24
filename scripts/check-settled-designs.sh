@@ -30,7 +30,8 @@ holds every file in that folder to five things:
     least one decision left to check, over a capture with no frames. A design
     whose every decision rests on the picture, is proven elsewhere or is excepted
     can only ever be given no score, so its Match issue could never be confirmed
-    (ovation#1195);
+    (ovation#1195). So could one holding a decision or an exception the score
+    cannot read, however many others it can check;
   - where it shows the invoice screen, that screen is drawn by the one drawing,
     OvationHostedTests/DesignScore/InvoiceScreen/drawing.js, as that file and its
     styles, drawing.css beside it, are now (ovation#1178). A settled page
@@ -214,10 +215,17 @@ def score_problem(path):
                             % (done.returncode, name, type(error).__name__,
                                (done.stderr or done.stdout).strip()[:300]))
     if not resting:
-        raise ToolFault("design_score.py read no decision from %s: %s"
-                        % (name, "; ".join(str(why) for why in score.get("unmeasured") or [])[:300]))
+        said = "; ".join(str(why) for why in score.get("unmeasured") or []).replace(os.path.abspath(path), name)
+        if not said:
+            raise ToolFault("design_score.py read no decision from %s and gave no reason" % name)
+        return "its score cannot be read: %s" % said[:300], []
     if type(counted) is not int or counted < 0:
         raise ToolFault("design_score.py counted %r decisions to check in %s" % (counted, name))
+    unread = [row for row in resting if row.endswith(" unreadable")]
+    if unread:
+        return ("its score can never reach a verdict, since the score cannot tell how a decision is "
+                "checked. Give its \"verify\" as check, picture or elsewhere, with \"provenBy\" beside "
+                "elsewhere"), unread
     if counted:
         return None
     return ("its score has nothing to check, since every decision rests on the picture, is proven "

@@ -3,13 +3,13 @@
 #
 # A settled design is written and sealed by the design rounds skill's
 # make-settled.py, and the check holds every file in docs/design/settled/ to five
-# things. Two the skill's own tools answer: the seal still holds (design_file.py
-# --sealed) and the decision map passes (check-decision-map.py). Those tools are
-# vendored in vendor/design-rounds/, verbatim, so this measures on every runner,
-# and the check refuses while a copy differs from the skill's file on a machine
-# that has the skill. The third is a score suite that draws the design
-# (ovation#1172), the fourth at least one decision for its score to check
-# (ovation#1195). The fifth is the invoice screen drawn by its one drawing,
+# things. Three the skill's own tools answer: the seal still holds (design_file.py
+# --sealed), the decision map passes (check-decision-map.py) and its score has at
+# least one decision to check and none it cannot read (score/design_score.py,
+# ovation#1195). Those tools are vendored in vendor/design-rounds/, verbatim, so
+# this measures on every runner, and the check refuses while a copy differs from
+# the skill's file on a machine that has the skill. The fourth is a score suite that draws the design
+# (ovation#1172). The fifth is the invoice screen drawn by its one drawing,
 # with a record of the drawing, its styles and its rule exactly as those files
 # are now (ovation#1178). The pages for those cases hold the builder, the styles
 # and the captured page as the text of one quoted script, as make-settled.py
@@ -28,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 99
+harness_begin "settled design check tests" 101
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -180,14 +180,23 @@ sed 's/"noCode": "already built"/"noCode": "already built", "verify": "picture"/
 seal "$WORK/one.html" "$ONE/settled.html"
 check_exit "a settled design with one decision left to check passes" 0 run_on "$ONE"
 
+UNSAID="$WORK/unsaid"
+mkdir -p "$UNSAID"
+sed 's/"noCode": "already built"/"noCode": "already built", "verify": "pictures"/' "$WORK/page.html" > "$WORK/unsaid.html"
+seal "$WORK/unsaid.html" "$UNSAID/settled.html"
+OUT="$(run_on "$UNSAID")"; ST=$?
+check "a decision that says no way of being checked the score knows is refused, though another can be checked" \
+    "$ST $(grep -c '^REFUSED: settled.html: its score can never reach a verdict' <<< "$OUT")" "1 1"
+check "naming that decision and not the other" "$(grep -cx '  D2 unreadable' <<< "$OUT") $(grep -c '^  D1' <<< "$OUT")" "1 0"
+
 UNSCORED="$WORK/unscored"
 mkdir -p "$UNSCORED"
 sed -e 's|^</body></html>|<script type="application/json" id="design-exceptions">{"exceptions": [{"id": "X1", "decision": "D1"}]}</script></body></html>|' \
     "$WORK/page.html" > "$WORK/unscored.html"
 seal "$WORK/unscored.html" "$UNSCORED/settled.html"
 OUT="$(run_on "$UNSCORED")"; ST=$?
-check "a design the score cannot read is a fault in the check, never one with something to check" \
-    "$ST $(grep -c '^CHECK FAULT: .*settled.html' <<< "$OUT")" "4 1"
+check "a design whose exceptions the score cannot read is refused with the score's reason, never blamed on the tools" \
+    "$ST $(grep -c '^REFUSED: settled.html: its score cannot be read: exception X1 has no words' <<< "$OUT")" "1 1"
 
 SILENT="$WORK/silent-score"
 copies "$SILENT"

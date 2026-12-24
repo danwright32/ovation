@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "picture reads tests" 30
+harness_begin "picture reads tests" 36
 
 TARGET="scripts/check-picture-reads.sh"
 SCORES="OvationHostedTests/DesignScore"
@@ -58,7 +58,12 @@ planted "a parse with || 0 after it" 'const r = parseFloat(s) || 0;\n' 1
 planted "a parse with ?? 0 after it" '\nconst r = parseFloat(s) ?? 0;\n' 2
 planted "a parse with another number after it" 'const r = Number.parseInt(s, 10) || 10;\n' 1
 planted "Number() with a default after it" 'const r = Number(s) || 0;\n' 1
-planted "a parse defaulted a line below" 'const r = parseFloat(\n  s);\nuse(r);\n' 1
+planted "a parse split over two lines" 'const r = parseFloat(\n  s);\nuse(r);\n' 1
+planted "a default on the line below the figure" 'const r = measured.radius\n  || 0;\n' 2
+planted "a corner handed over with text for one that is not there" \
+    'const r = windowCorner(measured.corner || "0px");\n' 1
+planted "and one with that text on the next line" 'const r = windowCorner(measured.corner ??\n  "0px");\n' 1
+planted "and one with that text in a template" 'const r = windowCorner(measured.corner || `0px`);\n' 1
 planted "a parse defaulted inside a template" 'say(`the corner is ${parseFloat(s) || 0}`);\n' 1
 planted "a number defaulted with no parse in sight" 'const r = measured.radius || 0;\n' 1
 planted "a default put in brackets" 'const r = (measured.radius) ?? (0);\n' 1
@@ -67,6 +72,29 @@ planted "a default assigned in place" 'let r = read();\nr ||= 0;\n' 2
 planted "a test for NaN that picks a figure" 'const r = Number.isNaN(measured.radius) ? 0 : measured.radius;\n' 1
 planted "a corner recorded with no shared read" 'const built = { windowRadius: 10 };\n' 1
 planted "a corner read from the page and never handed to the shared read" 'const c = getComputedStyle(win).borderTopLeftRadius;\n' 1
+
+LONG="$(stage long)"
+mkdir -p "$LONG/$SCORES/Long"
+python3 - "$LONG/$SCORES/Long/chrome-picture.mjs" <<'PY'
+import sys
+with open(sys.argv[1], "w") as handle:
+    handle.write("const border%s = 1;\n" % ("Wide" * 5000))
+    handle.write('const said = read || "%s";\n' % ("a long message, " * 2000))
+PY
+OVATION_REPO_ROOT="$LONG" python3 - "$TARGET" > "$WORK/long-answer" 2>&1 <<'PY'
+import subprocess, sys
+try:
+    print("exit", subprocess.run(["./" + sys.argv[1]], capture_output=True, timeout=60).returncode)
+except subprocess.TimeoutExpired:
+    print("never answered")
+PY
+check "a script with a very long name and a very long message is still read" "$(cat "$WORK/long-answer")" "exit 0"
+
+MESSAGE="$(stage message)"
+mkdir -p "$MESSAGE/$SCORES/Said"
+printf 'const why = read.error || "no reason, after 3 tries";\n' > "$MESSAGE/$SCORES/Said/chrome-picture.mjs"
+OUT="$(scan "$MESSAGE")"; ST=$?
+check "words given for words that are not there are not a figure" "$ST" "0"
 
 ELSEWHERE="$(stage elsewhere)"
 mkdir -p "$ELSEWHERE/$SCORES/Late/tools"

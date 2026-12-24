@@ -12,9 +12,10 @@ SHARED = os.path.join("ChromePicture", "window-corner.mjs")
 SCRIPT = re.compile(r"\.[cm]js$|^chrome-picture\.")
 
 PARSE = re.compile(r"(?<![\w$])(?:parseFloat|parseInt|Number)\s*\(")
-DEFAULT = re.compile(r"(?:\|\||\?\?)=?\s*[(\s]*[-+]?\s*\.?\d")
+OTHERWISE = re.compile(r"(?:\|\||\?\?)=?[(\s]*")
+FIGURE = re.compile(r"[-+]?\s*\.?\d|([\"'`])\s*[-+]?\.?\d[\d.]*\s*(?:px|r?em|pt|%)?\s*\1")
 PICKED = re.compile(r"(?<![\w$])is(?:NaN|Finite|Integer|SafeInteger)\s*\([^()]*(?:\([^()]*\)[^()]*)*\)[\s)]*\?(?![?.])")
-CORNER = re.compile(r"border(?:-?[A-Za-z]+)*-?radius|windowRadius", re.IGNORECASE)
+CORNER = re.compile(r"border[A-Za-z-]*radius|windowRadius", re.IGNORECASE)
 HANDED = re.compile(r"(?<![\w$])windowCorner\s*\(")
 REGEX_AFTER = "(,=:[!&|?{};+-*%<>~^"
 
@@ -28,7 +29,6 @@ def blanked(text):
 
 
 def readings(text):
-    """The script with its comments blanked, and again with its strings blanked too, both as long as it is."""
     said, code = [], []
     depths, i, before = [], 0, ""
 
@@ -94,6 +94,12 @@ def readings(text):
     return "".join(said), "".join(code)
 
 
+def defaults(said, code):
+    for spot in re.finditer(r"\|\||\?\?", code):
+        if FIGURE.match(said, OTHERWISE.match(said, spot.start()).end()):
+            yield spot.start()
+
+
 def refusals(name, text):
     said, code = readings(text)
     found = []
@@ -102,7 +108,7 @@ def refusals(name, text):
         corner = CORNER.search(said)
         if corner and not HANDED.search(code):
             found.append((corner.start(), "names the window's corner and never calls windowCorner"))
-    found += [(m.start(), "puts a figure in place of one that is not there") for m in DEFAULT.finditer(code)]
+    found += [(at, "puts a figure in place of one that is not there") for at in defaults(said, code)]
     found += [(m.start(), "picks a figure where the one read is not a number") for m in PICKED.finditer(code)]
     return ["%s:%d: %s" % (name, text.count("\n", 0, at) + 1, why) for at, why in sorted(found)]
 
