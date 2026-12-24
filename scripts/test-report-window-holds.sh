@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "window hold report tests" 42
+harness_begin "window hold report tests" 46
 
 TARGET="scripts/report-window-holds.sh"
 require_target "$TARGET"
@@ -177,5 +177,20 @@ check "and it reads a case by the name the hosted suite gives it" \
     "$(phrases_written_by OvationHostedTests/HostedWindows.swift 'the case ')$(
         grep -cF 'HostedWindows.run("the case \(name)"' OvationHostedTests/HostedWindows.swift)$(
         grep -cE '^(HELD|NOT_JUDGED)_MARK = ".*: the case "$' "$TARGET")" "12"
+
+reset
+repository_asked() {
+    rm -f "$FIX/calls"
+    env -u OVATION_REPO -u GITHUB_REPOSITORY FIX="$FIX" OVATION_GH="$WORK/gh" "$@" \
+        python3 "$TARGET" --until 2026-12-30 >/dev/null 2>&1
+    sed -nE 's|.*repos/([^/]+/[^/]+)/actions/workflows/.*|\1|p' "$FIX/calls" | sort -u
+}
+check "it asks about the repository OVATION_REPO names, before the workflow's own" \
+    "$(repository_asked OVATION_REPO=named/first GITHUB_REPOSITORY=named/second)" "named/first"
+check "with no OVATION_REPO it asks about the workflow's own repository" \
+    "$(repository_asked GITHUB_REPOSITORY=named/second)" "named/second"
+check "with neither it asks about Ovation's" "$(repository_asked)" "danwright32/ovation"
+check "and it spells that name nowhere itself, since lib/github_repo.py holds it" \
+    "$(grep -c 'danwright32/ovation' "$TARGET")" "0"
 
 harness_end

@@ -42,8 +42,10 @@ import subprocess
 import sys
 import zoneinfo
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from github_repo import REPO
+
 EASTERN = zoneinfo.ZoneInfo("America/New_York")
-REPO = os.environ.get("OVATION_REPO") or os.environ.get("GITHUB_REPOSITORY") or "danwright32/ovation"
 PAGE = 100
 MOST_LISTED = 1000
 
