@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "window hold report tests" 41
+harness_begin "window hold report tests" 42
 
 TARGET="scripts/report-window-holds.sh"
 require_target "$TARGET"
@@ -159,13 +159,23 @@ check "and its window was asked for in that time" \
 check_exit "a day that is not a day is refused as used wrongly" 3 report --until yesterday
 check_exit "a window of no days is refused as used wrongly" 3 report --days 0
 
+phrases_written_by() {
+    local writer="$1" phrase
+    shift
+    for phrase in "$@"; do
+        grep -qF "$phrase" "$TARGET" || echo "report lacks: $phrase"
+        grep -qF "$phrase" "$writer" || echo "$writer lacks: $phrase"
+    done
+}
 check "every phrase it reads is one the hosted suite writes" \
-    "$(for phrase in 'Window hold baseline, window moved event ' 'Window held above the baseline, not failed: ' \
+    "$(phrases_written_by OvationHostedTests/WindowHolds.swift \
+        'Window hold baseline, window moved event ' 'Window held above the baseline, not failed: ' \
         'made a window still counted ' 'where macOS alone counts ' 'Window hold not judged: ' \
         ' made a window macOS may hold, and ' ' controls agree' 'unsteady' 'not measured' \
-        'sent before it closed' 'sent after it closed' 'taken off the queue unsent'; do
-          grep -qF "$phrase" "$TARGET" || echo "report lacks: $phrase"
-          grep -rqF "$phrase" OvationHostedTests/WindowHolds.swift || echo "suite lacks: $phrase"
-       done)" ""
+        'sent before it closed' 'sent after it closed' 'taken off the queue unsent')" ""
+check "and it reads a case by the name the hosted suite gives it" \
+    "$(phrases_written_by OvationHostedTests/HostedWindows.swift 'the case ')$(
+        grep -cF 'HostedWindows.run("the case \(name)"' OvationHostedTests/HostedWindows.swift)$(
+        grep -cE '^(HELD|NOT_JUDGED)_MARK = ".*: the case "$' "$TARGET")" "12"
 
 harness_end
