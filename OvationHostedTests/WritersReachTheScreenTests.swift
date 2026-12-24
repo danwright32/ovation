@@ -135,6 +135,8 @@ struct WritersReachTheScreenTests {
             writePaymentTerm: spying ? { _, _ in heard.record("writePaymentTerm"); return nil } : nil,
             acknowledgeSharedAddress: spying ? { _ in heard.record("acknowledgeSharedAddress"); return nil } : nil,
             writePastAddressRemoval: spying ? { _, _ in heard.record("writePastAddressRemoval"); return nil } : nil,
+            writeDeposit: spying ? { _, _ in heard.record("writeDeposit"); return nil } : nil,
+            writeDraftAgain: spying ? { _ in heard.record("writeDraftAgain"); return nil } : nil,
             edits: edits, reviewer: reviewer,
             writeFromScratch: spying ? { _, _ in heard.record("writeFromScratch"); return nil } : nil,
             openFile: openFile)
@@ -249,7 +251,7 @@ struct WritersReachTheScreenTests {
             .filter { $0.hasPrefix("write") || $0.hasPrefix("acknowledge") })
         #expect(!declared.isEmpty, "no writer was read off RootView, so nothing was judged")
         #expect(declared == Set(presses.map(\.writer)).union(Self.clientsScreenWriters)
-                    .union(Self.askingPanelWriters),
+                    .union(Self.askingPanelWriters).union(Self.clientPageSheetWriters),
                 "RootView's writers and the ones this test presses differ")
 
         for (control, writer, press) in presses {
@@ -269,7 +271,9 @@ struct WritersReachTheScreenTests {
     /// ovation#568. The writes that reach the Clients screen rather than the invoice
     /// screen, pressed by the case below and counted by the one above.
     private static let clientsScreenWriters: Set<String> = ["writePaymentTerm", "acknowledgeSharedAddress",
-                                                            "writePastAddressRemoval"]
+                                                            "writePastAddressRemoval", "writeDraftAgain"]
+
+    private static let clientPageSheetWriters: Set<String> = ["writeDeposit"]
 
     /// ovation#47. The write reached through the asking panel on a SENT invoice, which
     /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
@@ -282,7 +286,7 @@ struct WritersReachTheScreenTests {
     /// presses Delete it, from RootView down.
     private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion"]
 
-    @Test("the Clients screen is given the tax status, payment terms, shared address and past address removal writes")
+    @Test("the Clients screen is given the tax status, payment terms, shared address, past address removal and Draft again writes")
     func theclientsScreenIsGivenItsWrites() async throws {
         let draft = try Self.draft()
         let heard = Heard()
@@ -299,6 +303,8 @@ struct WritersReachTheScreenTests {
              screen.acknowledgeShared.map { w in { _ = await w(client) } }),
             ("Remove, asked", "writePastAddressRemoval",
              screen.removePastAddress.map { w in { _ = await w(client, "old@example.example") } }),
+            ("Draft again", "writeDraftAgain",
+             screen.draftAgain.map { w in { _ = await w(draft.invoice.persistentModelID) } }),
         ]
         #expect(Set(presses.map(\.writer)).isSuperset(of: Self.clientsScreenWriters))
         for (control, writer, press) in presses {
@@ -1426,7 +1432,7 @@ struct WritersReachTheScreenTests {
         #expect(Set(kept) == ["onScreen",
                               "selectedClient", "selectedInvoice", "openReview",
                               "reviewOnScreen", "settling", "saidOnTheList",
-                              "doneOnTheClientsPage", "clientPageScroll"],
+                              "doneOnTheClientsPage", "clientPageScroll", "clientDeposit"],
                 "the shell keeps \(kept.sorted())")
     }
 
