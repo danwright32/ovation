@@ -520,6 +520,19 @@ struct ShellView: View {
         review(id) { refusal in landed(on: id) { $0.refusedReview = refusal } }
     }
 
+    private func reviewOnceTimesAreSaved() {
+        guard let id = onScreen?.id else { return }
+        DigitsKeys.leaveTheFieldBeingTypedIn()
+        guard let saving = timesBeingSaved.last(on: id) else { return }
+        Task {
+            if let refusal = await saving.value {
+                landed(on: id) { $0.headAnswered(refusal) }
+            } else if onScreen?.id == id, onScreen?.presenter?.mayReview == true {
+                startReview()
+            }
+        }
+    }
+
     /// ovation#517. Send from the list: the same review, opened over the list, so
     /// closing it leaves Dan on the list (Dan, 2026-09-24). A refusal is said on
     /// the list, where the press was.
@@ -1356,6 +1369,7 @@ struct ShellView: View {
                     heldMoney: heldMoneyControls(for: held),
                     deletion: deletionControls(for: held),
                     review: reviewer == nil ? nil : { startReview() },
+                    reviewOnceTimesAreSaved: reviewOnceTimesAreSaved,
                     refusedReview: held.refusedReview,
                     resend: reviewer == nil ? nil : { kind in startResend(kind) },
                     refusedResend: held.refusedResend,

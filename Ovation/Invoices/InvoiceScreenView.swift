@@ -227,6 +227,7 @@ struct InvoiceScreenView: View {
     /// NIL DRAWS THE WORD QUIET RATHER THAN HIDING IT, so the foot does not change
     /// shape depending on what is wired (L678).
     var review: (() -> Void)?
+    var reviewOnceTimesAreSaved: (() -> Void)?
     var refusedReview: String?
 
     /// ovation#548. Sending this sent invoice again, as a reminder or a copy, through
@@ -1753,12 +1754,15 @@ struct InvoiceScreenView: View {
 
     @ViewBuilder
     private var reviewWord: some View {
-        if let refusal = presenter.refusal, presenter.refusalAtTheFoot == nil {
-            FootWaitingWord(word: "Review", waitsOn: refusal)
+        if let refusal = presenter.refusal {
+            if presenter.refusalAtTheFoot == nil {
+                FootWaitingWord(word: "Review", waitsOn: refusal, pressed: reviewOnceTimesAreSaved)
+            } else {
+                ActionWord(word: "Review", style: .item, press: nil, notYet: refusal)
+                    .overlay { MouseDown(pressed: reviewOnceTimesAreSaved) }
+            }
         } else {
-            ActionWord(word: "Review", style: .item,
-                       press: presenter.mayReview ? review : nil,
-                       notYet: presenter.refusal)
+            ActionWord(word: "Review", style: .item, press: review, notYet: nil)
         }
     }
 }

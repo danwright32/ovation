@@ -33,7 +33,7 @@ struct TypedTimeThenReviewTests {
         let window: NSWindow
         var id: PersistentIdentifier { invoice.persistentModelID }
 
-        init(sent: Bool) async throws {
+        init(sent: Bool, ended: Bool = true) async throws {
             let container = try OvationSchema.container(inMemory: true)
             let context = ModelContext(container)
             let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
@@ -45,10 +45,12 @@ struct TypedTimeThenReviewTests {
             context.insert(invoice)
             let shoot = Shoot(name: "Autumn Evensong", when: .dayOnly(today), venue: "St Anne's")
             shoot.shotFrom = ClockTime("19:00")
-            shoot.shotUntil = ClockTime("20:00")
+            shoot.shotUntil = ended ? ClockTime("20:00") : nil
             invoice.add(shoot)
-            invoice.add(LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
-                                        describedAs: "Photography", for: shoot))
+            let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                       describedAs: "Photography", for: shoot)
+            if !ended { line.hours = nil }
+            invoice.add(line)
             if sent {
                 invoice.number = 1_042
                 invoice.recordSendState(.sent(route: .ovationSentIt, at: noon))
@@ -103,7 +105,7 @@ struct TypedTimeThenReviewTests {
                                           documentsRoot: nil, clock: { noon }))
             shell = try root.inspect().find(ShellView.self).actualView()
             window = RealClick.host(shell, size: size)
-            try await open(offering: sent ? 0 : 2)
+            try await open(offering: sent ? 0 : ended ? 2 : 1)
         }
 
         private func open(offering count: Int) async throws {
@@ -130,6 +132,13 @@ struct TypedTimeThenReviewTests {
                 }
                 return screen.value != nil && TimeDigitsFieldTests.keyViews(in: window).count == count
             }
+        }
+
+        func giveTheEnd() async throws {
+            let start = try #require(TimeDigitsFieldTests.keyViews(in: window).first)
+            let frame = start.convert(start.bounds, to: nil)
+            try RealClick.click(at: NSPoint(x: frame.maxX + 45, y: frame.midY), in: window)
+            #expect(try await fields(come: 2), "Not given, clicked, offered no end time to type")
         }
 
         func typeAStart(of time: String) throws {
@@ -191,7 +200,9 @@ struct TypedTimeThenReviewTests {
         }
         #expect(!opened, "the review opened while the time typed was still being saved")
         held.answer()
-        return try #require(try await world.reviewOpens(), "no review opened once the time was saved. \(RealClick.said)")
+        let review = try await world.reviewOpens()
+        let refusal = try await world.screen()?.presenter.refusal ?? "none"
+        return try #require(review, "no review opened once the time was saved; refused: \(refusal). \(RealClick.said)")
     }
 
     private static func total(of review: InvoiceReview) throws -> Money {
@@ -209,6 +220,33 @@ struct TypedTimeThenReviewTests {
         let review = try await Self.opensLate(world) { try world.clickTheFootsLastWord() }
 
         #expect(try Self.total(of: review) == Self.twoHoursAndTax)
+    }
+
+    @Test("one click on a greyed Review, straight after typing the end time it waits on, opens the review on that time")
+    func aGreyedReviewOpensOnTheTimeItWaitedFor() async throws {
+        let world = try await World(sent: false, ended: false)
+        try #require(try await world.screen()?.presenter.mayReview == false)
+        try await world.giveTheEnd()
+        try world.typeAnEnd(of: "9:00pm")
+
+        let review = try await Self.opensLate(world) { try world.clickTheFootsLastWord() }
+
+        #expect(try Self.total(of: review) == Self.twoHoursAndTax)
+    }
+
+    @Test("a greyed Review opens nothing with no time typed, or where the time typed is not the one it waits on")
+    func aGreyedReviewStillWaits() async throws {
+        let world = try await World(sent: false, ended: false)
+        world.times.held = nil
+        try world.clickTheFootsLastWord()
+        try world.typeAStart(of: "5:00pm")
+        try world.clickTheFootsLastWord()
+
+        #expect(try await RealKey.eventually { try await world.screen()?.presenter.shoots.first?.start == ClockTime("17:00") })
+        for _ in 0..<30 { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        #expect(try await world.review() == nil, "a review opened on a draft with no end time")
+        #expect(try await world.screen()?.presenter.mayReview == false)
     }
 
     @Test("a correction's Review clicked straight after typing a time waits for that time, and opens on it")

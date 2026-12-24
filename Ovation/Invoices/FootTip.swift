@@ -4,6 +4,7 @@ import SwiftUI
 struct FootWaitingWord: View {
     let word: String
     let waitsOn: String
+    var pressed: (() -> Void)?
 
     @State private var isUnderThePointer = false
     @State private var hasTheKeyboard = false
@@ -13,6 +14,7 @@ struct FootWaitingWord: View {
     var body: some View {
         ActionWord(word: word, style: .item, press: nil, notYet: waitsOn)
             .frame(height: InvoiceScreenView.FootBand.line)
+            .overlay { MouseDown(pressed: pressed) }
             .contentShape(Rectangle())
             .onHover { isUnderThePointer = $0 }
             .background { TabStop(reached: { hasTheKeyboard = $0 }) }
@@ -33,6 +35,28 @@ struct FootWaitingWord: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
             }
+    }
+}
+
+struct MouseDown: NSViewRepresentable {
+    let pressed: (() -> Void)?
+
+    func makeNSView(context: Context) -> PressView {
+        let view = PressView()
+        view.setAccessibilityElement(false)
+        return view
+    }
+
+    func updateNSView(_ view: PressView, context: Context) {
+        view.pressed = pressed
+    }
+
+    final class PressView: NSView {
+        var pressed: (() -> Void)?
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) { pressed?() }
     }
 }
 
