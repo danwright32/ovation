@@ -369,7 +369,6 @@ final class InvoiceListSource {
         _ = problems.resolve(raised, because: reason, now: now())
     }
 
-    /// Stops listening for writes. Idempotent.
     private func followTheSendsUnderWay() {
         guard isFollowingSends else { return }
         withObservationTracking {

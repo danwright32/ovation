@@ -211,7 +211,6 @@ struct CorrectionAsking: Equatable {
                          about: .puttingItBackToUnsent, step: .asking)
     }
 
-    /// The words that go ahead, after the one that leaves things as they are.
     static func markUnsent(_ invoice: PersistentIdentifier, number: Int64?) -> CorrectionAsking {
         CorrectionAsking(invoice: invoice, question: "\(InvoiceScreenView.markUnsent)?",
                          consequence: SendSettler.confirmation(number: number),
