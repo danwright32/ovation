@@ -91,8 +91,8 @@ struct InvoicePanelTests {
                                                    create: {}, cancel: close))
         case .payment:
             return AnyView(PaymentSheet(
-                number: "1123",
-                starts: .init(amount: "", received: try day("2026-10-02"), method: .zelle, number: "1123"),
+                starts: .init(amount: "", received: try day("2026-10-02"), method: .zelle,
+                              heading: "Record a payment on invoice 1123"),
                 refused: nil, isRecording: false, record: { _ in }, close: close))
         }
     }

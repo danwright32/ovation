@@ -1,12 +1,6 @@
 // ovation#568 and ovation#482. The Clients screen, drawn: the names on the left,
 // one client's page on the right (shape C of ovation#98).
 //
-// THE SCREEN IS READ, NOT ACTED ON, apart from the facts that belong to the
-// client rather than to any invoice: the standing payment terms (PRD 51j), the
-// tax status (PRD 51j1) and a shared address said to be correct (PRD 38c).
-// Applying held money lives on the invoice (PRD 14g), and each invoice row is the
-// way to that invoice (PRD 13c).
-//
 // IT HOLDS NO STORE. Every write is a closure the shell hands it, which reaches an
 // actor, and the page is re-derived from the store after the write lands (PRD
 // 51l, L14). What it holds itself is what is open on the page and whether a write
@@ -36,6 +30,8 @@ struct ClientsView: View {
     /// screen the invoice list opens (PRD 13c). Nil where nothing can open one,
     /// and then a row is its facts alone, with no chevron promising a way in.
     var open: ((PersistentIdentifier) -> Void)?
+    var recordPayment: ((ClientsPresenter.Page) -> Void)?
+    var draftAgain: ((PersistentIdentifier) async -> String?)?
     /// Where the client's page is scrolled, kept by the shell, which takes this
     /// screen down while an invoice opened from it is on screen (ovation#1022).
     var scroll: ClientPageScroll?
@@ -50,6 +46,7 @@ struct ClientsView: View {
     @State private var saving: Saving?
     /// Why the last write did not land, said where it was pressed (L109).
     @State private var refused: String?
+    @State private var refusedDraft: (invoice: PersistentIdentifier, said: String)?
     /// How wide the page is drawn, read back from layout, because an invoice row
     /// changes shape with the window (PRD 47c). Zero is unknown, not narrow.
     @State private var pageWidth: CGFloat = 0
@@ -59,7 +56,7 @@ struct ClientsView: View {
     /// way to reach what its `@State` does (see `Inspection`).
     let inspection = Inspection<Self>()
 
-    enum Saving: Equatable { case tax, term, shared, pastAddress(String) }
+    enum Saving: Equatable { case tax, term, shared, pastAddress(String), draftAgain(PersistentIdentifier) }
 
     /// The names column, the design record's fixed 240.
     static let namesWidth = OvationWindow.clientNamesWidth
@@ -93,6 +90,7 @@ struct ClientsView: View {
         .onChange(of: presenter.page(for: selected)?.clientID) { _, _ in
             interaction = ClientPageInteraction()
             refused = nil
+            refusedDraft = nil
         }
         // SAID TO VOICEOVER AS IT APPEARS (L20): the question, a write in flight, and
         // a refusal, none of which move the focus on their own.
@@ -104,9 +102,16 @@ struct ClientsView: View {
             if let asked = line?.asking { announce(asked) }
         }
         .onChange(of: saving) { _, now in
-            if now != nil { announce("Saving") }
+            if case .draftAgain = now {
+                announce(ClientInvoiceRows.draftingWord)
+            } else if now != nil {
+                announce("Saving")
+            }
         }
         .onChange(of: refused) { _, said in
+            if let said { announce(said) }
+        }
+        .onChange(of: refusedDraft?.said) { _, said in
             if let said { announce(said) }
         }
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
@@ -196,10 +201,17 @@ struct ClientsView: View {
 
     private func pageView(_ page: ClientsPresenter.Page) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text(page.name)
-                .typeStyle(.headName)
-                .foregroundStyle(OvationPalette.ink)
-                .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .firstTextBaseline, spacing: 16) {
+                Text(page.name)
+                    .typeStyle(.headName)
+                    .foregroundStyle(OvationPalette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if let recordPayment {
+                    ActionWord(word: "Record a payment", style: .detail, press: { recordPayment(page) })
+                        .fixedSize()
+                }
+            }
 
             VStack(alignment: .leading, spacing: 6) {
                 fact("Invoices go to") { goesTo(page) }
@@ -515,16 +527,32 @@ struct ClientsView: View {
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .overlay(alignment: .bottom) { Rectangle().fill(OvationPalette.rule).frame(height: 1) }
-            ClientInvoiceRows(lines: page.invoices, shootUnderneath: shootUnderneath, open: open)
+            ClientInvoiceRows(lines: page.invoices, shootUnderneath: shootUnderneath, open: open,
+                              draftAgain: draftAgain == nil || saving != nil ? nil : { draftItAgain($0) },
+                              drafting: drafting, refused: refusedDraft)
+        }
+    }
+
+    private var drafting: PersistentIdentifier? {
+        guard case .draftAgain(let invoice) = saving else { return nil }
+        return invoice
+    }
+
+    private func draftItAgain(_ invoice: PersistentIdentifier) {
+        guard let draftAgain, saving == nil else { return }
+        saving = .draftAgain(invoice)
+        refusedDraft = nil
+        Task {
+            let refusal = await draftAgain(invoice)
+            saving = nil
+            refusedDraft = refusal.map { (invoice, $0) }
+            if refusal == nil { announce("Drafted again") }
         }
     }
 }
 
 /// A client's invoices, one row each, and each row the control that opens its
 /// invoice (PRD 13c, docs/design/settled/client-history.html).
-///
-/// EVERY ROW OPENS, A CANCELED ONE INCLUDED, because a canceled invoice is on no
-/// other screen (PRD 13b) and this is the way back to its PDF and its reason.
 ///
 /// THE CHEVRON IS WHAT SHOWS AT REST THAT A ROW OPENS, and it is drawn only where
 /// pressing does something: with nothing to open, a row is its facts alone.
@@ -535,6 +563,10 @@ struct ClientInvoiceRows: View {
     /// Whether each shoot takes a line of its own above its figures (PRD 47c).
     let shootUnderneath: Bool
     let open: ((PersistentIdentifier) -> Void)?
+    static let draftingWord = "Drafting"
+    var draftAgain: ((PersistentIdentifier) -> Void)?
+    var drafting: PersistentIdentifier?
+    var refused: (invoice: PersistentIdentifier, said: String)?
 
     private enum Column {
         static let number: CGFloat = 44
@@ -566,7 +598,18 @@ struct ClientInvoiceRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: Self.gap) {
             ForEach(lines) { line in
-                if let open {
+                if line.deletedBooking != nil {
+                    VStack(alignment: .leading, spacing: 4) {
+                        row(line, opens: false)
+                        if let refused, refused.invoice == line.invoiceID {
+                            Text(refused.said)
+                                .typeFace(.detail)
+                                .foregroundStyle(OvationPalette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityElement(children: .contain)
+                } else if let open {
                     Button { open(line.invoiceID) } label: { row(line, opens: true) }
                         .buttonStyle(OpensItsInvoice())
                         // ONE RING. The style draws the design's own inside the
@@ -612,7 +655,7 @@ struct ClientInvoiceRows: View {
     /// in the second capture).
     private func narrowFigures(_ line: ClientsPresenter.InvoiceLine) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
-            figure(line.number).frame(width: Column.number, alignment: .leading)
+            number(line).frame(width: Column.number, alignment: .leading)
             figure(line.date).fixedSize()
             Spacer(minLength: 0)
             // FIXED ON THE RIGHT, so the amounts still stand in one column down the
@@ -622,27 +665,47 @@ struct ClientInvoiceRows: View {
         }
     }
 
+    @ViewBuilder
     private func amount(_ line: ClientsPresenter.InvoiceLine) -> some View {
-        Text(line.amount)
-            .typeFace(.figureStrong)
-            .foregroundStyle(OvationPalette.ink)
+        if line.deletedBooking != nil {
+            Text(line.amount)
+                .typeFace(.body)
+                .foregroundStyle(OvationPalette.faint)
+                .fixedSize()
+                .frame(height: 0)
+        } else {
+            Text(line.amount)
+                .typeFace(.figureStrong)
+                .foregroundStyle(OvationPalette.ink)
+        }
     }
 
+    @ViewBuilder
     private func status(_ line: ClientsPresenter.InvoiceLine) -> some View {
-        Text(line.status)
-            .typeFace(.detail)
-            .foregroundStyle(OvationPalette.faint)
-            .lineLimit(1)
+        if line.deletedBooking == .mayBeDraftedAgain, drafting != line.invoiceID {
+            ActionWord(word: ClientsPresenter.InvoiceLine.draftAgain, style: .detail,
+                       press: draftAgain.map { again in { again(line.invoiceID) } },
+                       spoken: line.draftAgainLabel)
+        } else {
+            Text(drafting == line.invoiceID ? Self.draftingWord : line.status)
+                .typeFace(.detail)
+                .foregroundStyle(OvationPalette.faint)
+                .lineLimit(1)
+        }
     }
 
     private func wideFigures(_ line: ClientsPresenter.InvoiceLine, opens: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
-            figure(line.number).frame(width: Column.number, alignment: .leading)
+            number(line).frame(width: Column.number, alignment: .leading)
             shoot(line).frame(maxWidth: .infinity, alignment: .leading)
             figure(line.date).frame(width: Column.date, alignment: .leading)
             amount(line).frame(width: Column.amount, alignment: .trailing)
             status(line).frame(width: Column.status, alignment: .trailing)
-            if opens { chevron }
+            if opens {
+                chevron
+            } else if open != nil {
+                Color.clear.frame(width: Column.chevron, height: 0)
+            }
         }
     }
 
@@ -667,10 +730,14 @@ struct ClientInvoiceRows: View {
             .truncationMode(.tail)
     }
 
-    private func figure(_ said: String) -> some View {
+    private func number(_ line: ClientsPresenter.InvoiceLine) -> some View {
+        figure(line.number, ink: line.deletedBooking == nil ? OvationPalette.soft : OvationPalette.faint)
+    }
+
+    private func figure(_ said: String, ink: Color = OvationPalette.soft) -> some View {
         Text(said)
             .typeFace(.figureDetail)
-            .foregroundStyle(OvationPalette.soft)
+            .foregroundStyle(ink)
             .lineLimit(1)
     }
 }

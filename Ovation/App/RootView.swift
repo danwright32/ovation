@@ -100,6 +100,8 @@ struct RootView: View {
     var acknowledgeSharedAddress: ((PersistentIdentifier) async -> String?)?
     /// ovation#1055. Removing an address a client used before.
     var writePastAddressRemoval: ((PersistentIdentifier, String) async -> String?)?
+    var writeDeposit: ((PersistentIdentifier, PaymentEntry) async -> String?)?
+    var writeDraftAgain: ((PersistentIdentifier) async -> String?)?
 
     var edits: InvoiceEditCommand?
     /// ovation#42. The review of a real invoice, as one value. Nil where this launch
@@ -167,6 +169,7 @@ struct RootView: View {
                       clients: clients, writePaymentTerm: writePaymentTerm,
                       acknowledgeSharedAddress: acknowledgeSharedAddress,
                       writePastAddressRemoval: writePastAddressRemoval,
+                      writeDeposit: writeDeposit, writeDraftAgain: writeDraftAgain,
                       edits: edits, reviewer: reviewer,
                       writeFromScratch: writeFromScratch, newInvoice: newInvoice,
                       openFile: openFile)
