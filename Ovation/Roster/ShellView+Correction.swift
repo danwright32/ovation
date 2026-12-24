@@ -13,9 +13,10 @@ extension ShellView {
     /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's or a written
     /// line's in the panel it was typed in while that is open, a line added under
     /// the table, and anything else in the head.
-    func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async {
-        guard let write = writeCorrection else { return }
-        if let panel = Self.panelWaiting(on: change), !goesOut(panel, on: invoice) { return }
+    @discardableResult
+    func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async -> String? {
+        guard let write = writeCorrection else { return nil }
+        if let panel = Self.panelWaiting(on: change), !goesOut(panel, on: invoice) { return nil }
         let refusal = await write(invoice, change)
         landed(on: invoice) { held in
             switch change {
@@ -25,15 +26,12 @@ extension ShellView {
             case .addLine: held.linesAnswered(refusal)
             case .open, .startTime, .endTime, .removeShoot, .discard: held.headAnswered(refusal)
             }
-            // A waiting correction takes the payment sheet off the screen, so the
-            // sheet is closed with it: one left flagged open would refuse a new
-            // invoice with nothing to close, and come back when the correction
-            // is discarded.
             if held.presenter?.correction != nil {
                 held.payingIsOpen = false
                 held.refusedPayment = nil
             }
         }
+        return refusal
     }
 
     /// The panel a change is asked from, which waits on its answer, or nil where it
@@ -56,7 +54,14 @@ extension ShellView {
         guard writeCorrection != nil, let facts = held.presenter?.correction else { return nil }
         let invoice = held.id
         var controls = InvoiceScreenView.CorrectionControls(
-            change: { change in Task { await corrected(invoice, change) } },
+            change: { change in
+                switch change {
+                case .startTime, .endTime:
+                    timesBeingSaved.save(on: invoice) { await corrected(invoice, change) }
+                default:
+                    Task { await corrected(invoice, change) }
+                }
+            },
             askToDiscard: {
                 // Opened on the refusal where the screen already knows the
                 // correction may not be discarded.

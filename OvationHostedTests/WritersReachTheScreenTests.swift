@@ -1431,7 +1431,7 @@ struct WritersReachTheScreenTests {
                 "state the shell is known to keep was not read off it, so nothing was judged")
         #expect(Set(kept) == ["onScreen",
                               "selectedClient", "selectedInvoice", "openReview",
-                              "reviewOnScreen", "saidOnTheList",
+                              "reviewOnScreen", "saidOnTheList", "timesBeingSaved",
                               "doneOnTheClientsPage", "clientPageScroll", "clientDeposit"],
                 "the shell keeps \(kept.sorted())")
     }

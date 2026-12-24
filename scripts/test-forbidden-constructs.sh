@@ -104,7 +104,7 @@ DOORTHROUGH="$([ -x "./$TARGET" ] && "./$TARGET" --list-sent-message-door-allowe
 DOORTHROUGH_COUNT="$(printf '%s\n' "$DOORTHROUGH" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
-    $((44 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
+    $((45 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
@@ -1770,10 +1770,11 @@ check "a platform date picker planted in a screen is refused, naming the file an
     "$(run_on "$(dirname "$PICKED")" | grep -c -F -x '  Invoices/Row.swift:3: DatePicker (a platform date control)')" "1"
 check "and names the fields to use in its place" \
     "$(run_on "$(dirname "$PICKED")" | grep -c '^a platform date control: .*DateDigitsField.*TimeDigitsField')" "1"
-check "the real sources hold one platform date control, the times on the invoice screen, with nothing exempted" \
+check "the real sources hold no platform date control, with nothing exempted" \
     "$(OVATION_CONSTRUCT_SCAN_ROOT=Ovation OVATION_CONSTRUCT_ALLOWLIST="" "./$TARGET" 2>&1 \
-        | grep -F '(a platform date control)' | sed 's/:[0-9]*:/:/')" \
-    "  Invoices/InvoiceScreenView.swift: DatePicker (a platform date control)"
+        | grep -F '(a platform date control)')" ""
+check "and the scanner exempts no file from that rule" \
+    "$(grep -c ' : a platform date control #' "$TARGET")" "0"
 
 # ---------------------------------------------------------------------------
 # The real roots, once, so the seam is not the only thing ever measured (L246).

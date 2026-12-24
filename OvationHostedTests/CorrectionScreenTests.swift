@@ -651,9 +651,9 @@ struct CorrectionScreenTests {
         let nine = try #require(ClockTime("21:00"))
 
         try await shell.inspection.inspect { view in
-            let pickers = try view.find(InvoiceScreenView.self).findAll(ViewType.DatePicker.self)
-            let end = try #require(pickers.last, "the times are not fields on a correction that may change")
-            try end.select(date: InvoiceScreenView.date(of: nine))
+            let fields = try view.find(InvoiceScreenView.self).findAll(TimeDigitsField.self)
+            let end = try #require(fields.last, "the times are not fields on a correction that may change")
+            try end.actualView().change(nine)
         }
         let timed = try await Self.wait(in: shell) { $0.presenter?.shoots.first?.end == nine }
 

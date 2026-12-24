@@ -299,6 +299,7 @@ struct ShellView: View {
     @State private var selectedInvoice: PersistentIdentifier?
     /// The review open over the invoice, or nil (ovation#42).
     @State private var openReview: InvoiceReview?
+    @State var timesBeingSaved = TimesBeingSaved()
     @State private var reviewOnScreen = ReviewOnScreen<InvoiceReview>()
     @State private var saidOnTheList: String?
     @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
@@ -540,7 +541,17 @@ struct ShellView: View {
     func review(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind? = nil,
                 correction: Bool = false, refused: @escaping (String) -> Void) {
         guard let reviewer else { return }
+        DigitsKeys.leaveTheFieldBeingTypedIn()
+        let saving = timesBeingSaved.last(on: invoiceID)
         Task {
+            if let refusal = await saving?.value {
+                if onScreen?.id == invoiceID {
+                    landed(on: invoiceID) { $0.headAnswered(refusal) }
+                } else {
+                    refused(refusal)
+                }
+                return
+            }
             switch await correction ? reviewer.openCorrection(invoiceID) : reviewer.open(invoiceID, as: kind) {
             case .success(let review):
                 reviewOnScreen.opened(review)
@@ -751,19 +762,16 @@ struct ShellView: View {
 
     // MARK: what you are standing on
 
-    /// Hands one typed time to the writer, then builds the screen again from the
-    /// store.
-    ///
-    /// IT RE-READS RATHER THAN EDITING WHAT IS ON SCREEN. The presenter holds
-    /// values, so the derived duration, the line's amount, the totals and the
-    /// Review refusal all change together or not at all, and they come from the
-    /// same read (L14). Editing the screen in place would be a second derivation
-    /// of the same facts.
+    private func saveTime(_ shoot: PersistentIdentifier, _ edge: InvoiceScreenView.Edge,
+                          _ time: ClockTime?, on invoice: PersistentIdentifier) {
+        timesBeingSaved.save(on: invoice) { await typed(shoot, edge, time, on: invoice) }
+    }
+
     private func typed(_ shoot: PersistentIdentifier, _ edge: InvoiceScreenView.Edge,
-                       _ time: ClockTime?) async {
-        let id = onScreen?.id
+                       _ time: ClockTime?, on invoice: PersistentIdentifier) async -> String? {
         let refusal = await writeTime?(shoot, edge, time)
-        landed(on: id) { $0.headAnswered(refusal) }
+        landed(on: invoice) { $0.headAnswered(refusal) }
+        return refusal
     }
 
     /// The same shape for the due date: write, then re-read, so the foot and
@@ -1316,7 +1324,7 @@ struct ShellView: View {
                     presenter: open,
                     close: { leaveTheInvoice() },
                     setTime: writeTime == nil ? nil : { shoot, edge, time in
-                        Task { await typed(shoot, edge, time) }
+                        saveTime(shoot, edge, time, on: held.id)
                     },
                     setDueDate: writeDueDate == nil ? nil : { due in
                         Task { await dated(due) }

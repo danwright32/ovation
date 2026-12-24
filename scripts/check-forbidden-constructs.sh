@@ -1133,8 +1133,6 @@ DEFAULT_ALLOWLIST = (
     "it fails",
     # THE TWO PLACES A CONTEXT IS MADE, which are the rule rather than exceptions
     # to it: every other read and write takes its context from one of them.
-    "Invoices/InvoiceScreenView.swift : a platform date control # the shoot's start and end "
-    "times, until TimeDigitsField takes their place there (ovation#1079)",
     "Persistence/UndoingSave.swift : a context made by hand # the undoing save makes the "
     "context each write is made in, and drops it when the write fails",
     "Persistence/StoreReads.swift : a context made by hand # the read helper makes the "

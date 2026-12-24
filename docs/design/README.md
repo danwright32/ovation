@@ -1649,8 +1649,8 @@ rounds REJECTED, which nothing drew any more.
 
 **The time control is not the browser's.** It is segmented, hour, minute and meridiem, because the
 macOS control is and because a single typed field has to resolve "7:30", which is ambiguous. In the
-real app this is a SwiftUI `DatePicker` limited to `hourAndMinute` in its field style, both confirmed
-present on macOS in the 26.5 SDK. What that LOOKS like has not been checked, only that it exists.
+real app this is Ovation's own `TimeDigitsField` (ovation#1079), drawn with the same field the due
+date uses, and `scripts/check-forbidden-constructs.sh` refuses a platform date control anywhere.
 
 **Every rule behind this screen is executable, and the screen RUNS the rules rather than resembling
 them.** `rules/` holds them as functions with their cases, run by `scripts/test-design-rules.sh` as
