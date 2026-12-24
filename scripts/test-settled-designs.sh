@@ -2,13 +2,14 @@
 # The suite for scripts/check-settled-designs.sh (ovation#928).
 #
 # A settled design is written and sealed by the design rounds skill's
-# make-settled.py, and the check holds every file in docs/design/settled/ to four
+# make-settled.py, and the check holds every file in docs/design/settled/ to five
 # things. Two the skill's own tools answer: the seal still holds (design_file.py
 # --sealed) and the decision map passes (check-decision-map.py). Those tools are
 # vendored in vendor/design-rounds/, verbatim, so this measures on every runner,
 # and the check refuses while a copy differs from the skill's file on a machine
 # that has the skill. The third is a score suite that draws the design
-# (ovation#1172). The fourth is the invoice screen drawn by its one drawing,
+# (ovation#1172), the fourth at least one decision for its score to check
+# (ovation#1195). The fifth is the invoice screen drawn by its one drawing,
 # with a record of the drawing, its styles and its rule exactly as those files
 # are now (ovation#1178). The pages for those cases hold the builder, the styles
 # and the captured page as the text of one quoted script, as make-settled.py
@@ -27,13 +28,15 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 90
+harness_begin "settled design check tests" 99
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
 require_target "scripts/lib/design-score-suite.sh"
 require_target "vendor/design-rounds/design_file.py"
 require_target "vendor/design-rounds/check-decision-map.py"
+require_target "vendor/design-rounds/score/design_score.py"
+require_target "vendor/design-rounds/score/pngio.py"
 HAND_DRAWN="docs/design/clients.html"
 require_target "$HAND_DRAWN"
 harness_temp_dir WORK
@@ -143,12 +146,61 @@ OUT="$(run_on "$WRAP")"; ST=$?
 check "a decision whose text holds a newline is refused once" "$ST $(grep -c '^  [A-Z-]* ' <<< "$OUT")" "1 1"
 check "and its text's second line is not named as a decision" "$(grep -c '^  Team capacity' <<< "$OUT")" "0"
 
+copies() {
+    mkdir -p "$1/score"
+    cp vendor/design-rounds/*.py "$1/"
+    cp vendor/design-rounds/score/*.py "$1/score/"
+}
+NOTHING="$WORK/nothing-to-check"
+mkdir -p "$NOTHING"
+sed -e 's/"requirement": "1"}, {"id": "D2"/"requirement": "1", "verify": "elsewhere", "provenBy": "a suite"}, {"id": "D2"/' \
+    -e 's/"noCode": "already built"/"noCode": "already built", "verify": "picture"/' "$WORK/page.html" > "$WORK/nothing.html"
+seal "$WORK/nothing.html" "$NOTHING/settled.html"
+OUT="$(run_on "$NOTHING")"; ST=$?
+check "a settled design whose every decision is proven elsewhere or by the picture is refused" "$ST" "1"
+check "naming the file, and that its score has nothing to check" \
+    "$(grep -c '^REFUSED: settled.html: its score has nothing to check' <<< "$OUT")" "1"
+check "and each decision, by its id and where it rests" \
+    "$(grep -cx '  D1 elsewhere' <<< "$OUT") $(grep -cx '  D2 picture' <<< "$OUT")" "1 1"
+check "and no other fault" "$(grep -c '^REFUSED: ' <<< "$OUT")" "1"
+
+EXCEPTED="$WORK/excepted"
+mkdir -p "$EXCEPTED"
+sed -e 's/"noCode": "already built"/"noCode": "already built", "verify": "picture"/' \
+    -e 's|^</body></html>|<script type="application/json" id="design-exceptions">{"exceptions": [{"id": "X1", "decision": "D1", "words": "Leave it", "date": "2026-12-24", "source": "ovation#1195"}]}</script></body></html>|' \
+    "$WORK/page.html" > "$WORK/excepted.html"
+seal "$WORK/excepted.html" "$EXCEPTED/settled.html"
+OUT="$(run_on "$EXCEPTED")"; ST=$?
+check "a settled design whose one checked decision is excepted is refused the same way" \
+    "$ST $(grep -c '^REFUSED: settled.html: its score has nothing to check' <<< "$OUT") $(grep -cx '  D1 excepted' <<< "$OUT")" "1 1 1"
+
+ONE="$WORK/one-to-check"
+mkdir -p "$ONE"
+sed 's/"noCode": "already built"/"noCode": "already built", "verify": "picture"/' "$WORK/page.html" > "$WORK/one.html"
+seal "$WORK/one.html" "$ONE/settled.html"
+check_exit "a settled design with one decision left to check passes" 0 run_on "$ONE"
+
+UNSCORED="$WORK/unscored"
+mkdir -p "$UNSCORED"
+sed -e 's|^</body></html>|<script type="application/json" id="design-exceptions">{"exceptions": [{"id": "X1", "decision": "D1"}]}</script></body></html>|' \
+    "$WORK/page.html" > "$WORK/unscored.html"
+seal "$WORK/unscored.html" "$UNSCORED/settled.html"
+OUT="$(run_on "$UNSCORED")"; ST=$?
+check "a design the score cannot read is a fault in the check, never one with something to check" \
+    "$ST $(grep -c '^CHECK FAULT: .*settled.html' <<< "$OUT")" "4 1"
+
+SILENT="$WORK/silent-score"
+copies "$SILENT"
+printf 'import sys\nsys.exit(2)\n' > "$SILENT/score/design_score.py"
+OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$SILENT" run_on "$GOOD")"; ST=$?
+check "a vendored score that writes no answer is a fault in the check, not a pass" \
+    "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+
 # A VENDORED TOOL THAT CRASHES on its seal check exits 1 as a refusal does, with a traceback in place
 # of a reason, so it must read as a fault here and never as a refused design.
 CRASH="$WORK/crashing-copies"
-mkdir -p "$CRASH"
+copies "$CRASH"
 { printf 'import sys\nif "--sealed" in sys.argv:\n    raise RuntimeError("boom")\n'; cat vendor/design-rounds/design_file.py; } > "$CRASH/design_file.py"
-cp vendor/design-rounds/check-decision-map.py "$CRASH/check-decision-map.py"
 OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$CRASH" run_on "$GOOD")"; ST=$?
 check "a vendored tool that crashes on its seal check is a fault in the check, not a refused design" \
     "$ST $(grep -c '^REFUSED: settled.html' <<< "$OUT")" "4 0"
@@ -167,8 +219,7 @@ check "a settled design that cannot be opened is a fault in the check" \
 # A KIND OF REFUSAL THE SKILL ADDS LATER is named like the rest, because the kinds
 # are read from the vendored tool itself, which a refresh replaces whole.
 NEWKIND="$WORK/newkind-copies"
-mkdir -p "$NEWKIND"
-cp vendor/design-rounds/design_file.py "$NEWKIND/design_file.py"
+copies "$NEWKIND"
 printf 'import sys\nproblems = []\nproblems.append("ORPHANED D7: a made up kind")\nfor p in problems:\n    print(p)\nprint("DECISION-MAP REFUSED: 1 problem(s)")\nsys.exit(1)\n' > "$NEWKIND/check-decision-map.py"
 OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$NEWKIND" run_on "$GOOD")"; ST=$?
 check "a kind of refusal the vendored map tool adds is named, by its id" \
@@ -221,8 +272,7 @@ OUT="$(run_on "$GOOD")"
 check "with no skill on this machine it says the copies were not compared" \
     "$(grep -c '^NOTE: .*not compared' <<< "$OUT")" "1"
 SKILL="$WORK/skill-same"
-mkdir -p "$SKILL"
-cp vendor/design-rounds/design_file.py vendor/design-rounds/check-decision-map.py "$SKILL/"
+copies "$SKILL"
 OUT="$(run_on "$GOOD")"; ST=$?
 check "a skill whose tools match the copies passes, with nothing to say about them" \
     "$ST $(grep -c 'not compared\|differs' <<< "$OUT")" "0 0"
@@ -240,6 +290,12 @@ echo "# the skill moved on" >> "$SKILL/check-decision-map.py"
 OUT="$(run_on "$EMPTY")"; ST=$?
 check "and so is the decision map's copy" \
     "$ST $(grep -c '^REFUSED: vendor/design-rounds/check-decision-map.py differs' <<< "$OUT")" "1 1"
+SKILL="$WORK/skill-scores-otherwise"
+copies "$SKILL"
+echo "# the skill moved on" >> "$SKILL/score/design_score.py"
+OUT="$(run_on "$EMPTY")"; ST=$?
+check "and so is the score's copy, naming the cp that refreshes it" \
+    "$ST $(grep -c "^  cp \"$SKILL/score/design_score.py\" \".*vendor/design-rounds/score/design_score.py\"$" <<< "$OUT")" "1 1"
 unset SKILL
 
 # EVERY SETTLED DESIGN IS DRAWN BY A SCORE SUITE (ovation#1172). design-score.sh gives no
