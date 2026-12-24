@@ -110,6 +110,39 @@ struct ProofDesignScoreTests {
         }
     }
 
+    @Test("a spec naming a window and no corner radius it can read is refused, saying so, and a square corner is read",
+          arguments: [nil, #""10""#, "null", "9.5", "-3", "true", "[10]"] as [String?])
+    func refusesAWindowCornerItCannotRead(radius: String?) throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "design-score-corner-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let real = try DesignScoreSpec("OvationHostedTests/DesignScore/CancelInvoice/built.json")
+        try FileManager.default.copyItem(at: real.chromeURL, to: folder.appending(path: "chrome.png"))
+        func spec(_ corner: String?, window: String = #""window": [24, 24, 1064, 560], "#) throws -> DesignScoreSpec {
+            let named = corner.map { #""windowRadius": \#($0), "# } ?? ""
+            let text = #"{"chrome": {"captured": "chrome.png", \#(window)\#(named)"slot": [250, 100, 600, 400]}, "fixture": "f.json"}"#
+            let url = folder.appending(path: "built.json")
+            try Data(text.utf8).write(to: url)
+            return try DesignScoreSpec(url: url)
+        }
+        #expect(try spec("10").windowRadius == 10)
+        #expect(try spec("0").windowRadius == 0)
+        #expect(try spec(nil, window: "").windowRadius == 0)
+        do {
+            let read = try spec(radius)
+            Issue.record("a window whose corner radius is \(radius ?? "missing") was read as \(read.windowRadius)")
+        } catch let DesignScoreCaptureError.unreadable(why) {
+            #expect(why.contains("corner radius"), "the refusal reads: \(why)")
+        }
+        do {
+            _ = try spec("10", window: "")
+            Issue.record("a corner radius with no window to hold it was read")
+        } catch let DesignScoreCaptureError.unreadable(why) {
+            #expect(why.contains("no window"), "the refusal reads: \(why)")
+        }
+    }
+
     @Test("every built side spec of every design score is read, so no chrome picture holds a saved screen where its build draws")
     func readsEveryBuiltSpec() throws {
         let scores = try DesignScoreSpec(Self.specPath).chromeURL
