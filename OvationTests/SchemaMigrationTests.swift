@@ -29,35 +29,7 @@ struct SchemaMigrationTests {
 
     @Test("the shipped schema declares a version, so there is something to migrate FROM")
     func theSchemaIsVersioned() throws {
-        // An unnamed baseline cannot be a migration source. This is why the
-        // issue is p1: the name has to be in the store file before that store
-        // holds anything, and it cannot be added to one already on disk.
-        //
-        // IT WENT TO 2 WITH ovation#382, the first change to a shape that was
-        // genuinely on disk: measured 2026-09-19, the installed store held 31
-        // clients, so the window in which a field could be added or removed
-        // without a version had closed. IT IS 3 SINCE ovation#43, which added the
-        // two clock times Dan types after a shoot. IT IS 4 SINCE ovation#510,
-        // which added the day each invoice was created. IT IS 5 SINCE ovation#185,
-        // which added where an allocation's money came from and the day held
-        // money was taken back off an invoice. IT IS 6 SINCE ovation#482, which
-        // added the tax status each invoice was sent under. IT IS 7 SINCE
-        // ovation#596, which added a record of every message sent about an invoice.
-        // IT IS 8 SINCE ovation#362, which recorded that a review holds a number,
-        // and 9 SINCE ovation#68 and ovation#69, which record where an imported row
-        // came from and which import wrote it, and 10 SINCE ovation#47, which links a
-        // cancelled invoice to the draft that replaced it, and 11 SINCE ovation#949, which
-        // keeps the PDF and the figures each message went out with, and 12 SINCE
-        // ovation#951, which holds the correction waiting on a sent invoice, and 13
-        // SINCE ovation#952, which records when a sent correction was applied, and 14
-        // SINCE ovation#1017, which keeps the addresses a client used to be reached at,
-        // and 15 SINCE ovation#1074, which keeps a drafted booking's booked start and end,
-        // and 16 SINCE ovation#933, which records that a draft's not sent is Dan's answer,
-        // and 17 SINCE ovation#1054, which marks the past addresses found from sends,
-        // and 18 SINCE ovation#1150, which marks a resend Gmail has not answered,
-        // and 19 SINCE ovation#955, which keeps each send Dan said did not go,
-        // and 20 SINCE ovation#1165, which keeps Gmail's own id for each message.
-        #expect(OvationSchema.versionedSchema.versionIdentifier == Schema.Version(20, 0, 0))
+        #expect(OvationSchema.versionedSchema.versionIdentifier == Schema.Version(21, 0, 0))
     }
 
     @Test("the version's models are exactly the ones the store holds")
@@ -79,7 +51,7 @@ struct SchemaMigrationTests {
                           Schema.Version(12, 0, 0), Schema.Version(13, 0, 0),
                           Schema.Version(14, 0, 0), Schema.Version(15, 0, 0), Schema.Version(16, 0, 0),
                           Schema.Version(17, 0, 0), Schema.Version(18, 0, 0), Schema.Version(19, 0, 0),
-                          Schema.Version(20, 0, 0)])
+                          Schema.Version(20, 0, 0), Schema.Version(21, 0, 0)])
     }
 
     @Test("and every consecutive pair has a stage carrying a store across it")
