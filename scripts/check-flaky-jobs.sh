@@ -78,9 +78,11 @@ import shlex
 import subprocess
 import sys
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from github_repo import REPO
+
 WINDOW_DAYS = 30
 GH = shlex.split(os.environ.get("OVATION_GH") or "gh")
-REPO = os.environ.get("OVATION_REPO") or os.environ.get("GITHUB_REPOSITORY") or "danwright32/ovation"
 DAY_LIMIT = int(os.environ.get("OVATION_FLAKY_DAY_LIMIT") or 1000)
 
 
