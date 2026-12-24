@@ -68,8 +68,8 @@ header says what it runs in what order and why each stop is a 2.
 - Settled designs live in `docs/design/settled/`, each committed exactly as make-settled.py
   wrote it. The checks for hand-drawn design pages do not read that folder;
   `scripts/check-settled-designs.sh`, in the push gate, refuses a broken seal, a failing decision
-  map, a design that leaves its score nothing to check (ovation#1195), or a file that is not a
-  settled design (ovation#928). It reads them with the skill's tools
+  map, a design that leaves its score nothing to check or holds a decision or exception the score
+  cannot read (ovation#1195), or a file that is not a settled design (ovation#928). It reads them with the skill's tools
   copied verbatim into `vendor/design-rounds/`, so CI measures them too, and refuses while a copy
   differs from the skill's file, naming the `cp` that refreshes it. To change a settled design,
   run make-settled.py again and copy the result in; for a design that shows the invoice screen,
