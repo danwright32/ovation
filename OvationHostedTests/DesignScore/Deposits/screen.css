@@ -1,0 +1,24 @@
+button.drow.opens { appearance: none; -webkit-appearance: none; background: none; border: 0; border-bottom: 1px solid var(--rule-soft); width: 100%; text-align: left; font: inherit; line-height: inherit; color: inherit; cursor: pointer; margin: 0; }
+.drow.mark-chevron { grid-template-columns: 44px minmax(0px, 1fr) 120px 92px 108px 14px; }
+.dgo { font-size: 16px; color: var(--faint); text-align: right; line-height: 1; }
+.ivlist { display: flex; flex-direction: column; gap: 16px; }
+.dnamerow { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; height: 27.5px; }
+.drow.gone .dnum { color: var(--faint); }
+.drow.gone .damt.word { font-family: inherit; font-weight: 400; color: var(--faint); }
+.drow.gone .dsaid { text-align: right; }
+.amt.wraps { white-space: normal; }
+.amt.wraps .wrapped { display: block; width: max-content; margin-left: auto; text-align: left; }
+.dpick { font: inherit; font-size: 12px; padding: 1px 7px; border-radius: 5px; border: 1px solid var(--rule); background: var(--chrome); color: var(--soft); }
+.dpick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-ink); }
+.sheetdim { position: absolute; inset: 0; background: rgba(31, 24, 18, 0.18); display: flex; justify-content: center; align-items: center; }
+.sheet { width: 360px; background: var(--bg); border-radius: 10px; box-shadow: rgba(0, 0, 0, 0.28) 0 14px 34px; padding: 16px 20px; }
+.sheet h5 { margin: 0 0 12px; font-family: inherit; font-size: 13px; font-weight: 600; line-height: inherit; color: var(--ink); }
+.payform { display: grid; grid-template-columns: auto auto; gap: 8px 12px; align-items: center; }
+.payform .plab { font-size: 12px; color: var(--quiet); }
+.payform .pval { font-family: "IBM Plex Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink); padding: 2px 6px; background: var(--sunk); border: 1px solid var(--rule); border-radius: 4px; white-space: nowrap; justify-self: start; width: 108px; height: 26px; line-height: 20px; box-sizing: border-box; text-align: right; }
+.payform .pmeth { display: flex; flex-wrap: wrap; gap: 4px; }
+.payform .pfoot { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 16px; align-items: center; padding-top: 4px; }
+.payform .pwhy { font-size: 12px; color: var(--quiet); margin-right: auto; }
+.payform .pdo, .payform .pno { font: inherit; padding: 0; border: 0; background: none; }
+.payform .pdo { font-size: 14.5px; font-weight: 600; color: var(--accent); }
+.payform .pno { font-size: 13px; color: var(--quiet); }

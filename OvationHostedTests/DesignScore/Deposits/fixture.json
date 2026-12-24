@@ -1,0 +1,269 @@
+{
+ "from": "The rounds of ovation#96 Dan answered on 2026-12-23: Juniper Row Playhouse's draft and list row, and three clients' pages, drawn there on the design record's own invoice, clients and invoice list pages at e9753da.",
+ "draft": {
+  "client": "Juniper Row Playhouse",
+  "shootName": "Winter revue",
+  "shootDate": "24 Oct 2026",
+  "venue": "Juniper Row Main Stage",
+  "start": [
+   "6",
+   "00",
+   "PM"
+  ],
+  "dated": "24 Oct 2026",
+  "due": "7 Nov 2026",
+  "rate": "250.00",
+  "taxLabel": "Sales tax, 8.875%"
+ },
+ "drafts": {
+  "waiting": {
+   "figures": {},
+   "needsHours": "Needs hours",
+   "reviewWaitsOn": "Waiting on the shoot's start and end times."
+  },
+  "part": {
+   "figures": {
+    "endHour": "10",
+    "endMin": "00",
+    "duration": "4h",
+    "hours": "4",
+    "amount": "1,000.00",
+    "subtotal": "1,000.00",
+    "tax": "88.75",
+    "total": "1,088.75"
+   },
+   "paid": {
+    "on": "28 Sep",
+    "method": "Zelle",
+    "amount": "300.00"
+   },
+   "owedOnceSent": "788.75"
+  },
+  "priced": {
+   "figures": {
+    "endHour": "10",
+    "endMin": "00",
+    "duration": "4h",
+    "hours": "4",
+    "amount": "1,000.00",
+    "subtotal": "1,000.00",
+    "tax": "88.75",
+    "total": "1,088.75"
+   }
+  }
+ },
+ "sheet": {
+  "received": "2 Oct 2026",
+  "method": "Zelle",
+  "onTheDraft": "300.00",
+  "fromTheClient": "400.00"
+ },
+ "clients": [
+  {
+   "name": "Ashgrove Chamber Players",
+   "held": "500.00"
+  },
+  {
+   "name": "Bellweather Dance Collective"
+  },
+  {
+   "name": "Brackenridge Youth Orchestra"
+  },
+  {
+   "name": "Calder Street Theatre"
+  },
+  {
+   "name": "Cormorant Bay Singers"
+  },
+  {
+   "name": "Drayton Wind Ensemble"
+  },
+  {
+   "name": "Eastvale Opera Workshop"
+  },
+  {
+   "name": "Fenwick Early Music Society"
+  },
+  {
+   "name": "Gallowmere Brass Band"
+  },
+  {
+   "name": "Harborlight Ballet",
+   "held": "1,250.00"
+  },
+  {
+   "name": "Inglenook Jazz Collective"
+  },
+  {
+   "name": "Juniper Row Playhouse"
+  },
+  {
+   "name": "Kestrel Lane Quartet"
+  },
+  {
+   "name": "Larkspur Community Chorus"
+  },
+  {
+   "name": "Marisol Okonkwo-Reyes"
+  },
+  {
+   "name": "Marrowbone Percussion Group"
+  },
+  {
+   "name": "Nettlefield Baroque Consort"
+  },
+  {
+   "name": "Orchard Hill Symphonia"
+  },
+  {
+   "name": "Pennywhistle Folk Circle"
+  },
+  {
+   "name": "Priya Raghunathan"
+  },
+  {
+   "name": "Quillon Contemporary Dance"
+  },
+  {
+   "name": "Redbourne Light Opera"
+  },
+  {
+   "name": "Saltmarsh String Orchestra"
+  },
+  {
+   "name": "Thistledown Puppet Theatre"
+  },
+  {
+   "name": "Tobias Fenn"
+  },
+  {
+   "name": "Underhill Gospel Choir"
+  },
+  {
+   "name": "Vesper Lane Chamber Society"
+  },
+  {
+   "name": "Westfield Choral Society"
+  },
+  {
+   "name": "Wrenfield Academy of Dance"
+  },
+  {
+   "name": "Yarrow Street Collective"
+  },
+  {
+   "name": "Zephyr Hall Concerts",
+   "held": "87.50"
+  }
+ ],
+ "pages": {
+  "Harborlight Ballet": {
+   "goesTo": "treasurer@harborlightballet.example",
+   "bookedBy": "studio@harborlightballet.example",
+   "tax": "Not exempt",
+   "terms": "14 days",
+   "held": "1,250.00",
+   "arrivals": [
+    {
+     "what": "Deposit received 3 Sep",
+     "amount": "1,000.00"
+    },
+    {
+     "what": "Overpaid on invoice 1126",
+     "amount": "250.00"
+    }
+   ],
+   "referral": "3.0 hrs",
+   "invoices": [
+    {
+     "number": "1131",
+     "shoot": "Autumn gala",
+     "date": "14 Nov 2026",
+     "amount": "1,088.75",
+     "said": "Sent, unpaid"
+    },
+    {
+     "number": "1126",
+     "shoot": "Studio portraits",
+     "date": "2 Oct 2026",
+     "amount": "816.56",
+     "said": "Paid"
+    },
+    {
+     "number": "1119",
+     "shoot": "Spring showcase",
+     "date": "18 May 2026",
+     "amount": "1,360.94",
+     "said": "Paid"
+    },
+    {
+     "number": "1112",
+     "shoot": "Winter matinee",
+     "date": "9 Feb 2026",
+     "amount": "680.47",
+     "said": "Paid"
+    }
+   ]
+  },
+  "Gallowmere Brass Band": {
+   "goesTo": "band@gallowmerebrass.example",
+   "tax": "Not recorded",
+   "terms": "14 days",
+   "invoices": [
+    {
+     "number": "1127",
+     "shoot": "Bandstand concert",
+     "date": "19 Sep 2026",
+     "amount": "544.38",
+     "said": "Paid"
+    },
+    {
+     "number": "1108",
+     "shoot": "Spring contest",
+     "date": "11 Apr 2026",
+     "amount": "925.44",
+     "said": "Paid"
+    },
+    {
+     "number": "1097",
+     "shoot": "Christmas concert",
+     "date": "13 Dec 2025",
+     "amount": "707.69",
+     "said": "Paid"
+    }
+   ]
+  },
+  "Inglenook Jazz Collective": {
+   "goesTo": "gigs@inglenookjazz.example",
+   "tax": "Not recorded",
+   "terms": "14 days",
+   "invoices": [
+    {
+     "deleted": true,
+     "shoot": "Late set at the Annex",
+     "date": "7 Nov 2026"
+    },
+    {
+     "number": "1124",
+     "shoot": "Summer sessions",
+     "date": "22 Aug 2026",
+     "amount": "462.72",
+     "said": "Paid"
+    },
+    {
+     "number": "1101",
+     "shoot": "Album launch",
+     "date": "14 Mar 2026",
+     "amount": "1,197.63",
+     "said": "Paid"
+    }
+   ]
+  }
+ },
+ "inTheList": {
+  "client": "Juniper Row Playhouse",
+  "shoot": "Winter revue",
+  "date": "24 Oct 2026",
+  "amount": "788.75 owed of 1,088.75"
+ }
+}
