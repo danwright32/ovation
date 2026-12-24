@@ -128,7 +128,7 @@ check_exit "a week with no run at all is not healthy" 2 report
 reset
 rows=()
 for n in $(seq 1 100); do rows+=("$(run_row "$n" 2026-12-29T18:00:00Z in_progress)"); done
-runs 101 1 "${rows[@]}"
+runs 101 1 ${rows[@]+"${rows[@]}"}
 runs 101 2 "$(run_row 200 2026-12-29T18:00:00Z)"
 log 200 "$BASELINE" "$(held 'on the second page' 6)" "$END"
 check "a run on the second page is read" "$(report | grep -c 'on the second page$')" "1"
@@ -137,7 +137,7 @@ check_exit "a page that could not be read refuses the whole table" 2 report
 runs 101 2
 check_exit "fewer runs than GitHub counted refuses the whole table" 2 report
 check "and says how many were returned" "$(report | grep -c 'counted 101 run(s) and returned 100')" "1"
-runs 1001 1 "${rows[@]}"
+runs 1001 1 ${rows[@]+"${rows[@]}"}
 check_exit "more runs than GitHub will list refuses the whole table" 2 report
 check "and says to ask for fewer days" "$(report | grep -c 'ask for fewer days')" "1"
 
