@@ -111,29 +111,12 @@ struct CorrectionLinePanel: View {
                     .padding(.bottom, 12)
             }
             HStack(spacing: 14) {
-                Button("Remove the line", action: remove)
-                    .buttonStyle(WholeTarget())
-                    .font(OvationType.rowStrong.font)
-                    .foregroundStyle(AskingPanel.color(of: .destructive))
+                PanelButton("Remove the line", .destructive, press: remove)
                 Spacer(minLength: 0)
-                Button("Cancel", action: close)
-                    .buttonStyle(WholeTarget())
-                    .foregroundStyle(AskingPanel.color(of: .quiet))
-                // INERT RATHER THAN REFUSING AFTER THE PRESS, as the new service
-                // type panel's Create is.
-                Button("Save", action: commit)
-                    .buttonStyle(WholeTarget())
-                    .font(OvationType.row.strong(if: priced != nil).font)
-                    .foregroundStyle(priced == nil ? OvationPalette.faint
-                                                   : AskingPanel.color(of: .accent))
-                    .disabled(priced == nil)
+                PanelButton("Cancel", .quiet, press: close)
+                PanelButton("Save", .accent, isOff: priced == nil, press: commit)
             }
-            .typeFace(.row)
         }
-        .padding(.top, 16)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 14)
-        .frame(width: AskingPanel.width, alignment: .leading)
         .onChange(of: typedAmount) { _, _ in edited() }
         .onChange(of: typedHours) { _, _ in edited() }
         .onChange(of: typedRate) { _, _ in edited() }
