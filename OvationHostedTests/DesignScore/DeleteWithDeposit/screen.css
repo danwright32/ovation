@@ -1,4 +1,3 @@
-/* The same for both options: only what the panel says and does differs. */
 .askpanel.money { width: 420px; top: 64px; }
 .askpanel.money .moneychoice { display: flex; gap: 6px; margin: 0 0 14px; }
 .askpanel.money .payform { margin: 0 0 14px; }

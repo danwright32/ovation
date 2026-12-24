@@ -13,7 +13,6 @@
     "width": 1112
   },
   "builder": "builder.js",
-  "styles": "screen.css",
   "fixture": "fixture.json",
   "howFar": {"offer": "toolu_011mL3jQwVK9Ua5NsFqWc849", "chose": "ambitious"},
   "frames": [

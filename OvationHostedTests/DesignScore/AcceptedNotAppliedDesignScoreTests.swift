@@ -26,6 +26,7 @@ import ViewInspector
 /// The round's committed data, the same file the settled design's builder draws.
 struct AcceptedNotAppliedFixture: Decodable {
     let number: String
+    let venue: String
     let attemptOn: String
     let due: String
     let owedOnceSent: String
@@ -93,7 +94,8 @@ struct AcceptedNotAppliedDesignScoreTests {
     }
 
     private static func screens() async throws -> Screens {
-        let world = try CorrectionScreenTests.world(year: 2026)
+        let venue = try DesignScoreSpec(specPath).fixture(AcceptedNotAppliedFixture.self).venue
+        let world = try CorrectionScreenTests.world(year: 2026, venue: venue)
         _ = try await CorrectionScreenTests.acceptedNotApplied(world)
         func read() throws -> InvoiceScreenPresenter {
             let reader = ModelContext(world.container)

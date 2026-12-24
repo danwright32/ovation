@@ -66,7 +66,7 @@ struct CorrectionScreenTests {
     /// - Parameter matinee: whether the invoice also covers the next day's matinee,
     ///   2:00 to 4:00 PM (D23 to D26).
     static func world(year: Int = 2026, paid: Bool = true, editing: Bool = false,
-                      matinee: Bool = false) throws -> World {
+                      matinee: Bool = false, venue: String = "Cedar Hill Arts Center") throws -> World {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
@@ -80,8 +80,7 @@ struct CorrectionScreenTests {
         invoice.dueDate = try day("\(year)-09-12")
         invoice.number = 1_042
         context.insert(invoice)
-        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot),
-                          venue: "Cedar Hill Arts Center")
+        let shoot = Shoot(name: "Side by Side concert", when: .dayOnly(shot), venue: venue)
         shoot.shotFrom = ClockTime("19:00")
         shoot.shotUntil = ClockTime("20:30")
         invoice.add(shoot)
@@ -89,7 +88,7 @@ struct CorrectionScreenTests {
                                     describedAs: "Concert photography", for: shoot))
         if matinee {
             let next = Shoot(name: "Side by Side matinee", when: .dayOnly(try day("\(year)-08-30")),
-                             venue: "Cedar Hill Arts Center")
+                             venue: venue)
             next.shotFrom = ClockTime("14:00")
             next.shotUntil = ClockTime("16:00")
             invoice.add(next)

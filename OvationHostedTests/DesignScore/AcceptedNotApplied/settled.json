@@ -9,7 +9,6 @@
   ],
   "chrome": {"captured": "invoice-chrome.html", "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the edit and resend design's own capture)", "slot": "#mainslot", "width": 1112},
   "builder": "builder.js",
-  "styles": "screen.css",
   "fixture": "fixture.json",
   "howFar": {"offer": "toolu_01Q31RuZ1wELdPdx4hvrXrjR", "chose": "ambitious"},
   "frames": [
