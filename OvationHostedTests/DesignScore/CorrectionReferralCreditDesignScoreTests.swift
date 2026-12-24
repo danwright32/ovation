@@ -43,6 +43,7 @@ struct CorrectionReferralCreditFixture: Decodable {
     let number: String
     let client: String
     let shootName: String
+    let venue: String
     let sheet: Sheet
     let message: Message
     let wentOut: WentOut
@@ -116,7 +117,7 @@ struct CorrectionReferralCreditDesignScoreTests {
         invoice.dueDate = try day("2026-06-03")
         for (name, summary, until) in [("Side by Side concert", "Concert photography", 21),
                                        ("Dress rehearsal", "Rehearsal photography", 20)] {
-            let shoot = Shoot(name: name, when: .dayOnly(dated), venue: "Cedar Hill Arts Center")
+            let shoot = Shoot(name: name, when: .dayOnly(dated), venue: fixture.venue)
             shoot.shotFrom = ClockTime(hour: 19, minute: 0)
             shoot.shotUntil = ClockTime(hour: until, minute: 0)
             invoice.add(shoot)
