@@ -75,9 +75,6 @@ check "and it says every other file is now exempt by accident" \
       "$(says "$OUT" "exempt by")" "yes"
 
 # ---------------------------------------------------------------------------
-# 4b. EACH SHAPE A COPY CAN TAKE IS REFUSED, not only the one the first copies
-#     took: an underline with a condition in it, and a line drawn by a text
-#     renderer (ovation#969).
 copy() {
     local root out status
     root="$(stage "$1")"
@@ -91,17 +88,19 @@ copy "an underline with a condition" 'Text(action).underline(isActive)'
 copy "a second text renderer" 'struct Line: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) {} }'
 copy "a word drawn through a text renderer" 'Text(action).textRenderer(Line())'
 
-# AND AN OWNER THAT LOST EITHER SHAPE IS REFUSED, or the one it lost is no longer
-# drawn anywhere this check looks.
-for body in 'Text("x").underline(plain)' 'Text("x").textRenderer(Line())'; do
-    ROOT="$(stage half)"
-    printf 'struct ActionWord: View { var body: some View { %s } }\n' "$body" \
-        > "$ROOT/Ovation/Invoices/ActionWord.swift"
-    run_check "$ROOT" > /dev/null
-    check "an owner holding only $body is refused" "$?" "1"
-done
+half() {
+    local root out status
+    root="$(stage half)"
+    printf 'struct ActionWord: View { var body: some View { %s } }\n' "$1" \
+        > "$root/Ovation/Invoices/ActionWord.swift"
+    out="$(run_check "$root")"
+    status=$?
+    check "an owner holding only $1 is refused, naming what it lost and not what it kept" \
+        "$status $(says "$out" "no longer draws $2") $(says "$out" "no longer draws $3")" "1 yes no"
+}
+half 'Text("x").underline(plain)' "a held back word's line" "an underline"
+half 'Text("x").textRenderer(Line())' "an underline" "a held back word's line"
 
-# A NAME THAT ONLY HOLDS THE WORD IS NOT A COPY.
 ROOT="$(stage namesake)"
 printf 'let kind = MyTextRendererKind.plain\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
 run_check "$ROOT" > /dev/null

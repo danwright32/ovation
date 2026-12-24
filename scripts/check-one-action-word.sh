@@ -19,11 +19,8 @@
 # the Clients screen are all still to be drawn and each of them wants this word.
 #
 # HOW A COPY IS RECOGNISED. Not by its name, which is the thing a copy changes,
-# but by what it cannot do without. There are two shapes: `.underline(`, with or
-# without a condition inside it, and a text renderer, which is how a held back
-# word draws its line at the settled designs' own offset (ovation#969). One of
-# them is what a hand rolled copy has to declare in order to look the same,
-# whatever it calls itself, and it is the reason this is checkable at all.
+# but by what it cannot do without: `.underline(`, or a text renderer, one of which
+# a hand rolled copy has to declare in order to look the same (ovation#969).
 #
 # THE LIST OF ALLOWED SITES IS ONE FILE and it is not empty: `ActionWord.swift`
 # itself. A guard whose allowed list is empty is one nobody would notice had
@@ -49,8 +46,11 @@ fi
 
 # The owner must actually carry the thing, or the guard is exempting a file that
 # no longer does the job and every other site is free (L96, L400).
-if ! grep -qE "$UNDERLINE" "$OWNER" || ! grep -qE "$OWN_LINE" "$OWNER"; then
-    echo "REFUSED: $OWNER no longer draws an underline, so the shape this guard"
+lost=""
+grep -qE "$UNDERLINE" "$OWNER" || lost="an underline"
+grep -qE "$OWN_LINE" "$OWNER" || lost="${lost:+$lost or }a held back word's line"
+if [ -n "$lost" ]; then
+    echo "REFUSED: $OWNER no longer draws $lost, so the shape this guard"
     echo "         recognises is not there and every other file is now exempt by"
     echo "         accident. Either the component moved or the idiom changed;"
     echo "         say which, here."
