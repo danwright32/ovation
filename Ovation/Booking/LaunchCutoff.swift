@@ -58,8 +58,9 @@ struct LaunchDay: Equatable, Hashable, Sendable {
         dayKey = BusinessCalendar.dayKey(for: instant)
     }
 
-    /// The day's first instant in New York, which a date control shows.
-    var instant: Date? { BusinessCalendar.day(forKey: dayKey)?.instant }
+    var day: BusinessDate {
+        BusinessCalendar.day(forKey: dayKey) ?? .stamping(Date(timeIntervalSince1970: 0))
+    }
 
     /// "8 Oct 2026", the form the screens use.
     var written: String {

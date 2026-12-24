@@ -451,6 +451,15 @@ RULES = (
         ),
     },
     {
+        "name": "a platform date control",
+        "tokens": ("DatePicker", "NSDatePicker"),
+        "because": (
+            "ovation#1079: a day or a time is typed into the settled design's digits "
+            "field, never into the platform's own control. Use DateDigitsField for a day "
+            "and TimeDigitsField for a time."
+        ),
+    },
+    {
         "name": "a context made by hand",
         "tokens": ("ModelContext(",),
         "because": (
@@ -1124,6 +1133,8 @@ DEFAULT_ALLOWLIST = (
     "it fails",
     # THE TWO PLACES A CONTEXT IS MADE, which are the rule rather than exceptions
     # to it: every other read and write takes its context from one of them.
+    "Invoices/InvoiceScreenView.swift : a platform date control # the shoot's start and end "
+    "times, until TimeDigitsField takes their place there (ovation#1079)",
     "Persistence/UndoingSave.swift : a context made by hand # the undoing save makes the "
     "context each write is made in, and drops it when the write fails",
     "Persistence/StoreReads.swift : a context made by hand # the read helper makes the "
