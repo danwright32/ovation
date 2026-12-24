@@ -26,7 +26,7 @@ design() {
     cat > "$path" <<'JS'
 function waitingOnFor(start, end, status) {
   if (start === null && end === null) {
-    return { reason: "times", says: "Needs the times",
+    return { reason: "times", says: "Needs hours",
              tip: "Waiting on the shoot's start and end times." };
   }
   if (durationBetween(start, end) === null) {
