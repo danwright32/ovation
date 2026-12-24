@@ -1749,9 +1749,14 @@ struct InvoiceScreenView: View {
         }
     }
 
+    @ViewBuilder
     private var reviewWord: some View {
-        ActionWord(word: "Review", style: .item,
-                   press: presenter.mayReview ? review : nil,
-                   notYet: presenter.refusal)
+        if let refusal = presenter.refusal, presenter.refusalAtTheFoot == nil {
+            FootWaitingWord(word: "Review", waitsOn: refusal)
+        } else {
+            ActionWord(word: "Review", style: .item,
+                       press: presenter.mayReview ? review : nil,
+                       notYet: presenter.refusal)
+        }
     }
 }
