@@ -156,8 +156,10 @@ struct HostedWindowsTests {
         var said: [String] = []
         var moved = false
         let deadline: Duration = .seconds(30)
+        let baseline = await WindowHoldBaseline.ofThisRun()
         var ended = ContinuousClock.now
-        try await HostedWindows.run("the planted case", releaseDeadline: deadline, report: { said.append($0) }) {
+        try await HostedWindows.run("the planted case", releaseDeadline: deadline, baseline: { baseline },
+                                    report: { said.append($0) }) {
             let window = WatchedWindow(contentRect: NSRect(x: 0, y: 0, width: 120, height: 40), styleMask: [.titled],
                                        backing: .buffered, defer: false)
             window.onEvent = { event in
@@ -237,8 +239,14 @@ struct HostedWindowsTests {
 
     private enum Verdict: Equatable { case judged, excused(String), wrong(String) }
 
-    private static func verdict(_ said: [String], _ baseline: WindowHoldBaseline,
-                                _ route: WindowHoldBaseline.Route, released: Bool = false) -> Verdict {
+    private struct PlantedWindow {
+        let route: WindowHoldBaseline.Route
+        let wasKey: Bool
+        var released = false
+    }
+
+    private static func verdict(_ said: [String], _ baseline: WindowHoldBaseline, _ route: WindowHoldBaseline.Route,
+                                wasKey: Bool = false, released: Bool = false) -> Verdict {
         let notJudged = said.contains { $0.hasPrefix("Window hold not judged: ") }
         let named = said.contains { $0.hasPrefix("Window held above the baseline") }
         let held = said.contains { $0.hasPrefix("Held by macOS, not failed: ") }
@@ -249,17 +257,21 @@ struct HostedWindowsTests {
         }
         let its = "the baseline for a window moved event \(route.rawValue)"
         let why: String
-        switch baseline.reading(route) {
-        case .steady: return notJudged ? .wrong("not judged, though \(its) is steady") : .judged
-        case .unsteady: why = "\(its) is unsteady"
-        case .unread: why = "\(its) was not measured"
+        switch (baseline.reading(route), baseline.keyReading(route)) {
+        case (.unsteady, _): why = "\(its) is unsteady"
+        case (.unread, _): why = "\(its) was not measured"
+        case (.steady(let alone, _), .steady(let key, _)) where wasKey && key != alone:
+            why = "it was key, and a window that was key counts \(key) here where any other counts \(alone)"
+        case (.steady, .unsteady) where wasKey: why = "it was key, and the baseline for a window that was key is unsteady"
+        case (.steady, .unread) where wasKey: why = "it was key, and the baseline for a window that was key was not measured"
+        case (.steady, _): return notJudged ? .wrong("not judged, though \(its) is steady") : .judged
         }
         return notJudged ? .excused(why) : .wrong("passed over, though \(why)")
     }
 
-    private static func wasJudged(_ test: String, _ said: [String], _ route: WindowHoldBaseline.Route,
-                                  released: Bool = false) async -> Bool {
-        switch verdict(said, await WindowHoldBaseline.ofThisRun(), route, released: released) {
+    private static func wasJudged(_ test: String, _ said: [String], _ planted: PlantedWindow) async -> Bool {
+        switch verdict(said, await WindowHoldBaseline.ofThisRun(), planted.route,
+                       wasKey: planted.wasKey, released: planted.released) {
         case .judged:
             return true
         case .excused(let why):
@@ -287,8 +299,9 @@ struct HostedWindowsTests {
 
     @discardableResult
     private static func plantedCameraCase(keepingIn keeper: Keeper?, baseline: WindowHoldBaseline,
-                                          saying say: @escaping (String) -> Void) async throws -> Bool {
+                                          saying say: @escaping (String) -> Void) async throws -> PlantedWindow {
         weak var hosted: HostedWindow?
+        var wasKey = false
         try await HostedWindows.run("the planted camera case", baseline: { baseline }, report: say) {
             try autoreleasepool {
                 let window = HostedWindows.offscreen(Self.window())
@@ -296,14 +309,15 @@ struct HostedWindowsTests {
                 hosted = window
                 keeper?.window = window
                 try putUpUntilItsEventIsTaken(window)
+                wasKey = window.wasKey
             }
         }
-        return hosted == nil
+        return PlantedWindow(route: .takenUnsent, wasKey: wasKey, released: hosted == nil)
     }
 
     private static func plantedClickCase(keepingIn keeper: Keeper?, saying say: @escaping (String) -> Void)
-        async throws -> WindowHoldBaseline.Route {
-        var route: WindowHoldBaseline.Route?
+        async throws -> PlantedWindow {
+        var planted: PlantedWindow?
         try await HostedWindows.run("the planted click case", report: say) {
             weak var hosted: HostedWindow?
             autoreleasepool {
@@ -316,17 +330,19 @@ struct HostedWindowsTests {
                 try await Task.sleep(for: .milliseconds(10))
             }
             try #require(hosted?.hadWindowMovedEvent == true, "AppKit never handed the window its window moved event")
-            route = hosted?.windowMovedRoute
+            planted = hosted.flatMap { window in
+                window.windowMovedRoute.map { PlantedWindow(route: $0, wasKey: window.wasKey) }
+            }
         }
-        return try #require(route)
+        return try #require(planted)
     }
 
     @Test("a click case that keeps a window macOS holds too is named with its count and the baseline, without failing")
     func aClickCaseKeepingItsWindowIsNamed() async throws {
         var said: [String] = []
         let keeper = Keeper()
-        let route = try await Self.plantedClickCase(keepingIn: keeper) { said.append($0) }
-        guard await Self.wasJudged("the planted click case", said, route) else { return }
+        let planted = try await Self.plantedClickCase(keepingIn: keeper) { said.append($0) }
+        guard await Self.wasJudged("the planted click case", said, planted) else { return }
         Self.expectNamedOnce("the planted click case", in: said)
         #expect(keeper.window?.isVisible == false, "the kept window was left open")
         keeper.window = nil
@@ -335,9 +351,9 @@ struct HostedWindowsTests {
     @Test("a click case that lets its window go is not named above the baseline")
     func aClickCaseLettingItsWindowGoIsNotNamed() async throws {
         var said: [String] = []
-        let route = try await Self.plantedClickCase(keepingIn: nil) { said.append($0) }
+        let planted = try await Self.plantedClickCase(keepingIn: nil) { said.append($0) }
         Self.expectHeldByMacOS("the planted click case", in: said)
-        guard await Self.wasJudged("the planted click case", said, route) else { return }
+        guard await Self.wasJudged("the planted click case", said, planted) else { return }
         #expect(!said.contains { $0.contains("above the baseline") }, "a window only macOS holds was named: \(said)")
     }
 
@@ -347,14 +363,15 @@ struct HostedWindowsTests {
         var kept: [String] = []
         var letGo: [String] = []
         let keeper = Keeper()
-        try await Self.plantedCameraCase(keepingIn: keeper, baseline: baseline) { kept.append($0) }
-        let released = try await Self.plantedCameraCase(keepingIn: nil, baseline: baseline) { letGo.append($0) }
+        var keptWindow = try await Self.plantedCameraCase(keepingIn: keeper, baseline: baseline) { kept.append($0) }
+        keptWindow.released = false
+        let letGoOf = try await Self.plantedCameraCase(keepingIn: nil, baseline: baseline) { letGo.append($0) }
         keeper.window = nil
-        if !released { Self.expectHeldByMacOS("the planted camera case", in: letGo) }
-        if await Self.wasJudged("the planted camera case", letGo, .takenUnsent, released: released) {
+        if !letGoOf.released { Self.expectHeldByMacOS("the planted camera case", in: letGo) }
+        if await Self.wasJudged("the planted camera case", letGo, letGoOf) {
             #expect(!letGo.contains { $0.contains("above the baseline") }, "a window the case let go of was named: \(letGo)")
         }
-        guard await Self.wasJudged("the planted camera case", kept, .takenUnsent) else { return }
+        guard await Self.wasJudged("the planted camera case", kept, keptWindow) else { return }
         Self.expectNamedOnce("the planted camera case", in: kept)
     }
 
@@ -363,7 +380,7 @@ struct HostedWindowsTests {
         for keeping in [true, false] {
             var said: [String] = []
             let keeper = Keeper()
-            var route: WindowHoldBaseline.Route?
+            var planted: PlantedWindow?
             try await HostedWindows.run("the planted early case", report: { said.append($0) }) {
                 weak var hosted: HostedWindow?
                 autoreleasepool {
@@ -377,10 +394,12 @@ struct HostedWindowsTests {
                 while hosted?.windowMovedRoute == nil && ContinuousClock.now < end {
                     try await Task.sleep(for: .milliseconds(10))
                 }
-                route = hosted?.windowMovedRoute
+                planted = hosted.flatMap { window in
+                    window.windowMovedRoute.map { PlantedWindow(route: $0, wasKey: window.wasKey) }
+                }
             }
             keeper.window = nil
-            let taken = try #require(route, "AppKit never queued the closed window its window moved event")
+            let taken = try #require(planted, "AppKit never queued the closed window its window moved event")
             if !keeping { Self.expectHeldByMacOS("the planted early case", in: said) }
             guard await Self.wasJudged("the planted early case", said, taken) else { continue }
             if keeping {
@@ -419,6 +438,95 @@ struct HostedWindowsTests {
                 == .excused("the baseline for a window moved event sent after it closed was not measured"))
     }
 
+    @Test("a planted window that was key is excused only where the key controls do not read as the others do")
+    func onlyADifferentKeyBaselineExcusesAKeyWindow() {
+        let line = WindowHoldBaseline.notJudged("the planted case", because: "planted")
+        let same = WindowHoldBaseline(counts: Self.onThisMac, key: Self.onThisMac)
+        let more = WindowHoldBaseline(counts: Self.onTheRunner, key: [.sentBeforeClose: [41, 41, 41]])
+        let steady = Verdict.wrong("not judged, though the baseline for a window moved event sent before it closed is steady")
+        #expect(Self.verdict([], same, .sentBeforeClose, wasKey: true) == .judged)
+        #expect(Self.verdict([line], same, .sentBeforeClose, wasKey: true) == steady)
+        #expect(Self.verdict([line], more, .sentBeforeClose, wasKey: false) == steady)
+        let why = "it was key, and a window that was key counts 41 here where any other counts 8"
+        #expect(Self.verdict([line], more, .sentBeforeClose, wasKey: true) == .excused(why))
+        #expect(Self.verdict([], more, .sentBeforeClose, wasKey: true) == .wrong("passed over, though \(why)"))
+        #expect(Self.verdict([line], more, .takenUnsent, wasKey: true)
+                == .excused("it was key, and the baseline for a window that was key was not measured"))
+    }
+
+    private static let onThisMac: [WindowHoldBaseline.Route: [Int]] = [
+        .sentBeforeClose: [9, 9, 9], .sentAfterClose: [7, 7, 7], .takenUnsent: [6, 6, 6],
+    ]
+
+    private static let onTheRunner: [WindowHoldBaseline.Route: [Int]] = [
+        .sentBeforeClose: [8, 8, 8], .sentAfterClose: [6, 6, 6], .takenUnsent: [5, 5, 5],
+    ]
+
+    private static func expectJudged(_ baseline: WindowHoldBaseline, _ route: WindowHoldBaseline.Route, wasKey: Bool,
+                                     above alone: Int) {
+        for count in [alone, alone + 1, 41] {
+            let said = baseline.judgment(of: .init(count: count, route: route, wasKey: wasKey))
+            #expect(said == (count > alone ? .above(alone) : .macOSAlone), "\(route), key \(wasKey), counted \(count): \(said)")
+        }
+    }
+
+    private static func expectNotJudgedForKey(_ baseline: WindowHoldBaseline, _ route: WindowHoldBaseline.Route,
+                                              above alone: Int) {
+        for count in [alone, alone + 1, 29, 30, 41, 42, 58] {
+            let said = baseline.judgment(of: .init(count: count, route: route, wasKey: true))
+            guard case .notJudged(let why) = said else {
+                Issue.record("a window that was key and counted \(count), \(route), was judged \(said)")
+                continue
+            }
+            #expect(why.hasPrefix("it was key, "), "the reason does not say the window was key: \(why)")
+        }
+    }
+
+    @Test("on GitHub's machine a window that was key is not judged, whatever it counts, and any other window is", arguments: [
+        [WindowHoldBaseline.Route.sentBeforeClose: [41, 41, 41], .sentAfterClose: [38, 38, 38], .takenUnsent: [37, 37, 37]],
+        [.sentBeforeClose: [29, 41, 41], .sentAfterClose: [26, 38, 38], .takenUnsent: [25, 37, 37]],
+        [:],
+    ])
+    func onTheRunnerAKeyWindowIsNotJudged(key: [WindowHoldBaseline.Route: [Int]]) {
+        let baseline = WindowHoldBaseline(counts: Self.onTheRunner, key: key)
+        for (route, alone) in [(WindowHoldBaseline.Route.sentBeforeClose, 8), (.sentAfterClose, 6), (.takenUnsent, 5)] {
+            Self.expectJudged(baseline, route, wasKey: false, above: alone)
+            Self.expectNotJudgedForKey(baseline, route, above: alone)
+        }
+    }
+
+    @Test("on this Mac a window that was key is judged where the key controls read the same as the others, and not where there were none")
+    func onThisMacAKeyWindowIsJudgedWhereKeyAddsNothing() {
+        let same = WindowHoldBaseline(counts: Self.onThisMac, key: Self.onThisMac)
+        let none = WindowHoldBaseline(counts: Self.onThisMac)
+        for (route, alone) in [(WindowHoldBaseline.Route.sentBeforeClose, 9), (.sentAfterClose, 7), (.takenUnsent, 6)] {
+            Self.expectJudged(same, route, wasKey: true, above: alone)
+            Self.expectJudged(none, route, wasKey: false, above: alone)
+            Self.expectNotJudgedForKey(none, route, above: alone)
+        }
+    }
+
+    @Test("a window that was key is said as not judged, with the reason, on a machine where key adds holds")
+    func aWindowThatWasKeyIsSaidAsNotJudged() async throws {
+        var said: [String] = []
+        let baseline = WindowHoldBaseline(counts: Self.onTheRunner, key: [.takenUnsent: [37, 37, 37]])
+        try await HostedWindows.run("the planted key case", baseline: { baseline }, report: { said.append($0) }) {
+            try autoreleasepool {
+                let window = HostedWindows.offscreen(Self.window())
+                window.contentView = NSHostingView(rootView: Text("Page"))
+                window.becomeKey()
+                try Self.putUpUntilItsEventIsTaken(window)
+            }
+        }
+        guard said.contains(where: { $0.hasPrefix("Held by macOS, not failed: the planted key case ") }) else {
+            print("NOT MEASURED: whether the planted key case is said as not judged, because macOS released its window.")
+            return
+        }
+        #expect(said.filter { $0.hasPrefix("Window hold not judged: the planted key case made a window macOS may hold, and it was key, ") }
+            .count == 1, "a window that was key was not said as not judged: \(said)")
+        #expect(!said.contains { $0.contains("above the baseline") }, "a window that was key was named: \(said)")
+    }
+
     @Test("a window macOS released after its event was taken off the queue leaves nothing to judge, and fails nothing")
     func aReleasedWindowLeavesNothingToJudge() {
         let held = "Held by macOS, not failed: the planted case made a window"
@@ -440,10 +548,13 @@ struct HostedWindowsTests {
 
     @Test("the baseline line gives each reading with how many controls agreed, and says an unsteady or missing one as such")
     func theBaselineLineSaysHowManyControlsAgreed() {
-        let baseline = WindowHoldBaseline(counts: [.sentBeforeClose: [5, 5, 5], .sentAfterClose: [4, 3, 3]])
+        let baseline = WindowHoldBaseline(counts: [.sentBeforeClose: [5, 5, 5], .sentAfterClose: [4, 3, 3]],
+                                          key: [.sentBeforeClose: [29, 29, 41], .takenUnsent: [25, 25]])
         #expect(baseline.said == """
             Window hold baseline, window moved event sent before it closed: 5 (3 controls agree); \
-            sent after it closed: unsteady (3, 3, 4); taken off the queue unsent: not measured.
+            sent after it closed: unsteady (3, 3, 4); taken off the queue unsent: not measured. \
+            For a window that was key: sent before it closed: unsteady (29, 29, 41); \
+            sent after it closed: not measured; taken off the queue unsent: 25 (2 controls agree).
             """)
     }
 

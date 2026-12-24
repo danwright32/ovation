@@ -249,7 +249,7 @@ enum HostedWindows {
         guard !WindowHoldBaseline.counts(in: scope.made).isEmpty else { return }
         let baseline = await baseline()
         WindowHoldBaseline.letGoOfContent(in: scope.made)
-        func read() -> [(count: Int, route: WindowHoldBaseline.Route)] {
+        func read() -> [WindowHoldBaseline.Hold] {
             Array(WindowHoldBaseline.counts(in: scope.made).values)
         }
         let end = ContinuousClock.now.advanced(by: releaseDeadline)
@@ -259,7 +259,7 @@ enum HostedWindows {
                 return
             }
         }
-        read().compactMap { baseline.said(of: scope.test, count: $0.count, route: $0.route) }.forEach(report)
+        read().compactMap { baseline.said(of: scope.test, $0) }.forEach(report)
     }
 
     /// The window the view inspection library keeps for the whole run. Its content
@@ -316,6 +316,13 @@ class HostedWindow: NSWindow {
     /// loop then sent it or `close` took it off the queue unsent: either way macOS
     /// may hold the window for good (see `close`).
     private(set) var hadWindowMovedEvent = false
+
+    private(set) var wasKey = false
+
+    override func becomeKey() {
+        wasKey = true
+        super.becomeKey()
+    }
 
     /// What became of each event of AppKit's own kind for this window, and when it
     /// was closed, in the order it happened, so a window still held says whether
@@ -434,6 +441,7 @@ struct LeavesNoWindow: SuiteTrait, TestTrait, TestScoping {
     func provideScope(for test: Test, testCase: Test.Case?,
                       performing function: @Sendable () async throws -> Void) async throws {
         let name = test.displayName.map { "\"\($0)\"" } ?? test.name
+        _ = await WindowHoldBaseline.ofThisRun()
         try await HostedWindows.run("the case \(name)", at: test.sourceLocation, function)
     }
 }

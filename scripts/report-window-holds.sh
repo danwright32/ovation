@@ -12,7 +12,11 @@ row a case: in how many of the runs read it held a window, the most any of its
 windows was over the baseline, the days, and in how many of the runs read a
 window of its was not judged.
 
-There is a baseline for each way macOS can leave a window. A run whose log could
+There is a baseline for each way macOS can leave a window, and a second for a
+window that was key. Where the two differ, as on GitHub's machine, a window that
+was key is not judged. How many could not be, and why, is printed with the table.
+
+A run whose log could
 not answer is counted apart with its reason, never as a run in which nothing was
 held: its log had expired, it held no baseline (every run from before
 ovation#1103), none of its baselines was steady, its hosted suite never reported
@@ -22,7 +26,8 @@ its baselines steady is counted as such.
 Exit codes:
 
     0  at least one run was read, and the table is printed or nothing was held
-    2  the runs could not all be listed, or none could be read: not an all clear
+    2  the runs could not all be listed, none could be read, or none judged most
+       of its windows or named one: not an all clear
     3  used wrongly
     75 stopped to leave GitHub allowance for merges
 
@@ -51,12 +56,14 @@ MOST_LISTED = 1000
 
 BASELINE = "Window hold baseline, window moved event "
 ROUTES = ("sent before it closed", "sent after it closed", "taken off the queue unsent")
+FOR_KEY = "For a window that was key: "
 READING = re.compile(r"(%s): (\d+ \(\d+ controls agree\)|unsteady \([\d, ]+\)|not measured)" % "|".join(ROUTES))
+ALIVE_MARK = "Held by macOS, not failed: the case "
 HELD_MARK = "Window held above the baseline, not failed: the case "
 HELD = re.compile(HELD_MARK + r"(.+) made a window still counted (\d+), "
                   r"where macOS alone counts (\d+) \(window moved event [a-z ]+\)\.")
 NOT_JUDGED_MARK = "Window hold not judged: the case "
-NOT_JUDGED = re.compile(NOT_JUDGED_MARK + r"(.+) made a window macOS may hold, and [a-z ]+\.")
+NOT_JUDGED = re.compile(NOT_JUDGED_MARK + r"(.+) made a window macOS may hold, and ([a-zA-Z, ]+)\.")
 TORN = "it holds a window hold line that could not be parsed"
 SUITE_END = re.compile(r"Test run with [1-9]\d* tests?\b")
 
@@ -150,16 +157,20 @@ def read(run):
     at = [n for n, line in enumerate(lines) if BASELINE in line]
     if not any(SUITE_END.search(line) for line in lines[at[-1]:]):
         raise Unread("its hosted suite never reported an end")
-    readings = [READING.findall(lines[n]) for n in at]
-    if any(len(found) != len(ROUTES) for found in readings):
+    halves = [lines[n].split(FOR_KEY) for n in at]
+    if any([route for route, _ in READING.findall(half)] != list(ROUTES) for both in halves for half in both) \
+            or any(len(both) != 2 for both in halves):
         raise Unread(TORN)
+    readings = [READING.findall(plain) for plain, _ in halves]
     steady = [reading.endswith("controls agree)") for found in readings for _, reading in found]
     if not any(steady):
         raise Unread("none of its baselines was steady")
     held = {}
     for found in parsed(lines, HELD_MARK, HELD):
         held[named(found)] = max(held.get(named(found), 0), int(found.group(2)) - int(found.group(3)))
-    return held, [named(found) for found in parsed(lines, NOT_JUDGED_MARK, NOT_JUDGED)], all(steady)
+    missed = [(named(found), found.group(2)) for found in parsed(lines, NOT_JUDGED_MARK, NOT_JUDGED)]
+    alive = max(sum(ALIVE_MARK in line for line in lines), len(missed))
+    return held, missed, alive, all(steady)
 
 
 def parsed(lines, mark, pattern):
@@ -211,21 +222,24 @@ def main(argv):
 
     unread = collections.Counter()
     cases = collections.defaultdict(lambda: {"runs": 0, "over": 0, "days": set(), "not judged": 0})
-    counted, partly, not_judged = 0, 0, 0
+    counted, partly, mostly, windows = 0, 0, 0, 0
+    why_not = collections.Counter()
     for run in runs:
         try:
-            held, missed, whole = read(run)
+            held, missed, alive, whole = read(run)
         except Unread as why:
             unread[str(why)] += 1
             continue
         counted += 1
         partly += not whole
-        not_judged += len(missed)
+        mostly += 2 * len(missed) > alive
+        windows += alive
+        why_not.update(why for _, why in missed)
         for case, over in held.items():
             cases[case]["runs"] += 1
             cases[case]["over"] = max(cases[case]["over"], over)
             cases[case]["days"].add(day_of(run))
-        for case in set(missed):
+        for case in {case for case, _ in missed}:
             cases[case]["not judged"] += 1
 
     print("%d run(s) of CI on main: %d read, %d not read%s"
@@ -238,9 +252,17 @@ def main(argv):
         return 2
     if partly:
         print("%d of the runs read had a baseline that was unsteady or not measured for some windows." % partly)
-    if not_judged:
-        print("%d window(s) were not judged, for want of a steady baseline or because their case was canceled. "
-              "Whether they were held is not known." % not_judged)
+    if why_not:
+        print("%d of the %d window(s) macOS held could not be judged, so whether a case held them too is not known, "
+              "because:" % (sum(why_not.values()), windows))
+        for why, times in sorted(why_not.items(), key=lambda item: (-item[1], item[0])):
+            print("  %d  %s" % (times, why))
+    if mostly:
+        print("%d of the runs read could not judge most of the windows macOS held." % mostly)
+    blind = mostly == counted and not any(row["runs"] for row in cases.values())
+    if blind:
+        print("CANNOT MEASURE: every run read left most of its windows not judged, and none was named. That is "
+              "not an all clear.")
     print()
     if not cases:
         print("No case held a window above the baseline in the %d run(s) read." % counted)
@@ -253,7 +275,7 @@ def main(argv):
     wide = [max(len(row[n]) for row in rows) for n in range(4)]
     for row in rows:
         print("  ".join([row[n].ljust(wide[n]) for n in range(4)] + [row[4]]))
-    return 0
+    return 2 if blind else 0
 
 
 if __name__ == "__main__":
