@@ -61,6 +61,21 @@ actor InvoiceSender {
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               beforeSavingAttempt: (@Sendable () async -> Void)? = nil) async -> InvoiceSendOutcome {
+        let underWay = try? modelContainer.reading { try Self.invoice(invoiceID, in: $0)?.id }
+        if let underWay { await SendsUnderWay.shared.began(underWay) }
+        let outcome = await sendOnce(invoiceID, render: render, message: message, settings: settings, footer: footer,
+                                     launch: launch, approvedRecipients: approvedRecipients, through: route,
+                                     keepingIn: documentsRoot, clock: clock, beforeSavingAttempt: beforeSavingAttempt)
+        if let underWay { await SendsUnderWay.shared.ended(underWay) }
+        return outcome
+    }
+
+    private func sendOnce(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
+              settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
+              approvedRecipients: [String],
+              through route: SendingRoute, keepingIn documentsRoot: URL?,
+              clock: @Sendable () -> Date,
+              beforeSavingAttempt: (@Sendable () async -> Void)?) async -> InvoiceSendOutcome {
         let sender = route.sender
         return await modelContainer.readingAcrossAwaits { reading -> InvoiceSendOutcome in
             guard let invoice = try? Self.invoice(invoiceID, in: reading) else {

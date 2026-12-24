@@ -226,12 +226,42 @@ struct LostCorrectionSearchTests {
         #expect(try LostSendFixture.reread(first, in: world.container).sentStatus.wasSent)
     }
 
+    @Test("a pass that cannot read the lost first sends still settles a lost correction, and says only the first sends went unlooked for")
+    func afailedFirstSendsReadStopsNoCorrection() async throws {
+        let (world, invoice, sheet) = try await Fixture.unsettled()
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+
+        await Self.check(world, Self.holdingTheCorrection(),
+                         recorder: ReadsThatFail(world.container, failing: [.firstSends]), problems: problems).pass()
+
+        #expect(try world.reread(invoice).charges == sheet.charges)
+        #expect(problems.open.map(\.sentence) == ["Ovation could not read which invoices it lost touch with Gmail while "
+            + "sending (the store is locked), so the hourly check did not look for those. It tries again every hour."])
+    }
+
+    @Test("a correction found that cannot be saved is raised as Send not recorded, and clears once it is")
+    func afoundCorrectionThatCannotBeSaved() async throws {
+        let (world, invoice, sheet) = try await Fixture.unsettled()
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let recorder = RecorderThatCannotSave(world.container)
+
+        await Self.check(world, Self.holdingTheCorrection(), recorder: recorder, problems: problems).pass()
+        #expect(problems.open.map(\.shortName) == ["Send not recorded"])
+        #expect(problems.open.first?.sentence.contains("the correction to invoice 1042, ") == true)
+
+        await recorder.mend()
+        await Self.check(world, Self.holdingTheCorrection(), recorder: recorder, problems: problems).pass()
+        #expect(problems.open.isEmpty)
+        #expect(try world.reread(invoice).charges == sheet.charges)
+    }
+
     @Test("a pass looks for at most its bound of lost corrections, and the next pass takes up the rest")
     func apassIsBounded() async throws {
         let (world, invoice, _) = try await Fixture.unsettled()
         let attempt = try #require(try world.reread(invoice).correction?.sendAttempt)
         let listed = [1_201, 1_202, 1_203].map {
-            CorrectionToCheck(invoice: invoice.persistentModelID, number: $0, attempt: attempt, recordedGmailIDs: .none)
+            CorrectionToCheck(invoice: invoice.persistentModelID, invoiceID: invoice.id, number: $0, client: nil,
+                              attempt: attempt, recordedGmailIDs: .none)
         }
         let mailbox = QueryMailbox()
         let check = Self.check(world, mailbox, recorder: Listing(world.container, corrections: listed), perPass: 2)
@@ -306,6 +336,10 @@ actor FirstListAgain: SentFolderRecording {
     }
 
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
+    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
+        try await real.recordLooks(sends, at: moment)
+    }
+
     func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
         -> InvoiceSender.FoundOutcome {
         try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
@@ -341,6 +375,10 @@ actor Listing: SentFolderRecording {
     }
 
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
+    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
+        try await real.recordLooks(sends, at: moment)
+    }
+
     func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
         -> InvoiceSender.FoundOutcome {
         try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)

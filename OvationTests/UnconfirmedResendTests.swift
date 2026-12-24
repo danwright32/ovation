@@ -460,7 +460,7 @@ struct UnconfirmedResendTests {
     @Test("a reminder's ten minutes open with the whole second it began in, and close ten minutes after it began",
           arguments: [(-1, false), (0, true), (600_750, true), (600_751, false)])
     func theTenMinutesOpenOnTheWholeSecond(milliseconds: Int, isInside: Bool) {
-        let resend = ResendToCheck(kind: .reminder, row: UUID(), number: 1_123, recipients: [Self.client],
+        let resend = ResendToCheck(kind: .reminder, row: UUID(), number: 1_123, client: nil, recipients: [Self.client],
                                    subject: "Re: Invoice 1123", since: Self.noon.addingTimeInterval(0.75),
                                    threadAskedFor: nil, recorded: [], unidentifiedNearby: false, recordedGmailIDs: .none)
         let candidate = UnconfirmedResends.Candidate(

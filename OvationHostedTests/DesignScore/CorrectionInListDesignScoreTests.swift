@@ -12,7 +12,7 @@
 // WHAT IS DRAWN IN THE SLOT IS THE APP'S OWN: the list's row for the fixture's
 // invoice, read by `InvoiceListPresenter` from a store holding it with a correction
 // not sent (f1) or one whose send is unconfirmed (f2), and the foot's line for the
-// problem `UnconfirmedCorrections` raises over that store an hour on (f3).
+// problem `UnconfirmedSends` raises over that store an hour on (f3).
 //
 // D4 and D5 are proved by `WaitingCorrectionTests`, the sentence and the three
 // surfaces clearing, so neither is read here.
@@ -153,7 +153,7 @@ struct CorrectionInListDesignScoreTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         _ = problems.raise(kind: .exportWritten, subject: "year-end-export-2026", sentence: "The 2026 export was written.",
                            now: handed.addingTimeInterval(-86_400), ifOpenAndRead: .showAgain)
-        await UnconfirmedCorrections(read: UnconfirmedCorrections.reading(container), problems: problems,
+        await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems,
                                      now: { handed.addingTimeInterval(3_601) }).pass()
         return Screens(uncorrected: uncorrected, notSent: notSent, unconfirmed: unconfirmed,
                        problems: problems.open)

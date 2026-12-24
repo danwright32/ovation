@@ -122,7 +122,7 @@ struct InvoiceSenderTests {
     final class Readiness: @unchecked Sendable {
         var calls = 0
         var fails: String?
-        func route(_ gmail: FakeGmail) -> SendingRoute {
+        func route(_ gmail: any MailSender) -> SendingRoute {
             SendingRoute(sender: gmail, ready: {
                 self.calls += 1
                 return self.fails.map { SenderUnavailable(sentence: $0) }

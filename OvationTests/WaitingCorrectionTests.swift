@@ -53,7 +53,7 @@ struct WaitingCorrectionTests {
     }
 
     private static func pass(over world: CorrectionWorld, problems: ProblemsStore, at now: Date) async {
-        await UnconfirmedCorrections(read: UnconfirmedCorrections.reading(world.container),
+        await UnconfirmedSends(read: UnconfirmedSends.reading(world.container),
                                      problems: problems, now: { now })
             .pass()
     }
@@ -155,13 +155,13 @@ struct WaitingCorrectionTests {
     func thenextLookIsWhenASendTurnsAnHourOld() {
         let now = CorrectionWorld.now
         let waiting = [
-            UnconfirmedCorrections.Unconfirmed(number: 1, client: nil, since: now.addingTimeInterval(-7_200)),
-            UnconfirmedCorrections.Unconfirmed(number: 2, client: nil, since: now.addingTimeInterval(-600)),
-            UnconfirmedCorrections.Unconfirmed(number: 3, client: nil, since: now.addingTimeInterval(-1_800)),
+            UnconfirmedSends.Unconfirmed.correction(number: 1, client: nil, since: now.addingTimeInterval(-7_200)),
+            UnconfirmedSends.Unconfirmed.correction(number: 2, client: nil, since: now.addingTimeInterval(-600)),
+            UnconfirmedSends.Unconfirmed.correction(number: 3, client: nil, since: now.addingTimeInterval(-1_800)),
         ]
-        #expect(UnconfirmedCorrections.nextLook(after: now, among: waiting) == now.addingTimeInterval(1_800))
-        #expect(UnconfirmedCorrections.nextLook(after: now, among: []) == nil)
-        #expect(UnconfirmedCorrections.nextLook(after: now, among: [waiting[0]]) == nil)
+        #expect(UnconfirmedSends.nextLook(after: now, among: waiting) == now.addingTimeInterval(1_800))
+        #expect(UnconfirmedSends.nextLook(after: now, among: []) == nil)
+        #expect(UnconfirmedSends.nextLook(after: now, among: [waiting[0]]) == nil)
     }
 
     @Test("a pass that cannot read the invoices says so under its own name, keeps what it raised, and the next pass that reads clears it")
@@ -172,14 +172,14 @@ struct WaitingCorrectionTests {
                            ifOpenAndRead: .showAgain)
         struct Unreadable: Error {}
 
-        await UnconfirmedCorrections(read: { throw Unreadable() }, problems: problems, now: { now }).pass()
+        await UnconfirmedSends(read: { throw Unreadable() }, problems: problems, now: { now }).pass()
 
-        #expect(problems.open.contains { $0.kind == .correctionsUnchecked })
+        #expect(problems.open.contains { $0.kind == .unconfirmedSendsUnchecked })
         #expect(Self.unconfirmedProblems(problems).map(\.subject) == ["1042"])
 
-        await UnconfirmedCorrections(read: { [] }, problems: problems, now: { now }).pass()
+        await UnconfirmedSends(read: { [] }, problems: problems, now: { now }).pass()
 
-        #expect(!problems.open.contains { $0.kind == .correctionsUnchecked })
+        #expect(!problems.open.contains { $0.kind == .unconfirmedSendsUnchecked })
         #expect(Self.unconfirmedProblems(problems).isEmpty)
     }
 
@@ -192,16 +192,16 @@ struct WaitingCorrectionTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let now = CorrectionWorld.now
         let anHourOn = now.addingTimeInterval(3_600)
-        await UnconfirmedCorrections(read: { throw Unreadable(reason: "the first reason") }, problems: problems,
+        await UnconfirmedSends(read: { throw Unreadable(reason: "the first reason") }, problems: problems,
                                      now: { now }).pass()
-        let id = try #require(problems.open.first { $0.kind == .correctionsUnchecked }).id
+        let id = try #require(problems.open.first { $0.kind == .unconfirmedSendsUnchecked }).id
         _ = problems.acknowledge(id, now: now)
 
-        await UnconfirmedCorrections(read: { throw Unreadable(reason: "the second reason") }, problems: problems,
+        await UnconfirmedSends(read: { throw Unreadable(reason: "the second reason") }, problems: problems,
                                      now: { anHourOn }).pass()
 
-        let after = try #require(problems.open.first { $0.kind == .correctionsUnchecked })
-        #expect(after.sentence == UnconfirmedCorrections.uncheckedSentence(reason: "the second reason"))
+        let after = try #require(problems.open.first { $0.kind == .unconfirmedSendsUnchecked })
+        #expect(after.sentence == UnconfirmedSends.uncheckedSentence(reason: "the second reason"))
         #expect(after.lastRaised == anHourOn)
         #expect(after.occurrences == 2)
         #expect(after.acknowledgedAt == now)
@@ -213,17 +213,17 @@ struct WaitingCorrectionTests {
         let handed = CorrectionWorld.now
         let later = handed.addingTimeInterval(7_200)
         let anHourOn = later.addingTimeInterval(3_600)
-        let before = UnconfirmedCorrections.Unconfirmed(number: 1042, client: "Cedar Hill", since: handed)
-        let renamed = UnconfirmedCorrections.Unconfirmed(number: 1042, client: "Cedar Hill Youth Orchestra",
+        let before = UnconfirmedSends.Unconfirmed.correction(number: 1042, client: "Cedar Hill", since: handed)
+        let renamed = UnconfirmedSends.Unconfirmed.correction(number: 1042, client: "Cedar Hill Youth Orchestra",
                                                           since: handed)
-        await UnconfirmedCorrections(read: { [before] }, problems: problems, now: { later }).pass()
+        await UnconfirmedSends(read: { [before] }, problems: problems, now: { later }).pass()
         let id = try #require(Self.unconfirmedProblems(problems).first).id
         _ = problems.acknowledge(id, now: later)
 
-        await UnconfirmedCorrections(read: { [renamed] }, problems: problems, now: { anHourOn }).pass()
+        await UnconfirmedSends(read: { [renamed] }, problems: problems, now: { anHourOn }).pass()
 
         let after = try #require(Self.unconfirmedProblems(problems).first)
-        #expect(after.sentence == UnconfirmedCorrections.sentence(renamed))
+        #expect(after.sentence == renamed.sentence(at: anHourOn))
         #expect(after.lastRaised == anHourOn)
         #expect(after.occurrences == 2)
         #expect(after.acknowledgedAt == later)
@@ -273,7 +273,7 @@ struct WaitingCorrectionTests {
         try Self.unconfirmed(world, since: CorrectionWorld.now, lookedFor: true)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let later = CorrectionWorld.now.addingTimeInterval(7_200)
-        let watching = UnconfirmedCorrections(over: world.container, problems: problems, now: { later },
+        let watching = UnconfirmedSends(over: world.container, problems: problems, now: { later },
                                               sleep: { _ in try await Task.sleep(for: .seconds(86_400)) })
         defer { watching.stop() }
         try await Self.until { !Self.unconfirmedProblems(problems).isEmpty }
@@ -291,7 +291,7 @@ struct WaitingCorrectionTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let clock = ManualClock(handed.addingTimeInterval(600))
         let asked = SleepsAsked()
-        let watching = UnconfirmedCorrections(over: world.container, problems: problems, now: { clock.now },
+        let watching = UnconfirmedSends(over: world.container, problems: problems, now: { clock.now },
                                               sleep: { duration in
                                                   await asked.add(duration)
                                                   guard clock.now < handed.addingTimeInterval(3_600) else {

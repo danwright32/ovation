@@ -50,8 +50,7 @@ struct OvationApp: App {
     /// for the life of the window, because the listening lives as long as it does.
     @State private var heldMoneyPass: HeldMoneyPass?
     @State private var sentFolderCheck: SentFolderCheck?
-    /// ovation#1003. Raises a correction whose send stays unconfirmed for an hour.
-    @State private var unconfirmedCorrections: UnconfirmedCorrections?
+    @State private var unconfirmedSends: UnconfirmedSends?
     #if DEBUG
     /// ovation#318 B5. Which review sheet sample is on screen, in the Debug build
     /// only. Real invoices reach the sheet with ovation#42.
@@ -432,7 +431,7 @@ struct OvationApp: App {
         var list: InvoiceListSource?
         var placing: HeldMoneyPass?
         var checking: SentFolderCheck?
-        var unconfirmed: UnconfirmedCorrections?
+        var unconfirmed: UnconfirmedSends?
         if let container = openedStore.container {
             // ovation#362. Before any screen has the store, so no review is open yet.
             await AbandonedReviewNumbers.giveBack(over: container, problems: store, now: Date())
@@ -479,7 +478,7 @@ struct OvationApp: App {
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
             checking = SentFolderCheck(over: container, problems: store, now: Date.init,
                                            probePass: SentMatchProbePass(defaults: .standard))
-            unconfirmed = UnconfirmedCorrections(over: container, problems: store, now: Date.init)
+            unconfirmed = UnconfirmedSends(over: container, problems: store, now: Date.init)
         }
         opened = openedStore.container
         roster = rosterPair?.roster
@@ -487,7 +486,7 @@ struct OvationApp: App {
         invoiceList = list
         heldMoneyPass = placing
         sentFolderCheck = checking
-        unconfirmedCorrections = unconfirmed
+        unconfirmedSends = unconfirmed
         presenter.refresh()
         checking?.start()
     }

@@ -268,8 +268,9 @@ struct SentFolderCheckTests {
         await check.pass()
         await check.pass()
 
-        #expect(problems.open.map(\.sentence) == ["Ovation could not read its invoices for the hourly Gmail "
-            + "check (the store is locked), so the check settled nothing. It tries again every hour."])
+        #expect(problems.open.map(\.sentence) == ["Ovation could not read which \(read.emails) it lost touch with "
+            + "Gmail while sending (the store is locked), so the hourly check did not look for those. It tries again "
+            + "every hour."])
         #expect(problems.open.map(\.occurrences) == [2])
         #expect(try Fixture.reread(id, in: container).sentStatus == (passed && read != .firstSends ? Self.found : Self.lost))
 
@@ -315,7 +316,17 @@ struct SentFolderCheckTests {
 }
 
 actor ReadsThatFail: SentFolderRecording {
-    enum Read: CaseIterable, Sendable { case firstSends, corrections, resends }
+    enum Read: CaseIterable, Sendable {
+        case firstSends, corrections, resends
+
+        var emails: String {
+            switch self {
+            case .firstSends: return "invoices"
+            case .corrections: return "corrections"
+            case .resends: return "reminders and copies"
+            }
+        }
+    }
     struct Unreadable: LocalizedError {
         var errorDescription: String? { "the store is locked" }
     }
@@ -335,6 +346,10 @@ actor ReadsThatFail: SentFolderRecording {
     func lostSendsToCheck() async throws -> [LostSendToCheck] {
         try refuse(.firstSends)
         return try await real.lostSendsToCheck()
+    }
+
+    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
+        try await real.recordLooks(sends, at: moment)
     }
 
     func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws

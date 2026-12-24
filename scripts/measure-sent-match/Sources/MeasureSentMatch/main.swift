@@ -243,7 +243,7 @@ struct FixtureMailbox: GmailMailboxReading {
 
 func asIfItsAnswerWereLost(_ kind: SentMatchKind, number: Int64, subject: String, thread: String?,
                            to recipients: [String], since: Date) -> ResendToCheck {
-    ResendToCheck(kind: kind, row: UUID(), number: number, recipients: recipients, subject: subject, since: since,
+    ResendToCheck(kind: kind, row: UUID(), number: number, client: nil, recipients: recipients, subject: subject, since: since,
                   threadAskedFor: thread, recorded: [], unidentifiedNearby: false, recordedGmailIDs: .none)
 }
 

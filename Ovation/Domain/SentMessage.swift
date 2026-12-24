@@ -218,6 +218,7 @@ extension SentMessage {
         messageID = messageID ?? answer.messageID
         document = document ?? answer.document
         figures = figures ?? answer.figures
+        gmailMessageID = gmailMessageID ?? answer.gmailMessageID
     }
 }
 

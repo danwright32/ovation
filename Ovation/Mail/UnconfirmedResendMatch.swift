@@ -5,6 +5,7 @@ struct ResendToCheck: Equatable, Sendable {
     let kind: SentMatchKind
     let row: UUID
     let number: Int64
+    let client: String?
     let recipients: [String]
     let subject: String
     let since: Date

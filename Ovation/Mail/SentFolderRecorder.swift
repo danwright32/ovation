@@ -3,13 +3,16 @@ import SwiftData
 
 struct CorrectionToCheck: Equatable, Sendable {
     let invoice: PersistentIdentifier
+    let invoiceID: UUID
     let number: Int64
+    let client: String?
     let attempt: SendAttempt
     var recordedGmailIDs: RecordedGmailIDs
 }
 
 protocol SentFolderRecording: Sendable {
     func lostSendsToCheck() async throws -> [LostSendToCheck]
+    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws
     func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
         -> InvoiceSender.FoundOutcome
     func correctionsToCheck() async throws -> [CorrectionToCheck]
@@ -23,6 +26,10 @@ protocol SentFolderRecording: Sendable {
 @ModelActor
 actor SentFolderRecorder: SentFolderRecording {
 
+    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
+        try await InvoiceSender(modelContainer: modelContainer).recordLooks(sends, at: moment)
+    }
+
     func lostSendsToCheck() throws -> [LostSendToCheck] {
         try modelContainer.reading { context in
             let recorded = try SentMessages.recordedGmailIDs(in: context)
@@ -30,8 +37,10 @@ actor SentFolderRecorder: SentFolderRecording {
             let shared = invoices.numbersSharedByOpenInvoices
             return invoices.flatMap { invoice -> [LostSendToCheck] in
                 guard let number = invoice.number, !shared.contains(number) else { return [] }
+                let client = invoice.client
                 return invoice.firstSendsNeverHeardBack.map {
-                    LostSendToCheck(invoice: invoice.persistentModelID, number: number, send: $0,
+                    LostSendToCheck(invoice: invoice.persistentModelID, invoiceID: invoice.id, number: number,
+                                    client: client?.name, send: $0,
                                     recordedGmailIDs: recorded)
                 }
             }
@@ -56,7 +65,9 @@ actor SentFolderRecorder: SentFolderRecording {
                 }
                 guard let attempt = correction.sendAttempt, let invoice = correction.invoice,
                       let number = invoice.number, !shared.contains(number) else { return nil }
-                return CorrectionToCheck(invoice: invoice.persistentModelID, number: number, attempt: attempt,
+                let client = invoice.client
+                return CorrectionToCheck(invoice: invoice.persistentModelID, invoiceID: invoice.id, number: number,
+                                         client: client?.name, attempt: attempt,
                                          recordedGmailIDs: recorded)
             }
         }
@@ -80,8 +91,10 @@ actor SentFolderRecorder: SentFolderRecording {
                       !shared.contains(number)
                 else { return nil }
                 let known = invoice.orderedSentMessages
+                let client = invoice.client
                 return ResendToCheck(
-                    kind: kind, row: row.id, number: number, recipients: row.recipients, subject: subject,
+                    kind: kind, row: row.id, number: number, client: client?.name, recipients: row.recipients,
+                    subject: subject,
                     since: since, threadAskedFor: row.threadAskedFor, recorded: Set(known.compactMap(\.messageID)),
                     unidentifiedNearby: known.contains { UnconfirmedResends.unidentified($0, near: since) },
                     recordedGmailIDs: recordedGmailIDs)

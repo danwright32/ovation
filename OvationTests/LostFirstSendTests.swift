@@ -1,0 +1,336 @@
+import Foundation
+import SwiftData
+import Testing
+
+@MainActor
+struct LostFirstSendTests {
+
+    private typealias Fixture = LostSendFixture
+
+    private static let looked = Fixture.begun.addingTimeInterval(3_600)
+    private static let looksAgain = " It looks again every hour and marks the invoice sent if the email is there."
+
+    private static func problems() -> ProblemsStore { ProblemsStore(journal: InMemoryProblemsJournal()) }
+
+    private static func lost(_ look: FirstSendLook, number: Int64? = 1_042,
+                             startedAt: Date? = Fixture.begun) -> LostFirstSend {
+        LostFirstSend(invoice: UUID(), number: number, client: "Cedar Hill Youth Orchestra", startedAt: startedAt,
+                      look: look)
+    }
+
+    private static func check(_ container: ModelContainer, mailbox: (any GmailMailboxReading)?,
+                              recorder: (any SentFolderRecording)? = nil, problems: ProblemsStore = problems(),
+                              at now: Date = looked) -> SentFolderCheck {
+        SentFolderCheck(recorder: recorder ?? SentFolderRecorder(modelContainer: container),
+                        mailbox: { mailbox.map(SentFolderMailbox.readable) ?? .notSignedIn }, problems: problems,
+                        now: { now }, hasPassed: { _ in true }, sleep: { _ in throw CancellationError() })
+    }
+
+    private static func read(_ id: PersistentIdentifier, in container: ModelContainer) throws -> LostFirstSend? {
+        let context = ModelContext(container)
+        let invoices = try context.fetch(FetchDescriptor<Invoice>())
+        return try LostFirstSend(#require(invoices.first { $0.persistentModelID == id }),
+                                 numbersShared: invoices.numbersSharedByOpenInvoices)
+    }
+
+    @Test("before any look the band and Read say Ovation has not looked yet")
+    func notYetLooked() {
+        let said = " It has not looked in Gmail's Sent folder yet. It tries every hour and marks the invoice sent if "
+            + "the email is there."
+        #expect(Self.lost(.notYet).band(at: Self.looked)
+            == "Invoice 1042 may have gone out on 12 Nov; Ovation lost touch with Gmail before learning whether it went."
+                + said + " If it never went out, mark it unsent.")
+        #expect(Self.lost(.notYet).read(at: Self.looked)
+            == "Ovation began sending invoice 1042, Cedar Hill Youth Orchestra, over an hour ago and lost touch with "
+                + "Gmail before learning whether it went out." + said
+                + " If it never went out, open the invoice and mark it unsent.")
+    }
+
+    @Test("after a look that found nothing both say when it was, on the day it was")
+    func lookedAndDidNotFind() {
+        let lost = Self.lost(.foundNothing(at: Self.looked))
+        let time = BusinessCalendar.timeOfDay(for: Self.looked)
+        for said in [lost.band(at: Self.looked.addingTimeInterval(60)), lost.read(at: Self.looked.addingTimeInterval(60))] {
+            #expect(said.contains(" It last looked in Gmail's Sent folder at \(time) today and did not find it."
+                + Self.looksAgain))
+        }
+    }
+
+    @Test("a look before midnight reads yesterday after it, while it is still under two hours old")
+    func alookBeforeMidnight() throws {
+        let midnight = try #require(BusinessCalendar.startOfDay(forDayKey: "2026-11-13"))
+        let lost = Self.lost(.foundNothing(at: midnight.addingTimeInterval(-1_200)))
+
+        #expect(lost.band(at: midnight.addingTimeInterval(-60)).contains("at 11:40 PM today and"))
+        #expect(lost.band(at: midnight.addingTimeInterval(60)).contains("at 11:40 PM yesterday and"))
+        #expect(lost.nextChangeOfWords(after: midnight.addingTimeInterval(-60)) == midnight)
+    }
+
+    @Test("a look more than two hours old gives its day and says Ovation has not been able to look since")
+    func anOldLook() {
+        let lost = Self.lost(.foundNothing(at: Self.looked))
+        let stale = Self.looked.addingTimeInterval(FirstSendLook.currentFor + 1)
+
+        #expect(!lost.band(at: stale.addingTimeInterval(-1)).contains("since"))
+        #expect(lost.band(at: stale).contains(" It last looked in Gmail's Sent folder on 12 Nov and did not find it, "
+            + "and has not been able to look since. It tries again every hour and marks the invoice sent if the email "
+            + "is there."))
+        #expect(lost.nextChangeOfWords(after: Self.looked) == stale)
+        #expect(lost.nextChangeOfWords(after: stale) == nil)
+    }
+
+    @Test("a number another open invoice carries is said, with what makes Ovation look, and canceling the other one changes the words")
+    func anumberCarriedTwice() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let other = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
+
+        let said = " Another invoice also carries the number 1123, so Ovation cannot tell from Gmail which of them an "
+            + "email was for, and is not looking for this one. It will look once the other invoice is canceled. If "
+            + "this one never went out, "
+        let lost = try #require(try Self.read(id, in: container))
+        #expect(lost.look == .numberShared)
+        #expect(lost.band(at: Self.looked).hasSuffix(said + "mark it unsent."))
+        #expect(lost.read(at: Self.looked).hasSuffix(said + "open the invoice and mark it unsent."))
+
+        try Fixture.cancel(other, in: container)
+        #expect(try Self.read(id, in: container)?.look == .notYet)
+    }
+
+    @Test("a send still under way is not lost, nor is a draft, a sent invoice or a canceled one")
+    func whatIsNotLost() throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let context = ModelContext(container)
+        for status in [SentStatus.notSent, .sent(route: .ovationSentIt, at: Fixture.begun)] {
+            _ = try Fixture.add(status, number: nil, to: container)
+        }
+        _ = try Fixture.add(.attempting(Fixture.attempt()), number: 1_125, to: container, canceled: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), number: 1_126, to: container)
+        let invoices = try context.fetch(FetchDescriptor<Invoice>())
+        let sending = try #require(invoices.first { $0.persistentModelID == id })
+
+        #expect(invoices.compactMap { LostFirstSend($0, numbersShared: []) }.map(\.number) == [1_126])
+        #expect(LostFirstSend(sending, numbersShared: [], underWay: [sending.id]) == nil)
+    }
+
+    @Test("an invoice stored as could not determine, with no send on record, claims no look")
+    func aninvoiceWithNoSendOnRecord() {
+        #expect(Self.lost(.never, startedAt: nil).band(at: Self.looked)
+            == "Invoice 1042 may have gone out; Ovation lost touch with Gmail before learning whether it went. "
+                + "If it never went out, mark it unsent.")
+    }
+
+    @Test("a look that finds nothing records when it looked, and one Gmail refused leaves the earlier time standing")
+    func alookIsRecorded() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let later = Self.looked.addingTimeInterval(3_600)
+
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:])).pass()
+        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+
+        for failure in [GmailReadFailure.unreachable, .answered(status: 503), .unreadable] {
+            await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:], searchFailure: failure),
+                             at: later).pass()
+            #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+        }
+        await Self.check(container, mailbox: nil, at: later).pass()
+        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:]), at: later).pass()
+        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: later))
+    }
+
+    @Test("a look is recorded only on the send it was for: marked unsent, or sent again since, it says nothing")
+    func alookBelongsToItsSend() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let listed = try await recorder.lostSendsToCheck()
+        try await recorder.recordLooks(listed, at: Self.looked)
+        #expect(try Fixture.reread(id, in: container).lastLookedForTheSendAt == Self.looked)
+
+        try await Fixture.markUnsent(id, in: container)
+        #expect(try Fixture.reread(id, in: container).lastLookedForTheSendAt == nil)
+        try await recorder.recordLooks(listed, at: Self.looked)
+        #expect(try Fixture.reread(id, in: container).lastLookedForTheSendAt == nil)
+
+        try Fixture.sendAgain(id, .attempting(Fixture.attempt(from: Fixture.anHourOn)), in: container)
+        try await recorder.recordLooks(listed, at: Self.looked)
+        #expect(try Self.read(id, in: container)?.look == .notYet)
+    }
+
+    @Test("a look whose time cannot be saved is said, and clears itself once one is")
+    func alookThatCannotBeSavedIsSaid() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        _ = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let problems = Self.problems()
+        let recorder = RecorderThatCannotSave(container)
+        let mailbox = FakeMailbox(ids: [], messages: [:])
+
+        await Self.check(container, mailbox: mailbox, recorder: recorder, problems: problems).pass()
+
+        #expect(problems.open.map(\.shortName) == ["Look not saved"])
+        #expect(problems.open.map(\.sentence) == ["Ovation looked in Gmail's Sent folder and could not save when it "
+            + "looked (the disk is full), so an invoice may say it has not looked when it has. It tries again every "
+            + "hour."])
+        await recorder.mend()
+        await Self.check(container, mailbox: mailbox, recorder: recorder, problems: problems).pass()
+        #expect(problems.open.isEmpty)
+    }
+
+    @Test("a first send lost for under an hour raises nothing; over an hour it is Send unconfirmed, with the band's own words, until it settles",
+          arguments: [true, false])
+    func theProblemsLineComesAndGoes(found: Bool) async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let problems = Self.problems()
+        func pass(at now: Date) async {
+            await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { now }).pass()
+        }
+
+        await pass(at: Fixture.begun.addingTimeInterval(3_599))
+        #expect(problems.open.isEmpty)
+
+        await pass(at: Self.looked)
+        #expect(problems.open.map(\.shortName) == ["Send unconfirmed"])
+        #expect(problems.open.map(\.sentence) == [try #require(try Self.read(id, in: container)).read(at: Self.looked)])
+
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:])).pass()
+        await pass(at: Self.looked)
+        #expect(problems.open.first?.sentence.contains(" today and did not find it.") == true)
+
+        if found {
+            await Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()])).pass()
+        } else {
+            try await Fixture.markUnsent(id, in: container)
+        }
+        await pass(at: Self.looked)
+        #expect(problems.open.isEmpty)
+    }
+
+    @Test("two lost first sends have a line each")
+    func twoLostSends() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        for number in [1_123, 1_124] as [Int64] { _ = try Fixture.add(.attempting(Fixture.attempt()), number: number, to: container) }
+        let problems = Self.problems()
+        await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { Self.looked }).pass()
+        #expect(problems.open.count == 2)
+        #expect(ProblemKind.sharingOneLine.contains(.firstSendUnconfirmed))
+    }
+
+    @Test("a send found that cannot be saved is Send not recorded, once, in place of Send unconfirmed, and clears when it is saved")
+    func afoundSendThatCannotBeSaved() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let invoice = try Fixture.reread(id, in: container)
+        let problems = Self.problems()
+        await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { Self.looked }).pass()
+        let recorder = RecorderThatCannotSave(container)
+        let mailbox = Fixture.mailbox(["m1": Fixture.message()])
+
+        for _ in 1...2 { await Self.check(container, mailbox: mailbox, recorder: recorder, problems: problems).pass() }
+        await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { Self.looked }).pass()
+
+        #expect(problems.open.map(\.shortName) == ["Send not recorded"])
+        #expect(problems.open.map(\.sentence) == ["Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, "
+            + "went out on 12 Nov, but Ovation could not record it as sent. It tries again every hour."])
+        #expect(problems.open.firstSendFoundNotRecorded(for: invoice.id) == Fixture.foundAt)
+        #expect(problems.open.firstSendFoundNotRecorded(for: UUID()) == nil)
+        #expect(FoundNotRecorded.band(number: 1_123, foundAt: Fixture.foundAt) == "Gmail's Sent folder shows invoice "
+            + "1123 went out on 12 Nov, but Ovation could not record it as sent. It tries again every hour.")
+
+        await recorder.mend()
+        await Self.check(container, mailbox: mailbox, recorder: recorder, problems: problems).pass()
+        #expect(problems.open.isEmpty)
+        #expect(try Fixture.reread(id, in: container).sentStatus.wasSent)
+    }
+
+    @Test("Send not recorded clears when the email is no longer found, or the send is no longer looked for, and stays while Gmail cannot be read")
+    func sendNotRecordedClears() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let problems = Self.problems()
+        let recorder = RecorderThatCannotSave(container)
+        func find() async {
+            await Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]), recorder: recorder,
+                             problems: problems).pass()
+        }
+        func stands() -> Bool { problems.open.contains { $0.kind == .foundSendNotRecorded } }
+
+        await find()
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable),
+                         recorder: recorder, problems: problems).pass()
+        await Self.check(container, mailbox: nil, recorder: recorder, problems: problems).pass()
+        #expect(stands())
+
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:]), recorder: recorder,
+                         problems: problems).pass()
+        #expect(!stands())
+
+        await find()
+        #expect(stands())
+        try Fixture.cancel(id, in: container)
+        await Self.check(container, mailbox: nil, recorder: recorder, problems: problems).pass()
+        #expect(!stands())
+    }
+
+    @Test("every kind of email Ovation finds and cannot save says which it was", arguments: [
+        (FoundNotRecorded.Email.invoice, "invoice 1042, Cedar Hill,"),
+        (.correction, "the correction to invoice 1042, Cedar Hill,"),
+        (.reminder, "a reminder of invoice 1042, Cedar Hill,"), (.copy, "a copy of invoice 1042, Cedar Hill,"),
+    ])
+    func everyKindSaysWhich(email: FoundNotRecorded.Email, named: String) {
+        let found = FoundNotRecorded(email: email, id: UUID(), number: 1_042, client: "Cedar Hill",
+                                     foundAt: Fixture.foundAt)
+        #expect(found.sentence == "Gmail's Sent folder shows \(named) went out on 12 Nov, but Ovation could not record "
+            + "it as sent. It tries again every hour.")
+        #expect(FoundNotRecorded.named(by: found.subject)
+            == .init(email: email, id: found.id, foundAt: Fixture.foundAt))
+    }
+
+    @Test("a subject that names no found email is not read as one", arguments: [nil, "", "1042", "invoice/x/1", "invoice/1/2/3"])
+    func othersubjectsAreNotRead(subject: String?) {
+        #expect(FoundNotRecorded.named(by: subject) == nil)
+    }
+}
+
+actor RecorderThatCannotSave: SentFolderRecording {
+    struct Full: LocalizedError { var errorDescription: String? { "the disk is full" } }
+
+    private let real: SentFolderRecorder
+    private var isFull = true
+
+    init(_ container: ModelContainer) { real = SentFolderRecorder(modelContainer: container) }
+
+    func mend() { isFull = false }
+
+    private func refuse() throws { if isFull { throw Full() } }
+
+    func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
+    func correctionsToCheck() async throws -> [CorrectionToCheck] { try await real.correctionsToCheck() }
+    func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
+
+    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
+        try refuse()
+        try await real.recordLooks(sends, at: moment)
+    }
+
+    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
+        -> InvoiceSender.FoundOutcome {
+        try refuse()
+        return try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    }
+
+    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
+        -> CorrectionSender.FoundOutcome {
+        try refuse()
+        return try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    }
+
+    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
+        -> InvoiceSender.ResendSettled {
+        try refuse()
+        return try await real.settleResend(resend, as: verdict)
+    }
+}

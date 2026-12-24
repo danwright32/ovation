@@ -568,6 +568,19 @@ actor CorrectionSender {
         }
     }
 
+    private static func alreadyRecorded(_ begun: Begun, as gmailMessageID: String?, on invoice: Invoice,
+                                        in context: ModelContext) throws -> SentMessage? {
+        if let gmailMessageID,
+           let same = try SentMessages.everyRow(in: context).first(where: { $0.gmailMessageID == gmailMessageID }) {
+            return same
+        }
+        return invoice.everySentMessageRow.first {
+            $0.kind == .correction && $0.document == begun.pdf.reference
+                && SentFolderMatch.window(from: begun.startedAt).contains($0.sentAt)
+                && (gmailMessageID == nil || $0.gmailMessageID == nil)
+        }
+    }
+
     /// Gmail accepted it. Its caller holds the gate.
     ///
     /// EACH TRY IS ITS OWN UNDOING SAVE, dropped where it fails. The apply deletes
@@ -575,18 +588,17 @@ actor CorrectionSender {
     /// take the correction with it and leave nothing to apply.
     private func settle(_ invoiceID: PersistentIdentifier, begun: Begun, receipt: SentReceipt, sentAt: Date,
                         save: SettleSave?) -> InvoiceSendOutcome {
-        /// The acceptance, written onto whatever the store holds now.
-        func recordAcceptance(in context: ModelContext) -> (Invoice, SentMessage)? {
-            guard let invoice = invoice(invoiceID, in: context), let correction = invoice.correction else {
-                return nil
-            }
+        func recordAcceptance(in context: ModelContext) throws -> (Invoice, SentMessage)? {
+            guard let invoice = invoice(invoiceID, in: context) else { return nil }
             let accepted = InvoiceSender.message(.correction, to: begun.recipients, at: sentAt,
                                                  subject: begun.mail.subject, receipt: receipt,
                                                  kept: begun.pdf.reference, figures: begun.figures)
+            if let recorded = try Self.alreadyRecorded(begun, as: accepted.gmailMessageID, on: invoice, in: context) {
+                recorded.fillWhatIsMissing(from: accepted)
+                return (invoice, recorded)
+            }
+            guard let correction = invoice.correction else { return nil }
             accepted.establishedBy = .gmailAccepted
-            // THE DAY IS THE PAGE'S, not the day Gmail answered: a send begun just
-            // before midnight is accepted after it, and the invoice must go on
-            // saying the day printed on the PDF the client holds.
             accepted.sentOn = .stamping(begun.startedAt)
             context.insert(accepted)
             accepted.invoice = invoice
@@ -598,7 +610,7 @@ actor CorrectionSender {
         let whyNotApplied: String
         do {
             try modelContainer.saveUndoingOnFailure(using: save) { context in
-                guard let (invoice, accepted) = recordAcceptance(in: context) else { throw AcceptanceGone() }
+                guard let (invoice, accepted) = try recordAcceptance(in: context) else { throw AcceptanceGone() }
                 try CorrectionApply.apply(accepted, to: invoice, at: sentAt, in: context)
                 return {}
             }
@@ -612,7 +624,7 @@ actor CorrectionSender {
         // failed. The correction stays, recorded as sent, and the launch applies it.
         do {
             try modelContainer.saveUndoingOnFailure(using: save) { context in
-                guard recordAcceptance(in: context) != nil else { throw AcceptanceGone() }
+                guard try recordAcceptance(in: context) != nil else { throw AcceptanceGone() }
                 return {}
             }
             return .sent(at: sentAt, to: begun.recipients, notRecorded: InvoiceMail.correctionNotApplied(whyNotApplied))

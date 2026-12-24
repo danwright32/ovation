@@ -32,6 +32,34 @@ struct LateGmailAnswerTests {
         }
     }
 
+    @Test("while Gmail holds a first send it is under way, not lost, whatever is pressed meanwhile; once it is unanswered it is lost")
+    func asendStillWithGmailIsNotLost() async throws {
+        let (container, id) = try Self.draft()
+        @Sendable func lost() async throws -> LostFirstSend? {
+            try await MainActor.run {
+                LostFirstSend(try Self.reread(id, in: container), numbersShared: [],
+                              underWay: SendsUnderWay.shared.invoices)
+            }
+        }
+        struct Unanswered: Error {}
+        let gmail = GmailAnsweringLate(.failure(Unanswered())) {
+            let before = try await lost()
+            #expect(before == nil)
+            let again = await Self.send(id, in: container, gmail: GmailAnsweringLate(.failure(Unanswered())) {})
+            guard case .refused = again else {
+                Issue.record("a second press was not refused: \(again)")
+                return
+            }
+            let after = try await lost()
+            #expect(after == nil)
+        }
+
+        _ = await Self.send(id, in: container, gmail: gmail)
+
+        #expect(gmail.failure == nil)
+        #expect(try await lost()?.look == .notYet)
+    }
+
     @Test("a late acceptance of a send already found in Gmail's Sent folder adds no second message",
           arguments: ["m1", nil])
     func alateAcceptanceAddsNoSecondMessage(gmailMessageID: String?) async throws {

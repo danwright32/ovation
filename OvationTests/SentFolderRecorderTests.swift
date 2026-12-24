@@ -40,7 +40,8 @@ struct SentFolderRecorderTests {
         _ = try Fixture.add(.attempting(Fixture.attempt()), number: nil, to: container)
 
         #expect(try await SentFolderRecorder(modelContainer: container).lostSendsToCheck()
-            == [LostSendToCheck(invoice: lost, number: 1_121, send: .neverAnswered(Fixture.attempt()),
+            == [LostSendToCheck(invoice: lost, invoiceID: try Fixture.reread(lost, in: container).id,
+                                number: 1_121, client: "Cedar Hill Youth Orchestra", send: .neverAnswered(Fixture.attempt()),
                                 recordedGmailIDs: .none)])
     }
 

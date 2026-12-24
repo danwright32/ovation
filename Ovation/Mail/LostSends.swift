@@ -26,7 +26,9 @@ enum LostSend: Equatable, Sendable {
 
 struct LostSendToCheck: Equatable, Sendable {
     let invoice: PersistentIdentifier
+    let invoiceID: UUID
     let number: Int64
+    let client: String?
     let send: LostSend
     var recordedGmailIDs: RecordedGmailIDs
 }
