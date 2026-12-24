@@ -238,8 +238,15 @@ struct HostedWindowsTests {
     private enum Verdict: Equatable { case judged, excused(String), wrong(String) }
 
     private static func verdict(_ said: [String], _ baseline: WindowHoldBaseline,
-                                _ route: WindowHoldBaseline.Route) -> Verdict {
+                                _ route: WindowHoldBaseline.Route, released: Bool = false) -> Verdict {
         let notJudged = said.contains { $0.hasPrefix("Window hold not judged: ") }
+        let named = said.contains { $0.hasPrefix("Window held above the baseline") }
+        let held = said.contains { $0.hasPrefix("Held by macOS, not failed: ") }
+        var steady = false
+        if case .steady = baseline.reading(route) { steady = true }
+        if released, route == .takenUnsent, !notJudged, !named, !(held && steady) {
+            return .excused("macOS released the window it let go of, so there was nothing to judge")
+        }
         let its = "the baseline for a window moved event \(route.rawValue)"
         let why: String
         switch baseline.reading(route) {
@@ -250,8 +257,9 @@ struct HostedWindowsTests {
         return notJudged ? .excused(why) : .wrong("passed over, though \(why)")
     }
 
-    private static func wasJudged(_ test: String, _ said: [String], _ route: WindowHoldBaseline.Route) async -> Bool {
-        switch verdict(said, await WindowHoldBaseline.ofThisRun(), route) {
+    private static func wasJudged(_ test: String, _ said: [String], _ route: WindowHoldBaseline.Route,
+                                  released: Bool = false) async -> Bool {
+        switch verdict(said, await WindowHoldBaseline.ofThisRun(), route, released: released) {
         case .judged:
             return true
         case .excused(let why):
@@ -277,16 +285,20 @@ struct HostedWindowsTests {
         try #require(window.windowMovedRoute == .takenUnsent, "the window did not have its event taken off the queue")
     }
 
+    @discardableResult
     private static func plantedCameraCase(keepingIn keeper: Keeper?, baseline: WindowHoldBaseline,
-                                          saying say: @escaping (String) -> Void) async throws {
+                                          saying say: @escaping (String) -> Void) async throws -> Bool {
+        weak var hosted: HostedWindow?
         try await HostedWindows.run("the planted camera case", baseline: { baseline }, report: say) {
             try autoreleasepool {
                 let window = HostedWindows.offscreen(Self.window())
                 window.contentView = NSHostingView(rootView: Text("Page"))
+                hosted = window
                 keeper?.window = window
                 try putUpUntilItsEventIsTaken(window)
             }
         }
+        return hosted == nil
     }
 
     private static func plantedClickCase(keepingIn keeper: Keeper?, saying say: @escaping (String) -> Void)
@@ -336,11 +348,12 @@ struct HostedWindowsTests {
         var letGo: [String] = []
         let keeper = Keeper()
         try await Self.plantedCameraCase(keepingIn: keeper, baseline: baseline) { kept.append($0) }
-        try await Self.plantedCameraCase(keepingIn: nil, baseline: baseline) { letGo.append($0) }
+        let released = try await Self.plantedCameraCase(keepingIn: nil, baseline: baseline) { letGo.append($0) }
         keeper.window = nil
-        Self.expectHeldByMacOS("the planted camera case", in: letGo)
-        guard await Self.wasJudged("the planted camera case", letGo, .takenUnsent) else { return }
-        #expect(!letGo.contains { $0.contains("above the baseline") }, "a window the case let go of was named: \(letGo)")
+        if !released { Self.expectHeldByMacOS("the planted camera case", in: letGo) }
+        if await Self.wasJudged("the planted camera case", letGo, .takenUnsent, released: released) {
+            #expect(!letGo.contains { $0.contains("above the baseline") }, "a window the case let go of was named: \(letGo)")
+        }
         guard await Self.wasJudged("the planted camera case", kept, .takenUnsent) else { return }
         Self.expectNamedOnce("the planted camera case", in: kept)
     }
@@ -404,6 +417,25 @@ struct HostedWindowsTests {
                 == .wrong("passed over, though the baseline for a window moved event sent after it closed is unsteady"))
         #expect(Self.verdict([line], WindowHoldBaseline(counts: [:]), .sentAfterClose)
                 == .excused("the baseline for a window moved event sent after it closed was not measured"))
+    }
+
+    @Test("a window macOS released after its event was taken off the queue leaves nothing to judge, and fails nothing")
+    func aReleasedWindowLeavesNothingToJudge() {
+        let held = "Held by macOS, not failed: the planted case made a window"
+        let line = WindowHoldBaseline.notJudged("the planted case", because: "planted")
+        let none = WindowHoldBaseline(counts: [.takenUnsent: [0, 0, 0]])
+        let steady = WindowHoldBaseline(counts: [.takenUnsent: [5, 5, 5]])
+        let nothing = Verdict.excused("macOS released the window it let go of, so there was nothing to judge")
+        #expect(Self.verdict([], none, .takenUnsent, released: true) == nothing)
+        #expect(Self.verdict([], steady, .takenUnsent, released: true) == nothing)
+        #expect(Self.verdict([held], none, .takenUnsent, released: true) == nothing)
+        #expect(Self.verdict([held], steady, .takenUnsent, released: true) == .judged)
+        #expect(Self.verdict([held, line], none, .takenUnsent, released: true)
+                == .excused("the baseline for a window moved event taken off the queue unsent was not measured"))
+        #expect(Self.verdict([held], none, .takenUnsent)
+                == .wrong("passed over, though the baseline for a window moved event taken off the queue unsent was not measured"))
+        #expect(Self.verdict([], none, .sentAfterClose, released: true)
+                == .wrong("passed over, though the baseline for a window moved event sent after it closed was not measured"))
     }
 
     @Test("the baseline line gives each reading with how many controls agreed, and says an unsteady or missing one as such")
