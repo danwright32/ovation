@@ -73,15 +73,15 @@ struct ImportedStateTests {
             "sentMessages": "a record of its own, which the revert names as a dependent",
             "correction": "a record of its own, which the revert names as a reason to leave the invoice",
             "unsentAnswers": "a record of its own, which the revert names as a reason to leave the invoice",
-            "replacedBy": "set only by a cancellation (`InvoiceCloser.redraft`), which the stamped closure already shows",
-            "replaces": "set only on a draft Ovation made, through its inverse (`InvoiceCloser.redraft`), which no import stamps",
+            "replacedBy": "set only on an invoice already closed, by a cancellation (`InvoiceCloser.redraft`) or by Draft again on a deleted draft (`DraftAgain.draftAgain`), which the stamped closure already shows",
+            "replaces": "set only on a draft Ovation made, through its inverse (`InvoiceCloser.redraft`, `DraftAgain.draftAgain`), which no import stamps",
             "notSentIsDansAnswer": "false as imported, true only while sentStatus is the not sent Mark unsent wrote (`Invoice.recordDansAnswerNotSent`), which no stamped sentStatus is, and ended by any later send state (`Invoice.recordSendState`), so the stamp no longer matches while the answer stands, whichever writer moved it (the second case below)",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
         "Shoot": [
             "invoice": "the invoice that owns it, which is the row being stamped",
-            "bookedStartsAt": "written only on a shoot Ovation makes, by the booking drafter (`BookingDrafter.draft`) or a redraft copying one (`InvoiceCloser.redraft`), so never on a shoot an import stamps",
-            "bookedEndsAt": "written only on a shoot Ovation makes, by the booking drafter (`BookingDrafter.draft`) or a redraft copying one (`InvoiceCloser.redraft`), so never on a shoot an import stamps",
+            "bookedStartsAt": "written only on a shoot Ovation makes, by the booking drafter (`BookingDrafter.addBooked`) or a redraft copying one (`InvoiceCloser.redraft`), so never on a shoot an import stamps",
+            "bookedEndsAt": "written only on a shoot Ovation makes, by the booking drafter (`BookingDrafter.addBooked`) or a redraft copying one (`InvoiceCloser.redraft`), so never on a shoot an import stamps",
         ],
         "Payment": [
             "id": "its identity, which nothing edits",
@@ -192,7 +192,8 @@ struct ImportedStateTests {
 
     @Test("a scan that finds no writer for a field fails rather than passing")
     func ascanFindingNoWriterFails() throws {
-        let writers: Set<String> = ["Domain/InvoiceCloser.swift", "Booking/BookingDrafter.swift", "Domain/Invoice.swift"]
+        let writers: Set<String> = ["Domain/InvoiceCloser.swift", "Booking/BookingDrafter.swift",
+                                    "Booking/DraftAgain.swift", "Domain/Invoice.swift"]
         let sources = try FieldWriterScan.appSources().filter { !writers.contains($0.name) }
         let problems = FieldWriterScan.problems(with: try Self.writerClaims(), in: sources)
         for claim in Self.writtenOnlyByTheirWriters {
