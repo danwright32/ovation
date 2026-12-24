@@ -199,7 +199,8 @@ struct CorrectionReferralCreditDesignScoreTests {
         let page = InvoicePage()
         try now.review.presenter.show(on: page)
         return AnyView(
-            FloatingSheet(below: ShellView.titleBarHeight, dim: .deep) {
+            FloatingSheet(below: ShellView.titleBarHeight, dim: .deep, reach: .container, place: .centered,
+                          lift: .sheet) {
                 ReviewSheet(presenter: now.review.presenter, review: now.review, page: page, close: {})
             }
         )

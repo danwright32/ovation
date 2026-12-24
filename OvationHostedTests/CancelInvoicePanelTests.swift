@@ -478,9 +478,9 @@ struct CancelInvoicePanelTests {
     func theAskingDimIsTheRecords() throws {
         let panel = AskingPanelContent(title: "Cancel invoice 1042?", says: nil, actions: [])
         let sheet = InvoiceScreenView.askingSheet(.init(panel: panel, press: { _ in }, escape: nil))
-        let drawn = try #require(sheet as? FloatingSheet<AskingPanel>)
-        let dim = drawn.dim
-        #expect(dim == .faint)
+        let drawn = try #require(sheet as? InvoicePanel<AskingPanel>)
+        #expect(drawn.design == .asking)
+        #expect(drawn.design.isOutlined, "an outlined design is the one the frame gives the faint veil")
         let faint = FloatingSheet<AskingPanel>.Dim.faint.colour
         #expect(faint == OvationPalette.ink.opacity(0.14))
     }

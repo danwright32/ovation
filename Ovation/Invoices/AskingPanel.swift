@@ -11,11 +11,6 @@
 // record measured that rule rather than assuming it, and `Look` is where it is
 // kept: the word that destroys is drawn in its own color, the word a panel is for
 // in the accent, and the way out quietly.
-//
-// IT DRAWS NO DIM AND DOES NOT FLOAT ITSELF. `FloatingSheet` does both for every
-// sheet in the app, and the screen puts this inside one that reaches the whole
-// window: the settled designs draw the veil over the rail and the title bar too,
-// and the panel centered across the window, `top` below the window's top.
 import SwiftUI
 
 /// What an asking panel says: a value a test can read without drawing it.
@@ -52,10 +47,6 @@ struct AskingPanel: View {
     let content: AskingPanelContent
     let press: (AskingPanelContent.Action) -> Void
 
-    /// The design record's `.askpanel`, border to border.
-    static let width: CGFloat = 380
-    /// The design record's `.newpanel` top, measured from the top of the window.
-    static let top: CGFloat = 210
     /// The design record's `button.harm`.
     static let destructive = Color(hex: 0x8C4A3C)
 
@@ -71,7 +62,7 @@ struct AskingPanel: View {
             }
             if let says = content.says {
                 Text(says)
-                    .typeFace(.body, linesApart: 4)
+                    .typeStyle(.sentence)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
@@ -79,18 +70,10 @@ struct AskingPanel: View {
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
                 ForEach(content.actions) { action in
-                    Button(action.word) { press(action) }
-                        .buttonStyle(WholeTarget())
-                        .font(OvationType.row.strong(if: action.look != .quiet).font)
-                        .foregroundStyle(Self.color(of: action.look))
+                    PanelButton(action.word, action.look) { press(action) }
                 }
             }
-            .typeFace(.row)
         }
-        .padding(.top, 16)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 14)
-        .frame(width: Self.width, alignment: .leading)
     }
 
     static func color(of look: AskingPanelContent.Look) -> Color {
