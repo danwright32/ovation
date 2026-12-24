@@ -1424,15 +1424,8 @@ struct WritersReachTheScreenTests {
         #expect(kept.contains("selectedInvoice"),
                 "state the shell is known to keep was not read off it, so nothing was judged")
         #expect(Set(kept) == ["onScreen",
-                              // The window's own: which row and which client are
-                              // selected, the review floating over either screen,
-                              // what the list asked and was refused, and what it
-                              // says was done to an invoice that is gone
-                              // (ovation#1017), which opening any invoice clears,
-                              // with the same said on a client's page, and how far
-                              // down that page is scrolled (ovation#1022).
                               "selectedClient", "selectedInvoice", "openReview",
-                              "reviewOnScreen", "settling", "refusedOnTheList", "doneOnTheList",
+                              "reviewOnScreen", "settling", "saidOnTheList",
                               "doneOnTheClientsPage", "clientPageScroll"],
                 "the shell keeps \(kept.sorted())")
     }

@@ -2,7 +2,7 @@
   "title": "Ovation, client history opens each invoice",
   "intro": "Canceled invoices leave the main invoice list and live in client history, so every invoice row on a client's page opens that invoice. Settled with Dan on 2026-12-16 in one round (ovation#1016), which chose a chevron at the end of each row over underlining the number or the shoot's name.",
   "requirements": [
-    {"number": "13b", "text": "A canceled invoice is not on the main invoice list. It stays in its client's history on the Clients page, marked Cancelled, and the invoice screen still shows it while it is open."},
+    {"number": "13b", "text": "A canceled invoice is not on the main invoice list. It stays in its client's history on the Clients page, marked Canceled, and the invoice screen still shows it while it is open."},
     {"number": "13c", "text": "Every invoice row on a client's page opens that invoice, canceled or not, and a chevron at the end of each row shows at rest that it opens."}
   ],
   "chrome": {"captured": "chrome.html", "from": "docs/design/clients.html at main, Drayton Wind Ensemble selected, a day with work waiting, drawn headless at 1180 wide on 2026-12-16; the window alone, its invoice rows emptied", "slot": "#ivslot", "width": 1168},
@@ -15,7 +15,7 @@
   ],
   "decisions": [
     {"id": "D1", "decision": "Canceled invoices are not on the main invoice list", "why": "Dan, 2026-12-16: he would rather not have them on the same list as invoices that still bill, and not show them outside client history.", "requirement": "13b", "verify": "elsewhere", "provenBy": "The invoice list's band tests, which leave a canceled invoice out of every group (ovation#1016)"},
-    {"id": "D2", "decision": "A client's history lists every invoice of that client, a canceled one marked Cancelled", "why": "Client history is now the one place a canceled invoice is seen, so it must hold it with its status.", "requirement": "13b", "frames": ["f1"], "check": "The client's invoice rows include invoice 1128, whose status reads Cancelled"},
+    {"id": "D2", "decision": "A client's history lists every invoice of that client, a canceled one marked Canceled", "why": "Client history is now the one place a canceled invoice is seen, so it must hold it with its status.", "requirement": "13b", "frames": ["f1"], "check": "The client's invoice rows include invoice 1128, whose status reads Canceled"},
     {"id": "D3", "decision": "Every invoice row on a client's page opens that invoice", "why": "Without it, leaving canceled invoices off the main list would leave no way to open one again, to read its PDF or why it was canceled.", "requirement": "13c", "frames": ["f1"], "check": "Each invoice row is a control named Open invoice followed by its number and shoot"},
     {"id": "D4", "decision": "A chevron closes each invoice row, shown at rest", "why": "Chosen by looking against the number underlined and the shoot's name underlined: the mark macOS lists use for a row that goes somewhere, leaving the row's text as it was.", "requirement": "13c", "frames": ["f1"], "check": "Each invoice row ends with a chevron after its status"},
     {"id": "D5", "decision": "The rows keep their columns, type and spacing", "why": "Only the way into the invoice changed; the row was settled on 10 September and is unchanged.", "noCode": "The client page's rows already ship this way.", "verify": "picture"},

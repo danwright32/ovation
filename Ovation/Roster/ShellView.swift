@@ -301,16 +301,7 @@ struct ShellView: View {
     /// ovation#471. The unsettled send Dan asked to mark as not sent, awaiting his
     /// confirmation, with the sentence naming what it does to that invoice.
     @State private var settling: Settling?
-    /// Why the last Mark unsent or Send from the list did not happen, said on the
-    /// list where it was pressed (L109).
-    @State private var refusedOnTheList: String?
-    /// What the last action that left an invoice for the list did, said on the list
-    /// because the invoice it was done to is no longer there to say it over
-    /// (ovation#1017). Dropped when an invoice is opened.
-    @State private var doneOnTheList: String?
-    /// The same, said on the client's page an invoice opened there returned to,
-    /// with whose page that is (ovation#1022). Dropped also when another client
-    /// is picked or the window leaves Clients.
+    @State private var saidOnTheList: String?
     @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
 
     /// What a destination with no screen behind it says about itself. A constant
@@ -444,7 +435,7 @@ struct ShellView: View {
     private func tellTheWriterItWasLeft() {
         guard let held = onScreen, let writeFromScratch,
               held.presenter?.fromScratch?.clientIsChosen == false else { return }
-        Task { refusedOnTheList = await writeFromScratch(held.id, .left) }
+        Task { if let refusal = await writeFromScratch(held.id, .left) { saidOnTheList = refusal } }
     }
 
     // MARK: the invoice on screen
@@ -461,7 +452,7 @@ struct ShellView: View {
         let id = shown?.id
         if onScreen?.id != id { tellTheWriterItWasLeft() }
         if id != nil {
-            doneOnTheList = nil
+            saidOnTheList = nil
             doneOnTheClientsPage = nil
         }
         onScreen = shown.map { OnScreen(id: $0.id, origin: $0.origin, presenter: openInvoice?($0.id)) }
@@ -532,8 +523,7 @@ struct ShellView: View {
     /// the list, where the press was.
     private func startReviewFromTheList(_ invoiceID: PersistentIdentifier,
                                         as kind: InvoiceMailKind? = nil) {
-        refusedOnTheList = nil
-        review(invoiceID, as: kind) { refusal in refusedOnTheList = refusal }
+        review(invoiceID, as: kind) { refusal in saidOnTheList = refusal }
     }
 
     /// ovation#548. Remind or Send a copy from the invoice screen's foot: the same
@@ -576,9 +566,8 @@ struct ShellView: View {
 
     /// Asks before anything changes, naming the invoice's own number (L180, L608).
     private func askToSettle(_ invoiceID: PersistentIdentifier) {
-        refusedOnTheList = nil
         guard let consequence = reviewer?.confirmation(forSettling: invoiceID) else {
-            refusedOnTheList = SendSettleRefusal.noSuchInvoice.sentence
+            saidOnTheList = SendSettleRefusal.noSuchInvoice.sentence
             return
         }
         settling = Settling(invoiceID: invoiceID, consequence: consequence)
@@ -586,7 +575,9 @@ struct ShellView: View {
 
     private func settle(_ invoiceID: PersistentIdentifier) {
         settling = nil
-        Task { refusedOnTheList = await reviewer?.markNotSent(invoiceID) }
+        actOnTheList {
+            Task { if let refusal = await reviewer?.markNotSent(invoiceID) { saidOnTheList = refusal } }
+        }
     }
 
     /// Closes the review ONCE, however many routes arrive: a second press of Close,
@@ -1299,7 +1290,7 @@ struct ShellView: View {
     /// is never said later on a screen it is not about.
     private func sayWhereItLanded(_ done: String) {
         switch InvoiceOrigin.sentenceAfterLeaving(on: shell.selected) {
-        case .invoices: sayOnTheList(done)
+        case .invoices: saidOnTheList = done
         case .clients: doneOnTheClientsPage = (selectedClient, done)
         case .roster, .expenses, nil: break
         }
@@ -1323,11 +1314,9 @@ struct ShellView: View {
             .accessibilityIdentifier(id)
     }
 
-    /// The list's foot says one thing, and it is the newest: a refusal left by an
-    /// earlier press would otherwise hide what was just done.
-    private func sayOnTheList(_ done: String) {
-        refusedOnTheList = nil
-        doneOnTheList = done
+    private func actOnTheList(_ act: () -> Void) {
+        saidOnTheList = nil
+        act()
     }
 
     @ViewBuilder
@@ -1405,11 +1394,13 @@ struct ShellView: View {
             } else if let invoices {
                 InvoiceListView(presenter: invoices, heldMoney: heldMoney,
                                 selected: $selectedInvoice,
-                                open: openInvoice == nil ? nil : { id in show((id, .list)) },
-                                settle: reviewer == nil ? nil : { id in askToSettle(id) },
-                                review: reviewer == nil ? nil : { id in startReviewFromTheList(id) },
+                                open: openInvoice == nil ? nil : { id in actOnTheList { show((id, .list)) } },
+                                settle: reviewer == nil ? nil : { id in actOnTheList { askToSettle(id) } },
+                                review: reviewer == nil ? nil : { id in
+                                    actOnTheList { startReviewFromTheList(id) }
+                                },
                                 remind: reviewer == nil ? nil : { id in
-                                    startReviewFromTheList(id, as: .reminder)
+                                    actOnTheList { startReviewFromTheList(id, as: .reminder) }
                                 })
                     .confirmationDialog("Mark unsent?", isPresented: settlingIsAsked,
                                         presenting: settling) { asked in
@@ -1421,8 +1412,9 @@ struct ShellView: View {
                     // RESERVED AT THE FOOT, never laid over the rows, so a refusal
                     // cannot cover the last one at the real count (L189).
                     .safeAreaInset(edge: .bottom, spacing: 0) {
-                        if let said = refusedOnTheList ?? doneOnTheList { footSentence(said, id: Self.listFootID) }
+                        if let said = saidOnTheList { footSentence(said, id: Self.listFootID) }
                     }
+                    .onDisappear { saidOnTheList = nil }
             } else {
                 couldNotBeRead
             }

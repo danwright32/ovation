@@ -106,7 +106,7 @@ enum ReviewGate {
     /// A caller with nil draws the figure it has.
     static func says(for refusal: InvoiceRefusal) -> String? {
         switch refusal {
-        case .shootTimesNotGiven: return "Needs the times"
+        case .shootTimesNotGiven: return "Needs hours"
         case .shootEndTimeNotGiven: return "Needs the end time"
         case .shootStartTimeNotGiven: return "Needs the start time"
         case .durationLongerThanAShoot: return "Longer than a shoot"

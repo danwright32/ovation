@@ -154,7 +154,7 @@ enum ExpenseCategory: String, CaseIterable, Codable, Hashable, Sendable {
         case .software: return "Software"
         case .travel: return "Travel"
         case .insurance: return "Insurance"
-        case .contractLabour: return "Contract labour"
+        case .contractLabour: return "Contract labor"
         case .professionalFees: return "Professional fees"
         case .marketing: return "Marketing"
         case .meals: return "Meals"

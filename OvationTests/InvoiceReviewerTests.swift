@@ -115,6 +115,29 @@ struct InvoiceReviewerTests {
         #expect(review.presenter.dueDateWarning == "This is due today, \(written).")
     }
 
+    @Test("an invoice that owes nothing with no money on it is reviewed with no due date band, though it is due today",
+          arguments: ["comes to $0.00", "totals below zero"])
+    func anInvoiceOwingNothingHasNoBand(owingNothing: String) async throws {
+        let (container, id) = try Self.draft()
+        let invoice = try #require(try container.mainContext.fetch(FetchDescriptor<Invoice>()).first)
+        invoice.dueDate = .stamping(Self.noon)
+        if owingNothing == "totals below zero" {
+            invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250), earnedFrom: nil)
+        } else {
+            invoice.discount = Discount(percentBasisPoints: 10_000)
+        }
+        try container.mainContext.save()
+        let total = try #require(invoice.total.price)
+        try #require(owingNothing == "totals below zero" ? total < .zero : total == .zero,
+                     "the fixture totals \(total), so it is not the case named")
+        try #require(invoice.amountPaid == .zero && !invoice.isPaidInFull, "the fixture has money on it")
+
+        let review = try await Self.reviewer(container, settings: nil).open(id).get()
+
+        #expect(try review.presenter.rendered().figures.owed == .zero)
+        #expect(review.presenter.dueDateWarning == nil)
+    }
+
     @Test("a send in flight counts its seconds on the reviewer's clock")
     func theSendingSecondsReadTheReviewersClock() async throws {
         let (container, id) = try Self.draft()

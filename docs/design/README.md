@@ -975,7 +975,7 @@ design file is all it asked for.
   line under the client, with its own date; the times sit on each shoot's photography line.
 - **How a chosen type looks while it stays changeable** (`ovation#489`): the chooser is drawn
   shaded with no border, a soft patch of the selection shade with the triangle.
-- **Cancelling an invoice** (`ovation#47`): the band reads "Cancelled" and the date, and cancelling
+- **Cancelling an invoice** (`ovation#47`): the band reads "Canceled" and the date, and cancelling
   a sent invoice with a payment on it is refused in favour of Edit and resend.
 - **Editing and resending** (`ovation#46`): the invoice unlocks in place and keeps its number, the
   resend email says it replaces the earlier one, and a payment names its version only when totals

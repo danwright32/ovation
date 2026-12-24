@@ -88,7 +88,7 @@ enum PaymentRecordingRefusal: Error, Equatable {
         case .sendIsUnsettled:
             return "Ovation has not settled whether this invoice went out, so the payment was not recorded."
         case .invoiceIsClosed:
-            return "This invoice was cancelled, so it takes no payment."
+            return "This invoice was canceled, so it takes no payment."
         case .nothingIsOwed:
             return "Nothing is owed on this invoice, so the payment was not recorded."
         case .noSuchPayment:
@@ -129,7 +129,7 @@ enum HeldMoneyRefusal: Error, Equatable {
         case .noSuchInvoice:
             return "That invoice is no longer there, so no held money was moved."
         case .invoiceIsClosed:
-            return "This invoice was cancelled, so it takes no held money."
+            return "This invoice was canceled, so it takes no held money."
         case .invoiceHasNoClient:
             return "This invoice has no client, so there is nobody's held money to use."
         case .nothingIsOwed:

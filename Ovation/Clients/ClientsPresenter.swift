@@ -448,7 +448,7 @@ struct ClientsPresenter: Equatable {
     /// Where an invoice stands, in the words the design record draws ("Sent,
     /// unpaid", "Paid"), each fact once.
     static func status(of invoice: Invoice) -> String {
-        if case .cancelled = invoice.closure { return "Cancelled" }
+        if case .cancelled = invoice.closure { return "Canceled" }
         switch invoice.sentStatus {
         case .notSent: return "Draft"
         case .attempting, .couldNotDetermine: return "Send not settled"

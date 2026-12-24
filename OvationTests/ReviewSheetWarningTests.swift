@@ -69,6 +69,34 @@ struct ReviewSheetWarningTests {
         #expect(early.dueDateWarning == late.dueDateWarning)
     }
 
+    @Test("a page that owes nothing says nothing about the due date it is handed, where the same page owing money warns",
+          arguments: ["comes to $0.00", "totals below zero"])
+    func apageOwingNothingNeverWarns(owingNothing: String) throws {
+        let fourDaysPastDue = Date(timeIntervalSince1970: 1_794_531_600)
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
+        invoice.number = 1_123
+        let client = try #require(invoice.client)
+        let due = try #require(invoice.dueDate)
+        func handedTheDueDate() throws -> ReviewSheetPresenter {
+            let document = try InvoiceDocument(invoice: invoice, footer: .fixed)
+            let session = ReviewSession(document: document, resources: try InvoicePDFResources.bundled())
+            return ReviewSheetPresenter(session: session, document: document, client: client,
+                                        dueDate: due, now: { fourDaysPastDue })
+        }
+        #expect(try handedTheDueDate().dueDateWarning == "This is already 4 days past its due date of 8 Nov 2026.")
+
+        if owingNothing == "totals below zero" {
+            invoice.referralCredit = ReferralCredit(hours: Hours(whole: 2), at: Money(dollars: 250), earnedFrom: nil)
+        } else {
+            invoice.discount = Discount(percentBasisPoints: 10_000)
+        }
+        let page = try handedTheDueDate()
+
+        #expect(try page.rendered().figures.owed == .zero)
+        #expect(page.dueDateWarning == nil)
+    }
+
     // MARK: staging
 
     private static func presenter(now: String, atHour hour: Int = 12) throws -> ReviewSheetPresenter {
