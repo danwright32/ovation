@@ -142,8 +142,9 @@ struct HostedWindowsTests {
             while !moved && ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(10)) }
             try #require(moved, "AppKit never handed the window off every display its window moved event")
         }
-        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
-        let line = said.first ?? ""
+        let reports = said.filter { $0.hasPrefix("Held by macOS, not failed: ") }
+        #expect(reports.count == 1, "expected one report of the window macOS holds, got \(said)")
+        let line = reports.first ?? ""
         #expect(line.contains("the planted case") && line.contains("\"Moved\""),
                 "the report names neither the case nor the window: \(line)")
         #expect(line.contains("Of AppKit's own kind of event, in order: ") && line.contains("window moved sent to it"),
@@ -169,7 +170,8 @@ struct HostedWindowsTests {
             ended = ContinuousClock.now
         }
         let waited = ContinuousClock.now - ended
-        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
+        let reports = said.filter { $0.hasPrefix("Held by macOS, not failed: ") }
+        #expect(reports.count == 1, "expected one report of the window macOS holds, got \(said)")
         #expect(waited < deadline / 2, "the case waited \(waited) for a window macOS holds, which is never released")
     }
 
@@ -187,8 +189,9 @@ struct HostedWindowsTests {
                 subtype: NSEvent.EventSubtype.windowMoved.rawValue, data1: 0, data2: 0))
             NSApp.postEvent(moved, atStart: false)
         }
-        #expect(said.count == 1, "expected one report of the window macOS holds, got \(said)")
-        let line = said.first ?? ""
+        let reports = said.filter { $0.hasPrefix("Held by macOS, not failed: ") }
+        #expect(reports.count == 1, "expected one report of the window macOS holds, got \(said)")
+        let line = reports.first ?? ""
         #expect(line.hasPrefix("Held by macOS, not failed: the planted case") && line.contains("\"Taken\""),
                 "the report names neither the case nor the window: \(line)")
         #expect(line.contains("in order: closed, then window moved taken off the queue unsent"),
@@ -220,6 +223,153 @@ struct HostedWindowsTests {
             }
         }
         #expect(!said.contains("invalid numeric value"), "CoreGraphics was handed a value that is not a number: \(said)")
+    }
+
+    private final class Keeper { var window: NSWindow? }
+
+    private static func isSteady(_ reading: WindowHoldBaseline.Reading) -> Bool {
+        if case .steady = reading { true } else { false }
+    }
+
+    private static func expectNamedOnce(_ test: String, in said: [String]) {
+        let above = said.filter { $0.hasPrefix("Window held above the baseline, not failed: \(test) ") }
+        #expect(above.count == 1, "expected one line naming the kept window, got \(said)")
+        let numbers = (above.first ?? "").split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+        #expect(numbers.count == 2 && numbers.first == numbers.last.map { $0 + 1 },
+                "the line does not give a count one above its baseline: \(above)")
+    }
+
+    private static func unjudged(_ said: [String]) async -> Bool {
+        guard said.contains(where: { $0.hasPrefix("Window hold not judged: ") }) else { return false }
+        let readings = await WindowHoldBaseline.ofThisRun().readings.values
+        #expect(!readings.allSatisfy(isSteady), "a window was not judged though every baseline was steady: \(said)")
+        return true
+    }
+
+    private static func putUpUntilItsEventIsTaken(_ window: HostedWindow) throws {
+        let end = Date().addingTimeInterval(2)
+        repeat {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+            window.close()
+        } while !window.hadWindowMovedEvent && Date() < end
+        try #require(window.windowMovedRoute == .takenUnsent, "the window did not have its event taken off the queue")
+    }
+
+    private static func plantedCameraCase(keepingIn keeper: Keeper?, baseline: WindowHoldBaseline,
+                                          saying say: @escaping (String) -> Void) async throws {
+        try await HostedWindows.run("the planted camera case", baseline: { baseline }, report: say) {
+            try autoreleasepool {
+                let window = HostedWindows.offscreen(Self.window())
+                window.contentView = NSHostingView(rootView: Text("Page"))
+                keeper?.window = window
+                try putUpUntilItsEventIsTaken(window)
+            }
+        }
+    }
+
+    private static func plantedClickCase(keepingIn keeper: Keeper?, saying say: @escaping (String) -> Void) async throws {
+        try await HostedWindows.run("the planted click case", report: say) {
+            weak var hosted: HostedWindow?
+            autoreleasepool {
+                let window = RealClick.host(Button("Press") {}, size: CGSize(width: 160, height: 60))
+                hosted = window as? HostedWindow
+                keeper?.window = window
+            }
+            let end = ContinuousClock.now.advanced(by: .seconds(5))
+            while hosted?.hadWindowMovedEvent == false && ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(hosted?.hadWindowMovedEvent == true, "AppKit never handed the window its window moved event")
+        }
+    }
+
+    @Test("a click case that keeps a window macOS holds too is named with its count and the baseline, without failing")
+    func aClickCaseKeepingItsWindowIsNamed() async throws {
+        var said: [String] = []
+        let keeper = Keeper()
+        try await Self.plantedClickCase(keepingIn: keeper) { said.append($0) }
+        if await Self.unjudged(said) { return }
+        Self.expectNamedOnce("the planted click case", in: said)
+        #expect(keeper.window?.isVisible == false, "the kept window was left open")
+        keeper.window = nil
+    }
+
+    @Test("a click case that lets its window go is not named above the baseline")
+    func aClickCaseLettingItsWindowGoIsNotNamed() async throws {
+        var said: [String] = []
+        try await Self.plantedClickCase(keepingIn: nil) { said.append($0) }
+        #expect(said.contains { $0.hasPrefix("Held by macOS, not failed: the planted click case") },
+                "macOS did not hold the window, so nothing was judged: \(said)")
+        if await Self.unjudged(said) { return }
+        #expect(!said.contains { $0.contains("above the baseline") }, "a window only macOS holds was named: \(said)")
+    }
+
+    @Test("a camera case whose window had its event taken off the queue is named when it keeps the window, and not when it lets go")
+    func aCameraCaseIsJudgedByItsOwnBaseline() async throws {
+        let baseline = await WindowHoldBaseline.ofThisRun()
+        var kept: [String] = []
+        var letGo: [String] = []
+        let keeper = Keeper()
+        try await Self.plantedCameraCase(keepingIn: keeper, baseline: baseline) { kept.append($0) }
+        try await Self.plantedCameraCase(keepingIn: nil, baseline: baseline) { letGo.append($0) }
+        keeper.window = nil
+        #expect(!letGo.contains { $0.contains("above the baseline") }, "a window the case let go of was named: \(letGo)")
+        if await Self.unjudged(kept) { return }
+        Self.expectNamedOnce("the planted camera case", in: kept)
+    }
+
+    @Test("a case that closes its window before the window moved event comes is named when it keeps the window, and not when it lets go")
+    func aCaseClosingItsWindowEarlyIsJudgedByItsOwnBaseline() async throws {
+        for keeping in [true, false] {
+            var said: [String] = []
+            let keeper = Keeper()
+            var route: WindowHoldBaseline.Route?
+            try await HostedWindows.run("the planted early case", report: { said.append($0) }) {
+                weak var hosted: HostedWindow?
+                autoreleasepool {
+                    let window = HostedWindows.offscreen(Self.window())
+                    window.contentView = NSHostingView(rootView: Text("Page"))
+                    hosted = window
+                    if keeping { keeper.window = window }
+                    window.close()
+                }
+                let end = ContinuousClock.now.advanced(by: .seconds(5))
+                while hosted?.windowMovedRoute == nil && ContinuousClock.now < end {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                route = hosted?.windowMovedRoute
+            }
+            keeper.window = nil
+            try #require(route != nil, "AppKit never queued the closed window its window moved event")
+            if await Self.unjudged(said) { continue }
+            if keeping {
+                Self.expectNamedOnce("the planted early case", in: said)
+            } else {
+                #expect(!said.contains { $0.contains("above the baseline") }, "a window the case let go of was named: \(said)")
+            }
+        }
+    }
+
+    @Test("a window whose baseline is unsteady or was not measured is said as not judged, never passed over", arguments: [
+        ([5, 5, 6], "is unsteady"), ([5], "was not measured"), ([0, 0], "was not measured"), ([], "was not measured"),
+    ])
+    func aWindowWithNoSteadyBaselineIsNotJudged(counts: [Int], why: String) async throws {
+        var said: [String] = []
+        let keeper = Keeper()
+        let baseline = WindowHoldBaseline(counts: [.takenUnsent: counts])
+        try await Self.plantedCameraCase(keepingIn: keeper, baseline: baseline) { said.append($0) }
+        keeper.window = nil
+        let unjudged = said.filter { $0.hasPrefix("Window hold not judged: the planted camera case ") && $0.contains(why) }
+        #expect(unjudged.count == 1, "controls that read \(counts) should say the baseline \(why), got \(said)")
+    }
+
+    @Test("the baseline line gives each reading with how many controls agreed, and says an unsteady or missing one as such")
+    func theBaselineLineSaysHowManyControlsAgreed() {
+        let baseline = WindowHoldBaseline(counts: [.sentBeforeClose: [5, 5, 5], .sentAfterClose: [4, 3, 3]])
+        #expect(baseline.said == """
+            Window hold baseline, window moved event sent before it closed: 5 (3 controls agree); \
+            sent after it closed: unsteady (3, 3, 4); taken off the queue unsent: not measured.
+            """)
     }
 
     /// The window shapes the hosted cases put up: the plain titled one, the camera's,

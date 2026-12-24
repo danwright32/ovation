@@ -36,9 +36,7 @@
 // AppKit holds it for good and nothing a case can do lets it go, and CI's runner
 // holds it even when `HostedWindow.close` took the event off the queue unsent.
 // `HostedWindow` notes the event, sent or taken, and a window still alive that
-// had it is reported, not failed. A window held both by
-// the case's code and by AppKit reads as AppKit's, so a case that keeps its window
-// up long enough for that event is only reported for what its code holds.
+// had it is reported, not failed.
 //
 // TWO KINDS OF WINDOW ARE NOT A CASE'S, and are neither counted nor touched. The
 // app's own scene windows: the test host launches the app, whose main window can
@@ -60,11 +58,13 @@ enum HostedWindows {
         fileprivate(set) var windows: [NSWindow] = []
         /// Every `HostedWindow` made while this case ran, held weakly, so one still
         /// alive once the case has ended can be named.
-        fileprivate let made = NSHashTable<HostedWindow>.weakObjects()
+        let made = NSHashTable<HostedWindow>.weakObjects()
         /// The other cases that were running at some moment while this one was.
         fileprivate var beside: Set<String> = []
 
         init(test: String) { self.test = test }
+
+        func letGo() { windows = [] }
     }
 
     /// The running case's scope, set by `.leavesNoWindow` for the length of one case.
@@ -113,6 +113,7 @@ enum HostedWindows {
     /// and which is reported through `report` instead.
     @MainActor
     static func run(_ test: String, releaseDeadline: Duration = HostedWindows.releaseDeadline,
+                    baseline: () async -> WindowHoldBaseline = WindowHoldBaseline.ofThisRun,
                     report: (String) -> Void = { print($0) },
                     at location: SourceLocation = #_sourceLocation,
                     _ body: () async throws -> Void) async throws {
@@ -133,7 +134,16 @@ enum HostedWindows {
         }
         settle(scope, before: before, at: location)
         await release(scope, within: releaseDeadline, report: report, at: location)
+        await judgeHolds(scope, baseline: baseline, report: report)
         if let failure { throw failure }
+    }
+
+    @MainActor
+    static func alongside<Value>(_ name: String, _ body: @MainActor (Scope) async -> Value) async -> Value {
+        let scope = Scope(test: name)
+        live.append(scope)
+        defer { live.removeAll { $0 === scope } }
+        return await $current.withValue(scope) { await body(scope) }
     }
 
     /// The app's own main window, which the test host launches, waited for on the
@@ -202,7 +212,7 @@ enum HostedWindows {
     @MainActor
     private static func release(_ scope: Scope, within deadline: Duration, report: (String) -> Void,
                                 at location: SourceLocation) async {
-        scope.windows = []
+        scope.letGo()
         // Read inside a pool, so the array the table hands back holds nothing
         // past the look.
         func alive() -> [HostedWindow] { autoreleasepool { scope.made.allObjects } }
@@ -231,6 +241,25 @@ enum HostedWindows {
                 in memory for the rest of the run. \(window.appKitEventsSaid)
                 """, sourceLocation: location)
         }
+    }
+
+    @MainActor
+    private static func judgeHolds(_ scope: Scope, baseline: () async -> WindowHoldBaseline,
+                                   report: (String) -> Void) async {
+        guard !WindowHoldBaseline.counts(in: scope.made).isEmpty else { return }
+        let baseline = await baseline()
+        WindowHoldBaseline.letGoOfContent(in: scope.made)
+        func read() -> [(count: Int, route: WindowHoldBaseline.Route)] {
+            Array(WindowHoldBaseline.counts(in: scope.made).values)
+        }
+        let end = ContinuousClock.now.advanced(by: releaseDeadline)
+        while read().contains(where: baseline.isAbove) && ContinuousClock.now < end {
+            do { try await Task.sleep(for: .milliseconds(10)) } catch {
+                report(WindowHoldBaseline.notJudged(scope.test, because: "the case was canceled before its count settled"))
+                return
+            }
+        }
+        read().compactMap { baseline.said(of: scope.test, count: $0.count, route: $0.route) }.forEach(report)
     }
 
     /// The window the view inspection library keeps for the whole run. Its content
@@ -293,27 +322,41 @@ class HostedWindow: NSWindow {
     /// its events were sent to it or taken off the queue unsent, before or after
     /// its close.
     private enum Step {
-        case sent(String)
+        case sent(NSEvent.EventSubtype)
         case closed
-        case taken(String)
-        case putBack(String)
+        case taken(NSEvent.EventSubtype)
+        case putBack(NSEvent.EventSubtype)
 
         var said: String {
             switch self {
-            case .sent(let name): "\(name) sent to it"
+            case .sent(let subtype): "\(HostedWindow.name(of: subtype)) sent to it"
             case .closed: "closed"
-            case .taken(let name): "\(name) taken off the queue unsent"
-            case .putBack(let name): "\(name) with its window number but not naming it put back on the queue"
+            case .taken(let subtype): "\(HostedWindow.name(of: subtype)) taken off the queue unsent"
+            case .putBack(let subtype): "\(HostedWindow.name(of: subtype)) with its window number but not naming it put back on the queue"
             }
         }
     }
 
     private var steps: [Step] = []
 
+    var windowMovedRoute: WindowHoldBaseline.Route? {
+        var closed = false
+        var route: WindowHoldBaseline.Route?
+        for step in steps {
+            switch step {
+            case .closed: closed = true
+            case .sent(.windowMoved): return closed ? .sentAfterClose : .sentBeforeClose
+            case .taken(.windowMoved): route = .takenUnsent
+            default: break
+            }
+        }
+        return route
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .appKitDefined {
             if event.subtype == .windowMoved { hadWindowMovedEvent = true }
-            steps.append(.sent(Self.name(of: event.subtype)))
+            steps.append(.sent(event.subtype))
         }
         super.sendEvent(event)
     }
@@ -362,10 +405,10 @@ class HostedWindow: NSWindow {
                                           dequeue: true) {
             if event.window === self {
                 if event.subtype == .windowMoved { hadWindowMovedEvent = true }
-                steps.append(.taken(Self.name(of: event.subtype)))
+                steps.append(.taken(event.subtype))
                 continue
             }
-            if event.windowNumber == windowNumber { steps.append(.putBack(Self.name(of: event.subtype))) }
+            if event.windowNumber == windowNumber { steps.append(.putBack(event.subtype)) }
             others.append(event)
         }
         for event in others { NSApp.postEvent(event, atStart: false) }
