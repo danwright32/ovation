@@ -212,29 +212,34 @@ actor BookingDrafter {
                                         at: rate, createdOn: day)
             context.insert(invoice)
 
-            let shoot = Shoot(name: record.booking.shootName,
-                              when: ShootWhen.dayOnly(shootDay),
-                              venue: record.booking.venueName)
-            shoot.bookingKey = record.booking.id.uuidString
-            // KEPT APART FROM THE TIMES DAN BILLS (ovation#1074): the date panel says
-            // when the booking was for, and nothing prices a shoot from these.
-            shoot.bookedStartsAt = record.booking.startsAt
-            shoot.bookedEndsAt = record.booking.endsAt
-            invoice.add(shoot)
-
-            // THE LINE IS THERE WITH NO HOURS. `ReviewGate` refuses an invoice with
-            // nothing on it (ovation#458), so a draft carrying a shoot and no line
-            // would be refused for the wrong reason: it would name an empty invoice
-            // when the truth is that it is waiting on a time. This is also the shape
-            // `Invoice.clearTimes(of:)` leaves, so a draft and a draft whose times
-            // were taken back are one state rather than two (L11).
-            let line = LineItem.hourly(hours: Hours(whole: 1), at: rate,
-                                       describedAs: "Photography", for: shoot)
-            line.hours = nil
-            invoice.add(line)
+            Self.addBooked(BookedShoot(name: record.booking.shootName, day: shootDay,
+                                       venue: record.booking.venueName,
+                                       bookingKey: record.booking.id.uuidString,
+                                       startsAt: record.booking.startsAt, endsAt: record.booking.endsAt),
+                           at: rate, to: invoice)
 
             return { .drafted(invoice: invoice.persistentModelID) }
         }
+    }
+
+    struct BookedShoot {
+        let name: String
+        let day: BusinessDate
+        let venue: String?
+        let bookingKey: String?
+        let startsAt: Date?
+        let endsAt: Date?
+    }
+
+    static func addBooked(_ booked: BookedShoot, at rate: Money, to invoice: Invoice) {
+        let shoot = Shoot(name: booked.name, when: .dayOnly(booked.day), venue: booked.venue)
+        shoot.bookingKey = booked.bookingKey
+        shoot.bookedStartsAt = booked.startsAt
+        shoot.bookedEndsAt = booked.endsAt
+        invoice.add(shoot)
+        let line = LineItem.hourly(hours: Hours(whole: 1), at: rate, describedAs: "Photography", for: shoot)
+        line.hours = nil
+        invoice.add(line)
     }
 
     /// The frozen client, in the shape `ClientImport` creates from. Every field

@@ -357,6 +357,27 @@ struct InvoiceReviewerTests {
         #expect(review.message.hasSuffix("Dan"))
     }
 
+    @Test("the message on a draft a deposit was taken on says what is left of it, or that it was paid",
+          arguments: [(10_000, "It comes to $272.19, and $172.19 is still outstanding, due by November 8, 2026."),
+                      (27_219, "It comes to $272.19 and was paid November 12, 2026.")])
+    func thedepositIsInTheMessage(cents: Int, says: String) async throws {
+        let (container, id) = try Self.draft()
+        let context = container.mainContext
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        let deposit = Payment(client: invoice.client, amount: Money(cents: Int64(cents)), method: .zelle,
+                              receivedOn: .stamping(Self.noon))
+        context.insert(deposit)
+        context.insert(PaymentAllocation(payment: deposit, invoice: invoice, amount: Money(cents: Int64(cents)),
+                                         allocatedOn: .stamping(Self.noon), source: .recordedWithThePayment))
+        try context.save()
+
+        let review = try await Self.reviewer(container, settings: try Self.settingsFile(Self.clients)).open(id).get()
+
+        #expect(review.message.contains(says), "the message reads: \(review.message)")
+        #expect(!review.message.contains("due paid"))
+    }
+
     @Test("a draft below zero with a deposit on it is reviewed as $0.00 due, never Paid in full")
     func abelowZeroDraftIsNotReviewedAsPaid() async throws {
         let (container, id) = try Self.draft()

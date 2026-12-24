@@ -193,9 +193,8 @@ struct InvoiceStanding: Equatable, Hashable, Sendable {
     /// did. A band that returned nothing for a state it could not place would make
     /// a defect and a deliberate ending look alike on the list (L622).
     ///
-    /// THE TWO ENDINGS LEAVE DIFFERENT THINGS BEHIND. A deleted draft is on no
-    /// screen at all. A canceled invoice stays in its client's history, which
-    /// reads the store and never asks this.
+    /// THE TWO ENDINGS LEAVE DIFFERENT THINGS BEHIND. A canceled invoice stays in
+    /// its client's history, which reads the store and never asks this.
     var isDrawn: Bool { ending == nil }
 
     /// Whether the invoice is still waiting on money.
