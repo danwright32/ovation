@@ -8,13 +8,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one action word tests" 11
+harness_begin "one action word tests" 20
 
 TARGET="scripts/check-one-action-word.sh"
 require_target "$TARGET"
 harness_temp_dir WORK
 
-OWNER_BODY='struct ActionWord: View { var body: some View { Text("x").underline() } }'
+OWNER_BODY='struct ActionWord: View { var body: some View { Text("x").underline(plain).textRenderer(Line()) } }'
 
 # A STAGED TREE SHAPED LIKE THE REAL ONE: the component where the check expects
 # it, plus whatever a case adds.
@@ -73,6 +73,39 @@ STATUS=$?
 check "an owner that no longer draws the shape is refused" "$STATUS" "1"
 check "and it says every other file is now exempt by accident" \
       "$(says "$OUT" "exempt by")" "yes"
+
+# ---------------------------------------------------------------------------
+# 4b. EACH SHAPE A COPY CAN TAKE IS REFUSED, not only the one the first copies
+#     took: an underline with a condition in it, and a line drawn by a text
+#     renderer (ovation#969).
+copy() {
+    local root out status
+    root="$(stage "$1")"
+    printf '%s\n' "$2" > "$root/Ovation/Invoices/InvoiceListView.swift"
+    out="$(run_check "$root")"
+    status=$?
+    check "$1: refused" "$status" "1"
+    check "$1: named" "$(says "$out" "InvoiceListView.swift:1")" "yes"
+}
+copy "an underline with a condition" 'Text(action).underline(isActive)'
+copy "a second text renderer" 'struct Line: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) {} }'
+copy "a word drawn through a text renderer" 'Text(action).textRenderer(Line())'
+
+# AND AN OWNER THAT LOST EITHER SHAPE IS REFUSED, or the one it lost is no longer
+# drawn anywhere this check looks.
+for body in 'Text("x").underline(plain)' 'Text("x").textRenderer(Line())'; do
+    ROOT="$(stage half)"
+    printf 'struct ActionWord: View { var body: some View { %s } }\n' "$body" \
+        > "$ROOT/Ovation/Invoices/ActionWord.swift"
+    run_check "$ROOT" > /dev/null
+    check "an owner holding only $body is refused" "$?" "1"
+done
+
+# A NAME THAT ONLY HOLDS THE WORD IS NOT A COPY.
+ROOT="$(stage namesake)"
+printf 'let kind = MyTextRendererKind.plain\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+run_check "$ROOT" > /dev/null
+check "a longer name holding TextRenderer is not refused" "$?" "0"
 
 # ---------------------------------------------------------------------------
 # 5. AND A TREE WITH NO COMPONENT AT ALL IS REFUSED, rather than passing because
