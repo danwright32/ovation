@@ -36,10 +36,6 @@ struct DeleteDraftPanel: View {
     @State private var form: DraftDeletionForm
     let inspection = Inspection<Self>()
 
-    /// The design's widths: the settled panel's, and the wider one the refund's
-    /// four methods need on one row.
-    private var width: CGFloat { facts.deposit == nil ? 380 : 420 }
-
     init(facts: DraftDeletion, starting form: DraftDeletionForm? = nil, refused: String?,
          isDeleting: Bool, delete: @escaping (CancelledInvoiceMoney?) -> Void,
          close: @escaping () -> Void, edited: @escaping () -> Void = {}) {
@@ -53,11 +49,7 @@ struct DeleteDraftPanel: View {
     }
 
     var body: some View {
-        // OVER THE WHOLE WINDOW, as the design record draws the invoice's small
-        // panels: the veil covers the rail and the title bar too, and the panel is
-        // centered on the window, 64 points below its top.
-        FloatingSheet(below: 0, dim: .faint, reach: .window, place: .top(64), lift: .panel,
-                      outside: keepIt, escape: keepIt) {
+        InvoicePanel(facts.deposit == nil ? .deleting : .deletingWithMoney, outside: keepIt, escape: keepIt) {
             card
         }
         .onChange(of: form) { edited() }
@@ -106,13 +98,6 @@ struct DeleteDraftPanel: View {
             }
             actions
         }
-        // The design's 16, 18 and 14 points of padding, inside its 1 point border.
-        .padding(.top, 16 + 1)
-        .padding(.horizontal, 18 + 1)
-        .padding(.bottom, 14 + 1)
-        .frame(width: width, alignment: .leading)
-        .overlay(RoundedRectangle(cornerRadius: FloatingSheet<EmptyView>.cornerRadius)
-            .strokeBorder(OvationPalette.rule, lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(form.title)
     }
@@ -160,23 +145,11 @@ struct DeleteDraftPanel: View {
     }
 
     @ViewBuilder private var buttons: some View {
-        Button(action: keepIt) {
-            Text("Keep it")
-                .typeStyle(.row)
-        }
-        .buttonStyle(WholeTarget())
-        .foregroundStyle(OvationPalette.quiet)
-        .fixedSize()
-        Button(action: pressDelete) {
-            Text(form.deleteWord)
-                .typeStyle(OvationType.row.strong(if: mayDelete))
-                .multilineTextAlignment(.trailing)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        // Inert, it is drawn in `faint` alone, the design's grayed word.
-        .buttonStyle(WholeTarget(fadesWhenDisabled: false))
-        .foregroundStyle(mayDelete ? OvationPalette.harm : OvationPalette.faint)
-        .disabled(!mayDelete)
+        PanelButton("Keep it", .quiet, press: keepIt)
+            .fixedSize()
+        PanelButton(form.deleteWord, .destructive, isOff: !mayDelete, press: pressDelete)
+            .multilineTextAlignment(.trailing)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var mayDelete: Bool { !isDeleting && form.handsOver != nil }
