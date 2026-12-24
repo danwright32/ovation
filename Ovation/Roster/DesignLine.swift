@@ -41,10 +41,29 @@ private struct DesignLine: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        content
-            .lineHeight(isTight ? .exact(points: pitch) : nil)
-            .lineSpacing(max(0, pitch - face.tall))
-            .padding(.top, above)
-            .padding(.bottom, below)
+        if isTight {
+            content
+                .lineHeight(.exact(points: pitch))
+                .lineSpacing(0)
+                .textRenderer(DrawsPastItsLine(reach: face.tall))
+                .padding(.top, above)
+                .padding(.bottom, below)
+        } else {
+            content
+                .lineHeight(nil)
+                .lineSpacing(pitch - face.tall)
+                .padding(.top, above)
+                .padding(.bottom, below)
+        }
+    }
+}
+
+private struct DrawsPastItsLine: TextRenderer {
+    let reach: CGFloat
+
+    var displayPadding: EdgeInsets { EdgeInsets(top: reach, leading: reach, bottom: reach, trailing: reach) }
+
+    func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+        for line in layout { context.draw(line) }
     }
 }

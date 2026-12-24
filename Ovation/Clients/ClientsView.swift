@@ -506,7 +506,7 @@ struct ClientsView: View {
 
     private func note(_ said: String) -> some View {
         Text(said)
-            .typeFace(.note)
+            .typeFace(.closeNote)
             .foregroundStyle(OvationPalette.faint)
             .fixedSize(horizontal: false, vertical: true)
     }

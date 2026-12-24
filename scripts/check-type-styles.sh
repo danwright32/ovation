@@ -143,5 +143,5 @@ if [ -n "$UNROOTED" ]; then
 fi
 
 if [ "$WINDOWS" -eq 1 ]; then HELD="the 1 window the app makes sets"; else HELD="each of the $WINDOWS windows the app makes sets"; fi
-echo "OK: no font is set by hand in $COUNT Swift files; every one comes from $LIST,"
+echo "OK: no font or line height is set by hand in $COUNT Swift files; every one comes from $LIST,"
 echo "    and $HELD the body style on its root."

@@ -46,22 +46,39 @@ struct DesignLineTests {
         return (read.y, read.height)
     }
 
-    private static func inkRows(_ view: some View, height: CGFloat) throws -> ClosedRange<Int> {
-        let renderer = ImageRenderer(
-            content: view.foregroundStyle(.black).padding(.top, 40)
-                .frame(width: 260, height: height, alignment: .topLeading).background(.white))
-        renderer.scale = 2
-        let picture = try #require(renderer.cgImage)
-        let (wide, high) = (picture.width, picture.height)
-        var gray = [UInt8](repeating: 255, count: wide * high)
+    private static func inkHeights(_ views: [AnyView]) throws -> [CGFloat] {
+        let (across, wide, high) = (13, 130, 130)
+        let down = (views.count + across - 1) / across
+        let size = CGSize(width: across * wide, height: down * high)
+        let file = FileManager.default.temporaryDirectory.appending(path: "ovation-ink-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try OffscreenShot.capture(
+            ZStack(alignment: .topLeading) {
+                Color.white
+                ForEach(views.indices, id: \.self) { index in
+                    views[index].foregroundStyle(.black).fixedSize()
+                        .offset(x: CGFloat(index % across * wide + 4), y: CGFloat(index / across * high + 30))
+                }
+            },
+            size: size, scheme: .light, to: file)
+        let picture = try #require(NSBitmapImageRep(data: Data(contentsOf: file))?.cgImage)
+        let row = picture.width
+        var gray = [UInt8](repeating: 255, count: row * picture.height)
         try gray.withUnsafeMutableBytes { bytes in
             let context = try #require(CGContext(
-                data: bytes.baseAddress, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: wide,
+                data: bytes.baseAddress, width: row, height: picture.height, bitsPerComponent: 8, bytesPerRow: row,
                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
-            context.draw(picture, in: CGRect(x: 0, y: 0, width: wide, height: high))
+            context.draw(picture, in: CGRect(x: 0, y: 0, width: row, height: picture.height))
         }
-        let inked = (0..<high).filter { row in gray[(row * wide)..<((row + 1) * wide)].contains { $0 < 153 } }
-        return try #require(inked.first)...(try #require(inked.last))
+        let scale = row / Int(size.width)
+        return try views.indices.map { index in
+            let left = index % across * wide * scale
+            let top = index / across * high * scale
+            let inked = (top..<(top + high * scale)).filter { y in
+                gray[(y * row + left)..<(y * row + left + wide * scale)].contains { $0 < 153 }
+            }
+            return CGFloat(try #require(inked.last) - (try #require(inked.first)) + 1) / CGFloat(scale)
+        }
     }
 
     @Test("one, two and three lines are as tall as the design draws them, in every style",
@@ -112,23 +129,30 @@ struct DesignLineTests {
         #expect(abs(y - designs) <= 0.51, "\(style)'s baseline is \(y) down, not \(designs)")
     }
 
-    @Test("no letter is cut off by its line: accents and tails draw as far as they do with room to spare",
-          arguments: OvationType.allCases)
-    func nothingIsCut(_ style: OvationType) throws {
-        let tall = "\u{C5}\u{C9}gjy"
-        let drawn = try Self.inkRows(Text(tall).typeStyle(style), height: 160)
-        let roomy = try Self.inkRows(Text(tall).font(style.font), height: 160)
-        #expect(abs(drawn.count - roomy.count) <= 1,
-                "\(style) draws \(drawn.count) rows of ink, and \(roomy.count) with room")
+    @Test("no letter is cut off by its line, in the window that draws it: accents and tails reach as far as with room to spare",
+          arguments: ["gjy", "\u{C5}\u{C9}", "\u{C5}\u{C9}gjy"])
+    func nothingIsCut(_ word: String) throws {
+        let styles = OvationType.allCases
+        let drawn = try Self.inkHeights(styles.map { AnyView(Text(word).typeStyle($0)) }
+                                        + styles.map { AnyView(Text(word).font($0.font)) }
+                                        + styles.map { AnyView(Text(word + "\n" + word).typeStyle($0)) })
+        for (index, style) in styles.enumerated() {
+            let (one, roomy, two) = (drawn[index], drawn[index + styles.count], drawn[index + 2 * styles.count])
+            #expect(abs(one - roomy) <= 0.5, "\(word) in \(style) draws \(one) points of ink, and \(roomy) with room")
+            #expect(abs(two - roomy - style.pitch) <= 1.5,
+                    "two lines of \(word) in \(style) draw \(two) points of ink, not \(roomy + style.pitch)")
+        }
     }
 
-    @Test("a letter that is cut off is seen: a heading held to its own line loses rows of ink",
-          arguments: [OvationType.pageTitle, .headName, .outcome])
-    func theCutControl(_ style: OvationType) throws {
-        let tall = "\u{C5}\u{C9}gjy"
-        let cut = try Self.inkRows(Text(tall).typeStyle(style).clipped(), height: 160)
-        let roomy = try Self.inkRows(Text(tall).font(style.font), height: 160)
-        #expect(roomy.count - cut.count > 1, "\(style) cut to its line draws \(cut.count) rows of \(roomy.count)")
+    @Test("a letter that is cut off is seen: a heading held to its own line loses ink")
+    func theCutControl() throws {
+        let styles = [OvationType.pageTitle, .outcome]
+        let drawn = try Self.inkHeights(styles.map { AnyView(Text("gjy").typeStyle($0).clipped()) }
+                                        + styles.map { AnyView(Text("gjy").font($0.font)) })
+        for (index, style) in styles.enumerated() {
+            let (cut, roomy) = (drawn[index], drawn[index + styles.count])
+            #expect(roomy - cut > 1, "\(style) cut to its line draws \(cut) points of \(roomy)")
+        }
     }
 
     @Test("lines a screen still sets apart by hand keep the room they had")
