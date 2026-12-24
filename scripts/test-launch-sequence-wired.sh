@@ -462,13 +462,6 @@ SWIFT
 check "a Settings scene that never builds the backups pane is refused too" 7 \
     "$(run_on "${WORK}/settings-without-the-pane.swift")"
 
-# ---------------------------------------------------------------------------
-# THE SENT FOLDER CHECK IS STARTED (ovation#45). It is the only thing that ever
-# records an invoice sent from Spark, and its own tests drive it through run(),
-# so they pass whether or not the app starts it. The two passing fixtures above
-# build and start it, which is the shape the entry point has; each case here
-# takes part of that away.
-# ---------------------------------------------------------------------------
 sed '/SentFolderCheck(/,/check.start()/d' "${WORK}/task-guarded.swift" > "${WORK}/no-sent-folder-check.swift"
 check "an entry point that never builds the sent folder check is refused" 8 \
     "$(run_on "${WORK}/no-sent-folder-check.swift")"

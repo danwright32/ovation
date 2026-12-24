@@ -5,8 +5,8 @@ import PackageDescription
 // scripts/measure-sent-match.sh, never on its own.
 //
 // THE MATCH IS THE APP'S OWN FILE. Sources/MeasureSentMatch holds symlinks to
-// the app's own files: the match (Ovation/Mail/SentFolderMatch.swift), the setting the
-// probe writes its pass into (Ovation/Mail/SentMatchProbePass.swift), and the files
+// the app's own files: the matches (Ovation/Mail/SentFolderMatch.swift, UnconfirmedResendMatch.swift), the setting the
+// probe writes its passes into (Ovation/Mail/SentMatchProbePass.swift), and the files
 // that say where the app keeps its Gmail sign in, so what this measures against Dan's
 // mailbox, and the pass it records, is what the app runs, never a copy that could drift.
 //

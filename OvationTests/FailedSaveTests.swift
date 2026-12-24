@@ -99,8 +99,6 @@ struct FailedSaveTests {
         let serviceType: PersistentIdentifier
         /// An invoice numbered 1126 whose send is unsettled.
         let unsettled: PersistentIdentifier
-        /// An invoice numbered 1125 that has not been sent.
-        let unsent: PersistentIdentifier
         /// A draft made from scratch with no client and nothing on it.
         let blank: PersistentIdentifier
     }
@@ -127,15 +125,6 @@ struct FailedSaveTests {
         let unsettled = try invoice()
         unsettled.number = 1_126
         unsettled.recordSendState(attempt)
-        // Two drafts on one number, which the shared number rule settles as could not
-        // determine.
-        for sharing in [try invoice(), try invoice()] {
-            sharing.number = 1_124
-            sharing.recordSendState(.notSent)
-        }
-        let unsent = try invoice()
-        unsent.number = 1_125
-        unsent.recordSendState(.notSent)
         let type = ServiceType(name: "Rush turnaround", role: .ordinary, defaultUnitAmount: Money(dollars: 150))
         context.insert(type)
         try context.save()
@@ -143,15 +132,14 @@ struct FailedSaveTests {
             .draft(for: nil, kind: .printSale, workDay: try day("2026-11-10"), at: rate, on: .stamping(noon))
         return World(container: container, client: client.persistentModelID, draft: draft.persistentModelID,
                      shoot: shoot.persistentModelID, line: line.persistentModelID,
-                     serviceType: type.persistentModelID, unsettled: unsettled.persistentModelID,
-                     unsent: unsent.persistentModelID, blank: blank)
+                     serviceType: type.persistentModelID, unsettled: unsettled.persistentModelID, blank: blank)
     }
 
     /// One write, made the way the screen or the background job behind it makes it.
     enum Write: String, CaseIterable, Sendable, CustomTestStringConvertible {
         case dueDate, discount, addLine, removeLine, shootStart, shootEnd, shootDay
         case paymentTerm, sharedAddress, taxStatus, newServiceType
-        case settleSend, sentFolderReading, sharedNumber
+        case settleSend, lostSendFound
         case draftFromScratch, draftChange, leaveBlankDraft, discardBlankDrafts
 
         var testDescription: String { rawValue }
@@ -189,13 +177,10 @@ struct FailedSaveTests {
                 _ = try await ServiceTypeWriter(modelContainer: container).create(named: "Album design", usualAmount: nil)
             case .settleSend:
                 try await SendSettler(modelContainer: container).markNotSent(world.unsettled)
-            case .sentFolderReading:
-                _ = try await SentFolderRecorder(modelContainer: container)
-                    .record(.sentByUser(messageID: "m1", at: FailedSaveTests.noon), number: 1_125,
-                            now: FailedSaveTests.noon)
-            case .sharedNumber:
-                _ = try await SentFolderRecorder(modelContainer: container)
-                    .recordSharedNumber(1_124, now: FailedSaveTests.noon)
+            case .lostSendFound:
+                let recorder = SentFolderRecorder(modelContainer: container)
+                let lost = try #require(try await recorder.lostSendsToCheck().first)
+                _ = try await recorder.settleSend(lost, foundAt: FailedSaveTests.noon, gmailMessageID: "m1")
             case .draftFromScratch:
                 _ = try await FromScratchDrafter(modelContainer: container)
                     .draft(for: world.client, kind: .photography, workDay: nil, at: FailedSaveTests.rate,
