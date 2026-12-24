@@ -1,0 +1,341 @@
+{
+ "title": "Ovation, a first send that may have gone out",
+ "intro": "For Dan, when Ovation loses touch with Gmail while sending an invoice for the first time (ovation#41, phase two): what the invoice, the invoice list and the problems list say and offer until the send is found or he marks it unsent, and what the invoice shows when a send he marked unsent turns up in Gmail. Frames f1 to f4 are what Dan chose in six rounds on 2026-12-23. Frames f5 to f14 are the states around them, settled the same day after he looked at all fourteen drawn states (ovation#41). Drawn on Cedar Hill Youth Orchestra's invoice 1042, and in the list on Alder Street Opera's invoice 1037.",
+ "requirements": [
+  {
+   "number": "10d",
+   "text": "While a first send may have gone out, the invoice screen says so in a band above its head, reads Invoice N at the top right as a sent invoice does, cannot be changed, and offers Mark unsent in its foot, drawn quiet, in place of Review (Dan, 2026-12-23, ovation#41). The band reads \"Invoice N may have gone out on <day>; Ovation lost touch with Gmail before learning whether it went.\", then what Ovation's look in Gmail's Sent folder has shown (10e), then \"If it never went out, mark it unsent.\""
+  },
+  {
+   "number": "10e",
+   "text": "The band says only what Ovation knows about its look in Gmail's Sent folder, and Ovation keeps the time of the last look that read the folder and found no such email. After such a look: \"It last looked in Gmail's Sent folder at <time> today and did not find it. It looks again every hour and marks the invoice sent if the email is there.\" (Dan, 2026-12-23). Before any such look: \"It has not looked in Gmail's Sent folder yet. It tries every hour and marks the invoice sent if the email is there.\" When the last such look is more than two hours old: \"It last looked in Gmail's Sent folder on <day> and did not find it, and has not been able to look since. It tries again every hour and marks the invoice sent if the email is there.\" When another invoice that is not canceled carries the same number: \"Another invoice also carries the number N, so Ovation cannot tell from Gmail which of them an email was for, and is not looking for this one. It will look once the other invoice is canceled.\", and the band then ends \"If this one never went out, mark it unsent.\""
+  },
+  {
+   "number": "10f",
+   "text": "Mark unsent on the invoice screen asks first, in the asking panel: Mark unsent?, \"Invoice N goes back to being a draft and keeps its number. If it did reach the client, sending it again sends the same invoice twice.\", with Cancel and Mark unsent."
+  },
+  {
+   "number": "10g",
+   "text": "A first send still not settled an hour after it began is raised in the sidebar's foot as Send unconfirmed, whose Read reads \"Ovation began sending invoice N, <client>, over an hour ago and lost touch with Gmail before learning whether it went out.\", then the band's own sentences about the look (10e), then \"If it never went out, open the invoice and mark it unsent.\" (Dan, 2026-12-23); it clears itself once the send is found or marked unsent."
+  },
+  {
+   "number": "10h",
+   "text": "In the invoice list, an invoice whose first send may have gone out reads Did it go? in its action column, as a correction's row does (11p), in place of Mark unsent; pressing it opens the invoice, and the list no longer marks a send unsent in place (Dan, 2026-12-23)."
+  },
+  {
+   "number": "10i",
+   "text": "When Gmail shows that a send Dan marked unsent did go out, the invoice becomes Sent as the client has it, with the charges, tax status and PDF of that send, and whatever he changed since waits as a correction not sent (11b), which he can review and send, or discard (Dan, 2026-12-23). Ovation keeps each send's charges and tax status so that it can. For a send begun before it kept them, the invoice becomes Sent with the charges it holds now, under a band reading \"Invoice N was marked unsent, and Gmail now shows it did go out on <day>. Ovation did not keep what that email charged, so this page may differ from the PDF the client has.\", followed by Open the PDF that went."
+  },
+  {
+   "number": "10j",
+   "text": "A send Ovation finds in Gmail's Sent folder and cannot record is raised in the sidebar's foot as Send not recorded, whose Read reads \"Gmail's Sent folder shows invoice N, <client>, went out on <day>, but Ovation could not record it as sent. It tries again every hour.\" Meanwhile the invoice's band reads \"Gmail's Sent folder shows invoice N went out on <day>, but Ovation could not record it as sent. It tries again every hour.\", and its foot offers no Mark unsent. Both clear once the send is recorded."
+  }
+ ],
+ "chromes": [
+  {
+   "name": "invoice",
+   "captured": "invoice-chrome.html",
+   "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied. It is the edit and resend design's own capture, OvationHostedTests/DesignScore/EditAndResend/invoice-chrome.html.",
+   "slot": "#mainslot",
+   "width": 1112
+  },
+  {
+   "name": "list",
+   "captured": "list-foot-chrome.html",
+   "from": "docs/design/invoice-list.html at 19ba166, drawn headless at 1180 wide on 2026-12-18; its screen alone, Ninth Street Players' action set to Did it go?, and the foot's first line emptied. It is the correction in list design's own capture, OvationHostedTests/DesignScore/CorrectionInList/foot-chrome.html, with the action of Alder Street Opera's row set to Did it go? as well.",
+   "slot": "#footslot",
+   "width": 1120
+  },
+  {
+   "name": "row",
+   "captured": "list-row-chrome.html",
+   "from": "docs/design/invoice-list.html at 19ba166, drawn headless at 1180 wide on 2026-12-18; its screen alone. It is the correction in list design's own capture, OvationHostedTests/DesignScore/CorrectionInList/list-chrome.html, with Ninth Street Players' row put back as that page draws it and the action of Alder Street Opera's row emptied.",
+   "slot": "#actslot",
+   "width": 1120
+  }
+ ],
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "none": "These rounds are the design round that the bigger version of ovation#41 promised. Dan picked Bigger on 2026-12-23 in that issue's own offer, toolu_01M3gg3pxVbJdsNjwQ8NB8je; the rounds settled how that version looks, and none of them asked how far to go."
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "The invoice while its send may have gone out",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": { "invoice": "mayHaveGoneOut", "look": "notFound" }
+  },
+  {
+   "id": "f2",
+   "title": "The problems list after an hour, with Read open",
+   "chrome": "list",
+   "width": 1120,
+   "variant": { "list": "unconfirmed", "look": "notFoundInTheList" }
+  },
+  {
+   "id": "f3",
+   "title": "The invoice list, where Alder Street Opera's row reads Did it go?",
+   "chrome": "row",
+   "width": 1120,
+   "variant": { "list": "row" }
+  },
+  {
+   "id": "f4",
+   "title": "A send found in Gmail after you marked it unsent: your later changes wait as a correction",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": { "invoice": "found" }
+  },
+  {
+   "id": "f5",
+   "title": "Mark unsent asks before it does anything",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": { "invoice": "mayHaveGoneOut", "look": "notFound", "asking": true }
+  },
+  {
+   "id": "f6",
+   "title": "The invoice before Ovation has looked in Gmail",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": { "invoice": "mayHaveGoneOut", "look": "notYet" }
+  },
+  {
+   "id": "f7",
+   "title": "Read before Ovation has looked in Gmail",
+   "chrome": "list",
+   "width": 1120,
+   "variant": { "list": "unconfirmed", "look": "notYet" }
+  },
+  {
+   "id": "f8",
+   "title": "The invoice when the last look was days ago",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": { "invoice": "mayHaveGoneOut", "look": "notFoundLongAgo" }
+  },
+  {
+   "id": "f9",
+   "title": "Read when the last look was days ago",
+   "chrome": "list",
+   "width": 1120,
+   "variant": { "list": "unconfirmed", "look": "notFoundLongAgoInTheList" }
+  },
+  {
+   "id": "f10",
+   "title": "The invoice when another invoice carries its number, so Ovation does not look",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": { "invoice": "mayHaveGoneOut", "look": "numberShared" }
+  },
+  {
+   "id": "f11",
+   "title": "Read when another invoice carries its number",
+   "chrome": "list",
+   "width": 1120,
+   "variant": { "list": "unconfirmed", "look": "numberShared" }
+  },
+  {
+   "id": "f12",
+   "title": "The problems list when Ovation found the email and could not record it",
+   "chrome": "list",
+   "width": 1120,
+   "variant": { "list": "notRecorded" }
+  },
+  {
+   "id": "f13",
+   "title": "The invoice when Ovation found the email and could not record it",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": { "invoice": "foundButNotRecorded" }
+  },
+  {
+   "id": "f14",
+   "title": "A send found after you marked it unsent, from before Ovation kept what each send charged",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": { "invoice": "foundWithChargesNotKept" }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "While a first send may have gone out, the foot's one action is Mark unsent, drawn quiet, in place of Review",
+   "why": "Round 1, 2026-12-23 (ovation#41): Mark unsent, as a quiet word. Waiting for the hourly look is the usual way out, so the foot has no main word.",
+   "requirement": "10d",
+   "frames": ["f1", "f6", "f8", "f10"],
+   "check": "The foot reads Dated 29 Aug 2026, due 12 Sep 2026, then Mark unsent as its only action, drawn quiet, with no Review."
+  },
+  {
+   "id": "D2",
+   "decision": "After a look that found nothing, the band says what happened, when Ovation last looked, that it looks again every hour, and what to do if the invoice never went",
+   "why": "Round 2, 2026-12-23 (ovation#41): And when it last looked. The time shows the hourly look is still running.",
+   "requirement": "10e",
+   "frames": ["f1", "f5"],
+   "check": "The band reads: Invoice 1042 may have gone out on 30 Aug; Ovation lost touch with Gmail before learning whether it went. It last looked in Gmail's Sent folder at 3:10 PM today and did not find it. It looks again every hour and marks the invoice sent if the email is there. If it never went out, mark it unsent."
+  },
+  {
+   "id": "D3",
+   "decision": "The invoice reads Invoice 1042 at the top right, as a sent invoice does, never Draft",
+   "why": "Round 3, 2026-12-23 (ovation#41): Invoice 1042. The client may already have the email, so Draft claims more than Ovation knows.",
+   "requirement": "10d",
+   "frames": ["f1", "f5", "f6", "f8", "f10", "f13"],
+   "check": "The head's right side reads Invoice 1042, then History, then Back to the list."
+  },
+  {
+   "id": "D4",
+   "decision": "The invoice cannot be changed meanwhile: its times read as a sentence, its due date is not a control, and there is no Add a line",
+   "why": "Decided by Dan, 2026-12-23 (PRD 10a): held as may have gone out, it cannot be changed or sent again until he presses Mark unsent.",
+   "requirement": "10d",
+   "frames": ["f1", "f6", "f8", "f10", "f13"],
+   "check": "The head reads Ran 7:00 PM to 9:00 PM with no time fields, the due date is plain text, and no Add a line or Change is drawn."
+  },
+  {
+   "id": "D5",
+   "decision": "After an hour the send is raised as the sidebar foot's newest line, Send unconfirmed, and Read gives what happened, when Ovation last looked, that it looks again every hour, and what to do if it never went",
+   "why": "Round 4, 2026-12-23 (ovation#41): And what happens next, with the time of the last look. It says what the invoice's band says, and that nothing is needed if the email did go.",
+   "requirement": "10g",
+   "frames": ["f2"],
+   "check": "The sidebar foot's first line reads Send unconfirmed with Read, and the box Read opens reads: Ovation began sending invoice 1037, Alder Street Opera, over an hour ago and lost touch with Gmail before learning whether it went out. It last looked in Gmail's Sent folder at 10:40 PM today and did not find it. It looks again every hour and marks the invoice sent if the email is there. If it never went out, open the invoice and mark it unsent."
+  },
+  {
+   "id": "D6",
+   "decision": "In the invoice list the row's action reads Did it go?, the words a correction's row already uses, in place of Mark unsent",
+   "why": "Round 6, 2026-12-23 (ovation#41): Did it go?. It is one more press, and he sees whether Gmail has been checked before he answers.",
+   "requirement": "10h",
+   "frames": ["f3"],
+   "check": "Alder Street Opera's row ends with Did it go? and shows no age."
+  },
+  {
+   "id": "D7",
+   "decision": "Pressing Did it go? opens the invoice, and the list no longer marks a send unsent in place",
+   "why": "Round 6, 2026-12-23 (ovation#41): the invoice is where the band says when Ovation last looked, and Mark unsent is in its foot.",
+   "requirement": "10h",
+   "verify": "elsewhere",
+   "provenBy": "A test that the row of an invoice whose first send may have gone out reads Did it go?, that pressing it opens that invoice, and that no row offers Mark unsent"
+  },
+  {
+   "id": "D8",
+   "decision": "When Gmail shows that a send marked unsent did go out, the invoice is sent as the client has it, and what was changed since waits as a correction not sent",
+   "why": "Round 5, 2026-12-23 (ovation#41): Later changes become a correction. It is the only choice where the books match what the client was billed.",
+   "requirement": "10i",
+   "frames": ["f4"],
+   "check": "The band reads Correction to invoice 1042, not sent. The client has the version sent 30 Aug, for 609.70. with Remind; Gallery prints reads 135.00 and the total 691.36; the foot offers Discard correction and Review."
+  },
+  {
+   "id": "D9",
+   "decision": "Ovation keeps each send's charges and tax status, so a send found later is recorded with what the client was sent",
+   "why": "Round 5's answer needs it: until now a send kept its PDF and addresses only, and Mark unsent cleared the tax status (ovation#41, comments of 2026-12-23).",
+   "requirement": "10i",
+   "verify": "elsewhere",
+   "provenBy": "A test that marks a send unsent, changes a charge and the client's tax status, finds the send in Gmail, and reads the sent version's total and tax status as they were when it began"
+  },
+  {
+   "id": "D10",
+   "decision": "Ovation keeps the time of the last look that read Gmail's Sent folder for a send and found no such email",
+   "why": "Round 2's answer needs it: until now a look that found nothing recorded nothing.",
+   "requirement": "10e",
+   "verify": "elsewhere",
+   "provenBy": "A test that a look finding no email records its time on that send, and that a look Gmail refused or could not answer leaves the earlier time standing"
+  },
+  {
+   "id": "D11",
+   "decision": "The problems line is raised an hour after the send began, not before, and clears itself once the send is found or marked unsent",
+   "why": "Decided by Dan, 2026-12-16, for a correction's line (PRD 11q): a normal send settles within seconds and the hourly look settles a lost one. A first send follows the same rule.",
+   "requirement": "10g",
+   "verify": "elsewhere",
+   "provenBy": "A test that a first send lost for under an hour raises no line, one lost for over an hour raises Send unconfirmed, and the line is gone once the send is found or marked unsent"
+  },
+  {
+   "id": "D12",
+   "decision": "Mark unsent asks first, in the product's asking panel over the invoice, with the words the invoice list asked with",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). Its words are the ones the invoice list asked with (SendSettler.confirmation); the panel is the one a correction's two answers ask in (PRD 11h), with Mark unsent drawn as an answer that undoes something, as today's dialog marks it.",
+   "requirement": "10f",
+   "frames": ["f5"],
+   "check": "A panel over the invoice is titled Mark unsent?, reads Invoice 1042 goes back to being a draft and keeps its number. If it did reach the client, sending it again sends the same invoice twice., and offers Cancel then Mark unsent."
+  },
+  {
+   "id": "D13",
+   "decision": "Before any look that read Gmail's Sent folder, the band says Ovation has not looked yet and that it tries every hour",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). The picked band says Ovation looked and did not find it, which is false until a look has finished: in the first minutes, while it is not signed in to Gmail, or while Gmail cannot be reached.",
+   "requirement": "10e",
+   "frames": ["f6"],
+   "check": "The band reads: Invoice 1042 may have gone out on 30 Aug; Ovation lost touch with Gmail before learning whether it went. It has not looked in Gmail's Sent folder yet. It tries every hour and marks the invoice sent if the email is there. If it never went out, mark it unsent."
+  },
+  {
+   "id": "D14",
+   "decision": "Read's sentences about the look are the band's own, so before any look Read says Ovation has not looked yet",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). One rule words both places, so the invoice and the problems list cannot disagree about the same look.",
+   "requirement": "10g",
+   "frames": ["f7"],
+   "check": "The box Read opens reads: Ovation began sending invoice 1037, Alder Street Opera, over an hour ago and lost touch with Gmail before learning whether it went out. It has not looked in Gmail's Sent folder yet. It tries every hour and marks the invoice sent if the email is there. If it never went out, open the invoice and mark it unsent."
+  },
+  {
+   "id": "D15",
+   "decision": "Where the last look that found nothing is more than two hours old, the band gives its day, says Ovation has not been able to look since, and says it tries again every hour",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). Beside a look days old, It looks again every hour reads false: Ovation was closed, signed out of Gmail, or could not reach it. Two hours is two missed looks.",
+   "requirement": "10e",
+   "frames": ["f8"],
+   "check": "The band reads: Invoice 1042 may have gone out on 30 Aug; Ovation lost touch with Gmail before learning whether it went. It last looked in Gmail's Sent folder on 2 Sep and did not find it, and has not been able to look since. It tries again every hour and marks the invoice sent if the email is there. If it never went out, mark it unsent."
+  },
+  {
+   "id": "D16",
+   "decision": "Read says the same of a look more than two hours old",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). The band's sentences, as D14 has it.",
+   "requirement": "10g",
+   "frames": ["f9"],
+   "check": "The box Read opens reads: Ovation began sending invoice 1037, Alder Street Opera, over an hour ago and lost touch with Gmail before learning whether it went out. It last looked in Gmail's Sent folder on 2 Sep and did not find it, and has not been able to look since. It tries again every hour and marks the invoice sent if the email is there. If it never went out, open the invoice and mark it unsent."
+  },
+  {
+   "id": "D17",
+   "decision": "Where another invoice carries the same number, the band says Ovation is not looking for this one, why, and what makes it look",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). A number two invoices carry is never picked between (Dan, 2026-12-12, ovation#45), so no look happens and the promise of an hourly look would be false.",
+   "requirement": "10e",
+   "frames": ["f10"],
+   "check": "The band reads: Invoice 1042 may have gone out on 30 Aug; Ovation lost touch with Gmail before learning whether it went. Another invoice also carries the number 1042, so Ovation cannot tell from Gmail which of them an email was for, and is not looking for this one. It will look once the other invoice is canceled. If this one never went out, mark it unsent."
+  },
+  {
+   "id": "D18",
+   "decision": "Read says the same where another invoice carries the number",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). The band's sentences, as D14 has it.",
+   "requirement": "10g",
+   "frames": ["f11"],
+   "check": "The box Read opens reads: Ovation began sending invoice 1037, Alder Street Opera, over an hour ago and lost touch with Gmail before learning whether it went out. Another invoice also carries the number 1037, so Ovation cannot tell from Gmail which of them an email was for, and is not looking for this one. It will look once the other invoice is canceled. If this one never went out, open the invoice and mark it unsent."
+  },
+  {
+   "id": "D19",
+   "decision": "A send found in Gmail that Ovation cannot record is raised as Send not recorded, and Read says it did go out and that Ovation tries again every hour",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). Until now a found email that could not be saved said nothing.",
+   "requirement": "10j",
+   "frames": ["f12"],
+   "check": "The sidebar foot's first line reads Send not recorded with Read, and the box Read opens reads: Gmail's Sent folder shows invoice 1037, Alder Street Opera, went out on 6 Sep, but Ovation could not record it as sent. It tries again every hour."
+  },
+  {
+   "id": "D20",
+   "decision": "While a found send cannot be recorded, the invoice's band says Gmail shows it went out and that Ovation tries again every hour, and its foot offers no Mark unsent",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). The invoice must not contradict the problems line: a band still saying the email was not found, over a foot offering Mark unsent, would invite sending the same invoice twice.",
+   "requirement": "10j",
+   "frames": ["f13"],
+   "check": "The band reads Gmail's Sent folder shows invoice 1042 went out on 30 Aug, but Ovation could not record it as sent. It tries again every hour., and the foot reads Dated 29 Aug 2026, due 12 Sep 2026 with no action."
+  },
+  {
+   "id": "D21",
+   "decision": "A send begun before Ovation kept each send's charges, found after it was marked unsent, makes the invoice sent with the charges it holds now, under a band that says the page may differ from the client's PDF and offers that PDF",
+   "why": "Settled by Dan, 2026-12-23, after looking at all 14 drawn states (ovation#41). For such a send Ovation cannot say what was billed, so D8 cannot be done; the PDF that went is the one record of it.",
+   "requirement": "10i",
+   "frames": ["f14"],
+   "check": "The band reads Invoice 1042 was marked unsent, and Gmail now shows it did go out on 30 Aug. Ovation did not keep what that email charged, so this page may differ from the PDF the client has., followed by Open the PDF that went; the total reads 691.36 and the foot is a sent invoice's."
+  },
+  {
+   "id": "D22",
+   "decision": "No loading frame",
+   "why": "Ovation looks in Gmail in the background, on the hour, and each screen says what the last finished look showed, so none waits on a look to draw. Mark unsent writes to the store on this Mac.",
+   "noCode": "Nothing here waits on the network to draw.",
+   "verify": "picture"
+  }
+ ],
+ "exceptions": []
+}

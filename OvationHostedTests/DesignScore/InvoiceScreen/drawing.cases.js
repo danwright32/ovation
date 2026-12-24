@@ -144,6 +144,25 @@ function cases(Drawing) {
     all(byTheHour, "lrow").slice(1).map((row) => all(row, "fig").map(words)),
     [["", "", "60.00"], ["2.0", "75.00", "150.00"]]);
 
+  const unanswered = Drawing.screen(Drawing.of(Object.assign({}, SENT, {
+    attemptOn: "30 Aug", whatTheLookSays: "It has not looked yet.",
+  }), "unanswered"));
+  same("a first send that may have gone out reads Invoice N at the top right, never Draft",
+    all(unanswered, "hdright")[0].children.map(words), ["Invoice 1042", "History", "Back to the list"]);
+  same("its band says when it may have gone out, then what the look showed",
+    all(unanswered, "corrband").map(words),
+    ["Invoice 1042 may have gone out on 30 Aug; Ovation lost touch with Gmail before learning whether it went. "
+     + "It has not looked yet."]);
+  same("its foot offers Mark unsent alone, drawn quiet, with no main word",
+    [footWords(unanswered), all(unanswered, "actsecond").map(words), all(unanswered, "invact").length],
+    [["Mark unsent"], ["Mark unsent"], 0]);
+  same("and nothing on it can be changed: no time field, due date control, Add a line or Change",
+    [all(unanswered, "tfield").length, all(unanswered, "duebtn").length, all(unanswered, "laddbtn").length,
+     all(unanswered, "heldback").length, words(all(unanswered, "hdrpair")[0]).indexOf("Ran 7:00 PM to 9:00 PM")],
+    [0, 0, 0, 0, 0]);
+  same("nor does it say anything is outstanding",
+    all(unanswered, "sline").map((row) => words(row.children[0])), ["Subtotal", "Sales tax, 8.875%", "Total"]);
+
   return { ran, failures };
 }
 

@@ -266,7 +266,7 @@ var InvoiceDrawing = (function () {
     return { owed: !!F.owedOnceSent, rows: rows };
   }
 
-  var KINDS = ["draft", "sent", "waiting", "maybe"];
+  var KINDS = ["draft", "sent", "waiting", "maybe", "unanswered"];
 
   function of(F, kind) {
     if (KINDS.indexOf(kind) < 0) throw new Error("No invoice called " + kind);
@@ -300,6 +300,11 @@ var InvoiceDrawing = (function () {
       m.band = { says: "Correction to invoice " + F.number + ", not sent. The client has the version sent "
         + F.sentOn + ", for " + F.sentTotal + ".", words: ["Send a copy of it"] };
       m.foot.actions = ["Discard correction"]; m.foot.primary = "Review";
+    } else if (kind === "unanswered") {
+      m.band = { says: "Invoice " + F.number + " may have gone out on " + F.attemptOn
+        + "; Ovation lost touch with Gmail before learning whether it went."
+        + (F.whatTheLookSays ? " " + F.whatTheLookSays : "") };
+      m.foot.dueFixed = true; m.foot.actions = ["Mark unsent"];
     } else {
       m.band = { says: "Correction to invoice " + F.number + " may have gone out on " + F.attemptOn
         + "; Ovation could not reach Gmail to see. Until it can, the client has either the version sent "
