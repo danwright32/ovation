@@ -938,6 +938,7 @@ struct InvoiceScreenView: View {
                             .typeFace(.body)
                             .foregroundStyle(OvationPalette.quiet)
                             .lineLimit(1)
+                            .reportsNamePlace(.head)
                         // THE ONE SHOOT OF A CORRECTION OR A DRAFT IS REDATED BESIDE
                         // ITS DATE (D8, D35).
                         if let day = soleShootDay { changeDay(day) }
@@ -1157,7 +1158,8 @@ struct InvoiceScreenView: View {
                     Text(row.describes)
                         .typeFace(.line)
                         .foregroundStyle(OvationPalette.ink)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .reportsNamePlace(.line)
                     // A WRITTEN LINE OF A CORRECTION OR A DRAFT CARRIES CHANGE BESIDE
                     // ITS NAME (D6, D27).
                     if let changes = row.changes, changeTheLines != nil {

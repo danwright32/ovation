@@ -178,6 +178,7 @@ struct InvoiceScreenShotTests {
         /// field: the chosen type stays the chooser, shaded with no border, and the
         /// shading reaches 8 past the columns on each side.
         case addingALineWithItsType
+        case twoShootsOneLongName
     }
 
     /// The line being added, for the two states that show one, and nil for the
@@ -230,6 +231,7 @@ struct InvoiceScreenShotTests {
     }
 
     private static func presenter(for state: State) throws -> InvoiceScreenPresenter {
+        if state == .twoShootsOneLongName { return try ShootNamesLaidTests.twoShoots() }
         let context = ModelContext(try OvationSchema.container(inMemory: true))
         // PRD 5.4's three seeded types, so the picture shows the screen a person
         // meets rather than one with nothing to add a line from.
