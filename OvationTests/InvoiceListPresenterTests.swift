@@ -372,7 +372,7 @@ struct InvoiceListPresenterTests {
         // WHAT THE DECISION DOES NOT SAY IS LEFT AS IT WAS. Dan's words name drafts
         // and sent invoices, and an invoice whose send could not be settled
         // (ovation#45, ovation#460) is neither: it keeps its own band and its own
-        // question, `Mark unsent`, rather than being swept into this one.
+        // question, `Did it go?`, rather than being swept into this one.
         let context = try Self.store()
         let client = Self.client(context, "Alder Street Opera")
         let draft = Self.invoice(context, for: client, shoot: Self.day(-2))
@@ -384,6 +384,29 @@ struct InvoiceListPresenterTests {
         let list = Self.present([draft, unsettled], held: [client: Money(dollars: 500)])
         #expect(!list.bands.contains { $0.band == .toPlace })
         #expect(list.bands.map(\.band) == [.draftNeedsSending, .sayWhetherItWasSent])
+    }
+
+    @Test("a first send Ovation lost touch with reads Did it go? under its number and counts under To confirm; one still with Gmail asks nothing")
+    func aLostFirstSendAsksWhetherItWent() throws {
+        let context = try Self.store()
+        let lost = Self.invoice(context, for: Self.client(context, "Alder Street Opera"), shoot: Self.day(-18),
+                                due: Self.day(-4), number: 1037)
+        lost.recordSendState(.attempting(SendAttempt(
+            destination: ["office@alder.example"], wasRedirected: false, renderSHA256: "abc",
+            startedAt: Self.today.instant, document: nil)))
+
+        let asked = Self.present([lost])
+        let row = try #require(asked.bands.flatMap(\.rows).first)
+        #expect(row.number == "1037")
+        #expect(row.action == InvoiceListPresenter.Action.didItGo)
+        #expect(asked.card == [.init(label: "To confirm", count: 1)])
+
+        let sending = InvoiceListPresenter(invoices: [lost], heldMoney: [:], today: Self.today,
+                                           sendsUnderWay: [lost.id])
+        let waiting = try #require(sending.bands.flatMap(\.rows).first)
+        #expect(waiting.number == "1037")
+        #expect(waiting.action == nil)
+        #expect(sending.card.isEmpty)
     }
 
     @Test("one client's held money never moves another client's invoices")
@@ -429,7 +452,7 @@ struct InvoiceListPresenterTests {
         // the two tests below are about.
         for line in list.card {
             #expect(line.count == list.bands.flatMap(\.rows)
-                .filter { InvoiceListPresenter.cardLine(for: $0.action) == line.label }
+                .filter { $0.cardLine == line.label }
                 .count)
         }
         // AND EVERY ROW THE CARD COUNTS IS A ROW ON THE SCREEN. The two halves

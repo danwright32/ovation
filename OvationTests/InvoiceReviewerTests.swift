@@ -498,8 +498,8 @@ struct InvoiceReviewerTests {
         #expect(after.number == number, "a close mid-settle handed the number back")
     }
 
-    @Test("marking as not sent from the list settles the send and keeps the number")
-    func markingFromTheListSettles() async throws {
+    @Test("marking as not sent settles the send and keeps the number")
+    func markingAsNotSentSettles() async throws {
         let (container, id) = try Self.draft(numbered: 1_123)
         let context = ModelContext(container)
         try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
@@ -507,7 +507,6 @@ struct InvoiceReviewerTests {
         try context.save()
         let reviewer = Self.reviewer(container, settings: nil)
 
-        #expect(reviewer.confirmation(forSettling: id) == SendSettler.confirmation(number: 1_123))
         let refusal = await reviewer.markNotSent(id)
 
         #expect(refusal == nil)

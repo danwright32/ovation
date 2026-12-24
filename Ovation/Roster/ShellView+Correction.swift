@@ -91,9 +91,11 @@ extension ShellView {
         return controls
     }
 
-    /// What the screen does with the lines and shoots of the draft it shows, or nil
-    /// where a correction waits, the invoice was sent, or this launch cannot write
-    /// one (ovation#1053, PRD 11r).
+    func markUnsentControl(for held: OnScreen) -> (() -> Void)? {
+        guard reviewer != nil, case .lost(let lost)? = held.presenter?.firstSend else { return nil }
+        return { askAboutTheCorrection(.markUnsent(held.id, number: lost.number)) }
+    }
+
     func draftControls(for held: OnScreen) -> InvoiceScreenView.DraftControls? {
         guard writeDraft != nil, let screen = held.presenter, screen.correction == nil, screen.mayEdit
         else { return nil }
@@ -168,7 +170,7 @@ extension ShellView {
             onScreen?.correctionAsking = asking
         case .close:
             onScreen?.correctionAsking = nil
-        case .discard, .wentOut, .didNotGoOut, .removeShoot, .bookedShoot:
+        case .discard, .wentOut, .didNotGoOut, .markUnsent, .removeShoot, .bookedShoot:
             onScreen?.correctionAsking = asking
             Task { await answeredTheCorrectionPanel(of: asking, effect) }
         }
@@ -188,6 +190,9 @@ extension ShellView {
         case .didNotGoOut:
             guard let reviewer else { return }
             refusal = await reviewer.correctionDidNotGoOut(invoice)
+        case .markUnsent:
+            guard let reviewer else { return }
+            refusal = await reviewer.markNotSent(invoice)
         case .discard:
             guard let write = writeCorrection else { return }
             refusal = await write(invoice, .discard)

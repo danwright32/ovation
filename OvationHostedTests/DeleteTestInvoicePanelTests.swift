@@ -411,11 +411,11 @@ struct DeleteTestInvoicePanelTests {
         let gone = Client(name: "Gone", taxStatus: .notExempt)
         elsewhere.insert(gone)
         try elsewhere.save()
-        let refusal = SendSettleRefusal.noSuchInvoice.sentence
+        let refusal = ReviewOpenRefusal.noSuchInvoice.sentence
         try await shell.inspection.inspect { view in
             let list = try view.find(InvoiceListView.self).actualView()
-            let settle = try #require(list.settle, "the list was given no Mark unsent")
-            settle(gone.persistentModelID)
+            let send = try #require(list.review, "the list was given no Send")
+            send(gone.persistentModelID)
         }
         let refused = try await Self.wait(in: shell) { _ in true }
         var refusalShown = false
@@ -512,11 +512,11 @@ struct DeleteTestInvoicePanelTests {
         let goneID = gone.persistentModelID
 
         try await Self.onTheList(of: shell) { list in
-            let settle = try #require(list.settle, "the list was given no Mark unsent")
-            settle(goneID)
+            let send = try #require(list.review, "the list was given no Send")
+            send(goneID)
         }
-        let refused = try await Self.wait(in: shell) { $0.listFoot == SendSettleRefusal.noSuchInvoice.sentence }
-        try #require(refused.listFoot == SendSettleRefusal.noSuchInvoice.sentence,
+        let refused = try await Self.wait(in: shell) { $0.listFoot == ReviewOpenRefusal.noSuchInvoice.sentence }
+        try #require(refused.listFoot == ReviewOpenRefusal.noSuchInvoice.sentence,
                      "no refusal was said on the list, so what follows proves nothing")
 
         try await Self.onTheList(of: shell) { list in

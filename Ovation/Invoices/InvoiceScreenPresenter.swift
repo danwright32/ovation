@@ -149,6 +149,7 @@ final class InvoiceScreenPresenter {
         /// A correction waits on it: Discard correction (ovation#951), and Review once
         /// a correction can be sent (ovation#952).
         case correction
+        case markUnsent
     }
 
     struct PaymentStart: Equatable {
@@ -512,6 +513,9 @@ final class InvoiceScreenPresenter {
     /// correction's, and every figure the client was told is read from the invoice.
     let correction: Correcting?
 
+    let firstSend: FirstSend?
+    let foundWithoutItsCharges: FoundWithoutItsCharges?
+
     /// The question Remove asks before a shoot comes off, and what it changes.
     struct ShootRemoval: Equatable {
         let question: String
@@ -631,7 +635,10 @@ final class InvoiceScreenPresenter {
     ///   or nil to verify every one from its file.
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
          serviceTypes: [ServiceType]? = [], clients: [Client]? = [], documentsRoot: URL?,
-         keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil) {
+         keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil,
+         firstSendFacts: FirstSendFacts = FirstSendFacts()) {
+        let firstSend = FirstSend(invoice, knowing: firstSendFacts)
+        self.firstSend = firstSend
         serviceTypesCouldNotBeRead = serviceTypes == nil
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
@@ -652,7 +659,8 @@ final class InvoiceScreenPresenter {
         let drawn = waiting.map { Drawn($0, on: invoice) } ?? Drawn(invoice)
         let mayChange = waiting.map { !$0.sendMayHaveGone } ?? false
         // A DRAFT IS CHANGED BY THE CORRECTION'S OWN CONTROLS (ovation#1053, PRD 11r).
-        let draftMayChange = waiting == nil && invoice.sentStatus == .notSent && invoice.closure == nil
+        let isADraft = invoice.sentStatus == .notSent && firstSend == nil
+        let draftMayChange = waiting == nil && isADraft && invoice.closure == nil
         shoot = Self.shootLine(drawn)
         lines = Self.rows(of: drawn) { line in
             guard mayChange || draftMayChange, line.shootID == nil else { return nil }
@@ -668,7 +676,7 @@ final class InvoiceScreenPresenter {
         }
         // WHAT THE CLIENT HAS, asked of the invoice whether or not a correction
         // waits, because the band's action sends that version.
-        let standing = Self.footAction(for: invoice)
+        let standing = firstSend?.footAction ?? Self.footAction(for: invoice)
         if let waiting {
             let charged = Self.moneyRows(drawn.charges, totalCarriesTheWeight: false)
             let totalHasAFigure = charged.contains { $0.label == "Total" && !$0.value.isEmpty }
@@ -689,9 +697,10 @@ final class InvoiceScreenPresenter {
         switch footAction {
         case .recordPayment: footSecond = .reminder
         case .paidInFull: footSecond = .copy
-        case .review, .none, .correction: footSecond = nil
+        case .review, .none, .correction, .markUnsent: footSecond = nil
         }
         history = InvoiceHistory(invoice)
+        foundWithoutItsCharges = FoundWithoutItsCharges(invoice, history: history)
         self.documentsRoot = documentsRoot
         let keptPDFs = keptPDFs ?? InvoiceHistory.KeptPDFVerdicts()
         self.keptPDFs = keptPDFs
@@ -701,7 +710,7 @@ final class InvoiceScreenPresenter {
         due = drawn.charges.dueDate.flatMap(BusinessCalendar.shortDate) ?? ""
         issued = drawn.charges.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? ""
         dueChoices = Self.dueChoices(issued: drawn.charges.invoiceDate, due: drawn.charges.dueDate)
-        state = Self.state(of: invoice)
+        state = Self.state(of: invoice, knowing: firstSend)
         // ASKED OF THE SEND GATE, never decided again here, so the sentence on this
         // screen and the one the review refuses with cannot name different things
         // about one invoice (L118, L370). It is the whole question including the
@@ -714,7 +723,7 @@ final class InvoiceScreenPresenter {
         // is the rule the times and the due date already keep: what a client was
         // told stays on the page, and a control that opens onto a refusal is a
         // dead control (L651).
-        discountBeingEdited = invoice.sentStatus == .notSent
+        discountBeingEdited = isADraft
             ? Self.discountEdit(invoice.discount) : nil
         editMenuFacts = InvoiceEditCommand.Open(invoice)
         // THE MENU'S OWN RULE, ASKED OF THE SAME FACTS, so each word is drawn exactly
@@ -746,7 +755,7 @@ final class InvoiceScreenPresenter {
         shoots = drawn.shoots.map(Self.timed)
         // A CORRECTION IS CHANGED WHERE A DRAFT IS, in the same fields, until its
         // own send may have gone out.
-        mayEdit = waiting == nil ? invoice.sentStatus == .notSent : mayChange
+        mayEdit = waiting == nil ? isADraft : mayChange
         correction = waiting.map {
             Self.correcting($0, on: invoice, drawn: drawn, sends: standing, today: today)
         }
@@ -758,7 +767,7 @@ final class InvoiceScreenPresenter {
         draftShootDays = draftMayChange
             ? drawn.shoots.map { Self.shootDay(of: $0.shoot, today: today, removal: nil) }
             : []
-        fromScratch = invoice.isADraftFromScratch
+        fromScratch = invoice.isADraftFromScratch && isADraft
             ? FromScratchHead(
                 clients: clients.map { read in
                     ClientsPresenter.inNameOrder(read).map {
@@ -967,7 +976,7 @@ final class InvoiceScreenPresenter {
             switch sends {
             case .recordPayment: bandSends = .reminder
             case .paidInFull: bandSends = .copy
-            case .review, .none, .correction: bandSends = nil
+            case .review, .none, .correction, .markUnsent: bandSends = nil
             }
             foot = .review
         case .unconfirmed:
@@ -1089,8 +1098,8 @@ final class InvoiceScreenPresenter {
     /// Dan chose this screen over saying nothing and over reporting it only in the
     /// year end reconciliation, because here the number is a fact about the thing
     /// in front of him.
-    private static func state(of invoice: Invoice) -> String {
-        guard !invoice.sentStatus.wasSent else {
+    private static func state(of invoice: Invoice, knowing firstSend: FirstSend?) -> String {
+        guard !invoice.sentStatus.wasSent, firstSend == nil else {
             return invoice.number.map { "Invoice \($0)" } ?? "Draft"
         }
         return invoice.number.map { "Draft, holding \($0)" } ?? "Draft"
@@ -1378,7 +1387,7 @@ final class InvoiceScreenPresenter {
             heading = "Record a payment on invoice \(invoice.number.map(String.init) ?? "")"
         case .review where PaymentAllocator.takesADeposit(invoice):
             heading = "Record a payment on this draft"
-        case .review, .paidInFull, .none, .correction:
+        case .review, .paidInFull, .none, .correction, .markUnsent:
             return nil
         }
         let owed = invoice.amountDue

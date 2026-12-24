@@ -121,6 +121,7 @@ final class InvoiceListSource {
     /// The address Dan's sends are from, or nil where it is not known.
     private let sendingAddress: () -> String?
     private var notices: StoreWriteNotices?
+    private var isFollowingSends = false
 
     /// - Parameters:
     ///   - read: the store, read whole.
@@ -181,6 +182,8 @@ final class InvoiceListSource {
         notices = StoreWriteNotices(container: container) { [weak self] in
             self?.reread()
         }
+        isFollowingSends = true
+        followTheSendsUnderWay()
     }
 
     /// Reads the store and derives both figures again.
@@ -228,7 +231,7 @@ final class InvoiceListSource {
         // is kept HERE rather than read off the old list, because a failed read
         // leaves no old list to read it from (L14).
         let made = InvoiceListPresenter(invoices: store.invoices, heldMoney: held,
-                                        today: .stamping(moment))
+                                        today: .stamping(moment), sendsUnderWay: SendsUnderWay.shared.invoices)
         made.query = query
         made.queryChanged = { [weak self] words in self?.query = words }
         list = made
@@ -284,12 +287,15 @@ final class InvoiceListSource {
             // EACH OF THE SCREEN'S READS SETTLES ITS OWN NOTICE when it works. The list
             // is read again only when the store is written, so a screen opening is
             // often the first evidence the store gives up its rows again.
+            var firstSend = InvoiceScreenPresenter.FirstSendFacts(underWay: SendsUnderWay.shared.invoices)
             let invoice: Invoice
             do {
                 let read = try readInvoices(reader)
+                firstSend.numbersShared = read.numbersSharedByOpenInvoices
                 settle(Self.invoiceSubject, because: "the invoice was read")
                 guard let found = read.first(where: { $0.persistentModelID == id }) else { return nil }
                 invoice = found
+                firstSend.foundNotRecordedAt = problems.open.firstSendFoundNotRecorded(for: found.id)
             } catch {
                 _ = problems.raise(
                     kind: .invoicesUnreadable,
@@ -351,7 +357,7 @@ final class InvoiceListSource {
             return InvoiceScreenPresenter(invoice: invoice, footer: footer, launch: launch,
                                           today: .stamping(now()), serviceTypes: types,
                                           clients: clients, documentsRoot: documentsRoot,
-                                          keptPDFs: keptPDFs)
+                                          keptPDFs: keptPDFs, firstSendFacts: firstSend)
         }
     }
 
@@ -364,9 +370,23 @@ final class InvoiceListSource {
     }
 
     /// Stops listening for writes. Idempotent.
+    private func followTheSendsUnderWay() {
+        guard isFollowingSends else { return }
+        withObservationTracking {
+            _ = SendsUnderWay.shared.invoices
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isFollowingSends else { return }
+                self.reread()
+                self.followTheSendsUnderWay()
+            }
+        }
+    }
+
     func stop() {
         notices?.stop()
         notices = nil
+        isFollowingSends = false
     }
 
     /// What the rail draws beneath the card: everything Ovation is holding, across

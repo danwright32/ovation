@@ -66,7 +66,7 @@ struct InvoiceListShotTests {
         let presenter = InvoiceListPresenter(
             invoices: population.invoices, heldMoney: population.held, today: Self.today)
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
-                                   selected: .constant(nil), open: { _ in }, settle: { _ in }, review: { _ in })
+                                   selected: .constant(nil), open: { _ in }, review: { _ in })
 
         let file = directory.appending(path: "invoice-list.png")
         try OffscreenShot.capture(view, size: Self.windowSize, scheme: .light, to: file)

@@ -164,7 +164,7 @@ struct CorrectionInListDesignScoreTests {
     private static func line(_ row: InvoiceListPresenter.Row, in spec: DesignScoreSpec) -> some View {
         InvoiceListLine(row: row, idle: false,
                         shootUnderneath: OvationWindow.putsShootUnderneath(listWidth: spec.slot.width),
-                        selected: .constant(nil), open: { _ in }, settle: { _ in }, review: { _ in },
+                        selected: .constant(nil), open: { _ in }, review: { _ in },
                         remind: { _ in })
             .ovationAppearance()
     }

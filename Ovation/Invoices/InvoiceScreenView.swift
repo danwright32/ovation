@@ -281,6 +281,10 @@ struct InvoiceScreenView: View {
     /// or nil where nothing can write one.
     var editingDraft: DraftControls?
 
+    static let markUnsent = "Mark unsent"
+    var markUnsent: (() -> Void)?
+    var now: () -> Date = Date.init
+
     /// The written line whose panel is open, and the shoot whose date panel is.
     /// The screen's own, since each is this viewing's and writes nothing until Save.
     @State private var lineBeingChanged: InvoiceScreenPresenter.LineChange?
@@ -411,7 +415,13 @@ struct InvoiceScreenView: View {
     /// The band a waiting correction says itself in, then the head.
     private var top: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let correcting = presenter.correction { correctionBand(correcting) }
+            if let correcting = presenter.correction {
+                correctionBand(correcting)
+            } else if let found = presenter.foundWithoutItsCharges {
+                foundBand(found)
+            } else if let firstSend = presenter.firstSend {
+                FirstSendBand(firstSend: firstSend, now: now)
+            }
             head
         }
     }
@@ -419,19 +429,25 @@ struct InvoiceScreenView: View {
     /// How a test finds the band.
     static let correctionBandID = "invoice-correction-band"
 
+    private func foundBand(_ found: InvoiceScreenPresenter.FoundWithoutItsCharges) -> some View {
+        FoundWithoutItsChargesBand(
+            found: found,
+            pdf: found.pdf.flatMap { entry in
+                history?.pdfPresses.line(for: entry.id, atRest: presenter.pdfLines[entry.id])
+            },
+            open: history?.openPDF)
+    }
+
     /// A CORRECTION SAYS IT IS ONE, AND THAT IT IS NOT SENT, ABOVE THE CLIENT'S NAME
     /// (`docs/design/settled/edit-and-resend.html`, D3), so no figure beneath it is
     /// read as what the client was told. Its one word sends the version the client
     /// has, which is the foot's own second word moved to where that version is named.
     private func correctionBand(_ correcting: InvoiceScreenPresenter.Correcting) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+        HeadBand(id: Self.correctionBandID) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
-                    .typeFace(.body)
-                    .foregroundStyle(OvationPalette.soft)
-                    .fixedSize(horizontal: false, vertical: true)
+                BandWords(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
                 if let kind = correcting.bandSends, let word = correcting.bandWord, let resend {
-                    ActionWord(word: word, style: .body,press: { resend(kind) }, treatment: .heldBack)
+                    ActionWord(word: word, style: .body, press: { resend(kind) }, treatment: .heldBack)
                         .fixedSize()
                 }
                 CorrectionTryAgain(correcting: correcting, controls: self.correcting)
@@ -443,12 +459,6 @@ struct InvoiceScreenView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.horizontal, Column.sideMargin)
-        .padding(.vertical, 9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(OvationPalette.sunk)
-        .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
-        .accessibilityIdentifier(Self.correctionBandID)
     }
 
     /// What changes the waiting correction, or nil where there is none to change:
@@ -1728,7 +1738,7 @@ struct InvoiceScreenView: View {
         case .recordPayment, .paidInFull:
             return [payment?.refusedClearing.map { ($0, OvationPalette.soft) },
                     refusedResend.map { ($0, OvationPalette.soft) }].compactMap { $0 }
-        case .correction, .none:
+        case .correction, .none, .markUnsent:
             return []
         }
     }
@@ -1782,6 +1792,8 @@ struct InvoiceScreenView: View {
                 if let correcting {
                     CorrectionFootWords(foot: presenter.correction?.foot, controls: correcting)
                 }
+            case .markUnsent:
+                QuietFootWord(word: Self.markUnsent, press: markUnsent)
             case .none:
                 EmptyView()
             }

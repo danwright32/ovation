@@ -47,8 +47,10 @@ actor SendSettler {
 
     /// What Dan is asked before it happens, derived from the invoice it acts on
     /// (L180): what changes, and the risk he is taking.
-    nonisolated static func confirmation(number: Int64) -> String {
-        "Invoice \(String(number)) goes back to being a draft and keeps its number. If it did reach the client, sending it again sends the same invoice twice."
+    nonisolated static func confirmation(number: Int64?) -> String {
+        (number.map { "Invoice \($0) goes back to being a draft and keeps its number." }
+            ?? "This invoice goes back to being a draft.")
+            + " If it did reach the client, sending it again sends the same invoice twice."
     }
 }
 

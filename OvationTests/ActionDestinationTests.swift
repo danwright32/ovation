@@ -22,15 +22,11 @@ struct ActionDestinationTests {
                     == .theInvoiceScreen)
     }
 
-    /// ovation#471. THE WORD FOR A SEND OVATION COULD NOT SETTLE is the one thing
-    /// Dan may do about it, clear it, and pressing it settles the send in place
-    /// after he confirms, rather than going to a screen.
-    @Test("Mark unsent settles the send in place, and counts under To confirm")
-    func markunsentSettlesTheSend() {
-        let word = InvoiceListPresenter.Action.markUnsent
-        #expect(word == "Mark unsent")
-        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == .settleTheSend)
-        #expect(InvoiceListPresenter.cardLine(for: word) == "To confirm")
+    @Test("Did it go? goes to the invoice, and the word alone is not counted, because a correction asks it too")
+    func didItGoIsNotCountedByItsWord() {
+        let word = InvoiceListPresenter.Action.didItGo
+        #expect(InvoiceListPresenter.Action.destination(of: word, onADraftFromScratch: false) == .theInvoiceScreen)
+        #expect(InvoiceListPresenter.cardLine(for: word) == nil)
     }
 
     /// ovation#517. SEND OPENS THE REVIEW SHEET over that invoice, the same sheet
@@ -60,7 +56,6 @@ struct ActionDestinationTests {
     @Test("every other word has nowhere to go, and is enumerated rather than assumed")
     func everyotherWordHasNowhereToGo() {
         let live = [InvoiceListPresenter.Action.addHours, InvoiceListPresenter.Action.addALine,
-                    InvoiceListPresenter.Action.markUnsent,
                     InvoiceListPresenter.Action.send, InvoiceListPresenter.Action.remind,
                     InvoiceListPresenter.Action.review, InvoiceListPresenter.Action.didItGo]
         let expected = Set(InvoiceListPresenter.Action.all).subtracting(live)
@@ -110,7 +105,7 @@ struct ActionDestinationTests {
     @Test("the words are exactly these, the ones the sidebar card counts by among them")
     func thewordsAreUnchanged() {
         #expect(InvoiceListPresenter.Action.all == [
-            "Send", "Remind", "Mark cleared", "Mark unsent",
+            "Send", "Remind", "Mark cleared",
             "Use it here", "Add date", "Add hours", "Add tax status", "Add a line",
             "Choose", "Review", "Did it go?",
         ])

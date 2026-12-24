@@ -1114,7 +1114,7 @@ struct NewInvoiceScreenTests {
                               ("-half-screen", CGSize(width: 556, height: 560))] {
             let pictures: [(String, AnyView)] = [
                 ("list", AnyView(InvoiceListView(presenter: list, selected: .constant(nil),
-                                                 open: { _ in }, settle: { _ in }, review: { _ in }))),
+                                                 open: { _ in }, review: { _ in }))),
                 ("screen", AnyView(InvoiceScreenView(
                     presenter: screen, close: {}, changeFromScratch: { _ in },
                     addLine: { _, _ in }, createType: { _, _ in }, review: {},
@@ -1184,7 +1184,7 @@ struct NewInvoiceScreenTests {
         let file = directory.appending(path: "list.png")
         try OffscreenShot.capture(
             InvoiceListView(presenter: fixture.list, selected: .constant(nil),
-                            open: { _ in }, settle: { _ in }, review: { _ in }),
+                            open: { _ in }, review: { _ in }),
             size: CGSize(width: width, height: 560), scheme: .light, to: file)
 
         // The rule under the column header, then one under each row.

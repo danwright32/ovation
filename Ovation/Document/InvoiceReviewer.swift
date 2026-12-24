@@ -284,12 +284,6 @@ final class InvoiceReviewer {
         }
     }
 
-    /// What Dan is asked before marking this invoice as not sent, or nil where it has
-    /// no number to name (L180).
-    func confirmation(forSettling invoiceID: PersistentIdentifier) -> String? {
-        Self.invoice(invoiceID, in: container.mainContext)?.number.map(SendSettler.confirmation(number:))
-    }
-
     /// Closes a review. A number taken HERE is handed back only while nothing has been sent
     /// or is in flight, which the allocator itself refuses otherwise.
     func close(_ review: InvoiceReview) async {

@@ -152,9 +152,9 @@ struct InvoiceListViewTests {
         // value come from the same lookup can only prove that lookup is
         // self-consistent (L70): written that way first, this passed with every
         // word made live, which is the whole defect.
-        #expect(Set(pressable) == ["Add hours"],
+        #expect(Set(pressable) == ["Add hours", "Did it go?"],
                 "pressable is \(Set(pressable))")
-        #expect(words.contains("Add hours"),
+        #expect(words.contains("Add hours") && words.contains("Did it go?"),
                 "no row in the real population carries a live word, so this proves nothing")
         #expect(words.contains { $0 != "Add hours" },
                 "every word in the population is the live one, so the other half proves nothing")
@@ -180,27 +180,21 @@ struct InvoiceListViewTests {
         #expect(opened == [wanted.invoiceID])
     }
 
-    /// ovation#471. MARK UNSENT ASKS TO SETTLE THE ROW IT IS ON, and never opens
-    /// the invoice: settling happens in place, after Dan confirms, so the press
-    /// goes to the settle route with that row's invoice (L166).
-    @Test("pressing Mark unsent asks to settle the row it is on, and opens nothing")
-    func pressingMarkUnsentAsksToSettleThatRow() throws {
+    @Test("pressing Did it go? opens the invoice its row is about")
+    func pressingDidItGoOpensThatInvoice() throws {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
         let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
         var opened: [PersistentIdentifier] = []
-        var settled: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
-                                   selected: .constant(nil), open: { opened.append($0) },
-                                   settle: { settled.append($0) })
+                                   selected: .constant(nil), open: { opened.append($0) })
         let wanted = try #require(presenter.bands.flatMap { $0.rows }.first {
-            $0.action == InvoiceListPresenter.Action.markUnsent
+            $0.action == InvoiceListPresenter.Action.didItGo
         }, "the real population has no unsettled send, so this proves nothing")
 
-        try view.inspect().find(button: InvoiceListPresenter.Action.markUnsent).tap()
+        try view.inspect().find(button: InvoiceListPresenter.Action.didItGo).tap()
 
-        #expect(settled == [wanted.invoiceID])
-        #expect(opened.isEmpty)
+        #expect(opened == [wanted.invoiceID])
     }
 
     /// ovation#517. SEND OPENS THE REVIEW OF THE ROW IT IS ON, and never the
@@ -263,21 +257,6 @@ struct InvoiceListViewTests {
                                   describedAs: "Concert photography", for: shoot))
         context.insert(ready)
         return ready
-    }
-
-    /// AND WITH NOTHING THAT CAN SETTLE A SEND, MARK UNSENT IS NOT A CONTROL.
-    @Test("with nothing to settle a send, Mark unsent is drawn quiet")
-    func nothingToSettleLeavesMarkUnsentQuiet() throws {
-        let context = try Self.store()
-        let (invoices, held) = Self.theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
-        let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
-                                   selected: .constant(nil), open: { _ in })
-
-        let pressable = try view.inspect().findAll(ViewType.Button.self)
-            .compactMap { try? $0.labelView().text().string() }
-
-        #expect(!pressable.contains(InvoiceListPresenter.Action.markUnsent))
     }
 
     /// AND WITH NO WAY TO OPEN AN INVOICE, NO WORD IS A CONTROL. The caller

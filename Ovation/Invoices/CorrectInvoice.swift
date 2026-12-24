@@ -109,6 +109,7 @@ struct CorrectionAsking: Equatable {
         case close
         case wentOut
         case didNotGoOut
+        case markUnsent
         case removeShoot
         case billOnItsOwn
         case neverBill
@@ -121,6 +122,7 @@ struct CorrectionAsking: Equatable {
         case discard
         case wentOut
         case didNotGoOut
+        case markUnsent
         /// Remove the shoot, by the id the correction's or the draft's charges carry
         /// for it.
         case removeShoot(UUID)
@@ -138,6 +140,7 @@ struct CorrectionAsking: Equatable {
         case countingItAsSent
         /// It did not go out, of the same.
         case puttingItBackToUnsent
+        case markingTheInvoiceUnsent
         /// Remove at the end of one shoot's row (D24, D25).
         case removingShoot(UUID)
         /// Remove at the end of a draft's shoot that came from a booking (D29, D30).
@@ -209,12 +212,20 @@ struct CorrectionAsking: Equatable {
     }
 
     /// The words that go ahead, after the one that leaves things as they are.
+    static func markUnsent(_ invoice: PersistentIdentifier, number: Int64?) -> CorrectionAsking {
+        CorrectionAsking(invoice: invoice, question: "\(InvoiceScreenView.markUnsent)?",
+                         consequence: SendSettler.confirmation(number: number),
+                         about: .markingTheInvoiceUnsent, step: .asking)
+    }
+
     private var goAhead: [AskingPanelContent.Action] {
         switch about {
         case .discarding: return [.init(id: Press.discard.rawValue, word: "Discard it", look: .destructive)]
         case .countingItAsSent: return [.init(id: Press.wentOut.rawValue, word: "It went out", look: .accent)]
         case .puttingItBackToUnsent:
             return [.init(id: Press.didNotGoOut.rawValue, word: "It did not go out", look: .accent)]
+        case .markingTheInvoiceUnsent:
+            return [.init(id: Press.markUnsent.rawValue, word: InvoiceScreenView.markUnsent, look: .destructive)]
         case .removingShoot:
             return [.init(id: Press.removeShoot.rawValue, word: "Remove the shoot", look: .destructive)]
         case .removingBookedShoot:
@@ -229,7 +240,7 @@ struct CorrectionAsking: Equatable {
         switch about {
         case .discarding: return "Keep editing"
         case .removingShoot, .removingBookedShoot: return "Keep it"
-        case .sending, .countingItAsSent, .puttingItBackToUnsent: return "Cancel"
+        case .sending, .countingItAsSent, .puttingItBackToUnsent, .markingTheInvoiceUnsent: return "Cancel"
         }
     }
 
@@ -270,6 +281,9 @@ struct CorrectionAsking: Equatable {
         case (.asking, .didNotGoOut) where about == .puttingItBackToUnsent:
             step = .working
             return .didNotGoOut
+        case (.asking, .markUnsent) where about == .markingTheInvoiceUnsent:
+            step = .working
+            return .markUnsent
         case (.asking, .removeShoot):
             guard case .removingShoot(let shoot) = about else { return .nothing }
             step = .working
