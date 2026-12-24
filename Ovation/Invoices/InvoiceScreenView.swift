@@ -1638,8 +1638,8 @@ struct InvoiceScreenView: View {
         .padding(.horizontal, Column.sideMargin)
         .padding(.top, FootBand.rule + FootBand.above)
         .padding(.bottom, FootBand.below)
+        .background(alignment: .top) { Divider().overlay(OvationPalette.rule) }
         .background(OvationPalette.sunk)
-        .overlay(alignment: .top) { Divider().overlay(OvationPalette.rule) }
         .reportsFootPlace(.band)
     }
 

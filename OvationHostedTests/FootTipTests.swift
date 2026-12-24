@@ -96,6 +96,14 @@ struct FootTipTests {
             return window.contentView.flatMap(find)
         }
 
+        func redness(at point: CGPoint) -> CGFloat? {
+            guard let view = window.contentView, let band = laid.band,
+                  let drawn = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+            view.cacheDisplay(in: view.bounds, to: drawn)
+            let scale = CGFloat(drawn.pixelsWide) / view.bounds.width
+            return drawn.colorAt(x: Int(point.x * scale), y: Int((point.y - band.maxY + view.bounds.height) * scale))?.redComponent
+        }
+
         func tip(becomes shown: Bool) async -> Bool { await RealKey.eventually { (laid.tip != nil) == shown } }
     }
 
@@ -114,6 +122,10 @@ struct FootTipTests {
         #expect(tip.width == 244)
         #expect(abs(tip.maxX - (band.maxX - InvoiceScreenView.Column.sideMargin)) <= 0.5)
         #expect(abs(tip.maxY - (band.minY + 15 - 8)) <= 0.5, "the tip ends at \(tip.maxY), the foot starts at \(band.minY)")
+
+        let onTheRule = CGPoint(x: tip.maxX - 30, y: band.minY + 0.5)
+        #expect(await RealKey.eventually { shown.redness(at: onTheRule).map { $0 < 0.3 } ?? false },
+                "the foot's rule is drawn across the tip: \(shown.redness(at: onTheRule) ?? -1) red where the tip is near black")
 
         try shown.pointer(at: NSPoint(x: 300, y: 300))
         #expect(await shown.tip(becomes: false), "the tip stayed once the pointer had left")
