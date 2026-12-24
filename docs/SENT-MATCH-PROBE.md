@@ -24,11 +24,16 @@ opens one more search, and any of them can wait for a later run.
    the first one.
 2. In Gmail, start a new email with the subject `Invoice 1123`, and leave it unsent as a draft.
 3. For reminders: send a reminder on a test invoice that has been sent and still has money owing.
-4. For copies: record a payment that settles that same invoice, then send a copy of it.
-5. For corrections: send a third test invoice, then change it and send the correction. It must be
+4. For corrections: send a third test invoice, then change it and send the correction. It must be
    a different invoice from the first two, because those have to stay uncorrected.
 
 Then tell the session which invoice numbers these were. The session runs the probe.
+
+**Copies are not tested this way.** Ovation offers a copy only of an invoice paid in full, and a test
+invoice with a payment on it can be neither deleted nor canceled, so its money would stay in the
+books. A run without `--copied` reports copies as not measured and leaves that search closed. The
+first real copy Dan sends a client is what opens it: the probe is run again with that invoice under
+`--copied`.
 
 The pass is read by the installed Ovation only once it is a build that has this change, so
 Ovation is installed again from the merged code first. The Gmail sign in is probably already
@@ -50,15 +55,21 @@ of it:
    and `DRAFT` absent, refusing when `labelIds` is missing.
 
 A correction has its own search, `Corrected invoice <number>`, read and judged the same way. A
-reminder or a copy is looked for by its exact subject, its recipients, its ten minutes and its
-PDF's name (`UnconfirmedResends`), so for each invoice given the probe takes the reminder or copy
-that is in Sent and asks the app's own search to find that same message again.
+reminder or a copy is looked for by its exact subject, its recipients, its ten minutes, its PDF's
+name and, for a reminder, its thread (`UnconfirmedResends`). For each invoice given the probe finds
+the reminder or copy that is in Sent and asks the app's own search to find that same message again.
+What to look for comes from the invoice's own latest send or correction in Sent, a different
+message: the subject by the app's own rule (`SentSubject`), and a reminder's thread. So a reminder
+under another subject, or outside that thread, is a miss.
 
 **What it does not measure.** The app also ignores a message that did not go to an address the
 lost send went to (ovation#1017), or that went more than ten minutes after that send began. The
 probe is given numbers and reads no store, so it knows neither for a first send or a correction:
 a number it reports as sent is one the app settles only where that message fits the lost send.
-Those two rules are covered by `OvationTests/SentFolderMatchTests.swift`. A lost send itself is
+Those two rules are covered by `OvationTests/SentFolderMatchTests.swift`. For a reminder or a copy,
+who it went to and when it began are taken from the very message being looked for, so a difference
+between what Ovation recorded and what Gmail returns in either would not show. The probe says so in
+its own output; `OvationTests/UnconfirmedResendTests.swift` covers both. A lost send itself is
 also not measured, because every send the probe reads went normally; that is covered by
 `OvationTests/SentFolderCheckTests.swift` over a stand in for Gmail.
 
@@ -105,6 +116,11 @@ and must find nothing there, which is what shows a first send never answers for 
 gave no date, or a number with more matches than the app reads, is a send it could never settle.
 The marks that must find nothing are held to any message accepted as sent, which is stricter there.
 
+A reminder or a copy is UNMEASURED, never a miss, where the messages naming its invoice are more
+than the probe reads and none it read was found again, or where no earlier send of that invoice was
+there to compare it with. Any other reason it was not found again is a miss, said in its own words
+beside the message's id.
+
 The first seven are judged on every run, the last four only where their list is given. The
 candidates of a correction search are held to the marks about drafts, labels and recipients as
 every other candidate is.
@@ -133,7 +149,7 @@ which live in `Ovation/Mail/SentMatchProbePass.swift`, which the app reads and t
 through a symlink.
 
 **Until a kind has its pass**, the app looks for no lost email of that kind. A first invoice stays
-in the list under "Say whether it was sent", with Mark unsent. A correction waits for Dan's
+in the invoice list with Mark unsent on its row, counted under To confirm. A correction waits for Dan's
 answer on the invoice. A reminder or a copy stays unconfirmed with its PDF kept, and an empty
 search never drops one (Dan, 2026-12-21).
 
@@ -164,7 +180,7 @@ left out:
 | --- | --- |
 | 0 | every mark met |
 | 1 | a mark missed |
-| 2 | UNMEASURED: every mark that could be judged was met, but a case count or the draft is short |
+| 2 | UNMEASURED: every mark that could be judged was met, but a case count or the draft is short, or a reminder or copy could not be judged |
 | 3 | could not run: Gmail could not be read, there is no sign in, or the probe did not build, so nothing was judged |
 | 4 | used wrongly: an argument is missing or malformed, or a run over a stand in for Gmail names no domain for its passes, or the installed app's own |
 | 5 | every mark met, but a pass could not be recorded where Ovation reads it |

@@ -8,13 +8,6 @@
 # in docs/SENT-MATCH-PROBE.md and are fixed before any run. It is given invoices Ovation sent and
 # numbers that never went, separated by commas, or "" for none.
 #
-# IT MEASURES OVATION'S OWN SENDS ONLY (Dan, 2026-12-16): he never sends an invoice from outside
-# Ovation, so there is no list of those.
-#
-# EACH OPTIONAL LIST MEASURES ONE MORE SEARCH: a correction's (ovation#1002), a reminder's and a
-# copy's (ovation#1150, Dan, 2026-12-21), given invoices Ovation sent one of. Without a list that
-# search is not measured, its pass is not recorded, and the run says so.
-#
 # IT RUNS THE APP'S OWN MATCH. The Swift package in scripts/measure-sent-match/ compiles the app's
 # match files through symlinks, never copies, so a mark met here is met by the code the hourly
 # check runs. A copy would go on passing while the app's file moved on.
@@ -45,7 +38,7 @@
 #   0  every mark met
 #   1  a mark missed, which wins over a short case count
 #   2  UNMEASURED: every mark that could be judged was met, but a case count or the draft
-#      control is short. Not a pass
+#      control is short, or a reminder or copy could not be judged. Not a pass
 #   3  could not run: Gmail could not be read, there is no sign in, or the probe did not build,
 #      so nothing was judged
 #   4  used wrongly: an argument is missing or malformed, or a run over a stand in names no

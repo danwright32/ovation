@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 77
+harness_begin "sent match probe tests" 88
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -121,16 +121,6 @@ judge_on() {
     OVATION_SENT_MATCH_FIXTURE="$mailbox" judge "$@"
 }
 
-# mailbox <file> <number:candidates>...
-# Candidates joined by +: S sent, to an address in its To header, R sent with no recipient
-# header at all, D a draft, N a message with no labelIds field. M is a sent reminder and C a
-# sent copy, each found again by the app's own search for it; m and c are the same sent
-# messages, which that search does not find, and w is a reminder whose search finds only
-# another message. B is a sent reminder beside another exactly like it, each found by the search
-# for either. U is sent with no date, and F sent and dated to a fraction of a second. X in place
-# of candidates is a Gmail that cannot be reached for that search, E one that answers 500. A
-# number not named has no candidates at all. A number written with c in front answers the
-# correction's own search for it (ovation#1002) in place of the invoice's.
 mailbox() {
     python3 -B - "$@" <<'PY'
 import json, sys
@@ -145,28 +135,45 @@ for spec in sys.argv[2:]:
         searches[number] = {"fail": "unreachable" if candidates == "X" else 500}
         continue
     ids, alike = [], []
+    resend_subjects = {"C": "Copy: ", "c": "Copy: ", "q": "Copy: "}
+    named = ("Corrected invoice " if searches is corrections else "Invoice ") + number
     for kind in candidates.split("+"):
         n += 1
         mid = "m%d" % n
         ids.append(mid)
         message = {"id": mid, "internalDate": "1700000000000", "threadId": "t" + number}
-        if kind in "SRMCmcwBUF":
-            message["labelIds"] = ["SENT"]
         if kind == "D":
             message["labelIds"] = ["DRAFT"]
-        if kind == "U":
+        elif kind != "N":
+            message["labelIds"] = ["SENT"]
+        if kind in "SUF":
+            message["payload"] = {"headers": [to, {"name": "Subject", "value": named}]}
+        if kind in "Uu":
             del message["internalDate"]
         if kind == "F":
             message["internalDate"] = "1700000000250"
-        if kind == "B":
-            alike.append(mid)
-        if kind in "SMCmcwBUF":
-            message["payload"] = {"headers": [to]}
-        if kind in "MCmcwB":
-            subject = ("Copy: " if kind in "Cc" else "Re: ") + "Invoice " + number
-            message["payload"]["headers"] = [to, {"name": "Subject", "value": subject}]
-            found = {"M": [mid], "C": [mid], "w": [ids[0]], "B": alike}.get(kind, [])
-            resends[mid] = {"number": int(number), "ids": found}
+        if kind in "MCmcwBrqtune":
+            written = resend_subjects.get(kind, "Re: ") + named
+            subject = written + (", Renamed" if kind in "rq" else "")
+            message["payload"] = {"headers": [to, {"name": "Subject", "value": subject}]}
+            if kind == "t":
+                message["threadId"] = "another"
+            search = {"number": int(number), "subject": written, "ids": [mid]}
+            if kind in "mc":
+                search["ids"] = []
+            if kind == "B":
+                alike.append(mid)
+                search["ids"] = alike
+            if kind == "w":
+                twin = dict(message, id=mid + "twin", internalDate="1700000060000")
+                messages[twin["id"]] = twin
+                search["ids"] = [twin["id"]]
+            if kind == "n":
+                messages[mid + "bare"] = {"id": mid + "bare"}
+                search["ids"] = [mid, mid + "bare"]
+            if kind == "e":
+                search["fail"] = 500
+            resends[mid] = search
         messages[mid] = message
     searches[number] = {"ids": ids}
 json.dump({"searches": invoices, "correctionSearches": corrections, "resendSearches": resends,
@@ -252,8 +259,6 @@ check "a number whose only sent message has no recipient is read as could not de
     "$(judge_on "$WORK/only-no-recipients.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1 \
         | grep -c ' 1202: 1 candidates; with the addressee not judged, the reading came to: could not determine (a sent candidate has no recipient it can read)$')" "1"
 
-# FOUND MEANS WHAT THE APP SETTLES ON, never only that a sent message came back: one with no
-# date, or a number with more matches than the app reads, is a lost send it could never settle.
 mailbox "$WORK/undated.json" 1201:S+D 1202:U
 UNDATED="$(judge_on "$WORK/undated.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; UNDATED_STATUS=$?
 check "a sent message the app could not date is not found, and is 1" \
@@ -267,7 +272,6 @@ check "a correction the app could not date is not found (1 = yes)" \
     "$(judge_on "$WORK/correction-undated.json" ${LISTS[@]+"${LISTS[@]}"} --corrected 1230 2>&1 \
         | grep -c '^  Correction found: MISSED (missed: 1230)$')" "1"
 
-# HOW GMAIL DATES A MESSAGE IS COUNTED, since the app's ten minutes open on a whole second.
 check "messages dated to the whole second are counted as such (1 = yes)" \
     "$(grep -c '^  sent candidates Gmail dated to a fraction of a second: 0 of 2$' <<< "$MET_OUT")" "1"
 mailbox "$WORK/fraction.json" 1201:S+D 1202:F
@@ -286,10 +290,6 @@ check_exit "no draft among the candidates is 2" 2 judge_on "$WORK/no-draft.json"
 check_exit "a missed mark beside a short case count is 1, not 2" 1 \
     judge_on "$WORK/missed.json" --ovation 1202 --not-sent 1220
 
-# A PASS IS RECORDED ON EVERY MARK MET AND ON NOTHING LESS (Dan, ovation#45), one per kind of
-# email the run measured, each naming its marks (Dan, ovation#41, 2026-12-18). Read back with
-# `defaults`, as another process, because the process that wrote it reports its own copy whether
-# or not the write landed.
 pass_for() { defaults read "$1" "mail.sent-match-probe.own-sends.$2" 2>/dev/null; }
 passes() {
     local kinds="" kind
@@ -325,8 +325,6 @@ check_exit "a run over a stand in for Gmail naming no domain for its pass is 4, 
     env OVATION_SENT_MATCH_FIXTURE="$WORK/no-draft.json" OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/no-sign-in" \
         "$BUILT" ${LISTS[@]+"${LISTS[@]}"}
 
-# NOR MAY IT NAME THE INSTALLED APP'S, however it is written. The mailbox is one that meets no
-# full pass, so a refusal that stopped working still records nothing where Ovation reads it.
 INSTALLED="$(awk '/PRODUCT_BUNDLE_IDENTIFIER:/ { print $2; exit }' project.yml)"
 for named in "$INSTALLED" "$WORK/Library/Preferences/$INSTALLED" "$WORK/Library/Preferences/$INSTALLED.plist"; do
     PASS_DOMAIN="$named"
@@ -373,9 +371,6 @@ mailbox "$WORK/correction-unreachable.json" 1201:S+D 1202:S c1230:X
 check_exit "a Gmail that cannot be reached during a correction's search is 3" 3 \
     judge_on "$WORK/correction-unreachable.json" ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}"
 
-# A REMINDER'S AND A COPY'S OWN SEARCH (ovation#1150, Dan, 2026-12-21): the one in Sent must be
-# found again by the search the app looks for a lost one with. The invoice is one Ovation sent,
-# so it may be in that list too.
 mailbox "$WORK/resends.json" 1201:S+D+M 1202:S+C
 RESENDS_OUT="$(PASS_DOMAIN="$WORK/defaults/resends" judge_on "$WORK/resends.json" \
     ${LISTS[@]+"${LISTS[@]}"} --reminded 1201 --copied 1202 2>&1)"
@@ -391,6 +386,11 @@ check "a reminder given without a copy records no pass for copies" \
 for spec in "m reminded 1201:S+D+m a reminder its own search does not find" \
             "w reminded 1201:S+D+w a reminder whose search finds only another message" \
             "alike reminded 1201:S+D+B+B a reminder the app could not tell from another" \
+            "r reminded 1201:S+D+r a reminder under a subject Ovation would not have written" \
+            "q copied 1201:S+D+q a copy under a subject Ovation would not have written" \
+            "t reminded 1201:S+D+t a reminder outside the thread of the invoice it answers" \
+            "u reminded 1201:S+D+u a reminder Gmail gave no date" \
+            "n reminded 1201:S+D+n a reminder found beside a message with no labels" \
             "none reminded 1201:S+D an invoice whose reminder is not in Sent" \
             "c copied 1201:S+D+c a copy its own search does not find" \
             "swap copied 1201:S+D+M a reminder given as a copy"; do
@@ -401,6 +401,25 @@ for spec in "m reminded 1201:S+D+m a reminder its own search does not find" \
         "$(status_or_words 1 judge_on "$WORK/resend-$name.json" ${LISTS[@]+"${LISTS[@]}"} "--$flag" 1201):$(passes "$PASS_DOMAIN")" "1:"
 done
 unset PASS_DOMAIN
+check "and a miss that is a fact about the messages says which one and why (1 = yes)" \
+    "$(judge_on "$WORK/resend-n.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1201 2>&1 \
+        | grep -c '^  message m3: not found again, because a message came back without its labels$')" "1"
+mailbox "$WORK/resend-e.json" 1201:S+D+e 1202:S
+check_exit "a Gmail answering a reminder's own search with an error is 3" 3 \
+    judge_on "$WORK/resend-e.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1201
+mailbox "$WORK/resend-crowded.json" 1201:S+D 1202:S 1203:S+D+D+D+D+D+D+D+D+D+M
+CUT_SHORT="$(judge_on "$WORK/resend-crowded.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; CUT_SHORT_STATUS=$?
+check "a reminder past the messages the probe reads is unmeasured, and says the list was cut short" \
+    "$CUT_SHORT_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, whose list of messages was cut short)$' <<< "$CUT_SHORT")" "2:1"
+mailbox "$WORK/resend-alone.json" 1201:S+D 1202:S 1203:M
+ALONE="$(judge_on "$WORK/resend-alone.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; ALONE_STATUS=$?
+check "a reminder with no earlier send of its invoice to compare it with is unmeasured, and says so" \
+    "$ALONE_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, with no earlier send to compare it with)$' <<< "$ALONE")" "2:1"
+check "a run with a reminder or a copy says what it took from the message itself (1 = yes)" \
+    "$(grep -c '^  who each reminder and copy went to, and when it began: taken from the message itself, so not checked$' \
+        <<< "$RESENDS_OUT")" "1"
+check "and a run with neither does not (0 = not said)" \
+    "$(grep -c 'each reminder and copy went to' <<< "$MET_OUT")" "0"
 check_exit "a reminder of an invoice known not sent is 4" 4 judge --ovation 1201 --not-sent 1220 --reminded 1220
 
 mkdir -p "$WORK/unwritable"
@@ -421,6 +440,8 @@ for message in mailbox["messages"].values():
     for header in message.get("payload", {}).get("headers", []):
         header["value"] = ("someone@zzyzxfictional.example" if header["name"] == "To"
                            else header["value"] + ", Zzyzx Fictional Ensemble")
+for search in mailbox["resendSearches"].values():
+    search["subject"] += ", Zzyzx Fictional Ensemble"
 json.dump(mailbox, open(sys.argv[2], "w"))
 PY
 LEAKY="$(judge_on "$WORK/leaky.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1201 --copied 1202 2>&1)"
