@@ -8,12 +8,6 @@
 // that reached the client, among others that did not, makes it real. An invoice
 // never sent is not one: Delete this draft is the word for that.
 //
-// A SEND WITH NO SENT RECORD COUNTS AGAINST IT TOO. The invoice's own send state
-// can say it went, or may have gone, where no record says who to: a send Gmail
-// never answered, a send that could not be determined, an invoice found in
-// Gmail's Sent folder or billed in QuickBooks. A test email on record beside one
-// of those is not every send, so each is refused by name.
-//
 // THE ROW IS REMOVED, NOT KEPT AS DELETED, and that is safe for exactly this
 // invoice. A deleted draft keeps its row for one reader, the January reconcile,
 // which matches Downbeat's bookings to invoices by booking key and would otherwise
@@ -61,8 +55,6 @@ enum TestInvoiceRefusal: Error, Equatable {
     case ownSendUnderWay
     /// Whether the invoice itself was sent could not be determined.
     case ownSendUndetermined
-    /// The invoice itself is on record as sent by a route that keeps no record of
-    /// who it went to.
     case sentOutsideOvation(SentRoute)
     /// A correction to it may have gone out.
     case correctionMayHaveGone
@@ -102,7 +94,7 @@ enum TestInvoiceRefusal: Error, Equatable {
         case .sentOutsideOvation(let route):
             let how: String
             switch route {
-            case .foundInTheMailbox: how = "was found in Gmail's Sent folder, sent from outside Ovation"
+            case .foundInTheMailbox: how = "was found in Gmail's Sent folder"
             case .billedInQuickBooks: how = "was billed in QuickBooks"
             case .ovationSentIt: how = "is on record as sent"
             }
@@ -157,8 +149,8 @@ extension Invoice {
     ///
     /// THE INVOICE'S OWN SEND STATE IS ASKED AFTER ITS SENT RECORDS, because a
     /// record naming the client is the plainer reason. Only a draft, or a send
-    /// Ovation made and so recorded who it went to, leaves the records as the
-    /// whole account of where the invoice went.
+    /// whose record says who it went to, leaves the records as the whole account
+    /// of where the invoice went.
     var whyItIsNotATestInvoice: TestInvoiceRefusal? {
         guard !everySentMessageRow.isEmpty else { return .neverSent }
         // Bound first rather than read as `client?.member`: that form trips a
@@ -175,10 +167,9 @@ extension Invoice {
         }
         switch sentStatus {
         case .notSent, .sent(route: .ovationSentIt, at: _): break
+        case .sent(route: .foundInTheMailbox, at: _) where messageFoundInTheMailbox != nil: break
         case .attempting: return .ownSendUnderWay
         case .couldNotDetermine: return .ownSendUndetermined
-        // Any other route, one added later included: none of them writes a sent
-        // record, so who it went to is not on record.
         case .sent(let route, _): return .sentOutsideOvation(route)
         }
         if correction?.sendMayHaveGone == true { return .correctionMayHaveGone }

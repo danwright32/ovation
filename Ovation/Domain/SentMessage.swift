@@ -1,14 +1,6 @@
 // ovation#596, PRD 51d, schema version 7. One message Ovation sent about an
 // invoice that went: the send that issued it, a reminder, a copy, or a correction.
 //
-// COUNTED ONLY ONCE THE MESSAGE IS KNOWN TO HAVE GONE, never on a guess (PRD 10c,
-// ovation#45: sent is observed, never asserted). For the first send that means
-// Gmail accepted it, and its row is written in the same save that records the
-// invoice as sent, so the two cannot disagree. A correction can also be recorded
-// from its message found in Gmail's Sent folder, or from Dan saying it went, and
-// `establishedBy` says which, so no reader takes either for an acceptance Ovation
-// saw.
-//
 // A REMINDER OR A COPY WRITES ITS ROW BEFORE GMAIL IS ASKED (ovation#1150), marked
 // `unconfirmedSince`, because the row is what names its kept PDF: a send Gmail never
 // answered may have reached the client, so its page must outlive the launch's tidy
@@ -76,8 +68,6 @@ enum SentMessageKind: String, Codable, Hashable, Sendable, CaseIterable {
 /// saw. Its raw value is stored.
 enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
     case gmailAccepted = "gmail-accepted"
-    /// Seen in Gmail's Sent folder by the hourly look, for a correction
-    /// (ovation#1002) or for a reminder or a copy (ovation#1150).
     case foundInTheMailbox = "found-in-the-mailbox"
     case danSaidSo = "dan-said-so"
 }
@@ -220,6 +210,14 @@ extension SentMessage {
         establishedBy = evidence
         unconfirmedSince = nil
         threadAskedFor = nil
+    }
+
+    func fillWhatIsMissing(from answer: SentMessage) {
+        subject = subject ?? answer.subject
+        gmailThreadID = gmailThreadID ?? answer.gmailThreadID
+        messageID = messageID ?? answer.messageID
+        document = document ?? answer.document
+        figures = figures ?? answer.figures
     }
 }
 

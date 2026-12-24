@@ -178,6 +178,27 @@ struct TestInvoiceDeleterTests {
         #expect(toNobody.whyItIsNotATestInvoice == .unsentSendNamesNoRecipient)
     }
 
+    @Test("a lost send found in Gmail is judged by who it went to, as any send is")
+    func aFoundSendIsJudgedByWhoItWentTo() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let toDan = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
+        let toTheClient = Self.invoice(in: context, number: 1_124, sentTo: [["booker@client.example"]])
+        for invoice in [toDan, toTheClient] {
+            invoice.issuingMessage?.establishedBy = .foundInTheMailbox
+            invoice.recordSendState(.sent(route: .foundInTheMailbox, at: Self.noon))
+        }
+
+        #expect(toDan.whyItIsNotATestInvoice == nil)
+        #expect(toTheClient.whyItIsNotATestInvoice == .reachedTheClient)
+    }
+
+    @Test("the refusal of a found send with no record of who it went to does not say it was sent from outside Ovation")
+    func aFoundSendWithNoRecordIsRefusedPlainly() {
+        #expect(TestInvoiceRefusal.sentOutsideOvation(.foundInTheMailbox).sentence
+            == "This invoice itself was found in Gmail's Sent folder, and Ovation holds no record of who that went to, "
+                + "so it is not deleted. Cancel it instead. Nothing has been changed.")
+    }
+
     @Test("an invoice whose own send is under way, could not be determined, or was established outside Ovation is not a test invoice, each by name")
     func itsOwnSendMayHaveReachedTheClient() throws {
         let states: [(SentStatus, TestInvoiceRefusal)] = [

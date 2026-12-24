@@ -12,8 +12,8 @@ import Testing
 ///
 /// ISSUED MEANS SENT ESTABLISHED, NEVER CREATED (PRD 24b, ovation#45). Sent is
 /// only ever observed, so the set of invoices on the return is exactly the set
-/// whose Sent was established. That puts the derived match on the tax path: an
-/// invoice Dan sent from Spark that the match misses is MISSING INCOME, which is
+/// whose Sent was established. That puts the derived match on the tax path: a
+/// send that lost touch and was never settled is MISSING INCOME, which is
 /// why the two states that are not "sent" are COUNTED and NAMED rather than
 /// silently left out.
 ///

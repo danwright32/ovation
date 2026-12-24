@@ -277,7 +277,10 @@ actor CorrectionSender {
             case .attempting, .couldNotDetermine: break
             case .notSent, .sent: return nil
             }
-            guard let attempt = correction.sendAttempt, attempt == searched, foundAt >= attempt.startedAt,
+            guard let attempt = correction.sendAttempt, attempt == searched,
+                  SentFolderMatch.window(from: attempt.startedAt).contains(foundAt),
+                  let number = invoice.number,
+                  !(try context.fetch(FetchDescriptor<Invoice>()).numbersSharedByOpenInvoices.contains(number)),
                   !(try SentMessages.recordedGmailIDs(in: context).isRecorded(gmailMessageID)) else {
                 return nil
             }
@@ -658,7 +661,7 @@ extension InvoiceMail {
     /// "Corrected invoice 1123, Autumn Evensong" (PRD 11g): the first send's subject
     /// with the correction said in front, in a thread of its own.
     static func correctedSubject(number: Int64, shoots: [String]) -> String {
-        "Corrected invoice" + subject(number: number, shoots: shoots).dropFirst("Invoice".count)
+        SentSubject.corrected(number, shoots: shoots)
     }
 
     /// Said when the correction, or the money on its invoice, changed after the
