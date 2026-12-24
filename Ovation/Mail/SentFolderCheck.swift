@@ -91,7 +91,7 @@ final class SentFolderCheck {
         } catch { unread.append(("corrections", error)) }
         do {
             resends = try await recorder.resendsToCheck()
-            keepOnly([.reminder, .copy], stillLookedFor: resends.map(\.row))
+            keepOnly([.reminder, .copy], stillLookedFor: resends.map(\.mail.send))
         } catch { unread.append(("reminders and copies", error)) }
         say(.sendCheckCouldNotReadInvoices,
             unread.first.map { Self.couldNotReadSentence(unread.map(\.emails), reason: $0.error.localizedDescription) },
@@ -103,17 +103,21 @@ final class SentFolderCheck {
         guard case .readable(let mailbox) = access else { return }
 
         if hasPassed(.firstSend) {
-            guard await settle(ended(firstSends, begunAt: \.send.startedAt), from: mailbox) else { return }
+            let looked = await look(for: firstSends, from: \.nextFirstSend, in: mailbox) { [recorder, now] in
+                _ = try await recorder.settleSend($0, as: $1, weighedAgainst: $2, now: now())
+            }
+            await recordLooks(looked.foundNothing)
+            guard looked.reachedGmail else { return }
         }
         if hasPassed(.correction) {
-            guard await settle(ended(corrections, begunAt: \.attempt.startedAt), from: mailbox) else { return }
+            let looked = await look(for: corrections, from: \.nextCorrection, in: mailbox) { [recorder, now] in
+                _ = try await recorder.settleCorrection($0, as: $1, weighedAgainst: $2, now: now())
+            }
+            guard looked.reachedGmail else { return }
         }
-        await settle(ended(resends, begunAt: \.since).filter { hasPassed($0.kind) }, from: mailbox)
-    }
-
-    private func ended<Send>(_ sends: [Send], begunAt: KeyPath<Send, Date>) -> [Send] {
-        let moment = now()
-        return sends.filter { Self.hasEnded(begunAt: $0[keyPath: begunAt], now: moment, launchedAt: launchedAt) }
+        _ = await look(for: resends.filter { hasPassed($0.mail.kind) }, from: \.nextResend, in: mailbox) { [recorder] in
+            _ = try await recorder.settleResend($0, as: $1, weighedAgainst: $2)
+        }
     }
 
     nonisolated static func hasEnded(begunAt begun: Date, now: Date, launchedAt: Date) -> Bool {
@@ -128,76 +132,48 @@ final class SentFolderCheck {
         return (0..<count).map { items[(start + $0) % items.count] }
     }
 
-    private func settle(_ firstSends: [LostSendToCheck], from mailbox: any GmailMailboxReading) async -> Bool {
-        var foundNothing: [LostSendToCheck] = []
-        let reached = await settle(firstSends, from: mailbox, foundNothing: &foundNothing)
-        guard !foundNothing.isEmpty else { return reached }
+    private func look<Send: SendLookedFor>(
+        for sends: [Send], from next: ReferenceWritableKeyPath<SentFolderCheck, Int>, in mailbox: any GmailMailboxReading,
+        settling settle: (Send, SentMailFound, Set<UUID>) async throws -> Void
+    ) async -> (reachedGmail: Bool, foundNothing: [Send]) {
+        let moment = now()
+        let ended = sends.filter { Self.hasEnded(begunAt: $0.mail.begunAt, now: moment, launchedAt: launchedAt) }
+        var reachedGmail = true
+        var looked: [Send] = []
+        var readings: [(SentMailToFind, SentMailReading)] = []
+        for send in Self.turn(of: ended, from: &self[keyPath: next], taking: perPass) {
+            let reading = await SentFolderMatch.read(send.mail, from: mailbox)
+            guard reading != .stopped(.mailboxUnreachable) else {
+                reachedGmail = false
+                break
+            }
+            looked.append(send)
+            readings.append((send.mail, reading))
+        }
+        var foundNothing: [Send] = []
+        for (send, verdict) in zip(looked, SentFolderMatch.verdicts(for: readings)) {
+            let (email, id) = send.namedInProblemsAs
+            switch verdict {
+            case .found(let mail, let weighed):
+                await record(FoundNotRecorded(email: email, id: id, number: send.mail.number, client: send.client,
+                                              foundAt: mail.at)) { try await settle(send, mail, weighed) }
+            case .notInSent:
+                foundNothing.append(send)
+                clear(email, id, foundBetween: SentFolderMatch.window(from: send.mail.begunAt))
+            case .cannotTell, .gmailCouldNotBeRead, .mailboxUnreachable:
+                break
+            }
+        }
+        return (reachedGmail, foundNothing)
+    }
+
+    private func recordLooks(_ foundNothing: [LostSendToCheck]) async {
+        guard !foundNothing.isEmpty else { return }
         do {
             try await recorder.recordLooks(foundNothing, at: now())
             say(.lookNotRecorded, nil, resolvedBecause: "a later look could be saved")
         } catch {
             say(.lookNotRecorded, Self.lookNotSavedSentence(reason: error.localizedDescription), resolvedBecause: "")
-        }
-        return reached
-    }
-
-    private func settle(_ firstSends: [LostSendToCheck], from mailbox: any GmailMailboxReading,
-                        foundNothing: inout [LostSendToCheck]) async -> Bool {
-        for lost in Self.turn(of: firstSends, from: &nextFirstSend, taking: perPass) {
-            let verdict = await SentFolderMatch.read(
-                number: lost.number,
-                addressedTo: .whoTheSendWentTo(ClientAddresses(fields: lost.send.destination)),
-                within: SentFolderMatch.window(from: lost.send.startedAt), recorded: lost.recordedGmailIDs,
-                from: mailbox).verdict
-            if verdict == .mailboxUnreachable { return false }
-            if verdict == .noSentMessage {
-                foundNothing.append(lost)
-                clear(.invoice, lost.invoiceID, foundBetween: SentFolderMatch.window(from: lost.send.startedAt))
-            }
-            guard case .sentByUser(let gmailMessageID, let at) = verdict else { continue }
-            await record(FoundNotRecorded(email: .invoice, id: lost.invoiceID, number: lost.number,
-                                          client: lost.client, foundAt: at)) {
-                _ = try await recorder.settleSend(lost, foundAt: at, gmailMessageID: gmailMessageID, now: now())
-            }
-        }
-        return true
-    }
-
-    private func settle(_ corrections: [CorrectionToCheck], from mailbox: any GmailMailboxReading) async -> Bool {
-        for lost in Self.turn(of: corrections, from: &nextCorrection, taking: perPass) {
-            let verdict = await SentFolderMatch.readCorrection(
-                number: lost.number,
-                addressedTo: .whoTheSendWentTo(ClientAddresses(fields: lost.attempt.destination)),
-                within: SentFolderMatch.window(from: lost.attempt.startedAt), recorded: lost.recordedGmailIDs,
-                from: mailbox).verdict
-            if verdict == .mailboxUnreachable { return false }
-            if verdict == .noSentMessage {
-                clear(.correction, lost.invoiceID, foundBetween: SentFolderMatch.window(from: lost.attempt.startedAt))
-            }
-            guard case .sentByUser(let gmailMessageID, let at) = verdict else { continue }
-            await record(FoundNotRecorded(email: .correction, id: lost.invoiceID, number: lost.number,
-                                          client: lost.client, foundAt: at)) {
-                _ = try await recorder.settleCorrection(lost, foundAt: at, gmailMessageID: gmailMessageID, now: now())
-            }
-        }
-        return true
-    }
-
-    private func settle(_ resends: [ResendToCheck], from mailbox: any GmailMailboxReading) async {
-        var readings: [(ResendToCheck, ResendReading)] = []
-        for resend in Self.turn(of: resends, from: &nextResend, taking: perPass) {
-            let reading = await UnconfirmedResends.read(resend, from: mailbox)
-            if reading == .stopped(.mailboxUnreachable) { break }
-            readings.append((resend, reading))
-        }
-        for ((resend, reading), verdict) in zip(readings, UnconfirmedResends.verdicts(for: readings)) {
-            let email: FoundNotRecorded.Email = resend.kind == .copy ? .copy : .reminder
-            if reading == .matches([]) { clear(email, resend.row) }
-            guard case .found(let at, _, _, _, _) = verdict else { continue }
-            await record(FoundNotRecorded(email: email, id: resend.row, number: resend.number, client: resend.client,
-                                          foundAt: at)) {
-                _ = try await recorder.settleResend(resend, as: verdict)
-            }
         }
     }
 

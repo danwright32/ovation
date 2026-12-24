@@ -316,21 +316,21 @@ actor RecorderThatCannotSave: SentFolderRecording {
         try await real.recordLooks(sends, at: moment)
     }
 
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
-        -> InvoiceSender.FoundOutcome {
+    func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                    now: Date) async throws -> InvoiceSender.FoundOutcome {
         try refuse()
-        return try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+        return try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
-        -> CorrectionSender.FoundOutcome {
+    func settleCorrection(_ lost: CorrectionToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                          now: Date) async throws -> CorrectionSender.FoundOutcome {
         try refuse()
-        return try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+        return try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
-    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
-        -> InvoiceSender.ResendSettled {
+    func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
+                      weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
         try refuse()
-        return try await real.settleResend(resend, as: verdict)
+        return try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)
     }
 }

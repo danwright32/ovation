@@ -110,7 +110,7 @@ struct FoundAfterMarkUnsentTests {
 
         await #expect(throws: DiskFull.self) {
             try await InvoiceSender(modelContainer: container)
-                .settleFoundInTheMailbox(lost, foundAt: Self.foundAt, gmailMessageID: "m1", now: Self.foundAt,
+                .settleFoundInTheMailbox(lost, as: lost.mail.asGmailHoldsIt(at: Self.foundAt), weighedAgainst: [], now: Self.foundAt,
                                          save: { _ in throw DiskFull() })
         }
 
@@ -175,6 +175,31 @@ struct FoundAfterMarkUnsentTests {
         let ids = try Self.reread(id, in: container).orderedSentMessages.map(\.gmailMessageID)
         #expect(Set(ids) == [nil, "m2"])
         #expect(ids.count == 2)
+    }
+
+    @Test("a second send Gmail accepts naming no id, after the first one's late answer made the invoice sent, is still recorded")
+    func anIDlessSecondSendIsRecorded() async throws {
+        let (container, id) = try Self.draft()
+        let (reached, gmailHasTheFirst) = AsyncStream.makeStream(of: Void.self)
+        let (held, answerTheFirst) = AsyncStream.makeStream(of: Void.self)
+        let first = Task {
+            await Self.send(id, in: container, gmail: .init(.success(Self.receipt("m1"))) {
+                gmailHasTheFirst.finish()
+                for await _ in held {}
+            })
+        }
+        for await _ in reached {}
+        try await SendSettler(modelContainer: container).markNotSent(id)
+
+        _ = await Self.send(id, in: container, at: Self.begun.addingTimeInterval(60),
+                            gmail: .init(.success(Self.receipt(nil))) {
+                                answerTheFirst.finish()
+                                _ = await first.value
+                            })
+
+        let rows = try Self.reread(id, in: container).orderedSentMessages
+        #expect(Set(rows.map(\.gmailMessageID)) == ["m1", nil])
+        #expect(rows.count == 2)
     }
 
     @Test("a send that kept no charges is found as it stands, says so until a correction is sent, and has no correction")

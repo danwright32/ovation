@@ -1,54 +1,20 @@
 import BackstageGoogle
 import Foundation
 
-/// What reading the mailbox needs, so the judgment can be tested without Gmail.
 protocol GmailMailboxReading: Sendable {
-    /// Message ids matching a Gmail search, newest first, at most `maxResults`.
     func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage
-    /// One message as Gmail's JSON, holding only its id, `labelIds`, `internalDate`
-    /// and its To, Cc and Bcc headers.
     func message(_ id: String) async throws -> Data
-    /// The same and its `threadId` and its Subject and Message-ID headers, for
-    /// matching a reminder or copy whose send Gmail never answered (ovation#1150).
-    /// The subject is compared there and dropped, never kept.
-    func messageForAResend(_ id: String) async throws -> Data
 }
 
-extension GmailMailboxReading {
-    /// A mailbox that cannot read these fields cannot confirm a resend, so the
-    /// reading fails and the row stays unconfirmed, its PDF kept.
-    func messageForAResend(_ id: String) async throws -> Data {
-        throw GmailReadFailure.unreadable
-    }
-}
-
-enum SentFolderAddressee: Equatable, Sendable {
-    case whoTheSendWentTo(ClientAddresses)
-    case notJudged
-}
-
-/// Gmail's own ids of the messages Ovation has recorded (ovation#1165), and THE ONE
-/// RULE every match of a Sent folder message to a send asks before any other: a
-/// message a recorded row already holds is that row's, and is never taken for
-/// another send. The first send's look, a correction's, a reminder's or a copy's,
-/// and each settle under the write gate all ask `isRecorded`, so no message sent
-/// since version 20 is matched to a row by timing alone. A row that holds no id is
-/// one from before then, and only it is still told apart by the timing rules.
-///
-/// HERE, beside the match, because the sent match probe compiles this file and
-/// asks with `.none`: it reads no store.
 struct RecordedGmailIDs: Equatable, Sendable {
     let ids: Set<String>
 
-    /// From the ids rows hold, a missing or empty one holding none.
     init(_ held: [String?]) {
         ids = Set(held.compactMap { $0 }.filter { !$0.isEmpty })
     }
 
-    /// No message is recorded: the probe's, which reads no store.
     static let none = RecordedGmailIDs([])
 
-    /// Whether the message Gmail calls `found` is one a row already holds.
     func isRecorded(_ found: String?) -> Bool {
         guard let found else { return false }
         return ids.contains(found)
@@ -57,69 +23,13 @@ struct RecordedGmailIDs: Equatable, Sendable {
 
 struct SentFolderSearchPage: Equatable, Sendable {
     let messageIDs: [String]
-    /// Gmail has more matches than were returned.
     let hasMore: Bool
 }
 
-/// How reading Gmail failed, by what it means for the invoice (L35).
 enum GmailReadFailure: Error, Equatable, Sendable {
-    /// Gmail could not be reached at all, or would not let Ovation read: no network,
-    /// no access token, or a grant it refused. Nothing was learned about any invoice.
     case unreachable
-    /// Gmail answered the request with an error, partway through the reading.
     case answered(status: Int)
-    /// Gmail answered and the answer could not be read.
     case unreadable
-}
-
-/// One message the search returned, as far as the judgment needs it.
-struct SentFolderCandidate: Equatable, Sendable {
-    let messageID: String
-    /// The response carried a `labelIds` field at all.
-    let hasLabelIds: Bool
-    let carriesSent: Bool
-    let carriesDraft: Bool
-    /// `GmailSentStatus.wasSentByUser`, the shared predicate.
-    let acceptedAsSent: Bool
-    /// Whether its To, Cc and Bcc headers carried an address that could be read.
-    /// Nil where the message is not one the mailbox sent, which is never asked.
-    let recipientsRead: Bool?
-    let addressedAsTheSendWas: Bool?
-    let datedToAWholeSecond: Bool?
-}
-
-/// Why a reading could not answer. Each is its own case so the probe can count them
-/// apart and a refusal names what it measured (L11).
-enum SentFolderRefusal: Equatable, Sendable {
-    /// Gmail answered a request with this error status.
-    case gmailFailed(status: Int)
-    /// Gmail answered and its answer to the search was not its own shape.
-    case gmailAnswerUnreadable
-    /// The reading failed in a way that is not one of Gmail's classed failures.
-    case readingFailed
-    case labelIdsMissing(messageID: String)
-    case sentMomentMissing(messageID: String)
-    /// A message the mailbox sent carried no recipient that could be read, so
-    /// whether it went to the client is not known.
-    case recipientsMissing(messageID: String)
-    case unreadableMessage(messageID: String)
-    case moreCandidatesThanRead
-}
-
-enum SentFolderVerdict: Equatable, Sendable {
-    /// A message the mailbox really sent, the earliest one, at Gmail's own moment.
-    case sentByUser(messageID: String, at: Date)
-    /// Every candidate was read and none was sent: none at all, or only drafts.
-    case noSentMessage
-    case couldNotDetermine(SentFolderRefusal)
-    /// Gmail could not be read at all, so this says nothing about the invoice.
-    case mailboxUnreachable
-}
-
-struct SentFolderReading: Equatable, Sendable {
-    let number: Int64
-    let candidates: [SentFolderCandidate]
-    let verdict: SentFolderVerdict
 }
 
 enum SentSubject {
@@ -135,163 +45,241 @@ enum SentSubject {
     static func reminder(_ invoiceSubject: String) -> String { "Reminder: " + invoiceSubject }
     static func copy(_ invoiceSubject: String) -> String { "Copy: " + invoiceSubject }
 
+    static func isInvoice(_ number: Int64, shootsInAnyOrder shoots: [String], _ subject: String) -> Bool {
+        guard let theirs = names(in: subject, invoice: number) else { return false }
+        return theirs == names(in: invoice(number, shoots: shoots), invoice: number)
+    }
+
+    static func names(in subject: String, invoice number: Int64) -> [String]? {
+        let plain = invoice(number, shoots: [])
+        if subject == plain { return [] }
+        guard subject.hasPrefix(plain + beforeTheShoots) else { return nil }
+        return subject.dropFirst(plain.count + beforeTheShoots.count).components(separatedBy: betweenShoots).sorted()
+    }
+
+    private static let beforeTheShoots = ", "
+    private static let betweenShoots = " and "
+
     private static func naming(_ shoots: [String]) -> String {
         let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        return named.isEmpty ? "" : ", " + named.joined(separator: " and ")
+        return named.isEmpty ? "" : beforeTheShoots + named.joined(separator: betweenShoots)
     }
+}
+
+struct SentMailToFind: Equatable, Sendable {
+    enum Subject: Equatable, Sendable {
+        case asSent(String)
+        case naming(shootsKept: [String])
+        case notKept(shootsNow: [String])
+
+        func isIt(_ found: String?, invoice number: Int64) -> Bool {
+            guard let found else { return false }
+            switch self {
+            case .asSent(let subject): return found == subject
+            case .naming(let shoots), .notKept(let shoots):
+                return SentSubject.isInvoice(number, shootsInAnyOrder: shoots, found)
+            }
+        }
+
+        func couldBeIt(_ found: String?, invoice number: Int64) -> Bool {
+            guard case .notKept = self, let found else { return isIt(found, invoice: number) }
+            return SentSubject.names(in: found, invoice: number) != nil
+        }
+    }
+
+    let kind: SentMatchKind
+    let send: UUID
+    let number: Int64
+    let subject: Subject
+    let recipients: Set<String>
+    let begunAt: Date
+    let threadAskedFor: String?
+    let messageIDsRecorded: Set<String>
+    let unidentifiedNearby: Bool
+    let recordedGmailIDs: RecordedGmailIDs
+
+    func isIt(_ found: SentMailFound) -> Bool {
+        subject.isIt(found.subject, invoice: number) && fitsButForTheSubject(found)
+    }
+
+    func couldBeIt(_ found: SentMailFound) -> Bool {
+        subject.couldBeIt(found.subject, invoice: number) && fitsButForTheSubject(found)
+    }
+
+    private func fitsButForTheSubject(_ found: SentMailFound) -> Bool {
+        !recordedGmailIDs.isRecorded(found.gmailMessageID)
+            && found.messageID.map(messageIDsRecorded.contains) != true
+            && found.recipients == recipients
+            && SentFolderMatch.window(from: begunAt).contains(found.at)
+            && (threadAskedFor == nil || found.threadID == threadAskedFor)
+    }
+}
+
+struct SentMailFound: Equatable, Sendable {
+    let gmailMessageID: String
+    let at: Date
+    let threadID: String?
+    let messageID: String?
+    let subject: String?
+    let recipients: Set<String>
+}
+
+enum SentMailDoubt: String, Equatable, Sendable, CaseIterable {
+    case unidentifiedNearby = "a message of this invoice that went near then has no Message-ID to tell it apart"
+    case moreThanOneLookReads = "more messages matched than one look reads"
+    case noLabels = "a message came back without its labels"
+    case noMoment = "a sent message carries no moment"
+    case noRecipient = "a sent message carries no recipient that can be read"
+    case subjectNotKept = "a message names other shoots than the invoice does now, and what the send named was not kept"
+    case severalCouldBeIt = "more than one message could be it"
+    case couldBeAnotherSend = "another send waiting on Gmail could be the same message"
+}
+
+enum SentMailVerdict: Equatable, Sendable {
+    case found(SentMailFound, weighedAgainst: Set<UUID>)
+    case notInSent
+    case cannotTell(SentMailDoubt)
+    case gmailCouldNotBeRead(status: Int?)
+    case mailboxUnreachable
+}
+
+enum SentMailReading: Equatable, Sendable {
+    case matches([SentMailFound])
+    case stopped(SentMailVerdict)
 }
 
 enum SentFolderMatch {
 
-    /// The most messages read for one number in one pass: one search and at most
-    /// this many message reads. A number with more matches than this could not be
-    /// determined rather than judged on part of them.
     static let candidatesRead = 10
-
-    /// Sent and Drafts both, on purpose: a draft must come back so the judgment is
-    /// seen to refuse it. The phrase is how Ovation's own subject and attachment name
-    /// the invoice (`InvoiceMail`).
-    static func query(for number: Int64) -> String {
-        #"{in:sent in:drafts} "Invoice \#(number)""#
-    }
-
-    /// How a correction's own subject names it (`InvoiceMail.correctedSubject`),
-    /// Sent and Drafts both, as `query(for:)`. The first send's subject is "Invoice"
-    /// and the number, which this phrase does not match, so the version the client
-    /// held before cannot answer for its correction.
-    static func correctionQuery(for number: Int64) -> String {
-        #"{in:sent in:drafts} "Corrected invoice \#(number)""#
-    }
+    static let sendUnderWayAtMost: TimeInterval = 600
+    static let recipientHeaders = ["To", "Cc", "Bcc"]
 
     static func attachmentName(for number: Int64) -> String { "Invoice \(number).pdf" }
-
-    static let sendUnderWayAtMost: TimeInterval = 600
 
     static func window(from begun: Date) -> ClosedRange<Date> {
         let openingSecond = Date(timeIntervalSince1970: begun.timeIntervalSince1970.rounded(.down))
         return openingSecond...begun.addingTimeInterval(sendUnderWayAtMost)
     }
 
-    static func read(number: Int64, addressedTo addressee: SentFolderAddressee, within window: ClosedRange<Date>?,
-                     recorded: RecordedGmailIDs,
-                     from mailbox: any GmailMailboxReading) async -> SentFolderReading {
-        await read(query(for: number), number: number, addressedTo: addressee, within: window,
-                   recorded: recorded, from: mailbox)
+    static func query(for mail: SentMailToFind) -> String {
+        let after = Int64(mail.begunAt.addingTimeInterval(-sendUnderWayAtMost).timeIntervalSince1970)
+        let before = Int64(mail.begunAt.addingTimeInterval(2 * sendUnderWayAtMost).timeIntervalSince1970)
+        return #"in:sent filename:"\#(attachmentName(for: mail.number))" after:\#(after) before:\#(before)"#
     }
 
-    static func readCorrection(number: Int64, addressedTo addressee: SentFolderAddressee,
-                               within window: ClosedRange<Date>?, recorded: RecordedGmailIDs,
-                               from mailbox: any GmailMailboxReading) async -> SentFolderReading {
-        await read(correctionQuery(for: number), number: number, addressedTo: addressee, within: window,
-                   recorded: recorded, from: mailbox)
-    }
-
-    private static func isAWholeSecond(_ moment: Date?) -> Bool? {
-        moment.map { $0.timeIntervalSince1970.rounded(.down) == $0.timeIntervalSince1970 }
-    }
-
-    private static func read(_ query: String, number: Int64, addressedTo addressee: SentFolderAddressee,
-                             within window: ClosedRange<Date>?, recorded: RecordedGmailIDs,
-                             from mailbox: any GmailMailboxReading) async -> SentFolderReading {
-        func ending(_ candidates: [SentFolderCandidate], _ verdict: SentFolderVerdict) -> SentFolderReading {
-            SentFolderReading(number: number, candidates: candidates, verdict: verdict)
-        }
-        let page: SentFolderSearchPage
+    static func read(_ mail: SentMailToFind, from mailbox: any GmailMailboxReading) async -> SentMailReading {
+        if mail.unidentifiedNearby { return .stopped(.cannotTell(.unidentifiedNearby)) }
         do {
-            page = try await mailbox.search(query, maxResults: candidatesRead)
-        } catch {
-            return ending([], verdict(for: error))
-        }
-
-        var candidates: [SentFolderCandidate] = []
-        var sent: [(id: String, at: Date?)] = []
-        var firstUnlabelled: String?
-        var firstWithoutRecipients: String?
-        for id in page.messageIDs.prefix(candidatesRead) where !recorded.isRecorded(id) {
-            let data: Data
-            do {
-                data = try await mailbox.message(id)
-            } catch {
-                return ending(candidates, verdict(for: error))
-            }
-            guard let object = try? JSONSerialization.jsonObject(with: data),
-                  let message = object as? [String: Any] else {
-                return ending(candidates, .couldNotDetermine(.unreadableMessage(messageID: id)))
-            }
-            let labels = GmailSentStatus.labelIds(of: message)
-            let accepted = GmailSentStatus.wasSentByUser(message)
-            // ASKED ONLY OF A MESSAGE THE MAILBOX SENT. A draft is refused already,
-            // and one abandoned before anybody was typed in has no recipient to read.
-            //
-            // READ WHOEVER IS ASKED ABOUT, so the probe's reading, which judges
-            // nobody, still finds out whether Gmail hands the recipients back.
-            var recipientsRead: Bool?
-            var addressed: Bool?
-            var counts = accepted
-            if accepted {
-                if let recipients = recipients(of: message) {
-                    recipientsRead = true
-                    if case .whoTheSendWentTo(let addresses) = addressee {
-                        addressed = addresses.areAmong(recipients)
-                        counts = addressed == true
-                    }
-                } else {
-                    recipientsRead = false
-                    counts = false
-                    if firstWithoutRecipients == nil { firstWithoutRecipients = id }
+            let page = try await mailbox.search(query(for: mail), maxResults: candidatesRead)
+            if page.hasMore { return .stopped(.cannotTell(.moreThanOneLookReads)) }
+            var matches: [SentMailFound] = []
+            for id in page.messageIDs where !mail.recordedGmailIDs.isRecorded(id) {
+                switch sent(id, in: try await mailbox.message(id)) {
+                case .failure(let doubt): return .stopped(doubt.verdict)
+                case .success(let found): if let found, mail.couldBeIt(found) { matches.append(found) }
                 }
             }
-            candidates.append(SentFolderCandidate(messageID: id, hasLabelIds: labels != nil,
-                                                  carriesSent: labels?.contains("SENT") ?? false,
-                                                  carriesDraft: labels?.contains("DRAFT") ?? false,
-                                                  acceptedAsSent: accepted,
-                                                  recipientsRead: recipientsRead,
-                                                  addressedAsTheSendWas: addressed,
-                                                  datedToAWholeSecond: accepted ? isAWholeSecond(moment(of: message)) : nil))
-            if counts { sent.append((id, moment(of: message))) }
-            if labels == nil, firstUnlabelled == nil { firstUnlabelled = id }
+            guard matches.allSatisfy(mail.isIt) else { return .stopped(.cannotTell(.subjectNotKept)) }
+            return .matches(matches)
+        } catch GmailReadFailure.unreachable {
+            return .stopped(.mailboxUnreachable)
+        } catch GmailReadFailure.answered(let status) {
+            return .stopped(.gmailCouldNotBeRead(status: status))
+        } catch {
+            return .stopped(.gmailCouldNotBeRead(status: nil))
         }
-
-        // UNREAD MATCHES DECIDE FIRST: the earliest send may be among them, and its
-        // moment is the one the invoice records.
-        if page.hasMore { return ending(candidates, .couldNotDetermine(.moreCandidatesThanRead)) }
-        if let undated = sent.first(where: { $0.at == nil }) {
-            return ending(candidates, .couldNotDetermine(.sentMomentMissing(messageID: undated.id)))
-        }
-        let dated = sent.compactMap { found in found.at.map { (id: found.id, at: $0) } }
-            .filter { found in window.map { $0.contains(found.at) } ?? true }
-        if let earliest = dated.min(by: { $0.at < $1.at }) {
-            return ending(candidates, .sentByUser(messageID: earliest.id, at: earliest.at))
-        }
-        if let firstWithoutRecipients {
-            return ending(candidates,
-                          .couldNotDetermine(.recipientsMissing(messageID: firstWithoutRecipients)))
-        }
-        if let firstUnlabelled {
-            return ending(candidates, .couldNotDetermine(.labelIdsMissing(messageID: firstUnlabelled)))
-        }
-        return ending(candidates, .noSentMessage)
     }
 
-    /// The headers a message's recipients are written in.
-    static let recipientHeaders = ["To", "Cc", "Bcc"]
+    static func verdicts(for readings: [(SentMailToFind, SentMailReading)]) -> [SentMailVerdict] {
+        var choices: [[SentMailFound]] = []
+        var whose: [Int] = []
+        for (index, (_, reading)) in readings.enumerated() {
+            guard case .matches(let matches) = reading else { continue }
+            var seen = Set<String>()
+            choices.append(matches.filter { seen.insert($0.gmailMessageID).inserted })
+            whose.append(index)
+        }
+        let ids = choices.map { $0.map(\.gmailMessageID) }
+        let largest = largestPairing(ids)
+        var decided: [Int: SentMailVerdict] = [:]
+        for (place, matches) in choices.enumerated() {
+            let forced = matches.first { match in
+                var without = ids
+                without[place].removeAll { $0 == match.gmailMessageID }
+                return largestPairing(without) < largest
+            }
+            if let forced {
+                let weighed = ids.indices.filter { ids[$0].contains(forced.gmailMessageID) }
+                    .map { readings[whose[$0]].0.send }
+                decided[whose[place]] = .found(forced, weighedAgainst: Set(weighed))
+            } else if matches.isEmpty {
+                decided[whose[place]] = .notInSent
+            } else {
+                decided[whose[place]] = .cannotTell(matches.count > 1 ? .severalCouldBeIt : .couldBeAnotherSend)
+            }
+        }
+        return readings.enumerated().map { index, pair in
+            if case .stopped(let verdict) = pair.1 { return verdict }
+            return decided[index] ?? .notInSent
+        }
+    }
 
-    /// Every address in the message's To, Cc and Bcc headers, or nil where it
-    /// carries none that can be read, which a message the mailbox sent never does.
+    static func largestPairing(_ choices: [[String]]) -> Int {
+        var holder: [String: Int] = [:]
+        func pair(_ row: Int, _ tried: inout Set<String>) -> Bool {
+            for message in choices[row] where tried.insert(message).inserted {
+                guard let other = holder[message] else {
+                    holder[message] = row
+                    return true
+                }
+                if pair(other, &tried) {
+                    holder[message] = row
+                    return true
+                }
+            }
+            return false
+        }
+        var size = 0
+        for row in choices.indices {
+            var tried = Set<String>()
+            if pair(row, &tried) { size += 1 }
+        }
+        return size
+    }
+
+    enum CannotBeRead: Error {
+        case unreadable
+        case doubt(SentMailDoubt)
+
+        var verdict: SentMailVerdict {
+            switch self {
+            case .unreadable: return .gmailCouldNotBeRead(status: nil)
+            case .doubt(let doubt): return .cannotTell(doubt)
+            }
+        }
+    }
+
+    static func sent(_ id: String, in answer: Data) -> Result<SentMailFound?, CannotBeRead> {
+        guard let message = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any] else {
+            return .failure(.unreadable)
+        }
+        guard GmailSentStatus.labelIds(of: message) != nil else { return .failure(.doubt(.noLabels)) }
+        guard GmailSentStatus.wasSentByUser(message) else { return .success(nil) }
+        guard let at = moment(of: message) else { return .failure(.doubt(.noMoment)) }
+        guard let recipients = recipients(of: message) else { return .failure(.doubt(.noRecipient)) }
+        return .success(SentMailFound(
+            gmailMessageID: id, at: at, threadID: nonEmpty(message["threadId"] as? String),
+            messageID: nonEmpty(header("Message-ID", of: message)), subject: header("Subject", of: message),
+            recipients: ClientAddresses(fields: recipients).own))
+    }
+
     static func recipients(of message: [String: Any]) -> [String]? {
-        guard let payload = message["payload"] as? [String: Any],
-              let headers = payload["headers"] as? [[String: Any]] else { return nil }
         let wanted = Set(recipientHeaders.map { $0.lowercased() })
-        let found = headers
-            .filter { ($0["name"] as? String).map { wanted.contains($0.lowercased()) } ?? false }
-            .compactMap { $0["value"] as? String }
-            .flatMap(addresses(inHeader:))
+        let found = headers(of: message).filter { wanted.contains($0.name.lowercased()) }
+            .flatMap { addresses(inHeader: $0.value) }
         return found.isEmpty ? nil : found
     }
 
-    /// The addresses in one recipient header, which writes each as an address or as
-    /// a name with the address after it, separated by commas. Read by what an
-    /// address looks like rather than by splitting, because a name can hold a comma.
     static func addresses(inHeader value: String) -> [String] {
         let part = #"[^\s<>,;:"()\[\]]+"#
         guard let pattern = try? NSRegularExpression(pattern: part + "@" + part) else { return [] }
@@ -300,16 +288,10 @@ enum SentFolderMatch {
             .compactMap { Range($0.range, in: value).map { String(value[$0]) } }
     }
 
-    private static func verdict(for error: any Error) -> SentFolderVerdict {
-        switch error as? GmailReadFailure {
-        case .unreachable: return .mailboxUnreachable
-        case .answered(let status): return .couldNotDetermine(.gmailFailed(status: status))
-        case .unreadable: return .couldNotDetermine(.gmailAnswerUnreadable)
-        case nil: return .couldNotDetermine(.readingFailed)
-        }
+    static func header(_ name: String, of message: [String: Any]) -> String? {
+        headers(of: message).first { $0.name.lowercased() == name.lowercased() }?.value
     }
 
-    /// Gmail's `internalDate`, milliseconds since 1970, which it writes as a string.
     static func moment(of message: [String: Any]) -> Date? {
         let millis: Int64?
         switch message["internalDate"] {
@@ -320,12 +302,22 @@ enum SentFolderMatch {
         guard let millis, millis > 0 else { return nil }
         return Date(timeIntervalSince1970: TimeInterval(millis) / 1000)
     }
+
+    private static func headers(of message: [String: Any]) -> [(name: String, value: String)] {
+        guard let payload = message["payload"] as? [String: Any],
+              let headers = payload["headers"] as? [[String: Any]] else { return [] }
+        return headers.compactMap { header in
+            guard let name = header["name"] as? String, let value = header["value"] as? String else { return nil }
+            return (name, value)
+        }
+    }
+
+    private static func nonEmpty(_ value: String?) -> String? {
+        let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (trimmed ?? "").isEmpty ? nil : trimmed
+    }
 }
 
-/// Gmail's REST API, read with an access token, for the two requests the match makes.
-///
-/// IT NEVER SIGNS IN. The token comes from a grant already stored; a missing or
-/// refused one is `unreachable`, so a background check can never open a browser.
 struct GmailRESTMailbox: GmailMailboxReading {
     typealias Fetch = @Sendable (URLRequest) async throws -> (Data, URLResponse)
 
@@ -355,19 +347,6 @@ struct GmailRESTMailbox: GmailMailboxReading {
     }
 
     func message(_ id: String) async throws -> Data {
-        // THE METADATA FORMAT, NAMING THE THREE RECIPIENT HEADERS, is the one that
-        // returns a header without the body. `fields` then keeps Gmail's snippet and
-        // everything else that format adds out of the answer.
-        let headers = SentFolderMatch.recipientHeaders
-            .map { URLQueryItem(name: "metadataHeaders", value: $0) }
-        return try await get(Self.messages.appendingPathComponent(id),
-                             [URLQueryItem(name: "format", value: "metadata")] + headers + [
-                                 URLQueryItem(name: "fields",
-                                              value: "id,labelIds,internalDate,payload/headers"),
-                             ])
-    }
-
-    func messageForAResend(_ id: String) async throws -> Data {
         let headers = (SentFolderMatch.recipientHeaders + ["Subject", "Message-ID"])
             .map { URLQueryItem(name: "metadataHeaders", value: $0) }
         return try await get(Self.messages.appendingPathComponent(id),
@@ -390,8 +369,6 @@ struct GmailRESTMailbox: GmailMailboxReading {
         guard let status = (response as? HTTPURLResponse)?.statusCode else { throw GmailReadFailure.unreadable }
         switch status {
         case 200: return data
-        // A grant Gmail will not honor means nothing can be read, which is not an
-        // answer about any one invoice.
         case 401, 403: throw GmailReadFailure.unreachable
         default: throw GmailReadFailure.answered(status: status)
         }

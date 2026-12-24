@@ -125,7 +125,7 @@ final class InvoiceReviewer {
                                                  dueDate: numbered.dueDate, now: clock)
             let settings = settingsFile.map { SendingSettings.read(from: $0) }
             let number = numbered.number ?? 0
-            let shoots = numbered.shoots.map(\.name)
+            let shoots = numbered.shootNamesInOrder
             let signedBy = (try? settings?.get())?.fromName
             let subject: String
             let message: String

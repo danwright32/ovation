@@ -116,7 +116,7 @@ actor InvoiceSender {
                                                   mimeType: "application/pdf", data: render.bytes),
                   let mail = OutgoingMail(to: recipients,
                                           subject: InvoiceMail.subject(number: number,
-                                                                       shoots: invoice.shoots.map(\.name)),
+                                                                       shoots: invoice.shootNamesInOrder),
                                           body: message, attachments: [attachment])
             else {
                 return .refused("The message could not be put together, so nothing was sent.")
@@ -255,30 +255,6 @@ actor InvoiceSender {
         return (thread, parent, MailThreading.references(parentReferences: nil, parentMessageID: parent))
     }
 
-    /// ovation#548. A sent invoice going out again, as a reminder or a copy, through the
-    /// same Gmail route as the first send.
-    ///
-    /// THE FIRST SEND'S REFUSALS, IN THE FIRST SEND'S ORDER. The invoice's sent state
-    /// records the send that ISSUED it, which is what the accrual basis and the number
-    /// sequence rest on (PRD 24, 10c); a reminder is a second message about a document
-    /// the client already holds, so it must never move that state, take or hand back a
-    /// number, or leave an attempt on the invoice.
-    ///
-    /// ONE ROW, WRITTEN BEFORE GMAIL IS ASKED (ovation#1150): the `SentMessage` the
-    /// history lists (ovation#596), marked unconfirmed and naming the PDF kept for it,
-    /// so a send Gmail never answers still names a page the client may hold. Gmail
-    /// accepting confirms the row; Gmail refusing removes it and takes the PDF back;
-    /// no answer leaves it, counted by no reader, for the hourly look in Gmail's Sent
-    /// folder to confirm (`UnconfirmedResends`), which never removes it.
-    ///
-    /// THE PDF IS KEPT BEFORE THE CALL (ovation#949), in the documents folder rather
-    /// than the store, and kept again under the write gate in the save that writes the
-    /// row naming it, since a refused send of the same page can take the file back in
-    /// between. A confirm whose save fails leaves the row unconfirmed and the PDF named.
-    ///
-    /// `savePending` saves the row before the call and `saveRecord` the confirm, or the
-    /// removal after a refusal, after it; both are the store's own save for every caller
-    /// but a test.
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
                 launch: LaunchCutoff,
@@ -323,7 +299,7 @@ actor InvoiceSender {
                                                   mimeType: "application/pdf", data: render.bytes),
                   let mail = OutgoingMail(to: recipients,
                                           subject: kind.subject(number: number,
-                                                                shoots: invoice.shoots.map(\.name),
+                                                                shoots: invoice.shootNamesInOrder,
                                                                 onto: invoice.messageOfTheVersionHeld),
                                           body: message, attachments: [attachment],
                                           inReplyTo: thread?.inReplyTo, references: thread?.references,
@@ -490,7 +466,7 @@ actor InvoiceSender {
                 let answer = invoice.answer(clearing: attempt)
                 switch invoice.sentStatus {
                 case .sent:
-                    let mayBeRecorded = answer.map { $0.foundAt != nil } ?? true
+                    let mayBeRecorded = answer.map { $0.foundAt != nil } ?? invoice.holdsAFoundSend(begunAt: attempt.startedAt)
                     if message.gmailMessageID == nil, mayBeRecorded { return {} }
                 case .notSent, .couldNotDetermine:
                     if let answer {

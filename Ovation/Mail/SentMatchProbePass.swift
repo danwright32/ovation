@@ -9,10 +9,11 @@ enum SentMatchKind: String, CaseIterable, Codable, Sendable {
     var requiredMarks: Set<SentMatchMark> {
         let marksOfEveryRun: Set<SentMatchMark> = [
             .found, .noFalsePositives, .draftsRefused, .draftsSeen, .labelsPresent, .recipientsPresent, .enoughCases,
+            .replyDetailsPresent, .kindsToldApart,
         ]
         switch self {
         case .firstSend: return marksOfEveryRun
-        case .correction: return marksOfEveryRun.union([.correctionFound, .correctionToldApart])
+        case .correction: return marksOfEveryRun.union([.correctionFound])
         case .reminder: return marksOfEveryRun.union([.reminderFound])
         case .copy: return marksOfEveryRun.union([.copyFound])
         }
@@ -27,8 +28,9 @@ enum SentMatchMark: String, CaseIterable, Codable, Sendable {
     case labelsPresent = "labels-present"
     case recipientsPresent = "recipients-present"
     case enoughCases = "enough-cases"
+    case replyDetailsPresent = "reply-details-present"
+    case kindsToldApart = "kinds-told-apart"
     case correctionFound = "correction-found"
-    case correctionToldApart = "correction-told-apart"
     case reminderFound = "reminder-found"
     case copyFound = "copy-found"
 }

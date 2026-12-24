@@ -24,6 +24,10 @@ struct SentFolderCheckTests {
     private static let found = SentStatus.sent(route: .foundInTheMailbox, at: Fixture.foundAt)
     private static let lost = SentStatus.attempting(Fixture.attempt())
 
+    private static func query(for number: Int64) -> String {
+        #"in:sent filename:"Invoice \#(number).pdf" after:1794531000 before:1794532800"#
+    }
+
     @Test("a lost first send Gmail shows as sent becomes sent, with its message, on the next pass")
     func aLostSendIsSettled() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -32,20 +36,21 @@ struct SentFolderCheckTests {
 
         await Self.check(container, mailbox: mailbox).pass()
 
-        #expect(await mailbox.queries == [SentFolderMatch.query(for: 1_123)])
+        #expect(await mailbox.queries == [Self.query(for: 1_123)])
         let invoice = try Fixture.reread(id, in: container)
         #expect(invoice.sentStatus == Self.found)
         #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
     }
 
     enum NotIt: CaseIterable, Sendable {
-        case nothing, draft, toSomebodyElse, toTheClientsAddressNow, before, afterTenMinutes
+        case nothing, draft, toSomebodyElse, toOnlyOneOfThem, toTheClientsAddressNow, before, afterTenMinutes
 
         @MainActor var messages: [String: String] {
             switch self {
             case .nothing: return [:]
             case .draft: return ["m1": Fixture.message(label: "DRAFT")]
             case .toSomebodyElse: return ["m1": Fixture.message(to: "dan.own@icloud.example")]
+            case .toOnlyOneOfThem: return ["m1": Fixture.message(to: Fixture.recipients[0])]
             case .toTheClientsAddressNow: return ["m1": Fixture.message(to: "current@client.example")]
             case .before: return ["m1": Fixture.message(at: Fixture.begun.addingTimeInterval(-1))]
             case .afterTenMinutes: return ["m1": Fixture.message(at: Fixture.begun.addingTimeInterval(601))]
@@ -200,7 +205,7 @@ struct SentFolderCheckTests {
         #expect(await mailbox.queries.count == 2)
         await check.pass()
 
-        #expect(Set(await mailbox.queries) == Set(numbers.map { SentFolderMatch.query(for: $0) }))
+        #expect(Set(await mailbox.queries) == Set(numbers.map(Self.query(for:))))
     }
 
     @Test("a notice from before the check stopped judging ordinary invoices resolves itself, whether or not the probe has passed",
@@ -311,7 +316,7 @@ struct SentFolderCheckTests {
         check.stop()
         keptOpen.finish()
 
-        #expect(await mailbox.queries == [SentFolderMatch.query(for: 1_123)])
+        #expect(await mailbox.queries == [Self.query(for: 1_123)])
     }
 }
 
@@ -352,9 +357,9 @@ actor ReadsThatFail: SentFolderRecording {
         try await real.recordLooks(sends, at: moment)
     }
 
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
-        -> InvoiceSender.FoundOutcome {
-        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                    now: Date) async throws -> InvoiceSender.FoundOutcome {
+        try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func correctionsToCheck() async throws -> [CorrectionToCheck] {
@@ -362,9 +367,9 @@ actor ReadsThatFail: SentFolderRecording {
         return try await real.correctionsToCheck()
     }
 
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
-        -> CorrectionSender.FoundOutcome {
-        try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    func settleCorrection(_ lost: CorrectionToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                          now: Date) async throws -> CorrectionSender.FoundOutcome {
+        try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func resendsToCheck() async throws -> [ResendToCheck] {
@@ -372,9 +377,9 @@ actor ReadsThatFail: SentFolderRecording {
         return try await real.resendsToCheck()
     }
 
-    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
-        -> InvoiceSender.ResendSettled {
-        try await real.settleResend(resend, as: verdict)
+    func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
+                      weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
+        try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)
     }
 }
 

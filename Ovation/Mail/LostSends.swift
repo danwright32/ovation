@@ -12,25 +12,12 @@ enum LostSend: Equatable, Sendable {
         }
     }
 
-    func wentToTheSameAddresses(as other: LostSend) -> Bool {
-        ClientAddresses(fields: destination) == ClientAddresses(fields: other.destination)
-    }
-
     var startedAt: Date {
         switch self {
         case .neverAnswered(let attempt): return attempt.startedAt
         case .markedUnsent(_, _, let startedAt): return startedAt
         }
     }
-}
-
-struct LostSendToCheck: Equatable, Sendable {
-    let invoice: PersistentIdentifier
-    let invoiceID: UUID
-    let number: Int64
-    let client: String?
-    let send: LostSend
-    var recordedGmailIDs: RecordedGmailIDs
 }
 
 extension [Invoice] {
@@ -57,6 +44,20 @@ extension Invoice {
         orderedSentMessages.last { $0.kind == .invoice && $0.establishedBy == .foundInTheMailbox }
     }
 
+    func holdsAFoundSend(begunAt begun: Date) -> Bool {
+        orderedSentMessages.contains {
+            $0.kind == .invoice && $0.establishedBy == .foundInTheMailbox
+                && SentFolderMatch.window(from: begun).contains($0.sentAt)
+        }
+    }
+
+    func chargesKept(for send: LostSend) -> SendCharges? {
+        switch send {
+        case .neverAnswered(let attempt): return chargesOfTheSend.flatMap { $0.startedAt == attempt.startedAt ? $0 : nil }
+        case .markedUnsent: return answer(marking: send)?.charges
+        }
+    }
+
     fileprivate func answer(marking send: LostSend) -> UnsentAnswer? {
         guard case .markedUnsent(let answer, _, _) = send else { return nil }
         return unsentAnswers.first { $0.id == answer }
@@ -77,36 +78,51 @@ extension InvoiceSender {
         case nothingToSettle
     }
 
-    func settleFoundInTheMailbox(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String,
+    func settleFoundInTheMailbox(_ lost: LostSendToCheck, as mail: SentMailFound, weighedAgainst weighed: Set<UUID>,
                                  now: Date, save: RecordSave? = nil) async throws -> FoundOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
         return try modelContainer.saveUndoingOnFailure(using: save) { context in
-            let invoices = try context.fetch(FetchDescriptor<Invoice>())
-            guard let invoice = invoices.first(where: { $0.persistentModelID == lost.invoice }),
-                  invoice.number == lost.number, !invoices.numbersSharedByOpenInvoices.contains(lost.number),
-                  invoice.firstSendsNeverHeardBack.first(where: {
-                      $0.wentToTheSameAddresses(as: lost.send)
-                          && SentFolderMatch.window(from: $0.startedAt).contains(foundAt)
-                  }) == lost.send,
-                  !(try SentMessages.recordedGmailIDs(in: context).isRecorded(gmailMessageID))
+            guard try SendsWaitingOnGmail(in: context).stillWaits(lost.mail, for: mail, weighedAgainst: weighed),
+                  let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                    .first(where: { $0.persistentModelID == lost.invoice })
             else { return { .nothingToSettle } }
             let answer = invoice.answer(marking: lost.send)
-            let found = SentMessage(kind: .invoice, recipients: lost.send.destination, sentAt: foundAt, subject: nil,
-                                    gmailThreadID: nil, messageID: nil, gmailMessageID: gmailMessageID,
-                                    document: invoice.pdfKept(for: lost.send),
-                                    figures: (answer?.charges ?? invoice.chargesOfTheSend)?.figures)
+            let found = SentMessage(kind: .invoice, recipients: lost.send.destination, sentAt: mail.at,
+                                    subject: mail.subject, gmailThreadID: mail.threadID, messageID: mail.messageID,
+                                    gmailMessageID: mail.gmailMessageID, document: invoice.pdfKept(for: lost.send),
+                                    figures: invoice.chargesKept(for: lost.send)?.figures)
             found.establishedBy = .foundInTheMailbox
             if let answer {
-                try invoice.settleAsSent(answer, by: .foundInTheMailbox, at: foundAt, now: now, in: context)
+                try invoice.settleAsSent(answer, by: .foundInTheMailbox, at: mail.at, now: now, in: context)
             } else {
-                invoice.recordSendState(.sent(route: .foundInTheMailbox, at: foundAt))
+                invoice.recordSendState(.sent(route: .foundInTheMailbox, at: mail.at))
                 invoice.dropChargesOfTheSend(in: context)
             }
             context.insert(found)
             found.invoice = invoice
             return { .recorded }
+        }
+    }
+
+    enum ResendSettled: Equatable, Sendable {
+        case confirmed
+        case nothingToSettle
+    }
+
+    func settleResend(_ resend: ResendToCheck, as mail: SentMailFound,
+                      weighedAgainst weighed: Set<UUID>) async throws -> ResendSettled {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+        return try modelContainer.saveUndoingOnFailure { context in
+            guard try SendsWaitingOnGmail(in: context).stillWaits(resend.mail, for: mail, weighedAgainst: weighed),
+                  let row = try SentMessages.row(resend.mail.send, in: context)
+            else { return { .nothingToSettle } }
+            row.confirm(at: mail.at, gmailThreadID: mail.threadID, messageID: mail.messageID,
+                        gmailMessageID: mail.gmailMessageID, by: .foundInTheMailbox)
+            return { .confirmed }
         }
     }
 }

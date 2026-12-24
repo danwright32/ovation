@@ -18,23 +18,22 @@ struct LostCorrectionSearchTests {
     private static let foundAt = Fixture.later.addingTimeInterval(30)
     /// When the check runs and when it was started, two hours after the send began.
     private static let checkedAt = CorrectionWorld.now.addingTimeInterval(7_200)
-    private static let query = SentFolderMatch.correctionQuery(for: 1_042)
+    private static let query = query(for: 1_042)
 
-    /// One message as Gmail answers it, sent to the correction's recipient unless
-    /// told otherwise.
-    private static func message(_ id: String, at moment: Date, to address: String = "booker@client.example",
-                                labels: [String] = ["SENT"]) -> String {
-        let millis = Int64(moment.timeIntervalSince1970 * 1_000)
-        let labelled = labels.map { "\"\($0)\"" }.joined(separator: ",")
-        return #"{"id":"\#(id)","labelIds":[\#(labelled)],"internalDate":"\#(millis)","payload":{"headers":[{"name":"To","value":"\#(address)"}]}}"#
+    private static func query(for number: Int64) -> String {
+        let begun = Int64(Fixture.later.timeIntervalSince1970)
+        return #"in:sent filename:"Invoice \#(number).pdf" after:\#(begun - 600) before:\#(begun + 1_200)"#
     }
 
-    /// The mailbox holding the lost correction, found by its own search.
-    private static func holdingTheCorrection() -> QueryMailbox {
-        QueryMailbox(answers: [query: ["c1"]], messages: ["c1": message("c1", at: foundAt)])
+    private static func correction(_ id: String = "c1", at moment: Date = foundAt, to address: String = Fixture.recipients[0],
+                                   labels: [String] = ["SENT"]) -> StandInGmail.Message {
+        .init(id: id, labels: labels, at: moment, to: [address], subject: "Corrected invoice 1042, Side by Side concert",
+              messageID: "<\(id)@messages.example>", pdf: "Invoice 1042.pdf")
     }
 
-    private static func check(_ world: CorrectionWorld, _ mailbox: QueryMailbox?,
+    private static func holdingTheCorrection() -> StandInGmail { StandInGmail([correction()]) }
+
+    private static func check(_ world: CorrectionWorld, _ mailbox: StandInGmail?,
                               recorder: (any SentFolderRecording)? = nil,
                               problems: ProblemsStore = ProblemsStore(journal: InMemoryProblemsJournal()),
                               now: @escaping () -> Date = { checkedAt }, launchedAt: Date = checkedAt,
@@ -88,7 +87,7 @@ struct LostCorrectionSearchTests {
     func asearchThatMatchesNothingLeavesItWaiting() async throws {
         let (world, invoice, _) = try await Fixture.unsettled()
         let before = try world.reread(invoice).charges
-        let mailbox = QueryMailbox()
+        let mailbox = StandInGmail([])
 
         await Self.check(world, mailbox).pass()
 
@@ -101,25 +100,17 @@ struct LostCorrectionSearchTests {
     func amessageThatIsNotTheCorrectionLeavesItWaiting(shape: String) async throws {
         let (world, invoice, _) = try await Fixture.unsettled()
         let before = try world.reread(invoice).charges
-        let mailbox: QueryMailbox
+        let other: StandInGmail.Message
         switch shape {
-        case "an earlier correction":
-            mailbox = QueryMailbox(answers: [Self.query: ["old"]],
-                                   messages: ["old": Self.message("old", at: CorrectionWorld.firstSentAt)])
-        case "a correction sent later":
-            mailbox = QueryMailbox(answers: [Self.query: ["new"]],
-                                   messages: ["new": Self.message("new", at: Fixture.later.addingTimeInterval(601))])
-        case "a draft":
-            mailbox = QueryMailbox(answers: [Self.query: ["d1"]],
-                                   messages: ["d1": Self.message("d1", at: Self.foundAt, labels: ["DRAFT"])])
-        case "a message to somebody else":
-            mailbox = QueryMailbox(answers: [Self.query: ["t1"]],
-                                   messages: ["t1": Self.message("t1", at: Self.foundAt, to: "dan.own@icloud.example")])
+        case "an earlier correction": other = Self.correction(at: CorrectionWorld.firstSentAt)
+        case "a correction sent later": other = Self.correction(at: Fixture.later.addingTimeInterval(601))
+        case "a draft": other = Self.correction(labels: ["DRAFT"])
+        case "a message to somebody else": other = Self.correction(to: "dan.own@icloud.example")
         default:
-            // The invoice's own search would find its first send; the correction's never asks it.
-            mailbox = QueryMailbox(answers: [SentFolderMatch.query(for: 1_042): ["i1"]],
-                                   messages: ["i1": Self.message("i1", at: Self.foundAt)])
+            other = .init(id: "i1", at: Self.foundAt, to: Fixture.recipients, subject: "Invoice 1042, Side by Side concert",
+                          pdf: "Invoice 1042.pdf")
         }
+        let mailbox = StandInGmail([other], troubles: [.returning(other.id, whenSearchedFor: "Invoice 1042.pdf")])
 
         await Self.check(world, mailbox).pass()
 
@@ -131,7 +122,7 @@ struct LostCorrectionSearchTests {
         let (world, invoice, _) = try await Fixture.unsettled()
         let before = try world.reread(invoice).charges
 
-        await Self.check(world, QueryMailbox(unreachable: true)).pass()
+        await Self.check(world, StandInGmail([], troubles: [.searching(for: "in:sent", .unreachable)])).pass()
 
         try Self.expectStillWaiting(invoice, in: world, charging: before)
     }
@@ -208,8 +199,7 @@ struct LostCorrectionSearchTests {
         _ = try LostSendFixture.add(.notSent, number: 1_042, to: world.container)
 
         #expect(try await recorder.correctionsToCheck().isEmpty)
-        #expect(try await recorder.settleCorrection(lost, foundAt: Self.foundAt, gmailMessageID: "c1",
-                                                    now: Self.checkedAt) == .nothingToSettle)
+        #expect(try await recorder.settleCorrection(lost, foundAt: Self.foundAt, gmailMessageID: "c1", now: Self.checkedAt) == .nothingToSettle)
         try Self.expectStillWaiting(invoice, in: world, charging: before)
     }
 
@@ -217,8 +207,8 @@ struct LostCorrectionSearchTests {
     func afailedCorrectionsReadStopsNoFirstSend() async throws {
         let (world, _, _) = try await Fixture.unsettled()
         let first = try LostSendFixture.add(.attempting(LostSendFixture.attempt()), to: world.container)
-        let mailbox = QueryMailbox(answers: [SentFolderMatch.query(for: 1_123): ["m1"]],
-                                   messages: ["m1": LostSendFixture.message()])
+        let mailbox = StandInGmail([.init(id: "m1", at: LostSendFixture.foundAt, to: LostSendFixture.recipients,
+                                          subject: "Invoice 1123", pdf: "Invoice 1123.pdf")])
 
         await Self.check(world, mailbox, recorder: Listing(world.container, corrections: nil),
                          launchedAt: .distantFuture).pass()
@@ -258,19 +248,21 @@ struct LostCorrectionSearchTests {
     @Test("a pass looks for at most its bound of lost corrections, and the next pass takes up the rest")
     func apassIsBounded() async throws {
         let (world, invoice, _) = try await Fixture.unsettled()
-        let attempt = try #require(try world.reread(invoice).correction?.sendAttempt)
         let listed = [1_201, 1_202, 1_203].map {
-            CorrectionToCheck(invoice: invoice.persistentModelID, invoiceID: invoice.id, number: $0, client: nil,
-                              attempt: attempt, recordedGmailIDs: .none)
+            CorrectionToCheck(
+                invoice: invoice.persistentModelID, invoiceID: invoice.id, client: nil,
+                mail: SentMailToFind(kind: .correction, send: UUID(), number: $0, subject: .asSent("Corrected"),
+                                     recipients: Set(Fixture.recipients), begunAt: Fixture.later, threadAskedFor: nil,
+                                     messageIDsRecorded: [], unidentifiedNearby: false, recordedGmailIDs: .none))
         }
-        let mailbox = QueryMailbox()
+        let mailbox = StandInGmail([])
         let check = Self.check(world, mailbox, recorder: Listing(world.container, corrections: listed), perPass: 2)
 
         await check.pass()
         #expect(await mailbox.queries.count == 2)
         await check.pass()
 
-        #expect(Set(await mailbox.queries) == Set([1_201, 1_202, 1_203].map { SentFolderMatch.correctionQuery(for: $0) }))
+        #expect(Set(await mailbox.queries) == Set([1_201, 1_202, 1_203].map(Self.query(for:))))
     }
 
     @Test("a pass that cannot read the lost corrections raises it, rather than taking it for none")
@@ -278,37 +270,12 @@ struct LostCorrectionSearchTests {
         let (world, _, _) = try await Fixture.unsettled()
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
 
-        await Self.check(world, QueryMailbox(), recorder: Listing(world.container, corrections: nil),
+        await Self.check(world, StandInGmail([]), recorder: Listing(world.container, corrections: nil),
                          problems: problems).pass()
 
         let raised = problems.open.filter { $0.kind == .sendCheckCouldNotReadInvoices }
         #expect(raised.count == 1)
         #expect(raised.first?.sentence.contains("the store is locked") == true)
-    }
-}
-
-/// A mailbox answering each search from its own list, recording what it was asked.
-actor QueryMailbox: GmailMailboxReading {
-    private let answers: [String: [String]]
-    private let messages: [String: String]
-    private let unreachable: Bool
-    private(set) var queries: [String] = []
-
-    init(answers: [String: [String]] = [:], messages: [String: String] = [:], unreachable: Bool = false) {
-        self.answers = answers
-        self.messages = messages
-        self.unreachable = unreachable
-    }
-
-    func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {
-        queries.append(query)
-        if unreachable { throw GmailReadFailure.unreachable }
-        return SentFolderSearchPage(messageIDs: Array((answers[query] ?? []).prefix(maxResults)), hasMore: false)
-    }
-
-    func message(_ id: String) async throws -> Data {
-        guard let json = messages[id] else { throw GmailReadFailure.answered(status: 404) }
-        return Data(json.utf8)
     }
 }
 
@@ -328,9 +295,9 @@ actor FirstListAgain: SentFolderRecording {
         return read
     }
 
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
-        -> CorrectionSender.FoundOutcome {
-        let outcome = try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    func settleCorrection(_ lost: CorrectionToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                          now: Date) async throws -> CorrectionSender.FoundOutcome {
+        let outcome = try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
         outcomes.append(outcome)
         return outcome
     }
@@ -340,14 +307,14 @@ actor FirstListAgain: SentFolderRecording {
         try await real.recordLooks(sends, at: moment)
     }
 
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
-        -> InvoiceSender.FoundOutcome {
-        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                    now: Date) async throws -> InvoiceSender.FoundOutcome {
+        try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
-    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
-        -> InvoiceSender.ResendSettled {
-        try await real.settleResend(resend, as: verdict)
+    func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
+                      weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
+        try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)
     }
 }
 
@@ -369,9 +336,9 @@ actor Listing: SentFolderRecording {
         return corrections
     }
 
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
-        -> CorrectionSender.FoundOutcome {
-        try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    func settleCorrection(_ lost: CorrectionToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                          now: Date) async throws -> CorrectionSender.FoundOutcome {
+        try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
@@ -379,14 +346,14 @@ actor Listing: SentFolderRecording {
         try await real.recordLooks(sends, at: moment)
     }
 
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
-        -> InvoiceSender.FoundOutcome {
-        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                    now: Date) async throws -> InvoiceSender.FoundOutcome {
+        try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
-    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
-        -> InvoiceSender.ResendSettled {
-        try await real.settleResend(resend, as: verdict)
+    func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
+                      weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
+        try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)
     }
 }
 

@@ -835,23 +835,21 @@ check "and none when the file cannot be read at all" \
     "$(leaks_in "$(./scripts/measure-booking-export.py "$BOOKINGS" \
         "$(shasum -a 256 "$BOOKINGS" | cut -d' ' -f1)" 2>&1)")" "clean"
 
-# The sent match probe, ovation#41. It reads Dan's real mailbox, asking Gmail for each
-# message's id, labels, date and recipient headers (ovation#1017), and a reminder's or copy's
-# subject too (ovation#1150). The fixture mailbox carries an address in a recipient header, and
-# a name in that subject and in a field Gmail should never have returned, and a name is typed in place of an invoice number, so both the
-# reading and the refusal are judged. Both name a domain for the pass, which a run over a
-# stand in must, or the probe refuses before reading and the check measures nothing. On a machine that cannot build the probe it refuses
-# before reading, which prints nothing either; scripts/test-measure-sent-match.sh, on the
-# macOS job, checks the reading really reached every candidate line.
 SENT_MAILBOX="$WORK/sent-mailbox.json"
 cat > "$SENT_MAILBOX" <<JSON
-{ "searches": { "1201": { "ids": ["m1", "m2"] } },
-  "messages": {
-    "m1": { "id": "m1", "labelIds": ["SENT"], "internalDate": "1700000000000",
-            "snippet": "$CLIENT at $VENUE", "payload": { "headers": [
-                { "name": "To", "value": "someone@$DOMAIN" },
-                { "name": "Subject", "value": "Re: Invoice 1201, $CLIENT" } ] } },
-    "m2": { "id": "m2", "labelIds": ["DRAFT"], "internalDate": "1700000000000", "snippet": "$SHOOT" } } }
+{ "messages": {
+    "m1": { "pdf": "Invoice 1201.pdf", "message": {
+        "id": "m1", "labelIds": ["SENT"], "internalDate": "1700000000000", "threadId": "t1",
+        "snippet": "$CLIENT at $VENUE", "payload": { "headers": [
+            { "name": "To", "value": "someone@$DOMAIN" },
+            { "name": "Subject", "value": "Invoice 1201, $CLIENT" } ] } } },
+    "m2": { "pdf": "Invoice 1201.pdf", "message": {
+        "id": "m2", "labelIds": ["SENT"], "internalDate": "1700003600000", "threadId": "another",
+        "snippet": "$CLIENT at $VENUE", "payload": { "headers": [
+            { "name": "To", "value": "someone@$DOMAIN" },
+            { "name": "Subject", "value": "Re: Invoice 1201, $CLIENT" } ] } } },
+    "m3": { "message": { "id": "m3", "labelIds": ["DRAFT"], "internalDate": "1700000000000", "snippet": "$SHOOT",
+        "payload": { "headers": [ { "name": "Subject", "value": "Invoice 1201, $SHOOT" } ] } } } } }
 JSON
 mkdir -p "$WORK/sent-no-sign-in"
 check "the sent match probe prints no identity when it reads a mailbox" \

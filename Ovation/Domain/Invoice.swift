@@ -515,6 +515,8 @@ extension OvationSchemaV21 {
 
         var orderedShoots: [Shoot] { shoots.sorted { $0.sortIndex < $1.sortIndex } }
 
+        var shootNamesInOrder: [String] { orderedShoots.map(\.name) }
+
         /// Whether nothing stands behind this invoice: no booking, no import and no
         /// shoot. Its client, kind and date of the work are then Dan's to set, where
         /// a booked invoice takes them from its booking (ovation#914).

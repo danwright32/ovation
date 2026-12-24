@@ -1,453 +1,270 @@
 import Foundation
 import Testing
 
-/// ovation#45, PRD 5.10a. Reading Gmail for one invoice number and judging, by Gmail's
-/// own committed state marker, whether the invoice was sent.
-///
-/// The judgment is backstage's shared `wasSentByUser`; these assert what Ovation does
-/// around it: which messages it asks about, that a draft never counts, that a missing
-/// `labelIds` is a refusal by name, and that a Gmail failure is never read as an answer.
 struct SentFolderMatchTests {
 
-    /// 2026-11-12 17:00 UTC, as Gmail writes `internalDate`: milliseconds, as a string.
-    private static let earlier = "1794506400000"
-    private static let later = "1794592800000"
+    private static let begun = Date(timeIntervalSince1970: 1_794_506_400)
+    private static let inWindow = begun.addingTimeInterval(20)
+    private static let client = ["booker@client.example", "accounts@client.example"]
+    private static let toBoth = [(name: "To", value: "booker@client.example, accounts@client.example")]
 
-    /// The client every reading here is taken for, with an email and a contract
-    /// email, as the app always asks.
-    private static let client = SentFolderAddressee.whoTheSendWentTo(
-        ClientAddresses(fields: ["booker@client.example", "accounts@client.example"]))
+    private static func mail(_ kind: SentMatchKind = .firstSend,
+                             _ subject: SentMailToFind.Subject = .naming(shootsKept: ["Spring Gala"]),
+                             send: UUID = UUID(), to recipients: [String] = client, begunAt: Date = begun,
+                             into thread: String? = nil, messageIDs: Set<String> = [], unidentified: Bool = false,
+                             recorded: [String] = []) -> SentMailToFind {
+        SentMailToFind(kind: kind, send: send, number: 1_123, subject: subject,
+                       recipients: ClientAddresses(fields: recipients).own, begunAt: begunAt, threadAskedFor: thread,
+                       messageIDsRecorded: messageIDs, unidentifiedNearby: unidentified,
+                       recordedGmailIDs: RecordedGmailIDs(recorded))
+    }
 
-    /// One message as Gmail answers. `headers` are its recipient headers, by name;
-    /// by default it went to the client's email, and nil leaves the payload out.
-    private static func message(_ id: String, labels: [String]?, at internalDate: String? = earlier,
-                                headers: [(name: String, value: String)]? = [("To", "booker@client.example")])
-        -> String {
-        var fields = [#""id":"\#(id)""#]
-        if let labels {
-            fields.append(#""labelIds":[\#(labels.map { "\"\($0)\"" }.joined(separator: ","))]"#)
-        }
-        if let internalDate { fields.append(#""internalDate":"\#(internalDate)""#) }
+    private static func message(_ id: String = "m1", labels: [String]? = ["SENT"], at moment: Date? = inWindow,
+                                subject: String? = "Invoice 1123, Spring Gala",
+                                headers: [(name: String, value: String)]? = toBoth,
+                                more: [String: Any] = [:]) -> String {
+        var fields: [String: Any] = ["id": id, "threadId": "thread-own"]
+        fields["labelIds"] = labels
+        fields["internalDate"] = moment.map { String(Int64(($0.timeIntervalSince1970 * 1_000).rounded())) }
         if let headers {
-            let written = headers.map { header in
-                let value = header.value.replacingOccurrences(of: "\"", with: "\\\"")
-                return #"{"name":"\#(header.name)","value":"\#(value)"}"#
-            }
-            fields.append(#""payload":{"headers":[\#(written.joined(separator: ","))]}"#)
+            let all = headers + (subject.map { [(name: "Subject", value: $0)] } ?? [])
+                + [(name: "Message-ID", value: "<\(id)@messages.example>")]
+            fields["payload"] = ["headers": all.map { ["name": $0.name, "value": $0.value] }]
         }
-        return "{" + fields.joined(separator: ",") + "}"
+        fields.merge(more) { $1 }
+        return (try? JSONSerialization.data(withJSONObject: fields)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 
-    // MARK: who it was addressed to (ovation#1017, PRD 1g)
+    private static func verdict(_ messages: [String: String]) async -> SentMailVerdict { await verdict(mail(), messages) }
 
-    /// Seen to fail: with the addressee not judged, this message establishes the
-    /// send, which is the test email settling a real invoice.
-    @Test("a sent message addressed to somebody other than the client is ignored, so it establishes nothing")
-    func amessageToSomebodyElseIsIgnored() async {
-        let mailbox = FakeMailbox(ids: ["t1"], messages: [
-            "t1": Self.message("t1", labels: ["SENT"], headers: [("To", "dan.own@icloud.example")]),
-        ])
-
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox)
-
-        #expect(reading.verdict == .noSentMessage)
-        #expect(reading.candidates.map(\.acceptedAsSent) == [true])
-        #expect(reading.candidates.map(\.addressedAsTheSendWas) == [false])
-        // The control: the same mailbox read for nobody in particular finds a send.
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, within: nil, recorded: .none, from: mailbox).verdict
-            == .sentByUser(messageID: "t1", at: Date(timeIntervalSince1970: 1_794_506_400)))
+    private static func verdict(_ mail: SentMailToFind, _ messages: [String: String]) async -> SentMailVerdict {
+        await verdict(mail, in: FakeMailbox(ids: messages.keys.sorted(), messages: messages))
     }
 
-    @Test("a test email beside the real send leaves the real send's moment, not the earlier test's")
-    func theTestEmailDoesNotDateTheRealSend() async {
-        let mailbox = FakeMailbox(ids: ["real", "test"], messages: [
-            "real": Self.message("real", labels: ["SENT"], at: Self.later),
-            "test": Self.message("test", labels: ["SENT"], at: Self.earlier,
-                                 headers: [("To", "dan.own@icloud.example")]),
-        ])
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .sentByUser(messageID: "real", at: Date(timeIntervalSince1970: 1_794_592_800)))
+    private static func verdict(_ mail: SentMailToFind = mail(), in mailbox: any GmailMailboxReading) async -> SentMailVerdict {
+        SentFolderMatch.verdicts(for: [(mail, await SentFolderMatch.read(mail, from: mailbox))])[0]
     }
 
-    @Test("a message counts where the client is any one of its recipients, in any recipient header, however the address is cased or named",
-          arguments: [
-            [(name: "To", value: "accounts@client.example")],
-            [(name: "To", value: "dan.own@icloud.example, Booker <BOOKER@Client.Example>")],
-            [(name: "To", value: "dan.own@icloud.example"), (name: "Cc", value: "booker@client.example")],
-            [(name: "to", value: "dan.own@icloud.example"), (name: "BCC", value: "booker@client.example")],
-            [(name: "To", value: "\"Hill, Cedar\" <booker@client.example>")],
-          ])
-    func theClientAmongTheRecipientsCounts(headers: [(name: String, value: String)]) async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: headers)])
+    @Test("the send's own message is found with its thread, its Message-ID, its subject and Gmail's own id and moment")
+    func theSendIsFoundWhole() async {
+        let mail = Self.mail()
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox)
-
-        #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_506_400)))
-        #expect(reading.candidates.map(\.addressedAsTheSendWas) == [true])
-        #expect(reading.candidates.map(\.recipientsRead) == [true])
+        #expect(await Self.verdict(mail, ["m1": Self.message(labels: ["SENT", "INBOX"])]) == .found(
+            SentMailFound(gmailMessageID: "m1", at: Self.inWindow, threadID: "thread-own",
+                          messageID: "<m1@messages.example>", subject: "Invoice 1123, Spring Gala",
+                          recipients: Set(Self.client)),
+            weighedAgainst: [mail.send]))
     }
 
-    @Test("a header other than To, Cc and Bcc naming the client does not make the message addressed to them")
-    func onlyRecipientHeadersCount() async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: [
-            ("To", "dan.own@icloud.example"), ("Reply-To", "booker@client.example"),
-        ])])
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .noSentMessage)
-    }
-
-    @Test("a sent message whose recipients cannot be read is refused by name, never taken as the client's or as somebody else's",
-          arguments: ["no payload", "no recipient header", "a recipient header with no address"])
-    func unreadableRecipientsAreRefused(shape: String) async {
-        let headers: [(name: String, value: String)]?
-        switch shape {
-        case "no payload": headers = nil
-        case "no recipient header": headers = [("Subject", "Invoice 1123")]
-        default: headers = [("To", "undisclosed-recipients:;")]
-        }
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: headers)])
-
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox)
-
-        #expect(reading.verdict == .couldNotDetermine(.recipientsMissing(messageID: "m1")))
-        #expect(reading.candidates.map(\.addressedAsTheSendWas) == [nil])
-        #expect(reading.candidates.map(\.recipientsRead) == [false])
-    }
-
-    // MARK: a correction's own search (ovation#1002)
-
-    /// When the lost correction's send began: after `earlier`, before `later`.
-    private static let attemptBegan = Date(timeIntervalSince1970: 1_794_592_700)
-
-    @Test("a correction is searched for by its own subject, never by the invoice's, so the first send cannot answer for it")
-    func acorrectionIsSearchedByItsOwnSubject() async {
+    @Test("every kind is searched for by the same words: the Sent folder, the PDF's own name and the time around the send",
+          arguments: SentMatchKind.allCases)
+    func everyKindIsSearchedForTheSameWay(kind: SentMatchKind) async {
         let mailbox = FakeMailbox(ids: [], messages: [:])
 
-        _ = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                 within: SentFolderMatch.window(from: Self.attemptBegan), recorded: .none, from: mailbox)
+        _ = await SentFolderMatch.read(Self.mail(kind, .asSent("Anything")), from: mailbox)
 
-        #expect(await mailbox.queries == [#"{in:sent in:drafts} "Corrected invoice 1123""#])
-        #expect(SentFolderMatch.correctionQuery(for: 1_123) != SentFolderMatch.query(for: 1_123))
+        #expect(await mailbox.queries
+            == [#"in:sent filename:"Invoice 1123.pdf" after:1794505800 before:1794507600"#])
     }
 
-    @Test("a correction sent to its recipients once its send began is found, at Gmail's own moment")
-    func acorrectionSentSinceItsAttemptIsFound() async {
-        let mailbox = FakeMailbox(ids: ["c1"], messages: ["c1": Self.message("c1", labels: ["SENT"], at: Self.later)])
+    @Test("a subject recorded as it went is matched exactly", arguments: [
+        ("Corrected invoice 1123, Spring Gala", true), ("Corrected invoice 1123", false),
+        ("corrected invoice 1123, Spring Gala", false), ("Fwd: Corrected invoice 1123, Spring Gala", false),
+        ("Invoice 1123, Spring Gala", false),
+    ])
+    func aRecordedSubjectIsMatchedExactly(subject: String, isIt: Bool) async {
+        let verdict = await Self.verdict(Self.mail(.correction, .asSent("Corrected invoice 1123, Spring Gala")),
+                                         ["m1": Self.message(subject: subject)])
 
-        let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                           within: SentFolderMatch.window(from: Self.attemptBegan), recorded: .none, from: mailbox)
-
-        #expect(reading.verdict == .sentByUser(messageID: "c1", at: Date(timeIntervalSince1970: 1_794_592_800)))
+        #expect((verdict != .notInSent) == isIt)
     }
 
-    /// An earlier correction to the same invoice went out under the same subject,
-    /// before this one's send began, so it says nothing about this one.
-    @Test("a correction sent before this one's send began is an earlier correction, and finds nothing")
-    func anearlierCorrectionIsNotThisOne() async {
-        let mailbox = FakeMailbox(ids: ["old"], messages: ["old": Self.message("old", labels: ["SENT"], at: Self.earlier)])
+    @Test("a first send's subject names every shoot kept with it, in whichever order", arguments: [
+        ("Invoice 1123, Spring Gala and Matinee", true), ("Invoice 1123, Matinee and Spring Gala", true),
+        ("Invoice 1123, Matinee", false), ("Invoice 1123, Matinee and Spring Gala and Encore", false),
+        ("Invoice 1123", false), ("Invoice 11234, Spring Gala and Matinee", false),
+        ("Invoice 1123, as promised", false),
+    ])
+    func aFirstSendNamesItsShoots(subject: String, isIt: Bool) async {
+        let verdict = await Self.verdict(Self.mail(subject: .naming(shootsKept: ["Spring Gala", "Matinee"])),
+                                         ["m1": Self.message(subject: subject)])
 
-        let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                           within: SentFolderMatch.window(from: Self.attemptBegan), recorded: .none, from: mailbox)
-
-        #expect(reading.verdict == .noSentMessage)
-        #expect(reading.candidates.map(\.acceptedAsSent) == [true], "the earlier correction was not read and accepted as sent, so nothing shows the send's start set it aside")
+        #expect((verdict != .notInSent) == isIt)
     }
 
-    @Test("a message sent more than ten minutes after the correction began is another correction", arguments: [600, 601])
-    func aLaterCorrectionIsNotThisOne(after seconds: Int) async {
-        let moment = String((1_794_592_700 + seconds) * 1_000)
-        let mailbox = FakeMailbox(ids: ["c2"], messages: ["c2": Self.message("c2", labels: ["SENT"], at: moment)])
+    private static func mail(subject: SentMailToFind.Subject) -> SentMailToFind { mail(.firstSend, subject) }
 
-        let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                           within: SentFolderMatch.window(from: Self.attemptBegan),
-                                                           recorded: .none, from: mailbox)
+    enum Judged: Sendable { case found, cannotTell, notInSent }
 
-        #expect((reading.verdict == .noSentMessage) == (seconds == 601))
+    @Test("a first send whose shoots were not kept is found only under the shoots the invoice names now, and another first send's subject for the number leaves it unsettled, never not sent",
+          arguments: [
+            ("Invoice 1123, Spring Gala", Judged.found), ("Invoice 1123, as promised", .cannotTell),
+            ("Invoice 1123", .cannotTell), ("About invoice 1123", .notInSent), ("Re: Invoice 1123, Spring Gala", .notInSent),
+          ])
+    func aSendWithNothingKeptIsNeverGuessed(subject: String, judged: Judged) async {
+        let verdict = await Self.verdict(Self.mail(subject: .notKept(shootsNow: ["Spring Gala"])),
+                                         ["m1": Self.message(subject: subject)])
+
+        switch judged {
+        case .found: guard case .found = verdict else { Issue.record("\(verdict)"); return }
+        case .cannotTell: #expect(verdict == .cannotTell(.subjectNotKept))
+        case .notInSent: #expect(verdict == .notInSent)
+        }
     }
 
-    @Test("the ten minutes open with the whole second a send began in, and close ten minutes after it began",
-          arguments: [(-1, false), (0, true), (600_750, true), (600_751, false)])
-    func theTenMinutesOpenOnTheWholeSecond(milliseconds: Int, isInside: Bool) {
-        let second = Date(timeIntervalSince1970: 1_794_506_400)
-        let begun = second.addingTimeInterval(0.75)
-        let moment = second.addingTimeInterval(Double(milliseconds) / 1_000)
-
-        #expect(SentFolderMatch.window(from: begun).contains(moment) == isInside)
+    @Test("a message went to the same people where its To, Cc and Bcc name exactly those the send named, however cased or named",
+          arguments: [
+            ([(name: "To", value: "Booker <BOOKER@Client.Example>, \"Hill, Cedar\" <accounts@client.example>")], true),
+            ([(name: "to", value: "booker@client.example"), (name: "BCC", value: "accounts@client.example")], true),
+            ([(name: "To", value: "booker@client.example"), (name: "Cc", value: "accounts@client.example")], true),
+            ([(name: "To", value: "booker@client.example")], false),
+            ([(name: "To", value: "booker@client.example"), (name: "Reply-To", value: "accounts@client.example")], false),
+            ([(name: "To", value: "booker@client.example, accounts@client.example, dan.own@icloud.example")], false),
+            ([(name: "To", value: "dan.own@icloud.example")], false),
+          ])
+    func itWentToExactlyTheSamePeople(headers: [(name: String, value: String)], same: Bool) async {
+        #expect((await Self.verdict(["m1": Self.message(headers: headers)]) != .notInSent) == same)
     }
 
-    @Test("a sent message says whether Gmail dated it to a whole second, and a draft or an undated one says nothing",
-          arguments: [("1794506400000", ["SENT"], true), ("1794506400250", ["SENT"], false),
-                      (nil, ["SENT"], nil), ("1794506400250", ["DRAFT"], nil)] as [(String?, [String], Bool?)])
-    func aSentMessageSaysWhetherItsMomentIsAWholeSecond(internalDate: String?, labels: [String], isWhole: Bool?) async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: [
-            "m1": Self.message("m1", labels: labels, at: internalDate),
-        ])
-
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, within: nil, recorded: .none,
-                                                 from: mailbox)
-
-        #expect(reading.candidates.map(\.datedToAWholeSecond) == [isWhole])
+    @Test("a send that named nobody matches no message")
+    func aSendToNobodyMatchesNothing() async {
+        #expect(await Self.verdict(Self.mail(to: ["", " "]), ["m1": Self.message()]) == .notInSent)
     }
 
-    @Test("a correction left as a draft, or sent to somebody else, finds nothing",
-          arguments: ["draft", "somebody else"])
-    func adraftOrAnotherAddresseeIsNotTheCorrection(shape: String) async {
-        let message = shape == "draft"
-            ? Self.message("c1", labels: ["DRAFT"], at: Self.later)
-            : Self.message("c1", labels: ["SENT"], at: Self.later, headers: [("To", "dan.own@icloud.example")])
-        let mailbox = FakeMailbox(ids: ["c1"], messages: ["c1": message])
+    @Test("the ten minutes open with the whole second a send began in, and close ten minutes after it began, for every kind",
+          arguments: SentMatchKind.allCases, [(-1, false), (0, true), (600_750, true), (600_751, false)])
+    func theTenMinutesOpenOnTheWholeSecond(kind: SentMatchKind, edge: (milliseconds: Int, isInside: Bool)) async {
+        let mail = Self.mail(kind, .asSent("A subject"), begunAt: Self.begun.addingTimeInterval(0.75))
+        let moment = Self.begun.addingTimeInterval(Double(edge.milliseconds) / 1_000)
 
-        let reading = await SentFolderMatch.readCorrection(number: 1_123, addressedTo: Self.client,
-                                                           within: SentFolderMatch.window(from: Self.attemptBegan), recorded: .none, from: mailbox)
+        let verdict = await Self.verdict(mail, ["m1": Self.message(at: moment, subject: "A subject")])
 
-        #expect(reading.verdict == .noSentMessage)
+        #expect((verdict != .notInSent) == edge.isInside)
     }
 
-    // MARK: asked about nobody, as the probe asks (ovation#41)
+    @Test("a send that asked for a thread is found only in it, and one that asked for none is found in any")
+    func theThreadAskedForIsHeldTo() async {
+        let messages = ["m1": Self.message()]
 
-    @Test("with the addressee not judged a sent message's recipients are still read, and a draft's never are")
-    func recipientsAreReadWhoeverIsAskedAbout() async {
-        let mailbox = FakeMailbox(ids: ["m1", "m2", "d1"], messages: [
-            "m1": Self.message("m1", labels: ["SENT"], at: Self.later),
-            "m2": Self.message("m2", labels: ["SENT"], headers: nil),
-            "d1": Self.message("d1", labels: ["DRAFT"], headers: nil),
-        ])
-
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, within: nil, recorded: .none, from: mailbox)
-
-        #expect(reading.candidates.map(\.recipientsRead) == [true, false, nil])
-        #expect(reading.candidates.map(\.addressedAsTheSendWas) == [nil, nil, nil])
-        #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_592_800)),
-                "the earlier message has no recipient that can be read, so it is not the send")
+        #expect(await Self.verdict(Self.mail(into: "thread-other"), messages) == .notInSent)
+        #expect(await Self.verdict(Self.mail(into: "thread-own"), messages) != .notInSent)
+        #expect(await Self.verdict(Self.mail(), messages) != .notInSent)
     }
 
-    @Test("with the addressee not judged a sent message with no recipient that can be read is refused by name, as it is for a client")
-    func unreadableRecipientsAreRefusedWhoeverIsAskedAbout() async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], headers: nil)])
+    @Test("a message a row already holds, by Gmail's id or by its Message-ID, is that row's")
+    func aRecordedMessageIsNotFoundAgain() async {
+        let messages = ["m1": Self.message()]
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .notJudged, within: nil, recorded: .none, from: mailbox).verdict
-            == .couldNotDetermine(.recipientsMissing(messageID: "m1")))
+        #expect(await Self.verdict(Self.mail(recorded: ["m1"]), messages) == .notInSent)
+        #expect(await Self.verdict(Self.mail(messageIDs: ["<m1@messages.example>"]), messages) == .notInSent)
     }
 
-    @Test("a send to the client beside one whose recipients cannot be read still establishes the send")
-    func asendToTheClientOutweighsAnUnreadableOne() async {
-        let mailbox = FakeMailbox(ids: ["m1", "m2"], messages: [
-            "m1": Self.message("m1", labels: ["SENT"], headers: nil),
-            "m2": Self.message("m2", labels: ["SENT"]),
-        ])
+    @Test("a message sent near then that no id tells apart leaves the send unsettled, and Gmail is not asked")
+    func anUnidentifiedMessageNearbyIsADoubt() async {
+        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message()])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .sentByUser(messageID: "m2", at: Date(timeIntervalSince1970: 1_794_506_400)))
+        #expect(await Self.verdict(Self.mail(unidentified: true), in: mailbox) == .cannotTell(.unidentifiedNearby))
+        #expect(await mailbox.queries.isEmpty)
     }
 
-    @Test("a draft is never asked who it was addressed to, so one with nobody typed in is still only a draft")
-    func adraftWithNoRecipientIsStillOnlyADraft() async {
-        let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["DRAFT"], headers: nil)])
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .noSentMessage)
+    @Test("a draft is not the send, and neither is a message carrying both labels", arguments: [["DRAFT"], ["SENT", "DRAFT"]])
+    func aDraftIsNotTheSend(labels: [String]) async {
+        #expect(await Self.verdict(["d1": Self.message("d1", labels: labels)]) == .notInSent)
+        #expect(await Self.verdict(["d1": Self.message("d1", labels: labels, headers: nil)]) == .notInSent)
     }
 
-    @Test("an invoice whose client has no address finds no send in any message")
-    func aclientWithNoAddressMatchesNothing() async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"])])
+    enum Unread: CaseIterable, Sendable {
+        case labels, moment, payload, recipients, addresses
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: .whoTheSendWentTo(ClientAddresses(fields: ["", nil])),
-                                           within: nil, recorded: .none, from: mailbox).verdict == .noSentMessage)
+        var message: String {
+            switch self {
+            case .labels: SentFolderMatchTests.message("m2", labels: nil)
+            case .moment: SentFolderMatchTests.message("m2", at: nil)
+            case .payload: SentFolderMatchTests.message("m2", headers: nil)
+            case .recipients: SentFolderMatchTests.message("m2", headers: [])
+            case .addresses: SentFolderMatchTests.message("m2", headers: [("To", "undisclosed-recipients:;")])
+            }
+        }
+
+        var doubt: SentMailDoubt {
+            switch self {
+            case .labels: .noLabels
+            case .moment: .noMoment
+            case .payload, .recipients, .addresses: .noRecipient
+            }
+        }
     }
 
-    // MARK: sent or a draft (ovation#45)
+    @Test("a message missing what the rule reads leaves the send unsettled, by name, even beside the send's own message",
+          arguments: Unread.allCases, [false, true])
+    func aMessageThatCannotBeJudgedIsADoubt(unread: Unread, besideTheSend: Bool) async {
+        let messages = ["m2": unread.message].merging(besideTheSend ? ["m1": Self.message()] : [:]) { $1 }
 
-    @Test("a message carrying SENT and no DRAFT establishes the send, at the moment Gmail recorded")
-    func asentMessageEstablishesTheSend() async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT", "INBOX"])])
-
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox)
-
-        #expect(reading.verdict == .sentByUser(messageID: "m1", at: Date(timeIntervalSince1970: 1_794_506_400)))
+        #expect(await Self.verdict(messages) == .cannotTell(unread.doubt))
     }
 
-    /// Seen to fail (plan probe 6): a draft carrying the invoice number must not
-    /// establish Sent, whatever else it carries.
-    @Test("an abandoned draft carrying the number does not establish the send")
-    func adraftDoesNotEstablishTheSend() async {
-        let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["DRAFT"])])
-
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox)
-
-        #expect(reading.verdict == .noSentMessage)
-        #expect(reading.candidates == [SentFolderCandidate(messageID: "d1", hasLabelIds: true, carriesSent: false,
-                                                           carriesDraft: true, acceptedAsSent: false,
-                                                           recipientsRead: nil, addressedAsTheSendWas: nil,
-                                                           datedToAWholeSecond: nil)])
+    @Test("no message at all is not in the Sent folder")
+    func nothingFound() async {
+        #expect(await Self.verdict([:]) == .notInSent)
     }
 
-    @Test("a message carrying both SENT and DRAFT is not accepted")
-    func sentAndDraftTogetherIsNotAccepted() async {
-        let mailbox = FakeMailbox(ids: ["d1"], messages: ["d1": Self.message("d1", labels: ["SENT", "DRAFT"])])
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict == .noSentMessage)
+    @Test("two messages that could each be the send settle nothing")
+    func twoThatCouldBeIt() async {
+        #expect(await Self.verdict(["m1": Self.message(), "m2": Self.message("m2")]) == .cannotTell(.severalCouldBeIt))
     }
 
-    /// Seen to fail (plan probe 6): a response without `labelIds` is a named refusal,
-    /// never read as "not a draft".
-    @Test("a message whose response carries no labelIds is refused by name")
-    func missingLabelIdsIsRefused() async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: nil)])
+    @Test("one message two sends could each be is neither's, and two between them settle both")
+    func oneMessageForTwoSends() async throws {
+        let first = Self.mail()
+        let second = Self.mail(begunAt: Self.begun.addingTimeInterval(60))
+        let shared = try #require(try SentFolderMatch.sent("m1", in: Data(Self.message(at: Self.begun.addingTimeInterval(90)).utf8)).get())
+        let early = try #require(try SentFolderMatch.sent("m2", in: Data(Self.message("m2").utf8)).get())
 
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox)
-
-        #expect(reading.verdict == .couldNotDetermine(.labelIdsMissing(messageID: "m1")))
-        #expect(reading.candidates.map(\.hasLabelIds) == [false])
+        #expect(SentFolderMatch.verdicts(for: [(first, .matches([shared])), (second, .matches([shared]))])
+            == [.cannotTell(.couldBeAnotherSend), .cannotTell(.couldBeAnotherSend)])
+        #expect(SentFolderMatch.verdicts(for: [(first, .matches([early, shared])), (second, .matches([shared]))])
+            == [.found(early, weighedAgainst: [first.send]), .found(shared, weighedAgainst: [first.send, second.send])])
     }
 
-    @Test("of several sent messages, the earliest is when the send was established")
-    func theEarliestSentMessageIsTheMoment() async {
-        let mailbox = FakeMailbox(ids: ["late", "early"], messages: [
-            "late": Self.message("late", labels: ["SENT"], at: Self.later),
-            "early": Self.message("early", labels: ["SENT"], at: Self.earlier),
-        ])
+    @Test("more messages than one look reads leave the send unsettled, and none is read")
+    func moreThanOneLookReads() async {
+        let mailbox = FakeMailbox(ids: ["m1"], hasMore: true, messages: ["m1": Self.message()])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .sentByUser(messageID: "early", at: Date(timeIntervalSince1970: 1_794_506_400)))
+        #expect(await Self.verdict(in: mailbox) == .cannotTell(.moreThanOneLookReads))
+        #expect(await mailbox.maxResultsAsked == [SentFolderMatch.candidatesRead])
+        #expect(await mailbox.messagesRead.isEmpty)
     }
 
-    @Test("a sent message beside one with no labelIds still establishes the send")
-    func asentMessageOutweighsAnUnlabelledOne() async {
-        let mailbox = FakeMailbox(ids: ["m1", "m2"], messages: [
-            "m1": Self.message("m1", labels: nil),
-            "m2": Self.message("m2", labels: ["SENT"]),
-        ])
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .sentByUser(messageID: "m2", at: Date(timeIntervalSince1970: 1_794_506_400)))
+    @Test("a Gmail that answered with an error, or could not be read, is never an answer about the send", arguments: [
+        (GmailReadFailure.answered(status: 500), SentMailVerdict.gmailCouldNotBeRead(status: 500)),
+        (.unreadable, .gmailCouldNotBeRead(status: nil)), (.unreachable, .mailboxUnreachable),
+    ])
+    func aFailureIsNotAnAnswer(failure: GmailReadFailure, verdict: SentMailVerdict) async {
+        #expect(await Self.verdict(in: FakeMailbox(ids: [], messages: [:], searchFailure: failure)) == verdict)
+        #expect(await Self.verdict(in: FakeMailbox(ids: ["m1"], messages: [:], messageFailure: failure)) == verdict)
     }
 
-    @Test("a sent message with no moment recorded is refused by name, not dated by guess")
-    func asentMessageWithNoMomentIsRefused() async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": Self.message("m1", labels: ["SENT"], at: nil)])
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .couldNotDetermine(.sentMomentMissing(messageID: "m1")))
-    }
-
-    @Test("no message at all is no sent message")
-    func nothingFoundIsNoSentMessage() async {
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: FakeMailbox(ids: [], messages: [:]))
-
-        #expect(reading.verdict == .noSentMessage)
-        #expect(reading.candidates.isEmpty)
-    }
-
-    @Test("more candidates than one pass reads could not determine, even with a sent one among them")
-    func moreCandidatesThanReadCouldNotDetermine() async {
-        let mailbox = FakeMailbox(ids: ["m1"], hasMore: true,
-                                  messages: ["m1": Self.message("m1", labels: ["SENT"])])
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .couldNotDetermine(.moreCandidatesThanRead))
-    }
-
-    @Test("a search Gmail answers with an error could not determine, never no sent message")
-    func asearchErrorCouldNotDetermine() async {
-        let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 500))
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .couldNotDetermine(.gmailFailed(status: 500)))
-    }
-
-    /// Each its own refusal, never a made up status, so the probe counts them apart.
-    @Test("an answer Gmail gave that could not be read could not determine, named as such")
-    func anunreadableAnswerIsItsOwnRefusal() async {
-        let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .unreadable)
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .couldNotDetermine(.gmailAnswerUnreadable))
-    }
-
-    @Test("a failure that is not one of Gmail's could not determine, named as such")
-    func anunclassedFailureIsItsOwnRefusal() async {
+    @Test("a failure that is not one of Gmail's, and a message that is not readable, are never an answer either")
+    func anUnclassedFailureIsNotAnAnswer() async {
         struct Unclassed: Error {}
         struct ThrowingMailbox: GmailMailboxReading {
             func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage { throw Unclassed() }
             func message(_ id: String) async throws -> Data { throw Unclassed() }
         }
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: ThrowingMailbox()).verdict
-            == .couldNotDetermine(.readingFailed))
+        #expect(await Self.verdict(in: ThrowingMailbox()) == .gmailCouldNotBeRead(status: nil))
+        #expect(await Self.verdict(["m1": "not json"]) == .gmailCouldNotBeRead(status: nil))
     }
 
-    @Test("a message read that fails partway could not determine")
-    func amessageReadErrorCouldNotDetermine() async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: [:], messageFailure: .answered(status: 429))
+    @Test("what is kept of a message found is what the rule reads, and nothing else it says")
+    func onlyWhatTheRuleReadsIsKept() async {
+        let verdict = await Self.verdict(["m1": Self.message(more: ["snippet": "Dear Zzyzx Fictional Ensemble"])])
 
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .couldNotDetermine(.gmailFailed(status: 429)))
-    }
-
-    @Test("a message Gmail returned that is not readable could not determine")
-    func anunreadableMessageCouldNotDetermine() async {
-        let mailbox = FakeMailbox(ids: ["m1"], messages: ["m1": "not json"])
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict
-            == .couldNotDetermine(.unreadableMessage(messageID: "m1")))
-    }
-
-    @Test("a Gmail that cannot be reached at all is said as such, and is not a verdict on the invoice")
-    func anunreachableMailboxIsItsOwnOutcome() async {
-        let mailbox = FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable)
-
-        #expect(await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox).verdict == .mailboxUnreachable)
-    }
-
-    @Test("the search covers Sent and Drafts for the number as Ovation's own subject writes it")
-    func thequeryNamesTheNumberAsTheSubjectDoes() async {
-        let mailbox = FakeMailbox(ids: [], messages: [:])
-
-        _ = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox)
-
-        #expect(await mailbox.queries == [#"{in:sent in:drafts} "Invoice 1123""#])
-        #expect(InvoiceMail.subject(number: 1_123, shoots: ["Spring Gala"]).hasPrefix("Invoice 1123"))
-    }
-
-    @Test("no more messages are read than one pass allows")
-    func readsAreBounded() async {
-        let ids = (1...SentFolderMatch.candidatesRead).map { "m\($0)" }
-        let mailbox = FakeMailbox(ids: ids, messages: Dictionary(uniqueKeysWithValues: ids.map {
-            ($0, Self.message($0, labels: ["DRAFT"]))
-        }))
-
-        _ = await SentFolderMatch.read(number: 1_123, addressedTo: Self.client, within: nil, recorded: .none, from: mailbox)
-
-        #expect(await mailbox.maxResultsAsked == [SentFolderMatch.candidatesRead])
-        #expect(await mailbox.messagesRead.count == SentFolderMatch.candidatesRead)
-    }
-
-    /// The privacy floor's shape rule: what a reading holds about a message is an id
-    /// and booleans, so no subject, address or body can be carried or printed. The
-    /// recipient IS read here, compared with the client's own address and matched,
-    /// and still none of it is in the reading.
-    @Test("a candidate holds an id and booleans, and nothing a message says, its recipients included")
-    func acandidateHoldsNoContent() async throws {
-        let json = #"{"id":"m1","labelIds":["SENT"],"internalDate":"1794506400000","snippet":"Dear Zzyzx Fictional Ensemble","payload":{"headers":[{"name":"To","value":"someone@zzyzxfictional.example"}]}}"#
-        let client = SentFolderAddressee.whoTheSendWentTo(ClientAddresses(fields: ["someone@zzyzxfictional.example"]))
-        let reading = await SentFolderMatch.read(number: 1_123, addressedTo: client,
-                                                 within: nil, recorded: .none, from: FakeMailbox(ids: ["m1"], messages: ["m1": json]))
-
-        #expect(reading.candidates.map(\.addressedAsTheSendWas) == [true],
-                "the recipient was not read, so its absence below proves nothing")
-        let printed = String(describing: reading)
-        #expect(!printed.contains("Zzyzx"))
-        #expect(!printed.contains("zzyzxfictional"))
-        #expect(Mirror(reflecting: try #require(reading.candidates.first)).children.compactMap(\.label)
-            == ["messageID", "hasLabelIds", "carriesSent", "carriesDraft", "acceptedAsSent",
-                "recipientsRead", "addressedAsTheSendWas", "datedToAWholeSecond"])
+        guard case .found = verdict else { Issue.record("\(verdict)"); return }
+        #expect(!String(describing: verdict).contains("Zzyzx"))
     }
 }
 
-/// A mailbox answering from memory, recording what it was asked.
 actor FakeMailbox: GmailMailboxReading {
     private let ids: [String]
     private let hasMore: Bool
@@ -479,5 +296,18 @@ actor FakeMailbox: GmailMailboxReading {
         if let messageFailure { throw messageFailure }
         guard let json = messages[id] else { throw GmailReadFailure.answered(status: 404) }
         return Data(json.utf8)
+    }
+}
+
+extension SentMailToFind {
+    func asGmailHoldsIt(_ id: String = "m1", at moment: Date, thread: String? = nil,
+                        messageID: String? = nil) -> SentMailFound {
+        let said: String
+        switch subject {
+        case .asSent(let subject): said = subject
+        case .naming(let shoots), .notKept(let shoots): said = SentSubject.invoice(number, shoots: shoots)
+        }
+        return SentMailFound(gmailMessageID: id, at: moment, threadID: thread, messageID: messageID, subject: said,
+                             recipients: recipients)
     }
 }

@@ -61,6 +61,8 @@ enum ProbeList: CaseIterable {
     }
 
     var isAResend: Bool { self == .reminded || self == .copied }
+
+    var kind: SentMatchKind? { SentMatchKind.allCases.first { $0.list == self } }
 }
 
 extension SentMatchKind {
@@ -82,11 +84,12 @@ extension SentMatchKind {
         }
     }
 
-    var subjectBeginnings: [String] {
+    var singular: String {
         switch self {
-        case .firstSend, .correction: []
-        case .reminder: [SentSubject.reply(to: ""), SentSubject.reminder("")]
-        case .copy: [SentSubject.copy("")]
+        case .firstSend: "first send"
+        case .correction: "correction"
+        case .reminder: "reminder"
+        case .copy: "copy"
         }
     }
 }
@@ -141,8 +144,8 @@ extension GivenLists {
                     return "Invoice \(number) cannot be both known not sent and in \(list.flag)."
                 }
                 if !list.isAResend, !firstSends.insert(number).inserted {
-                    return "Invoice \(number) was corrected, so it cannot also be in --ovation, which shows a "
-                        + "correction's search finds nothing for an invoice never corrected."
+                    return "Invoice \(number) was corrected, so it cannot also be in --ovation, which shows that "
+                        + "looking for a correction finds nothing for an invoice never corrected."
                 }
             }
         }
@@ -180,100 +183,195 @@ func mailbox(environment: [String: String]) -> Result<any GmailMailboxReading, R
 }
 
 struct FixtureMailbox: GmailMailboxReading {
-    enum Search: Sendable {
-        case found(ids: [String], hasMore: Bool)
-        case fails(GmailReadFailure)
+    struct Held: Sendable {
+        let id: String
+        let answer: Data
+        let labels: [String]?
+        let at: TimeInterval?
+        let subject: String
+        let pdf: String?
+        let hiddenFromTheProbe: Bool
+        let hiddenFromTheApp: Bool
 
-        init(_ value: [String: Any]) {
-            switch value["fail"] {
-            case let status as Int: self = .fails(.answered(status: status))
-            case let word as String where word == "unreachable": self = .fails(.unreachable)
-            case let word as String where word == "unreadable": self = .fails(.unreadable)
-            default: self = .found(ids: (value["ids"] as? [String]) ?? [], hasMore: (value["hasMore"] as? Bool) ?? false)
-            }
+        init?(_ id: String, _ value: [String: Any]) {
+            guard let message = value["message"] as? [String: Any],
+                  let answer = try? JSONSerialization.data(withJSONObject: message) else { return nil }
+            self.id = id
+            self.answer = answer
+            labels = message["labelIds"] as? [String]
+            at = SentFolderMatch.moment(of: message)?.timeIntervalSince1970
+            subject = SentFolderMatch.header("Subject", of: message) ?? ""
+            pdf = value["pdf"] as? String
+            hiddenFromTheProbe = value["hiddenFrom"] as? String == "probe"
+            hiddenFromTheApp = value["hiddenFrom"] as? String == "app"
+        }
+
+        func matches(_ query: String) -> Bool {
+            let isTheAppsSearch = query.contains("filename:")
+            if isTheAppsSearch ? hiddenFromTheApp : hiddenFromTheProbe { return false }
+            let folders = isTheAppsSearch ? ["SENT"] : ["SENT", "DRAFT"]
+            if let labels, folders.allSatisfy({ !labels.contains($0) }) { return false }
+            guard let quoted = query.split(separator: "\"").dropFirst().first.map(String.init) else { return false }
+            guard isTheAppsSearch else { return subject.localizedCaseInsensitiveContains(quoted) }
+            guard let after = Self.seconds("after:", in: query), let before = Self.seconds("before:", in: query),
+                  pdf == quoted else { return false }
+            return at.map { after <= $0 && $0 < before } ?? true
+        }
+
+        private static func seconds(_ name: String, in query: String) -> TimeInterval? {
+            query.split(separator: " ").first { $0.hasPrefix(name) }.flatMap { TimeInterval($0.dropFirst(name.count)) }
         }
     }
 
-    let searches: [String: Search]
-    let messages: [String: Data]
+    let held: [Held]
+    let failures: [String: GmailReadFailure]
 
     static func load(_ path: String) -> Result<any GmailMailboxReading, Refusal> {
         guard let data = FileManager.default.contents(atPath: path),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let given = root["messages"] as? [String: [String: Any]] else {
             return .failure(Refusal("COULD NOT RUN: the fixture mailbox at \(path) could not be read."))
         }
-        let given = (root["messages"] as? [String: [String: Any]]) ?? [:]
-        var searches: [String: Search] = [:]
-        for (key, value) in (root["searches"] as? [String: [String: Any]]) ?? [:] {
-            if let number = Int64(key) { searches[SentFolderMatch.query(for: number)] = Search(value) }
+        let held = given.compactMap { Held($0.key, $0.value) }
+        guard held.count == given.count else {
+            return .failure(Refusal("COULD NOT RUN: a message of the fixture mailbox at \(path) could not be read."))
         }
-        for (key, value) in (root["correctionSearches"] as? [String: [String: Any]]) ?? [:] {
-            if let number = Int64(key) { searches[SentFolderMatch.correctionQuery(for: number)] = Search(value) }
+        let failures = ((root["failures"] as? [String: Any]) ?? [:]).mapValues { value -> GmailReadFailure in
+            (value as? Int).map { .answered(status: $0) } ?? .unreachable
         }
-        for (id, value) in (root["resendSearches"] as? [String: [String: Any]]) ?? [:] {
-            guard let message = given[id], let number = (value["number"] as? NSNumber)?.int64Value,
-                  let written = value["subject"] as? String, let since = SentFolderMatch.moment(of: message)
-            else { continue }
-            let lost = asIfItsAnswerWereLost(.reminder, number: number, subject: written, thread: nil,
-                                             to: [], since: since)
-            searches[UnconfirmedResends.query(for: lost)] = Search(value)
-        }
-        return .success(FixtureMailbox(
-            searches: searches,
-            messages: given.compactMapValues { try? JSONSerialization.data(withJSONObject: $0) }))
+        return .success(FixtureMailbox(held: held.sorted { ($0.at ?? 0, $0.id) > ($1.at ?? 0, $1.id) }, failures: failures))
     }
 
     func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {
-        switch searches[query] {
-        case nil: return SentFolderSearchPage(messageIDs: [], hasMore: false)
-        case .fails(let failure): throw failure
-        case .found(let ids, let hasMore):
-            return SentFolderSearchPage(messageIDs: Array(ids.prefix(maxResults)),
-                                        hasMore: hasMore || ids.count > maxResults)
-        }
+        if let failure = failures.first(where: { query.contains($0.key) }) { throw failure.value }
+        let ids = held.filter { $0.matches(query) }.map(\.id)
+        return SentFolderSearchPage(messageIDs: Array(ids.prefix(maxResults)), hasMore: ids.count > maxResults)
     }
 
     func message(_ id: String) async throws -> Data {
-        guard let data = messages[id] else { throw GmailReadFailure.answered(status: 404) }
-        return data
+        guard let found = held.first(where: { $0.id == id }) else { throw GmailReadFailure.answered(status: 404) }
+        return found.answer
     }
-
-    func messageForAResend(_ id: String) async throws -> Data { try await message(id) }
 }
 
-func asIfItsAnswerWereLost(_ kind: SentMatchKind, number: Int64, subject: String, thread: String?,
-                           to recipients: [String], since: Date) -> ResendToCheck {
-    ResendToCheck(kind: kind, row: UUID(), number: number, client: nil, recipients: recipients, subject: subject, since: since,
-                  threadAskedFor: thread, recorded: [], unidentifiedNearby: false, recordedGmailIDs: .none)
-}
-
-struct SentByOvation: Sendable {
-    let id: String
+struct Written: Sendable {
+    let kind: SentMatchKind
     let subject: String
-    let at: Date?
-    let recipients: [String]?
-    let threadID: String?
+    let shoots: String
 
-    init?(_ message: [String: Any], id: String) {
-        guard GmailSentStatus.wasSentByUser(message),
-              let subject = UnconfirmedResends.header("Subject", of: message) else { return nil }
-        self.id = id
+    init?(_ subject: String, about number: Int64) {
+        func shoots(after beginning: String) -> String? {
+            guard subject == beginning || subject.hasPrefix(beginning + ", ") else { return nil }
+            return String(subject.dropFirst(beginning.count))
+        }
+        let invoice = SentSubject.invoice(number, shoots: []), corrected = SentSubject.corrected(number, shoots: [])
+        let readings: [(SentMatchKind, String)] = [
+            (.firstSend, invoice), (.correction, corrected), (.copy, SentSubject.copy(invoice)),
+            (.reminder, SentSubject.reply(to: invoice)), (.reminder, SentSubject.reply(to: corrected)),
+            (.reminder, SentSubject.reminder(invoice)), (.reminder, SentSubject.reminder(corrected)),
+        ]
+        guard let (kind, shoots) = readings.lazy.compactMap({ reading in shoots(after: reading.1).map { (reading.0, $0) } })
+            .first else { return nil }
+        self.kind = kind
         self.subject = subject
-        at = SentFolderMatch.moment(of: message)
-        recipients = SentFolderMatch.recipients(of: message)
-        threadID = (message["threadId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        self.shoots = shoots
     }
 
-    func shootsNamed(on number: Int64) -> String? {
-        for name in [SentSubject.invoice(number, shoots: []), SentSubject.corrected(number, shoots: [])]
-        where subject == name || subject.hasPrefix(name + ", ") {
-            return String(subject.dropFirst(name.count))
+    func subject(ofA kind: SentMatchKind, on number: Int64) -> SentMailToFind.Subject {
+        let invoice = SentSubject.invoice(number, shoots: []) + shoots
+        switch kind {
+        case .firstSend: return .naming(shootsKept: SentSubject.names(in: invoice, invoice: number) ?? [])
+        case .correction: return .asSent(SentSubject.corrected(number, shoots: []) + shoots)
+        case .reminder: return .asSent(SentSubject.reply(to: subject))
+        case .copy: return .asSent(SentSubject.copy(invoice))
         }
-        return nil
     }
 }
 
-struct ResendSearch: Sendable {
+struct Candidate: Sendable {
+    let id: String
+    let hasLabelIds: Bool
+    let carriesSent: Bool
+    let carriesDraft: Bool
+    let takenAsSent: Bool
+    let isDated: Bool
+    let sent: SentMailFound?
+    let written: Written?
+
+    init?(_ id: String, _ answer: Data, about number: Int64) {
+        guard let message = (try? JSONSerialization.jsonObject(with: answer)) as? [String: Any] else { return nil }
+        let labels = GmailSentStatus.labelIds(of: message)
+        self.id = id
+        hasLabelIds = labels != nil
+        carriesSent = labels?.contains("SENT") == true
+        carriesDraft = labels?.contains("DRAFT") == true
+        isDated = SentFolderMatch.moment(of: message) != nil
+        switch SentFolderMatch.sent(id, in: answer) {
+        case .success(let found): (sent, takenAsSent) = (found, found != nil)
+        case .failure(.doubt(.noMoment)), .failure(.doubt(.noRecipient)): (sent, takenAsSent) = (nil, true)
+        case .failure: (sent, takenAsSent) = (nil, false)
+        }
+        written = SentFolderMatch.header("Subject", of: message).flatMap { Written($0, about: number) }
+    }
+
+    func isA(_ kind: SentMatchKind) -> Bool { takenAsSent && written?.kind == kind }
+}
+
+struct FolderSearch: Sendable {
+    static let messagesRead = 50
+
+    let list: ProbeList
+    let number: Int64
+    let candidates: [Candidate]
+    let cutShort: Bool
+
+    static func read(_ list: ProbeList, number: Int64,
+                     from reader: any GmailMailboxReading) async -> Result<FolderSearch, Refusal> {
+        do {
+            let page = try await reader.search(#"{in:sent in:drafts} "Invoice \#(number)""#, maxResults: messagesRead)
+            var candidates: [Candidate] = []
+            for id in page.messageIDs {
+                guard let candidate = Candidate(id, try await reader.message(id), about: number) else {
+                    return .failure(Refusal("Gmail's answer for message \(id) could not be read"))
+                }
+                candidates.append(candidate)
+            }
+            return .success(FolderSearch(list: list, number: number, candidates: candidates, cutShort: page.hasMore))
+        } catch GmailReadFailure.answered(let status) {
+            return .failure(Refusal("Gmail answered with error \(status)"))
+        } catch {
+            return .failure(Refusal("Gmail could not be reached, or would not let the probe read"))
+        }
+    }
+
+    func held(before moment: Date) -> (written: Written, thread: String?)? {
+        candidates.filter { $0.isA(.firstSend) || $0.isA(.correction) }
+            .compactMap { candidate in candidate.sent.flatMap { sent in candidate.written.map { (sent, $0) } } }
+            .filter { $0.0.at <= moment }
+            .max { $0.0.at < $1.0.at }
+            .map { ($0.1, $0.0.threadID) }
+    }
+}
+
+func asIfItsAnswerWereLost(_ kind: SentMatchKind, number: Int64, naming written: Written, thread: String?,
+                           like sent: SentMailFound) -> SentMailToFind {
+    SentMailToFind(kind: kind, send: UUID(), number: number, subject: written.subject(ofA: kind, on: number),
+                   recipients: sent.recipients, begunAt: sent.at, threadAskedFor: kind == .reminder ? thread : nil,
+                   messageIDsRecorded: [], unidentifiedNearby: false, recordedGmailIDs: .none)
+}
+
+func theAppsVerdict(on mail: SentMailToFind,
+                    from reader: any GmailMailboxReading) async -> Result<SentMailVerdict, Refusal> {
+    let verdict = SentFolderMatch.verdicts(for: [(mail, await SentFolderMatch.read(mail, from: reader))])[0]
+    switch verdict {
+    case .gmailCouldNotBeRead(let status?): return .failure(Refusal("Gmail answered with error \(status)"))
+    case .gmailCouldNotBeRead: return .failure(Refusal("Gmail's answer could not be read"))
+    case .mailboxUnreachable: return .failure(Refusal("Gmail could not be reached, or would not let the probe read"))
+    case .found, .notInSent, .cannotTell: return .success(verdict)
+    }
+}
+
+struct FoundAgain: Sendable {
     enum Outcome: Equatable, Sendable {
         case found, missed
         case notJudged(String)
@@ -289,95 +387,85 @@ struct ResendSearch: Sendable {
     static let cutShort = "whose list of messages was cut short"
     static let nothingToCompare = "with no earlier send to compare it with"
 
-    static func read(_ kind: SentMatchKind, number: Int64,
-                     from reader: any GmailMailboxReading) async -> Result<ResendSearch, Refusal> {
-        var search = ResendSearch(kind: kind, number: number)
-        do {
-            let page = try await reader.search(SentFolderMatch.query(for: number),
-                                               maxResults: SentFolderMatch.candidatesRead)
-            var sent: [SentByOvation] = []
-            for id in page.messageIDs {
-                let answer = try JSONSerialization.jsonObject(with: await reader.messageForAResend(id))
-                if let message = (answer as? [String: Any]).flatMap({ SentByOvation($0, id: id) }) { sent.append(message) }
-            }
-            var compared = 0
-            for resend in sent where kind.subjectBeginnings.contains(where: resend.subject.hasPrefix) {
-                search.inSent.append(resend.id)
-                guard let at = resend.at, let recipients = resend.recipients else {
-                    compared += 1
-                    search.whyNot.append((resend.id, resend.at == nil ? "Gmail gave it no date"
-                        : "it carries no recipient that can be read"))
-                    continue
-                }
-                guard let lost = lost(kind, number: number, to: recipients, since: at, among: sent) else {
-                    search.whyNot.append((resend.id, "no earlier send of the invoice was read to compare it with"))
-                    continue
-                }
+    static func read(_ kind: SentMatchKind, in folder: FolderSearch,
+                     from reader: any GmailMailboxReading) async -> Result<FoundAgain, Refusal> {
+        var search = FoundAgain(kind: kind, number: folder.number)
+        var compared = 0
+        for candidate in folder.candidates where candidate.isA(kind) {
+            search.inSent.append(candidate.id)
+            guard let sent = candidate.sent, let written = candidate.written else {
                 compared += 1
-                let reading = await UnconfirmedResends.read(lost, from: reader)
-                switch UnconfirmedResends.verdicts(for: [(lost, reading)])[0] {
-                case .found(_, _, _, resend.id, _): search.foundAgain.append(resend.id)
-                case .found: search.whyNot.append((resend.id, "the app's own search settled on another message"))
-                case .cannotTell(let why): search.whyNot.append((resend.id, why))
-                case .gmailCouldNotBeRead(let why): return .failure(Refusal(why))
-                case .mailboxUnreachable: return .failure(Refusal("Gmail could not be reached"))
+                search.whyNot.append((candidate.id, candidate.isDated ? "it carries no recipient that can be read"
+                    : "Gmail gave it no date"))
+                continue
+            }
+            let isItsOwn = kind == .firstSend || kind == .correction
+            guard let held = isItsOwn ? (written, nil) : folder.held(before: sent.at) else {
+                search.whyNot.append((candidate.id, "no earlier send of the invoice was read to compare it with"))
+                continue
+            }
+            compared += 1
+            let mail = asIfItsAnswerWereLost(kind, number: folder.number, naming: held.written, thread: held.thread,
+                                             like: sent)
+            switch await theAppsVerdict(on: mail, from: reader) {
+            case .failure(let refusal): return .failure(refusal)
+            case .success(.found(let found, _)) where found.gmailMessageID == candidate.id:
+                search.foundAgain.append(candidate.id)
+            case .success(.found): search.whyNot.append((candidate.id, "the app's own search settled on another message"))
+            case .success(.cannotTell(let doubt)): search.whyNot.append((candidate.id, doubt.rawValue))
+            case .success: search.whyNot.append((candidate.id, "the app's own search did not find it"))
+            }
+        }
+        if compared > 0, search.foundAgain.count == compared {
+            search.outcome = .found
+        } else if folder.cutShort {
+            search.outcome = .notJudged(cutShort)
+        } else if !search.inSent.isEmpty, compared == 0 {
+            search.outcome = .notJudged(nothingToCompare)
+        }
+        return .success(search)
+    }
+}
+
+struct Mistaken: Sendable {
+    var neverSent: [Int64] = []
+    var forAnotherKind: [Int64] = []
+
+    static func read(_ folder: [FolderSearch], from reader: any GmailMailboxReading) async -> Result<Mistaken, Refusal> {
+        var mistaken = Mistaken()
+        let all = folder.flatMap { search in search.candidates.map { (search, $0) } }
+        for search in folder where search.list == .notSent {
+            for (_, candidate) in all {
+                guard let sent = candidate.sent, let written = candidate.written else { continue }
+                let mail = asIfItsAnswerWereLost(.firstSend, number: search.number, naming: written, thread: nil, like: sent)
+                switch await theAppsVerdict(on: mail, from: reader) {
+                case .failure(let refusal): return .failure(refusal)
+                case .success(.notInSent): continue
+                case .success: if !mistaken.neverSent.contains(search.number) { mistaken.neverSent.append(search.number) }
                 }
             }
-            if compared > 0, search.foundAgain.count == compared {
-                search.outcome = .found
-            } else if page.hasMore {
-                search.outcome = .notJudged(cutShort)
-            } else if !search.inSent.isEmpty, compared == 0 {
-                search.outcome = .notJudged(nothingToCompare)
+        }
+        for (search, candidate) in all where search.list != .notSent {
+            guard let sent = candidate.sent, let written = candidate.written else { continue }
+            for kind in SentMatchKind.allCases where kind != written.kind {
+                let mail = asIfItsAnswerWereLost(kind, number: search.number, naming: written, thread: sent.threadID,
+                                                 like: sent)
+                switch await theAppsVerdict(on: mail, from: reader) {
+                case .failure(let refusal): return .failure(refusal)
+                case .success(.found(let found, _)):
+                    let wasNeverSent = kind == .correction && search.list == .ovation
+                    guard found.gmailMessageID == candidate.id || wasNeverSent,
+                          !mistaken.forAnotherKind.contains(search.number) else { continue }
+                    mistaken.forAnotherKind.append(search.number)
+                case .success: continue
+                }
             }
-            return .success(search)
-        } catch {
-            return .failure(Refusal("Gmail could not be read"))
         }
-    }
-
-    private static func lost(_ kind: SentMatchKind, number: Int64, to recipients: [String], since: Date,
-                             among sent: [SentByOvation]) -> ResendToCheck? {
-        let versions = sent.compactMap { message -> (shoots: String, at: Date, message: SentByOvation)? in
-            guard let shoots = message.shootsNamed(on: number), let at = message.at, at <= since else { return nil }
-            return (shoots, at, message)
-        }
-        guard let held = versions.max(by: { $0.at < $1.at }) else { return nil }
-        let isACopy = kind == .copy
-        return asIfItsAnswerWereLost(
-            kind, number: number,
-            subject: isACopy ? SentSubject.copy(SentSubject.invoice(number, shoots: []) + held.shoots)
-                : SentSubject.reply(to: held.message.subject),
-            thread: isACopy ? nil : held.message.threadID, to: recipients, since: since)
-    }
-}
-
-func failedToRead(_ verdict: SentFolderVerdict) -> String? {
-    switch verdict {
-    case .mailboxUnreachable: return "Gmail could not be reached, or would not let the probe read"
-    case .couldNotDetermine(.gmailFailed(let status)): return "Gmail answered with error \(status)"
-    case .couldNotDetermine(.gmailAnswerUnreadable): return "Gmail's answer to a search could not be read"
-    case .couldNotDetermine(.readingFailed): return "the reading failed outside Gmail's own errors"
-    case .couldNotDetermine(.unreadableMessage(let id)): return "Gmail's answer for message \(id) could not be read"
-    case .sentByUser, .noSentMessage, .couldNotDetermine: return nil
-    }
-}
-
-func cameTo(_ verdict: SentFolderVerdict) -> String {
-    switch verdict {
-    case .sentByUser: "sent"
-    case .noSentMessage: "not sent"
-    case .couldNotDetermine(.labelIdsMissing): "could not determine (a candidate has no labelIds)"
-    case .couldNotDetermine(.sentMomentMissing): "could not determine (a sent candidate has no internalDate)"
-    case .couldNotDetermine(.moreCandidatesThanRead): "could not determine (more matches than it reads in one pass)"
-    case .couldNotDetermine(.recipientsMissing): "could not determine (a sent candidate has no recipient it can read)"
-    case .couldNotDetermine, .mailboxUnreachable: "nothing (Gmail could not be read)"
+        return .success(mistaken)
     }
 }
 
 func yes(_ value: Bool) -> String { value ? "yes" : "no" }
-
-func read(_ value: Bool?) -> String { value.map(yes) ?? "not asked" }
 
 func list(_ numbers: [Int64]) -> String { list(numbers.map { String($0) }) }
 
@@ -421,58 +509,27 @@ func recordThePass(for kind: SentMatchKind, met marks: Set<SentMatchMark>, in do
         && readBack.trimmingCharacters(in: .whitespacesAndNewlines) == written
 }
 
-struct FolderSearch: Sendable {
-    let list: ProbeList
-    let forItsCorrection: Bool
-    let reading: SentFolderReading
-
-    var number: Int64 { reading.number }
-    var acceptsASentMessage: Bool { reading.candidates.contains(where: \.acceptedAsSent) }
-    var isSettledByTheApp: Bool {
-        if case .sentByUser = reading.verdict { return true }
-        return false
-    }
-
-    static func read(_ list: ProbeList, number: Int64, forItsCorrection: Bool,
-                     from reader: any GmailMailboxReading) async -> Result<FolderSearch, Refusal> {
-        let reading = forItsCorrection
-            ? await SentFolderMatch.readCorrection(number: number, addressedTo: .notJudged, within: nil,
-                                                   recorded: .none, from: reader)
-            : await SentFolderMatch.read(number: number, addressedTo: .notJudged, within: nil,
-                                         recorded: .none, from: reader)
-        if let failure = failedToRead(reading.verdict) { return .failure(Refusal(failure)) }
-        return .success(FolderSearch(list: list, forItsCorrection: forItsCorrection, reading: reading))
-    }
-}
-
 struct Judgment {
     let lists: GivenLists
     let folder: [FolderSearch]
-    let resends: [ResendSearch]
+    let foundAgain: [FoundAgain]
+    let mistaken: Mistaken
 
     var measured: [SentMatchKind] {
         SentMatchKind.allCases.filter { $0 == .firstSend || !(lists[$0.list] ?? []).isEmpty }
     }
 
-    var candidates: [SentFolderCandidate] { folder.flatMap(\.reading.candidates) }
+    var candidates: [Candidate] {
+        var seen = Set<String>()
+        return folder.flatMap(\.candidates).filter { seen.insert($0.id).inserted }
+    }
 
     var short: [ProbeList] { ProbeList.needed.filter { (lists[$0] ?? []).count < $0.fewestCases } }
 
-    var draftsSeen: Int { candidates.filter(\.carriesDraft).count }
-
-    var momentsOfSentCandidates: [Bool] {
-        let sent = candidates.compactMap { found in found.datedToAWholeSecond.map { (found.messageID, $0) } }
-        return Array(Dictionary(sent, uniquingKeysWith: { first, _ in first }).values)
-    }
-
-    func firstSends(_ list: ProbeList) -> [FolderSearch] {
-        folder.filter { !$0.forItsCorrection && $0.list == list }
-    }
-
     enum Standing { case met, missed, unmeasured }
 
-    func resendStanding(_ kind: SentMatchKind) -> (standing: Standing, detail: String) {
-        let asked = resends.filter { $0.kind == kind }
+    func standing(_ kind: SentMatchKind) -> (standing: Standing, detail: String) {
+        let asked = foundAgain.filter { $0.kind == kind }
         let missed = asked.filter { $0.outcome == .missed }.map(\.number)
         let notJudged = asked.compactMap { search -> String? in
             guard case .notJudged(let why) = search.outcome else { return nil }
@@ -488,37 +545,37 @@ struct Judgment {
             (isMet ? .met : short, detail)
         }
         switch mark {
-        case .found:
-            let missed = firstSends(.ovation).filter { !$0.isSettledByTheApp }.map(\.number)
-            return judged(missed.isEmpty, "missed: \(list(missed))")
+        case .found: return standing(.firstSend)
+        case .correctionFound: return standing(.correction)
+        case .reminderFound: return standing(.reminder)
+        case .copyFound: return standing(.copy)
         case .noFalsePositives:
-            let accepted = firstSends(.notSent).filter(\.acceptsASentMessage).map(\.number)
-            return judged(accepted.isEmpty, "accepted as sent: \(list(accepted))")
+            return judged(mistaken.neverSent.isEmpty, "taken for a send that never went: \(list(mistaken.neverSent))")
+        case .kindsToldApart:
+            return judged(mistaken.forAnotherKind.isEmpty,
+                          "an email taken for one of another kind: \(list(mistaken.forAnotherKind))")
         case .draftsRefused:
-            let accepted = candidates.filter { $0.carriesDraft && $0.acceptedAsSent }.map(\.messageID)
+            let accepted = candidates.filter { $0.carriesDraft && $0.takenAsSent }.map(\.id)
             return judged(accepted.isEmpty, "accepted: \(list(accepted))")
         case .draftsSeen:
-            return judged(draftsSeen > 0, draftsSeen > 0
-                ? "\(draftsSeen)" : "no candidate carried DRAFT; make the draft control and run again", otherwise: .unmeasured)
+            let seen = candidates.filter(\.carriesDraft).count
+            return judged(seen > 0, seen > 0
+                ? "\(seen)" : "no message carried DRAFT; make the draft control and run again", otherwise: .unmeasured)
         case .labelsPresent:
-            let without = candidates.filter { !$0.hasLabelIds }.map(\.messageID)
+            let without = candidates.filter { !$0.hasLabelIds }.map(\.id)
             return judged(without.isEmpty, "without labelIds: \(list(without))")
         case .recipientsPresent:
-            let without = candidates.filter { $0.recipientsRead == false }.map(\.messageID)
+            let without = candidates.filter { $0.takenAsSent && $0.isDated && $0.sent == nil }.map(\.id)
             return judged(without.isEmpty, "sent with no recipient it could read: \(list(without))")
+        case .replyDetailsPresent:
+            let without = candidates.filter { candidate in
+                guard candidate.isA(.firstSend) || candidate.isA(.correction), let sent = candidate.sent else { return false }
+                return sent.threadID == nil || sent.messageID == nil
+            }
+            return judged(without.isEmpty, "sent with no thread or no Message-ID: \(list(without.map(\.id)))")
         case .enoughCases:
             let gaps = short.map { "\((lists[$0] ?? []).count) of \($0.fewestCases) \($0.title)" }
             return judged(gaps.isEmpty, gaps.isEmpty ? "all" : gaps.joined(separator: "; "), otherwise: .unmeasured)
-        case .correctionFound:
-            let missed = folder.filter { $0.list == .corrected && !$0.isSettledByTheApp }.map(\.number)
-            return judged(missed.isEmpty, "missed: \(list(missed))")
-        case .correctionToldApart:
-            let confused = folder
-                .filter { $0.forItsCorrection && $0.list != .corrected && $0.acceptsASentMessage }.map(\.number)
-            return judged(confused.isEmpty,
-                          "never corrected, yet the correction search accepted a message as sent: \(list(confused))")
-        case .reminderFound: return resendStanding(.reminder)
-        case .copyFound: return resendStanding(.copy)
         }
     }
 }
@@ -526,18 +583,16 @@ struct Judgment {
 func whatEachSearchRead(_ judgment: Judgment) -> [String] {
     var out: [String] = []
     for search in judgment.folder {
-        let heading = search.forItsCorrection ? "CORRECTION SEARCH, \(search.list.title)" : search.list.title
-        out.append("\(heading) \(search.number): \(search.reading.candidates.count) candidates; "
-            + "with the addressee not judged, the reading came to: \(cameTo(search.reading.verdict))")
-        for candidate in search.reading.candidates {
-            out.append("  message \(candidate.messageID): labelIds \(yes(candidate.hasLabelIds)), "
+        out.append("\(search.list.title) \(search.number): \(search.candidates.count) messages name it")
+        for candidate in search.candidates {
+            out.append("  message \(candidate.id): labelIds \(yes(candidate.hasLabelIds)), "
                 + "SENT \(yes(candidate.carriesSent)), DRAFT \(yes(candidate.carriesDraft)), "
-                + "accepted as sent \(yes(candidate.acceptedAsSent)), "
-                + "recipients read \(read(candidate.recipientsRead))")
+                + "taken as sent \(yes(candidate.takenAsSent)), "
+                + "worded as \(candidate.written.map { "a " + $0.kind.singular } ?? "no email Ovation writes")")
         }
     }
-    for search in judgment.resends {
-        out.append("\(search.kind.list.title) \(search.number): \(search.inSent.count) in Sent, "
+    for search in judgment.foundAgain {
+        out.append("\(search.kind.list.title) \(search.number): \(search.kind.plural) in Sent \(search.inSent.count), "
             + "found again by the app's own search: \(list(search.foundAgain))")
         for (id, why) in search.whyNot { out.append("  message \(id): not found again, because \(why)") }
     }
@@ -569,35 +624,29 @@ func run() async -> Never {
     }
 
     var folder: [FolderSearch] = []
-    for list in ProbeList.needed {
+    var foundAgain: [FoundAgain] = []
+    for list in ProbeList.allCases {
         for number in lists[list] ?? [] {
-            switch await FolderSearch.read(list, number: number, forItsCorrection: false, from: reader) {
-            case .success(let search): folder.append(search)
+            let search: FolderSearch
+            switch await FolderSearch.read(list, number: number, from: reader) {
+            case .success(let read): search = read
             case .failure(let refusal): stopped(refusal, reading: "invoice \(number)")
             }
-        }
-    }
-    if !(lists[.corrected] ?? []).isEmpty {
-        for list in [ProbeList.corrected] + ProbeList.needed {
-            for number in lists[list] ?? [] {
-                switch await FolderSearch.read(list, number: number, forItsCorrection: true, from: reader) {
-                case .success(let search): folder.append(search)
-                case .failure(let refusal): stopped(refusal, reading: "the correction to invoice \(number)")
-                }
+            folder.append(search)
+            guard let kind = list.kind else { continue }
+            switch await FoundAgain.read(kind, in: search, from: reader) {
+            case .success(let read): foundAgain.append(read)
+            case .failure(let refusal): stopped(refusal, reading: "the \(kind.singular) of invoice \(number)")
             }
         }
     }
-    var resends: [ResendSearch] = []
-    for kind in [SentMatchKind.reminder, .copy] {
-        for number in lists[kind.list] ?? [] {
-            switch await ResendSearch.read(kind, number: number, from: reader) {
-            case .success(let search): resends.append(search)
-            case .failure(let refusal): stopped(refusal, reading: "the \(kind.rawValue) of invoice \(number)")
-            }
-        }
+    let mistaken: Mistaken
+    switch await Mistaken.read(folder, from: reader) {
+    case .success(let read): mistaken = read
+    case .failure(let refusal): stopped(refusal, reading: "what each email must not be taken for")
     }
 
-    let judgment = Judgment(lists: lists, folder: folder, resends: resends)
+    let judgment = Judgment(lists: lists, folder: folder, foundAgain: foundAgain, mistaken: mistaken)
     var out = whatEachSearchRead(judgment)
 
     out.append("Given")
@@ -630,21 +679,12 @@ func run() async -> Never {
     }
 
     out.append("Reported, not judged")
-    let firstSearches = folder.filter { !$0.forItsCorrection }
-    let several = firstSearches.filter { $0.reading.candidates.filter(\.acceptedAsSent).count > 1 }.map(\.number)
-    let tooMany = firstSearches.filter { $0.reading.verdict == .couldNotDetermine(.moreCandidatesThanRead) }
-        .map(\.number)
-    out.append("  numbers with more than one candidate accepted as sent: \(list(several))")
-    out.append("  numbers with more matches than the app reads in one pass: \(list(tooMany))")
-    let moments = judgment.momentsOfSentCandidates
-    out.append("  sent candidates Gmail dated to a fraction of a second: "
-        + "\(moments.filter { !$0 }.count) of \(moments.count)")
-    out.append("  who each first send and correction went to, and when it began: the app also counts only a "
-        + "message to an address that send went to, within ten minutes of it, and the probe knows neither")
-    if !resends.isEmpty {
-        out.append("  who each reminder and copy went to, and when it began: taken from the message itself, "
-            + "so not checked")
-    }
+    let sent = judgment.candidates.compactMap(\.sent)
+    out.append("  numbers named by more messages than the probe reads: \(list(folder.filter(\.cutShort).map(\.number)))")
+    out.append("  sent messages Gmail dated to a fraction of a second: "
+        + "\(sent.filter { $0.at.timeIntervalSince1970.truncatingRemainder(dividingBy: 1) != 0 }.count) of \(sent.count)")
+    out.append("  who each email went to, when it began, and the shoots a first send or a correction names: taken from "
+        + "the message itself, so not checked against what Ovation holds")
 
     let code: ProbeExit
     if !missed.isEmpty {

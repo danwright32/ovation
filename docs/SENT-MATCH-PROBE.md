@@ -23,7 +23,9 @@ opens one more search, and any of them can wait for a later run.
 1. In Ovation, with sending set to your test address, send a second test invoice. Invoice 1123 is
    the first one.
 2. In Gmail, start a new email with the subject `Invoice 1123`, and leave it unsent as a draft.
-3. For reminders: send a reminder on a test invoice that has been sent and still has money owing.
+3. For reminders: send one reminder on a test invoice that has been sent and still has money owing.
+   Send only one, because Ovation cannot tell two reminders of one invoice sent within ten minutes of
+   each other apart, and the probe counts that as a miss.
 4. For corrections: send a third test invoice, then change it and send the correction. It must be
    a different invoice from the first two, because those have to stay uncorrected.
 
@@ -41,41 +43,49 @@ enough; if it is not, the probe says so, and the next Send in Ovation asks for i
 
 ## What it measures
 
-For each invoice number it is given, the probe runs THE SAME search and THE SAME judgment as the
-app's hourly check, from the same source files, so it measures the feature rather than a neighbor
-of it:
+The app settles all four kinds of email by one rule, in one file, and the probe compiles that same
+file, so it measures the feature rather than a neighbor of it. The rule takes a message in the Sent
+folder for a given send only when all of these hold:
 
-1. Search Gmail with the app's query for that number. The query covers the Sent folder AND the
-   Drafts folder on purpose, so a draft comes back and the judgment has to tell it apart (L181).
-2. Fetch each candidate restricted by Gmail's own `fields` parameter to the message id,
-   `labelIds`, `internalDate` and its To, Cc and Bcc headers. A reminder or a copy is matched on
-   more, so for those Gmail is also asked for the thread id, the Subject and the Message-ID, which
-   are compared and dropped. No snippet and no body reaches the probe.
-3. Judge each candidate with backstage's shared `GmailSentStatus.wasSentByUser`: `SENT` present
-   and `DRAFT` absent, refusing when `labelIds` is missing.
+- it was really sent: Gmail's labels hold `SENT` and not `DRAFT` (backstage's shared
+  `GmailSentStatus.wasSentByUser`);
+- its subject is the one that send went out under;
+- it carries a PDF named as Ovation names that invoice's;
+- it went to exactly the addresses that send went to, no more and no fewer;
+- it is dated within ten minutes of that send beginning;
+- for a reminder sent as a reply, it is in the thread it replied in;
+- no other email Ovation recorded already holds it.
 
-A correction has its own search, `Corrected invoice <number>`, read and judged the same way. A
-reminder or a copy is looked for by its exact subject, its recipients, its ten minutes, its PDF's
-name and, for a reminder, its thread (`UnconfirmedResends`). For each invoice given the probe finds
-the reminder or copy that is in Sent and asks the app's own search to find that same message again.
-What to look for comes from the invoice's own latest send or correction in Sent, a different
-message: the subject by the app's own rule (`SentSubject`), and a reminder's thread. So a reminder
-under another subject, or outside that thread, is a miss.
+Where two messages fit one send, or one message fits two sends, nothing is settled.
 
-**What it does not measure.** The app also ignores a message that did not go to an address the
-lost send went to (ovation#1017), or that went more than ten minutes after that send began. The
-probe is given numbers and reads no store, so it knows neither for a first send or a correction:
-a number it reports as sent is one the app settles only where that message fits the lost send.
-Those two rules are covered by `OvationTests/SentFolderMatchTests.swift`. For a reminder or a copy,
-who it went to and when it began are taken from the very message being looked for, so a difference
-between what Ovation recorded and what Gmail returns in either would not show. The probe says so in
-its own output; `OvationTests/UnconfirmedResendTests.swift` covers both. A lost send itself is
-also not measured, because every send the probe reads went normally; that is covered by
-`OvationTests/SentFolderCheckTests.swift` over a stand in for Gmail.
+For each invoice number it is given, the probe:
+
+1. Searches the Sent folder AND the Drafts folder for `Invoice <number>`, and reads up to 50
+   messages. This search is the probe's own and only collects what there is to judge, so a draft
+   comes back and has to be told apart (L181).
+2. Fetches each message restricted by Gmail's own `fields` parameter to its id, thread id,
+   `labelIds`, `internalDate` and its To, Cc, Bcc, Subject and Message-ID headers, which is what the
+   app asks for. No snippet and no body reaches the probe.
+3. Takes each email Ovation sent, supposes its answer was lost, and hands that send to the app's own
+   search and judgment, which have to come back with that same message.
+4. Supposes a send that never happened, and hands that over too: a first send of a number that
+   never went, at the time and to the address of each real email, and a send of each other kind at
+   the time and to the address of each real email. None may be found.
+
+What a reminder or a copy is looked for by comes from the invoice's own latest send or correction in
+Sent, a different message: the subject by the app's own rule (`SentSubject`), and a reminder's thread.
+So a reminder under another subject, or outside that thread, is a miss.
+
+**What it does not measure.** The probe is given numbers and reads no store. So who an email went to
+and when it began are taken from the very message being looked for, and so are the shoots a first
+send or a correction names. A difference between what Ovation recorded and what Gmail returns in any
+of them would not show. The probe says so in its own output;
+`OvationTests/OneSentMatchRuleTests.swift` covers them over a stand in for Gmail, for every kind. A
+lost send itself is also not measured, because every send the probe reads went normally; that is
+covered by `OvationTests/SentFolderCheckTests.swift`.
 
 It prints the commit it was built from, or that the probe has uncommitted changes and so names
-none. Then, per number, what the reading came to and per candidate its message id and booleans,
-how many invoices each list held, each mark, the lines reported and not judged, a result line,
+none. Then, per number, each message's id, booleans and kind, and which were found again, how many invoices each list held, each mark, the lines reported and not judged, a result line,
 and which passes were recorded. It prints no subject, address, snippet or body. Scope
 `gmail.readonly` only (docs/PRIVACY-FLOOR.md; `scripts/test-output-privacy.sh` covers it).
 
@@ -92,42 +102,42 @@ A count of matches says nothing about whether they are right, so the probe is to
 | COPIED BY OVATION, `--copied` | invoices Ovation sent a copy of | for copies |
 
 Test sends count: Ovation writes a test send exactly as it writes a real one, and only the
-address differs. An invoice may be in the first list and in either of the last two. Given
-corrected invoices, the correction's search is also run for every number in the first two lists
-and must find nothing there, which is what shows a first send never answers for a correction.
+address differs. An invoice may be in the first list and in either of the last two. An invoice in
+the first list must never have been corrected, because the probe looks for a correction of it and has
+to find none.
 
 ## Pass marks
 
 | Mark | What counts | Threshold |
 | --- | --- | --- |
-| Found | SENT BY OVATION numbers the app's own judgment came to sent for | every one of them |
-| No false positives | KNOWN NOT SENT numbers with any candidate accepted as sent | zero |
-| Drafts refused | candidates carrying DRAFT that were accepted as sent | zero |
-| Drafts seen | candidates carrying DRAFT, over all numbers | at least one, or the run is UNMEASURED |
-| Labels present | candidate responses with no `labelIds` field | zero (each one is reported by id) |
-| Recipients present | candidates accepted as sent whose To, Cc and Bcc headers carried no address that could be read | zero (each one is reported by id) |
+| Found | SENT BY OVATION numbers with a first send in Sent, every one of which the app's own rule finds again | every one of them |
+| No false positives | KNOWN NOT SENT numbers for which the app's own rule finds an email, or cannot tell | zero |
+| Drafts refused | messages carrying DRAFT that were taken as sent | zero |
+| Drafts seen | messages carrying DRAFT, over all numbers | at least one, or the run is UNMEASURED |
+| Labels present | messages with no `labelIds` field | zero (each one is reported by id) |
+| Recipients present | messages taken as sent whose To, Cc and Bcc headers carried no address that could be read | zero (each one is reported by id) |
 | Enough cases | numbers given in each needed list | at least 2 SENT BY OVATION and 3 KNOWN NOT SENT, or UNMEASURED |
-| Correction found | CORRECTED BY OVATION numbers whose correction search the app's own judgment came to sent for | every one of them |
-| Correction told apart | numbers of the first two lists whose correction search has any candidate accepted as sent | zero |
-| Reminder found | REMINDED BY OVATION numbers with a reminder in Sent that the app's own judgment would confirm | every one of them |
-| Copy found | COPIED BY OVATION numbers with a copy in Sent that the app's own judgment would confirm | every one of them |
+| Reply details present | first sends and corrections with no thread id or no Message-ID | zero (each one is reported by id) |
+| Kinds told apart | numbers where the app's own rule takes an email for one of another kind, or finds a correction of an invoice never corrected | zero |
+| Correction found | CORRECTED BY OVATION numbers with a correction in Sent, every one of which the app's own rule finds again | every one of them |
+| Reminder found | REMINDED BY OVATION numbers with a reminder in Sent, every one of which the app's own rule finds again | every one of them |
+| Copy found | COPIED BY OVATION numbers with a copy in Sent, every one of which the app's own rule finds again | every one of them |
 
-**Found needs the verdict the app settles on**, never only a message accepted as sent: one Gmail
-gave no date, or a number with more matches than the app reads, is a send it could never settle.
-The marks that must find nothing are held to any message accepted as sent, which is stricter there.
+**Found needs the verdict the app settles on**: one Gmail gave no date, or one that another message
+could equally be, is a send it could never settle.
 
-A reminder or a copy is UNMEASURED, never a miss, where the messages naming its invoice are more
-than the probe reads and none it read was found again, or where no earlier send of that invoice was
-there to compare it with. Any other reason it was not found again is a miss, said in its own words
+Reply details present is what lets the next reminder reply in the invoice's own conversation after
+Ovation finds a first invoice or a correction this way.
+
+An invoice is UNMEASURED, never a miss, where more messages name it than the probe reads and not
+every one of its kind was found again, or where a reminder or a copy had no earlier send of that
+invoice to compare it with. Any other reason it was not found again is a miss, said in its own words
 beside the message's id.
 
-The first seven are judged on every run, the last four only where their list is given. The
-candidates of a correction search are held to the marks about drafts, labels and recipients as
-every other candidate is.
+The first nine are judged on every run, the last three only where their list is given.
 
-Reported and not judged: numbers with more than one candidate accepted as sent, and numbers whose
-search returned more candidates than the app reads in one pass. Also how many sent candidates of
-the invoice and correction searches Gmail dated to a fraction of a second. The ten minutes open
+Reported and not judged: numbers named by more messages than the probe reads, and how many sent
+messages Gmail dated to a fraction of a second. The ten minutes open
 at the start of the whole second a send began in, in case Gmail drops the fraction; the first run
 on Dan's mailbox says whether it does.
 
@@ -159,8 +169,10 @@ search never drops one (Dan, 2026-12-21).
 - **A miss under Found, Correction found, Reminder found or Copy found**: the search does not find
   Ovation's own wording, so a lost email of that kind would wait for Dan for ever. Nothing is
   recorded until that is understood.
-- **A miss under No false positives or Correction told apart**: the search accepts an email that is
-  not the one asked about. Nothing ships on it until the match also reads the subject and the PDF.
+- **A miss under No false positives or Kinds told apart**: the rule accepts an email that is not the
+  one asked about. Nothing is recorded, and the search stays closed, until that is understood.
+- **A miss under Reply details present**: Gmail did not return a thread or a Message-ID, so the
+  reminder after a found invoice would start a new conversation. Nothing is recorded until it does.
 - **A draft accepted, or a missing `labelIds` field**: the shared predicate or the requested format
   is wrong, and nothing ships on it until that is fixed in backstage.
 - **A miss under Recipients present**: Gmail did not return the To, Cc and Bcc headers, so Ovation

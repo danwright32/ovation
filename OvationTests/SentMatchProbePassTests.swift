@@ -44,6 +44,18 @@ struct SentMatchProbePassTests {
         }
     }
 
+    @Test("a pass recorded for the rule each kind was matched by before is no pass", arguments: SentMatchKind.allCases)
+    func aPassForTheOlderRuleIsNoPass(kind: SentMatchKind) throws {
+        let throwaway = try ThrowawayDefaults()
+        let marks = ["found", "no-false-positives", "drafts-refused", "drafts-seen", "labels-present", "recipients-present",
+                     "enough-cases", "correction-found", "correction-told-apart", "reminder-found", "copy-found"]
+            .map { "\"\($0)\"" }.joined(separator: ",")
+        throwaway.defaults.set(#"{"marks":[\#(marks)],"passedAt":"2026-12-20T17:00:00Z"}"#,
+                               forKey: SentMatchProbePass.key(for: kind))
+
+        #expect(!SentMatchProbePass(defaults: throwaway.defaults).hasPassed(kind))
+    }
+
     @Test("a run that did not meet every mark records nothing", arguments: SentMatchKind.allCases)
     func aRunShortOfAMarkRecordsNothing(kind: SentMatchKind) throws {
         for lacking in kind.requiredMarks {

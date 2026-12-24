@@ -109,8 +109,6 @@ struct KeptPDFWalkTests {
         #expect(sweep.moved == 0, "the launch tidy would move \(trashed) after \(path.rawValue)")
     }
 
-    /// A send Dan marked unsent that Gmail's Sent folder then shows went is recorded with
-    /// a sent message naming the PDF that send kept.
     @Test("a send marked unsent and then found in Gmail's Sent folder names its kept PDF on the message")
     func aFoundSendNamesTheKeptPDF() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -129,7 +127,8 @@ struct KeptPDFWalkTests {
         #expect(message.establishedBy == .foundInTheMailbox)
         #expect(message.recipients == Self.recipients)
         #expect(message.sentAt == Self.foundAt)
-        #expect(message.subject == nil, "a reminder would take a subject no thread of Gmail's carries")
+        #expect(message.subject == InvoiceMail.subject(number: try #require(invoice.number),
+                                                       shoots: invoice.shootNamesInOrder))
         #expect(message.messageID == nil)
         #expect(message.gmailMessageID == "found-1", "the message found is matched to no row, so a resend could take it")
     }
@@ -239,8 +238,9 @@ struct KeptPDFWalkTests {
             guard path == .reminderUnansweredThenFound || path == .copyUnansweredThenFound else { return }
             let recorder = SentFolderRecorder(modelContainer: container)
             let waiting = try #require(try await recorder.resendsToCheck().first)
-            _ = try await recorder.settleResend(waiting, as: .found(at: foundAt, gmailThreadID: "thread-found",
-                                                                    messageID: "<found@messages.example>", gmailMessageID: "gm-found"))
+            _ = try await recorder.settleResend(
+                waiting, as: waiting.mail.asGmailHoldsIt("gm-found", at: foundAt, thread: "thread-found",
+                                                         messageID: "<found@messages.example>"), weighedAgainst: [])
         }
     }
 
