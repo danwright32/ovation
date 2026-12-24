@@ -132,7 +132,7 @@ final class InvoiceReviewer {
             switch kind {
             case nil:
                 subject = InvoiceMail.subject(number: number, shoots: shoots)
-                message = InvoiceMail.message(amountDue: document.amountDue, dueLine: document.dueLine,
+                message = InvoiceMail.message(on: document, paidInFull: numbered.isPaidInFull,
                                               shoots: shoots, signedBy: signedBy)
             case .reminder:
                 subject = InvoiceMailKind.reminder.subject(number: number, shoots: shoots,
@@ -643,15 +643,20 @@ struct SenderUnavailable: Error, Equatable {
 }
 
 extension InvoiceMail {
-    /// The message the sheet starts from, which Dan edits in place and which owes its cold
-    /// read (PRD 41a, ovation#50). Built from the page's own wording of the amount and the
-    /// due date, so the message and the attachment cannot state two different figures.
-    static func message(amountDue: String, dueLine: String, shoots: [String], signedBy: String?) -> String {
+    static func message(on page: InvoiceDocument, paidInFull: Bool, shoots: [String],
+                        signedBy: String?) -> String {
         let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         let what = named.isEmpty ? "The invoice" : "The invoice for " + named.joined(separator: " and ")
-        let due = dueLine.isEmpty ? "" : " and is due \(dueLine)"
-        return "Hello,\n\n\(what) is attached. It comes to \(amountDue)\(due).\n\nThank you"
-            + signOff(signedBy)
+        let figure: String
+        if paidInFull {
+            figure = "It comes to \(page.amountDue) and was \(page.dueLine)."
+        } else if page.figures.paid > .zero && page.figures.owed > .zero {
+            figure = "It comes to \(PDFText.money(page.figures.total)), and \(page.amountDue) "
+                + "is still outstanding, due \(page.dueLine)."
+        } else {
+            figure = "It comes to \(page.amountDue)" + (page.dueLine.isEmpty ? "." : " and is due \(page.dueLine).")
+        }
+        return "Hello,\n\n\(what) is attached. \(figure)\n\nThank you" + signOff(signedBy)
     }
 
     /// ovation#548. The reminder the sheet starts from, which Dan edits in place and
