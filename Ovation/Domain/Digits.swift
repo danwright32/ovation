@@ -68,6 +68,8 @@ struct Digits<Value: DigitsValue>: Equatable {
         return value.written(part)
     }
 
+    var isTyping: Bool { typing != nil }
+
     func isUnsettled(holding value: Value) -> Bool {
         guard let typing, let held = value.number(in: typing.part) else { return false }
         if case .whenFull = typing.part.fill { return true }

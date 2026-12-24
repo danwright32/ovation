@@ -314,6 +314,62 @@ struct TimeDigitsTests {
         #expect(field.part == .hour)
     }
 
+    @Test("Backspace on a digit typed after a whole time gives that time back, the start it was offered included",
+          arguments: [("700p", "19:00", "7:00 PM"), ("930p", "21:30", "9:30 PM")])
+    func backspaceKeepsTheTimeTypedBefore(line: String, comes: String, drawn: String) throws {
+        for part in [TimeDigits.Part.hour, .minute] {
+            var field = try Field(nil, startingFrom: "19:00")
+            try field.type(line)
+            field.move(to: part)
+            field.press(.digit(1), .delete)
+            #expect(field.shown == drawn)
+
+            field.move(to: nil)
+
+            #expect(field.written == [comes], "Backspace in the \(part.spoken) lost the time typed")
+        }
+    }
+
+    @Test("a record read while digits are typed shows once they are taken back or put back, with the keyboard still in the field")
+    func aRecordReadWhileTypingIsNotKeptBack() throws {
+        var takenBack = try Field("19:00")
+        takenBack.press(.digit(1))
+        takenBack.entry.read(recorded: try Self.time("20:15"), startsFrom: try Self.time("19:00"))
+        #expect(takenBack.shown == "1:00 PM")
+        takenBack.press(.delete)
+        #expect(takenBack.shown == "8:15 PM", "the digits were taken back and the field still reads the time before")
+
+        for leaving in [DigitsKey.right, .separator] {
+            var putBack = try Field("19:00", in: .minute)
+            putBack.press(.digit(3))
+            putBack.entry.read(recorded: try Self.time("20:15"), startsFrom: try Self.time("19:00"))
+            putBack.press(leaving)
+            #expect(putBack.shown == "8:15 PM", "\(leaving) put the digits back and the field still reads the time before")
+        }
+
+        var clicked = try Field("19:00", in: .minute)
+        clicked.press(.digit(3))
+        clicked.entry.read(recorded: try Self.time("20:15"), startsFrom: try Self.time("19:00"))
+        clicked.move(to: .hour)
+        #expect(clicked.shown == "8:15 PM")
+        clicked.press(.up)
+        clicked.move(to: nil)
+        #expect(clicked.written == ["21:15"])
+    }
+
+    @Test("a record read while a whole time stands typed waits until the field is left")
+    func aWholeTimeTypedOutlastsARecordRead() throws {
+        var field = try Field("19:00")
+        try field.type("9:30p")
+        field.move(to: .hour)
+        field.press(.digit(1))
+        field.entry.read(recorded: try Self.time("20:15"), startsFrom: try Self.time("19:00"))
+        field.press(.delete)
+        #expect(field.shown == "9:30 PM")
+        field.move(to: nil)
+        #expect(field.written == ["21:30"])
+    }
+
     // MARK: the design record's own cases
 
     private struct Cased {

@@ -78,6 +78,7 @@ struct TimeEntry: Equatable {
     private var readSince: Recorded?
     private var handedOver: ClockTime?
     private var changed: ClockTime?
+    private var changedBeforeDigits: ClockTime?
     private var digits = TimeDigits()
 
     private struct Recorded: Equatable {
@@ -95,14 +96,16 @@ struct TimeEntry: Equatable {
 
     mutating func press(_ key: DigitsKey, in part: TimeDigits.Part) -> DigitsMove<TimeDigits.Part>? {
         putBackHalfTyped(leavingFor: part)
+        if !digits.isTyping { changedBeforeDigits = changed }
         let outcome = digits.press(key, in: part, holding: holds)
         if outcome.droppedDigits {
             changed = nil
         } else if outcome.took {
             changed = outcome.value
         } else if outcome.value != holds {
-            changed = outcome.value == atRest ? nil : outcome.value
+            changed = changedBeforeDigits
         }
+        takeWhatWasRead()
         return outcome.moves
     }
 
@@ -138,6 +141,13 @@ struct TimeEntry: Equatable {
     private mutating func putBackHalfTyped(leavingFor part: TimeDigits.Part?) {
         let wasHalfTyped = isHalfTyped
         digits.keyboardMoved(to: part)
-        if wasHalfTyped, !isHalfTyped { changed = nil }
+        if wasHalfTyped, !isHalfTyped {
+            changed = nil
+            takeWhatWasRead()
+        }
+    }
+
+    private mutating func takeWhatWasRead() {
+        if let read = readSince, changed == nil, !isHalfTyped { take(read) }
     }
 }
