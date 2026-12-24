@@ -483,8 +483,6 @@ extension OvationSchemaV20 {
         @Relationship(deleteRule: .cascade, inverse: \UnsentAnswer.invoice)
         var unsentAnswers: [UnsentAnswer] = []
 
-        /// The send that issued this invoice, where Ovation recorded it: what a
-        /// reminder replies onto. Nil for an invoice sent before version 7.
         var issuingMessage: SentMessage? {
             orderedSentMessages.last { $0.kind.issuesTheInvoice }
         }

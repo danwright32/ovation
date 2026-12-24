@@ -291,7 +291,6 @@ extension ProblemKind {
     static let sharingOneLine: Set<ProblemKind> = [
         .archiveNoLongerVerifies, .bookingRecordUnreadable, .bookingDraftAlsoBilledInQuickBooks,
         .sendCouldNotBeDetermined, .sendWaitingOnGmailCheck,
-        // ovation#1003. Raised by invoice number, as those are.
         .correctionSendUnconfirmed,
     ]
 

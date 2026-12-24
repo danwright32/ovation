@@ -23,13 +23,6 @@
 // what was still owed, read through `Invoice.figuresHeld(before:)` and nowhere else,
 // so a second correction says what the first one said (ovation#1090).
 //
-// A FACT THAT WAS NEVER RECORDED IS SAID TO BE MISSING, not drawn from a neighbour
-// (L192). Two can be missing and both are named in `unrecorded`: the day an invoice
-// written before schema version 4 was created (ovation#553), and who an invoice
-// sent before version 7 (or found in the mailbox) first went to, together with any
-// reminder or copy sent before version 7, which wrote nothing. Such a `Sent` carries
-// no address rather than the client's.
-//
 // EACH MESSAGE OVATION SENT CARRIES THE PDF IT KEPT (ovation#949, schema version 11),
 // opened only once it verifies against the fingerprint taken as it was sent. A
 // message from before version 11 kept none and says so, never a page rebuilt from
