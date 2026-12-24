@@ -63,6 +63,8 @@
 #                  only (ovation#155, ovation#214).
 #
 report-branches.sh	tool	Run by a person, or a session tidying up, to see which branches belong to a merged pull request (ovation#359, ovation#396). It reads and deletes nothing. test-report-branches.sh covers it.
+report-window-holds.sh	tool	Run by a person, or a session, to read a week of CI logs on main as one table of the hosted cases that held a window above macOS's baseline, which decides whether a held window should fail its case (ovation#1103). It asks GitHub, prints case names and counts only, and writes nothing. test-report-window-holds.sh covers it with stand in logs.
+test-report-window-holds.sh	suite
 check-installed-build.sh	tool	Run after every merge as this repository's post-merge step (CLAUDE.md), by the session that merged, so the person told the install is behind is Dan at the moment it becomes true (ovation#389). test-installed-build.sh covers it.
 report-launch-backups.sh	tool	Run by a person, or a session re-judging the launch backup allowances in Ovation/Backup/LaunchBackupOutcome.swift, to see how close real launch backups came to their deadline (ovation#557). It reads the record and writes nothing. test-report-launch-backups.sh covers it.
 build-app-icon.sh	tool	Regenerates the committed icon catalog from icon/ovation-app-icon.png. Run by hand when the artwork changes, and never by the build, so a machine without Pillow can still build the app. test-app-icon-current.sh drives it against throwaway artwork, and check-app-icon-current.sh holds the committed catalog to it (ovation#102).
