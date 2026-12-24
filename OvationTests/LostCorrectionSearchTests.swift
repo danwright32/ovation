@@ -199,6 +199,33 @@ struct LostCorrectionSearchTests {
         #expect(try Fixture.corrections(on: invoice, in: world).map(\.establishedBy) == [.danSaidSo])
     }
 
+    @Test("a lost correction whose number another open invoice carries is neither listed nor settled")
+    func asharedNumberSettlesNoCorrection() async throws {
+        let (world, invoice, _) = try await Fixture.unsettled()
+        let before = try world.reread(invoice).charges
+        let recorder = SentFolderRecorder(modelContainer: world.container)
+        let lost = try #require(try await recorder.correctionsToCheck().first)
+        _ = try LostSendFixture.add(.notSent, number: 1_042, to: world.container)
+
+        #expect(try await recorder.correctionsToCheck().isEmpty)
+        #expect(try await recorder.settleCorrection(lost, foundAt: Self.foundAt, gmailMessageID: "c1",
+                                                    now: Self.checkedAt) == .nothingToSettle)
+        try Self.expectStillWaiting(invoice, in: world, charging: before)
+    }
+
+    @Test("a pass that cannot read the lost corrections still settles a lost first send")
+    func afailedCorrectionsReadStopsNoFirstSend() async throws {
+        let (world, _, _) = try await Fixture.unsettled()
+        let first = try LostSendFixture.add(.attempting(LostSendFixture.attempt()), to: world.container)
+        let mailbox = QueryMailbox(answers: [SentFolderMatch.query(for: 1_123): ["m1"]],
+                                   messages: ["m1": LostSendFixture.message()])
+
+        await Self.check(world, mailbox, recorder: Listing(world.container, corrections: nil),
+                         launchedAt: .distantFuture).pass()
+
+        #expect(try LostSendFixture.reread(first, in: world.container).sentStatus.wasSent)
+    }
+
     @Test("a pass looks for at most its bound of lost corrections, and the next pass takes up the rest")
     func apassIsBounded() async throws {
         let (world, invoice, _) = try await Fixture.unsettled()

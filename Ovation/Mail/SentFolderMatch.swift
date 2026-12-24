@@ -122,6 +122,25 @@ struct SentFolderReading: Equatable, Sendable {
     let verdict: SentFolderVerdict
 }
 
+enum SentSubject {
+    static func invoice(_ number: Int64, shoots: [String]) -> String {
+        "Invoice \(number)" + naming(shoots)
+    }
+
+    static func corrected(_ number: Int64, shoots: [String]) -> String {
+        "Corrected invoice \(number)" + naming(shoots)
+    }
+
+    static func reply(to subject: String) -> String { "Re: " + subject }
+    static func reminder(_ invoiceSubject: String) -> String { "Reminder: " + invoiceSubject }
+    static func copy(_ invoiceSubject: String) -> String { "Copy: " + invoiceSubject }
+
+    private static func naming(_ shoots: [String]) -> String {
+        let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        return named.isEmpty ? "" : ", " + named.joined(separator: " and ")
+    }
+}
+
 enum SentFolderMatch {
 
     /// The most messages read for one number in one pass: one search and at most

@@ -256,7 +256,7 @@ struct SentFolderCheckTests {
         #expect(after.acknowledgedAt == Fixture.anHourOn)
     }
 
-    @Test("invoices that could not be read raise one problem saying why, whether or not the probe has passed, and it clears itself",
+    @Test("invoices that could not be read raise one problem saying why, whether or not the probe has passed, stop no other kind from being settled, and clear it themselves",
           arguments: ReadsThatFail.Read.allCases, [true, false])
     func aFailedReadIsRaised(failing read: ReadsThatFail.Read, passed: Bool) async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -271,7 +271,7 @@ struct SentFolderCheckTests {
         #expect(problems.open.map(\.sentence) == ["Ovation could not read its invoices for the hourly Gmail "
             + "check (the store is locked), so the check settled nothing. It tries again every hour."])
         #expect(problems.open.map(\.occurrences) == [2])
-        #expect(try Fixture.reread(id, in: container).sentStatus == Self.lost)
+        #expect(try Fixture.reread(id, in: container).sentStatus == (passed && read != .firstSends ? Self.found : Self.lost))
 
         await reads.fail([])
         await check.pass()

@@ -37,14 +37,16 @@ extension InvoiceSender {
     func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws -> ResendSettled {
         switch verdict {
         case .found: break
-        case .cannotTell, .mailboxUnreachable: return .nothingToSettle
+        case .cannotTell, .gmailCouldNotBeRead, .mailboxUnreachable: return .nothingToSettle
         }
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
         return try modelContainer.saveUndoingOnFailure { context in
             guard let row = try SentMessages.row(resend.row, in: context),
-                  row.unconfirmedSince == resend.since else { return { .nothingToSettle } }
+                  row.unconfirmedSince == resend.since,
+                  !(try context.fetch(FetchDescriptor<Invoice>()).numbersSharedByOpenInvoices.contains(resend.number))
+            else { return { .nothingToSettle } }
             switch verdict {
             case .found(let at, let thread, let messageID, let gmailMessageID, let weighedAgainst):
                 if try SentMessages.recordedGmailIDs(in: context).isRecorded(gmailMessageID) {
@@ -67,7 +69,7 @@ extension InvoiceSender {
                 row.confirm(at: at, gmailThreadID: thread, messageID: messageID, gmailMessageID: gmailMessageID,
                             by: .foundInTheMailbox)
                 return { .confirmed }
-            case .cannotTell, .mailboxUnreachable:
+            case .cannotTell, .gmailCouldNotBeRead, .mailboxUnreachable:
                 return { .nothingToSettle }
             }
         }

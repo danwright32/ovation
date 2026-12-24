@@ -27,9 +27,9 @@ actor SentFolderRecorder: SentFolderRecording {
         try modelContainer.reading { context in
             let recorded = try SentMessages.recordedGmailIDs(in: context)
             let invoices = try context.fetch(FetchDescriptor<Invoice>())
-            let carriedOnce = invoices.numbersCarriedOnce
+            let shared = invoices.numbersSharedByOpenInvoices
             return invoices.flatMap { invoice -> [LostSendToCheck] in
-                guard let number = invoice.number, carriedOnce.contains(number) else { return [] }
+                guard let number = invoice.number, !shared.contains(number) else { return [] }
                 return invoice.firstSendsNeverHeardBack.map {
                     LostSendToCheck(invoice: invoice.persistentModelID, number: number, send: $0,
                                     recordedGmailIDs: recorded)
@@ -48,13 +48,14 @@ actor SentFolderRecorder: SentFolderRecording {
     func correctionsToCheck() throws -> [CorrectionToCheck] {
         try modelContainer.reading { context in
             let recorded = try SentMessages.recordedGmailIDs(in: context)
+            let shared = try context.fetch(FetchDescriptor<Invoice>()).numbersSharedByOpenInvoices
             return try context.fetch(FetchDescriptor<InvoiceCorrection>()).compactMap { correction -> CorrectionToCheck? in
                 switch correction.sentStatus {
                 case .attempting, .couldNotDetermine: break
                 case .notSent, .sent: return nil
                 }
                 guard let attempt = correction.sendAttempt, let invoice = correction.invoice,
-                      let number = invoice.number else { return nil }
+                      let number = invoice.number, !shared.contains(number) else { return nil }
                 return CorrectionToCheck(invoice: invoice.persistentModelID, number: number, attempt: attempt,
                                          recordedGmailIDs: recorded)
             }
@@ -72,9 +73,11 @@ actor SentFolderRecorder: SentFolderRecording {
     func resendsToCheck() throws -> [ResendToCheck] {
         try modelContainer.reading { context in
             let recordedGmailIDs = try SentMessages.recordedGmailIDs(in: context)
+            let shared = try context.fetch(FetchDescriptor<Invoice>()).numbersSharedByOpenInvoices
             return try SentMessages.awaitingGmail(in: context).compactMap { row -> ResendToCheck? in
                 guard let kind = row.kind.lookedForAsAResend, let since = row.unconfirmedSince,
-                      let subject = row.subject, let invoice = row.invoice, let number = invoice.number
+                      let subject = row.subject, let invoice = row.invoice, let number = invoice.number,
+                      !shared.contains(number)
                 else { return nil }
                 let known = invoice.orderedSentMessages
                 return ResendToCheck(

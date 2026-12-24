@@ -77,17 +77,14 @@ final class SentFolderCheck {
 
     func pass() async {
         resolveWhatIsNoLongerRaised()
-        let firstSends: [LostSendToCheck]
-        let corrections: [CorrectionToCheck]
-        let resends: [ResendToCheck]
-        do {
-            firstSends = try await recorder.lostSendsToCheck()
-            corrections = try await recorder.correctionsToCheck()
-            resends = try await recorder.resendsToCheck()
-        } catch {
-            return sayWhetherTheInvoicesCouldBeRead(error)
-        }
-        sayWhetherTheInvoicesCouldBeRead(nil)
+        var failure: (any Error)?
+        var firstSends: [LostSendToCheck] = []
+        var corrections: [CorrectionToCheck] = []
+        var resends: [ResendToCheck] = []
+        do { firstSends = try await recorder.lostSendsToCheck() } catch { failure = failure ?? error }
+        do { corrections = try await recorder.correctionsToCheck() } catch { failure = failure ?? error }
+        do { resends = try await recorder.resendsToCheck() } catch { failure = failure ?? error }
+        sayWhetherTheInvoicesCouldBeRead(failure)
 
         guard SentMatchKind.allCases.contains(where: hasPassed) else { return }
         let access = mailbox()

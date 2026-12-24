@@ -49,6 +49,42 @@ struct LateGmailAnswerTests {
         #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
     }
 
+    @Test("a late acceptance of a send already found completes its record, keeping when and how it was found")
+    func alateAcceptanceCompletesTheFoundRecord() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = GmailAnsweringLate(.success(Self.receipt("m1"))) {
+            try await Self.recordFound(id, as: "m1", in: container)
+        }
+
+        _ = await Self.send(id, in: container, gmail: gmail)
+
+        #expect(gmail.failure == nil)
+        let found = try #require(try Self.reread(id, in: container).orderedSentMessages.first)
+        #expect(found.subject?.hasPrefix("Invoice 1123") == true)
+        #expect(found.gmailThreadID == "thread-1")
+        #expect(found.messageID == "<first@messages.example>")
+        #expect(found.figures == InvoiceSenderTests.pageFigures)
+        #expect(found.document != nil)
+        #expect(found.sentAt == Self.foundAt)
+        #expect(found.establishedBy == .foundInTheMailbox)
+    }
+
+    @Test("a late acceptance changes nothing a recorded message already says")
+    func alateAcceptanceOverwritesNothing() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = GmailAnsweringLate(.success(Self.receipt("m1"))) {
+            try await Self.recordFound(id, as: "m1", subject: "Invoice 1123, as it went", thread: "thread-found",
+                                       in: container)
+        }
+
+        _ = await Self.send(id, in: container, gmail: gmail)
+
+        #expect(gmail.failure == nil)
+        let found = try #require(try Self.reread(id, in: container).orderedSentMessages.first)
+        #expect(found.subject == "Invoice 1123, as it went")
+        #expect(found.gmailThreadID == "thread-found")
+    }
+
     @Test("a late acceptance of a send Dan marked unsent still records it as sent, once")
     func alateAcceptanceAfterMarkUnsentIsRecorded() async throws {
         let (container, id) = try Self.draft()
@@ -86,11 +122,11 @@ struct LateGmailAnswerTests {
     }
 
     private static func recordFound(_ id: PersistentIdentifier, as gmailMessageID: String,
-                                    in container: ModelContainer) async throws {
+                                    subject: String? = nil, thread: String? = nil, in container: ModelContainer) async throws {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
-        let found = SentMessage(kind: .invoice, recipients: recipients, sentAt: foundAt, subject: nil,
-                                gmailThreadID: nil, messageID: nil, gmailMessageID: gmailMessageID, document: nil,
+        let found = SentMessage(kind: .invoice, recipients: recipients, sentAt: foundAt, subject: subject,
+                                gmailThreadID: thread, messageID: nil, gmailMessageID: gmailMessageID, document: nil,
                                 figures: nil)
         found.establishedBy = .foundInTheMailbox
         context.insert(found)

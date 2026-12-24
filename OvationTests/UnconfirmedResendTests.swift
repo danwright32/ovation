@@ -485,6 +485,30 @@ struct UnconfirmedResendTests {
                                                thread: nil) == isInside)
     }
 
+    @Test("a lost reminder or copy whose number another open invoice carries is neither listed nor confirmed",
+          arguments: [InvoiceMailKind.reminder, .copy])
+    func asharedNumberConfirmsNoResend(kind: InvoiceMailKind) async throws {
+        let (container, _, _, _) = try await Self.waiting(kind)
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let lost = try #require(try await recorder.resendsToCheck().first)
+        let sharing = try LostSendFixture.add(.notSent, to: container)
+        let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: nil, messageID: nil,
+                                        gmailMessageID: "m1")
+
+        #expect(try await recorder.resendsToCheck().isEmpty)
+        #expect(try await recorder.settleResend(lost, as: found) == .nothingToSettle)
+        try LostSendFixture.cancel(sharing, in: container)
+        #expect(try await recorder.settleResend(lost, as: found) == .confirmed)
+    }
+
+    @Test("a lost reminder on a canceled invoice is still looked for")
+    func acanceledInvoicesReminderIsStillLookedFor() async throws {
+        let (container, id, _, _) = try await Self.waiting(.reminder)
+        try LostSendFixture.cancel(id, in: container)
+
+        #expect(try await SentFolderRecorder(modelContainer: container).resendsToCheck().count == 1)
+    }
+
     @Test("one Sent folder message that either of two unanswered reminders could be confirms neither")
     func onemessageTwoRowsConfirmsNeither() async throws {
         let (container, id, subject, documents) = try await Self.waiting(.reminder)

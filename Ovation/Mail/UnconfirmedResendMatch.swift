@@ -18,6 +18,7 @@ enum ResendVerdict: Equatable, Sendable {
     case found(at: Date, gmailThreadID: String?, messageID: String?, gmailMessageID: String?,
                weighedAgainst: Set<UUID> = [])
     case cannotTell(String)
+    case gmailCouldNotBeRead(String)
     case mailboxUnreachable
 }
 
@@ -169,7 +170,7 @@ enum UnconfirmedResends {
             }
             guard let object = try? JSONSerialization.jsonObject(with: data),
                   let message = object as? [String: Any] else {
-                return .stopped(.cannotTell("Gmail's answer about a message could not be read"))
+                return .stopped(.gmailCouldNotBeRead("Gmail's answer about a message could not be read"))
             }
             guard GmailSentStatus.labelIds(of: message) != nil else {
                 return .stopped(.cannotTell("a message came back without its labels"))
@@ -195,7 +196,7 @@ enum UnconfirmedResends {
 
     private static func stopped(by error: any Error) -> ResendVerdict {
         if case .unreachable = error as? GmailReadFailure { return .mailboxUnreachable }
-        return .cannotTell("Gmail could not be read for it")
+        return .gmailCouldNotBeRead("Gmail could not be read for it")
     }
 
     static func header(_ name: String, of message: [String: Any]) -> String? {

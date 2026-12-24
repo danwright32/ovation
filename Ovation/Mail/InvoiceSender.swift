@@ -225,13 +225,6 @@ actor InvoiceSender {
                 (gmailMessageID ?? "").isEmpty ? nil : gmailMessageID)
     }
 
-    /// What a reminder is threaded with: the message that carried the version the
-    /// client holds, the send that issued the invoice or the correction applied since
-    /// (ovation#1003), where Ovation recorded both its thread and its Message-ID
-    /// (ovation#596). An invoice with no such message recorded (sent before messages
-    /// were kept) has neither, and its reminder starts a thread of its own
-    /// rather than replying onto a guess. A copy starts its own thread, since it may go
-    /// to someone who was not on the first message.
     static func threading(_ kind: InvoiceMailKind,
                           onto issuing: SentMessage?) -> (threadId: String, inReplyTo: String, references: String?)? {
         switch kind {
@@ -470,7 +463,11 @@ actor InvoiceSender {
         do {
             try modelContainer.saveUndoingOnFailure { context in
                 guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
-                if try SentMessages.recordedGmailIDs(in: context).isRecorded(message.gmailMessageID) { return {} }
+                if let id = message.gmailMessageID,
+                   let recorded = try SentMessages.everyRow(in: context).first(where: { $0.gmailMessageID == id }) {
+                    recorded.fillWhatIsMissing(from: message)
+                    return {}
+                }
                 if case .sent = invoice.sentStatus {
                     guard message.gmailMessageID != nil else { return {} }
                 } else {
@@ -581,31 +578,15 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
         }
     }
 
-    /// The subject this message goes under, asked by the review sheet and by the send
-    /// alike, so the sheet shows exactly what is sent (L64).
-    ///
-    /// A REMINDER REPLIES: "Re: " and the subject of the message carrying the version
-    /// the client holds, exactly as it went,
-    /// read from its record rather than composed again (Dan, 2026-09-28), because Gmail
-    /// joins a message to a thread only when the subjects match, and an invoice's
-    /// shoots can be renamed after it went. Where no message carrying that version
-    /// was recorded (an invoice sent before messages were kept) there is no thread to join, so it keeps its own
-    /// "Reminder: Invoice 1123, Autumn Evensong".
-    ///
-    /// A COPY KEEPS ITS OWN, "Copy: Invoice 1123, Autumn Evensong", since it may go to
-    /// someone who was not on the first message.
-    ///
-    /// `issuing` HAS NO DEFAULT, so a caller cannot forget it and silently send a
-    /// reminder outside the thread (L168).
     func subject(number: Int64, shoots: [String], onto issuing: SentMessage?) -> String {
         switch self {
         case .reminder:
             if let sent = issuing?.subject, !sent.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return "Re: " + sent
+                return SentSubject.reply(to: sent)
             }
-            return "Reminder: " + InvoiceMail.subject(number: number, shoots: shoots)
+            return SentSubject.reminder(InvoiceMail.subject(number: number, shoots: shoots))
         case .copy:
-            return "Copy: " + InvoiceMail.subject(number: number, shoots: shoots)
+            return SentSubject.copy(InvoiceMail.subject(number: number, shoots: shoots))
         }
     }
 
@@ -660,8 +641,7 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
 enum InvoiceMail {
     /// "Invoice 1123, Autumn Evensong", the design record's subject (review-send.html).
     static func subject(number: Int64, shoots: [String]) -> String {
-        let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        return named.isEmpty ? "Invoice \(number)" : "Invoice \(number), " + named.joined(separator: " and ")
+        SentSubject.invoice(number, shoots: shoots)
     }
 
     static func filename(number: Int64) -> String { SentFolderMatch.attachmentName(for: number) }

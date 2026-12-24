@@ -32,15 +32,15 @@ struct LostSendToCheck: Equatable, Sendable {
 }
 
 extension [Invoice] {
-    var numbersCarriedOnce: Set<Int64> {
+    var numbersSharedByOpenInvoices: Set<Int64> {
         let carried = Dictionary(grouping: filter { $0.closure == nil }.compactMap(\.number)) { $0 }
-        return Set(carried.filter { $0.value.count == 1 }.keys)
+        return Set(carried.filter { $0.value.count > 1 }.keys)
     }
 }
 
 extension Invoice {
     var firstSendsNeverHeardBack: [LostSend] {
-        guard closure == nil, !numberHeldByAReview else { return [] }
+        guard closure == nil else { return [] }
         switch sentStatus {
         case .sent: return []
         case .attempting(let attempt): return [.neverAnswered(attempt)]
@@ -78,7 +78,7 @@ extension InvoiceSender {
         return try modelContainer.saveUndoingOnFailure(using: save) { context in
             let invoices = try context.fetch(FetchDescriptor<Invoice>())
             guard let invoice = invoices.first(where: { $0.persistentModelID == lost.invoice }),
-                  invoice.number == lost.number, invoices.numbersCarriedOnce.contains(lost.number),
+                  invoice.number == lost.number, !invoices.numbersSharedByOpenInvoices.contains(lost.number),
                   invoice.firstSendsNeverHeardBack.first(where: {
                       $0.wentToTheSameAddresses(as: lost.send)
                           && SentFolderMatch.window(from: $0.startedAt).contains(foundAt)
