@@ -72,7 +72,7 @@ enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
     case danSaidSo = "dan-said-so"
 }
 
-extension OvationSchemaV20 {
+extension OvationSchemaV21 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -279,4 +279,4 @@ enum SentMessages {
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV20.SentMessage
+typealias SentMessage = OvationSchemaV21.SentMessage

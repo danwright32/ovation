@@ -29,7 +29,7 @@ enum ClearedSend: String, Codable, Hashable, Sendable, CaseIterable {
     case correction
 }
 
-extension OvationSchemaV20 {
+extension OvationSchemaV21 {
     @Model
     final class UnsentAnswer {
         var id: UUID = UUID()
@@ -39,9 +39,11 @@ extension OvationSchemaV20 {
         /// When the cleared send began, which is before Gmail was called.
         var startedAt: Date = Date.distantPast
         var invoice: Invoice?
-        /// The PDF the cleared send kept, or nil for a send begun before version 11,
-        /// which kept none.
         var document: DocumentReference?
+        var foundAt: Date?
+
+        @Relationship(deleteRule: .cascade, inverse: \SendCharges.answer)
+        var charges: SendCharges?
 
         init(_ send: ClearedSend, clearing attempt: SendAttempt) {
             self.send = send
@@ -60,7 +62,10 @@ extension UnsentAnswer {
         let answer = UnsentAnswer(send, clearing: attempt)
         context.insert(answer)
         answer.invoice = invoice
+        guard send == .invoice, let kept = invoice.chargesOfTheSend, kept.startedAt == attempt.startedAt else { return }
+        invoice.chargesOfTheSend = nil
+        answer.charges = kept
     }
 }
 
-typealias UnsentAnswer = OvationSchemaV20.UnsentAnswer
+typealias UnsentAnswer = OvationSchemaV21.UnsentAnswer

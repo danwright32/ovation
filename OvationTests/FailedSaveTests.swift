@@ -180,7 +180,7 @@ struct FailedSaveTests {
             case .lostSendFound:
                 let recorder = SentFolderRecorder(modelContainer: container)
                 let lost = try #require(try await recorder.lostSendsToCheck().first)
-                _ = try await recorder.settleSend(lost, foundAt: FailedSaveTests.noon, gmailMessageID: "m1")
+                _ = try await recorder.settleSend(lost, foundAt: FailedSaveTests.noon, gmailMessageID: "m1", now: FailedSaveTests.noon)
             case .draftFromScratch:
                 _ = try await FromScratchDrafter(modelContainer: container)
                     .draft(for: world.client, kind: .photography, workDay: nil, at: FailedSaveTests.rate,

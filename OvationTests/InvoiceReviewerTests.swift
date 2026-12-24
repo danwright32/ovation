@@ -214,7 +214,7 @@ struct InvoiceReviewerTests {
         let recorder = SentFolderRecorder(modelContainer: container)
         let lost = try #require(try await recorder.lostSendsToCheck().first)
         let foundAt = begun.addingTimeInterval(30)
-        #expect(try await recorder.settleSend(lost, foundAt: foundAt, gmailMessageID: "m1") == .recorded)
+        #expect(try await recorder.settleSend(lost, foundAt: foundAt, gmailMessageID: "m1", now: foundAt) == .recorded)
 
         await review.send()
 

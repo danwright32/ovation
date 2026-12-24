@@ -250,7 +250,7 @@ struct KeptPDFWalkTests {
                                           in container: ModelContainer) async throws -> InvoiceSender.FoundOutcome {
         let recorder = SentFolderRecorder(modelContainer: container)
         let lost = try #require(try await recorder.lostSendsToCheck().first)
-        return try await recorder.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID)
+        return try await recorder.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: foundAt)
     }
 
     // MARK: the sends

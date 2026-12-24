@@ -126,7 +126,7 @@ final class SentFolderCheck {
                 from: mailbox).verdict
             if verdict == .mailboxUnreachable { return false }
             guard case .sentByUser(let gmailMessageID, let at) = verdict else { continue }
-            _ = try? await recorder.settleSend(lost, foundAt: at, gmailMessageID: gmailMessageID)
+            _ = try? await recorder.settleSend(lost, foundAt: at, gmailMessageID: gmailMessageID, now: now())
         }
         return true
     }

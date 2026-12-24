@@ -55,10 +55,15 @@ extension Invoice {
         orderedSentMessages.last { $0.kind == .invoice && $0.establishedBy == .foundInTheMailbox }
     }
 
+    fileprivate func answer(marking send: LostSend) -> UnsentAnswer? {
+        guard case .markedUnsent(let answer, _, _) = send else { return nil }
+        return unsentAnswers.first { $0.id == answer }
+    }
+
     fileprivate func pdfKept(for send: LostSend) -> DocumentReference? {
         switch send {
         case .neverAnswered(let attempt): return attempt.document
-        case .markedUnsent(let answer, _, _): return unsentAnswers.first { $0.id == answer }?.document
+        case .markedUnsent: return answer(marking: send)?.document
         }
     }
 }
@@ -71,7 +76,7 @@ extension InvoiceSender {
     }
 
     func settleFoundInTheMailbox(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String,
-                                 save: RecordSave? = nil) async throws -> FoundOutcome {
+                                 now: Date, save: RecordSave? = nil) async throws -> FoundOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
@@ -85,13 +90,20 @@ extension InvoiceSender {
                   }) == lost.send,
                   !(try SentMessages.recordedGmailIDs(in: context).isRecorded(gmailMessageID))
             else { return { .nothingToSettle } }
+            let answer = invoice.answer(marking: lost.send)
             let found = SentMessage(kind: .invoice, recipients: lost.send.destination, sentAt: foundAt, subject: nil,
                                     gmailThreadID: nil, messageID: nil, gmailMessageID: gmailMessageID,
-                                    document: invoice.pdfKept(for: lost.send), figures: nil)
+                                    document: invoice.pdfKept(for: lost.send),
+                                    figures: (answer?.charges ?? invoice.chargesOfTheSend)?.figures)
             found.establishedBy = .foundInTheMailbox
+            if let answer {
+                try invoice.settleAsSent(answer, by: .foundInTheMailbox, at: foundAt, now: now, in: context)
+            } else {
+                invoice.recordSendState(.sent(route: .foundInTheMailbox, at: foundAt))
+                invoice.dropChargesOfTheSend(in: context)
+            }
             context.insert(found)
             found.invoice = invoice
-            invoice.recordSendState(.sent(route: .foundInTheMailbox, at: foundAt))
             return { .recorded }
         }
     }

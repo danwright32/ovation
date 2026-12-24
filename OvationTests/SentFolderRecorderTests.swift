@@ -9,7 +9,7 @@ struct SentFolderRecorderTests {
 
     private static func settle(_ lost: LostSendToCheck, foundAt: Date = Fixture.foundAt, as id: String = "m1",
                                in container: ModelContainer) async throws -> InvoiceSender.FoundOutcome {
-        try await SentFolderRecorder(modelContainer: container).settleSend(lost, foundAt: foundAt, gmailMessageID: id)
+        try await SentFolderRecorder(modelContainer: container).settleSend(lost, foundAt: foundAt, gmailMessageID: id, now: foundAt)
     }
 
     private static func onlyLostSend(in container: ModelContainer) async throws -> LostSendToCheck {
@@ -113,7 +113,7 @@ struct SentFolderRecorderTests {
 
         await #expect(throws: Full.self) {
             _ = try await InvoiceSender(modelContainer: container)
-                .settleFoundInTheMailbox(lost, foundAt: Fixture.foundAt, gmailMessageID: "m1", save: { _ in throw Full() })
+                .settleFoundInTheMailbox(lost, foundAt: Fixture.foundAt, gmailMessageID: "m1", now: Fixture.foundAt, save: { _ in throw Full() })
         }
 
         let invoice = try Fixture.reread(id, in: container)

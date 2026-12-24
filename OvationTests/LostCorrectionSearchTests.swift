@@ -306,9 +306,9 @@ actor FirstListAgain: SentFolderRecording {
     }
 
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String) async throws
+    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
         -> InvoiceSender.FoundOutcome {
-        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID)
+        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
     }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
     func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
@@ -341,9 +341,9 @@ actor Listing: SentFolderRecording {
     }
 
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String) async throws
+    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
         -> InvoiceSender.FoundOutcome {
-        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID)
+        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
     }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
     func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws

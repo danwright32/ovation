@@ -10,7 +10,7 @@ struct CorrectionToCheck: Equatable, Sendable {
 
 protocol SentFolderRecording: Sendable {
     func lostSendsToCheck() async throws -> [LostSendToCheck]
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String) async throws
+    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
         -> InvoiceSender.FoundOutcome
     func correctionsToCheck() async throws -> [CorrectionToCheck]
     func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
@@ -39,10 +39,10 @@ actor SentFolderRecorder: SentFolderRecording {
         .sorted { ($0.number, $1.send.startedAt) < ($1.number, $0.send.startedAt) }
     }
 
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String) async throws
+    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String, now: Date) async throws
         -> InvoiceSender.FoundOutcome {
         try await InvoiceSender(modelContainer: modelContainer)
-            .settleFoundInTheMailbox(lost, foundAt: foundAt, gmailMessageID: gmailMessageID)
+            .settleFoundInTheMailbox(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
     }
 
     func correctionsToCheck() throws -> [CorrectionToCheck] {

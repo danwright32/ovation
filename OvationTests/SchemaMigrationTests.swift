@@ -129,6 +129,7 @@ struct SchemaMigrationTests {
             ("version 18", OvationSchemaV18.models),
             ("version 19", OvationSchemaV19.models),
             ("version 20", OvationSchemaV20.models),
+            ("version 21", OvationSchemaV21.models),
         ]
         for (name, models) in versions {
             #expect(Set(models.map(ObjectIdentifier.init)).count == models.count,

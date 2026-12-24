@@ -17,7 +17,10 @@ import SwiftData
 actor SendSettler {
 
     /// Puts an unsettled send back to a draft, keeping its number.
-    func markNotSent(_ invoiceID: PersistentIdentifier) throws {
+    func markNotSent(_ invoiceID: PersistentIdentifier) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
         try modelContainer.saveUndoingOnFailure { context in
             // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since the
             // screen read it.

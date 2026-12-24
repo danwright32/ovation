@@ -159,6 +159,10 @@ actor InvoiceSender {
                     if let underway = Self.alreadyUnderway(written.sentStatus) {
                         throw RecordNotWritten.underway(underway)
                     }
+                    let page = try? InvoiceDocument(invoice: written, footer: footer)
+                    if let page, ReviewSession.fingerprint(of: page) == render.fingerprint {
+                        written.keepChargesOfTheSend(attempt, figures: render.figures, in: context)
+                    }
                     written.recordSendState(.attempting(attempt))
                     if let beforeSavingAttempt { await beforeSavingAttempt() }
                     return {}
@@ -195,7 +199,7 @@ actor InvoiceSender {
             }
 
             let sentAt = clock()
-            return await accepted(invoiceID, at: sentAt, to: recipients,
+            return await accepted(invoiceID, attempt, at: sentAt, to: recipients,
                                   recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
                                                   receipt: receipt, kept: kept, figures: render.figures))
         }
@@ -455,7 +459,7 @@ actor InvoiceSender {
         }
     }
 
-    private func accepted(_ invoiceID: PersistentIdentifier, at sentAt: Date, to recipients: [String],
+    private func accepted(_ invoiceID: PersistentIdentifier, _ attempt: SendAttempt, at sentAt: Date, to recipients: [String],
                           recording message: SentMessage) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
@@ -468,10 +472,20 @@ actor InvoiceSender {
                     recorded.fillWhatIsMissing(from: message)
                     return {}
                 }
-                if case .sent = invoice.sentStatus {
-                    guard message.gmailMessageID != nil else { return {} }
-                } else {
+                let answer = invoice.answer(clearing: attempt)
+                switch invoice.sentStatus {
+                case .sent:
+                    let mayBeRecorded = answer.map { $0.foundAt != nil } ?? true
+                    if message.gmailMessageID == nil, mayBeRecorded { return {} }
+                case .notSent, .couldNotDetermine:
+                    if let answer {
+                        try invoice.settleAsSent(answer, by: .ovationSentIt, at: sentAt, now: sentAt, in: context)
+                    } else {
+                        invoice.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
+                    }
+                case .attempting:
                     invoice.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
+                    invoice.dropChargesOfTheSend(in: context)
                 }
                 context.insert(message)
                 message.invoice = invoice
@@ -491,7 +505,10 @@ actor InvoiceSender {
         switch pdf.refused(sentence, holding: held, onceSaved: {
             try modelContainer.saveUndoingOnFailure { context in
                 guard let invoice = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
-                if invoice.sentStatus == .attempting(refused) { invoice.recordSendState(.notSent) }
+                if invoice.sentStatus == .attempting(refused) {
+                    invoice.recordSendState(.notSent)
+                    invoice.dropChargesOfTheSend(in: context)
+                }
                 return {}
             }
         }) {
