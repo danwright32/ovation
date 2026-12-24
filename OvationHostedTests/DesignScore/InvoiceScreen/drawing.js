@@ -16,7 +16,7 @@ var InvoiceDrawing = (function () {
     var segs = el("div", "tsegs");
     var empty = time ? "" : " tempty";
     var shown = time || ["--", "--", "--"];
-    segs.append(el("span", "tseg" + empty, shown[0]), el("span", "tsep", ":"), el("span", "tseg" + empty, shown[1]),
+    segs.append(el("span", "tseg thour" + empty, shown[0]), el("span", "tsep", ":"), el("span", "tseg" + empty, shown[1]),
                 el("span", "tseg tmer" + empty, shown[2]));
     var step = el("div", "tstep");
     var up = el("span", "up"); up.append(el("i"));
@@ -161,7 +161,7 @@ var InvoiceDrawing = (function () {
     var behindMore = menu.length > 0 && beside;
     var box = part("div", "invfoot", behindMore ? "narrowfoot" : "");
     var when = part("div", "invwhen");
-    if (f.dueFixed) {
+    if (!f.dueBox) {
       when.textContent = f.dated + f.due;
     } else {
       var pop = el("span", "popwrap");
@@ -288,10 +288,11 @@ var InvoiceDrawing = (function () {
       }),
       addLine: editable,
       needsHours: F.needsHours,
-      sums: sumsOf(F, figures, kind === "sent" ? "Outstanding" : "Owed once sent"),
-      foot: { dated: "Dated " + F.dated + ", due ", due: F.due }
+      sums: sumsOf(F, figures, kind === "sent" || kind === "draft" ? "Outstanding" : "Owed once sent"),
+      foot: { dated: "Dated " + F.dated + ", due ", due: F.due, dueBox: editable }
     };
     if (kind === "draft") {
+      if (F.owedOnceSent !== "0.00") m.foot.actions = ["Record a payment"];
       m.foot.primary = "Review"; m.foot.greyed = !!F.reviewWaitsOn; m.foot.tip = F.reviewWaitsOn;
     } else if (kind === "sent") {
       m.foot.menu = ["Edit and resend", "Cancel this invoice"];
@@ -304,12 +305,12 @@ var InvoiceDrawing = (function () {
       m.band = { says: "Invoice " + F.number + " may have gone out on " + F.attemptOn
         + "; Ovation lost touch with Gmail before learning whether it went."
         + (F.whatTheLookSays ? " " + F.whatTheLookSays : "") };
-      m.foot.dueFixed = true; m.foot.actions = ["Mark unsent"];
+      m.foot.actions = ["Mark unsent"];
     } else {
       m.band = { says: "Correction to invoice " + F.number + " may have gone out on " + F.attemptOn
         + "; Ovation could not reach Gmail to see. Until it can, the client has either the version sent "
         + F.sentOn + ", for " + F.sentTotal + ", or this one." };
-      m.foot.dueFixed = true; m.foot.actions = ["It did not go out"]; m.foot.primary = "It went out";
+      m.foot.actions = ["It did not go out"]; m.foot.primary = "It went out";
     }
     return m;
   }

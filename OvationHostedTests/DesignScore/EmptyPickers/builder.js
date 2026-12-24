@@ -23,6 +23,6 @@ function buildScreen(variant) {
     state: F.state,
     addLine: true,
     warning: F.waitsOn,
-    foot: { dated: "Due ", due: "Set a date", primary: "Review" }
+    foot: { dated: "Due ", due: "Set a date", dueBox: true, primary: "Review" }
   });
 }
