@@ -39,6 +39,7 @@ struct EditAndResendFixture: Decodable {
     let number: String
     let shootName: String
     let shootDate: String
+    let venue: String
     let sentOn: String
     let sentTotal: String
     let attemptOn: String
@@ -123,6 +124,10 @@ struct EditAndResendDesignScoreTests {
         let draftHourly: InvoiceScreenPresenter
     }
 
+    private static func venue() throws -> String {
+        try DesignScoreSpec(specPath).fixture(EditAndResendFixture.self).venue
+    }
+
     /// The fixture's client's unsent draft for the concert, 7:00 to 9:00 PM, and the
     /// next day's matinee, 2:00 to 4:00 PM, which came from a booking.
     private static func draftOfTwoShoots(editing: Bool) throws -> InvoiceScreenPresenter {
@@ -139,7 +144,7 @@ struct EditAndResendDesignScoreTests {
                       ("Side by Side matinee", "2026-08-30", "14:00", "16:00", "Matinee photography")]
         for (name, day, from, until, line) in shoots {
             let shoot = Shoot(name: name, when: .dayOnly(try #require(BusinessCalendar.day(forKey: day))),
-                              venue: "Cedar Hill Arts Center")
+                              venue: try venue())
             shoot.shotFrom = ClockTime(from)
             shoot.shotUntil = ClockTime(until)
             invoice.add(shoot)
@@ -161,7 +166,7 @@ struct EditAndResendDesignScoreTests {
     /// given, with its correction opened and its shoot ending at nine.
     private static func endingAtNine(editing: Bool = false,
                                      matinee: Bool = false) async throws -> InvoiceScreenPresenter {
-        let world = try CorrectionScreenTests.world(editing: editing, matinee: matinee)
+        let world = try CorrectionScreenTests.world(editing: editing, matinee: matinee, venue: try venue())
         try await world.make(.open)
         let charges = try #require(try world.corrections().first?.charges)
         let shoot = try #require(charges.shoots.first)
@@ -181,7 +186,7 @@ struct EditAndResendDesignScoreTests {
 
     /// The correction lengthens its shoot to end at nine, as the design draws.
     private static func waiting() async throws -> Waiting {
-        let world = try CorrectionScreenTests.world(year: 2026)
+        let world = try CorrectionScreenTests.world(year: 2026, venue: try venue())
         try await world.make(.open)
         let shoot = try #require(try world.corrections().first?.charges.shoots.first)
         try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
@@ -204,7 +209,7 @@ struct EditAndResendDesignScoreTests {
             serviceTypes: try unsettled.fetch(FetchDescriptor<ServiceType>()), documentsRoot: nil)
 
         // THE SAME INVOICE A YEAR EARLIER, corrected on the same day, as f6 draws.
-        let earlier = try CorrectionScreenTests.world(year: 2025)
+        let earlier = try CorrectionScreenTests.world(year: 2025, venue: try venue())
         try await earlier.make(.open)
         let earlierShoot = try #require(try earlier.corrections().first?.charges.shoots.first)
         try await earlier.make(.endTime(shoot: earlierShoot.id, try #require(ClockTime("21:00"))))
@@ -426,7 +431,7 @@ struct EditAndResendDesignScoreTests {
                 DesignScoreCheck(
                     "D1",
                     ok: words.follows("Total", fixture.corrected.total)
-                        && lines == ["Concert photography", fixture.extra.name, fixture.second.name]
+                        && lines == [fixture.shootName, fixture.extra.name, fixture.second.name]
                         && bandAt != nil && clientAt != nil && bandAt! < clientAt!,
                     detail: "Total is followed by \(fixture.corrected.total): \(words.follows("Total", fixture.corrected.total)); "
                         + "the lines read \(lines); the band is text \(String(describing: bandAt)) "
@@ -673,10 +678,7 @@ struct EditAndResendDesignScoreTests {
                 said[check.id, default: ""] += check.detail
             }
         }
-        // D1 names the shoot's line by its service, Concert photography, where the
-        // app draws the shoot's own name there (ovation#95), so it is scored and
-        // not asserted here.
-        for id in Self.builtHere where id != "D1" {
+        for id in Self.builtHere {
             #expect(met[id] == true, "\(id): \(said[id] ?? "no frame checked it")")
         }
     }

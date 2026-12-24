@@ -3,6 +3,9 @@
   "client": "Cedar Hill Youth Orchestra",
   "shootName": "Side by Side concert",
   "shootDate": "29 Aug 2026",
+  "venue": "Cedar Hill Arts Center",
+  "ran": "Ran 7:00 PM to 9:00 PM",
+  "start": ["7", "00", "PM"],
   "dated": "29 Aug 2026",
   "due": "12 Sep 2026",
   "sentOn": "12 Sep",
@@ -67,60 +70,5 @@
       "more": "to office@cedarhillyo.example",
       "pdf": "kept"
     }
-  ],
-  "pdfTrouble": {
-    "notKept": "No PDF kept, sent before this version",
-    "absent": "The PDF kept for this message is missing from Ovation's documents folder."
-  },
-  "hourly": {
-    "line": {
-      "name": "Editing",
-      "amount": "150.00",
-      "hours": "2",
-      "rate": "75.00"
-    },
-    "corrected": {
-      "subtotal": "710.00",
-      "tax": "63.01",
-      "total": "773.01"
-    },
-    "owed": "217.75"
-  },
-  "many": {
-    "shoots": [
-      {
-        "name": "Side by Side concert",
-        "date": "29 Aug 2026",
-        "start": [
-          "7",
-          "00"
-        ],
-        "end": [
-          "9",
-          "00"
-        ],
-        "derived": "2h, billed as 2 hours"
-      },
-      {
-        "name": "Side by Side matinee",
-        "date": "30 Aug 2026",
-        "start": [
-          "2",
-          "00"
-        ],
-        "end": [
-          "4",
-          "00"
-        ],
-        "derived": "2h, billed as 2 hours"
-      }
-    ],
-    "corrected": {
-      "subtotal": "1,135.00",
-      "tax": "100.73",
-      "total": "1,235.73"
-    },
-    "owed": "680.47",
-    "afterRemoval": "691.36"
-  }
+  ]
 }

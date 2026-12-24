@@ -3,6 +3,9 @@
  "client": "Cedar Hill Youth Orchestra",
  "shootName": "Side by Side concert",
  "shootDate": "29 Aug 2026",
+ "venue": "Cedar Hill Arts Center",
+ "ran": "Ran 7:00 PM to 9:00 PM",
+ "start": ["7", "00", "PM"],
  "dated": "29 Aug 2026",
  "due": "12 Sep 2026",
  "sentOn": "12 Sep",
@@ -93,26 +96,36 @@
     "date": "29 Aug 2026",
     "start": [
      "7",
-     "00"
+     "00",
+     "PM"
     ],
     "end": [
      "9",
-     "00"
+     "00",
+     "PM"
     ],
-    "derived": "2h, billed as 2 hours"
+    "venue": "Cedar Hill Arts Center",
+    "duration": "2h",
+    "hours": "2",
+    "amount": "500.00"
    },
    {
     "name": "Side by Side matinee",
     "date": "30 Aug 2026",
     "start": [
      "2",
-     "00"
+     "00",
+     "PM"
     ],
     "end": [
      "4",
-     "00"
+     "00",
+     "PM"
     ],
-    "derived": "2h, billed as 2 hours"
+    "venue": "Cedar Hill Arts Center",
+    "duration": "2h",
+    "hours": "2",
+    "amount": "500.00"
    }
   ],
   "corrected": {

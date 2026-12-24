@@ -1,7 +1,3 @@
-// Draws the veil and the Delete this draft panel for a draft holding a deposit, in the
-// settled panel's own classes (newveil, newpanel askpanel, panelacts, go harm) and the
-// payment sheet's own controls (payform, plab, pval, pmeth, dpick). Every click handler
-// closes over its own option's state, so options never redraw each other.
 function money(n) {
   return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
@@ -13,8 +9,7 @@ function el(tag, cls, text) {
   return e;
 }
 
-function buildScreen(variant) {
-  var F = window.DESIGN_FIXTURE;
+function moneyPanel(F, variant) {
   var state = { answer: variant.answer || null, amount: variant.amount || money(F.deposit.amount), on: F.today, method: F.deposit.method };
   var holder = el("div");
   holder.append(el("div", "newveil"));
@@ -137,4 +132,11 @@ function buildScreen(variant) {
 
   draw();
   return holder;
+}
+
+function buildScreen(variant) {
+  var F = window.DESIGN_FIXTURE;
+  var model = InvoiceDrawing.of(F, "draft");
+  model.overlay = moneyPanel(F, variant);
+  return InvoiceDrawing.screen(model);
 }

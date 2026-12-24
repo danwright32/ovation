@@ -5,7 +5,7 @@
     {"number": "1f", "text": "An invoice whose every send went to an address that is neither its client's email nor contract email is a test invoice. The Edit menu offers Delete test invoice for it, which asks first and then removes the invoice, its lines, its sent records and kept PDFs for good, freeing its number when it was the newest."},
     {"number": "1g", "text": "Ovation's reading of Gmail Sent ignores a message not addressed to the invoice's client, so a test email can never be matched to a real invoice."}
   ],
-  "chrome": {"captured": "chrome.html", "from": "docs/design/invoice.html at de9baee, the sent state with nothing held, an asking panel open, drawn headless at 1180 wide on 2026-12-13; the panel's slot emptied (the cancel panel's own capture)", "slot": "#askslot", "width": 1112},
+  "chrome": {"captured": "invoice-chrome.html", "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the edit and resend design's own capture)", "slot": "#mainslot", "width": 1112},
   "builder": "builder.js",
   "styles": "screen.css",
   "fixture": "fixture.json",

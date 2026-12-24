@@ -84,7 +84,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "${DESIGN}" in /*) ;; *) DESIGN="${REPO_ROOT}/${DESIGN}" ;; esac
-[ -f "${DESIGN}" ] || no_score "there is no settled design at ${DESIGN#"${REPO_ROOT}"/}; make it with the design rounds skill's make-settled.py"
+[ -f "${DESIGN}" ] || no_score "there is no settled design at ${DESIGN#"${REPO_ROOT}"/}; make it with the design rounds skill's make-settled.py, or with OvationHostedTests/DesignScore/InvoiceScreen/settle.py where it shows the invoice screen"
 
 SUITE="$(design_score_suite "${SCREEN}")"
 design_score_suite_drawn "${SUITE}" "${REPO_ROOT}/OvationHostedTests" \

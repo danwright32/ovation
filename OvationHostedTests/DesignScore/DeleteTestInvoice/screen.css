@@ -1,4 +1,3 @@
-/* The same for every option: only where Cancel and redraft sits differs. */
 .askpanel.cancelask { width: 380px; }
 .askpanel.cancelask h6 { margin-bottom: 16px; }
 .askpanel.cancelask .redraftrow { margin: 0 0 14px; }

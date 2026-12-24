@@ -1,6 +1,3 @@
-// Draws the veil and the short cancel confirmation Dan settled ("Cancel invoice"
-// and the fixture's number, with Keep it and Cancel it), in the settled panel's own classes, with
-// Cancel and redraft placed where the option says. Nothing else differs between options.
 function el(tag, cls, text) {
   var e = document.createElement(tag);
   if (cls) e.className = cls;
@@ -14,8 +11,7 @@ function button(text, cls) {
   return b;
 }
 
-function buildScreen(variant) {
-  var F = window.DESIGN_FIXTURE;
+function cancelPanel(F, variant) {
   var holder = el("div");
   holder.append(el("div", "newveil"));
   var panel = el("div", "newpanel askpanel cancelask");
@@ -38,4 +34,11 @@ function buildScreen(variant) {
   else acts.append(keep, cancel);
   panel.append(acts);
   return holder;
+}
+
+function buildScreen(variant) {
+  var F = window.DESIGN_FIXTURE;
+  var model = InvoiceDrawing.of(F, "sent");
+  model.overlay = cancelPanel(F, variant);
+  return InvoiceDrawing.screen(model);
 }

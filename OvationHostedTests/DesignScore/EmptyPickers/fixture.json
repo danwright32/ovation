@@ -3,5 +3,8 @@
   "client": "No client",
   "state": "Draft",
   "emptyClientList": "There are no clients yet. Ovation brings them across from Downbeat.",
-  "goToClients": "Go to Clients"
+  "goToClients": "Go to Clients",
+  "choose": "Choose",
+  "words": ["Choose a kind", "Set the date of the work"],
+  "waitsOn": "Waiting on the date of the work, which is this invoice's date."
 }

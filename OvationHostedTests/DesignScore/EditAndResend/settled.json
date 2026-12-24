@@ -263,7 +263,7 @@
    "frames": [
     "f1"
    ],
-   "check": "The invoice screen shows Total 691.36 and the lines Concert photography, Gallery prints and Album design, with the band above the client's name."
+   "check": "The invoice screen shows Total 691.36 and the lines Side by Side concert, Gallery prints and Album design, with the band above the client's name."
   },
   {
    "id": "D2",
@@ -311,7 +311,7 @@
    "frames": [
     "f1"
    ],
-   "check": "Gallery prints and Album design each carry a Change button and Concert photography carries none."
+   "check": "Gallery prints and Album design each carry a Change button and Side by Side concert carries none."
   },
   {
    "id": "D7",
@@ -347,7 +347,7 @@
   {
    "id": "D10",
    "decision": "Cancel this invoice is refused in its own panel while a correction waits, with only Close",
-   "why": "Refusals are said in the panel after pressing, as cancelling's are (Dan, 2026-09-29).",
+   "why": "Refusals are said in the panel after pressing, as canceling's are (Dan, 2026-09-29).",
    "requirement": "11e",
    "frames": [
     "f5"
@@ -406,13 +406,13 @@
   },
   {
    "id": "D16",
-   "decision": "Once sent, the invoice reads as any sent invoice: read only, Outstanding 136.10, Remind and Record a payment",
+   "decision": "Once sent, the invoice reads as any sent invoice: read only, Outstanding 136.10, and a foot offering Edit and resend, Cancel this invoice, Remind and Record a payment, the first two behind More where History is open",
    "why": "Round 4: after the send the corrected figures are the invoice's figures (R9).",
    "requirement": "11g",
    "frames": [
     "f10"
    ],
-   "check": "No band is shown, the last money row reads Outstanding 136.10, and the foot's actions read Remind, Record a payment."
+   "check": "No band is shown, the last money row reads Outstanding 136.10, and with History open the foot's actions read More, Remind, Record a payment."
   },
   {
    "id": "D17",

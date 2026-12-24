@@ -6,6 +6,8 @@ import ViewInspector
 
 struct DeleteTestInvoiceFixture: Decodable {
     let number: String
+    let venue: String
+    let shootDate: String
 }
 
 @MainActor
@@ -80,9 +82,11 @@ struct DeleteTestInvoiceDesignScoreTests {
         let fixture = try spec.fixture(DeleteTestInvoiceFixture.self)
         let words = try CancelInvoiceDesignScoreTests.footWords(under: CancelInvoiceDesignScoreTests.built(
             Self.panel(for: fixture),
-            over: CancelInvoiceDesignScoreTests.screenBehindThePanel(number: fixture.number), in: spec))
+            over: CancelInvoiceDesignScoreTests.screenBehindThePanel(number: fixture.number, venue: fixture.venue), in: spec))
         #expect(words.contains("Record a payment") && words.contains("Remind"), "the screen under the panel reads \(words)")
         #expect(words.contains("Invoice 1042"), "the screen under the panel reads \(words)")
+        #expect(words.contains("\(fixture.venue), \(fixture.shootDate)"),
+                "the screen under the panel does not write the fixture's venue under its shoot: \(words)")
     }
 
     @Test("the delete test invoice panel as built, drawn for the design score")
@@ -94,7 +98,7 @@ struct DeleteTestInvoiceDesignScoreTests {
         let spec = try DesignScoreSpec(Self.specPath)
         let fixture = try spec.fixture(DeleteTestInvoiceFixture.self)
         let panel = try Self.panel(for: fixture)
-        let screen = try CancelInvoiceDesignScoreTests.screenBehindThePanel(number: fixture.number)
+        let screen = try CancelInvoiceDesignScoreTests.screenBehindThePanel(number: fixture.number, venue: fixture.venue)
         let drawn = try Drawn(panel)
         try DesignScoreCapture.capture(
             folder: folder,
