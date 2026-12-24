@@ -61,23 +61,85 @@ struct InvoicePaymentPresenterTests {
 
     // MARK: the foot
 
-    @Test("a draft's foot offers Review, and no payment")
-    func adraftOffersReview() throws {
+    @Test("a draft's foot offers Review, and a payment on this draft starting at what is owed")
+    func adraftOffersReviewAndAPayment() throws {
         let context = try Self.store()
         let presenter = Self.present(Self.invoice(context, sent: false))
         #expect(presenter.footAction == .review)
+        let starts = try #require(presenter.paymentStarts)
+        #expect(starts.amount == "408.28")
+        #expect(starts.received.dayKey == Self.today.dayKey && starts.method == .zelle)
+        #expect(starts.heading == "Record a payment on this draft")
+    }
+
+    @Test("a draft with no price yet offers a payment starting at no amount")
+    func adraftWithNoPriceOffersAPayment() throws {
+        let context = try Self.store()
+        let invoice = Self.invoice(context, sent: false)
+        invoice.lineItems = []
+        invoice.add(Shoot(name: "Autumn Evensong", when: .dayOnly(Self.today), venue: nil))
+        #expect(Self.present(invoice).paymentStarts?.amount == "")
+    }
+
+    @Test("a deposit covering part of a draft is a line under the Total, and the next payment starts at the rest")
+    func adepositOnADraft() throws {
+        let context = try Self.store()
+        let invoice = Self.invoice(context, sent: false)
+        Self.pay(invoice, Money(dollars: 200), by: .zelle, in: context)
+        let presenter = Self.present(invoice)
+        #expect(Self.fromTheTotal(presenter) == [
+            "Total|408.28|plain",
+            "Paid 12 Nov by Zelle|-200.00|plain",
+            "Outstanding|208.28|heavy",
+        ])
+        #expect(presenter.paymentStarts?.amount == "208.28")
+    }
+
+    @Test("a deposit covering a whole draft still reads as a payment line with Outstanding at 0.00, and no second payment is offered")
+    func adepositCoveringADraft() throws {
+        let context = try Self.store()
+        let invoice = Self.invoice(context, sent: false)
+        Self.pay(invoice, Money(cents: 40_828), by: .zelle, in: context)
+        let presenter = Self.present(invoice)
+        #expect(presenter.footAction == .review)
+        #expect(Self.fromTheTotal(presenter) == [
+            "Total|408.28|plain",
+            "Paid 12 Nov by Zelle|-408.28|plain",
+            "Outstanding|0.00|heavy",
+        ])
         #expect(presenter.paymentStarts == nil)
+    }
+
+    @Test("no payment is offered on a draft with no client, a deleted draft, or one whose send is not settled")
+    func adraftThatTakesNoPayment() throws {
+        let context = try Self.store()
+        let clientless = Self.invoice(context, sent: false)
+        clientless.client = nil
+        #expect(Self.present(clientless).paymentStarts == nil)
+
+        let deleted = Self.invoice(context, sent: false)
+        deleted.closure = .deleted(on: Self.today, reason: "")
+        #expect(Self.present(deleted).paymentStarts == nil)
+
+        let unsettled = Self.invoice(context, sent: false)
+        unsettled.recordSendState(.attempting(SendAttempt(
+            destination: ["booker@example.com"], wasRedirected: false, renderSHA256: "x",
+            startedAt: Self.noon, document: nil)))
+        #expect(Self.present(unsettled).paymentStarts == nil)
     }
 
     @Test("a sent invoice that is owed offers Record a payment, starting at what is owed, today and Zelle")
     func asentInvoiceOffersAPayment() throws {
         let context = try Self.store()
-        let presenter = Self.present(Self.invoice(context))
+        let invoice = Self.invoice(context)
+        invoice.number = 1_123
+        let presenter = Self.present(invoice)
         #expect(presenter.footAction == .recordPayment)
         let starts = try #require(presenter.paymentStarts)
         #expect(starts.amount == "408.28")
         #expect(starts.received.dayKey == Self.today.dayKey)
         #expect(starts.method == .zelle)
+        #expect(starts.heading == "Record a payment on invoice 1123")
         #expect(Self.fromTheTotal(presenter) == ["Total|408.28|heavy"],
                 "nothing paid draws nothing below the Total")
     }

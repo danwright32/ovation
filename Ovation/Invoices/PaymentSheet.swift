@@ -18,7 +18,6 @@ import SwiftUI
 
 struct PaymentSheet: View {
 
-    let number: String
     let starts: InvoiceScreenPresenter.PaymentStart
     /// Why the last press was not recorded, in the recorder's own words (L109).
     let refused: String?
@@ -41,10 +40,9 @@ struct PaymentSheet: View {
     /// so a test can type into a field and see what the sheet did with it (L442).
     let inspection = Inspection<Self>()
 
-    init(number: String, starts: InvoiceScreenPresenter.PaymentStart, refused: String?,
+    init(starts: InvoiceScreenPresenter.PaymentStart, refused: String?,
          isRecording: Bool, record: @escaping (PaymentEntry) -> Void,
          close: @escaping () -> Void, edited: @escaping () -> Void = {}) {
-        self.number = number
         self.starts = starts
         self.refused = refused
         self.isRecording = isRecording
@@ -64,7 +62,7 @@ struct PaymentSheet: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Record a payment on invoice \(number)")
+            Text(starts.heading)
                 .typeFace(.bodyStrong)
                 .foregroundStyle(OvationPalette.ink)
             PaymentFields(form: $form, dateLabel: "Received",
@@ -74,7 +72,7 @@ struct PaymentSheet: View {
             if asking { askBeforeClosing } else { foot }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Record a payment on invoice \(number)")
+        .accessibilityLabel(starts.heading)
     }
 
     private var foot: some View {

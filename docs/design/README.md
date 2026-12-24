@@ -1415,6 +1415,24 @@ Drawn: `clients.html` pressing `Harborlight Ballet` shows `.money .arrivals .arr
 
 Drawn: `clients.html` pressing `Ashgrove Chamber Players` shows `.money.single .mnote` reading `Deposit received`.
 
+### Deposits and deleted bookings, settled 2026-12-23 (ovation#96, ovation#692)
+
+Dan chose the quietest place on the screen each addition belongs to, over a version where a payment
+starts from the money and the sheet shows where it will go.
+
+- **On a client's page, Record a payment sits beside the client's name**, the same place on every
+  client (PRD 14q).
+- **A deleted draft's booking is a row among that client's invoices, by its date**, reading `draft`,
+  the shoot, the date, `deleted` and Draft again (PRD 14r). It has no chevron because it does not
+  open, and its columns stay in line with the rows that do. Once drafted again it reads
+  `Drafted again` with nothing to press.
+- **On an unsent draft, Record a payment sits in the foot, beside Review** (PRD 14p). Review keeps
+  the weight.
+- **The invoice list does not change.** A part paid row keeps `560.00 owed of 960.00`.
+
+All of it opens the payment sheet a sent invoice already has (PRD 51m). `clients.html` and
+`invoice.html` do not draw these yet, and no settled design file does: those follow `ovation#1178`.
+
 ### Round F, settled 2026-09-10: the row keeps its figure, except beside the box (ovation#98)
 
 **`Money held` was stated three times on this screen** and the duplication existed only in the

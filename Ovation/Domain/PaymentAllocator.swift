@@ -309,7 +309,7 @@ actor PaymentAllocator {
             case .attempting, .couldNotDetermine: throw PaymentRecordingRefusal.sendIsUnsettled
             }
             let owed = Self.owed(on: invoice)
-            guard owed > .zero || (isDraft && Self.ceiling(of: invoice) == .zero) else {
+            guard isDraft ? Self.draftHasRoom(invoice) : owed > .zero else {
                 throw PaymentRecordingRefusal.nothingIsOwed
             }
 
@@ -594,6 +594,16 @@ actor PaymentAllocator {
         case .priced(let total): return total
         case .notPricedYet: return .zero
         }
+    }
+
+    private static func draftHasRoom(_ invoice: Invoice) -> Bool {
+        owed(on: invoice) > .zero || ceiling(of: invoice) == .zero
+    }
+
+    static func takesADeposit(_ invoice: Invoice) -> Bool {
+        guard invoice.closure == nil, invoice.sentStatus == .notSent else { return false }
+        let client = invoice.client
+        return client != nil && draftHasRoom(invoice)
     }
 
     /// What this invoice may still take, below zero where it already holds more than

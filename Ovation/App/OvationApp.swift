@@ -881,6 +881,17 @@ struct OvationApp: App {
                              }
                          }
                      },
+                     writeDeposit: opened.map { container in
+                         { client, entry in
+                             await RecordDeposit.run(entry, for: client, container: container)
+                         }
+                     },
+                     writeDraftAgain: opened.map { [launchCutoff] container in
+                         { invoice in
+                             await DraftAgain.run(on: invoice, container: container,
+                                                  launch: launchCutoff.cutoff, now: Date())
+                         }
+                     },
                      edits: edits,
                      // ovation#42. The review of a real invoice, and its send. The
                      // sending settings file is nil in a Debug build and a test run,

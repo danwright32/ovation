@@ -124,6 +124,8 @@ struct ShellView: View {
     var acknowledgeSharedAddress: ((PersistentIdentifier) async -> String?)?
     /// ovation#1055. Removing an address a client used before.
     var writePastAddressRemoval: ((PersistentIdentifier, String) async -> String?)?
+    var writeDeposit: ((PersistentIdentifier, PaymentEntry) async -> String?)?
+    var writeDraftAgain: ((PersistentIdentifier) async -> String?)?
 
     /// What the Edit menu is allowed to offer about the invoice on screen. The
     /// menu is declared on the app, outside every view, so this is how what is
@@ -180,6 +182,7 @@ struct ShellView: View {
         var paymentIsRecording = false
         var refusedPayment: String?
         var refusedClearing: String?
+        var depositHeld: String?
         /// Why the last Use it here, Use it or Remove did nothing.
         var refusedHeldMoney: String?
         /// What each panel of the screen that asks for a change waits on
@@ -303,6 +306,7 @@ struct ShellView: View {
     @State private var settling: Settling?
     @State private var saidOnTheList: String?
     @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
+    @State private var clientDeposit: ClientDeposit?
 
     /// What a destination with no screen behind it says about itself. A constant
     /// because a test counts them, and because the same words appear once per
@@ -390,7 +394,7 @@ struct ShellView: View {
         if openReview != nil {
             return "A review is open. Close it before starting a new invoice."
         }
-        if onScreen?.payingIsOpen == true {
+        if onScreen?.payingIsOpen == true || clientDeposit != nil {
             return "A payment is being recorded. Close it before starting a new invoice."
         }
         if onScreen?.deletingIsOpen == true {
@@ -809,7 +813,9 @@ struct ShellView: View {
         return InvoiceScreenView.PaymentControls(
             isOpen: held.payingIsOpen, isRecording: held.paymentIsRecording,
             refused: held.refusedPayment, refusedClearing: held.refusedClearing,
+            held: held.presenter?.paymentStarts?.amount.isEmpty == true ? held.depositHeld : nil,
             open: {
+                onScreen?.depositHeld = nil
                 onScreen?.refusedPayment = nil
                 onScreen?.refusedClearing = nil
                 onScreen?.payingIsOpen = true
@@ -847,6 +853,9 @@ struct ShellView: View {
             if !recorded.isEmpty {
                 now.historyMarks = recorded
                 now.historyIsOpen = true
+            } else if let client = now.presenter?.client {
+                now.depositHeld = "Recorded. \(PDFText.money(entry.amount)) is held for \(client), "
+                    + "because nothing is owed on this draft yet."
             }
         }
     }
@@ -1428,6 +1437,11 @@ struct ShellView: View {
                             acknowledgeShared: acknowledgeSharedAddress,
                             removePastAddress: writePastAddressRemoval,
                             open: openInvoice == nil ? nil : { id in openOnTheInvoiceScreen(id) },
+                            recordPayment: writeDeposit == nil ? nil : { page in
+                                doneOnTheClientsPage = nil
+                                clientDeposit = ClientDeposit(for: page, today: .stamping(now()))
+                            },
+                            draftAgain: writeDraftAgain,
                             scroll: clientPageScroll)
                     .safeAreaInset(edge: .bottom, spacing: 0) {
                         if let done = doneOnTheClientsPage {
@@ -1440,6 +1454,11 @@ struct ShellView: View {
                         if doneOnTheClientsPage?.client != now { doneOnTheClientsPage = nil }
                     }
                     .onDisappear { doneOnTheClientsPage = nil }
+                    .modifier(ClientDepositSheet(deposit: $clientDeposit, write: writeDeposit) { deposit, said in
+                        guard shell.selected == .clients,
+                              clients.page(for: selectedClient)?.clientID == deposit.clientID else { return }
+                        doneOnTheClientsPage = (selectedClient, said)
+                    })
             } else {
                 clientsCouldNotBeRead
             }
