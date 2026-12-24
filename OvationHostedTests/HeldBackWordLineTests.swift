@@ -168,6 +168,31 @@ struct HeldBackWordLineTests {
         #expect(pressed == 1)
     }
 
+    @Test("a real click on a held back word lands exactly where it lands on the bare word")
+    func theWordIsClickedWhereItWas() throws {
+        func presses(_ view: (@escaping () -> Void) -> some View) throws -> [Int] {
+            var pressed = 0
+            var answered: [Int] = []
+            let window = RealClick.host(
+                view { pressed += 1 }.padding(20).frame(width: 140, height: 60, alignment: .topLeading),
+                size: CGSize(width: 140, height: 60))
+            defer { window.close() }
+            try RealClick.sweep(x: 40, in: window, fromTop: 14, toTop: 46, step: 1) {
+                answered.append(pressed)
+                pressed = 0
+            }
+            return answered
+        }
+        let bare = try presses { press in
+            Button(action: press) { Text("Open PDF").typeFace(.note) }.buttonStyle(WholeTarget())
+        }
+        let held = try presses { press in
+            ActionWord(word: "Open PDF", style: .note, press: press, treatment: .heldBack)
+        }
+        #expect(held.contains(1), "no click reached the word. \(RealClick.said)")
+        #expect(held == bare)
+    }
+
     @Test("an action word and a remedy keep the underline they had", arguments: [ActionWord.Treatment.action, .remedy])
     func otherWordsKeepTheirUnderline(treatment: ActionWord.Treatment) throws {
         let word = ActionWord(word: "Open PDF", style: .body, press: {}, treatment: treatment)
