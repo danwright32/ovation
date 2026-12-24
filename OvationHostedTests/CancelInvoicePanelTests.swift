@@ -256,7 +256,7 @@ struct CancelInvoicePanelTests {
         #expect(stored?.amountPaid == .zero, "the deposit still stands against the cancelled invoice")
         #expect(stored?.client?.moneyHeld == Money(dollars: 200), "the kept deposit is not on the client")
         let seen = try await Self.wait(in: shell) { $0.band != nil }
-        #expect(seen.band == "Cancelled 12 Nov 2026")
+        #expect(seen.band == "Canceled 12 Nov 2026")
         #expect(try await screen()?.deletion?.isOpen != true, "the deposit panel stayed open over the cancelled invoice")
     }
 
@@ -319,7 +319,7 @@ struct CancelInvoicePanelTests {
 
     // MARK: Cancel it
 
-    @Test("Cancel it stores the fixed reason and the panel then says Invoice 1042 cancelled. with only Close")
+    @Test("Cancel it stores the fixed reason and the panel then says Invoice 1042 canceled. with only Close")
     func cancelItSaysTheOutcome() async throws {
         let world = try Self.world()
         let heard = Heard()
@@ -332,7 +332,7 @@ struct CancelInvoicePanelTests {
 
         let seen = try await Self.wait(in: shell) { $0.words == ["Close"] }
         #expect(heard.choices == [.cancel])
-        #expect(seen.texts == ["Invoice 1042 cancelled.", "Close"])
+        #expect(seen.texts == ["Invoice 1042 canceled.", "Close"])
         let stored = try #require(try world.stored(world.id))
         guard case .cancelled(let on, let reason) = stored.closure else {
             Issue.record("the invoice was not cancelled: \(String(describing: stored.closure))")
@@ -345,7 +345,7 @@ struct CancelInvoicePanelTests {
         #expect(try world.count() == 1, "a plain cancel made a draft")
     }
 
-    @Test("once cancelled, the band above the lines reads Cancelled 12 Nov 2026 and the foot is gone")
+    @Test("once canceled, the band above the lines reads Canceled 12 Nov 2026 and the foot is gone")
     func theBandReadsCancelledAndTheDate() async throws {
         let world = try Self.world()
         let heard = Heard()
@@ -363,7 +363,7 @@ struct CancelInvoicePanelTests {
 
         let after = try await Self.wait(in: shell) { $0.panel == nil }
         #expect(after.panel == nil, "Close left the panel open")
-        #expect(after.bandDrawn == "Cancelled 12 Nov 2026")
+        #expect(after.bandDrawn == "Canceled 12 Nov 2026")
         #expect(!after.footIsDrawn, "a cancelled invoice still draws its foot")
         #expect(after.state == "Invoice 1042", "the cancelled invoice is no longer the one on screen")
         #expect(!InvoiceEditCommand.offersToCancel(edits.open),
@@ -412,7 +412,7 @@ struct CancelInvoicePanelTests {
 
         let seen = try await Self.wait(in: shell) { $0.panel != nil }
         #expect(seen.texts == [
-            "450.00 has been paid against this invoice, so it can't be cancelled. "
+            "450.00 has been paid against this invoice, so it can't be canceled. "
                 + "To correct it, use Edit and resend. Nothing has been changed.",
             "Close",
         ])
@@ -478,9 +478,9 @@ struct CancelInvoicePanelTests {
     func theAskingDimIsTheRecords() throws {
         let panel = AskingPanelContent(title: "Cancel invoice 1042?", says: nil, actions: [])
         let sheet = InvoiceScreenView.askingSheet(.init(panel: panel, press: { _ in }, escape: nil))
-        let drawn = try #require(sheet as? FloatingSheet<AskingPanel>)
-        let dim = drawn.dim
-        #expect(dim == .faint)
+        let drawn = try #require(sheet as? InvoicePanel<AskingPanel>)
+        #expect(drawn.design == .asking)
+        #expect(drawn.design.isOutlined, "an outlined design is the one the frame gives the faint veil")
         let faint = FloatingSheet<AskingPanel>.Dim.faint.colour
         #expect(faint == OvationPalette.ink.opacity(0.14))
     }

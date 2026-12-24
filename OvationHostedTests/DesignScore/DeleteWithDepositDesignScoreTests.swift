@@ -271,13 +271,13 @@ struct DeleteWithDepositDesignScoreTests {
             panel, over: Self.screenBehindThePanel(fixture, .waitingOnTheTimes), in: built))
         #expect(waiting.contains(fixture.client) && waiting.contains("Side by Side concert, 29 Aug 2026"),
                 "the screen under the panel reads \(waiting)")
-        #expect(waiting.contains("Needs the times") && !waiting.contains("375.00"),
+        #expect(waiting.contains("Needs hours") && !waiting.contains("375.00"),
                 "the screen under the panel reads \(waiting)")
         #expect(waiting.contains("\(fixture.venue), \(fixture.shootDate)"),
                 "the screen under the panel does not write the fixture's venue under its shoot: \(waiting)")
         let timed = try CancelInvoiceDesignScoreTests.footWords(under: Self.built(
             panel, over: Self.screenBehindThePanel(fixture, .timed), in: built))
-        #expect(timed.contains("375.00") && !timed.contains("Needs the times"),
+        #expect(timed.contains("375.00") && !timed.contains("Needs hours"),
                 "the timed screen under the panel reads \(timed)")
     }
 

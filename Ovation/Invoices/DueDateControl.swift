@@ -185,10 +185,6 @@ struct AnotherDatePanel: View {
         }
     }
 
-    /// The settled design's width, which holds the field and the calendar side by
-    /// side. Fixed, so a long sentence wraps inside it and never widens it.
-    static let width: CGFloat = 520
-
     let asks: Asks
     /// The date as it stands, as the screen writes it, which the field starts on.
     let due: String
@@ -270,21 +266,11 @@ struct AnotherDatePanel: View {
             .padding(.bottom, 14)
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
-                Button("Cancel", action: close)
-                    .buttonStyle(WholeTarget())
-                    .foregroundStyle(AskingPanel.color(of: .quiet))
-                Button("Save", action: commit)
-                    .buttonStyle(WholeTarget())
-                    .font(OvationType.rowStrong.font)
-                    .foregroundStyle(AskingPanel.color(of: .accent))
+                PanelButton("Cancel", .quiet, press: close)
+                PanelButton("Save", .accent, press: commit)
                     .keyboardShortcut(.defaultAction)
             }
-            .typeFace(.row)
         }
-        .padding(.top, 16)
-        .padding(.horizontal, 18)
-        .padding(.bottom, 14)
-        .frame(width: Self.width, alignment: .leading)
         .modifier(ReportsWhereItIsLaid(words: nil))
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }

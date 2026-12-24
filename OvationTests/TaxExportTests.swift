@@ -256,7 +256,7 @@ struct TaxExportTests {
         let export = TaxExport.income(from: [invoice], in: .calendarYear(2026))
 
         #expect(export.rowsIncluded == 1)
-        #expect(export.document.text.contains("Cancelled"))
+        #expect(export.document.text.contains("Canceled"))
     }
 
     // MARK: the columns PRD 25 and 25a ask for by name
@@ -456,7 +456,7 @@ struct TaxExportTests {
 
         #expect(export.rowsIncluded == 1)
         #expect(export.needingACategory == 1)
-        #expect(row[try #require(columns.firstIndex(of: "Category"))] == "Not categorised")
+        #expect(row[try #require(columns.firstIndex(of: "Category"))] == "Not categorized")
     }
 
     @Test("an expense with no receipt says WHICH kind of no receipt it is")

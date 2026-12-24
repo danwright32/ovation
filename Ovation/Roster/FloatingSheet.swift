@@ -55,16 +55,8 @@ struct FloatingSheet<Content: View>: View {
         }
     }
 
-    /// What the dim covers and the card is placed in.
     enum Reach {
-        /// The view the sheet is put over, as every sheet but the invoice's small
-        /// panels.
         case container
-        /// The whole window, title bar and rail included, as the design record
-        /// draws the veil behind the invoice's small panels and places them on it.
-        /// The window is found through `OvationWindow.coordinateSpace`; its right
-        /// and bottom edges are taken to be the container's, which holds for every
-        /// screen, since each runs to both.
         case window
     }
 
@@ -123,8 +115,8 @@ struct FloatingSheet<Content: View>: View {
     var escape: (() -> Void)?
     let content: () -> Content
 
-    init(below: CGFloat, dim: Dim = .light, reach: Reach = .container, place: Place = .centered,
-         lift: Lift = .sheet, outside: (() -> Void)? = nil, escape: (() -> Void)? = nil,
+    init(below: CGFloat, dim: Dim, reach: Reach, place: Place,
+         lift: Lift, outside: (() -> Void)? = nil, escape: (() -> Void)? = nil,
          @ViewBuilder content: @escaping () -> Content) {
         self.below = below
         self.dim = dim

@@ -55,8 +55,7 @@ struct PaymentSheet: View {
     }
 
     var body: some View {
-        // THE SHAPE IS `FloatingSheet`'s, the one every sheet shares (ovation#547).
-        FloatingSheet(below: 0, outside: closeIncidentally, escape: closeIncidentally) {
+        InvoicePanel(.payment, outside: closeIncidentally, escape: closeIncidentally) {
             card
         }
         .onChange(of: form) { edited() }
@@ -74,9 +73,6 @@ struct PaymentSheet: View {
                           submit: pressRecord)
             if asking { askBeforeClosing } else { foot }
         }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 16)
-        .frame(width: 360, alignment: .leading)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Record a payment on invoice \(number)")
     }
@@ -94,15 +90,8 @@ struct PaymentSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
-            Button("Cancel", action: close)
-                .buttonStyle(WholeTarget())
-                .typeFace(.body)
-                .foregroundStyle(OvationPalette.quiet)
-            Button("Record", action: pressRecord)
-                .buttonStyle(WholeTarget())
-                .typeFace(.prominentAction)
-                .foregroundStyle(mayRecord ? OvationPalette.accent : OvationPalette.faint)
-                .disabled(!mayRecord)
+            PanelButton("Cancel", .quiet, type: .body, press: close)
+            PanelButton("Record", .accent, type: .prominentAction, isOff: !mayRecord, press: pressRecord)
         }
         .padding(.top, 4)
     }
@@ -114,14 +103,8 @@ struct PaymentSheet: View {
                 .foregroundStyle(OvationPalette.ink)
             HStack(spacing: 16) {
                 Spacer(minLength: 0)
-                Button("Keep editing") { asking = false }
-                    .buttonStyle(WholeTarget())
-                    .typeFace(.body)
-                    .foregroundStyle(OvationPalette.quiet)
-                Button("Close", action: close)
-                    .buttonStyle(WholeTarget())
-                    .typeFace(.prominentAction)
-                    .foregroundStyle(OvationPalette.accent)
+                PanelButton("Keep editing", .quiet, type: .body) { asking = false }
+                PanelButton("Close", .accent, type: .prominentAction, press: close)
             }
         }
         .padding(.top, 4)

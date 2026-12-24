@@ -357,7 +357,7 @@ struct CancelAndRedraftTests {
         }
         try world.expectUntouched(invoice, paid: Money(dollars: 450))
         #expect(CancellationRefusal.paidAgainst(amount: Money(dollars: 450)).sentence
-                == "450.00 has been paid against this invoice, so it can't be cancelled. "
+                == "450.00 has been paid against this invoice, so it can't be canceled. "
                 + "To correct it, use Edit and resend. Nothing has been changed.")
     }
 
@@ -385,7 +385,7 @@ struct CancelAndRedraftTests {
         let draftID = try await world.redraft(invoice)
 
         let cancelled = InvoiceHistory(try world.reread(invoice)).entries.last
-        #expect(cancelled?.what == "Cancelled")
+        #expect(cancelled?.what == "Canceled")
         #expect(cancelled?.more == "replaced by a new draft")
 
         let draft = try world.read(draftID)
@@ -408,7 +408,7 @@ struct CancelAndRedraftTests {
                                         on: World.today, now: World.now)
 
         let entry = InvoiceHistory(try world.reread(invoice)).entries.last
-        #expect(entry?.what == "Cancelled")
+        #expect(entry?.what == "Canceled")
         #expect(entry?.more == nil)
     }
 
