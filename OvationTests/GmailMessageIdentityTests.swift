@@ -194,42 +194,6 @@ struct GmailMessageIdentityTests {
         #expect(holding.count == 1)
     }
 
-    @Test("a first send found as a message a row has come to hold since the look is not recorded as sent")
-    func arecordedFirstSendIsNotWritten() async throws {
-        let container = try OvationSchema.container(inMemory: true)
-        let context = ModelContext(container)
-        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
-        client.setEmail(Self.client)
-        context.insert(client)
-        let other = Invoice(client: client, kind: .photography,
-                            invoiceDate: BusinessCalendar.day(forKey: "2026-11-10"),
-                            hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
-        other.number = 1_122
-        other.recordSendState(.sent(route: .ovationSentIt, at: Self.firstSent))
-        context.insert(other)
-        let holding = SentMessage(kind: .invoice, recipients: [Self.client], sentAt: Self.firstSent,
-                                  subject: "Invoice 1122", gmailThreadID: "thread-old", messageID: nil,
-                                  gmailMessageID: "gm-held", document: nil, figures: nil)
-        context.insert(holding)
-        holding.invoice = other
-        let unsure = Invoice(client: client, kind: .photography,
-                             invoiceDate: BusinessCalendar.day(forKey: "2026-11-14"),
-                             hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
-        unsure.number = 1_123
-        unsure.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
-        context.insert(unsure)
-        try context.save()
-        let unsureID = unsure.persistentModelID
-
-        let changed = try await SentFolderRecorder(modelContainer: container)
-            .record(.sentByUser(messageID: "gm-held", at: Self.noon), number: 1_123, now: Self.checkedAt)
-
-        #expect(changed == 0)
-        let status = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
-            .first { $0.persistentModelID == unsureID }).sentStatus
-        #expect(status == .couldNotDetermine(checkedAt: Self.noon))
-    }
-
     @Test("a lost correction is not settled by a message a row has come to hold since the look")
     func arecordedCorrectionIsNotSettled() async throws {
         let (world, invoice, _) = try await CorrectionSenderTests.unsettled()
@@ -281,7 +245,7 @@ struct GmailMessageIdentityTests {
 
     /// The invoice the number was on before was canceled after it went; its message
     /// holds Gmail's id. The look for the invoice now on the number finds both.
-    @Test("a first send whose outcome could not be told is not settled by a message another invoice's row holds")
+    @Test("a lost first send is not settled by a message another invoice's row holds")
     func afirstSendIsNotAnotherInvoicesMessage() async throws {
         let container = try OvationSchema.container(inMemory: true)
         let earlierAt = Date(timeIntervalSince1970: 1_794_400_000)
@@ -302,14 +266,15 @@ struct GmailMessageIdentityTests {
                                      gmailMessageID: "gm-old", document: nil, figures: nil)
         context.insert(itsMessage)
         itsMessage.invoice = canceled
-        let unsure = Invoice(client: client, kind: .photography,
+        let lost = Invoice(client: client, kind: .photography,
                              invoiceDate: BusinessCalendar.day(forKey: "2026-11-14"),
                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
-        unsure.number = 1_123
-        unsure.recordSendState(.couldNotDetermine(checkedAt: Self.noon))
-        context.insert(unsure)
+        lost.number = 1_123
+        lost.recordSendState(.attempting(SendAttempt(destination: [Self.client], wasRedirected: false, renderSHA256: "x",
+                                                       startedAt: laterAt.addingTimeInterval(-60), document: nil)))
+        context.insert(lost)
         try context.save()
-        let unsureID = unsure.persistentModelID
+        let lostID = lost.persistentModelID
         let mailbox = FakeMailbox(ids: ["gm-new", "gm-old"], messages: [
             "gm-old": Self.firstSend("gm-old", at: earlierAt),
             "gm-new": Self.firstSend("gm-new", at: laterAt),
@@ -318,7 +283,7 @@ struct GmailMessageIdentityTests {
         await Self.check(container, mailbox).pass()
 
         let status = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
-            .first { $0.persistentModelID == unsureID }).sentStatus
+            .first { $0.persistentModelID == lostID }).sentStatus
         #expect(status == .sent(route: .foundInTheMailbox, at: laterAt))
         #expect(await mailbox.messagesRead == ["gm-new"], "a message a row holds was read for another send")
     }
@@ -348,7 +313,7 @@ struct GmailMessageIdentityTests {
         await SentFolderCheck(recorder: SentFolderRecorder(modelContainer: world.container),
                               mailbox: { .readable(mailbox) },
                               problems: ProblemsStore(journal: InMemoryProblemsJournal()), now: { checkedAt },
-                              mayRecord: { true }, maySettleCorrections: { true }, launchedAt: checkedAt,
+                              hasPassed: { _ in true }, launchedAt: checkedAt,
                               sleep: { _ in throw CancellationError() }).pass()
 
         let found = try #require(try CorrectionSenderTests.corrections(on: invoice, in: world).first)
@@ -441,7 +406,7 @@ struct GmailMessageIdentityTests {
         SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container),
                         mailbox: { .readable(mailbox) },
                         problems: ProblemsStore(journal: InMemoryProblemsJournal()), now: { checkedAt },
-                        mayRecord: { true }, maySettleCorrections: { false }, launchedAt: checkedAt,
+                        hasPassed: { _ in true }, launchedAt: checkedAt,
                         sleep: { _ in throw CancellationError() })
     }
 }

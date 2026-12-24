@@ -30,6 +30,7 @@ struct KeptPDFWalkTests {
         case firstSendAccepted = "a first send Gmail accepted"
         case firstSendRefused = "a first send Gmail refused"
         case firstSendUnanswered = "a first send Gmail never answered"
+        case firstSendFound = "a first send never answered, found in Gmail's Sent folder"
         case firstSendMarkedUnsent = "a first send never answered, marked unsent"
         case firstSendMarkedUnsentThenFound = "marked unsent, then found in Gmail's Sent folder"
         case firstSendMarkedUnsentThenSentAgain = "marked unsent, then sent again and accepted"
@@ -119,8 +120,7 @@ struct KeptPDFWalkTests {
         let kept = try #require(Self.keptDocument(of: try Self.invoice(id, in: container)))
 
         try await SendSettler(modelContainer: container).markNotSent(id)
-        _ = try await SentFolderRecorder(modelContainer: container)
-            .record(.sentByUser(messageID: "found-1", at: Self.foundAt), number: 1_123, now: Self.foundAt)
+        #expect(try await Self.settleTheLostSend(foundAt: Self.foundAt, as: "found-1", in: container) == .recorded)
 
         let invoice = try Self.invoice(id, in: container)
         #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: Self.foundAt))
@@ -134,9 +134,7 @@ struct KeptPDFWalkTests {
         #expect(message.gmailMessageID == "found-1", "the message found is matched to no row, so a resend could take it")
     }
 
-    /// A message found from before the send began is not the one that kept the PDF, so
-    /// no message names it; the answer still does.
-    @Test("a message found from before the marked send began names no PDF, and the answer still keeps it")
+    @Test("a message from before the marked send began is not that send, and the answer still names its PDF")
     func anEarlierMessageNamesNoPDF() async throws {
         let container = try OvationSchema.container(inMemory: true)
         let documents = ScratchDocuments()
@@ -146,11 +144,10 @@ struct KeptPDFWalkTests {
 
         try await SendSettler(modelContainer: container).markNotSent(id)
         let before = Self.later.addingTimeInterval(-3_600)
-        _ = try await SentFolderRecorder(modelContainer: container)
-            .record(.sentByUser(messageID: "found-0", at: before), number: 1_123, now: Self.foundAt)
+        #expect(try await Self.settleTheLostSend(foundAt: before, as: "found-0", in: container) == .nothingToSettle)
 
         let invoice = try Self.invoice(id, in: container)
-        #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: before))
+        #expect(invoice.sentStatus == .notSent)
         #expect(invoice.issuingMessage == nil)
         #expect(try container.reading { try NamedDocuments.paths(in: $0) } == [kept.relativePath])
     }
@@ -159,7 +156,7 @@ struct KeptPDFWalkTests {
 
     private static func walk(_ path: Path, in container: ModelContainer, documents: URL) async throws {
         switch path {
-        case .firstSendAccepted, .firstSendRefused, .firstSendUnanswered, .firstSendMarkedUnsent,
+        case .firstSendAccepted, .firstSendRefused, .firstSendUnanswered, .firstSendFound, .firstSendMarkedUnsent,
              .firstSendMarkedUnsentThenFound, .firstSendMarkedUnsentThenSentAgain, .firstSendMarkedUnsentTwice:
             let id = try draft(in: container)
             let answer: FakeGmail.Answer = switch path {
@@ -170,13 +167,19 @@ struct KeptPDFWalkTests {
             _ = try await firstSend(id, "first", answer: answer, in: container, documents: documents)
             switch path {
             case .firstSendAccepted, .firstSendRefused, .firstSendUnanswered: return
+            case .firstSendFound:
+                guard try await settleTheLostSend(foundAt: foundAt, as: "found-1", in: container) == .recorded else {
+                    throw Walked.endedElsewhere("the lost send was not settled")
+                }
+                return
             default: break
             }
             try await SendSettler(modelContainer: container).markNotSent(id)
             switch path {
             case .firstSendMarkedUnsentThenFound:
-                _ = try await SentFolderRecorder(modelContainer: container)
-                    .record(.sentByUser(messageID: "found-1", at: foundAt), number: 1_123, now: foundAt)
+                guard try await settleTheLostSend(foundAt: foundAt, as: "found-1", in: container) == .recorded else {
+                    throw Walked.endedElsewhere("the lost send was not settled")
+                }
             case .firstSendMarkedUnsentThenSentAgain:
                 let outcome = try await firstSend(id, "second", answer: .accepts, in: container, documents: documents)
                 guard case .sent = outcome else { throw Walked.endedElsewhere("\(outcome)") }
@@ -242,6 +245,13 @@ struct KeptPDFWalkTests {
     }
 
     enum Walked: Error { case endedElsewhere(String) }
+
+    private static func settleTheLostSend(foundAt: Date, as gmailMessageID: String,
+                                          in container: ModelContainer) async throws -> InvoiceSender.FoundOutcome {
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let lost = try #require(try await recorder.lostSendsToCheck().first)
+        return try await recorder.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID)
+    }
 
     // MARK: the sends
 

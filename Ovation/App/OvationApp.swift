@@ -49,9 +49,6 @@ struct OvationApp: App {
     /// open invoice, run when the store opens and after every write to it. Held
     /// for the life of the window, because the listening lives as long as it does.
     @State private var heldMoneyPass: HeldMoneyPass?
-    /// ovation#45, PRD 5.10a. Reads Gmail again for every invoice whose send is not
-    /// settled, once the store opens and then hourly. Held for the life of the window,
-    /// because its loop lives as long as it does.
     @State private var sentFolderCheck: SentFolderCheck?
     /// ovation#1003. Raises a correction whose send stays unconfirmed for an hour.
     @State private var unconfirmedCorrections: UnconfirmedCorrections?

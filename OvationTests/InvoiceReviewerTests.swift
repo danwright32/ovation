@@ -201,6 +201,31 @@ struct InvoiceReviewerTests {
 
     // MARK: the send, from the sheet
 
+    @Test("Send refuses, and Gmail is asked for nothing, where the hourly look marked the invoice sent while its review was open")
+    func sendAfterTheLookFoundTheEarlierSendIsRefused() async throws {
+        let (container, id) = try Self.draft(numbered: 1_123)
+        let begun = Self.noon.addingTimeInterval(-3_600)
+        try LostSendFixture.sendAgain(id, .attempting(LostSendFixture.attempt(from: begun)), in: container)
+        try await LostSendFixture.markUnsent(id, in: container)
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let calls = SenderCalls()
+        let review = try await Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail,
+                                             senderCalls: calls).open(id).get()
+        let recorder = SentFolderRecorder(modelContainer: container)
+        let lost = try #require(try await recorder.lostSendsToCheck().first)
+        let foundAt = begun.addingTimeInterval(30)
+        #expect(try await recorder.settleSend(lost, foundAt: foundAt, gmailMessageID: "m1") == .recorded)
+
+        await review.send()
+
+        #expect(review.state == .refused("This invoice has already been sent, so it was not sent again."))
+        #expect(gmail.sent.isEmpty)
+        #expect(calls.readies == 0)
+        let invoice = try Self.invoice(id, in: container)
+        #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: foundAt))
+        #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
+    }
+
     @Test("with no sending settings, Send refuses by name and never asks for Gmail")
     func nosettingsRefusesBeforeGmail() async throws {
         let (container, id) = try Self.draft()

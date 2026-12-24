@@ -137,8 +137,8 @@ def closure_bodies(code, label):
 # had seven more and no view at all. That is built is not wired (L3), and it
 # survived because a surface nothing presents is invisible to every test that is
 # not about presenting it (L546). This is the only thing that can see it.
-# ovation#45. The hourly re-reading of Gmail is the only way an invoice sent from
-# Spark is ever recorded as sent, and SentFolderCheck's own tests run it through
+# ovation#45. The hourly look in Gmail is the only way a send that lost touch
+# is ever settled by itself, and SentFolderCheck's own tests run it through
 # `run()`, so they pass whether or not anything starts it. The start lives here,
 # in the one file no test compiles. The object built must be the one started:
 # another object's `.start()` does not answer for it.
@@ -239,8 +239,8 @@ def main():
 
     built = BUILDS_THE_SENT_FOLDER_CHECK.findall(code)
     if not built:
-        fail(8, "%s never builds a SentFolderCheck, so Gmail is never read again for an "
-                "invoice whose send is not settled, and one sent from Spark stays a draft "
+        fail(8, "%s never builds a SentFolderCheck, so Gmail is never read for a "
+                "send that lost touch with it, and one that went out waits for Dan "
                 "(ovation#45)." % ENTRY)
     if not any(re.search(r"\b%s\??\.start\s*\(\s*\)" % re.escape(name), code) for name in built):
         fail(8, "%s builds a SentFolderCheck and never starts it. Its tests run it "
