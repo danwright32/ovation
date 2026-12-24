@@ -24,8 +24,8 @@ struct OvationGmailTests {
     /// has to mirror Google's policy by hand, permanently exempts anything they
     /// reclassify, and is named for the question it appears to answer (L41, L257,
     /// L42, L72).
-    /// gmail.readonly is allowed because the mailbox is read to find an invoice sent
-    /// from Spark (ovation#45).
+    /// gmail.readonly is allowed because the mailbox is read to find a send that
+    /// lost touch with Gmail (ovation#45).
     @Test("the approved list is exactly gmail.send and gmail.readonly, and it is the whole list")
     func theapprovedListIsExactlySendAndRead() {
         #expect(OvationGmail.approvedScopes == ["https://www.googleapis.com/auth/gmail.send",

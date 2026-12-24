@@ -140,8 +140,6 @@ struct SendSettlerTests {
         #expect(SendSettleRefusal.noSuchInvoice.sentence == "That invoice is no longer there, so nothing changed.")
     }
 
-    /// ovation#933. The hourly Gmail check leaves Dan's answer alone, so the store has
-    /// to know it was his.
     @Test("Mark unsent records the draft as Dan's answer", arguments: ["attempting", "could not determine"])
     func markUnsentIsRecordedAsDansAnswer(state: String) async throws {
         let status = state == "attempting" ? Self.attempt : .couldNotDetermine(checkedAt: Self.noon)
@@ -172,9 +170,6 @@ struct SendSettlerTests {
         #expect(try Self.read(id, in: container).notSentIsDansAnswer == false)
     }
 
-    /// SWIFT CANNOT LIMIT A METHOD TO ONE OTHER FILE, so "only Mark unsent records
-    /// Dan's answer" is a convention, and this is what holds it. A second caller would
-    /// make the hourly check leave alone a draft Dan never answered for.
     @Test("only SendSettler records a not sent as Dan's answer, anywhere in the app")
     func onlyTheSettlerRecordsDansAnswer() throws {
         #expect(try Self.callers(of: "recordDansAnswerNotSent") == ["SendSettler.swift"])

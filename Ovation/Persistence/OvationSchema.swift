@@ -712,11 +712,6 @@ enum OvationSchemaV15: VersionedSchema {
 /// which is why the stage below is lightweight, as version 8's was for the same
 /// kind of change, measured in `SchemaMigrationV16Tests`.
 ///
-/// EVERY INVOICE ARRIVES WITH FALSE, and false is the safe reading rather than a
-/// guess: nothing recorded before this version whether a not sent came from Dan's
-/// Mark unsent, so the hourly Gmail check goes on treating it as it did, and the
-/// worst it does is ask again about one he already answered.
-///
 /// ITS CLASSES ARE IN `OvationSchemaV16Shape.swift`, frozen, moved there the day
 /// version 17 existed (ovation#1054), for the reason every older version's were,
 /// and held to the fingerprint `SchemaFingerprintTests` pinned.
