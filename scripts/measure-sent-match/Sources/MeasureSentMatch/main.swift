@@ -323,7 +323,7 @@ struct ResendSearch: Sendable {
                 case .mailboxUnreachable: return .failure(Refusal("Gmail could not be reached"))
                 }
             }
-            if !search.foundAgain.isEmpty {
+            if compared > 0, search.foundAgain.count == compared {
                 search.outcome = .found
             } else if page.hasMore {
                 search.outcome = .notJudged(cutShort)

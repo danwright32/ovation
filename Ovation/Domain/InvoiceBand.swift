@@ -73,12 +73,6 @@ enum InvoiceBand: String, CaseIterable, Codable, Hashable, Sendable {
     /// Group 4. Paid by check, not yet cleared. Confirm it cleared.
     case checkNotCleared
 
-    /// ovation#45's third answer, which is the one that needs a person. The match
-    /// ran against the mailbox and could not tell whether this went out.
-    ///
-    /// IT IS NOT FOLDED INTO EITHER NEIGHBOUR. Read as sent it puts money on a tax
-    /// return on a guess; read as a draft it hides a shoot that may well have been
-    /// billed already (L11, L53).
     case sayWhetherItWasSent
 
     /// Group 5. Sent, awaiting payment. Waiting on them.

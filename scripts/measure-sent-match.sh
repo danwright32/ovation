@@ -25,9 +25,10 @@
 # IT PRINTS IDS AND BOOLEANS, never a subject, address or snippet (docs/PRIVACY-FLOOR.md), and
 # scripts/test-output-privacy.sh holds it to that.
 #
-# IT DOES NOT JUDGE WHO A FIRST SEND WAS ADDRESSED TO, OR WHEN. The app also ignores a sent message
-# that did not go to an address the lost send went to (ovation#1017), or that went more than ten
-# minutes after it began. The probe is given numbers and reads no store, so it knows neither.
+# IT DOES NOT JUDGE WHO ANY EMAIL WAS ADDRESSED TO, OR WHEN, whether a first send, a correction, a
+# reminder or a copy. The app also ignores a sent message that did not go to an address the lost
+# send went to (ovation#1017), or that went more than ten minutes after it began. The probe is
+# given numbers and reads no store, so it knows neither.
 #
 # BUILT ON EVERY RUN, into a cache outside the repository, at the backstage revision the
 # committed Package.resolved pins and no other (--force-resolved-versions), so a moved tag cannot

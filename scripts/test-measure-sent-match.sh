@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 88
+harness_begin "sent match probe tests" 89
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -388,6 +388,7 @@ for spec in "m reminded 1201:S+D+m a reminder its own search does not find" \
             "alike reminded 1201:S+D+B+B a reminder the app could not tell from another" \
             "r reminded 1201:S+D+r a reminder under a subject Ovation would not have written" \
             "q copied 1201:S+D+q a copy under a subject Ovation would not have written" \
+            "beside reminded 1201:S+D+M+m one reminder its own search does not find beside another it does" \
             "t reminded 1201:S+D+t a reminder outside the thread of the invoice it answers" \
             "u reminded 1201:S+D+u a reminder Gmail gave no date" \
             "n reminded 1201:S+D+n a reminder found beside a message with no labels" \

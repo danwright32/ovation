@@ -149,7 +149,7 @@ which live in `Ovation/Mail/SentMatchProbePass.swift`, which the app reads and t
 through a symlink.
 
 **Until a kind has its pass**, the app looks for no lost email of that kind. A first invoice stays
-in the invoice list with Mark unsent on its row, counted under To confirm. A correction waits for Dan's
+in the invoice list reading Did it go?, counted under To confirm, and is marked unsent on its own screen. A correction waits for Dan's
 answer on the invoice. A reminder or a copy stays unconfirmed with its PDF kept, and an empty
 search never drops one (Dan, 2026-12-21).
 

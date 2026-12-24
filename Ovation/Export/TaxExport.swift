@@ -73,17 +73,7 @@ struct TaxExportRange: Equatable, Sendable {
 enum IncomeOmission: String, CaseIterable, Hashable, Sendable {
     /// Its Sent was never established. It is a draft, and a draft is not income.
     case neverIssued
-    /// Ovation looked and could not tell whether it was sent. This is the one
-    /// that may be real income missing from the return.
     case sentCouldNotBeDetermined
-    /// ovation#460. Ovation was part way through sending it and never heard back,
-    /// so like the one above this MAY be real income missing from the return.
-    ///
-    /// ITS OWN KIND rather than folded into either neighbour, because membership
-    /// here is earned by matching a rule and not by failing to match the good case
-    /// (L540), and the remedy differs: `sentCouldNotBeDetermined` means the mailbox
-    /// match could not answer, this means Ovation's own send did not finish. An
-    /// accountant reading the manifest needs to know which.
     case sendWasInterrupted
     /// It has no invoice date, so it cannot be placed in any year.
     case noInvoiceDate

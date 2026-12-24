@@ -452,9 +452,6 @@ struct InvoiceHistoryTests {
         #expect(SentMessageKind.allCases.map(\.rawValue) == ["invoice", "reminder", "copy", "correction"])
     }
 
-    /// An invoice sent before schema version 7, or found in the mailbox, has no record
-    /// of who its first send went to, and the pane says so rather than drawing it
-    /// from the client (L192). A reminder recorded since is still listed.
     @Test("an invoice sent before sends were recorded says who it first went to was not recorded")
     func anEarlierSendSaysItWasNotRecorded() throws {
         let context = try Self.context()

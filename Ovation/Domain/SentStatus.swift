@@ -18,10 +18,6 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
     /// Nothing has been observed. An ordinary draft.
     case notSent
 
-    /// A send was established, by which route and when. The route is recorded
-    /// because the routes carry different confidence: ovation#45 has to be able to
-    /// report on the derived mailbox match separately, and an invoice billed in
-    /// QuickBooks carries the invoice's date rather than a moment anybody saw it go.
     case sent(route: SentRoute, at: Date)
 
     case couldNotDetermine(checkedAt: Date)
