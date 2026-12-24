@@ -1430,8 +1430,13 @@ starts from the money and the sheet shows where it will go.
   the weight.
 - **The invoice list does not change.** A part paid row keeps `560.00 owed of 960.00`.
 
-All of it opens the payment sheet a sent invoice already has (PRD 51m). `clients.html` and
-`invoice.html` do not draw these yet, and no settled design file does: those follow `ovation#1178`.
+Both ways in open the payment sheet a sent invoice already has (PRD 51m). `invoice.html` does not
+draw the draft's foot yet, and no settled design file draws any of this: those follow
+`ovation#1178`.
+
+Drawn: `clients.html` shows `.dname .act` reading `Record a payment`.
+
+Drawn: `clients.html` pressing `Gallowmere Brass Band` shows `.drow.deleted .act` reading `Draft again`.
 
 ### Round F, settled 2026-09-10: the row keeps its figure, except beside the box (ovation#98)
 

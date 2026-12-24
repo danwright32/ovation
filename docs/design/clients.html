@@ -347,6 +347,9 @@ color: var(--faint); }
 .taxask .act { font: inherit; font-size: 12.5px; font-weight: 600; background: none; border: 0;
                padding: 0; cursor: pointer; }
 
+.dname { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.drow.deleted .dnum { color: var(--faint); }
+.drow.deleted .damt { font-family: inherit; font-weight: 400; font-size: 13.5px; color: var(--faint); }
 .dhead { font-size: 10.5px; font-weight: 700; letter-spacing: .13em; text-transform: uppercase; color: var(--faint); border-bottom: 1px solid var(--rule); padding-bottom: 6px; }
 .drow { display: grid; grid-template-columns: 44px minmax(0,1fr) 120px 92px 108px; gap: 12px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--rule-soft); font-size: 14px; }
 .dnum, .dwhen, .damt { font-family: "IBM Plex Mono", ui-monospace, monospace; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--soft); white-space: nowrap; }
@@ -700,6 +703,7 @@ function toSettle() { return CLIENTS.filter(function (k) { return !k.t || addres
 var INVOICES = [
   { n: "1131", s: "Autumn gala",      d: "14 Nov 2026", sub: 1000, w: "Sent, unpaid" },
   { n: "1126", s: "Studio portraits", d: "2 Oct 2026",  sub: 750,  w: "Paid" },
+  { n: "draft", s: "Autumn brass weekend", d: "30 Sep 2026", of: "Gallowmere Brass Band" },
   { n: "1119", s: "Spring showcase",  d: "18 May 2026", sub: 1250, w: "Paid" },
   { n: "1112", s: "Winter matinee",   d: "9 Feb 2026",  sub: 625,  w: "Paid" }
 ];
@@ -967,7 +971,9 @@ function taxAsk(k) {
 
 function detailFor(k) {
   var detail = el("div", "detail");
-  detail.append(el("h5", null, k.c));
+  var name = el("div", "dname");
+  name.append(el("h5", null, k.c), el("span", "act", "Record a payment"));
+  detail.append(name);
 
   var facts = el("div", "facts");
 
@@ -1039,7 +1045,16 @@ function detailFor(k) {
 
   detail.append(el("div", "dhead", "Invoices"));
   INVOICES.forEach(function (iv) {
-    var r = el("div", "drow");
+    if (iv.of && iv.of !== k.c) return;
+    var r = el("div", iv.of ? "drow deleted" : "drow");
+    if (iv.of) {
+      var again = el("div", "dsaid");
+      again.append(el("span", "act", "Draft again"));
+      r.append(el("div", "dnum", iv.n), el("div", "dsub", iv.s), el("div", "dwhen", iv.d),
+               el("div", "damt", "deleted"), again);
+      detail.append(r);
+      return;
+    }
     r.append(el("div", "dnum", iv.n), el("div", "dsub", iv.s), el("div", "dwhen", iv.d),
              el("div", "damt", invoiceTotal(iv, k)), el("div", "dsaid", iv.w));
     detail.append(r);
