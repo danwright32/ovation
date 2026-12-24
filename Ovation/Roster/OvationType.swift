@@ -51,6 +51,7 @@ enum OvationType: CaseIterable {
     case mark
     case step
     case largeWord
+    case dateRefusal
     case lineBeneath
     case pdfRefusal
     case lastLooked
@@ -130,7 +131,7 @@ enum OvationType: CaseIterable {
         case .label: 10.5
         case .tiny, .groupLabel: 11
         case .note, .lastLooked, .figureNote: 11.5
-        case .small, .meta, .figureSmall, .figureSmallStrong: 12
+        case .small, .dateRefusal, .meta, .figureSmall, .figureSmallStrong: 12
         case .detail, .lineBeneath, .pdfRefusal, .signature, .signatureName, .action, .faultName, .figureDetail,
              .figureDetailStrong: 12.5
         case .body, .bodyMedium, .bodyStrong, .railName, .sentence, .sentenceStrong, .emptyChoices, .figure,
@@ -162,6 +163,7 @@ enum OvationType: CaseIterable {
         case .pageTitle, .outcome, .mark, .step: 1
         case .headName: 1.1
         case .lineBeneath: 1.3
+        case .dateRefusal: 1.35
         case .pdfRefusal, .lastLooked, .emptyChoices: 1.4
         case .sentence, .sentenceStrong: 1.45
         case .signature, .signatureName: 1.5
@@ -169,7 +171,9 @@ enum OvationType: CaseIterable {
         }
     }
 
-    var line: CGFloat { size * lineHeight }
+    var pitch: CGFloat { size * lineHeight }
+
+    var line: CGFloat { pitch.rounded() }
 
     var strong: OvationType {
         switch self {

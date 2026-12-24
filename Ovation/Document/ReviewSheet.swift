@@ -77,7 +77,7 @@ struct ReviewSheet: View {
                     .typeFace(.action)
                     .foregroundStyle(OvationPalette.onRedirectBand)
                     .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(OvationPalette.redirectBand)
                     .accessibilityAddTraits(.isStaticText)
@@ -89,7 +89,7 @@ struct ReviewSheet: View {
                 Text(due)
                     .typeFace(.small)
                     .padding(.horizontal, 20)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.orange.opacity(0.14))
                     .accessibilityAddTraits(.isStaticText)
@@ -176,6 +176,7 @@ struct ReviewSheet: View {
                 .typeFace(.label)
                 .foregroundStyle(.secondary)
                 .textCase(.none)
+                .padding(.bottom, ReviewFieldLabel.below - 8)
 
             if let nowhere = presenter.noRecipientsSentence, review?.destinationWarning == nil {
                 Text(nowhere).typeFace(.body)
@@ -209,7 +210,9 @@ struct ReviewSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(20)
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

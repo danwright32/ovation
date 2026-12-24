@@ -11,11 +11,11 @@ struct FaceLine: Equatable {
 
 extension View {
     func designLine(_ style: OvationType) -> some View {
-        designLine(style.line, of: style.faceLine)
+        designLine(style.pitch, of: style.faceLine)
     }
 
-    func designLine(_ tall: CGFloat, of face: FaceLine) -> some View {
-        modifier(DesignLine(tall: tall, face: face))
+    func designLine(_ pitch: CGFloat, of face: FaceLine) -> some View {
+        modifier(DesignLine(pitch: pitch, face: face))
     }
 
     func systemLine(_ style: OvationType, apart: CGFloat) -> some View {
@@ -25,24 +25,25 @@ extension View {
 }
 
 private struct DesignLine: ViewModifier {
-    let tall: CGFloat
+    let pitch: CGFloat
     let face: FaceLine
 
-    private var extra: CGFloat { tall - face.tall }
-    private var isTight: Bool { extra < 0 }
+    private var stands: CGFloat { pitch.rounded() }
+    private var isTight: Bool { pitch < face.tall }
 
     private var above: CGFloat {
-        isTight ? extra / 2 + face.ascent - face.size.rounded() : extra / 2
+        let half = (stands - face.tall) / 2
+        return isTight ? half + face.ascent - face.size.rounded() : half
     }
 
     private var below: CGFloat {
-        isTight ? tall - tall.rounded(.up) - above : extra / 2
+        stands - (isTight ? pitch.rounded(.up) : face.tall) - above
     }
 
     func body(content: Content) -> some View {
         content
-            .lineHeight(isTight ? .exact(points: tall) : nil)
-            .lineSpacing(max(0, extra))
+            .lineHeight(isTight ? .exact(points: pitch) : nil)
+            .lineSpacing(max(0, pitch - face.tall))
             .padding(.top, above)
             .padding(.bottom, below)
     }

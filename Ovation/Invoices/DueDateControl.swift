@@ -245,8 +245,8 @@ struct AnotherDatePanel: View {
                         .padding(.bottom, 3)
                     DateDigitsField(spoken: asks.spoken, date: $picked, digits: $digits, change: pick)
                     if let refused {
-                        sentence(Self.words(refused, .small), OvationPalette.soft)
-                            .designLine(.small)
+                        sentence(Self.words(refused, .dateRefusal), OvationPalette.soft)
+                            .designLine(.dateRefusal)
                             .padding(.top, 10)
                     }
                 }

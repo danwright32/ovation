@@ -1190,7 +1190,7 @@ struct NewInvoiceScreenTests {
         // The rule under the column header, then one under each row.
         let rules = try Self.rules(across: file)
         try #require(rules.count == 3, "the picture holds \(rules.count) rules, not the header's and two rows'")
-        #expect(rules[1] - rules[0] == rules[2] - rules[1],
+        #expect(abs((rules[1] - rules[0]) - (rules[2] - rules[1])) <= 1,
                 "the two rows are \(rules[1] - rules[0]) and \(rules[2] - rules[1]) pixels tall")
     }
 

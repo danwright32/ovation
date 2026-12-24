@@ -64,6 +64,7 @@ import Testing
             (.mark, .text, 16.0, 400),
             (.step, .text, 17.0, 400),
             (.largeWord, .text, 19.0, 500),
+            (.dateRefusal, .text, 12.0, 400),
             (.lineBeneath, .text, 12.5, 400),
             (.pdfRefusal, .text, 12.5, 400),
             (.lastLooked, .text, 11.5, 400),
@@ -112,14 +113,14 @@ import Testing
         .body: 1.55, .bodyStrong: 1.55, .row: 1.55, .item: 1.55, .prominentAction: 1.55, .base: 1.55,
         .railLabel: 1.55, .tiny: 1.55, .faultName: 1.55, .sentence: 1.45, .sentenceStrong: 1.45,
         .rowStrong: 1.55, .itemStrong: 1.55, .line: 1.55, .baseStrong: 1.55, .mark: 1, .step: 1,
-        .lineBeneath: 1.3, .pdfRefusal: 1.4, .lastLooked: 1.4, .emptyChoices: 1.4,
+        .outcome: 1, .dateRefusal: 1.35, .lineBeneath: 1.3, .pdfRefusal: 1.4, .lastLooked: 1.4, .emptyChoices: 1.4,
         .signature: 1.5, .signatureName: 1.5,
         .figureNote: 1.55, .figureSmall: 1.55, .figureSmallStrong: 1.55, .figureDetail: 1.55,
         .figure: 1.55, .figureStrong: 1.55, .figureRow: 1.55, .figureRowStrong: 1.55, .figureTotal: 1.55,
     ]
 
     static let inNoSettledDesign: Set<OvationType> = [
-        .outcome, .groupLabel, .bodyMedium, .railName, .largeWord, .figureLarge, .figureDetailStrong,
+        .groupLabel, .bodyMedium, .railName, .largeWord, .figureLarge, .figureDetailStrong,
     ]
 
     @Test("each style carries the line height the settled designs draw it at")
@@ -129,10 +130,10 @@ import Testing
         }
     }
 
-    @Test("a style in no settled design stands on the page's own line, and the one large outcome on its size")
+    @Test("a style in no settled design stands on the page's own line")
     func stylesInNoSettledDesign() {
         for style in Self.inNoSettledDesign {
-            #expect(style.lineHeight == (style == .outcome ? 1 : 1.55), "\(style) is set on \(style.lineHeight)")
+            #expect(style.lineHeight == 1.55, "\(style) is set on \(style.lineHeight)")
         }
     }
 
