@@ -249,12 +249,13 @@ struct InvoiceHistory: Equatable {
             // shoot's own key rather than the invoice's, since `Shoot.bookingKey` is
             // that key's home (ovation#461).
             let fromBooking = invoice.shoots.contains { $0.bookingKey != nil }
-            // A REDRAFT SAYS WHAT IT REPLACES before where its booking came from: its
-            // shoots carry the cancelled invoice's booking keys, but the draft was made
-            // by Cancel and redraft, not from the booking (ovation#47).
             let more: String?
             if let replaced = invoice.replaces {
-                more = replaced.number.map { "to replace invoice \($0)" } ?? "to replace a canceled invoice"
+                if case .deleted = replaced.closure {
+                    more = "to replace a deleted draft"
+                } else {
+                    more = replaced.number.map { "to replace invoice \($0)" } ?? "to replace a canceled invoice"
+                }
             } else {
                 more = fromBooking ? "from a Downbeat booking" : nil
             }

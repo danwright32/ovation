@@ -217,8 +217,6 @@ struct InvoiceScreenShotTests {
                                                  pdfPresses: presses, openPDF: { _ in })
     }
 
-    /// Payment controls that do nothing, open only for the state that shows the
-    /// sheet, and nil for the drafts, which offer no payment.
     private static func payment(for state: State) -> InvoiceScreenView.PaymentControls? {
         switch state {
         case .sentAndOwed, .recordingAPayment, .partPaidByACheck, .paidByACheckWaiting,

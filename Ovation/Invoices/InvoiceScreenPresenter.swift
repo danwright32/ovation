@@ -151,14 +151,11 @@ final class InvoiceScreenPresenter {
         case correction
     }
 
-    /// What the payment sheet starts with (PRD 51m, round 4 and Dan's two notes):
-    /// what is still owed, today in Eastern Time, and Zelle.
     struct PaymentStart: Equatable {
         let amount: String
         let received: BusinessDate
         let method: PaymentMethod
-        /// The number the sheet's heading names, which every sent invoice has.
-        var number = ""
+        var heading = ""
     }
 
     /// One shoot in the head, with the times Dan types and what they produce
@@ -265,6 +262,7 @@ final class InvoiceScreenPresenter {
     /// COMPARED AGAINST THE GATE'S OWN SENTENCE rather than a second copy of those
     /// words here, so the two cannot drift into disagreeing (L118, L370).
     let refusalAtTheFoot: String?
+    let heldAtTheFoot: String?
 
     /// A control in the body that answers a refusal where its fact is stated.
     /// ovation#483.
@@ -698,11 +696,8 @@ final class InvoiceScreenPresenter {
         let keptPDFs = keptPDFs ?? InvoiceHistory.KeptPDFVerdicts()
         self.keptPDFs = keptPDFs
         pdfLines = keptPDFs.lines(for: history, in: documentsRoot)
-        paymentStarts = footAction == .recordPayment
-            ? PaymentStart(amount: Self.priceOrNil(invoice.amountDue) ?? "",
-                           received: today, method: .zelle,
-                           number: invoice.number.map(String.init) ?? "")
-            : nil
+        paymentStarts = Self.paymentStarts(on: invoice, foot: footAction, today: today)
+        heldAtTheFoot = footAction == .review ? Self.heldWhileNothingIsOwed(on: invoice) : nil
         due = drawn.charges.dueDate.flatMap(BusinessCalendar.shortDate) ?? ""
         issued = drawn.charges.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? ""
         dueChoices = Self.dueChoices(issued: drawn.charges.invoiceDate, due: drawn.charges.dueDate)
@@ -1363,9 +1358,33 @@ final class InvoiceScreenPresenter {
         let standing = invoice.allocations.filter { $0.releasedOn == nil && $0.payment != nil }
         let payments = standing.filter { !$0.isHeldMoney }
         let heldIsOn = standing.contains(where: \.isHeldMoney)
-        return payments.isEmpty ? heldIsOn : isOwed(invoice.amountDue)
+        return payments.isEmpty ? heldIsOn : isOwed(invoice.amountDue) || isAnUnsentDraft(invoice)
     }
 
+    private static func isAnUnsentDraft(_ invoice: Invoice) -> Bool {
+        invoice.sentStatus == .notSent && invoice.closure == nil
+    }
+
+    private static func heldWhileNothingIsOwed(on invoice: Invoice) -> String? {
+        guard PaymentAllocator.holdsEveryDeposit(on: invoice),
+              let client = invoice.client, client.moneyHeld > .zero else { return nil }
+        return "\(PDFText.money(client.moneyHeld)) is held for \(client.name). Nothing is owed on this draft yet."
+    }
+
+    private static func paymentStarts(on invoice: Invoice, foot: FootAction, today: BusinessDate) -> PaymentStart? {
+        let heading: String
+        switch foot {
+        case .recordPayment:
+            heading = "Record a payment on invoice \(invoice.number.map(String.init) ?? "")"
+        case .review where PaymentAllocator.takesADeposit(invoice):
+            heading = "Record a payment on this draft"
+        case .review, .paidInFull, .none, .correction:
+            return nil
+        }
+        let owed = invoice.amountDue
+        return PaymentStart(amount: isOwed(owed) ? priceOrNil(owed) ?? "" : "", received: today,
+                            method: .zelle, heading: heading)
+    }
     /// Beneath a waiting correction's Total: the money already on the invoice, one
     /// line for each payment, and what the client would owe once the correction is
     /// sent (ovation#951, PRD 11c).
@@ -1387,12 +1406,6 @@ final class InvoiceScreenPresenter {
     }
 
     /// The foot's action, from the invoice's state.
-    ///
-    /// ONLY A SENT INVOICE OFFERS A PAYMENT HERE. The recorder also takes one on a
-    /// draft, as a deposit (ovation#96), but where the draft's foot offers it waits on
-    /// that issue's design round, so a draft keeps the Review it always had. An
-    /// unsettled send is refused by the recorder (`sendIsUnsettled`), and this never
-    /// offers it a press the write would refuse.
     private static func footAction(for invoice: Invoice) -> FootAction {
         if invoice.closure != nil { return .none }
         guard case .sent = invoice.sentStatus else { return .review }
@@ -1409,14 +1422,12 @@ final class InvoiceScreenPresenter {
     /// STILL OWED: one line per payment and Outstanding beneath them carrying the
     /// weight, which takes it from the Total (14m). A check that has not cleared
     /// says "Check, not cleared" and carries Mark cleared (round 5); any other
-    /// payment says when it arrived and how. PAID IN FULL: nothing, except a
-    /// quiet line for each check still waiting to clear (round 2), in the same
-    /// words, which Dan chose for both.
+    /// payment says when it arrived and how.
     private static func paymentRows(_ invoice: Invoice) -> [MoneyRow] {
         let standing = standingPayments(on: invoice)
         guard !standing.isEmpty else { return [] }
 
-        if !isOwed(invoice.amountDue) {
+        if !isOwed(invoice.amountDue), !isAnUnsentDraft(invoice) {
             return standing.compactMap { allocation in
                 guard let payment = allocation.payment, payment.isWaitingToClear else { return nil }
                 return MoneyRow(label: checkNotCleared, value: "", isTotal: false,

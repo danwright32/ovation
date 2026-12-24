@@ -74,6 +74,55 @@ struct InvoicePaymentViewTests {
         #expect(asked.opened == 1)
     }
 
+    private static func draft(_ context: ModelContext) -> Invoice {
+        let invoice = sent(context)
+        invoice.number = nil
+        invoice.recordSendState(.notSent)
+        return invoice
+    }
+
+    @Test("a draft's foot offers Record a payment before Review, and its sheet names this draft")
+    func adraftsFootOffersAPayment() throws {
+        let presenter = Self.present(Self.draft(try Self.context()))
+        let asked = Asked()
+        let view = InvoiceScreenView(presenter: presenter, close: {}, payment: asked.controls())
+        let drawn = try Self.text(in: view)
+        let record = try #require(drawn.firstIndex(of: "Record a payment"))
+        let review = try #require(drawn.firstIndex(of: "Review"))
+        #expect(record < review)
+        try Self.button("Record a payment", in: view).tap()
+        #expect(asked.opened == 1)
+
+        let open = InvoiceScreenView(presenter: presenter, close: {}, payment: asked.controls(isOpen: true))
+        #expect(try Self.text(in: open).contains("Record a payment on this draft"))
+        try Self.button("Record", in: open).tap()
+        #expect(asked.recorded.map(\.amount) == [Money(cents: 40_828)])
+    }
+
+    @Test("a draft that already holds its whole total offers no second payment")
+    func acoveredDraftOffersNone() throws {
+        let context = try Self.context()
+        let invoice = Self.draft(context)
+        let payment = Payment(client: invoice.client, amount: Money(cents: 40_828),
+                              method: .zelle, receivedOn: Self.today)
+        context.insert(payment)
+        context.insert(PaymentAllocation(payment: payment, invoice: invoice,
+                                         amount: Money(cents: 40_828), allocatedOn: Self.today,
+                                         source: .recordedWithThePayment))
+        let drawn = try Self.text(in: InvoiceScreenView(presenter: Self.present(invoice), close: {},
+                                                        payment: Asked().controls()))
+        #expect(drawn.contains("Review") && !drawn.contains("Record a payment"))
+    }
+
+    @Test("a draft's foot says why a check was not cleared")
+    func thedraftsFootSaysWhatHappened() throws {
+        var controls = Asked().controls()
+        controls.refusedClearing = "That check is not there."
+        let drawn = try Self.text(in: InvoiceScreenView(presenter: Self.present(Self.draft(try Self.context())),
+                                                        close: {}, payment: controls))
+        #expect(drawn.contains("That check is not there."))
+    }
+
     @Test("a paid invoice's foot says Paid in full and offers no payment")
     func apaidFoot() throws {
         let context = try Self.context()
@@ -122,8 +171,9 @@ struct InvoicePaymentViewTests {
         final class Count { var edits = 0 }
         let count = Count()
         let starts = InvoiceScreenPresenter.PaymentStart(amount: "408.28", received: Self.today,
-                                                         method: .zelle, number: "1123")
-        let sheet = PaymentSheet(number: "1123", starts: starts,
+                                                         method: .zelle,
+                                                         heading: "Record a payment on invoice 1123")
+        let sheet = PaymentSheet(starts: starts,
                                  refused: PaymentRecordingRefusal.nothingIsOwed.sentence,
                                  isRecording: false, record: { _ in }, close: {},
                                  edited: { count.edits += 1 })
@@ -144,8 +194,9 @@ struct InvoicePaymentViewTests {
 
     private static func sheetInAWindow(_ closed: Closed) -> (PaymentSheet, NSWindow) {
         let starts = InvoiceScreenPresenter.PaymentStart(amount: "408.28", received: Self.today,
-                                                         method: .zelle, number: "1123")
-        let sheet = PaymentSheet(number: "1123", starts: starts, refused: nil, isRecording: false,
+                                                         method: .zelle,
+                                                         heading: "Record a payment on invoice 1123")
+        let sheet = PaymentSheet(starts: starts, refused: nil, isRecording: false,
                                  record: { _ in }, close: { closed.count += 1 })
         return (sheet, RealClick.host(sheet, size: CGSize(width: 900, height: 700)))
     }
