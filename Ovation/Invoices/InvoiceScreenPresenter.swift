@@ -151,8 +151,6 @@ final class InvoiceScreenPresenter {
         case correction
     }
 
-    /// What the payment sheet starts with (PRD 51m, round 4 and Dan's two notes):
-    /// what is still owed, today in Eastern Time, and Zelle.
     struct PaymentStart: Equatable {
         let amount: String
         let received: BusinessDate
@@ -264,6 +262,7 @@ final class InvoiceScreenPresenter {
     /// COMPARED AGAINST THE GATE'S OWN SENTENCE rather than a second copy of those
     /// words here, so the two cannot drift into disagreeing (L118, L370).
     let refusalAtTheFoot: String?
+    let heldAtTheFoot: String?
 
     /// A control in the body that answers a refusal where its fact is stated.
     /// ovation#483.
@@ -698,6 +697,7 @@ final class InvoiceScreenPresenter {
         self.keptPDFs = keptPDFs
         pdfLines = keptPDFs.lines(for: history, in: documentsRoot)
         paymentStarts = Self.paymentStarts(on: invoice, foot: footAction, today: today)
+        heldAtTheFoot = footAction == .review ? Self.heldWhileNothingIsOwed(on: invoice) : nil
         due = drawn.charges.dueDate.flatMap(BusinessCalendar.shortDate) ?? ""
         issued = drawn.charges.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? ""
         dueChoices = Self.dueChoices(issued: drawn.charges.invoiceDate, due: drawn.charges.dueDate)
@@ -1365,6 +1365,12 @@ final class InvoiceScreenPresenter {
         invoice.sentStatus == .notSent && invoice.closure == nil
     }
 
+    private static func heldWhileNothingIsOwed(on invoice: Invoice) -> String? {
+        guard PaymentAllocator.holdsEveryDeposit(on: invoice),
+              let client = invoice.client, client.moneyHeld > .zero else { return nil }
+        return "\(PDFText.money(client.moneyHeld)) is held for \(client.name). Nothing is owed on this draft yet."
+    }
+
     private static func paymentStarts(on invoice: Invoice, foot: FootAction, today: BusinessDate) -> PaymentStart? {
         let heading: String
         switch foot {
@@ -1416,9 +1422,7 @@ final class InvoiceScreenPresenter {
     /// STILL OWED: one line per payment and Outstanding beneath them carrying the
     /// weight, which takes it from the Total (14m). A check that has not cleared
     /// says "Check, not cleared" and carries Mark cleared (round 5); any other
-    /// payment says when it arrived and how. PAID IN FULL: nothing, except a
-    /// quiet line for each check still waiting to clear (round 2), in the same
-    /// words, which Dan chose for both.
+    /// payment says when it arrived and how.
     private static func paymentRows(_ invoice: Invoice) -> [MoneyRow] {
         let standing = standingPayments(on: invoice)
         guard !standing.isEmpty else { return [] }

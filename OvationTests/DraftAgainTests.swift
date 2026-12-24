@@ -41,7 +41,8 @@ struct DraftAgainTests {
         }
     }
 
-    private static func world(_ file: StaticString = #filePath) async throws -> World {
+    private static func world(movedTo changed: String? = nil,
+                              _ file: StaticString = #filePath) async throws -> World {
         let here = URL(fileURLWithPath: "\(file)").deletingLastPathComponent()
         let data = try Data(contentsOf: here.appending(path: "Fixtures/handoff-record-v3-2026-09-06.json"))
         guard case .read(let record) = HandoffRecord.read(data) else { throw Unreadable() }
@@ -50,6 +51,12 @@ struct DraftAgainTests {
         guard case .drafted(let invoice) = try await BookingDrafter(modelContainer: container)
             .draft(from: record, at: rate, on: today, launchDay: launch) else { throw Unreadable() }
         let world = World(container: container, deleted: invoice, record: record, launch: .confirmed(launch))
+        if let changed {
+            let shoot = try #require(try world.invoice(invoice).shoots.first).id
+            let day = try #require(BusinessCalendar.day(forKey: changed))
+            try await DraftChargesWriter(modelContainer: container)
+                .make(.charges(.shootDay(shoot: shoot, day)), on: invoice, day: today)
+        }
         try await world.delete(invoice)
         return world
     }
@@ -108,6 +115,45 @@ struct DraftAgainTests {
 
         #expect(draft.shoots.first?.shotFrom == nil && draft.discount == nil)
         #expect(draft.lineItems.map(\.summary) == ["Photography"])
+    }
+
+    @Test("a date typed on the deleted draft does not come back: the booking's own day dates the new one",
+          arguments: ["2026-08-20", "2026-11-02"])
+    func achangedDateDoesNotComeBack(changed: String) async throws {
+        let world = try await Self.world(movedTo: changed)
+        let deleted = try world.invoice(world.deleted)
+        #expect(deleted.shoots.first?.day?.dayKey == changed && deleted.invoiceDate?.dayKey == changed)
+
+        let draft = try world.invoice(try await world.again())
+
+        #expect(draft.shoots.first?.day == BusinessCalendar.day(forKey: world.record.booking.startDate))
+        #expect(draft.invoiceDate?.dayKey == world.record.booking.startDate)
+        #expect(try world.invoice(world.deleted).shoots.first?.day?.dayKey == changed)
+    }
+
+    @Test("a booking before launch day stays QuickBooks's, though its deleted draft was moved past launch day")
+    func achangedDateDoesNotCrossLaunchDay() async throws {
+        let world = try await Self.world(movedTo: "2026-11-02")
+        let later = try #require(LaunchDay(dayKey: "2026-10-01"))
+
+        await #expect(throws: DraftAgainRefusal.billedInQuickBooks(shootOn: world.record.booking.startDate)) {
+            try await world.again(launch: .confirmed(later))
+        }
+        #expect(try world.invoices().count == 1)
+    }
+
+    @Test("a shoot drafted before its booked times were kept is drafted again on the only day it holds")
+    func ashootWithNoBookedTimes() async throws {
+        let world = try await Self.world()
+        try Self.edit(world.deleted, in: world) { invoice in
+            invoice.shoots.first?.bookedStartsAt = nil
+            invoice.shoots.first?.bookedEndsAt = nil
+        }
+        let held = try #require(try world.invoice(world.deleted).shoots.first?.day)
+
+        let draft = try world.invoice(try await world.again())
+
+        #expect(draft.shoots.first?.day == held && draft.invoiceDate == held)
     }
 
     @Test("pressing Draft again twice, one after the other or at once, makes one draft")

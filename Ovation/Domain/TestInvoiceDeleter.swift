@@ -15,9 +15,7 @@
 // of those is not every send, so each is refused by name.
 //
 // THE ROW IS REMOVED, NOT KEPT AS DELETED, and that is safe for exactly this
-// invoice. A deleted draft keeps its row for one reader, the January reconcile,
-// which matches Downbeat's bookings to invoices by booking key and would otherwise
-// take a deliberate deletion for a shoot lost between the two apps. So an invoice
+// invoice. So an invoice
 // carrying a booking key, on itself or on a shoot, is refused here: it answers for
 // a booking. One carrying none answers for nothing, and its number is free again
 // once it is gone, because the next number is one above the highest in the store.

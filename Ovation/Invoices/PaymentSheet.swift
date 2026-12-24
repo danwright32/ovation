@@ -1,4 +1,4 @@
-// ovation#510, PRD 51m, 48a and 48b. Recording a payment on a sent invoice.
+// ovation#510, PRD 51m, 48a and 48b.
 //
 // IT FLOATS, CENTRED, OVER A DIMMED WINDOW, every corner rounded, and is drawn
 // here rather than presented as a system sheet, because a macOS sheet hangs from

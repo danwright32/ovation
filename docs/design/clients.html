@@ -497,11 +497,12 @@ color: var(--faint); }
       narrowly on purpose</b>: mono is not the money face in the product at large, and the
       sidebar counts, the date panel and the history are all mono and none of them is money.</p>
     </div>
-    <div><h3>This screen is read, not acted on</h3>
+    <div><h3>Held money is shown here, and applied elsewhere</h3>
       <p>Applying held money to an invoice lives <b>on the invoice</b>, settled 10 September.
       So the sidebar count still counts down, and the actions here are the two facts that belong
-      to the client rather than to any invoice: the payment terms, which PRD 51h put on this
-      screen, and the tax status, corrected here since 26 September.</p>
+      to the client rather than to any invoice, the payment terms, which PRD 51h put on this
+      screen, and the tax status, corrected here since 26 September, with Record a payment and a
+      deleted booking's Draft again, both here since 23 December.</p>
     </div>
     <div><h3>A tax status recorded wrongly is corrected here</h3>
       <p><b>By pressing the value</b>, as the payment terms are, which opens the two answers beside
@@ -943,7 +944,9 @@ function taxRow(k) {
    names the sent invoices and what the change reaches; how a sent invoice keeps
    the tax it went out with is the build's to settle (PRD 51j1). */
 function taxAsk(k) {
-  var sent = INVOICES.filter(function (iv) { return iv.w !== "Draft"; }).length;
+  var sent = INVOICES.filter(function (iv) {
+    return (!iv.of || iv.of === k.c) && iv.w && iv.w !== "Draft";
+  }).length;
   var charged = chargedTax(k) ? "charged sales tax" : "not charged sales tax";
   var box = el("div", "taxask");
   /* NOTHING SENT UNDER THE OLD STATUS IS SAID PLAINLY (Dan, 2026-09-27,

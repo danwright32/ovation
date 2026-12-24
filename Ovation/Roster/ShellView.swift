@@ -182,7 +182,6 @@ struct ShellView: View {
         var paymentIsRecording = false
         var refusedPayment: String?
         var refusedClearing: String?
-        var depositHeld: String?
         /// Why the last Use it here, Use it or Remove did nothing.
         var refusedHeldMoney: String?
         /// What each panel of the screen that asks for a change waits on
@@ -813,9 +812,7 @@ struct ShellView: View {
         return InvoiceScreenView.PaymentControls(
             isOpen: held.payingIsOpen, isRecording: held.paymentIsRecording,
             refused: held.refusedPayment, refusedClearing: held.refusedClearing,
-            held: held.presenter?.paymentStarts?.amount.isEmpty == true ? held.depositHeld : nil,
             open: {
-                onScreen?.depositHeld = nil
                 onScreen?.refusedPayment = nil
                 onScreen?.refusedClearing = nil
                 onScreen?.payingIsOpen = true
@@ -853,9 +850,6 @@ struct ShellView: View {
             if !recorded.isEmpty {
                 now.historyMarks = recorded
                 now.historyIsOpen = true
-            } else if let client = now.presenter?.client {
-                now.depositHeld = "Recorded. \(PDFText.money(entry.amount)) is held for \(client), "
-                    + "because nothing is owed on this draft yet."
             }
         }
     }

@@ -24,6 +24,13 @@ extension Invoice {
     }
 }
 
+extension Shoot {
+    var dayItWasBookedFor: BusinessDate? {
+        let key = bookedStartsAt.map(BusinessCalendar.dayKey(for:)) ?? day?.dayKey
+        return key.flatMap(BusinessCalendar.day(forKey:))
+    }
+}
+
 enum DraftAgainRefusal: Error, Equatable, Sendable {
     case noSuchInvoice
     case notADeletedBooking
@@ -77,7 +84,7 @@ extension BookingDrafter {
                 throw DraftAgainRefusal.launchDayWaits(launch.whyDraftingWaits ?? "")
             }
             let booked = deleted.bookedShootsToDraftAgain(openBookings: openBookings)
-            let days = booked.compactMap { $0.day.flatMap { BusinessCalendar.day(forKey: $0.dayKey) } }
+            let days = booked.compactMap(\.dayItWasBookedFor)
             guard days.count == booked.count, let first = days.min(by: { $0.dayKey < $1.dayKey }) else {
                 throw DraftAgainRefusal.noShootDay
             }

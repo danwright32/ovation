@@ -38,6 +38,17 @@ struct DepositShotTests {
         return invoice
     }
 
+    private static func draftHolding(_ amount: Money) throws -> Invoice {
+        let invoice = try draft(paid: amount)
+        for allocation in invoice.allocations { invoice.modelContext?.delete(allocation) }
+        invoice.allocations = []
+        invoice.shoots.first?.shotFrom = nil
+        invoice.shoots.first?.shotUntil = nil
+        invoice.lineItems.first?.hours = nil
+        try invoice.modelContext?.save()
+        return invoice
+    }
+
     private static func screen(_ invoice: Invoice, sheetOpen: Bool = false) -> InvoiceScreenView {
         InvoiceScreenView(
             presenter: InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
@@ -71,6 +82,7 @@ struct DepositShotTests {
         let views: [(String, AnyView)] = [
             ("deposit-draft-part", AnyView(Self.screen(part))),
             ("deposit-draft-covered", AnyView(Self.screen(try Self.draft(paid: Money(cents: 108_875))))),
+            ("deposit-draft-held", AnyView(Self.screen(try Self.draftHolding(Money(dollars: 300))))),
             ("deposit-draft-sheet", AnyView(Self.screen(part, sheetOpen: true))),
             ("deposit-client-deleted-booking", AnyView(try Self.page(gallowmere.name, in: world))),
             ("deposit-client-drafted-again", AnyView(try Self.page(gallowmere.name, in: again))),

@@ -114,14 +114,13 @@ struct InvoicePaymentViewTests {
         #expect(drawn.contains("Review") && !drawn.contains("Record a payment"))
     }
 
-    @Test("a draft's foot says where a deposit it could not take went, and why a check was not cleared")
+    @Test("a draft's foot says why a check was not cleared")
     func thedraftsFootSaysWhatHappened() throws {
         var controls = Asked().controls()
-        controls.held = "The deposit is held."
         controls.refusedClearing = "That check is not there."
         let drawn = try Self.text(in: InvoiceScreenView(presenter: Self.present(Self.draft(try Self.context())),
                                                         close: {}, payment: controls))
-        #expect(drawn.contains("The deposit is held.") && drawn.contains("That check is not there."))
+        #expect(drawn.contains("That check is not there."))
     }
 
     @Test("a paid invoice's foot says Paid in full and offers no payment")

@@ -340,7 +340,7 @@ struct ClientPageMoneyTests {
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct DraftDepositFootTests {
 
-    private static let said = "Recorded. $300.00 is held for Gallowmere Brass Band, because nothing is owed on this draft yet."
+    private static let said = "$300.00 is held for Gallowmere Brass Band. Nothing is owed on this draft yet."
 
     private static func drawn(in shell: ShellView) async throws -> (screen: InvoiceScreenView, words: [String]) {
         var found: (InvoiceScreenView, [String])?
@@ -359,7 +359,14 @@ struct DraftDepositFootTests {
         return try await holds()
     }
 
-    @Test("a deposit on a draft with no price is said to be held at the draft's foot, until the draft owes something")
+    private static func open(_ draft: PersistentIdentifier, in shell: ShellView) async throws {
+        try await shell.inspection.inspect { view in
+            let open = try #require(try view.find(InvoiceListView.self).actualView().open)
+            open(draft)
+        }
+    }
+
+    @Test("a deposit held off a draft with no price is said at its foot after canceling and after reopening, until it owes something")
     func aHeldDepositIsSaid() async throws {
         let world = try ClientPageMoneyTests.world()
         let launch = try #require(LaunchDay(dayKey: "2026-09-01"))
@@ -405,10 +412,7 @@ struct DraftDepositFootTests {
         let shell = try root.inspect().find(ShellView.self).actualView()
         ViewHosting.host(view: shell)
         defer { ViewHosting.expel() }
-        try await shell.inspection.inspect { view in
-            let open = try #require(try view.find(InvoiceListView.self).actualView().open)
-            open(draft)
-        }
+        try await Self.open(draft, in: shell)
 
         let entry = PaymentEntry(amount: Money(dollars: 300), method: .zelle,
                                  received: ClientPageMoneyTests.today, press: UUID())
@@ -418,6 +422,16 @@ struct DraftDepositFootTests {
         payment.record(entry)
         #expect(try await Self.eventually { try await Self.drawn(in: shell).words.contains(Self.said) })
         #expect(try world.page().held == "$300.00")
+
+        let second = try #require(try await Self.drawn(in: shell).screen.payment)
+        second.open()
+        #expect(try await Self.drawn(in: shell).words.contains("Record a payment on this draft"))
+        second.close()
+        #expect(try await Self.drawn(in: shell).words.contains(Self.said), "the sheet was canceled")
+
+        try await Self.drawn(in: shell).screen.close()
+        try await Self.open(draft, in: shell)
+        #expect(try await Self.drawn(in: shell).words.contains(Self.said), "the draft was reopened")
 
         let shoot = try #require(try held(draft).shoots.first).persistentModelID
         let setTime = try #require(try await Self.drawn(in: shell).screen.setTime)

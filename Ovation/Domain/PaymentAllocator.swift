@@ -606,6 +606,10 @@ actor PaymentAllocator {
         return client != nil && draftHasRoom(invoice)
     }
 
+    static func holdsEveryDeposit(on invoice: Invoice) -> Bool {
+        takesADeposit(invoice) && owed(on: invoice) <= .zero
+    }
+
     /// What this invoice may still take, below zero where it already holds more than
     /// `ceiling(of:)`. Every placing and recording rule here reads this.
     private static func owed(on invoice: Invoice) -> Money {

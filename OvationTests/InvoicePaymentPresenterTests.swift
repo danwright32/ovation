@@ -81,6 +81,38 @@ struct InvoicePaymentPresenterTests {
         #expect(Self.present(invoice).paymentStarts?.amount == "")
     }
 
+    @Test("a draft that owes nothing yet says what its client's money held comes to, and any other invoice does not")
+    func heldMoneyIsSaidOnADraftThatOwesNothing() throws {
+        let context = try Self.store()
+        let invoice = Self.invoice(context, sent: false)
+        let lines = invoice.lineItems
+        invoice.lineItems = []
+        #expect(Self.present(invoice).heldAtTheFoot == nil, "a client holding nothing has nothing to say")
+
+        let client = try #require(invoice.client)
+        for dollars: Int64 in [300, 50] {
+            context.insert(Payment(client: client, amount: Money(dollars: dollars), method: .zelle,
+                                   receivedOn: Self.today))
+        }
+        #expect(Self.present(invoice).heldAtTheFoot
+                == "$350.00 is held for \(client.name). Nothing is owed on this draft yet.")
+
+        let shoot = Shoot(name: "Autumn Evensong", when: .dayOnly(Self.today), venue: nil)
+        invoice.add(shoot)
+        let waiting = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                      describedAs: "Photography", for: shoot)
+        waiting.hours = nil
+        invoice.add(waiting)
+        #expect(invoice.total == .notPricedYet)
+        #expect(Self.present(invoice).heldAtTheFoot
+                == "$350.00 is held for \(client.name). Nothing is owed on this draft yet.", "no hours yet")
+
+        invoice.shoots = []
+        invoice.lineItems = lines
+        #expect(Self.present(invoice).heldAtTheFoot == nil, "a draft that owes something")
+        #expect(Self.present(Self.invoice(context, sent: true)).heldAtTheFoot == nil, "a sent invoice")
+    }
+
     @Test("a deposit covering part of a draft is a line under the Total, and the next payment starts at the rest")
     func adepositOnADraft() throws {
         let context = try Self.store()

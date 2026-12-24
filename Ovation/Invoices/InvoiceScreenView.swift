@@ -174,7 +174,6 @@ struct InvoiceScreenView: View {
         var refused: String?
         /// Why the last Mark cleared did nothing, said beside the Total (L109).
         var refusedClearing: String?
-        var held: String?
         var open: () -> Void
         var record: (PaymentEntry) -> Void
         var close: () -> Void
@@ -1723,7 +1722,7 @@ struct InvoiceScreenView: View {
         switch presenter.footAction {
         case .review:
             return [presenter.refusalAtTheFoot.map { ($0, OvationPalette.quiet) },
-                    payment?.held.map { ($0, OvationPalette.soft) },
+                    presenter.heldAtTheFoot.map { ($0, OvationPalette.soft) },
                     payment?.refusedClearing.map { ($0, OvationPalette.soft) },
                     refusedReview.map { ($0, OvationPalette.soft) }].compactMap { $0 }
         case .recordPayment, .paidInFull:

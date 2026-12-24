@@ -1379,7 +1379,8 @@ export carries no payment amounts and no balances at all, so an overpayment leav
 Roughly one every other year either way.
 
 He chose the invoice. **So this screen SHOWS the money and never moves it**, and the line in the
-design record that read as a defect ("nothing on the screen is an ACTION") is now the design. The
+design record that read as a defect ("nothing on the screen is an ACTION") was the design until
+2026-12-23, when Record a payment and Draft again were put here (PRD 14q, 14r). The
 sidebar count still counts down, because applying happens on the invoice. What the invoice does
 with it is recorded under "The invoice screen" below.
 
@@ -1426,6 +1427,7 @@ starts from the money and the sheet shows where it will go.
   the shoot, the date, `deleted` and Draft again (PRD 14r). It has no chevron because it does not
   open, and its columns stay in line with the rows that do. Once drafted again it reads
   `Drafted again` with nothing to press.
+  The sentence a tax correction opens with counts sent invoices only, so this row is never in it.
 - **On an unsent draft, Record a payment sits in the foot, beside Review** (PRD 14p). Review keeps
   the weight.
 - **The invoice list does not change.** A part paid row keeps `560.00 owed of 960.00`.
@@ -1437,6 +1439,8 @@ draw the draft's foot yet, and no settled design file draws any of this: those f
 Drawn: `clients.html` shows `.dname .act` reading `Record a payment`.
 
 Drawn: `clients.html` pressing `Gallowmere Brass Band` shows `.drow.deleted .act` reading `Draft again`.
+
+Drawn: `clients.html` pressing `Calder Street Theatre` then `Not exempt` then `Exempt` shows `.taxask` reading `4 invoices already sent to this client`.
 
 ### Round F, settled 2026-09-10: the row keeps its figure, except beside the box (ovation#98)
 
