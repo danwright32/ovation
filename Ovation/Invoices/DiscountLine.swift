@@ -48,7 +48,7 @@ struct DiscountLine: View {
             unit("$", wanted: false)
             TextField("", text: $value)
                 .textFieldStyle(.roundedBorder)
-                .typeFace(.figure)
+                .font(OvationType.figure.font)
                 .multilineTextAlignment(.trailing)
                 .frame(width: 64)
                 .accessibilityLabel("Discount value")

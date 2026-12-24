@@ -158,7 +158,7 @@ struct CorrectionLinePanel: View {
     private func field(_ text: Binding<String>, spoken: String) -> some View {
         TextField("", text: text)
             .textFieldStyle(.roundedBorder)
-            .typeFace(.figureRow)
+            .font(OvationType.figureRow.font)
             .accessibilityLabel(spoken)
             .onSubmit(commit)
     }

@@ -95,12 +95,11 @@ struct ReviewSignaturePlace: View {
     private var refusal: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(InvoiceMail.signatureDidNotLoad)
+                .typeFace(.signature)
                 .foregroundStyle(OvationPalette.refusal)
-            ActionWord(word: "Try again", style: .detail,
+            ActionWord(word: "Try again", style: .signature,
                        press: { review.tryLoadingSignatureAgain() }, treatment: .remedy)
         }
-        .typeFace(.detail)
-        .frame(minHeight: SignatureDrawing.unsized * SignatureDrawing.lineHeight)
         .padding(.top, 8)
         .padding(.bottom, 10)
     }
@@ -179,7 +178,7 @@ struct SignatureDrawing: View {
     static let unsized: CGFloat = 12.5
     static let scale = unsized / SignatureMarkup.unsizedText
     /// A line's height against its text size, as Gmail sets its messages.
-    static let lineHeight: CGFloat = 1.5
+    static let lineHeight: CGFloat = OvationType.signature.lineHeight
 
     /// Words Gmail colored keep their color. Words nobody colored take the
     /// sheet's own: its accent on a link, its ink where they are bold, as the
@@ -240,7 +239,8 @@ private struct SignatureLine: View {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 switch part {
                 case .words(let words):
-                    Text(words).lineSpacing(3)
+                    Text(words).designLine(tallestText * SignatureDrawing.lineHeight,
+                                           of: OvationType.signatureLine(size: tallestText))
                 case .picture(let asked, let held):
                     let size = Self.size(of: asked, holding: held)
                     // AT THE SIZE ASKED FOR, AND SMALLER ONLY WHERE THE BOX IS NARROWER

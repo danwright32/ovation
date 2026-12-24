@@ -4,6 +4,7 @@ set -uo pipefail
 REPO_ROOT="${OVATION_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 LIST="Ovation/Roster/OvationType.swift"
 PDF="Ovation/Document/InvoicePDF.swift"
+LINE="Ovation/Roster/DesignLine.swift"
 
 cd "$REPO_ROOT" || exit 1
 
@@ -27,6 +28,12 @@ if [ -f "$PDF" ] && ! grep -q 'CTFontManagerCreateFontDescriptorsFromURL' "$PDF"
     exit 1
 fi
 
+if [ -f "$LINE" ] && ! grep -q 'lineSpacing(' "$LINE"; then
+    echo "REFUSED: $LINE no longer sets a line's height, so the one file this"
+    echo "         check allows to set one is exempt by accident. Say here where that went."
+    exit 1
+fi
+
 broke() {
     echo "REFUSED: this check could not $1, so it held no font and no window to the list (ovation#941)."
     echo "         $2 ended with status $3. Nothing was checked, which is not the same as nothing found."
@@ -40,7 +47,7 @@ if [ -z "$FILES" ]; then
 fi
 COUNT="$(printf '%s\n' "$FILES" | wc -l | tr -d ' ')" || broke "count the Swift files under Ovation/" "wc or tr" "$?"
 
-FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v pdf="$PDF" '
+FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v pdf="$PDF" -v lines="$LINE" '
     function flag(kind) { printf "    %s:%d  %s\n", FILENAME, FNR, kind }
     FILENAME == list || FILENAME == pdf { next }
     {
@@ -53,6 +60,7 @@ FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v
         gsub(/\.font = OvationType\.[a-z][A-Za-z]*\.font[ \t]*$/, "", rest)
         gsub(/\.font = OvationType\.signature\(([^()]|\([^()]*\))*\)[ \t]*$/, "", rest)
         gsub(/\.font = style\.font[ \t]*$/, "", rest)
+        if (FILENAME != lines && line ~ /\.(lineSpacing|lineHeight)\(|\\\.(lineSpacing|lineHeight)([^A-Za-z0-9_]|$)/) flag("a line height set by hand")
         if (line ~ /\.system\(/) flag("a system font")
         else if (line ~ /NSFont/) flag("an AppKit font")
         else if (line ~ /CTFont/) flag("a Core Text font")
@@ -66,13 +74,13 @@ FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v
 ')" || broke "read the Swift files under Ovation/ for fonts" "tr, xargs or awk" "$?"
 
 if [ -n "$FOUND" ]; then
-    echo "REFUSED: a font set by hand outside the list of text styles (ovation#941)."
-    echo "         Every text is drawn in a style from $LIST,"
-    echo "         so the app keeps the faces its settled designs name."
+    echo "REFUSED: a font or a line height set by hand outside the list of text styles"
+    echo "         (ovation#941, ovation#1189). Every text is drawn in a style from $LIST,"
+    echo "         so the app keeps the faces and the line heights its settled designs name."
     printf '%s\n' "$FOUND"
     echo "         Use .typeStyle(_:) or .typeFace(_:) with a style from the list, or"
-    echo "         .font(OvationType.<style>.font) on a control. A new size or weight"
-    echo "         is a new style in the list, quoted from its design rule."
+    echo "         .font(OvationType.<style>.font) on a control. A new size, weight"
+    echo "         or line height is a new style in the list, quoted from its design rule."
     exit 1
 fi
 

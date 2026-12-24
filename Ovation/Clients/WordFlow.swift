@@ -26,7 +26,7 @@ import SwiftUI
 struct WordFlow: Layout {
     /// The space between two words, and between two lines.
     var wordSpacing: CGFloat
-    var lineSpacing: CGFloat = 2
+    var lineSpacing: CGFloat = 0
 
     /// Marks a word that belongs to the one before it.
     struct JoinsPrevious: LayoutValueKey {

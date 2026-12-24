@@ -64,6 +64,12 @@ import Testing
             (.mark, .text, 16.0, 400),
             (.step, .text, 17.0, 400),
             (.largeWord, .text, 19.0, 500),
+            (.lineBeneath, .text, 12.5, 400),
+            (.pdfRefusal, .text, 12.5, 400),
+            (.lastLooked, .text, 11.5, 400),
+            (.emptyChoices, .text, 13.0, 400),
+            (.signature, .text, 12.5, 400),
+            (.signatureName, .text, 12.5, 600),
             (.figureDetailStrong, .figures, 12.5, 600),
             (.figureStrong, .figures, 13.0, 500),
             (.figureRowStrong, .figures, 13.5, 500),
@@ -85,7 +91,7 @@ import Testing
     @Test("a style's stronger companion is the same face and size at weight 600",
           arguments: [(OvationType.detail, OvationType.action), (.body, .bodyStrong), (.sentence, .sentenceStrong),
                       (.row, .rowStrong), (.item, .itemStrong), (.base, .baseStrong),
-                      (.figureDetail, .figureDetailStrong)])
+                      (.figureDetail, .figureDetailStrong), (.signature, .signatureName)])
     func strongCompanion(_ plain: OvationType, _ strong: OvationType) {
         #expect(plain.strong == strong)
         #expect(strong.weight == 600)
@@ -100,13 +106,41 @@ import Testing
         #expect(style.strong == style)
     }
 
-    @Test("a sentence in a panel is set on the tighter line its design gives it")
-    func sentenceLine() {
-        #expect(OvationType.sentence.lineHeight == 1.45)
-        #expect(OvationType.sentenceStrong.lineHeight == 1.45)
-        #expect(OvationType.body.lineHeight == 1.55)
-        #expect(OvationType.mark.lineHeight == 1)
-        #expect(OvationType.step.lineHeight == 1)
+    static let drawnByTheSettledDesigns: [OvationType: CGFloat] = [
+        .pageTitle: 1, .headName: 1.1, .panelTitle: 1.55,
+        .label: 1.55, .note: 1.55, .small: 1.55, .meta: 1.55, .detail: 1.55, .action: 1.55,
+        .body: 1.55, .bodyStrong: 1.55, .row: 1.55, .item: 1.55, .prominentAction: 1.55, .base: 1.55,
+        .railLabel: 1.55, .tiny: 1.55, .faultName: 1.55, .sentence: 1.45, .sentenceStrong: 1.45,
+        .rowStrong: 1.55, .itemStrong: 1.55, .line: 1.55, .baseStrong: 1.55, .mark: 1, .step: 1,
+        .lineBeneath: 1.3, .pdfRefusal: 1.4, .lastLooked: 1.4, .emptyChoices: 1.4,
+        .signature: 1.5, .signatureName: 1.5,
+        .figureNote: 1.55, .figureSmall: 1.55, .figureSmallStrong: 1.55, .figureDetail: 1.55,
+        .figure: 1.55, .figureStrong: 1.55, .figureRow: 1.55, .figureRowStrong: 1.55, .figureTotal: 1.55,
+    ]
+
+    static let inNoSettledDesign: Set<OvationType> = [
+        .outcome, .groupLabel, .bodyMedium, .railName, .largeWord, .figureLarge, .figureDetailStrong,
+    ]
+
+    @Test("each style carries the line height the settled designs draw it at")
+    func theDesignsLineHeights() {
+        for (style, drawn) in Self.drawnByTheSettledDesigns {
+            #expect(style.lineHeight == drawn, "\(style) is set on \(style.lineHeight), and the designs draw it on \(drawn)")
+        }
+    }
+
+    @Test("a style in no settled design stands on the page's own line, and the one large outcome on its size")
+    func stylesInNoSettledDesign() {
+        for style in Self.inNoSettledDesign {
+            #expect(style.lineHeight == (style == .outcome ? 1 : 1.55), "\(style) is set on \(style.lineHeight)")
+        }
+    }
+
+    @Test("every style is either measured from a settled design or named as being in none")
+    func everyStyleIsAccountedFor() {
+        let measured = Set(Self.drawnByTheSettledDesigns.keys)
+        #expect(measured.isDisjoint(with: Self.inNoSettledDesign))
+        #expect(measured.union(Self.inNoSettledDesign) == Set(OvationType.allCases))
     }
 
     @Test("no two styles are the same face, size, weight and line height")
