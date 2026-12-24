@@ -2,8 +2,7 @@ import Foundation
 import SwiftData
 
 extension ProblemKind {
-    static let correctionSendUnconfirmed = ProblemKind("corrections.send-unconfirmed")
-    static let firstSendUnconfirmed = ProblemKind("invoice-sent.first-send-unconfirmed")
+    static let sendUnconfirmed = ProblemKind("corrections.send-unconfirmed")
     static let unconfirmedSendsUnchecked = ProblemKind("corrections.unchecked")
 }
 
@@ -18,13 +17,6 @@ final class UnconfirmedSends {
             switch self {
             case .correction(_, _, let since): return since
             case .firstSend(let lost): return lost.startedAt
-            }
-        }
-
-        var kind: ProblemKind {
-            switch self {
-            case .correction: return .correctionSendUnconfirmed
-            case .firstSend: return .firstSendUnconfirmed
             }
         }
 
@@ -150,13 +142,13 @@ final class UnconfirmedSends {
             guard case .firstSend(let lost) = unconfirmed else { return true }
             return problems.open.firstSendFoundNotRecorded(for: lost.invoice) == nil
         }
-        let standing = Set(due.map { Problem.identity(kind: $0.kind, subject: $0.subject) })
-        for problem in problems.open where [.correctionSendUnconfirmed, .firstSendUnconfirmed].contains(problem.kind) {
+        let standing = Set(due.map { Problem.identity(kind: .sendUnconfirmed, subject: $0.subject) })
+        for problem in problems.open where problem.kind == .sendUnconfirmed {
             guard !standing.contains(problem.id) else { continue }
             _ = problems.resolve(problem.id, because: "the send settled", now: moment)
         }
         for unconfirmed in due {
-            _ = problems.raise(kind: unconfirmed.kind, subject: unconfirmed.subject,
+            _ = problems.raise(kind: .sendUnconfirmed, subject: unconfirmed.subject,
                                sentence: unconfirmed.sentence(at: moment), now: moment, ifOpenAndRead: .updateQuietly)
         }
         return Self.nextLook(after: moment, among: waiting)

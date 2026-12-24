@@ -283,7 +283,7 @@ struct InvoiceScreenView: View {
 
     static let markUnsent = "Mark unsent"
     var markUnsent: (() -> Void)?
-    var now: () -> Date = Date.init
+    var now: (() -> Date)?
 
     /// The written line whose panel is open, and the shoot whose date panel is.
     /// The screen's own, since each is this viewing's and writes nothing until Save.
@@ -419,7 +419,7 @@ struct InvoiceScreenView: View {
                 correctionBand(correcting)
             } else if let found = presenter.foundWithoutItsCharges {
                 foundBand(found)
-            } else if let firstSend = presenter.firstSend {
+            } else if let firstSend = presenter.firstSend, let now {
                 FirstSendBand(firstSend: firstSend, now: now)
             }
             head

@@ -216,7 +216,7 @@ struct LostFirstSendTests {
         let problems = Self.problems()
         await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { Self.looked }).pass()
         #expect(problems.open.count == 2)
-        #expect(ProblemKind.sharingOneLine.contains(.firstSendUnconfirmed))
+        #expect(ProblemKind.sharingOneLine.contains(.sendUnconfirmed))
     }
 
     @Test("a send found that cannot be saved is Send not recorded, once, in place of Send unconfirmed, and clears when it is saved")

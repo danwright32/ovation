@@ -53,7 +53,7 @@ struct FoundNotRecorded: Equatable, Sendable {
         let parts = (subject ?? "").split(separator: "/").map(String.init)
         guard parts.count == 3, let email = Email(rawValue: parts[0]), let id = UUID(uuidString: parts[1]),
               let milliseconds = Int64(parts[2]) else { return nil }
-        return Named(email: email, id: id, foundAt: Date(timeIntervalSince1970: Double(milliseconds) / 1_000))
+        return Named(email: email, id: id, foundAt: Date(timeIntervalSince1970: TimeInterval(milliseconds) / 1_000))
     }
 }
 

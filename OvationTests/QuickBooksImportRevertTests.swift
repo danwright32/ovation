@@ -354,7 +354,6 @@ struct QuickBooksImportRevertTests {
         "Ovation/Domain/ShootTimesWriter.swift#write":
             "refuses a sent invoice's shoots, and an imported invoice is sent and has none",
         "Ovation/Mail/SendSettler.swift#markNotSent": "refuses an invoice already sent",
-        "Ovation/Mail/InvoiceSender.swift#send": "refuses an invoice already sent before it writes anything",
         "Ovation/Mail/CorrectionSender.swift#begin": "called only by send, which holds the gate around it",
         "Ovation/Mail/CorrectionSender.swift#settle": "called only by send, which holds the gate around it",
         "Ovation/Booking/BookingDrafter.swift#draft": "writes new drafts only",

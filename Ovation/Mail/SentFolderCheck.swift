@@ -209,7 +209,7 @@ final class SentFolderCheck {
             _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
                                now: now(), ifOpenAndRead: .updateQuietly)
             guard found.email == .invoice else { return }
-            let unconfirmed = Problem.identity(kind: .firstSendUnconfirmed, subject: found.id.uuidString)
+            let unconfirmed = Problem.identity(kind: .sendUnconfirmed, subject: found.id.uuidString)
             if problems.open.contains(where: { $0.id == unconfirmed }) {
                 _ = problems.resolve(unconfirmed, because: "Gmail shows the send went out", now: now())
             }

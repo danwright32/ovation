@@ -59,7 +59,7 @@ struct WaitingCorrectionTests {
     }
 
     private static func unconfirmedProblems(_ problems: ProblemsStore) -> [Problem] {
-        problems.open.filter { $0.kind == .correctionSendUnconfirmed }
+        problems.open.filter { $0.kind == .sendUnconfirmed }
     }
 
     // MARK: the list's row
@@ -123,7 +123,7 @@ struct WaitingCorrectionTests {
         #expect(raised.subject == "1042")
         #expect(raised.sentence == "Ovation handed the correction to invoice 1042, Cedar Hill Youth Orchestra, "
                     + "to Gmail over an hour ago and cannot confirm it went out. Open the invoice to say whether it did.")
-        #expect(ProblemKind.correctionSendUnconfirmed.shortName(subject: raised.subject) == "Send unconfirmed")
+        #expect(ProblemKind.sendUnconfirmed.shortName(subject: raised.subject) == "Send unconfirmed")
     }
 
     @Test("a notice Dan has read stays read through the next pass")
@@ -168,7 +168,7 @@ struct WaitingCorrectionTests {
     func anunreadablePassIsSaid() async throws {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let now = CorrectionWorld.now
-        _ = problems.raise(kind: .correctionSendUnconfirmed, subject: "1042", sentence: "kept", now: now,
+        _ = problems.raise(kind: .sendUnconfirmed, subject: "1042", sentence: "kept", now: now,
                            ifOpenAndRead: .showAgain)
         struct Unreadable: Error {}
 

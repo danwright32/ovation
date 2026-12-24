@@ -91,7 +91,7 @@ struct FirstSendBand: View {
     let now: () -> Date
 
     var body: some View {
-        TimelineView(.everyMinute) { _ in
+        EverySecond {
             if let words = firstSend.band(at: now()) {
                 HeadBand(id: Self.id) { BandWords(words) }
             }
