@@ -93,10 +93,14 @@ function cases(Drawing) {
      ["2h, billed as 2.0 hours", "2h, billed as 2.0 hours"]]);
 
   const waiting = Drawing.screen(Drawing.of(Object.assign({}, SENT, {
-    figures: {}, needsTimes: "Needs the times", needsHours: "Needs hours", reviewWaitsOn: "Waiting on the times.",
+    figures: {}, needsHours: "Needs hours", reviewWaitsOn: "Waiting on the times.",
   }), "draft"));
   same("a draft with no times shows no hours figure, and says what it needs where the amount goes",
     all(all(waiting, "lrow")[0], "fig").map(words), ["", "250.00", "Needs hours"]);
+  same("its head says the same Needs hours where the billed hours go, the one phrase for it",
+    all(waiting, "derived").map(words), ["Needs hours"]);
+  same("and both of its times are drawn empty, whatever start time the fixture gives",
+    all(waiting, "tseg").map(words), ["--", "--", "--", "--", "--", "--"]);
   same("a draft's head ends with Back to the list too",
     all(waiting, "hdright")[0].children.map(words), ["Draft", "History", "Back to the list"]);
 

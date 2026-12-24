@@ -273,9 +273,9 @@ var InvoiceDrawing = (function () {
     var figures = F.figures || F.corrected;
     var editable = kind === "waiting" || kind === "draft";
     var shoot = { name: F.shootName, date: F.shootDate, venue: F.venue, rate: F.rate, duration: figures.duration,
-                  hours: figures.hours, amount: figures.amount, needs: F.needsTimes };
+                  hours: figures.hours, amount: figures.amount, needs: F.needsHours };
     if (!editable) shoot.ran = F.ran;
-    else if (!F.needsTimes) { shoot.start = F.start; shoot.end = [figures.endHour, figures.endMin, F.start[2]]; }
+    else if (!F.needsHours) { shoot.start = F.start; shoot.end = [figures.endHour, figures.endMin, F.start[2]]; }
     var m = {
       client: F.client,
       summary: F.shootName + ", " + F.shootDate,
