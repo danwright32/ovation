@@ -193,11 +193,6 @@ enum OvationType: CaseIterable {
 
     var postScriptName: String { face.postScriptName(weight: weight) }
 
-    var systemLine: CGFloat {
-        let system = NSFont.systemFont(ofSize: size)
-        return (system.ascender - system.descender + system.leading).rounded(.up)
-    }
-
     var ownLine: CGFloat { faceLine.tall }
 
     var faceLine: FaceLine { FaceLine(resolved() ?? NSFont.systemFont(ofSize: size)) }
@@ -324,10 +319,6 @@ extension View {
 
     func typeFace(_ style: OvationType) -> some View {
         typeStyle(style)
-    }
-
-    func typeFace(_ style: OvationType, linesApart: CGFloat) -> some View {
-        font(style.font).systemLine(style, apart: linesApart)
     }
 
     func typeRoot() -> some View {

@@ -150,12 +150,6 @@ import Testing
         #expect(Set(drawn).count == drawn.count)
     }
 
-    @Test("the line a style stands in for the system's is the system face's own at that size",
-          arguments: [(OvationType.body, 16.0), (.small, 15.0), (.label, 13.0)])
-    func systemLine(_ style: OvationType, _ tall: Double) {
-        #expect(Double(style.systemLine) == tall)
-    }
-
     @Test("a missing face file is refused by its file name", arguments: OvationFonts.allFiles)
     func aMissingFileIsRefused(_ missing: String) throws {
         let folder = try Self.folderWithout(missing)

@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "type style check tests" 103
+harness_begin "type style check tests" 106
 
 TARGET="scripts/check-type-styles.sh"
 require_target "$TARGET"
@@ -113,6 +113,12 @@ check "a line height set by hand is refused" \
     "$(refused_for 'Text(words).typeFace(.body).lineHeight(.exact(points: 18))' "a line height set by hand")" "refused"
 check "a line spacing set through the environment is refused" \
     "$(refused_for 'Text(words).environment(\.lineSpacing, 3)' "a line height set by hand")" "refused"
+check "a style given a line of its own where it is applied is refused" \
+    "$(refused_for 'Text(words).typeFace(isAFault ? .detail : .note, linesApart: isAFault ? 2 : 0)' "a line height set by hand")" "refused"
+check "a style's line handed over in any other word is refused" \
+    "$(refused_for 'Text(words).typeStyle(.body.strong(if: on), spaced: 3)' "a line height set by hand")" "refused"
+check "a style chosen by a call of two values is a style and nothing more" \
+    "$(refused_for 'Text(words).typeFace(style(of: row, at: index))' "a line height set by hand")" "passed (0)"
 check "a layout naming the space between its own rows is not a line set by hand" \
     "$(refused_for 'WordFlow(wordSpacing: 4, lineSpacing: 2) { words }' "a line height set by hand")" "passed (0)"
 

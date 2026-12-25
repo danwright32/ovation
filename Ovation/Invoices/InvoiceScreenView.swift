@@ -840,7 +840,7 @@ struct InvoiceScreenView: View {
     /// everywhere on this screen (`.hpdfsaid`).
     private func pdfSaid(_ sentence: String, isAFault: Bool) -> some View {
         Text(sentence)
-            .typeFace(isAFault ? .detail : .note, linesApart: isAFault ? 2 : 0)
+            .typeFace(isAFault ? .pdfRefusal : .note)
             .foregroundStyle(isAFault ? OvationPalette.soft : OvationPalette.quiet)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -1226,7 +1226,7 @@ struct InvoiceScreenView: View {
                 }
                 if !row.beneath.isEmpty {
                     Text(row.beneath)
-                        .typeFace(.detail)
+                        .typeFace(.lineBeneath)
                         .foregroundStyle(OvationPalette.quiet)
                         .lineLimit(1)
                 }

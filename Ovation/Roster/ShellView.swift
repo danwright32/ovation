@@ -723,7 +723,7 @@ struct ShellView: View {
                         }
                 }
                 Text(RailFoot.onlyWhileOpen)
-                    .typeFace(.note)
+                    .typeFace(.closeNote)
                     .foregroundStyle(OvationPalette.railDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1670,7 +1670,7 @@ struct FootReading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(sentence)
-                .typeFace(.body, linesApart: 2)
+                .typeFace(.sentence)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -1709,7 +1709,7 @@ struct FootReadingList: View {
                             .typeFace(.railName)
                             .foregroundStyle(OvationPalette.ink)
                         Text(RailFoot.sentence(for: members))
-                            .typeFace(.body, linesApart: 2)
+                            .typeFace(.sentence)
                             .foregroundStyle(OvationPalette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)

@@ -9,7 +9,7 @@ struct DesignLineTests {
 
     private static let three = "one\ntwo\nthree"
 
-    private static func height(_ view: some View) -> CGFloat {
+    static func height(_ view: some View) -> CGFloat {
         NSHostingController(rootView: view.fixedSize())
             .sizeThatFits(in: CGSize(width: 2000, height: 2000)).height
     }
@@ -46,21 +46,10 @@ struct DesignLineTests {
         return (read.y, read.height)
     }
 
-    private static func inkHeights(_ views: [AnyView]) throws -> [CGFloat] {
-        let (across, wide, high) = (13, 130, 130)
-        let down = (views.count + across - 1) / across
-        let size = CGSize(width: across * wide, height: down * high)
+    private static func grays(_ view: some View, size: CGSize) throws -> (gray: [UInt8], row: Int, scale: Int) {
         let file = FileManager.default.temporaryDirectory.appending(path: "ovation-ink-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: file) }
-        try OffscreenShot.capture(
-            ZStack(alignment: .topLeading) {
-                Color.white
-                ForEach(views.indices, id: \.self) { index in
-                    views[index].foregroundStyle(.black).fixedSize()
-                        .offset(x: CGFloat(index % across * wide + 4), y: CGFloat(index / across * high + 30))
-                }
-            },
-            size: size, scheme: .light, to: file)
+        try OffscreenShot.capture(view, size: size, scheme: .light, to: file)
         let picture = try #require(NSBitmapImageRep(data: Data(contentsOf: file))?.cgImage)
         let row = picture.width
         var gray = [UInt8](repeating: 255, count: row * picture.height)
@@ -70,7 +59,47 @@ struct DesignLineTests {
                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
             context.draw(picture, in: CGRect(x: 0, y: 0, width: row, height: picture.height))
         }
-        let scale = row / Int(size.width)
+        return (gray, row, row / Int(size.width))
+    }
+
+    static func marks(in region: CGRect, of view: some View, size: CGSize,
+                      by levels: Int) throws -> [ClosedRange<CGFloat>] {
+        let (gray, row, scale) = try grays(view, size: size)
+        let (left, right) = (Int(region.minX) * scale, Int(region.maxX) * scale)
+        let (top, bottom) = (Int(region.minY) * scale, Int(region.maxY) * scale)
+        var counts = [Int](repeating: 0, count: 256)
+        for y in top..<bottom { for level in gray[(y * row + left)..<(y * row + right)] { counts[Int(level)] += 1 } }
+        let ground = try #require(counts.indices.max { counts[$0] < counts[$1] })
+        var found: [ClosedRange<CGFloat>] = []
+        var began: Int?
+        for y in top...bottom {
+            let marked = y < bottom && gray[(y * row + left)..<(y * row + right)].contains { abs(Int($0) - ground) > levels }
+            if marked, began == nil { began = y }
+            if !marked, let start = began {
+                let mark = CGFloat(start) / CGFloat(scale)...CGFloat(y) / CGFloat(scale)
+                began = nil
+                if let above = found.last, mark.lowerBound - above.upperBound < 2 {
+                    found[found.count - 1] = above.lowerBound...mark.upperBound
+                } else {
+                    found.append(mark)
+                }
+            }
+        }
+        return found
+    }
+
+    private static func inkHeights(_ views: [AnyView]) throws -> [CGFloat] {
+        let (across, wide, high) = (13, 130, 130)
+        let down = (views.count + across - 1) / across
+        let size = CGSize(width: across * wide, height: down * high)
+        let (gray, row, scale) = try grays(
+            ZStack(alignment: .topLeading) {
+                Color.white
+                ForEach(views.indices, id: \.self) { index in
+                    views[index].foregroundStyle(.black).fixedSize()
+                        .offset(x: CGFloat(index % across * wide + 4), y: CGFloat(index / across * high + 30))
+                }
+            }, size: size)
         return try views.indices.map { index in
             let left = index % across * wide * scale
             let top = index / across * high * scale
@@ -155,11 +184,42 @@ struct DesignLineTests {
         }
     }
 
-    @Test("lines a screen still sets apart by hand keep the room they had")
-    func linesApart() {
-        let style = OvationType.body
-        let three = Self.height(Text(Self.three).typeFace(style, linesApart: 4))
-        let was = Self.height(Text(Self.three).font(.system(size: style.size)).lineSpacing(4))
-        #expect(abs(three - was) <= 1, "three lines are \(three) tall, and the system font's were \(was)")
+    static let oneWord = "word"
+    static let elevenLines = Array(repeating: oneWord, count: 11).joined(separator: "\n")
+
+    @Test("what Read opens sets its sentence on the design's line")
+    func whatReadOpens() {
+        let ten = Self.height(FootReading(sentence: Self.elevenLines, done: {}))
+            - Self.height(FootReading(sentence: Self.oneWord, done: {}))
+        let designs = 10 * OvationType.sentence.pitch
+        #expect(abs(ten - designs) <= 1, "ten more lines are \(ten) tall, and the design's \(designs)")
+    }
+
+    @Test("what and N more opens sets each sentence on the design's line")
+    func whatMoreOpens() {
+        func list(_ sentence: String) -> CGFloat {
+            let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+            _ = problems.raise(kind: .backupsAreStale, subject: "store", sentence: sentence,
+                               now: Date(timeIntervalSinceReferenceDate: 1), ifOpenAndRead: .showAgain)
+            return Self.height(FootReadingList(problems: problems, read: { _ in }))
+        }
+        let ten = list(Self.elevenLines) - list(Self.oneWord)
+        let designs = 10 * OvationType.sentence.pitch
+        #expect(abs(ten - designs) <= 1, "ten more lines are \(ten) tall, and the design's \(designs)")
+    }
+
+    @Test("the rail's line about when Ovation looks is set on the design's line")
+    func theRailsLastLine() throws {
+        let size = CGSize(width: OvationWindow.minimumWidth, height: OvationWindow.minimumHeight)
+        let shell = ShellView(shell: ShellPresenter(selected: .invoices, rosterHasWork: { false }),
+                              roster: RosterPresenter(clients: [], write: { _, _ in }),
+                              problems: ProblemsStore(journal: InMemoryProblemsJournal()),
+                              now: { Date(timeIntervalSinceReferenceDate: 99) })
+        let lines = try Self.marks(in: CGRect(x: 14, y: size.height - 50, width: 180, height: 46), of: shell,
+                                   size: size, by: 60)
+        try #require(lines.count == 2, "the foot of the rail holds \(lines.count) lines of words, not 2: \(lines)")
+        let apart = lines[1].upperBound - lines[0].upperBound
+        let designs = OvationType.closeNote.pitch
+        #expect(abs(apart - designs) <= 0.6, "its two lines are \(apart) apart, and the design's \(designs)")
     }
 }

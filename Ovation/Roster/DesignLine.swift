@@ -17,11 +17,6 @@ extension View {
     func designLine(_ pitch: CGFloat, of face: FaceLine) -> some View {
         modifier(DesignLine(pitch: pitch, face: face))
     }
-
-    func systemLine(_ style: OvationType, apart: CGFloat) -> some View {
-        let extra = style.systemLine - style.ownLine
-        return lineHeight(nil).lineSpacing(max(0, extra + apart)).padding(.vertical, extra / 2)
-    }
 }
 
 private struct DesignLine: ViewModifier {

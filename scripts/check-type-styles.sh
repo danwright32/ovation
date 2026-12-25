@@ -61,6 +61,7 @@ FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v
         gsub(/\.font = OvationType\.signature\(([^()]|\([^()]*\))*\)[ \t]*$/, "", rest)
         gsub(/\.font = style\.font[ \t]*$/, "", rest)
         if (FILENAME != lines && line ~ /\.(lineSpacing|lineHeight)\(|\\\.(lineSpacing|lineHeight)([^A-Za-z0-9_]|$)/) flag("a line height set by hand")
+        if (line ~ /\.(typeFace|typeStyle)\(([^()]|\([^()]*\))*,/) flag("a line height set by hand")
         if (line ~ /\.system\(/) flag("a system font")
         else if (line ~ /NSFont/) flag("an AppKit font")
         else if (line ~ /CTFont/) flag("a Core Text font")
