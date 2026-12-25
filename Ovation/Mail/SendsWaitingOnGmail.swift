@@ -152,6 +152,12 @@ struct SendsWaitingOnGmail {
     }
 }
 
+extension SendsWaitingOnGmail {
+    static func looksFor(resend row: UUID, in context: ModelContext) throws -> Bool {
+        try resends(in: context).contains { $0.mail.send == row && !$0.mail.unidentifiedNearby }
+    }
+}
+
 extension InvoiceCorrection {
     func subject(number: Int64) -> String {
         InvoiceMail.correctedSubject(number: number, shoots: charges.shoots.map(\.name))

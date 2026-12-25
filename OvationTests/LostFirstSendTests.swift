@@ -27,7 +27,7 @@ struct LostFirstSendTests {
     }
 
     private static func read(_ id: PersistentIdentifier, in container: ModelContainer,
-                             areLookedFor: Bool = true) throws -> LostFirstSend? {
+                             areLookedFor: Bool) throws -> LostFirstSend? {
         let context = ModelContext(container)
         let invoices = try context.fetch(FetchDescriptor<Invoice>())
         return try LostFirstSend(#require(invoices.first { $0.persistentModelID == id }),
@@ -67,15 +67,15 @@ struct LostFirstSendTests {
         let container = try OvationSchema.container(inMemory: true)
         let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
         #expect(try Self.read(id, in: container, areLookedFor: false)?.look == .cannotLook)
-        #expect(try Self.read(id, in: container)?.look == .notYet)
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .notYet)
 
         await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:])).pass()
         #expect(try Self.read(id, in: container, areLookedFor: false)?.look == .cannotLook)
-        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .foundNothing(at: Self.looked))
 
         _ = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
         #expect(try Self.read(id, in: container, areLookedFor: false)?.look == .cannotLook)
-        #expect(try Self.read(id, in: container)?.look == .numberShared)
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .numberShared)
     }
 
     @Test("Send unconfirmed says Ovation cannot look until the hourly check reads a pass from the probe, and goes back by itself then")
@@ -181,17 +181,17 @@ struct LostFirstSendTests {
 
         await Self.check(container, mailbox: nothing).pass()
         await Self.check(container, mailbox: two, at: later).pass()
-        #expect(try Self.read(id, in: container)?.look == .couldNotTell(at: later))
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .couldNotTell(at: later))
 
         for failure in [GmailReadFailure.unreachable, .answered(status: 503), .unreadable] {
             await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:], searchFailure: failure),
                              at: later.addingTimeInterval(60)).pass()
-            #expect(try Self.read(id, in: container)?.look == .couldNotTell(at: later))
+            #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .couldNotTell(at: later))
         }
 
         let last = later.addingTimeInterval(3_600)
         await Self.check(container, mailbox: nothing, at: last).pass()
-        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: last))
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .foundNothing(at: last))
 
         await Self.check(container, mailbox: two, at: last).pass()
         try await Fixture.markUnsent(id, in: container)
@@ -209,7 +209,7 @@ struct LostFirstSendTests {
 
         await Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]), recorder: recorder).pass()
 
-        #expect(try Self.read(id, in: container)?.look == .couldNotTell(at: Self.looked))
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .couldNotTell(at: Self.looked))
     }
 
     @Test("a look Gmail answered with an error, or with nothing Ovation could read, is said with why, and clears once Gmail is read or nothing is left to look for",
@@ -295,7 +295,7 @@ struct LostFirstSendTests {
                          recorder: RecorderThatCannotSave(container), problems: problems).pass()
         let found = try #require(problems.open.first { $0.kind == .foundSendNotRecorded })
         let (slept, asleep) = AsyncStream.makeStream(of: Void.self)
-        let watching = UnconfirmedSends(over: container, problems: problems, now: { Self.looked }, sleep: { _ in
+        let watching = UnconfirmedSends(over: container, problems: problems, sentMatch: .allPassed, now: { Self.looked }, sleep: { _ in
             asleep.yield()
             try await Task.sleep(for: .seconds(86_400))
         })
@@ -328,11 +328,11 @@ struct LostFirstSendTests {
         await Self.check(container, mailbox: mailbox).pass()
 
         #expect(await mailbox.queries.isEmpty)
-        #expect(try Self.read(id, in: container)?.look == .cannotLook)
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .cannotLook)
 
         nameless.gmailMessageID = "gm-told-apart"
         try context.save()
-        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .foundNothing(at: Self.looked))
     }
 
     @Test("a number another open invoice carries is said, with what makes Ovation look, and canceling the other one changes the words")
@@ -344,13 +344,13 @@ struct LostFirstSendTests {
         let said = " Another invoice also carries the number 1123, so Ovation cannot tell from Gmail which of them an "
             + "email was for, and is not looking for this one. It will look once the other invoice is canceled. If "
             + "this one never went out, "
-        let lost = try #require(try Self.read(id, in: container))
+        let lost = try #require(try Self.read(id, in: container, areLookedFor: true))
         #expect(lost.look == .numberShared)
         #expect(lost.band(at: Self.looked).hasSuffix(said + "mark it unsent."))
         #expect(lost.read(at: Self.looked).hasSuffix(said + "open the invoice and mark it unsent."))
 
         try Fixture.cancel(other, in: container)
-        #expect(try Self.read(id, in: container)?.look == .notYet)
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .notYet)
     }
 
     @Test("a send still under way is not lost, nor is a draft, a sent invoice or a canceled one")
@@ -383,18 +383,18 @@ struct LostFirstSendTests {
         let later = Self.looked.addingTimeInterval(3_600)
 
         await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:])).pass()
-        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .foundNothing(at: Self.looked))
 
         for failure in [GmailReadFailure.unreachable, .answered(status: 503), .unreadable] {
             await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:], searchFailure: failure),
                              at: later).pass()
-            #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+            #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .foundNothing(at: Self.looked))
         }
         await Self.check(container, mailbox: nil, at: later).pass()
-        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .foundNothing(at: Self.looked))
 
         await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:]), at: later).pass()
-        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: later))
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .foundNothing(at: later))
     }
 
     @Test("a look is recorded only on the send it was for: marked unsent, or sent again since, it says nothing")
@@ -413,7 +413,7 @@ struct LostFirstSendTests {
 
         try Fixture.sendAgain(id, .attempting(Fixture.attempt(from: Fixture.anHourOn)), in: container)
         try await recorder.recordLooks(foundNothing: listed, couldNotTell: [], at: Self.looked)
-        #expect(try Self.read(id, in: container)?.look == .notYet)
+        #expect(try Self.read(id, in: container, areLookedFor: true)?.look == .notYet)
     }
 
     @Test("a look whose time cannot be saved is said, and clears itself once one is")
@@ -442,7 +442,7 @@ struct LostFirstSendTests {
         let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
         let problems = Self.problems()
         func pass(at now: Date) async {
-            await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { now }).pass()
+            await UnconfirmedSends(read: UnconfirmedSends.reading(container, sentMatch: .allPassed), problems: problems, now: { now }).pass()
         }
 
         await pass(at: Fixture.begun.addingTimeInterval(3_599))
@@ -450,7 +450,7 @@ struct LostFirstSendTests {
 
         await pass(at: Self.looked)
         #expect(problems.open.map(\.shortName) == ["Send unconfirmed"])
-        #expect(problems.open.map(\.sentence) == [try #require(try Self.read(id, in: container)).read(at: Self.looked)])
+        #expect(problems.open.map(\.sentence) == [try #require(try Self.read(id, in: container, areLookedFor: true)).read(at: Self.looked)])
 
         await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:])).pass()
         await pass(at: Self.looked)
@@ -473,7 +473,7 @@ struct LostFirstSendTests {
         let problems = Self.problems()
         let (slept, asleep) = AsyncStream.makeStream(of: Void.self)
         SendsUnderWay.shared.began(invoice)
-        let watching = UnconfirmedSends(over: container, problems: problems, now: { Self.looked }, sleep: { _ in
+        let watching = UnconfirmedSends(over: container, problems: problems, sentMatch: .allPassed, now: { Self.looked }, sleep: { _ in
             asleep.yield()
             try await Task.sleep(for: .seconds(86_400))
         })
@@ -493,7 +493,7 @@ struct LostFirstSendTests {
         let container = try OvationSchema.container(inMemory: true)
         for number in [1_123, 1_124] as [Int64] { _ = try Fixture.add(.attempting(Fixture.attempt()), number: number, to: container) }
         let problems = Self.problems()
-        await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { Self.looked }).pass()
+        await UnconfirmedSends(read: UnconfirmedSends.reading(container, sentMatch: .allPassed), problems: problems, now: { Self.looked }).pass()
         #expect(problems.open.count == 2)
         #expect(ProblemKind.sharingOneLine.contains(.sendUnconfirmed))
     }
@@ -504,12 +504,12 @@ struct LostFirstSendTests {
         let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
         let invoice = try Fixture.reread(id, in: container)
         let problems = Self.problems()
-        await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { Self.looked }).pass()
+        await UnconfirmedSends(read: UnconfirmedSends.reading(container, sentMatch: .allPassed), problems: problems, now: { Self.looked }).pass()
         let recorder = RecorderThatCannotSave(container)
         let mailbox = Fixture.mailbox(["m1": Fixture.message()])
 
         for _ in 1...2 { await Self.check(container, mailbox: mailbox, recorder: recorder, problems: problems).pass() }
-        await UnconfirmedSends(read: UnconfirmedSends.reading(container), problems: problems, now: { Self.looked }).pass()
+        await UnconfirmedSends(read: UnconfirmedSends.reading(container, sentMatch: .allPassed), problems: problems, now: { Self.looked }).pass()
 
         #expect(problems.open.map(\.shortName) == ["Send not recorded"])
         #expect(problems.open.map(\.sentence) == ["Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, "

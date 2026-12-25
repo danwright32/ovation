@@ -167,7 +167,8 @@ struct CorrectionScreenTests {
                 let types = (try? reader.fetch(FetchDescriptor<ServiceType>())) ?? []
                 return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
                                               today: today, serviceTypes: types, documentsRoot: nil,
-                                              firstSendFacts: .init(correctionFoundNotRecordedAt: foundInGmailAt, firstSendsAreLookedFor: true))
+                                              firstSendFacts: .init(numbersShared: [], correctionFoundNotRecordedAt: foundInGmailAt,
+                                                                    firstSendsAreLookedFor: false))
             },
             writePayment: payments ? { _, _ in nil } : nil,
             writeCleared: payments ? { _ in nil } : nil,

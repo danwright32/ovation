@@ -223,7 +223,7 @@ struct LostFirstSendDesignScoreTests {
 
     private static func problems(_ world: World, at now: Date) async -> [Problem] {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
-        await UnconfirmedSends(read: UnconfirmedSends.reading(world.container), problems: problems, now: { now }).pass()
+        await UnconfirmedSends(read: UnconfirmedSends.reading(world.container, sentMatch: .allPassed), problems: problems, now: { now }).pass()
         return problems.open
     }
 

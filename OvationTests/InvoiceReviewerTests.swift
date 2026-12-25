@@ -398,6 +398,46 @@ struct InvoiceReviewerTests {
         #expect(review.message.hasSuffix("Dan"))
     }
 
+    @Test("the first email, a reminder and a copy name the shoots in the order the invoice lists them, on the sheet and as sent")
+    func theShootsAreNamedInTheInvoicesOrder() async throws {
+        let (container, id) = try Self.draft()
+        let context = container.mainContext
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        let first = try #require(invoice.shoots.first)
+        first.name = "Sixth"
+        first.sortIndex = 5
+        for (index, name) in ["First", "Second", "Third", "Fourth", "Fifth"].enumerated().reversed() {
+            let shoot = Shoot(name: name, when: first.when, venue: nil)
+            shoot.shotFrom = ClockTime("19:00")
+            shoot.shotUntil = ClockTime("20:00")
+            invoice.add(shoot)
+            shoot.sortIndex = index
+        }
+        try context.save()
+
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail)
+        let inOrder = "First and Second and Third and Fourth and Fifth and Sixth"
+        func sendAndCheck(_ kind: InvoiceMailKind?) async throws {
+            let review = try await reviewer.open(id, as: kind).get()
+            #expect(review.message.contains(inOrder), "the message reads: \(review.message)")
+            #expect(review.subject.hasSuffix(", \(inOrder)"), "the sheet's subject reads: \(review.subject)")
+            await review.send()
+            #expect(gmail.sent.last?.subject == review.subject)
+        }
+        try await sendAndCheck(nil)
+        try await sendAndCheck(.reminder)
+        try await sendAndCheck(.copy)
+
+        for message in try context.fetch(FetchDescriptor<SentMessage>()) { message.subject = nil }
+        try context.save()
+        try await sendAndCheck(.reminder)
+
+        #expect(gmail.sent.count == 4)
+        #expect(gmail.sent.last?.subject.hasPrefix("Reminder: ") == true)
+    }
+
     @Test("the message on a draft a deposit was taken on says what is left of it, or that it was paid",
           arguments: [(10_000, "It comes to $272.19, and $172.19 is still outstanding, due by November 8, 2026."),
                       (27_219, "It comes to $272.19 and was paid November 12, 2026.")])

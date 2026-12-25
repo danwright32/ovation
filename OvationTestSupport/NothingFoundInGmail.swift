@@ -17,25 +17,27 @@ extension FoundNotRecorded {
 @MainActor
 extension SentMatchPasses {
     static var allPassed: SentMatchPasses { SentMatchPasses(read: { _ in true }) }
+    static var nonePassed: SentMatchPasses { SentMatchPasses(read: { _ in false }) }
 }
 
-extension UnconfirmedSends {
-    static func reading(_ container: ModelContainer) -> Read { reading(container, sentMatch: .allPassed) }
-
-    convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date,
-                     sleep: @escaping Sleep) {
-        self.init(over: container, problems: problems, sentMatch: .allPassed, now: now, sleep: sleep)
+extension InvoiceScreenPresenter {
+    convenience init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
+                     serviceTypes: [ServiceType]? = [], clients: [Client]? = [], documentsRoot: URL?,
+                     keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil) {
+        self.init(invoice: invoice, footer: footer, launch: launch, today: today, serviceTypes: serviceTypes,
+                  clients: clients, documentsRoot: documentsRoot, keptPDFs: keptPDFs,
+                  firstSendFacts: FirstSendFacts(numbersShared: [], firstSendsAreLookedFor: false))
     }
 }
 
 extension InvoiceListSource {
     convenience init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date) {
-        self.init(read: read, problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: now)
+        self.init(read: read, problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .nonePassed, now: now)
     }
 
     convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date,
                      sendingAddress: @escaping () -> String? = { nil }) {
-        self.init(over: container, problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: now,
+        self.init(over: container, problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .nonePassed, now: now,
                   sendingAddress: sendingAddress)
     }
 }

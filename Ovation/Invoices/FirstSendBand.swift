@@ -3,7 +3,7 @@ import SwiftUI
 extension InvoiceScreenPresenter {
 
     struct FirstSendFacts {
-        var numbersShared: Set<Int64> = []
+        var numbersShared: Set<Int64>
         var underWay: Set<UUID> = []
         var foundNotRecordedAt: Date?
         var correctionFoundNotRecordedAt: Date?
@@ -124,7 +124,7 @@ struct FoundWithoutItsChargesBand: View {
             }
             if let said = pdf?.said {
                 Text(said)
-                    .typeFace(.detail)
+                    .typeFace(pdf?.isARefusal == true ? .pdfRefusal : .detail)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
             }
