@@ -113,6 +113,7 @@ const browser = await web.launchChrome(playwright, undefined, web.LAUNCH_ARGS);
 try {
   const page = await browser.newPage({ viewport: { width: 900, height: 1400 } });
   await page.goto(pathToFileURL(design).href);
+  await web.settle(page, 900);
   const longest = await page.evaluate(({ start, line }) => {
     const fits = (count) => {
       const lines = Array.from({ length: count }, (_, at) => ({ ...line, shoot: `Evening performance number ${at + 1}` }));

@@ -121,8 +121,8 @@ struct InvoicePDFPositionTests {
                 "docs/design/invoice-pdf.html \(again)")
         #expect(measured.correctedDesign == (try Self.drawing(in: "docs/design/settled/edit-and-resend.html")),
                 "docs/design/settled/edit-and-resend.html \(again)")
-        #expect(Self.labels.count == 13)
-        #expect(Self.labels.starts(with: try InvoiceFixtures.labels), "an invoice the design draws has no positions here")
+        let added = ["Many shoots", "Long names", "Below zero", "Every element, part paid", "Corrected"]
+        #expect(Self.labels == (try InvoiceFixtures.labels) + added, "an invoice the design draws has no positions here")
     }
 
     @Test("every line of text sits on the design's baseline, at its size and its left edge, and nothing else is drawn", arguments: labels)
