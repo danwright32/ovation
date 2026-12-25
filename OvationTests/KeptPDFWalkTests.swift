@@ -262,7 +262,7 @@ struct KeptPDFWalkTests {
         let answeredAt = later
         return await InvoiceSender(modelContainer: container).send(
             id, render: try render(of: id, page, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-            settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+            settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _ in nil },
             through: Readiness().route(gmail), keepingIn: documents, clock: { answeredAt })
     }
 

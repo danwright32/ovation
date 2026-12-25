@@ -57,22 +57,23 @@ actor InvoiceSender {
     /// Nothing in the app passes it.
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String],
+              approvedRecipients: [String], foundNotRecorded: @escaping FirstSendFound,
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               beforeSavingAttempt: (@Sendable () async -> Void)? = nil) async -> InvoiceSendOutcome {
         let underWay = try? modelContainer.reading { try Self.invoice(invoiceID, in: $0)?.id }
         if let underWay { await SendsUnderWay.shared.began(underWay) }
         let outcome = await sendOnce(invoiceID, render: render, message: message, settings: settings, footer: footer,
-                                     launch: launch, approvedRecipients: approvedRecipients, through: route,
-                                     keepingIn: documentsRoot, clock: clock, beforeSavingAttempt: beforeSavingAttempt)
+                                     launch: launch, approvedRecipients: approvedRecipients,
+                                     foundNotRecorded: foundNotRecorded, through: route, keepingIn: documentsRoot,
+                                     clock: clock, beforeSavingAttempt: beforeSavingAttempt)
         if let underWay { await SendsUnderWay.shared.ended(underWay) }
         return outcome
     }
 
     private func sendOnce(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String],
+              approvedRecipients: [String], foundNotRecorded: @escaping FirstSendFound,
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               beforeSavingAttempt: (@Sendable () async -> Void)?) async -> InvoiceSendOutcome {
@@ -84,6 +85,9 @@ actor InvoiceSender {
 
             // 1. THE REFUSALS, every one before anything is written.
             if let underway = Self.alreadyUnderway(invoice.sentStatus) { return .refused(underway) }
+            if let went = ReviewGate.refusal(toSendAgain: invoice, foundInGmailAt: await foundNotRecorded(invoice.id)) {
+                return .refused(went)
+            }
             guard let number = invoice.number else {
                 return .refused("This invoice has no number yet, so nothing was sent.")
             }
@@ -169,10 +173,12 @@ actor InvoiceSender {
                 try pdf.keepAgain(holding: held)
                 try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
                     guard let written = try Self.invoice(invoiceID, in: context) else { throw RecordNotWritten.removed }
-                    // ASKED AGAIN IN THE WRITE: another press can have started a send
-                    // while this one waited for Gmail to be ready.
                     if let underway = Self.alreadyUnderway(written.sentStatus) {
                         throw RecordNotWritten.underway(underway)
+                    }
+                    if let went = ReviewGate.refusal(toSendAgain: written,
+                                                     foundInGmailAt: await foundNotRecorded(written.id)) {
+                        throw RecordNotWritten.wentBefore(went)
                     }
                     let page = try? InvoiceDocument(invoice: written, footer: footer)
                     if let page, ReviewSession.fingerprint(of: page) == render.fingerprint {
@@ -189,6 +195,8 @@ actor InvoiceSender {
                 refusedBeforeGmail = pdf.refused(notKept.sentence, holding: held)
             } catch RecordNotWritten.removed {
                 refusedBeforeGmail = pdf.refused("That invoice is no longer there, so nothing was sent.", holding: held)
+            } catch RecordNotWritten.wentBefore(let sentence) {
+                refusedBeforeGmail = pdf.refused(sentence, holding: held)
             } catch RecordNotWritten.underway(let sentence) {
                 // Left: the send under way kept the same page, so its attempt can name this file.
                 refusedBeforeGmail = sentence
@@ -730,12 +738,13 @@ private enum RecordNotWritten: LocalizedError {
     case removed
     /// Another send of the invoice started first; the sentence says which state it left.
     case underway(String)
+    case wentBefore(String)
 
     var errorDescription: String? {
         switch self {
         case .unreadable(let error): return error.localizedDescription
         case .removed: return "the invoice was removed while it was going"
-        case .underway(let sentence): return sentence
+        case .underway(let sentence), .wentBefore(let sentence): return sentence
         }
     }
 }

@@ -209,6 +209,29 @@ struct LostFirstSendTests {
         #expect(problems.open.isEmpty)
     }
 
+    @Test("a send that ends without an answer is Send unconfirmed as soon as it ends, not at the next look")
+    func asendThatEndsIsLookedAtThen() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let invoice = try Fixture.reread(id, in: container).id
+        let problems = Self.problems()
+        let (slept, asleep) = AsyncStream.makeStream(of: Void.self)
+        SendsUnderWay.shared.began(invoice)
+        let watching = UnconfirmedSends(over: container, problems: problems, now: { Self.looked }, sleep: { _ in
+            asleep.yield()
+            try await Task.sleep(for: .seconds(86_400))
+        })
+        defer { watching.stop() }
+        var sleeps = slept.makeAsyncIterator()
+        _ = await sleeps.next()
+        #expect(problems.open.isEmpty)
+
+        SendsUnderWay.shared.ended(invoice)
+        for _ in 0..<2_000 where problems.open.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+
+        #expect(problems.open.map(\.shortName) == ["Send unconfirmed"])
+    }
+
     @Test("two lost first sends have a line each")
     func twoLostSends() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -305,8 +328,15 @@ actor RecorderThatCannotSave: SentFolderRecording {
 
     func mend() { isFull = false }
 
+    private var settlesNothing = false
+    func settleNothing() {
+        isFull = false
+        settlesNothing = true
+    }
+
     private func refuse() throws { if isFull { throw Full() } }
 
+    func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
     func correctionsToCheck() async throws -> [CorrectionToCheck] { try await real.correctionsToCheck() }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
@@ -319,18 +349,21 @@ actor RecorderThatCannotSave: SentFolderRecording {
     func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
                     now: Date) async throws -> InvoiceSender.FoundOutcome {
         try refuse()
+        if settlesNothing { return .nothingToSettle }
         return try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func settleCorrection(_ lost: CorrectionToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
                           now: Date) async throws -> CorrectionSender.FoundOutcome {
         try refuse()
+        if settlesNothing { return .nothingToSettle }
         return try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
                       weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
         try refuse()
+        if settlesNothing { return .nothingToSettle }
         return try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)
     }
 }

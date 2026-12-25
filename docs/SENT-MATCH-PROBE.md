@@ -131,7 +131,7 @@ Ovation finds a first invoice or a correction this way.
 
 An invoice is UNMEASURED, never a miss, where more messages name it than the probe reads and not
 every one of its kind was found again, or where a reminder or a copy had no earlier send of that
-invoice to compare it with. Any other reason it was not found again is a miss, said in its own words
+invoice to compare it with and every one that had was found again. Any other reason it was not found again is a miss, said in its own words
 beside the message's id.
 
 The first nine are judged on every run, the last three only where their list is given.

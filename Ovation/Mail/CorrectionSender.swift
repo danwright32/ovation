@@ -522,7 +522,7 @@ actor CorrectionSender {
             return same
         }
         return invoice.everySentMessageRow.first {
-            $0.kind == .correction && $0.document == begun.pdf.reference
+            $0.kind == .correction && $0.document == begun.pdf.reference && $0.establishedBy != .gmailAccepted
                 && SentFolderMatch.window(from: begun.startedAt).contains($0.sentAt)
                 && (gmailMessageID == nil || $0.gmailMessageID == nil)
         }
@@ -544,12 +544,18 @@ actor CorrectionSender {
                 recorded.fillWhatIsMissing(from: accepted)
                 return (invoice, recorded)
             }
-            guard let correction = invoice.correction else { return nil }
+            let correction = invoice.correction
+            if correction == nil {
+                guard invoice.everySentMessageRow.contains(where: { row in
+                    row.kind == .correction && row.appliedAt.map { $0 >= begun.startedAt } == true
+                }) else { return nil }
+                accepted.appliedAt = sentAt
+            }
             accepted.establishedBy = .gmailAccepted
             accepted.sentOn = .stamping(begun.startedAt)
             context.insert(accepted)
             accepted.invoice = invoice
-            correction.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
+            correction?.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
             return (invoice, accepted)
         }
         let removed = InvoiceMail.notRecorded("correction", "the invoice or its correction was removed while it was going")

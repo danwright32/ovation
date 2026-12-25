@@ -191,7 +191,7 @@ struct LateGmailAnswerTests {
             render: RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
                                     chargedUnder: charged, figures: InvoiceSenderTests.pageFigures),
             message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings, footer: .fixed,
-            launch: .beforeAnyFixture, approvedRecipients: recipients,
+            launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _ in nil },
             through: SendingRoute(sender: gmail, ready: { nil }),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { answeredAt })
     }

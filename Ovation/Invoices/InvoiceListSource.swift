@@ -121,7 +121,8 @@ final class InvoiceListSource {
     /// The address Dan's sends are from, or nil where it is not known.
     private let sendingAddress: () -> String?
     private var notices: StoreWriteNotices?
-    private var isFollowingSends = false
+    private var following: [Following] = []
+    private var foundNotRecordedInTheList: Set<UUID> = []
 
     /// - Parameters:
     ///   - read: the store, read whole.
@@ -182,8 +183,13 @@ final class InvoiceListSource {
         notices = StoreWriteNotices(container: container) { [weak self] in
             self?.reread()
         }
-        isFollowingSends = true
-        followTheSendsUnderWay()
+        following = [
+            Following({ _ = SendsUnderWay.shared.invoices }) { [weak self] in self?.reread() },
+            Following({ [problems] in _ = problems.open }) { [weak self] in
+                guard let self, problems.open.firstSendsFoundNotRecorded != foundNotRecordedInTheList else { return }
+                reread()
+            },
+        ]
     }
 
     /// Reads the store and derives both figures again.
@@ -230,8 +236,10 @@ final class InvoiceListSource {
         // would bring the whole list back under the words still in the field. It
         // is kept HERE rather than read off the old list, because a failed read
         // leaves no old list to read it from (L14).
+        foundNotRecordedInTheList = problems.open.firstSendsFoundNotRecorded
         let made = InvoiceListPresenter(invoices: store.invoices, heldMoney: held,
-                                        today: .stamping(moment), sendsUnderWay: SendsUnderWay.shared.invoices)
+                                        today: .stamping(moment), sendsUnderWay: SendsUnderWay.shared.invoices,
+                                        foundNotRecorded: foundNotRecordedInTheList)
         made.query = query
         made.queryChanged = { [weak self] words in self?.query = words }
         list = made
@@ -369,23 +377,11 @@ final class InvoiceListSource {
         _ = problems.resolve(raised, because: reason, now: now())
     }
 
-    private func followTheSendsUnderWay() {
-        guard isFollowingSends else { return }
-        withObservationTracking {
-            _ = SendsUnderWay.shared.invoices
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.isFollowingSends else { return }
-                self.reread()
-                self.followTheSendsUnderWay()
-            }
-        }
-    }
-
     func stop() {
         notices?.stop()
         notices = nil
-        isFollowingSends = false
+        following.forEach { $0.stop() }
+        following = []
     }
 
     /// What the rail draws beneath the card: everything Ovation is holding, across

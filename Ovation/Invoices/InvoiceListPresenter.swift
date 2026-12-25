@@ -46,9 +46,6 @@ final class InvoiceListPresenter {
         /// The shoot's date, a span across a combined invoice's shoots, or the
         /// words for having no date at all.
         let shootDate: String
-        /// The number, or `draft`. PRD 46g: an invoice that took a number and was
-        /// never sent says `draft` too, because this column means the client has
-        /// this number, not that one was reserved.
         let number: String
         /// What it comes to, and on a part paid invoice what is left of it.
         let amount: String
@@ -198,7 +195,8 @@ final class InvoiceListPresenter {
     ///   - heldMoney: what Ovation is holding for each client, which PRD 46d needs
     ///     and no single invoice can answer about itself.
     ///   - today: the day the list is being read on, injected.
-    init(invoices: [Invoice], heldMoney: [Client: Money], today: BusinessDate, sendsUnderWay: Set<UUID> = []) {
+    init(invoices: [Invoice], heldMoney: [Client: Money], today: BusinessDate, sendsUnderWay: Set<UUID> = [],
+         foundNotRecorded: Set<UUID> = []) {
         // TWO PASSES, AND THE FIRST ONE CANNOT BE SKIPPED. Whether an invoice
         // belongs in the held money band is a fact about its client's WHOLE set of
         // open invoices, so every invoice has to be read before any of them can be
@@ -239,7 +237,7 @@ final class InvoiceListPresenter {
                 continue
             }
             let row = Self.row(for: invoice, standing: standing, band: band, today: today,
-                               sendsUnderWay: sendsUnderWay)
+                               sendsUnderWay: sendsUnderWay, foundNotRecorded: foundNotRecorded)
             // SORTED ON THE SAME NUMBER THE BAND WAS DECIDED FROM, so a row cannot
             // sit in a band on one reading of its date and be ordered by another
             // (L545). A dateless draft is banded as long ago and sorts that way.
@@ -408,12 +406,13 @@ final class InvoiceListPresenter {
 
     private static func row(for invoice: Invoice, standing: InvoiceStanding,
                             band: InvoiceBand, today: BusinessDate,
-                            sendsUnderWay: Set<UUID>) -> Row {
+                            sendsUnderWay: Set<UUID>, foundNotRecorded: Set<UUID>) -> Row {
         let shoots = invoice.orderedShoots
         // Bound first rather than read as `invoice.client?.member`: that form trips a
         // compiler fault that depends on how files are batched (ovation#497).
         let client = invoice.client
         let isUnderWay = sendsUnderWay.contains(invoice.id)
+        let wentUnrecorded = !invoice.sentStatus.wasSent && foundNotRecorded.contains(invoice.id)
         return Row(
             invoiceID: invoice.persistentModelID,
             // A draft kept with no client says so, in the screen's own words. An
@@ -423,14 +422,15 @@ final class InvoiceListPresenter {
             otherShoots: max(shoots.count - 1, 0),
             shootDate: span(of: shoots)
                 ?? invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "no date",
-            // PRD 46g: `draft` whether or not a number is being held.
-            number: invoice.sentStatus == .notSent ? "draft" : invoice.number.map(String.init) ?? "draft",
+            number: invoice.sentStatus == .notSent && !wentUnrecorded
+                ? "draft" : invoice.number.map(String.init) ?? "draft",
             amount: amount(invoice),
-            action: correctionWord(for: invoice) ?? action(for: invoice, band: band, isUnderWay: isUnderWay),
+            action: wentUnrecorded ? nil
+                : correctionWord(for: invoice) ?? action(for: invoice, band: band, isUnderWay: isUnderWay),
             age: correctionWord(for: invoice) == nil ? age(of: standing, in: band) : nil,
             shootNames: shoots.map(\.name),
             isADraftFromScratch: invoice.isADraftFromScratch,
-            asksWhetherItWent: band == .sayWhetherItWasSent && !isUnderWay)
+            asksWhetherItWent: band == .sayWhetherItWasSent && !isUnderWay && !wentUnrecorded)
     }
 
     /// The dates a combined invoice covers, as one span, and nil where there is

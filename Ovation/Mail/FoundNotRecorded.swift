@@ -21,6 +21,14 @@ struct FoundNotRecorded: Equatable, Sendable {
             .joined(separator: "/")
     }
 
+    var unconfirmedSubject: String? {
+        switch email {
+        case .invoice: return UnconfirmedSends.Unconfirmed.subject(ofTheFirstSendOf: id)
+        case .correction: return UnconfirmedSends.Unconfirmed.subject(ofTheCorrectionTo: number)
+        case .reminder, .copy: return nil
+        }
+    }
+
     var sentence: String {
         let about = [String(number), client].compactMap { $0 }.joined(separator: ", ")
         let named: String
@@ -57,9 +65,22 @@ struct FoundNotRecorded: Equatable, Sendable {
     }
 }
 
+typealias FirstSendFound = @MainActor @Sendable (UUID) -> Date?
+
+extension ProblemsStore {
+    var firstSendFound: FirstSendFound {
+        { [self] in open.firstSendFoundNotRecorded(for: $0) }
+    }
+}
+
 extension [Problem] {
-    func firstSendFoundNotRecorded(for invoice: UUID) -> Date? {
+    var foundNotRecorded: [FoundNotRecorded.Named] {
         filter { $0.kind == .foundSendNotRecorded }.compactMap { FoundNotRecorded.named(by: $0.subject) }
-            .filter { $0.email == .invoice && $0.id == invoice }.map(\.foundAt).max()
+    }
+
+    var firstSendsFoundNotRecorded: Set<UUID> { Set(foundNotRecorded.filter { $0.email == .invoice }.map(\.id)) }
+
+    func firstSendFoundNotRecorded(for invoice: UUID) -> Date? {
+        foundNotRecorded.filter { $0.email == .invoice && $0.id == invoice }.map(\.foundAt).max()
     }
 }

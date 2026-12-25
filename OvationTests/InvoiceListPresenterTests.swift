@@ -409,6 +409,36 @@ struct InvoiceListPresenterTests {
         #expect(sending.card.isEmpty)
     }
 
+    @Test("an invoice Gmail shows went out, which could not be recorded, shows its number and asks for nothing: lost, marked unsent, or with money held",
+          arguments: [true, false], [Int64(0), 500])
+    func aFoundFirstSendAsksForNothing(markedUnsent: Bool, held: Int64) throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Alder Street Opera")
+        let found = Self.invoice(context, for: client, shoot: Self.day(-18), due: Self.day(-4), number: 1037)
+        let other = Self.invoice(context, for: client, shoot: Self.day(-3))
+        if !markedUnsent {
+            found.recordSendState(.attempting(SendAttempt(
+                destination: ["office@alder.example"], wasRedirected: false, renderSHA256: "abc",
+                startedAt: Self.today.instant, document: nil)))
+        }
+        func rows(_ foundNotRecorded: Set<UUID>) -> (row: InvoiceListPresenter.Row?, counted: Int) {
+            let list = InvoiceListPresenter(invoices: [found, other], heldMoney: [client: Money(dollars: held)],
+                                            today: Self.today, foundNotRecorded: foundNotRecorded)
+            return (list.bands.flatMap(\.rows).first { $0.invoiceID == found.persistentModelID },
+                    list.card.map(\.count).reduce(0, +))
+        }
+
+        #expect(rows([]).row?.action != nil)
+        let before = rows([]).counted
+        let after = rows([found.id])
+
+        #expect(after.row != nil)
+        #expect(after.row?.number == "1037")
+        #expect(after.row?.action == nil)
+        #expect(after.row?.isCountedOnCard == false)
+        #expect(after.counted == before - 1)
+    }
+
     @Test("one client's held money never moves another client's invoices")
     func heldMoneyIsScopedToItsOwnClient() throws {
         let context = try Self.store()
@@ -446,10 +476,6 @@ struct InvoiceListPresenterTests {
         #expect(list.card == [.init(label: "To send", count: 2),
                               .init(label: "To chase", count: 1),
                               .init(label: "To confirm", count: 1)])
-        // PRD 46a: the card is a rollup, and its figure is counted from the ROWS
-        // it claims to count, on the row's own action. Counting from the band
-        // instead would be wrong for a blocked draft and for a moved row, which
-        // the two tests below are about.
         for line in list.card {
             #expect(line.count == list.bands.flatMap(\.rows)
                 .filter { $0.cardLine == line.label }

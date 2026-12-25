@@ -399,7 +399,7 @@ struct DeleteTestInvoicePanelTests {
         let edits = InvoiceEditCommand()
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                       settingsFile: nil,
+                                       foundNotRecorded: { _ in nil }, settingsFile: nil,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
@@ -438,7 +438,7 @@ struct DeleteTestInvoicePanelTests {
     private static func reviewer(_ world: World) -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                               settingsFile: nil,
+                               foundNotRecorded: { _ in nil }, settingsFile: nil,
                                makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                loadSignature: HostedSignatures.loads,
                                documentsRoot: nil, clock: { noon })

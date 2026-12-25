@@ -185,7 +185,7 @@ struct RefusedSendPDFTests {
         let answeredAt = Self.later
         let outcome = await InvoiceSender(modelContainer: container).send(
             id, render: try Self.render(of: id, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-            settings: Self.settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: Self.recipients,
+            settings: Self.settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: Self.recipients, foundNotRecorded: { _ in nil },
             through: SendingRoute(sender: gmail, ready: { nil }), keepingIn: documents.root,
             clock: { answeredAt })
 
@@ -290,7 +290,7 @@ struct RefusedSendPDFTests {
             let answeredAt = later
             return await InvoiceSender(modelContainer: container).send(
                 id, render: try render(of: id, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-                settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+                settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _ in nil },
                 through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt })
 
         case .correction:

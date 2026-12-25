@@ -98,10 +98,6 @@ struct ActionDestinationTests {
                 == .theInvoiceScreen)
     }
 
-    /// AND THE WORDS THEMSELVES ARE UNCHANGED, which is the constraint ovation#450
-    /// names in as many words. PRD 46a counts the list's rows BY their action, so
-    /// the sidebar card's five counts come off exactly these strings: a word
-    /// softened into "Add hours when you can" would silently move a count (L683).
     @Test("the words are exactly these, the ones the sidebar card counts by among them")
     func thewordsAreUnchanged() {
         #expect(InvoiceListPresenter.Action.all == [

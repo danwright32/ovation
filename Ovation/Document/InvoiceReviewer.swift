@@ -34,6 +34,7 @@ final class InvoiceReviewer {
     private let saveRecord: InvoiceSender.RecordSave?
     private let saveCorrection: CorrectionSender.SettleSave?
     private let documentsRoot: URL?
+    private let foundNotRecorded: FirstSendFound
 
     /// - Parameters:
     ///   - settingsFile: where the sending settings live, or nil in a build that must never
@@ -57,7 +58,7 @@ final class InvoiceReviewer {
     typealias MakeSender = @MainActor (SendingSettings, MessageSignature) async -> Result<SendingRoute, SenderUnavailable>
 
     init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
-         launch: @escaping () -> LaunchCutoff, settingsFile: URL?,
+         launch: @escaping () -> LaunchCutoff, foundNotRecorded: @escaping FirstSendFound, settingsFile: URL?,
          makeSender: @escaping MakeSender,
          loadSignature: @escaping SignatureLoad,
          everySecond: @escaping SignatureTick = InvoiceReview.everyRealSecond,
@@ -69,6 +70,7 @@ final class InvoiceReviewer {
         self.container = container
         self.footer = footer
         self.launch = launch
+        self.foundNotRecorded = foundNotRecorded
         self.settingsFile = settingsFile
         self.makeSender = makeSender
         self.loadSignature = loadSignature
@@ -92,6 +94,10 @@ final class InvoiceReviewer {
         }
         if let kind, let refusal = kind.refusal(for: invoice) {
             return .failure(.cannotSendAgain(refusal))
+        }
+        if kind == nil,
+           let went = ReviewGate.refusal(toSendAgain: invoice, foundInGmailAt: foundNotRecorded(invoice.id)) {
+            return .failure(.foundInGmail(went))
         }
         var taken: Int64?
         if kind == nil, invoice.number == nil {
@@ -358,8 +364,8 @@ final class InvoiceReviewer {
         } else {
             outcome = await sender.send(
                 review.invoiceID, render: render, message: review.message, settings: settings,
-                footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
-                keepingIn: documentsRoot, clock: clock)
+                footer: footer, launch: launch, approvedRecipients: review.goingTo,
+                foundNotRecorded: foundNotRecorded, through: route, keepingIn: documentsRoot, clock: clock)
         }
         switch outcome {
         case .sent(let at, let to, let notRecorded):
@@ -620,10 +626,12 @@ enum ReviewOpenRefusal: Error, Equatable {
     /// ovation#952. The correction waiting on the invoice cannot be sent, in the
     /// refusing rule's own sentence, which the screen says under the question.
     case correctionCannotGo(String)
+    case foundInGmail(String)
 
     var sentence: String {
         switch self {
-        case .cannotSendAgain(let sentence), .correctionCannotGo(let sentence): return sentence
+        case .cannotSendAgain(let sentence), .correctionCannotGo(let sentence), .foundInGmail(let sentence):
+            return sentence
         case .noSuchInvoice: return "That invoice is no longer there."
         case .couldNotNumber(let detail): return "This invoice could not be given a number, so it cannot be reviewed: \(detail)"
         case .couldNotRender(let detail): return "This invoice could not be drawn, so there is nothing to review: \(detail)"

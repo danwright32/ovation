@@ -897,6 +897,7 @@ struct OvationApp: App {
                          InvoiceReviewer(container: container,
                                          footer: { InvoiceFooterSetting(defaults: .standard).footer },
                                          launch: { [launchCutoff] in launchCutoff.cutoff },
+                                         foundNotRecorded: store.firstSendFound,
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
                                          makeSender: { settings, signature in
                                              Self.gmailSender(for: settings, signature: signature)

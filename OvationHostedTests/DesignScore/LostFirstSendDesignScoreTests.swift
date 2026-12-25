@@ -284,13 +284,14 @@ struct LostFirstSendDesignScoreTests {
                              asking: Bool = false) -> InvoiceScreenView {
         let corrects = presenter.correction != nil
         return InvoiceScreenView(
-            presenter: presenter, close: {},
+            presenter: presenter, close: {}, setTime: { _, _, _ in }, setDueDate: { _ in }, addLine: { _, _ in },
+            createType: { _, _ in }, setDiscount: { _ in },
             payment: .init(isOpen: false, open: {}, record: { _ in }, close: {}, markCleared: { _ in }),
             resend: { _ in }, history: .init(isOpen: false, marked: [], toggle: {}, openPDF: { _ in }),
             asking: asking ? .init(panel: question(now), press: { _ in }, escape: nil) : nil,
             correcting: corrects ? .init(change: { _ in }, askToDiscard: {}, review: {}, askWentOut: {},
                                          askDidNotGoOut: {}, askToRemoveShoot: { _ in }) : nil,
-            markUnsent: {}, now: { now.now })
+            editingDraft: .init(change: { _ in }, askToRemoveShoot: { _, _ in }), markUnsent: {}, now: { now.now })
     }
 
     private static func question(_ now: Drawn) -> AskingPanelContent {
@@ -332,12 +333,14 @@ struct LostFirstSendDesignScoreTests {
         let texts: [String]
         let buttons: [String]
         let fields: Int
+        let times: Int
 
         init(_ view: some View) throws {
             let drawn = try view.inspect()
             texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
             buttons = drawn.findAll(ViewType.Button.self).compactMap { try? $0.labelView().text().string() }
             fields = drawn.findAll(ViewType.TextField.self).count
+            times = drawn.findAll(ViewType.DatePicker.self).count + buttons.filter { $0 == "Not given" }.count
         }
 
         func follows(_ label: String, _ value: String) -> Bool {
@@ -347,6 +350,10 @@ struct LostFirstSendDesignScoreTests {
         var besides: [String] { texts.filter { !buttons.contains($0) } }
 
         func saying(_ part: String) -> String? { texts.first { $0.contains(part) } }
+    }
+
+    private static func isTheWholeBand(_ band: String?, of id: String, then rest: String, in settled: Settled) -> Bool {
+        band.map { settled.checks[id] == "The band reads " + $0 + rest } == true
     }
 
     private static func said(_ sentence: String?, as id: String, by settled: Settled) -> DesignScoreCheck {
@@ -370,9 +377,9 @@ struct LostFirstSendDesignScoreTests {
             DesignScoreCheck("D3", ok: head == ["Invoice \(fixture.number)", "History", "Back to the list"]
                                 && !words.texts.contains { $0.hasPrefix("Draft") },
                              detail: "the head's right side reads \(head). "),
-            DesignScoreCheck("D4", ok: words.texts.contains("Ran") && words.fields == 0 && changes.isEmpty
+            DesignScoreCheck("D4", ok: words.texts.contains("Ran") && words.fields + words.times == 0 && changes.isEmpty
                                 && !words.buttons.contains { $0.contains(fixture.due) },
-                             detail: "the times are drawn with \(words.fields) fields; "
+                             detail: "the times are drawn with \(words.times) controls, beside \(words.fields) fields; "
                                 + "the controls that change it are \(changes). "),
         ]
     }
@@ -426,14 +433,17 @@ struct LostFirstSendDesignScoreTests {
         case "foundButNotRecorded":
             let band = words.saying("could not record it")
             return meanwhile(words, fixture) + [
-                DesignScoreCheck("D20", ok: band.map { settled.checks["D20"]?.contains("reads " + $0) == true } == true
+                DesignScoreCheck("D20", ok: isTheWholeBand(band, of: "D20", then: ", and the foot reads Dated \(fixture.dated), "
+                                    + "due \(fixture.due) with no action.", in: settled)
                                     && foot.isEmpty && dated,
                                  detail: "the band reads \"\(band ?? "nothing")\"; the foot offers \(foot). "),
             ]
         case "found":
             let band = words.saying("Correction to invoice")
             return [DesignScoreCheck(
-                "D8", ok: band.map { settled.checks["D8"]?.contains("reads " + $0) == true } == true
+                "D8", ok: isTheWholeBand(band, of: "D8", then: " with Remind; \(fixture.found.extra.name) reads "
+                    + "\(fixture.found.extra.amount) and the total \(fixture.found.figures.total); the foot offers "
+                    + "Discard correction and Review.", in: settled)
                     && words.texts.contains(fixture.found.extra.amount) && words.follows("Total", fixture.found.figures.total)
                     && foot.contains("Remind") && Array(words.buttons.suffix(2)) == ["Discard correction", "Review"],
                 detail: "the band reads \"\(band ?? "nothing")\"; the total is \(fixture.found.figures.total): "
@@ -441,7 +451,8 @@ struct LostFirstSendDesignScoreTests {
         case "foundWithChargesNotKept":
             let band = words.saying("was marked unsent")
             return [DesignScoreCheck(
-                "D21", ok: band.map { settled.checks["D21"]?.contains("reads " + $0) == true } == true
+                "D21", ok: isTheWholeBand(band, of: "D21", then: ", followed by Open the PDF that went; the total reads "
+                    + "\(fixture.found.figures.total) and the foot is a sent invoice's.", in: settled)
                     && words.buttons.contains("Open the PDF that went")
                     && words.follows("Total", fixture.found.figures.total)
                     && foot.contains("Record a payment") && !foot.contains("Mark unsent"),
@@ -504,6 +515,24 @@ struct LostFirstSendDesignScoreTests {
         #expect(settled.frames.allSatisfy { CGFloat($0.width) == ($0.chrome == "invoice" ? specs.invoice : specs.foot).chromeSize.width })
         #expect(Set(settled.decisions.values.joined()) == Set(Self.builtHere))
         #expect(settled.elsewhere == ["D7", "D9", "D10", "D11"])
+    }
+
+    @Test("the check that nothing on a lost send can be changed fails on the same invoice as a draft, whose times, lines and due date can")
+    func d4CanFail() async throws {
+        let specs = try Specs()
+        try await Self.withDocuments { documents in
+            let now = try await Self.drawn(specs.fixture, documents: documents)
+            let world = try Self.concert(specs.fixture, prints: specs.fixture.extra.amount, keepingCharges: true)
+            let lost = try Words(Self.view(try Self.screen(world, at: now.now), now: now))
+            try await SendSettler(modelContainer: world.container).markNotSent(world.id)
+            let draft = try Words(Self.view(try Self.screen(world, at: now.now), now: now))
+
+            let d4 = { (words: Words) in Self.meanwhile(words, specs.fixture).first { $0.id == "D4" } }
+            #expect(d4(lost)?.ok == true)
+            #expect(d4(draft)?.ok == false)
+            #expect(draft.times == 2)
+            #expect(draft.buttons.contains("Add a line"))
+        }
     }
 
     @Test("every one of the fourteen frames is built, and meets each check the design makes on it")

@@ -58,6 +58,28 @@ struct LostCorrectionSearchTests {
         #expect(try Fixture.corrections(on: invoice, in: world).isEmpty)
     }
 
+    @Test("a correction Gmail shows went out, which could not be saved, is Send not recorded in place of Send unconfirmed, and nothing settled clears neither")
+    func afoundCorrectionIsNotAlsoUnconfirmed() async throws {
+        let (world, _, _) = try await Fixture.unsettled()
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let recorder = RecorderThatCannotSave(world.container)
+        func unconfirmedPass() async {
+            await UnconfirmedSends(read: UnconfirmedSends.reading(world.container), problems: problems,
+                                   now: { Self.checkedAt }).pass()
+        }
+        await unconfirmedPass()
+        #expect(problems.open.map(\.shortName) == ["Send unconfirmed"])
+
+        await Self.check(world, Self.holdingTheCorrection(), recorder: recorder, problems: problems).pass()
+        #expect(problems.open.map(\.shortName) == ["Send not recorded"])
+        await unconfirmedPass()
+        #expect(problems.open.map(\.shortName) == ["Send not recorded"])
+
+        await recorder.settleNothing()
+        await Self.check(world, Self.holdingTheCorrection(), recorder: recorder, problems: problems).pass()
+        #expect(problems.open.map(\.shortName) == ["Send not recorded"])
+    }
+
     @Test("a lost correction found in Sent is applied once and recorded as found there, however many passes and launches find it")
     func afoundCorrectionIsAppliedOnce() async throws {
         let (world, invoice, sheet) = try await Fixture.unsettled()
@@ -302,6 +324,7 @@ actor FirstListAgain: SentFolderRecording {
         return outcome
     }
 
+    func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
     func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
         try await real.recordLooks(sends, at: moment)
@@ -341,6 +364,7 @@ actor Listing: SentFolderRecording {
         try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
+    func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
     func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
         try await real.recordLooks(sends, at: moment)

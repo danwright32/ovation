@@ -181,11 +181,6 @@ struct SchemaFingerprintTests {
     /// `OvationSchemaV19Shape.swift` now, so this value must never move.
     static let whatVersionNineteenProducesToday = "fmTdg+UFAPe6S/nH99+/xzuU8lIonotAmkJefLo/9bo="
 
-    /// What version 20 produces, recorded when ovation#1165 added it. VERSION 19'S
-    /// VALUE ABOVE DID NOT MOVE when its classes were frozen into
-    /// `OvationSchemaV19Shape.swift`, and that is the proof the frozen copy describes
-    /// the stores the installed app already wrote. This one is a ratchet on the
-    /// shape in force, as version 19's was until then.
     static let whatVersionTwentyProducesToday = "IKeryYfMZ/x3AvBpQcV2EglK9LhO3D1PA7WOrt63jdo="
     static let whatVersionTwentyOneProducesToday = "uGvVyZDKaJ0uQ2ud2V7PRXXjRn0jzgJapxnOyMeWhYk="
 

@@ -475,6 +475,33 @@ struct InvoiceListSourceTests {
         #expect(screen.mayAddLine(canMakeAType: true), "an empty list still offers making a type (ovation#490)")
     }
 
+    @Test("a row stops offering anything the moment Gmail shows its first send went out and it could not be recorded, and offers it again once that clears, with nothing written")
+    func arowFollowsAFoundSendNotRecorded() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let setUp = ModelContext(container)
+        let invoice = Self.invoice(setUp, for: Self.client(setUp))
+        try setUp.save()
+        let problems = Self.problems()
+        let source = InvoiceListSource(over: container, problems: problems, now: { Self.noon })
+        defer { source.stop() }
+        func action() -> String? { source.list?.bands.flatMap(\.rows).first?.action }
+        func until(_ holds: () -> Bool) async throws {
+            for _ in 0..<2_000 where !holds() { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let offered = try #require(action())
+        let found = FoundNotRecorded(email: .invoice, id: invoice.id, number: 1_123, client: nil, foundAt: Self.noon)
+
+        let raised = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
+                                    now: Self.noon, ifOpenAndRead: .updateQuietly)
+        try await until { action() == nil }
+        #expect(action() == nil)
+        #expect(source.list?.bands.flatMap(\.rows).count == 1)
+
+        _ = problems.resolve(raised.id, because: "the email is recorded", now: Self.noon)
+        try await until { action() == offered }
+        #expect(action() == offered)
+    }
+
     // MARK: a screen's reads that fail (ovation#936)
 
     /// A source over this store whose screen reads fail where asked, which a real

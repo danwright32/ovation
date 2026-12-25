@@ -403,7 +403,10 @@ struct ShellView: View {
             return "The \(InvoiceEditCommand.cancelInvoiceTitle) panel is open. "
                  + "Close it before starting a new invoice."
         }
-        if onScreen?.correctionAsking != nil {
+        if let asking = onScreen?.correctionAsking {
+            if asking.about == .markingTheInvoiceUnsent {
+                return "The \(InvoiceScreenView.markUnsent) panel is open. Close it before starting a new invoice."
+            }
             return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."
         }

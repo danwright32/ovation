@@ -1,10 +1,15 @@
 import Foundation
 import SwiftData
 
+struct WaitingEmail: Hashable, Sendable {
+    let email: FoundNotRecorded.Email
+    let id: UUID
+}
+
 protocol SendLookedFor: Sendable {
     var client: String? { get }
     var mail: SentMailToFind { get }
-    var namedInProblemsAs: (email: FoundNotRecorded.Email, id: UUID) { get }
+    var namedInProblemsAs: WaitingEmail { get }
 }
 
 struct LostSendToCheck: SendLookedFor, Equatable {
@@ -14,7 +19,12 @@ struct LostSendToCheck: SendLookedFor, Equatable {
     let send: LostSend
     var mail: SentMailToFind
 
-    var namedInProblemsAs: (email: FoundNotRecorded.Email, id: UUID) { (.invoice, invoiceID) }
+    var namedInProblemsAs: WaitingEmail { WaitingEmail(email: .invoice, id: invoiceID) }
+
+    var wasNeverAnswered: Bool {
+        guard case .neverAnswered = send else { return false }
+        return true
+    }
 }
 
 struct CorrectionToCheck: SendLookedFor, Equatable {
@@ -23,15 +33,15 @@ struct CorrectionToCheck: SendLookedFor, Equatable {
     let client: String?
     var mail: SentMailToFind
 
-    var namedInProblemsAs: (email: FoundNotRecorded.Email, id: UUID) { (.correction, invoiceID) }
+    var namedInProblemsAs: WaitingEmail { WaitingEmail(email: .correction, id: invoiceID) }
 }
 
 struct ResendToCheck: SendLookedFor, Equatable {
     let client: String?
     var mail: SentMailToFind
 
-    var namedInProblemsAs: (email: FoundNotRecorded.Email, id: UUID) {
-        (mail.kind == .copy ? .copy : .reminder, mail.send)
+    var namedInProblemsAs: WaitingEmail {
+        WaitingEmail(email: mail.kind == .copy ? .copy : .reminder, id: mail.send)
     }
 }
 
@@ -53,10 +63,16 @@ struct SendsWaitingOnGmail {
         return !waiting.contains { $0.send != send.send && !weighed.contains($0.send) && $0.couldBeIt(found) }
     }
 
-    static func firstSends(in context: ModelContext) throws -> [LostSendToCheck] {
+    static func everyEmailWaiting(in context: ModelContext) throws -> Set<WaitingEmail> {
+        Set(try firstSends(in: context, sharingANumberToo: true).map(\.namedInProblemsAs)
+            + corrections(in: context, sharingANumberToo: true).map(\.namedInProblemsAs)
+            + resends(in: context, sharingANumberToo: true).map(\.namedInProblemsAs))
+    }
+
+    static func firstSends(in context: ModelContext, sharingANumberToo: Bool = false) throws -> [LostSendToCheck] {
         let recorded = try SentMessages.recordedGmailIDs(in: context)
         let invoices = try context.fetch(FetchDescriptor<Invoice>())
-        let shared = invoices.numbersSharedByOpenInvoices
+        let shared = sharingANumberToo ? [] : invoices.numbersSharedByOpenInvoices
         return invoices.flatMap { invoice -> [LostSendToCheck] in
             guard let number = invoice.number, !shared.contains(number) else { return [] }
             let client = invoice.client
@@ -71,9 +87,11 @@ struct SendsWaitingOnGmail {
         .sorted { ($0.mail.number, $1.mail.begunAt) < ($1.mail.number, $0.mail.begunAt) }
     }
 
-    static func corrections(in context: ModelContext) throws -> [CorrectionToCheck] {
+    static func corrections(in context: ModelContext,
+                            sharingANumberToo: Bool = false) throws -> [CorrectionToCheck] {
         let recorded = try SentMessages.recordedGmailIDs(in: context)
-        let shared = try context.fetch(FetchDescriptor<Invoice>()).numbersSharedByOpenInvoices
+        let shared = sharingANumberToo ? []
+            : try context.fetch(FetchDescriptor<Invoice>()).numbersSharedByOpenInvoices
         return try context.fetch(FetchDescriptor<InvoiceCorrection>()).compactMap { correction -> CorrectionToCheck? in
             switch correction.sentStatus {
             case .attempting, .couldNotDetermine: break
@@ -91,9 +109,10 @@ struct SendsWaitingOnGmail {
         .sorted { $0.mail.number < $1.mail.number }
     }
 
-    static func resends(in context: ModelContext) throws -> [ResendToCheck] {
+    static func resends(in context: ModelContext, sharingANumberToo: Bool = false) throws -> [ResendToCheck] {
         let recorded = try SentMessages.recordedGmailIDs(in: context)
-        let shared = try context.fetch(FetchDescriptor<Invoice>()).numbersSharedByOpenInvoices
+        let shared = sharingANumberToo ? []
+            : try context.fetch(FetchDescriptor<Invoice>()).numbersSharedByOpenInvoices
         return try SentMessages.awaitingGmail(in: context).compactMap { row -> ResendToCheck? in
             guard let kind = row.kind.lookedForAsAResend, let begunAt = row.unconfirmedSince,
                   let subject = row.subject, let invoice = row.invoice, let number = invoice.number,

@@ -416,11 +416,11 @@ struct FoundAgain: Sendable {
             case .success: search.whyNot.append((candidate.id, "the app's own search did not find it"))
             }
         }
-        if compared > 0, search.foundAgain.count == compared {
+        if !search.inSent.isEmpty, search.foundAgain.count == search.inSent.count {
             search.outcome = .found
         } else if folder.cutShort {
             search.outcome = .notJudged(cutShort)
-        } else if !search.inSent.isEmpty, compared == 0 {
+        } else if search.inSent.count > compared, search.foundAgain.count == compared {
             search.outcome = .notJudged(nothingToCompare)
         }
         return .success(search)

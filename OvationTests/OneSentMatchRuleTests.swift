@@ -213,7 +213,7 @@ struct OneSentMatchRuleTests {
         let moment = begun
         _ = await InvoiceSender(modelContainer: container).send(
             id, render: page, message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: [client],
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: [client], foundNotRecorded: { _ in nil },
             through: InvoiceSenderTests.Readiness().route(gmail),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
         return (container, id, try #require(gmail.sent.first))

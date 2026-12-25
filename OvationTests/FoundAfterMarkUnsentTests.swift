@@ -266,6 +266,30 @@ struct FoundAfterMarkUnsentTests {
         #expect(try Self.reread(id, in: container).sentStatus == .notSent)
     }
 
+    @Test("a draft marked unsent that Gmail shows went out is not sent again while that cannot be recorded, whenever the check finds it",
+          arguments: [0, 1])
+    func aFoundDraftIsNotSentAgain(asksBeforeItIsFound: Int) async throws {
+        let (container, id) = try await Self.markedUnsent()
+        let asks = Asks()
+        let gmail = LateGmailAnswerTests.GmailAnsweringLate(.success(Self.receipt("m2"))) { await asks.reachedGmail() }
+
+        let outcome = await Self.send(id, in: container, at: Self.begun.addingTimeInterval(7_200), foundNotRecorded: { _ in
+            asks.count += 1
+            return asks.count > asksBeforeItIsFound ? Self.foundAt : nil
+        }, gmail: gmail)
+
+        #expect(outcome == .refused(FoundNotRecorded.band(number: 1_123, foundAt: Self.foundAt)))
+        #expect(!asks.gmailWasReached)
+        #expect(try Self.reread(id, in: container).sentStatus == .notSent)
+    }
+
+    @MainActor
+    private final class Asks {
+        var count = 0
+        var gmailWasReached = false
+        func reachedGmail() { gmailWasReached = true }
+    }
+
     private static func receipt(_ gmailMessageID: String?) -> SentReceipt {
         SentReceipt(threadId: "thread-1", messageID: "<first@messages.example>", gmailMessageID: gmailMessageID)
     }
@@ -329,6 +353,7 @@ struct FoundAfterMarkUnsentTests {
 
     private static func send(_ id: PersistentIdentifier, in container: ModelContainer, at moment: Date = begun,
                              render page: RenderedInvoice? = nil,
+                             foundNotRecorded: @escaping FirstSendFound = { _ in nil },
                              gmail: LateGmailAnswerTests.GmailAnsweringLate) async -> InvoiceSendOutcome {
         guard let rendered = try? page ?? render(id, in: container) else {
             Issue.record("the page could not be made")
@@ -336,7 +361,7 @@ struct FoundAfterMarkUnsentTests {
         }
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered, message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: foundNotRecorded,
             through: SendingRoute(sender: gmail, ready: { nil }),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
     }

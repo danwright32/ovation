@@ -634,6 +634,45 @@ struct CorrectionSenderTests {
         #expect(messages.first?.messageID == "<c1@messages.example>")
     }
 
+    @Test("a second correction Gmail accepts, after the first one's late answer put its charges on, is recorded as its own email and applied once",
+          arguments: ["c2", nil])
+    func asecondCorrectionIsRecorded(gmailMessageID: String?) async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try Self.reviewed(invoice, in: world)
+        let id = invoice.persistentModelID
+        let sender = CorrectionSender(modelContainer: world.container)
+        func receipt(_ gmailMessageID: String?) -> SentReceipt {
+            SentReceipt(threadId: "thread-1", messageID: nil, gmailMessageID: gmailMessageID)
+        }
+        let (reached, gmailHasTheFirst) = AsyncStream.makeStream(of: Void.self)
+        let (held, answerTheFirst) = AsyncStream.makeStream(of: Void.self)
+        let first = Task {
+            try await Self.send(invoice, in: world, gmail: LateGmailAnswerTests.GmailAnsweringLate(.success(receipt("c1"))) {
+                gmailHasTheFirst.finish()
+                for await _ in held {}
+            }, reviewed: sheet)
+        }
+        for await _ in reached {}
+        try await sender.itDidNotGoOut(id)
+        let secondGmail = LateGmailAnswerTests.GmailAnsweringLate(.success(receipt(gmailMessageID))) {
+            answerTheFirst.finish()
+            _ = try await first.value
+        }
+
+        let outcome = try await Self.send(invoice, in: world, gmail: secondGmail, reviewed: sheet)
+
+        #expect(secondGmail.failure == nil)
+        #expect(outcome == .sent(at: Self.later, to: Self.recipients))
+        let messages = try Self.corrections(on: invoice, in: world)
+        #expect(messages.map(\.gmailMessageID).sorted { ($0 ?? "") < ($1 ?? "") } == [gmailMessageID, "c1"].sorted { ($0 ?? "") < ($1 ?? "") })
+        #expect(messages.allSatisfy { $0.appliedAt != nil && $0.establishedBy == .gmailAccepted })
+        let read = try world.reread(invoice)
+        #expect(read.correction == nil)
+        #expect(read.charges == sheet.charges)
+    }
+
     @Test("a correction Dan said went out stays recorded as his answer, and a later find records nothing")
     func dansAnswerStaysHis() async throws {
         let (world, invoice, _) = try await Self.unsettled()

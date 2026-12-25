@@ -276,10 +276,6 @@ extension Invoice {
     /// place, for the caller to save: a row already here keeps its row, a new one
     /// is added under the id the correction gave it, and one left out is removed.
     ///
-    /// THE ONE WRITER OF A SENT INVOICE'S CHARGES, and only the apply of a
-    /// correction Gmail accepted calls it. `write(_:in:)` refuses a sent invoice,
-    /// and goes on refusing one.
-    ///
     /// THE TAX STATUS BECOMES THE CORRECTION'S, which is the one the invoice first
     /// went out under, so an invoice sent before that was recorded stops following
     /// its client from here on and its figures stay the ones on the corrected page.

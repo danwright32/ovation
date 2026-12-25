@@ -156,8 +156,8 @@ struct InvoiceListViewTests {
                 "pressable is \(Set(pressable))")
         #expect(words.contains("Add hours") && words.contains("Did it go?"),
                 "no row in the real population carries a live word, so this proves nothing")
-        #expect(words.contains { $0 != "Add hours" },
-                "every word in the population is the live one, so the other half proves nothing")
+        #expect(words.contains { $0 != "Add hours" && $0 != "Did it go?" },
+                "every word in the population is a live one, so the other half proves nothing")
     }
 
     /// AND PRESSING A LIVE WORD OPENS THAT ROW'S INVOICE, addressed by the row it

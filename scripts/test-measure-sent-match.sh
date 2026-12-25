@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 96
+harness_begin "sent match probe tests" 98
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -441,6 +441,15 @@ mailbox "$WORK/resend-alone.json" 1201:S+D 1202:S 1203:M
 ALONE="$(judge_on "$WORK/resend-alone.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; ALONE_STATUS=$?
 check "a reminder with no earlier send of its invoice to compare it with is unmeasured, and says so" \
     "$ALONE_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, with no earlier send to compare it with)$' <<< "$ALONE")" "2:1"
+mailbox "$WORK/resend-one-alone.json" 1201:S+D 1202:S 1203:M+S+M
+PASS_DOMAIN="$WORK/defaults/one-alone"
+ONE_ALONE="$(judge_on "$WORK/resend-one-alone.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; ONE_ALONE_STATUS=$?
+check "a reminder found again beside one with nothing to compare it with is unmeasured, and records no pass for reminders" \
+    "$ONE_ALONE_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, with no earlier send to compare it with)$' <<< "$ONE_ALONE"):$(passes "$PASS_DOMAIN")" "2:1:"
+mailbox "$WORK/resend-one-missed.json" 1201:S+D 1202:S 1203:M+S+m
+check "and a miss beside one with nothing to compare it with is still a miss, and records nothing" \
+    "$(status_or_words 1 judge_on "$WORK/resend-one-missed.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203):$(passes "$PASS_DOMAIN")" "1:"
+unset PASS_DOMAIN
 check "a run says what it took from the messages themselves (1 = yes)" \
     "$(grep -c '^  who each email went to, when it began, .*: taken from the message itself, so not checked against what Ovation holds$' \
         <<< "$RESENDS_OUT")" "1"

@@ -24,6 +24,91 @@ struct SentFolderCheckTests {
     private static let found = SentStatus.sent(route: .foundInTheMailbox, at: Fixture.foundAt)
     private static let lost = SentStatus.attempting(Fixture.attempt())
 
+    @Test("a send Gmail shows went out, which one pass could not save and the next had nothing to settle, stays Send not recorded")
+    func nothingSettledClearsNothing() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        _ = try Fixture.add(Self.lost, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let recorder = RecorderThatCannotSave(container)
+        let check = Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]), recorder: recorder,
+                               problems: problems)
+        await check.pass()
+        let said = problems.open.map(\.sentence)
+        #expect(problems.open.map(\.kind) == [.foundSendNotRecorded])
+
+        await recorder.settleNothing()
+        await check.pass()
+
+        #expect(problems.open.map(\.sentence) == said)
+    }
+
+    @Test("a send Gmail shows went out stays Send not recorded once another invoice carries its number, so a draft marked unsent is not sent again")
+    func aSharedNumberKeepsTheProblem() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(Self.lost, to: container)
+        try await Fixture.markUnsent(id, in: container)
+        let invoice = try Fixture.reread(id, in: container).id
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let check = Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]),
+                               recorder: RecorderThatCannotSave(container), problems: problems)
+        await check.pass()
+        #expect(problems.open.firstSendFoundNotRecorded(for: invoice) == Fixture.foundAt)
+
+        _ = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
+        await check.pass()
+        #expect(problems.open.firstSendFoundNotRecorded(for: invoice) == Fixture.foundAt)
+
+        try Fixture.cancel(id, in: container)
+        await check.pass()
+        #expect(problems.open.isEmpty)
+    }
+
+    enum NoLongerLooking: CaseIterable, Sendable { case found, canceled, numberShared, markedUnsent }
+
+    @Test("Look not saved clears once no lost send is left to look for, and never says a look was saved", arguments: NoLongerLooking.allCases)
+    func aLookNotSavedClears(once: NoLongerLooking) async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(Self.lost, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let recorder = RecorderThatCannotSave(container)
+        await Self.check(container, mailbox: Fixture.mailbox([:]), recorder: recorder, problems: problems).pass()
+        let raised = try #require(problems.open.first { $0.kind == .lookNotRecorded })
+
+        switch once {
+        case .found:
+            await recorder.mend()
+            await Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]), recorder: recorder,
+                             problems: problems).pass()
+        case .canceled: try Fixture.cancel(id, in: container)
+        case .numberShared: _ = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
+        case .markedUnsent: try await Fixture.markUnsent(id, in: container)
+        }
+        await Self.check(container, mailbox: Fixture.mailbox([:]), recorder: recorder, problems: problems).pass()
+
+        #expect(problems.open.isEmpty)
+        #expect(problems.all.first { $0.id == raised.id }?.resolutionReason == "no lost send is left to look for")
+    }
+
+    @Test("a look for a draft marked unsent saves no time, so it does not clear Look not saved for a send still lost")
+    func aLookThatSavesNothingClearsNothing() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        _ = try Fixture.add(Self.lost, to: container)
+        let unsent = try Fixture.add(Self.lost, number: 1_124, to: container)
+        try await Fixture.markUnsent(unsent, in: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let mailbox = Fixture.mailbox([:])
+        let recorder = RecorderThatCannotSave(container)
+        let check = Self.check(container, mailbox: mailbox, recorder: recorder, problems: problems, perPass: 1)
+
+        await check.pass()
+        #expect(problems.open.map(\.kind) == [.lookNotRecorded])
+        await recorder.mend()
+        await check.pass()
+
+        #expect(await mailbox.queries == [Self.query(for: 1_123), Self.query(for: 1_124)])
+        #expect(problems.open.map(\.kind) == [.lookNotRecorded])
+    }
+
     private static func query(for number: Int64) -> String {
         #"in:sent filename:"Invoice \#(number).pdf" after:1794531000 before:1794532800"#
     }
@@ -348,6 +433,7 @@ actor ReadsThatFail: SentFolderRecording {
 
     private func refuse(_ read: Read) throws { if failing.contains(read) { throw Unreadable() } }
 
+    func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] {
         try refuse(.firstSends)
         return try await real.lostSendsToCheck()

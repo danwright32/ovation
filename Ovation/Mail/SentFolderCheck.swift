@@ -82,17 +82,14 @@ final class SentFolderCheck {
         var corrections: [CorrectionToCheck] = []
         var resends: [ResendToCheck] = []
         do {
+            keepOnly(try await recorder.everyEmailWaiting())
             firstSends = try await recorder.lostSendsToCheck()
-            keepOnly([.invoice], stillLookedFor: firstSends.map(\.invoiceID))
+            if !firstSends.contains(where: \.wasNeverAnswered) {
+                say(.lookNotRecorded, nil, resolvedBecause: "no lost send is left to look for")
+            }
         } catch { unread.append(("invoices", error)) }
-        do {
-            corrections = try await recorder.correctionsToCheck()
-            keepOnly([.correction], stillLookedFor: corrections.map(\.invoiceID))
-        } catch { unread.append(("corrections", error)) }
-        do {
-            resends = try await recorder.resendsToCheck()
-            keepOnly([.reminder, .copy], stillLookedFor: resends.map(\.mail.send))
-        } catch { unread.append(("reminders and copies", error)) }
+        do { corrections = try await recorder.correctionsToCheck() } catch { unread.append(("corrections", error)) }
+        do { resends = try await recorder.resendsToCheck() } catch { unread.append(("reminders and copies", error)) }
         say(.sendCheckCouldNotReadInvoices,
             unread.first.map { Self.couldNotReadSentence(unread.map(\.emails), reason: $0.error.localizedDescription) },
             resolvedBecause: "the hourly check could read the invoices again")
@@ -104,19 +101,19 @@ final class SentFolderCheck {
 
         if hasPassed(.firstSend) {
             let looked = await look(for: firstSends, from: \.nextFirstSend, in: mailbox) { [recorder, now] in
-                _ = try await recorder.settleSend($0, as: $1, weighedAgainst: $2, now: now())
+                try await recorder.settleSend($0, as: $1, weighedAgainst: $2, now: now()) != .nothingToSettle
             }
             await recordLooks(looked.foundNothing)
             guard looked.reachedGmail else { return }
         }
         if hasPassed(.correction) {
             let looked = await look(for: corrections, from: \.nextCorrection, in: mailbox) { [recorder, now] in
-                _ = try await recorder.settleCorrection($0, as: $1, weighedAgainst: $2, now: now())
+                try await recorder.settleCorrection($0, as: $1, weighedAgainst: $2, now: now()) != .nothingToSettle
             }
             guard looked.reachedGmail else { return }
         }
         _ = await look(for: resends.filter { hasPassed($0.mail.kind) }, from: \.nextResend, in: mailbox) { [recorder] in
-            _ = try await recorder.settleResend($0, as: $1, weighedAgainst: $2)
+            try await recorder.settleResend($0, as: $1, weighedAgainst: $2) != .nothingToSettle
         }
     }
 
@@ -134,7 +131,7 @@ final class SentFolderCheck {
 
     private func look<Send: SendLookedFor>(
         for sends: [Send], from next: ReferenceWritableKeyPath<SentFolderCheck, Int>, in mailbox: any GmailMailboxReading,
-        settling settle: (Send, SentMailFound, Set<UUID>) async throws -> Void
+        settling settle: (Send, SentMailFound, Set<UUID>) async throws -> Bool
     ) async -> (reachedGmail: Bool, foundNothing: [Send]) {
         let moment = now()
         let ended = sends.filter { Self.hasEnded(begunAt: $0.mail.begunAt, now: moment, launchedAt: launchedAt) }
@@ -152,7 +149,7 @@ final class SentFolderCheck {
         }
         var foundNothing: [Send] = []
         for (send, verdict) in zip(looked, SentFolderMatch.verdicts(for: readings)) {
-            let (email, id) = send.namedInProblemsAs
+            let (email, id) = (send.namedInProblemsAs.email, send.namedInProblemsAs.id)
             switch verdict {
             case .found(let mail, let weighed):
                 await record(FoundNotRecorded(email: email, id: id, number: send.mail.number, client: send.client,
@@ -168,24 +165,24 @@ final class SentFolderCheck {
     }
 
     private func recordLooks(_ foundNothing: [LostSendToCheck]) async {
-        guard !foundNothing.isEmpty else { return }
+        let looked = foundNothing.filter(\.wasNeverAnswered)
+        guard !looked.isEmpty else { return }
         do {
-            try await recorder.recordLooks(foundNothing, at: now())
+            try await recorder.recordLooks(looked, at: now())
             say(.lookNotRecorded, nil, resolvedBecause: "a later look could be saved")
         } catch {
             say(.lookNotRecorded, Self.lookNotSavedSentence(reason: error.localizedDescription), resolvedBecause: "")
         }
     }
 
-    private func record(_ found: FoundNotRecorded, saving: () async throws -> Void) async {
+    private func record(_ found: FoundNotRecorded, saving: () async throws -> Bool) async {
         do {
-            try await saving()
-            clear(found.email, found.id)
+            if try await saving() { clear(found.email, found.id) }
         } catch {
             _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
                                now: now(), ifOpenAndRead: .updateQuietly)
-            guard found.email == .invoice else { return }
-            let unconfirmed = Problem.identity(kind: .sendUnconfirmed, subject: found.id.uuidString)
+            guard let subject = found.unconfirmedSubject else { return }
+            let unconfirmed = Problem.identity(kind: .sendUnconfirmed, subject: subject)
             if problems.open.contains(where: { $0.id == unconfirmed }) {
                 _ = problems.resolve(unconfirmed, because: "Gmail shows the send went out", now: now())
             }
@@ -198,9 +195,9 @@ final class SentFolderCheck {
         }
     }
 
-    private func keepOnly(_ emails: Set<FoundNotRecorded.Email>, stillLookedFor ids: [UUID]) {
-        clearFound(because: "Ovation no longer looks for the email") {
-            emails.contains($0.email) && !ids.contains($0.id)
+    private func keepOnly(_ waiting: Set<WaitingEmail>) {
+        clearFound(because: "Ovation no longer waits for the email") {
+            !waiting.contains(WaitingEmail(email: $0.email, id: $0.id))
         }
     }
 

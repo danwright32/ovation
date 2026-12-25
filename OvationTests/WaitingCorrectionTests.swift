@@ -155,9 +155,9 @@ struct WaitingCorrectionTests {
     func thenextLookIsWhenASendTurnsAnHourOld() {
         let now = CorrectionWorld.now
         let waiting = [
-            UnconfirmedSends.Unconfirmed.correction(number: 1, client: nil, since: now.addingTimeInterval(-7_200)),
-            UnconfirmedSends.Unconfirmed.correction(number: 2, client: nil, since: now.addingTimeInterval(-600)),
-            UnconfirmedSends.Unconfirmed.correction(number: 3, client: nil, since: now.addingTimeInterval(-1_800)),
+            UnconfirmedSends.Unconfirmed.correction(invoice: nil, number: 1, client: nil, since: now.addingTimeInterval(-7_200)),
+            UnconfirmedSends.Unconfirmed.correction(invoice: nil, number: 2, client: nil, since: now.addingTimeInterval(-600)),
+            UnconfirmedSends.Unconfirmed.correction(invoice: nil, number: 3, client: nil, since: now.addingTimeInterval(-1_800)),
         ]
         #expect(UnconfirmedSends.nextLook(after: now, among: waiting) == now.addingTimeInterval(1_800))
         #expect(UnconfirmedSends.nextLook(after: now, among: []) == nil)
@@ -213,8 +213,8 @@ struct WaitingCorrectionTests {
         let handed = CorrectionWorld.now
         let later = handed.addingTimeInterval(7_200)
         let anHourOn = later.addingTimeInterval(3_600)
-        let before = UnconfirmedSends.Unconfirmed.correction(number: 1042, client: "Cedar Hill", since: handed)
-        let renamed = UnconfirmedSends.Unconfirmed.correction(number: 1042, client: "Cedar Hill Youth Orchestra",
+        let before = UnconfirmedSends.Unconfirmed.correction(invoice: nil, number: 1042, client: "Cedar Hill", since: handed)
+        let renamed = UnconfirmedSends.Unconfirmed.correction(invoice: nil, number: 1042, client: "Cedar Hill Youth Orchestra",
                                                           since: handed)
         await UnconfirmedSends(read: { [before] }, problems: problems, now: { later }).pass()
         let id = try #require(Self.unconfirmedProblems(problems).first).id

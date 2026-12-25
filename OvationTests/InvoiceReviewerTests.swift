@@ -52,7 +52,8 @@ struct InvoiceReviewerTests {
                                  footer: @escaping () -> InvoiceFooter = { .fixed },
                                  launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture },
                                  signature: @escaping SignatureLoad = SignatureFixtures.loads,
-                                 hand: SecondHand? = nil) -> InvoiceReviewer {
+                                 hand: SecondHand? = nil,
+                                 foundNotRecorded: @escaping FirstSendFound = { _ in nil }) -> InvoiceReviewer {
         let noon = Self.noon
         var everySecond = InvoiceReview.everyRealSecond
         var clock: @Sendable () -> Date = { noon }
@@ -60,7 +61,8 @@ struct InvoiceReviewerTests {
             everySecond = { try await hand.tick() }
             clock = hand.now
         }
-        return InvoiceReviewer(container: container, footer: footer, launch: launch, settingsFile: settings,
+        return InvoiceReviewer(container: container, footer: footer, launch: launch, foundNotRecorded: foundNotRecorded,
+                               settingsFile: settings,
                                makeSender: { _, signature in
                                    senderCalls.count += 1
                                    senderCalls.signatures.append(signature)
@@ -224,6 +226,27 @@ struct InvoiceReviewerTests {
         let invoice = try Self.invoice(id, in: container)
         #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: foundAt))
         #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
+    }
+
+    @Test("the review of a draft Gmail shows went out does not open, and the draft keeps its number, until that is recorded")
+    func areviewOfAFoundDraftDoesNotOpen() async throws {
+        let (container, id) = try Self.draft(numbered: 1_123)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let reviewer = try Self.reviewer(container, settings: Self.settingsFile(Self.clients),
+                                         foundNotRecorded: problems.firstSendFound)
+        let found = FoundNotRecorded(email: .invoice, id: try Self.invoice(id, in: container).id, number: 1_123,
+                                     client: nil, foundAt: Self.noon)
+        let raised = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
+                                    now: Self.noon, ifOpenAndRead: .updateQuietly)
+        _ = problems.acknowledge(raised.id, now: Self.noon)
+
+        let refused = await reviewer.open(id)
+
+        #expect(refused.map(\.number) == .failure(.foundInGmail(FoundNotRecorded.band(number: 1_123, foundAt: Self.noon))))
+        #expect(try Self.invoice(id, in: container).number == 1_123)
+
+        _ = problems.resolve(raised.id, because: "the email is recorded", now: Self.noon)
+        #expect(await reviewer.open(id).map(\.number) == .success(1_123))
     }
 
     @Test("with no sending settings, Send refuses by name and never asks for Gmail")
@@ -718,7 +741,7 @@ struct InvoiceReviewerTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(
             container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-            settingsFile: try Self.settingsFile(Self.clients),
+            foundNotRecorded: { _ in nil }, settingsFile: try Self.settingsFile(Self.clients),
             makeSender: { settings, signature in
                 OvationGmail.sender(
                     for: settings, signature: signature, connection: { connection },

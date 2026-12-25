@@ -68,7 +68,7 @@ struct ReviewHeldNumberTests {
     private static func reviewer(_ container: ModelContainer, settings: URL?,
                                  gmail: any MailSender) -> InvoiceReviewer {
         let noon = Self.noon
-        return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
+        return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _ in nil }, settingsFile: settings,
                                makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
                                loadSignature: SignatureFixtures.loads,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
