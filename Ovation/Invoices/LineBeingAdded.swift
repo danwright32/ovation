@@ -72,6 +72,15 @@ struct LineBeingAdded: Equatable {
         return (chosen.id, figure)
     }
 
+    var holdsReview: String? {
+        let typed = amount.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return nil }
+        guard Money.read(amount) != nil else {
+            return "\"\(typed)\" is not an amount, so the review did not open."
+        }
+        return chosen == nil ? "The line being added has no type yet, so the review did not open." : nil
+    }
+
     /// Whether leaving the amount field commits the line.
     ///
     /// NOT WHILE THE ROW'S OWN LIST IS OPEN. The list opens from this row, and a
