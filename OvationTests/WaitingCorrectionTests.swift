@@ -38,7 +38,8 @@ struct WaitingCorrectionTests {
 
     private static func row(of invoice: Invoice, in world: CorrectionWorld) throws -> InvoiceListPresenter.Row {
         let read = try world.reread(invoice)
-        let list = InvoiceListPresenter(invoices: [read], heldMoney: [:], today: overdueDay)
+        let list = InvoiceListPresenter(invoices: [read], heldMoney: [:], today: overdueDay,
+                                        sendsUnderWay: [], foundNotRecorded: [])
         return try #require(list.bands.flatMap(\.rows).first)
     }
 

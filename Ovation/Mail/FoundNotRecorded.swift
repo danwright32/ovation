@@ -30,11 +30,7 @@ struct FoundNotRecorded: Equatable, Sendable {
         }
     }
 
-    var sentence: String { sentence(because: nil) }
-
-    func sentence(because error: any Error) -> String { sentence(because: Self.reason(error)) }
-
-    private func sentence(because reason: String?) -> String {
+    func sentence(because error: any Error, readOn today: BusinessDate) -> String {
         let about = [String(number), client].compactMap { $0 }.joined(separator: ", ")
         let named: String
         switch email {
@@ -43,7 +39,7 @@ struct FoundNotRecorded: Equatable, Sendable {
         case .reminder: named = "a reminder of invoice \(about)"
         case .copy: named = "a copy of invoice \(about)"
         }
-        return Self.says(client == nil ? named : named + ",", on: foundAt, because: reason)
+        return Self.says(client == nil ? named : named + ",", on: foundAt, readOn: today, because: Self.reason(error))
     }
 
     static func reason(_ error: any Error) -> String {
@@ -51,16 +47,18 @@ struct FoundNotRecorded: Equatable, Sendable {
         return said.hasSuffix(".") ? String(said.dropLast()) : said
     }
 
-    static func band(number: Int64?, foundAt: Date) -> String {
-        says(number.map { "invoice \($0)" } ?? "this invoice", on: foundAt)
+    static func band(number: Int64?, foundAt: Date, readOn today: BusinessDate) -> String {
+        says(number.map { "invoice \($0)" } ?? "this invoice", on: foundAt, readOn: today)
     }
 
-    static func band(correctionTo number: Int64?, foundAt: Date) -> String {
-        says(number.map { "the correction to invoice \($0)" } ?? "the correction to this invoice", on: foundAt)
+    static func band(correctionTo number: Int64?, foundAt: Date, readOn today: BusinessDate) -> String {
+        says(number.map { "the correction to invoice \($0)" } ?? "the correction to this invoice",
+             on: foundAt, readOn: today)
     }
 
-    private static func says(_ named: String, on foundAt: Date, because reason: String? = nil) -> String {
-        let day = BusinessCalendar.dayAndMonth(.stamping(foundAt)).map { " on \($0)" } ?? ""
+    private static func says(_ named: String, on foundAt: Date, readOn today: BusinessDate,
+                             because reason: String? = nil) -> String {
+        let day = BusinessCalendar.dayInASentence(foundAt, readOn: today).map { " on \($0)" } ?? ""
         return "Gmail's Sent folder shows \(named) went out\(day), but Ovation could not record it as sent"
             + (reason.map { " (\($0))" } ?? "") + ". It tries again every hour."
     }
@@ -84,24 +82,24 @@ struct GmailShowsItWent: Error, Equatable {
 }
 
 extension Invoice {
-    func whyItIsHeldAsSent(foundAt: Date?) -> String? {
+    func whyItIsHeldAsSent(foundAt: Date?, readOn today: BusinessDate) -> String? {
         guard closure == nil, !sentStatus.wasSent, let foundAt else { return nil }
-        return FoundNotRecorded.band(number: number, foundAt: foundAt)
+        return FoundNotRecorded.band(number: number, foundAt: foundAt, readOn: today)
     }
 
-    func refuseWhileGmailShowsItWent(_ foundNotRecorded: SendFound,
+    func refuseWhileGmailShowsItWent(_ foundNotRecorded: SendFound, readOn today: BusinessDate,
                                      isolation: isolated (any Actor)? = #isolation) async throws {
-        if let went = whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, id)) {
+        if let went = whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, id), readOn: today) {
             throw GmailShowsItWent(sentence: went)
         }
     }
 
-    func whyItCannotGo(in context: ModelContext, foundNotRecorded: SendFound,
+    func whyItCannotGo(in context: ModelContext, readOn today: BusinessDate, foundNotRecorded: SendFound,
                        isolation: isolated (any Actor)? = #isolation) async throws -> String? {
-        if let went = whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, id)) { return went }
+        if let went = whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, id), readOn: today) { return went }
         for billed in try shootsBilledBySendsMarkedUnsent(in: context) {
             guard let foundAt = await foundNotRecorded(.invoice, billed.invoice) else { continue }
-            return InvoiceMail.shootAlreadyWent(billed.shoot, on: billed.number, foundAt: foundAt)
+            return InvoiceMail.shootAlreadyWent(billed.shoot, on: billed.number, foundAt: foundAt, readOn: today)
         }
         return nil
     }

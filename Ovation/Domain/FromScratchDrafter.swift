@@ -212,7 +212,8 @@ actor FromScratchDrafter {
     /// THE DUE DATE FOLLOWS THE CLIENT AND THE DATE OF THE WORK ONLY WHILE IT IS THE
     /// STANDING ONE. A due date Dan set himself differs from what the standing terms
     /// give, and is then left alone, so choosing the client afterwards cannot undo it.
-    func apply(_ change: FromScratchChange, to invoiceID: PersistentIdentifier) async throws {
+    func apply(_ change: FromScratchChange, to invoiceID: PersistentIdentifier, on day: BusinessDate,
+               foundNotRecorded: @escaping SendFound) async throws {
         if case .left = change {
             _ = try await leave(invoiceID)
             return
@@ -221,12 +222,14 @@ actor FromScratchDrafter {
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
                 .first(where: { $0.persistentModelID == invoiceID })
             else { throw FromScratchChangeRefusal.invoiceNotHeld }
             guard invoice.wasMadeFromScratch else { throw FromScratchChangeRefusal.notMadeFromScratch }
-            guard case .notSent = invoice.sentStatus else { throw FromScratchChangeRefusal.alreadySent }
+            try await invoice.refuseUnlessUnsent(sent: FromScratchChangeRefusal.alreadySent,
+                                                 unsettled: FromScratchChangeRefusal.alreadySent,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
 
             let current = invoice.client
             let dueIsStanding = invoice.dueDate

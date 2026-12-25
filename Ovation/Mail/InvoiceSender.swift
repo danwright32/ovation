@@ -86,7 +86,8 @@ actor InvoiceSender {
             // 1. THE REFUSALS, every one before anything is written.
             if let underway = Self.alreadyUnderway(invoice.sentStatus) { return .refused(underway) }
             do {
-                if let went = try await invoice.whyItCannotGo(in: reading, foundNotRecorded: foundNotRecorded) {
+                if let went = try await invoice.whyItCannotGo(in: reading, readOn: .stamping(clock()),
+                                                              foundNotRecorded: foundNotRecorded) {
                     return .refused(went)
                 }
             } catch {
@@ -181,7 +182,8 @@ actor InvoiceSender {
                     if let underway = Self.alreadyUnderway(written.sentStatus) {
                         throw RecordNotWritten.underway(underway)
                     }
-                    if let went = try await written.whyItCannotGo(in: context, foundNotRecorded: foundNotRecorded) {
+                    if let went = try await written.whyItCannotGo(in: context, readOn: .stamping(attempt.startedAt),
+                                                                  foundNotRecorded: foundNotRecorded) {
                         throw RecordNotWritten.wentBefore(went)
                     }
                     guard Self.stillSays(render, of: written, footer: footer) else {
@@ -679,8 +681,9 @@ enum InvoiceMail {
 
     static let invoiceChanged = "This invoice changed after this was opened, so nothing was sent. Close it and review it again."
 
-    static func shootAlreadyWent(_ shoot: String, on invoice: Int64?, foundAt: Date) -> String {
-        let day = BusinessCalendar.dayAndMonth(.stamping(foundAt)).map { " on \($0)" } ?? ""
+    static func shootAlreadyWent(_ shoot: String, on invoice: Int64?, foundAt: Date,
+                                 readOn today: BusinessDate) -> String {
+        let day = BusinessCalendar.dayInASentence(foundAt, readOn: today).map { " on \($0)" } ?? ""
         return "This draft's shoot \(shoot) was billed on \(invoice.map { "invoice \($0)" } ?? "another invoice"), which "
             + "Gmail's Sent folder shows went out\(day), so this draft can't be sent yet. Ovation could not record that "
             + "send and tries again every hour."

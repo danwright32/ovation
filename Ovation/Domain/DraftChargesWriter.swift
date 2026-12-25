@@ -71,9 +71,9 @@ actor DraftChargesWriter {
             guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
                 .first(where: { $0.persistentModelID == invoiceID })
             else { throw InvoiceLineRefusal.noSuchInvoice }
-            try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
-                                           unsettled: InvoiceLineRefusal.sendIsUnsettled)
-            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded)
+            try await invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                                                 unsettled: InvoiceLineRefusal.sendIsUnsettled,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
             switch change {
             case .charges(let change):
                 let type = try change.chargedAs.map { try ServiceType.chargeable($0, in: context) }

@@ -115,7 +115,8 @@ struct InvoiceListSourceTests {
         let source = InvoiceListSource(
             read: { (invoices: try context.fetch(FetchDescriptor<Invoice>()),
                      clients: try context.fetch(FetchDescriptor<Client>())) },
-            problems: Self.problems(), now: { Self.noon }, sendingAddress: { sending })
+            problems: Self.problems(), sendsUnderWay: SendsUnderWay(), now: { Self.noon },
+            sendingAddress: { sending })
         #expect(try #require(source.clients?.pages[client.id]).usedBefore.map(\.said) == ["No invoices"])
 
         sending = "dan@danwrightphoto.example"
@@ -502,7 +503,36 @@ struct InvoiceListSourceTests {
         #expect(action() == offered)
     }
 
-    @Test("a store that cannot be read is read once for a found send, however many notices that raises")
+    @Test("a row whose first send is under way asks nothing, asks Did it go? once that send ends, and follows only the sends its own source was given")
+    func arowFollowsTheSendsItWasGiven() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try LostSendFixture.add(.attempting(LostSendFixture.attempt()), to: container)
+        let invoice = try LostSendFixture.reread(id, in: container).id
+        let (given, elsewhere) = (SendsUnderWay(), SendsUnderWay())
+        given.began(invoice)
+        elsewhere.began(invoice)
+        func following(_ sends: SendsUnderWay) -> InvoiceListSource {
+            let source = InvoiceListSource(over: container, problems: Self.problems(), sendsUnderWay: sends,
+                                           now: { LostSendFixture.begun })
+            source.followTheSends()
+            return source
+        }
+        func action(_ source: InvoiceListSource) -> String? { source.list?.bands.flatMap(\.rows).first?.action }
+        let (source, other) = (following(given), following(elsewhere))
+        defer {
+            source.stop()
+            other.stop()
+        }
+        #expect(action(source) == nil)
+
+        given.ended(invoice)
+        for _ in 0..<2_000 where action(source) == nil { try await Task.sleep(for: .milliseconds(5)) }
+
+        #expect(action(source) == "Did it go?")
+        #expect(action(other) == nil)
+    }
+
+    @Test("a store that cannot be read is read once for a found send, however many notices that raises, and never for a send of another store")
     func afailedReadDoesNotReadWithoutEnd() async throws {
         let problems = Self.problems()
         var reads = 0
@@ -513,6 +543,11 @@ struct InvoiceListSourceTests {
         source.followTheSends()
         defer { source.stop() }
         let atRest = reads
+        let elsewhere = UUID()
+        SendsUnderWay.shared.began(elsewhere)
+        defer { SendsUnderWay.shared.ended(elsewhere) }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(reads == atRest)
 
         let found = FoundNotRecorded(email: .correction, id: UUID(), number: 1_123, client: nil, foundAt: Self.noon)
         _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
@@ -536,7 +571,7 @@ struct InvoiceListSourceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, now: { Self.noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), now: { Self.noon },
             readingFrom: container,
             readInvoices: { reader in
                 if invoicesFail() { throw CocoaError(.fileReadUnknown) }

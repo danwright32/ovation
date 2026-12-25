@@ -12,6 +12,10 @@ import Testing
 /// accepts passes only where the refusal it gets names a step Dan can take, and
 /// that step is followed to the state it leaves, until a rule accepts it.
 ///
+/// ONE STATE HAS NO WAY OUT, AND IS NAMED: an invoice Gmail shows went out as one of
+/// two sends of it that charged differently. What should release it waits on Dan, and
+/// `theOneStateWithNoWayOut` builds it and holds that Cancel and Delete both refuse it.
+///
 /// THE STATES ARE DERIVED FROM THE ENUMS. Each kind below switches over its enum
 /// with no default, so a send state added to `SentStatus` or a money source added
 /// to `AllocationSource` does not compile here until the walk covers it.
@@ -22,7 +26,7 @@ struct NeverSentWayOutTests {
     /// on the state the walk ends in, first with no answer about money, which a
     /// deposit must refuse, then with the answer the panel would hand over, and the
     /// invoice must then be closed with nothing standing against it.
-    @Test("no never sent invoice is left with no way out of the list")
+    @Test("no never sent invoice is left with no way out of the list, but for the one state that waits on Dan")
     func everyNeverSentStateHasAWayOut() async throws {
         let world = try World()
         var stranded: [String] = []
@@ -41,6 +45,48 @@ struct NeverSentWayOutTests {
         }
         #expect(stranded.isEmpty, Comment(rawValue: "stranded:\n" + stranded.joined(separator: "\n")))
         #expect(closed == State.neverSent.count)
+    }
+
+    @Test("the one state with no way out, which waits on Dan: an invoice Gmail shows went out as one of two sends that charged differently")
+    func theOneStateWithNoWayOut() async throws {
+        let world = try await HeldAsSentTests.World()
+        _ = try await InvoiceLineWriter(modelContainer: world.container)
+            .addLine(ofType: world.prints, amount: Money(dollars: 80), to: world.id, on: HeldAsSentTests.day)
+        try await world.sendAgainMarkedUnsent(at: HeldAsSentTests.begun.addingTimeInterval(10))
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+
+        for _ in 1...3 {
+            await world.look(problems)
+            let invoice = try world.invoice()
+            let foundAt = try #require(problems.open.foundNotRecorded(.invoice, for: invoice.id))
+            let state = State(numbered: true, money: .none, send: SendKind(invoice.sentStatus), correction: nil)
+            #expect(state.send == .notSent)
+
+            let said = FoundNotRecorded.band(number: 1_123, foundAt: foundAt, readOn: HeldAsSentTests.day)
+            let cancel = CancellationRefusal.refusing(invoice, now: HeldAsSentTests.begun, gmailShowsItWentAt: foundAt)
+            let delete = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: foundAt, readOn: HeldAsSentTests.day)
+            #expect(cancel == .gmailShowsItWent(said))
+            #expect(delete == .gmailShowsItWent(said))
+            #expect(Self.step(clearing: .gmailShowsItWent(said) as CancellationRefusal, from: state) == nil)
+            #expect(Self.step(clearing: .gmailShowsItWent(said) as DraftDeletionRefusal, from: state) == nil)
+        }
+        let why = FirstSendRefusal.couldBeEitherOfTwoSends
+        #expect(problems.open.filter { $0.kind == .foundSendNotRecorded }.allSatisfy {
+            $0.sentence.contains(why.localizedDescription)
+        })
+        #expect(Self.whatReleases(why) == .nothingYet)
+        #expect([.wentToAnotherClient, .shootIsOnAnother(shoot: "", invoice: nil, wasSent: true)]
+            .map(Self.whatReleases) == [.cannotArise, .cancelingTheOther])
+    }
+
+    enum Release { case cannotArise, cancelingTheOther, nothingYet }
+
+    static func whatReleases(_ refusal: FirstSendRefusal) -> Release {
+        switch refusal {
+        case .wentToAnotherClient: return .cannotArise
+        case .shootIsOnAnother: return .cancelingTheOther
+        case .couldBeEitherOfTwoSends: return .nothingYet
+        }
     }
 
     @Test("the walk covers every never sent send state, both money sources and every correction")
@@ -121,7 +167,7 @@ struct NeverSentWayOutTests {
     // MARK: the steps that clear a refusal
 
     /// A step Dan can take that clears a refusal, and the state it leaves.
-    struct Step {
+    struct Step: Equatable {
         let name: String
         let leaves: State
     }

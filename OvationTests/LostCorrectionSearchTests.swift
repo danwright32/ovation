@@ -284,7 +284,7 @@ struct LostCorrectionSearchTests {
 
         let sender = CorrectionSender(modelContainer: world.container)
         await #expect(throws: GmailShowsItWent(sentence: said)) {
-            try await sender.itDidNotGoOut(id, foundNotRecorded: problems.sendFound)
+            try await sender.itDidNotGoOut(id, on: .stamping(Self.checkedAt), foundNotRecorded: problems.sendFound)
         }
         guard case .unconfirmed = try #require(try world.reread(invoice).correction).waiting else {
             Issue.record("the correction was put back to unsent")

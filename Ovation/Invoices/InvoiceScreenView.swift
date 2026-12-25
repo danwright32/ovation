@@ -412,7 +412,6 @@ struct InvoiceScreenView: View {
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
-    /// The band a waiting correction says itself in, then the head.
     private var top: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let correcting = presenter.correction {

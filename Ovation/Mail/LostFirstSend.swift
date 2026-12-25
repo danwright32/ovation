@@ -66,7 +66,7 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
 
     func band(at now: Date) -> String {
         let named = number.map { "Invoice \($0)" } ?? "This invoice"
-        let went = startedAt.flatMap(Self.day(of:)).map { " on \($0)" } ?? ""
+        let went = startedAt.flatMap { Self.day(of: $0, readAt: now) }.map { " on \($0)" } ?? ""
         return "\(named) may have gone out\(went); Ovation lost touch with Gmail before learning whether it went."
             + whatTheLookShowed(at: now) + ifItNeverWent + "mark it unsent."
     }
@@ -102,7 +102,7 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
 
     private func lastLooked(at looked: Date, now: Date, showing what: String) -> String {
         guard now.timeIntervalSince(looked) <= FirstSendLook.currentFor else {
-            return " It last looked in Gmail's Sent folder on \(Self.day(of: looked) ?? "an earlier day") and \(what), "
+            return " It last looked in Gmail's Sent folder on \(Self.day(of: looked, readAt: now) ?? "an earlier day") and \(what), "
                 + "and has not been able to look since. It tries again every hour"
         }
         let day = BusinessCalendar.dayKey(for: looked) < BusinessCalendar.dayKey(for: now) ? "yesterday" : "today"
@@ -117,14 +117,14 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
         case .notYet, .numberShared, .never: return nil
         }
         let goesStale = looked.addingTimeInterval(FirstSendLook.currentFor + 1)
-        guard goesStale > now else { return nil }
+        guard goesStale > now else { return BusinessCalendar.startOfNextYear(ifStillIn: looked, at: now) }
         let midnight = BusinessCalendar.day(1, after: .stamping(now))
             .flatMap { BusinessCalendar.startOfDay(forDayKey: $0.dayKey) }
         return [goesStale, midnight].compactMap { $0 }.min()
     }
 
-    private static func day(of moment: Date) -> String? {
-        BusinessCalendar.dayAndMonth(.stamping(moment))
+    private static func day(of moment: Date, readAt now: Date) -> String? {
+        BusinessCalendar.dayInASentence(moment, readOn: .stamping(now))
     }
 }
 

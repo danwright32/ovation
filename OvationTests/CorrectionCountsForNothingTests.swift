@@ -57,7 +57,8 @@ struct CorrectionCountsForNothingTests {
 
     private static func action(on number: String, in container: ModelContainer) throws -> String? {
         let invoices = try ModelContext(container).fetch(FetchDescriptor<Invoice>())
-        let rows = InvoiceListPresenter(invoices: invoices, heldMoney: [:], today: today).shown.flatMap(\.rows)
+        let rows = InvoiceListPresenter(invoices: invoices, heldMoney: [:], today: today,
+                                        sendsUnderWay: [], foundNotRecorded: []).shown.flatMap(\.rows)
         return try #require(rows.first { $0.number == number }).action
     }
 
@@ -74,7 +75,8 @@ struct CorrectionCountsForNothingTests {
             total: invoice.total, tax: invoice.tax, paid: invoice.amountPaid,
             outstanding: invoice.amountOutstanding, paymentState: invoice.paymentState,
             standing: InvoiceStanding(of: invoice, today: today, couldSettleMoreThanOne: false),
-            list: listed(InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today).shown),
+            list: listed(InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today,
+                                              sendsUnderWay: [], foundNotRecorded: []).shown),
             heldOnTheRail: InvoiceListSource.heldMoneyLine(clients),
             heldForTheClient: client.moneyHeld,
             export: export.document, exportTotal: export.total, exportSalesTax: export.salesTax,

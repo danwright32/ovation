@@ -136,7 +136,8 @@ actor CorrectionSender {
     /// It did not go out: the correction goes back to not sent, to be changed or
     /// sent again. The invoice stays sent, as the client has it. A second press
     /// finds it already back and changes nothing.
-    func itDidNotGoOut(_ invoiceID: PersistentIdentifier, foundNotRecorded: @escaping SendFound) async throws {
+    func itDidNotGoOut(_ invoiceID: PersistentIdentifier, on day: BusinessDate,
+                       foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
@@ -150,7 +151,8 @@ actor CorrectionSender {
             case .attempting, .couldNotDetermine: break
             }
             if let foundAt = await foundNotRecorded(.correction, invoice.id) {
-                throw GmailShowsItWent(sentence: FoundNotRecorded.band(correctionTo: invoice.number, foundAt: foundAt))
+                throw GmailShowsItWent(sentence: FoundNotRecorded.band(correctionTo: invoice.number, foundAt: foundAt,
+                                                                       readOn: day))
             }
             // THE SEND HE CLEARED IS KEPT WITH THE ANSWER (ovation#955): going back
             // to not sent drops the attempt, and with it the only record naming its

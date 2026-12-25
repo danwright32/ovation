@@ -115,7 +115,8 @@ struct InvoiceListViewTests {
     private static func view(_ context: ModelContext)
         -> (view: InvoiceListView, presenter: InvoiceListPresenter) {
         let (invoices, held) = theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today)
+        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         return (InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                 selected: .constant(nil)), presenter)
     }
@@ -126,7 +127,8 @@ struct InvoiceListViewTests {
     func onlyliveWordsAreControls() throws {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         var opened: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(nil), open: { opened.append($0) })
@@ -161,7 +163,8 @@ struct InvoiceListViewTests {
     func pressingALiveWordOpensThatRow() throws {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         var opened: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(nil), open: { opened.append($0) })
@@ -179,7 +182,8 @@ struct InvoiceListViewTests {
     func pressingDidItGoOpensThatInvoice() throws {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         var opened: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(nil), open: { opened.append($0) })
@@ -201,7 +205,7 @@ struct InvoiceListViewTests {
         let (invoices, held) = Self.theRealList(context)
         let ready = Self.aDraftReadyToSend(context)
         let presenter = InvoiceListPresenter(invoices: invoices + [ready], heldMoney: held,
-                                             today: Self.today)
+                                             today: Self.today, sendsUnderWay: [], foundNotRecorded: [])
         var opened: [PersistentIdentifier] = []
         var reviewed: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
@@ -222,7 +226,7 @@ struct InvoiceListViewTests {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
         let presenter = InvoiceListPresenter(invoices: invoices + [Self.aDraftReadyToSend(context)],
-                                             heldMoney: held, today: Self.today)
+                                             heldMoney: held, today: Self.today, sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(nil), open: { _ in })
         // A SEND ROW MUST BE THERE, or "not pressable" holds for a word never drawn.
@@ -279,7 +283,7 @@ struct InvoiceListViewTests {
         let (invoices, held) = Self.theRealList(context)
         let absent = invoices[0]
         let presenter = InvoiceListPresenter(invoices: Array(invoices.dropFirst()),
-                                             heldMoney: held, today: Self.today)
+                                             heldMoney: held, today: Self.today, sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(absent.persistentModelID))
 
@@ -298,7 +302,7 @@ struct InvoiceListViewTests {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
         let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held,
-                                             today: Self.today)
+                                             today: Self.today, sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(invoices[0].persistentModelID))
 
@@ -406,7 +410,8 @@ struct InvoiceListViewTests {
     func anemptyListSaysSo() throws {
         // L610: a positive statement on the healthy day. Nothing drawn at all
         // reads as a screen that failed to load (L10).
-        let presenter = InvoiceListPresenter(invoices: [], heldMoney: [:], today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: [], heldMoney: [:], today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: nil,
                                    selected: .constant(nil))
         let drawn = try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
@@ -419,7 +424,8 @@ struct InvoiceListViewTests {
         let context = try Self.store()
         let canceled = Self.aDraftReadyToSend(context)
         canceled.closure = .cancelled(on: Self.day(-1), reason: "the shoot was called off")
-        let presenter = InvoiceListPresenter(invoices: [canceled], heldMoney: [:], today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: [canceled], heldMoney: [:], today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: nil, selected: .constant(nil))
 
         let drawn = try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
@@ -435,7 +441,8 @@ struct InvoiceListViewTests {
         let (view, _) = Self.view(context)
         #expect(try view.inspect().findAll(InvoiceSearchField.self).count == 1)
 
-        let none = InvoiceListPresenter(invoices: [], heldMoney: [:], today: Self.today)
+        let none = InvoiceListPresenter(invoices: [], heldMoney: [:], today: Self.today,
+                                        sendsUnderWay: [], foundNotRecorded: [])
         let empty = InvoiceListView(presenter: none, heldMoney: nil, selected: .constant(nil))
         #expect(try empty.inspect().findAll(InvoiceSearchField.self).isEmpty)
     }

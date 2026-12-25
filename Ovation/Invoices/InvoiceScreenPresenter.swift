@@ -702,7 +702,7 @@ final class InvoiceScreenPresenter {
         case .review, .none, .correction, .markUnsent: footSecond = nil
         }
         history = InvoiceHistory(invoice)
-        foundWithoutItsCharges = FoundWithoutItsCharges(invoice, history: history)
+        foundWithoutItsCharges = FoundWithoutItsCharges(invoice, history: history, readOn: today)
         self.documentsRoot = documentsRoot
         let keptPDFs = keptPDFs ?? InvoiceHistory.KeptPDFVerdicts()
         self.keptPDFs = keptPDFs
@@ -727,7 +727,8 @@ final class InvoiceScreenPresenter {
         // dead control (L651).
         discountBeingEdited = isADraft
             ? Self.discountEdit(invoice.discount) : nil
-        editMenuFacts = InvoiceEditCommand.Open(invoice, gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt)
+        editMenuFacts = InvoiceEditCommand.Open(invoice, gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt,
+                                                readOn: today)
         // THE MENU'S OWN RULE, ASKED OF THE SAME FACTS, so each word is drawn exactly
         // where its menu entry is offered. A SENT INVOICE ONLY: what a draft's foot
         // offers from the menu is ovation#1072's. WHILE A CORRECTION WAITS THE FOOT
@@ -742,7 +743,8 @@ final class InvoiceScreenPresenter {
                 InvoiceEditCommand.offers($0, menuFacts) && !heldBack.contains($0)
             }
             : []
-        deletion = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt) == nil
+        deletion = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt,
+                                                    readOn: today) == nil
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil
         let asking = Self.taxQuestion(for: invoice)
         taxQuestion = asking
@@ -950,14 +952,12 @@ final class InvoiceScreenPresenter {
         // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap.
         var version = "the version sent"
         if case .sent(_, let at) = invoice.sentStatus,
-           let day = BusinessCalendar.day(forKey: BusinessCalendar.dayKey(for: at)),
-           let written = BusinessCalendar.dayAndMonth(day) {
+           let written = BusinessCalendar.dayInASentence(at, readOn: today) {
             version += " \(written)"
         }
         version += told.map { ", for \($0)" } ?? ""
         func on(_ moment: Date) -> String {
-            BusinessCalendar.day(forKey: BusinessCalendar.dayKey(for: moment))
-                .flatMap(BusinessCalendar.dayAndMonth).map { " on \($0)" } ?? ""
+            BusinessCalendar.dayInASentence(moment, readOn: today).map { " on \($0)" } ?? ""
         }
         let mayChange = !correction.sendMayHaveGone
         var bandSends: InvoiceMailKind?
@@ -988,7 +988,7 @@ final class InvoiceScreenPresenter {
             // The day is the attempt's, which the correction keeps whatever its
             // status has moved on to; one with no attempt kept names no day.
             let began = correction.sendAttempt.map { on($0.startedAt) } ?? ""
-            band = foundAt.map { FoundNotRecorded.band(correctionTo: invoice.number, foundAt: $0) }
+            band = foundAt.map { FoundNotRecorded.band(correctionTo: invoice.number, foundAt: $0, readOn: today) }
                 ?? "Correction to \(about) may have gone out\(began); \(unsettled)"
             foot = .unsettled(wentOutConsequence: wentOutConsequence())
         case .accepted(let at):

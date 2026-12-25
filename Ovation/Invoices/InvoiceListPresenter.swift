@@ -195,8 +195,8 @@ final class InvoiceListPresenter {
     ///   - heldMoney: what Ovation is holding for each client, which PRD 46d needs
     ///     and no single invoice can answer about itself.
     ///   - today: the day the list is being read on, injected.
-    init(invoices: [Invoice], heldMoney: [Client: Money], today: BusinessDate, sendsUnderWay: Set<UUID> = [],
-         foundNotRecorded: Set<UUID> = []) {
+    init(invoices: [Invoice], heldMoney: [Client: Money], today: BusinessDate, sendsUnderWay: Set<UUID>,
+         foundNotRecorded: Set<UUID>) {
         // TWO PASSES, AND THE FIRST ONE CANNOT BE SKIPPED. Whether an invoice
         // belongs in the held money band is a fact about its client's WHOLE set of
         // open invoices, so every invoice has to be read before any of them can be

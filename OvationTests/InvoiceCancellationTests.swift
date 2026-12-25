@@ -560,7 +560,8 @@ struct InvoiceCancellationTests {
             case .neverIssued: return .neverIssued
             case .sendIsUnsettled: return .sendIsUnsettled
             case .gmailShowsItWent:
-                return .gmailShowsItWent(FoundNotRecorded.band(number: 1_042, foundAt: Date(timeIntervalSince1970: 1_780_000_000)))
+                return .gmailShowsItWent(FoundNotRecorded.band(number: 1_042, foundAt: Date(timeIntervalSince1970: 1_780_000_000),
+                                                                 readOn: .stamping(Date(timeIntervalSince1970: 1_780_000_000))))
             case .alreadyClosed: return .alreadyClosed(on: "2026-06-01")
             case .correctionIsWaiting: return .correctionIsWaiting
             case .correctionMayHaveGone: return .correctionMayHaveGone

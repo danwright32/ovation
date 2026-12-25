@@ -38,9 +38,11 @@ struct LostFirstSendScreenTests {
                              documents: URL? = nil,
                              openFile: ((URL) async -> String?)? = nil,
                              newInvoice: NewInvoiceCommand? = nil,
+                             sendsUnderWay: SendsUnderWay = SendsUnderWay(),
                              in host: (ShellView) -> Void = { ViewHosting.host(view: $0) }) throws -> Shown {
         let looked = Self.looked
-        let source = InvoiceListSource(over: world.container, problems: problems, now: { looked })
+        let source = InvoiceListSource(over: world.container, problems: problems, sendsUnderWay: sendsUnderWay,
+                                       now: { looked })
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
         let root = RootView(
@@ -159,9 +161,10 @@ struct LostFirstSendScreenTests {
 
         let recorder = SentFolderRecorder(modelContainer: world.container)
         try await recorder.recordLooks(foundNothing: try await recorder.lostSendsToCheck(), couldNotTell: [], at: Self.looked)
-        let after = try #require(shown.source.screen(for: world.id, footer: .fixed, launch: .beforeAnyFixture,
-                                                     documentsRoot: nil)?.firstSend?.band(at: Self.looked))
-        #expect(after.contains("today and did not find it."))
+        try await Self.press("Back to the list", in: shown.shell)
+        #expect(try await Self.wait(in: shown.shell) { !$0.isOpen }.isOpen == false)
+        let after = try await Self.open(shown.shell)
+        #expect(after.band?.contains("today and did not find it.") == true, "\(after.band ?? "no band")")
     }
 
     private static let changesADraft = ["Review", "Add a line", "Record a payment", "Change"]
@@ -295,9 +298,9 @@ struct LostFirstSendScreenTests {
     @Test("a send still with Gmail is not called lost: no band, no Mark unsent, no Review, and nothing to press in the list")
     func asendStillUnderWay() async throws {
         let world = try Self.world()
-        SendsUnderWay.shared.began(world.invoice.id)
-        defer { SendsUnderWay.shared.ended(world.invoice.id) }
-        let shown = try Self.show(world)
+        let sends = SendsUnderWay()
+        sends.began(world.invoice.id)
+        let shown = try Self.show(world, sendsUnderWay: sends)
         defer { ViewHosting.expel() }
 
         let list = try await Self.look(at: shown.shell)

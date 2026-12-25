@@ -198,8 +198,10 @@ final class SentFolderCheck {
         do {
             if try await saving() { clear(found.email, found.id) }
         } catch {
-            _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence(because: error),
-                               now: now(), ifOpenAndRead: .updateQuietly)
+            let moment = now()
+            _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject,
+                               sentence: found.sentence(because: error, readOn: .stamping(moment)),
+                               now: moment, ifOpenAndRead: .updateQuietly)
             guard let subject = found.unconfirmedSubject else { return }
             let unconfirmed = Problem.identity(kind: .sendUnconfirmed, subject: subject)
             if problems.open.contains(where: { $0.id == unconfirmed }) {

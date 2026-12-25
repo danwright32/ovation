@@ -266,7 +266,8 @@ struct LostFirstSendDesignScoreTests {
         try await inTheList.looked(at: try moment("2026-09-06", 22, 40))
         problems["unconfirmed notFoundInTheList"] = await Self.problems(inTheList, at: night)
         let context = ModelContext(inTheList.container)
-        let list = InvoiceListPresenter(invoices: try inTheList.invoices(context), heldMoney: [:], today: .stamping(night))
+        let list = InvoiceListPresenter(invoices: try inTheList.invoices(context), heldMoney: [:], today: .stamping(night),
+                                        sendsUnderWay: [], foundNotRecorded: [])
         let row = try #require(list.bands.flatMap(\.rows).first)
         try shareTheNumber(in: inTheList)
         problems["unconfirmed numberShared"] = await Self.problems(inTheList, at: night)
@@ -274,8 +275,8 @@ struct LostFirstSendDesignScoreTests {
         let unsaved = FoundNotRecorded(email: .invoice, id: UUID(), number: try #require(Int64(fixture.inTheList.number)),
                                        client: fixture.inTheList.client, foundAt: try moment("2026-09-06", 20, 0))
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
-        _ = store.raise(kind: .foundSendNotRecorded, subject: unsaved.subject, sentence: unsaved.sentence, now: night,
-                        ifOpenAndRead: .updateQuietly)
+        _ = store.raise(kind: .foundSendNotRecorded, subject: unsaved.subject, sentence: unsaved.sentence(because: TheDiskIsFull(), readOn: .stamping(night)),
+                        now: night, ifOpenAndRead: .updateQuietly)
         problems["notRecorded"] = store.open
         return Drawn(id: world.id, now: now, screens: screens, list: list, row: row, problems: problems)
     }
@@ -392,8 +393,11 @@ struct LostFirstSendDesignScoreTests {
             let line = try Words(try footLine(problems))
             let name = draws == "notRecorded" ? "Send not recorded" : "Send unconfirmed"
             let box = try Words(try reading(problems))
-            let read = said(box.besides.first, as: id, by: settled)
-            return [DesignScoreCheck(id, ok: read.ok && line.texts.first == name && line.buttons == [RailFoot.readWord],
+            let reads = try #require(box.besides.first)
+            let why = " (the disk is full)"
+            let read = said(draws == "notRecorded" ? reads.replacingOccurrences(of: why, with: "") : reads, as: id, by: settled)
+            let saysWhy = draws != "notRecorded" || reads.contains("could not record it as sent" + why + ".")
+            return [DesignScoreCheck(id, ok: read.ok && saysWhy && line.texts.first == name && line.buttons == [RailFoot.readWord],
                                      detail: "the foot's line reads \(line.texts); Read: " + read.detail)]
         }
         if draws == "row" {

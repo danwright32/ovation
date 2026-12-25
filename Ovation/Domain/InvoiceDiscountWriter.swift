@@ -26,7 +26,7 @@ import SwiftData
 actor InvoiceDiscountWriter {
 
     /// Records this invoice's discount, or takes it off when given nothing.
-    func setDiscount(_ discount: Discount?, on invoiceID: PersistentIdentifier,
+    func setDiscount(_ discount: Discount?, on invoiceID: PersistentIdentifier, on day: BusinessDate,
                      foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
@@ -40,9 +40,9 @@ actor InvoiceDiscountWriter {
                 .first(where: { $0.persistentModelID == invoiceID })
             else { throw InvoiceDiscountRefusal.noSuchInvoice }
 
-            try invoice.refuseUnlessUnsent(sent: InvoiceDiscountRefusal.invoiceWasSent,
-                                           unsettled: InvoiceDiscountRefusal.sendIsUnsettled)
-            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded)
+            try await invoice.refuseUnlessUnsent(sent: InvoiceDiscountRefusal.invoiceWasSent,
+                                                 unsettled: InvoiceDiscountRefusal.sendIsUnsettled,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
 
             invoice.discount = discount
             return {}

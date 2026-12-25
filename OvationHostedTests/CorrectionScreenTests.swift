@@ -158,7 +158,8 @@ struct CorrectionScreenTests {
             presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: roster,
             shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
-            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today),
+            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today,
+                                           sendsUnderWay: [], foundNotRecorded: []),
             openInvoice: { id in
                 let reader = ModelContext(container)
                 guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
@@ -1434,7 +1435,7 @@ struct CorrectionScreenTests {
         let seen = try await Self.look(at: shell)
 
         #expect(Self.footWords(seen) == ["It went out"])
-        #expect(seen.band == FoundNotRecorded.band(correctionTo: 1_042, foundAt: Self.noon))
+        #expect(seen.band == FoundNotRecorded.band(correctionTo: 1_042, foundAt: Self.noon, readOn: Self.today))
     }
 
     @Test("a correction whose send may have gone out offers only the two answers, and It did not go out puts it back to unsent")

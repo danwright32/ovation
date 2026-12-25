@@ -55,7 +55,7 @@ struct InvoiceReviewerTests {
                                  hand: SecondHand? = nil,
                                  foundNotRecorded: @escaping SendFound = { _, _ in nil },
                                  whyItCannotGo: @escaping InvoiceReviewer.WhyItCannotGo = {
-                                     try await $0.whyItCannotGo(in: $1, foundNotRecorded: $2)
+                                     try await $0.whyItCannotGo(in: $1, readOn: $2, foundNotRecorded: $3)
                                  }) -> InvoiceReviewer {
         let noon = Self.noon
         var everySecond = InvoiceReview.everyRealSecond
@@ -245,7 +245,8 @@ struct InvoiceReviewerTests {
 
         let refused = await reviewer.open(id)
 
-        #expect(refused.map(\.number) == .failure(.foundInGmail(FoundNotRecorded.band(number: 1_123, foundAt: Self.noon))))
+        #expect(refused.map(\.number) == .failure(.foundInGmail(FoundNotRecorded.band(number: 1_123, foundAt: Self.noon,
+                                                                                      readOn: .stamping(Self.noon)))))
         #expect(try Self.invoice(id, in: container).number == 1_123)
 
         _ = problems.resolve(raised.id, because: "the email is recorded", now: Self.noon)
@@ -258,7 +259,7 @@ struct InvoiceReviewerTests {
         let (container, id) = try Self.draft()
 
         let refused = await (try Self.reviewer(container, settings: Self.settingsFile(Self.clients),
-                                               whyItCannotGo: { _, _, _ in throw Locked() })).open(id)
+                                               whyItCannotGo: { _, _, _, _ in throw Locked() })).open(id)
 
         guard case .failure(let refusal) = refused else { Issue.record("the review opened"); return }
         #expect(refusal.sentence

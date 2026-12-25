@@ -49,8 +49,7 @@ actor InvoiceReferralCreditWriter {
         // READ THROUGH A CONTEXT OF ITS OWN, so the decision sees what the store
         // holds now, the ledger's own writes included.
         try await modelContainer.readingAcrossAwaits { reading in
-            let invoice = try Self.open(invoiceID, in: reading)
-            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded)
+            let invoice = try await Self.open(invoiceID, in: reading, on: day, foundNotRecorded: foundNotRecorded)
             guard let client = invoice.client else {
                 throw InvoiceReferralCreditRefusal.noSuchClient
             }
@@ -107,7 +106,7 @@ actor InvoiceReferralCreditWriter {
             }
 
             try modelContainer.saveUndoingOnFailure { context in
-                try Self.open(invoiceID, in: context).referralCredit = credit
+                try Self.find(invoiceID, in: context).referralCredit = credit
                 return {}
             }
         }
@@ -134,8 +133,7 @@ actor InvoiceReferralCreditWriter {
         // READ THROUGH A CONTEXT OF ITS OWN, so the decision sees what the store
         // holds now, the ledger's own writes included.
         try await modelContainer.readingAcrossAwaits { reading in
-            let invoice = try Self.open(invoiceID, in: reading)
-            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded)
+            let invoice = try await Self.open(invoiceID, in: reading, on: day, foundNotRecorded: foundNotRecorded)
             let ledger = ReferralLedger(modelContainer: modelContainer)
             let standing = try await ledger.spendStanding(onInvoice: invoice.id)
             guard invoice.referralCredit != nil || standing < .zero else {
@@ -144,7 +142,7 @@ actor InvoiceReferralCreditWriter {
 
             if invoice.referralCredit != nil {
                 try modelContainer.saveUndoingOnFailure { context in
-                    try Self.open(invoiceID, in: context).referralCredit = nil
+                    try Self.find(invoiceID, in: context).referralCredit = nil
                     return {}
                 }
             }
@@ -154,23 +152,20 @@ actor InvoiceReferralCreditWriter {
         }
     }
 
-    /// The invoice, if it is still there and its figures may still change.
-    ///
-    /// FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps on
-    /// a row deleted since the caller read it, and the screen is a photograph
-    /// taken at the last write.
-    ///
-    /// THE SENT STATES ARE REFUSED HERE SO BOTH SIDES ASK ONE QUESTION. A credit
-    /// moves the total exactly as a discount does, so a sent invoice's credit is
-    /// what the client was told, and an unsettled send may already be in an inbox
-    /// (`Invoice.refuseUnlessUnsent` holds the rule).
-    private static func open(_ invoiceID: PersistentIdentifier, in context: ModelContext) throws -> Invoice {
+    private static func open(_ invoiceID: PersistentIdentifier, in context: ModelContext, on day: BusinessDate,
+                             foundNotRecorded: SendFound,
+                             isolation: isolated (any Actor)? = #isolation) async throws -> Invoice {
+        let invoice = try find(invoiceID, in: context)
+        try await invoice.refuseUnlessUnsent(sent: InvoiceReferralCreditRefusal.invoiceWasSent,
+                                             unsettled: InvoiceReferralCreditRefusal.sendIsUnsettled,
+                                             readOn: day, foundNotRecorded: foundNotRecorded)
+        return invoice
+    }
+
+    private static func find(_ invoiceID: PersistentIdentifier, in context: ModelContext) throws -> Invoice {
         guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
             .first(where: { $0.persistentModelID == invoiceID })
         else { throw InvoiceReferralCreditRefusal.noSuchInvoice }
-
-        try invoice.refuseUnlessUnsent(sent: InvoiceReferralCreditRefusal.invoiceWasSent,
-                                       unsettled: InvoiceReferralCreditRefusal.sendIsUnsettled)
         return invoice
     }
 }

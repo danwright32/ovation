@@ -6,11 +6,11 @@ import Testing
 @MainActor
 struct HeldAsSentTests {
 
-    private static let begun = Date(timeIntervalSince1970: 1_794_531_600)
+    static let begun = Date(timeIntervalSince1970: 1_794_531_600)
     private static let foundAt = begun.addingTimeInterval(20)
-    private static let day = BusinessDate.stamping(begun)
+    static let day = BusinessDate.stamping(begun)
     private static let concertBooking = "0F6D9B0A-7F0E-4F63-9B1B-3D7F0A9C5E21"
-    private static let band = FoundNotRecorded.band(number: 1_123, foundAt: foundAt)
+    private static let band = FoundNotRecorded.band(number: 1_123, foundAt: foundAt, readOn: day)
     private static let found: SendFound = { email, _ in email == .invoice ? foundAt : nil }
 
     private struct NoAnswer: Error {}
@@ -19,6 +19,7 @@ struct HeldAsSentTests {
     enum Route: String, CaseIterable, CustomTestStringConvertible {
         case cancel, cancelAndRedraft, cancelWithADeposit, delete, billOnItsOwn, neverBill, markUnsent
         case discount, applyCredit, removeCredit
+        case addLine, editLine, removeLine, startTime, endTime, shootDate, dueDate
         var testDescription: String { rawValue }
     }
 
@@ -31,7 +32,8 @@ struct HeldAsSentTests {
 
         let said = try await world.press(route, found: Self.found)
 
-        #expect(said == (route == .delete ? FoundNotRecorded.band(number: nil, foundAt: Self.foundAt) : Self.band))
+        #expect(said == (route == .delete
+            ? FoundNotRecorded.band(number: nil, foundAt: Self.foundAt, readOn: Self.day) : Self.band))
         #expect(try world.reading() == before)
         #expect(try await world.press(route, found: { _, _ in nil }) == nil)
         #expect(try world.reading() != before)
@@ -49,7 +51,7 @@ struct HeldAsSentTests {
         let heldDraft = try unnumbered.screen(foundAt: Self.foundAt)
         #expect(heldDraft.deletion == nil)
         #expect(InvoiceEditCommand.whyTheDraftCannotBeDeleted(heldDraft.editMenuFacts)
-                    == FoundNotRecorded.band(number: nil, foundAt: Self.foundAt))
+                    == FoundNotRecorded.band(number: nil, foundAt: Self.foundAt, readOn: Self.day))
 
         #expect(try world.screen(foundAt: nil).cancelling?.refusal == nil)
         #expect(try unnumbered.screen(foundAt: nil).deletion != nil)
@@ -192,7 +194,7 @@ struct HeldAsSentTests {
             email == .invoice && id == gone ? Self.foundAt : nil
         })
 
-        let went = InvoiceMail.shootAlreadyWent("Side by Side matinee", on: 1_123, foundAt: Self.foundAt)
+        let went = InvoiceMail.shootAlreadyWent("Side by Side matinee", on: 1_123, foundAt: Self.foundAt, readOn: Self.day)
         #expect(outcome == .refused(went))
         #expect(gmail.sent.isEmpty)
         let review = await world.reviewer(found: { email, id in
@@ -356,12 +358,13 @@ struct HeldAsSentTests {
                                                     now: now, foundNotRecorded: found)
             case .markUnsent:
                 return try await saying {
-                    try await SendSettler(modelContainer: container).markNotSent(id, foundNotRecorded: found)
+                    try await SendSettler(modelContainer: container).markNotSent(id, on: HeldAsSentTests.day, foundNotRecorded: found)
                 }
             case .discount:
                 return try await saying {
                     try await InvoiceDiscountWriter(modelContainer: container)
-                        .setDiscount(InvoiceEditCommand.whatItAdds, on: id, foundNotRecorded: found)
+                        .setDiscount(InvoiceEditCommand.whatItAdds, on: id, on: HeldAsSentTests.day,
+                                     foundNotRecorded: found)
                 }
             case .applyCredit:
                 return try await saying {
@@ -372,6 +375,43 @@ struct HeldAsSentTests {
                 return try await saying {
                     try await InvoiceReferralCreditWriter(modelContainer: container)
                         .removeReferralCredit(on: id, on: HeldAsSentTests.day, foundNotRecorded: found)
+                }
+            case .addLine, .editLine, .removeLine:
+                let line = try #require(try invoice().lineItems.first { $0.summary == "Gallery prints" }).persistentModelID
+                let writer = InvoiceLineWriter(modelContainer: container)
+                return try await saying {
+                    switch route {
+                    case .addLine:
+                        try await writer.addLine(ofType: prints, amount: Money(dollars: 80), to: id,
+                                                 on: HeldAsSentTests.day, foundNotRecorded: found)
+                    case .editLine:
+                        try await writer.editLine(line, summary: "Gallery prints", hours: nil, unitAmount: Money(dollars: 90),
+                                                  on: HeldAsSentTests.day, foundNotRecorded: found)
+                    default:
+                        try await writer.removeLine(line, on: HeldAsSentTests.day, foundNotRecorded: found)
+                    }
+                }
+            case .startTime, .endTime, .shootDate:
+                let shoot = try #require(try invoice().shoots.first { $0.id == matinee }).persistentModelID
+                let moved = try #require(BusinessCalendar.day(forKey: "2026-08-31"))
+                let writer = ShootTimesWriter(modelContainer: container)
+                return try await saying {
+                    switch route {
+                    case .startTime:
+                        try await writer.setStart(ClockTime("13:00"), on: shoot, on: HeldAsSentTests.day,
+                                                  foundNotRecorded: found)
+                    case .endTime:
+                        try await writer.setEnd(ClockTime("17:00"), on: shoot, on: HeldAsSentTests.day,
+                                                foundNotRecorded: found)
+                    default:
+                        try await writer.moveShoot(shoot, to: moved, on: HeldAsSentTests.day, foundNotRecorded: found)
+                    }
+                }
+            case .dueDate:
+                let due = try #require(BusinessCalendar.day(forKey: "2026-12-15"))
+                return try await saying {
+                    try await InvoiceDueDateWriter(modelContainer: container)
+                        .setDueDate(due, on: id, on: HeldAsSentTests.day, foundNotRecorded: found)
                 }
             }
         }

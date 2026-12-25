@@ -17,7 +17,8 @@ import SwiftData
 actor SendSettler {
 
     /// Puts an unsettled send back to a draft, keeping its number.
-    func markNotSent(_ invoiceID: PersistentIdentifier, foundNotRecorded: @escaping SendFound) async throws {
+    func markNotSent(_ invoiceID: PersistentIdentifier, on day: BusinessDate,
+                     foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
@@ -37,9 +38,7 @@ actor SendSettler {
             }
 
             guard invoice.correction == nil else { throw SendSettleRefusal.correctionIsWaiting }
-            if let went = invoice.whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, invoice.id)) {
-                throw GmailShowsItWent(sentence: went)
-            }
+            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded, readOn: day)
             if case .attempting(let attempt) = invoice.sentStatus {
                 UnsentAnswer.record(.invoice, clearing: attempt, on: invoice, in: context)
             }

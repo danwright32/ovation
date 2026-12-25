@@ -56,7 +56,7 @@ final class InvoiceReviewer {
     ///     launch that may not touch anything real, which refuses at Send
     ///     (ovation#949). The app passes its live folder; a caller that leaves this out gets a
     ///     reviewer whose every send refuses.
-    typealias WhyItCannotGo = @MainActor (Invoice, ModelContext, SendFound) async throws -> String?
+    typealias WhyItCannotGo = @MainActor (Invoice, ModelContext, BusinessDate, SendFound) async throws -> String?
     typealias MakeSender = @MainActor (SendingSettings, MessageSignature) async -> Result<SendingRoute, SenderUnavailable>
 
     init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
@@ -66,7 +66,9 @@ final class InvoiceReviewer {
          everySecond: @escaping SignatureTick = InvoiceReview.everyRealSecond,
          documentsRoot: URL? = nil,
          clock: @escaping @Sendable () -> Date,
-         whyItCannotGo: @escaping WhyItCannotGo = { try await $0.whyItCannotGo(in: $1, foundNotRecorded: $2) },
+         whyItCannotGo: @escaping WhyItCannotGo = {
+             try await $0.whyItCannotGo(in: $1, readOn: $2, foundNotRecorded: $3)
+         },
          saveRecord: InvoiceSender.RecordSave? = nil,
          saveCorrection: CorrectionSender.SettleSave? = nil) {
         self.saveCorrection = saveCorrection
@@ -101,7 +103,7 @@ final class InvoiceReviewer {
         }
         if kind == nil {
             do {
-                if let went = try await whyItCannotGo(invoice, container.mainContext, foundNotRecorded) {
+                if let went = try await whyItCannotGo(invoice, container.mainContext, .stamping(clock()), foundNotRecorded) {
                     return .failure(.foundInGmail(went))
                 }
             } catch {
@@ -263,7 +265,7 @@ final class InvoiceReviewer {
     func correctionDidNotGoOut(_ invoiceID: PersistentIdentifier) async -> String? {
         do {
             try await CorrectionSender(modelContainer: container)
-                .itDidNotGoOut(invoiceID, foundNotRecorded: foundNotRecorded)
+                .itDidNotGoOut(invoiceID, on: .stamping(clock()), foundNotRecorded: foundNotRecorded)
             return nil
         } catch {
             return Self.notSettled(error)
@@ -293,7 +295,7 @@ final class InvoiceReviewer {
     func markNotSent(_ invoiceID: PersistentIdentifier) async -> String? {
         do {
             try await SendSettler(modelContainer: container)
-                .markNotSent(invoiceID, foundNotRecorded: foundNotRecorded)
+                .markNotSent(invoiceID, on: .stamping(clock()), foundNotRecorded: foundNotRecorded)
             return nil
         } catch let refusal as SendSettleRefusal {
             return refusal.sentence

@@ -66,8 +66,8 @@ struct LostFirstSendTests {
         #expect(lost.nextChangeOfWords(after: midnight.addingTimeInterval(-60)) == midnight)
     }
 
-    @Test("a look more than two hours old gives its day and says Ovation has not been able to look since")
-    func anOldLook() {
+    @Test("a look more than two hours old gives its day and says Ovation has not been able to look since, and its words change again when the year does")
+    func anOldLook() throws {
         let lost = Self.lost(.foundNothing(at: Self.looked))
         let stale = Self.looked.addingTimeInterval(FirstSendLook.currentFor + 1)
 
@@ -76,7 +76,9 @@ struct LostFirstSendTests {
             + "and has not been able to look since. It tries again every hour and marks the invoice sent if the email "
             + "is there."))
         #expect(lost.nextChangeOfWords(after: Self.looked) == stale)
-        #expect(lost.nextChangeOfWords(after: stale) == nil)
+        let newYear = try #require(BusinessCalendar.startOfDay(forDayKey: "2027-01-01"))
+        #expect(lost.nextChangeOfWords(after: stale) == newYear)
+        #expect(lost.nextChangeOfWords(after: newYear) == nil)
     }
 
     @Test("after a look that could not tell, both say so, on the day it was, and send Dan to the folder; an old one says Ovation has not been able to look since")
@@ -399,7 +401,7 @@ struct LostFirstSendTests {
             + "went out on 12 Nov, but Ovation could not record it as sent (the disk is full). It tries again every hour."])
         #expect(problems.open.foundNotRecorded(.invoice, for: invoice.id) == Fixture.foundAt)
         #expect(problems.open.foundNotRecorded(.invoice, for: UUID()) == nil)
-        #expect(FoundNotRecorded.band(number: 1_123, foundAt: Fixture.foundAt) == "Gmail's Sent folder shows invoice "
+        #expect(FoundNotRecorded.band(number: 1_123, foundAt: Fixture.foundAt, readOn: .stamping(Self.looked)) == "Gmail's Sent folder shows invoice "
             + "1123 went out on 12 Nov, but Ovation could not record it as sent. It tries again every hour.")
 
         await recorder.mend()
@@ -446,9 +448,38 @@ struct LostFirstSendTests {
         let found = FoundNotRecorded(email: email, id: UUID(), number: 1_042, client: "Cedar Hill",
                                      foundAt: Fixture.foundAt)
         #expect(found.sentence == "Gmail's Sent folder shows \(named) went out on 12 Nov, but Ovation could not record "
-            + "it as sent. It tries again every hour.")
+            + "it as sent (the disk is full). It tries again every hour.")
         #expect(FoundNotRecorded.named(by: found.subject)
             == .init(email: email, id: found.id, foundAt: Fixture.foundAt))
+    }
+
+    @Test("a sentence that dates a send adds the year once the business year it went in is over, and not before")
+    func anOldSendIsDatedWithItsYear() throws {
+        let newYear = try #require(BusinessCalendar.startOfDay(forDayKey: "2027-01-01"))
+        let (lastMinute, firstMinute) = (newYear.addingTimeInterval(-60), newYear.addingTimeInterval(60))
+        let found = FoundNotRecorded(email: .reminder, id: UUID(), number: 1_042, client: nil, foundAt: Fixture.foundAt)
+        let stale = Self.lost(.foundNothing(at: Fixture.begun))
+        func said(at now: Date) -> [String] {
+            let today = BusinessDate.stamping(now)
+            return [
+                FoundNotRecorded.band(number: 1_042, foundAt: Fixture.foundAt, readOn: today),
+                FoundNotRecorded.band(correctionTo: 1_042, foundAt: Fixture.foundAt, readOn: today),
+                found.sentence(because: TheDiskIsFull(), readOn: today),
+                InvoiceMail.shootAlreadyWent("Spring gala", on: 1_042, foundAt: Fixture.foundAt, readOn: today),
+                stale.band(at: now),
+                stale.read(at: now),
+            ]
+        }
+
+        for sentence in said(at: lastMinute) {
+            #expect(sentence.contains(" on 12 Nov") && !sentence.contains("2026"), "\(sentence)")
+        }
+        for sentence in said(at: firstMinute) { #expect(sentence.contains(" on 12 Nov 2026"), "\(sentence)") }
+        #expect(stale.band(at: firstMinute).components(separatedBy: " on 12 Nov 2026").count == 3)
+        #expect(FoundNotRecorded.band(number: 1_042, foundAt: lastMinute, readOn: .stamping(firstMinute))
+            .contains(" on 31 Dec 2026,"))
+        #expect(FoundNotRecorded.band(number: 1_042, foundAt: firstMinute, readOn: .stamping(firstMinute))
+            .contains(" on 1 Jan,"))
     }
 
     @Test("a subject that names no found email is not read as one", arguments: [nil, "", "1042", "invoice/x/1", "invoice/1/2/3"])

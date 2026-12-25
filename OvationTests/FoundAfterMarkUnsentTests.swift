@@ -214,6 +214,13 @@ struct FoundAfterMarkUnsentTests {
         let invoice = try Self.reread(id, in: container)
         #expect(invoice.wasFoundWithoutItsCharges)
         #expect(invoice.correction == nil)
+        func said(on day: String) throws -> String? {
+            InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                   today: try #require(BusinessCalendar.day(forKey: day)), documentsRoot: nil)
+                .foundWithoutItsCharges?.says
+        }
+        #expect(try said(on: "2026-12-31")?.contains("it did go out on 12 Nov. ") == true)
+        #expect(try said(on: "2027-01-01")?.contains("it did go out on 12 Nov 2026. ") == true)
 
         let context = ModelContext(container)
         let writing = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
@@ -322,7 +329,8 @@ struct FoundAfterMarkUnsentTests {
             return asks.count > asksBeforeItIsFound ? Self.foundAt : nil
         }, gmail: gmail)
 
-        #expect(outcome == .refused(FoundNotRecorded.band(number: 1_123, foundAt: Self.foundAt)))
+        #expect(outcome == .refused(FoundNotRecorded.band(number: 1_123, foundAt: Self.foundAt,
+                                                               readOn: .stamping(Self.begun))))
         #expect(!asks.gmailWasReached)
         #expect(try Self.reread(id, in: container).sentStatus == .notSent)
     }

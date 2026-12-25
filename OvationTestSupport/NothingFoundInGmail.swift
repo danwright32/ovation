@@ -4,6 +4,71 @@ import SwiftData
 @testable import Ovation
 #endif
 
+private let noDayIsRead = BusinessDate.stamping(Date(timeIntervalSince1970: 0))
+
+struct TheDiskIsFull: LocalizedError {
+    var errorDescription: String? { "the disk is full" }
+}
+
+extension FoundNotRecorded {
+    var sentence: String { sentence(because: TheDiskIsFull(), readOn: .stamping(foundAt)) }
+}
+
+extension InvoiceListSource {
+    convenience init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date) {
+        self.init(read: read, problems: problems, sendsUnderWay: SendsUnderWay(), now: now)
+    }
+
+    convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date,
+                     sendingAddress: @escaping () -> String? = { nil }) {
+        self.init(over: container, problems: problems, sendsUnderWay: SendsUnderWay(), now: now,
+                  sendingAddress: sendingAddress)
+    }
+}
+
+extension InvoiceLineWriter {
+    func addLine(ofType typeID: PersistentIdentifier, amount: Money, to invoiceID: PersistentIdentifier,
+                 on day: BusinessDate) async throws {
+        try await addLine(ofType: typeID, amount: amount, to: invoiceID, on: day, foundNotRecorded: { _, _ in nil })
+    }
+
+    func editLine(_ lineID: PersistentIdentifier, summary: String, hours: Hours?, unitAmount: Money,
+                  on day: BusinessDate) async throws {
+        try await editLine(lineID, summary: summary, hours: hours, unitAmount: unitAmount, on: day,
+                           foundNotRecorded: { _, _ in nil })
+    }
+
+    func removeLine(_ lineID: PersistentIdentifier, on day: BusinessDate) async throws {
+        try await removeLine(lineID, on: day, foundNotRecorded: { _, _ in nil })
+    }
+}
+
+extension ShootTimesWriter {
+    func setStart(_ time: ClockTime?, on shootID: PersistentIdentifier, on day: BusinessDate) async throws {
+        try await setStart(time, on: shootID, on: day, foundNotRecorded: { _, _ in nil })
+    }
+
+    func setEnd(_ time: ClockTime?, on shootID: PersistentIdentifier, on day: BusinessDate) async throws {
+        try await setEnd(time, on: shootID, on: day, foundNotRecorded: { _, _ in nil })
+    }
+
+    func moveShoot(_ shootID: PersistentIdentifier, to day: BusinessDate, on today: BusinessDate) async throws {
+        try await moveShoot(shootID, to: day, on: today, foundNotRecorded: { _, _ in nil })
+    }
+}
+
+extension InvoiceDueDateWriter {
+    func setDueDate(_ due: BusinessDate, on invoiceID: PersistentIdentifier) async throws {
+        try await setDueDate(due, on: invoiceID, on: noDayIsRead, foundNotRecorded: { _, _ in nil })
+    }
+}
+
+extension FromScratchDrafter {
+    func apply(_ change: FromScratchChange, to invoiceID: PersistentIdentifier) async throws {
+        try await apply(change, to: invoiceID, on: noDayIsRead, foundNotRecorded: { _, _ in nil })
+    }
+}
+
 extension InvoiceCloser {
     func cancel(_ invoiceID: PersistentIdentifier, reason: String, money: CancelledInvoiceMoney? = nil,
                 on day: BusinessDate, now: Date) async throws {
@@ -30,13 +95,13 @@ extension CancelInvoice {
 
 extension SendSettler {
     func markNotSent(_ invoiceID: PersistentIdentifier) async throws {
-        try await markNotSent(invoiceID, foundNotRecorded: { _, _ in nil })
+        try await markNotSent(invoiceID, on: noDayIsRead, foundNotRecorded: { _, _ in nil })
     }
 }
 
 extension CorrectionSender {
     func itDidNotGoOut(_ invoiceID: PersistentIdentifier) async throws {
-        try await itDidNotGoOut(invoiceID, foundNotRecorded: { _, _ in nil })
+        try await itDidNotGoOut(invoiceID, on: noDayIsRead, foundNotRecorded: { _, _ in nil })
     }
 }
 
@@ -53,7 +118,7 @@ extension DraftChargesWriter {
 
 extension InvoiceDiscountWriter {
     func setDiscount(_ discount: Discount?, on invoiceID: PersistentIdentifier) async throws {
-        try await setDiscount(discount, on: invoiceID, foundNotRecorded: { _, _ in nil })
+        try await setDiscount(discount, on: invoiceID, on: noDayIsRead, foundNotRecorded: { _, _ in nil })
     }
 }
 
@@ -68,7 +133,7 @@ extension InvoiceReferralCreditWriter {
 }
 
 extension InvoiceEditCommand.Open {
-    init(_ invoice: Invoice) { self.init(invoice, gmailShowsItWentAt: nil) }
+    init(_ invoice: Invoice) { self.init(invoice, gmailShowsItWentAt: nil, readOn: noDayIsRead) }
 }
 
 extension CancellationRefusal {
@@ -78,5 +143,7 @@ extension CancellationRefusal {
 }
 
 extension Invoice {
-    var whyItIsNotADraftToDelete: DraftDeletionRefusal? { whyItIsNotADraftToDelete(gmailShowsItWentAt: nil) }
+    var whyItIsNotADraftToDelete: DraftDeletionRefusal? {
+        whyItIsNotADraftToDelete(gmailShowsItWentAt: nil, readOn: noDayIsRead)
+    }
 }

@@ -111,7 +111,7 @@ enum CancellationRefusal: Error, Equatable {
         if let closure = invoice.closure {
             return .alreadyClosed(on: closure.closedOn.dayKey)
         }
-        if let went = invoice.whyItIsHeldAsSent(foundAt: found) { return .gmailShowsItWent(went) }
+        if let went = invoice.whyItIsHeldAsSent(foundAt: found, readOn: .stamping(now)) { return .gmailShowsItWent(went) }
 
         // ASKED BEFORE EVERY OTHER RULE, because a correction that is not settled
         // makes the invoice's charges provisional: an answer about money or the tax
@@ -263,9 +263,9 @@ extension Invoice {
     ///
     /// ONE ANSWER, read by the writer and by the Edit menu's entry, so the entry is
     /// never offered on an invoice the write would refuse.
-    func whyItIsNotADraftToDelete(gmailShowsItWentAt found: Date?) -> DraftDeletionRefusal? {
+    func whyItIsNotADraftToDelete(gmailShowsItWentAt found: Date?, readOn today: BusinessDate) -> DraftDeletionRefusal? {
         if let closure { return .alreadyClosed(on: closure.closedOn.dayKey) }
-        if let went = whyItIsHeldAsSent(foundAt: found) { return .gmailShowsItWent(went) }
+        if let went = whyItIsHeldAsSent(foundAt: found, readOn: today) { return .gmailShowsItWent(went) }
         switch sentStatus {
         case .notSent: break
         case .sent: return .sent
@@ -544,7 +544,7 @@ actor InvoiceCloser {
                 throw DraftDeletionRefusal.noSuchInvoice
             }
             let found = await foundNotRecorded(.invoice, invoice.id)
-            if let refusal = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: found) { throw refusal }
+            if let refusal = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: found, readOn: day) { throw refusal }
 
             switch Self.fault(in: money, paid: invoice.amountPaid) {
             case .unanswered(let paid): throw DraftDeletionRefusal.moneyIsNotAccountedFor(paid: paid)

@@ -196,6 +196,16 @@ enum BusinessCalendar {
         shortDate(day).map { $0.split(separator: " ").prefix(2).joined(separator: " ") }
     }
 
+    static func dayInASentence(_ moment: Date, readOn today: BusinessDate) -> String? {
+        let day = BusinessDate.stamping(moment)
+        return year(for: moment) == year(forDayKey: today.dayKey) ? dayAndMonth(day) : shortDate(day)
+    }
+
+    static func startOfNextYear(ifStillIn moment: Date, at now: Date) -> Date? {
+        guard year(for: moment) == year(for: now) else { return nil }
+        return startOfDay(forDayKey: "\(year(for: now) + 1)-01-01")
+    }
+
     private static let shortMonthNames = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun",
         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
