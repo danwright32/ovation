@@ -1,35 +1,11 @@
-// ovation#1172. The built side of the referral credit correction design score, against
-// docs/design/settled/correction-referral-credit.html:
-//
-//     bash scripts/design-score.sh correction-referral-credit
-//
-// THE CHROMES ARE PICTURES OF THE DESIGN'S OWN FRAMES. The round drew on two captured
-// pages, the review and send sheet's window and the invoice window, and a SwiftUI
-// snapshot can only draw a picture's chrome, so CorrectionReferralCredit/
-// chrome-picture.mjs draws f1 and f2 with each slot emptied, and writes built-f1.json
-// and built-f2.json beside them. CorrectionReferralCredit/settled.json is the round's
-// own spec, kept beside them unchanged; the first test below holds them to one fixture
-// and width.
-//
-// WHAT IS DRAWN IS THE APP'S OWN: invoice 1042 with three referral hours spent on it
-// before it went out, corrected by taking the Dress rehearsal off, as the fixture says.
-// f1 is the review sheet `InvoiceReviewer.openCorrection` opens for it, floated over the
-// window as `ShellView` floats it; f2 is the invoice screen once that correction's send
-// was begun and Gmail never answered, with It went out's question open over it.
-//
-// Every decision of this design is proved elsewhere (`CorrectionReviewTests`), so the
-// score's decision half has nothing to check here, and the picture half is the score.
-//
-// TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so the
-// picture half of a screen made of words cannot reach 100% however it is built.
 import Foundation
+import PDFKit
 import SwiftData
 import SwiftUI
 import Testing
 import ViewInspector
 @testable import Ovation
 
-/// The round's committed data, the same file the settled design's builder draws.
 struct CorrectionReferralCreditFixture: Decodable {
     struct Sheet: Decodable { let to: [String] }
     struct Message: Decodable {
@@ -40,6 +16,8 @@ struct CorrectionReferralCreditFixture: Decodable {
         let closing: String
     }
     struct WentOut: Decodable { let settled: String }
+    struct Credit: Decodable { let hoursBack: String }
+    struct Dates: Decodable { let due: String }
     let number: String
     let client: String
     let shootName: String
@@ -47,6 +25,8 @@ struct CorrectionReferralCreditFixture: Decodable {
     let sheet: Sheet
     let message: Message
     let wentOut: WentOut
+    let credit: Credit
+    let invoice: Dates
 }
 
 @MainActor
@@ -63,12 +43,11 @@ struct CorrectionReferralCreditDesignScoreTests {
     /// 20 May 2026, when the invoice first went out.
     private static let firstSentAt = now.addingTimeInterval(-8 * 86_400)
 
-    /// What the round's own spec says of its frames.
     @MainActor
     private struct Settled {
-        /// Each frame's id, the chrome it is drawn on and its width.
         let frames: [(id: String, chrome: String, width: Int)]
         let fixture: String
+        let checked: [String: [String]]
 
         init(beside spec: DesignScoreSpec) throws {
             let repository = spec.fixtureURL.deletingLastPathComponent()
@@ -82,6 +61,15 @@ struct CorrectionReferralCreditDesignScoreTests {
                 return (id, chrome, width)
             }
             fixture = try #require(read["fixture"] as? String)
+            var checked: [String: [String]] = [:]
+            for decision in try #require(read["decisions"] as? [[String: Any]])
+            where decision["verify"] as? String ?? "check" == "check" {
+                let id = try #require(decision["id"] as? String)
+                for frame in try #require(decision["frames"] as? [String], "\(id) names no frame") {
+                    checked[frame, default: []].append(id)
+                }
+            }
+            self.checked = checked
         }
     }
 
@@ -196,8 +184,7 @@ struct CorrectionReferralCreditDesignScoreTests {
             + fixture.message.closing
     }
 
-    private static func sheet(_ now: Corrected) throws -> AnyView {
-        let page = InvoicePage()
+    private static func sheet(_ now: Corrected, on page: InvoicePage) throws -> AnyView {
         try now.review.presenter.show(on: page)
         return AnyView(
             FloatingSheet(below: ShellView.titleBarHeight, dim: .deep, reach: .container, place: .centered,
@@ -255,7 +242,58 @@ struct CorrectionReferralCreditDesignScoreTests {
         )
     }
 
-    /// It went out's question, as `ShellView` builds it for the unsettled correction.
+    struct Said {
+        var message = ""
+        var sheet: [String] = []
+        var page = ""
+        var panel: [String] = []
+    }
+
+    private static func said(by sheet: AnyView, on page: InvoicePage) throws -> Said {
+        let drawn = try sheet.inspect().find(ReviewSheet.self)
+        let bytes = try #require(page.bytes, "the sheet was handed no page")
+        let words = try #require(PDFDocument(data: bytes)?.string, "the sheet's page could not be read")
+        return Said(message: try drawn.find(ViewType.TextEditor.self).input(),
+                    sheet: drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() },
+                    page: words.split(whereSeparator: \.isWhitespace).joined(separator: " "))
+    }
+
+    private static func said(by screen: InvoiceScreenView) throws -> Said {
+        Said(panel: try screen.inspect().find(AskingPanel.self).findAll(ViewType.Text.self)
+            .compactMap { try? $0.string() })
+    }
+
+    nonisolated static func checks(_ frame: String, _ said: Said,
+                                   _ fixture: CorrectionReferralCreditFixture) -> [DesignScoreCheck] {
+        func naming(_ words: [String], in places: [String]) -> [String] {
+            places.filter { place in words.contains { place.localizedCaseInsensitiveContains($0) } }
+        }
+        switch frame {
+        case "f1":
+            let saysTheHours = said.message.contains(fixture.message.credit)
+            let elsewhere = naming([fixture.credit.hoursBack, "referral balance"], in: said.sheet + [said.page])
+            let saysNothingIsDue = said.message.contains(fixture.message.figure.nothingDue)
+            let dated = !naming([fixture.invoice.due, "due by"], in: [said.message]).isEmpty
+            return [
+                DesignScoreCheck("D1", ok: saysTheHours && !said.page.isEmpty && elsewhere.isEmpty,
+                                 detail: "the message \(saysTheHours ? "says" : "does not say") the hours given back, the page "
+                                     + "\(said.page.isEmpty ? "could not be read" : "was read"), and \(elsewhere) says them too"),
+                DesignScoreCheck("D2", ok: saysNothingIsDue && !dated,
+                                 detail: "the message \(saysNothingIsDue ? "says" : "does not say") nothing is due and "
+                                     + "\(dated ? "names" : "does not name") a due date"),
+            ]
+        case "f2":
+            let credit = naming(["referral", "credit", "hours"], in: said.panel)
+            return [
+                DesignScoreCheck("D3", ok: said.panel.first == "Count the correction to invoice \(fixture.number)?"
+                                     && said.panel.contains(fixture.wentOut.settled) && credit.isEmpty,
+                                 detail: "the panel reads \(said.panel)"),
+            ]
+        default:
+            return []
+        }
+    }
+
     private static func wentOut(_ now: Corrected) throws -> AskingPanelContent {
         let facts = try #require(now.unsettled.correction, "the invoice was read with no correction")
         guard case .unsettled(let consequence) = facts.foot else {
@@ -264,7 +302,6 @@ struct CorrectionReferralCreditDesignScoreTests {
         return CorrectionAsking.wentOut(now.id, question: facts.wentOutQuestion, consequence: consequence).panel
     }
 
-    /// The invoice screen with the unsettled correction and It went out asking first.
     private static func invoiceScreen(_ now: Corrected) throws -> InvoiceScreenView {
         InvoiceScreenView(
             presenter: now.unsettled, close: {}, resend: { _ in },
@@ -314,6 +351,52 @@ struct CorrectionReferralCreditDesignScoreTests {
         }
     }
 
+    @Test("every decision the design checks is checked on the frame it names, passes on the screens as built, and fails alone once a screen says otherwise")
+    func checksEachDecisionOnItsFrame() async throws {
+        let spec = try DesignScoreSpec(Self.sheetSpecPath)
+        let fixture = try spec.fixture(CorrectionReferralCreditFixture.self)
+        let checked = try Settled(beside: spec).checked
+        try #require(checked == ["f1": ["D1", "D2"], "f2": ["D3"]], "the design checks \(checked)")
+        try await Self.withSettings { settings in
+            let now = try await Self.corrected(fixture, settings: settings)
+            let page = InvoicePage()
+            let sheet = try Self.said(by: Self.sheet(now, on: page), on: page)
+            let invoice = try Self.said(by: Self.invoiceScreen(now))
+            #expect(sheet.page.contains("Referral credit") && sheet.sheet.contains("Review and send"),
+                    "the page reads \(sheet.page) and the sheet \(sheet.sheet)")
+            for (frame, said) in [("f1", sheet), ("f2", invoice)] {
+                let checks = Self.checks(frame, said, fixture)
+                #expect(checks.map(\.id) == checked[frame])
+                for check in checks { #expect(check.ok, "\(check.id): \(check.detail)") }
+            }
+
+            func failing(_ frame: String, _ said: Said) -> [String] {
+                Self.checks(frame, said, fixture).filter { !$0.ok }.map(\.id)
+            }
+            func changed(_ said: Said, _ change: (inout Said) -> Void) -> Said {
+                var said = said
+                change(&said)
+                return said
+            }
+            let hours = "The other \(fixture.credit.hoursBack) hours are back in your referral balance."
+            #expect(failing("f1", changed(sheet) { $0.sheet.append(hours) }) == ["D1"])
+            #expect(failing("f1", changed(sheet) { $0.page += " " + hours }) == ["D1"])
+            #expect(failing("f1", changed(sheet) { $0.page = "" }) == ["D1"])
+            #expect(failing("f1", changed(sheet) {
+                $0.message = $0.message.replacingOccurrences(of: fixture.message.credit, with: "")
+            }) == ["D1"])
+            #expect(failing("f1", changed(sheet) {
+                $0.message = $0.message.replacingOccurrences(of: fixture.message.figure.nothingDue, with: "It now comes to $0.00.")
+            }) == ["D2"])
+            #expect(failing("f1", changed(sheet) { $0.message += " It is due by \(fixture.invoice.due)." }) == ["D2"])
+            #expect(failing("f2", changed(invoice) { $0.panel[0] = "Count this correction?" }) == ["D3"])
+            #expect(failing("f2", changed(invoice) { $0.panel.removeAll { $0 == fixture.wentOut.settled } }) == ["D3"])
+            #expect(failing("f2", changed(invoice) {
+                $0.panel.append("\(fixture.credit.hoursBack) hours of its referral credit go back.")
+            }) == ["D3"])
+        }
+    }
+
     @Test("the sheet is drawn over the live draft the design draws behind it, timed and priced, and over a draft waiting on its times once they are taken away")
     func drawsTheLiveScreenUnderTheSheet() async throws {
         let spec = try DesignScoreSpec(Self.sheetSpecPath)
@@ -326,7 +409,7 @@ struct CorrectionReferralCreditDesignScoreTests {
         #expect(Self.underTheSheet == drawn, "the score is drawn over a \(Self.underTheSheet) draft and the settled design draws a \(drawn) one")
         try await Self.withSettings { settings in
             let now = try await Self.corrected(fixture, settings: settings)
-            let sheet = try Self.sheet(now)
+            let sheet = try Self.sheet(now, on: InvoicePage())
             let timed = try CancelInvoiceDesignScoreTests.footWords(under: Self.sheet(
                 sheet, over: Self.draftUnderTheSheet(fixture, .timed), in: spec))
             #expect(timed.contains(fixture.client) && timed.contains("Preview images"),
@@ -351,7 +434,7 @@ struct CorrectionReferralCreditDesignScoreTests {
         try await Self.withSettings { settings in
             let now = try await Self.corrected(fixture, settings: settings)
             try DesignScoreCapture.render(
-                Self.sheet(try Self.sheet(now), over: Self.draftUnderTheSheet(fixture), in: spec),
+                Self.sheet(try Self.sheet(now, on: InvoicePage()), over: Self.draftUnderTheSheet(fixture), in: spec),
                 width: Int(spec.chromeSize.width), height: Int(spec.chromeSize.height), to: file)
         }
         let drawn = try Pixels(file)
@@ -386,24 +469,28 @@ struct CorrectionReferralCreditDesignScoreTests {
         let draft = try Self.draftUnderTheSheet(fixture)
         try await Self.withSettings { settings in
             let now = try await Self.corrected(fixture, settings: settings)
+            let page = InvoicePage()
+            let sheet = try Self.sheet(now, on: page)
+            let screen = try Self.invoiceScreen(now)
+            let said = ["sheet": try Self.said(by: sheet, on: page), "invoice": try Self.said(by: screen)]
 
             var unread: [String] = []
             try DesignScoreCapture.capture(
                 folder: folder,
                 build: "ReviewSheet for a correction over the InvoiceScreenView of a timed draft, and InvoiceScreenView with It went out asking",
                 view: { frame in
-                    do {
-                        switch chromes[frame] {
-                        case "sheet": return Self.sheet(try Self.sheet(now), over: draft, in: sheetSpec)
-                        case "invoice": return invoiceSpec.framed(try Self.invoiceScreen(now))
-                        default: unread.append("\(frame): no chrome named for it")
-                        }
-                    } catch {
-                        unread.append("\(frame): \(error)")
+                    switch chromes[frame] {
+                    case "sheet": return Self.sheet(sheet, over: draft, in: sheetSpec)
+                    case "invoice": return invoiceSpec.framed(screen)
+                    default:
+                        unread.append("\(frame): no chrome named for it")
+                        return sheetSpec.framed(Color.clear)
                     }
-                    return sheetSpec.framed(Color.clear)
                 },
-                checks: { _ in [] })
+                checks: { frame in
+                    guard let drawn = chromes[frame].flatMap({ said[$0] }) else { return [] }
+                    return Self.checks(frame, drawn, fixture)
+                })
             #expect(unread.isEmpty, "a frame could not be drawn: \(unread)")
         }
     }

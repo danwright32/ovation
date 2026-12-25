@@ -36,7 +36,7 @@
 <h2>Requirements</h2>
 <ul class="dr-requirements"><li id="req-11g" tabindex="-1"><strong>11g</strong> A correction is sent through the review and send sheet with the subject &quot;Corrected invoice N&quot;; once Gmail accepts it, its figures count and the invoice reads as any sent invoice, with Outstanding (ovation#952).</li><li id="req-11h" tabindex="-1"><strong>11h</strong> When Ovation began sending a correction and could not reach Gmail to see whether it went out, the invoice is read only, its band reads &quot;Correction to invoice N may have gone out on &lt;date&gt;; Ovation could not reach Gmail to see. Until it can, the client has either the version sent &lt;date&gt;, for &lt;total&gt;, or this one.&quot;, and its foot offers It did not go out and It went out, each asking first. Ovation also looks in Gmail&#x27;s Sent folder each time it opens and settles it by itself (ovation#952), through the same reader as 10a and under the same gate: until the sent match probe has met every pass mark on that Mac, the search settles nothing, the invoice stays as above, and only Dan&#x27;s two answers settle it.</li></ul>
 <h2>Decisions</h2>
-<ol class="dr-decisions"><li id="D1"><strong>D1</strong> The referral hours a correction gives back are said in the message to the client, which Dan reads and can edit before sending, and nowhere else on the sheet: no band, and no line on the invoice page. Round 1, 2026-12-18. Asked &quot;Where should the sheet say the hours given back?&quot;, Dan chose &quot;Message only&quot;. <span class="dr-how"><a href="#req-11g">Requirement 11g</a>. Proven by OvationTests/CorrectionReviewTests.swift: reviewOpensWithTheSettledMessage holds the whole message the sheet opens with, theMessageSaysTheHoursGoingBack holds the sentence where some of the credit stays and where none does, and theScreenAndTheSheetPriceTheCorrectionAlike holds it for every way a correction meets a credit.</span></li><li id="D2"><strong>D2</strong> A correction that comes to $0.00 says &quot;It now comes to $0.00, so nothing is due.&quot; in the message, with no due date. Round 2, 2026-12-18. Asked &quot;What should the message say when a correction comes to nothing?&quot;, Dan chose &quot;So nothing is due&quot;. <span class="dr-how"><a href="#req-11g">Requirement 11g</a>. Proven by OvationTests/CorrectionReviewTests.swift: theMessageSaysNothingIsDue holds the sentence, with and without money held, and reviewOpensWithTheSettledMessage holds it in the message the sheet opens with.</span></li><li id="D3"><strong>D3</strong> It went out asks &quot;Count the correction to invoice 1042?&quot; naming the new total and what is outstanding, and says nothing of the referral credit. Round 3, 2026-12-18. Asked &quot;Should It went out say the referral hours going back?&quot;, Dan chose &quot;Total and outstanding&quot;. <span class="dr-how"><a href="#req-11h">Requirement 11h</a>. Proven by OvationTests/CorrectionReviewTests.swift: anUnsettledSendMovesTheBankOnce holds the panel&#x27;s sentence, &quot;Its total becomes 0.00, with nothing outstanding.&quot;, for every way a correction meets a credit.</span></li></ol>
+<ol class="dr-decisions"><li id="D1"><strong>D1</strong> The referral hours a correction gives back are said in the message to the client, which Dan reads and can edit before sending, and nowhere else on the sheet: no band, and no line on the invoice page. Round 1, 2026-12-18. Asked &quot;Where should the sheet say the hours given back?&quot;, Dan chose &quot;Message only&quot;. <span class="dr-how"><a href="#req-11g">Requirement 11g</a>. Checked on f1: The sheet&#x27;s message says the referral credit is now 2.24 hours and the other 0.76 hours are back in the client&#x27;s referral balance, and no other word on the sheet, and none on the invoice page it shows, says any hours were given back.</span></li><li id="D2"><strong>D2</strong> A correction that comes to $0.00 says &quot;It now comes to $0.00, so nothing is due.&quot; in the message, with no due date. Round 2, 2026-12-18. Asked &quot;What should the message say when a correction comes to nothing?&quot;, Dan chose &quot;So nothing is due&quot;. <span class="dr-how"><a href="#req-11g">Requirement 11g</a>. Checked on f1: The sheet&#x27;s message says &quot;It now comes to $0.00, so nothing is due.&quot; and names no due date.</span></li><li id="D3"><strong>D3</strong> It went out asks &quot;Count the correction to invoice 1042?&quot; naming the new total and what is outstanding, and says nothing of the referral credit. Round 3, 2026-12-18. Asked &quot;Should It went out say the referral hours going back?&quot;, Dan chose &quot;Total and outstanding&quot;. <span class="dr-how"><a href="#req-11h">Requirement 11h</a>. Checked on f2: The panel is titled &quot;Count the correction to invoice 1042?&quot;, says &quot;Its total becomes 0.00, with nothing outstanding.&quot; and names neither the referral credit nor its hours.</span></li></ol>
 <h2>Exceptions Dan approved</h2>
 <p>None. A deliberate difference from this design is a new design round, or an exception Dan approves in his own words, recorded here.</p>
 <h2>Frames</h2>
@@ -62,24 +62,30 @@
    "decision": "The referral hours a correction gives back are said in the message to the client, which Dan reads and can edit before sending, and nowhere else on the sheet: no band, and no line on the invoice page",
    "why": "Round 1, 2026-12-18. Asked \"Where should the sheet say the hours given back?\", Dan chose \"Message only\".",
    "requirement": "11g",
-   "verify": "elsewhere",
-   "provenBy": "OvationTests/CorrectionReviewTests.swift: reviewOpensWithTheSettledMessage holds the whole message the sheet opens with, theMessageSaysTheHoursGoingBack holds the sentence where some of the credit stays and where none does, and theScreenAndTheSheetPriceTheCorrectionAlike holds it for every way a correction meets a credit"
+   "frames": [
+    "f1"
+   ],
+   "check": "The sheet's message says the referral credit is now 2.24 hours and the other 0.76 hours are back in the client's referral balance, and no other word on the sheet, and none on the invoice page it shows, says any hours were given back"
   },
   {
    "id": "D2",
    "decision": "A correction that comes to $0.00 says \"It now comes to $0.00, so nothing is due.\" in the message, with no due date",
    "why": "Round 2, 2026-12-18. Asked \"What should the message say when a correction comes to nothing?\", Dan chose \"So nothing is due\".",
    "requirement": "11g",
-   "verify": "elsewhere",
-   "provenBy": "OvationTests/CorrectionReviewTests.swift: theMessageSaysNothingIsDue holds the sentence, with and without money held, and reviewOpensWithTheSettledMessage holds it in the message the sheet opens with"
+   "frames": [
+    "f1"
+   ],
+   "check": "The sheet's message says \"It now comes to $0.00, so nothing is due.\" and names no due date"
   },
   {
    "id": "D3",
    "decision": "It went out asks \"Count the correction to invoice 1042?\" naming the new total and what is outstanding, and says nothing of the referral credit",
    "why": "Round 3, 2026-12-18. Asked \"Should It went out say the referral hours going back?\", Dan chose \"Total and outstanding\".",
    "requirement": "11h",
-   "verify": "elsewhere",
-   "provenBy": "OvationTests/CorrectionReviewTests.swift: anUnsettledSendMovesTheBankOnce holds the panel's sentence, \"Its total becomes 0.00, with nothing outstanding.\", for every way a correction meets a credit"
+   "frames": [
+    "f2"
+   ],
+   "check": "The panel is titled \"Count the correction to invoice 1042?\", says \"Its total becomes 0.00, with nothing outstanding.\" and names neither the referral credit nor its hours"
   }
  ]
 }
@@ -198,4 +204,4 @@ Array.prototype.forEach.call(document.querySelectorAll("iframe[data-frame]"), fu
 });
 </script>
 </body></html>
-<!-- design-settled sha256:529d123ab0b46054c331e6c0be460a7d15e600a417e1e35fee85fa175b3627a0 -->
+<!-- design-settled sha256:94e5034891cc324e8cb17682ba30633609022a0b47489277db748b80bcedca4e -->

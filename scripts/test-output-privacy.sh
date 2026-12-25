@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 168
+harness_begin "output privacy tests" 170
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1272,6 +1272,17 @@ check "the whole target check prints no identity from the file it refuses" \
     "$(leaks_in "$TARGET_OUT")" "clean"
 check "and it really did refuse, so the case reached the lines that name a file" \
     "$(printf '%s' "$TARGET_OUT" | grep -c 'REFUSED')" "1"
+
+PICTURE_TREE="$WORK/picture-tree"
+mkdir -p "$PICTURE_TREE/OvationHostedTests/DesignScore/ChromePicture" "$PICTURE_TREE/OvationHostedTests/DesignScore/Panel"
+cp OvationHostedTests/DesignScore/ChromePicture/window-corner.mjs "$PICTURE_TREE/OvationHostedTests/DesignScore/ChromePicture/"
+printf 'say("%s at %s", parseFloat(read) || 0);\n' "$CLIENT" "$VENUE" \
+    > "$PICTURE_TREE/OvationHostedTests/DesignScore/Panel/chrome-picture.mjs"
+PICTURE_OUT="$(OVATION_REPO_ROOT="$PICTURE_TREE" ./scripts/check-picture-reads.sh 2>&1)"
+check "the picture reads check prints no identity from the script it refuses" \
+    "$(leaks_in "$PICTURE_OUT")" "clean"
+check "and it really did refuse, so the case reached the lines that name a file" \
+    "$(printf '%s' "$PICTURE_OUT" | grep -c 'REFUSED')" "1"
 
 CLOCK_TREE="$WORK/clock-tree"
 mkdir -p "$CLOCK_TREE/Ovation/App" "$CLOCK_TREE/Ovation/Document"

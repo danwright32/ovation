@@ -497,7 +497,9 @@ gate_check check-design-shared-components.sh "a design file declares a second co
 # tools, vendored in vendor/design-rounds/, and on this Mac, which has the skill,
 # a copy that has fallen behind it is refused with the cp that refreshes it. It
 # has no unmeasured outcome, so it declares no code.
-gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, no score suite draws it, it draws the invoice screen itself or was made from an older invoice drawing, or a vendored design rounds tool is behind the skill."
+gate_check check-settled-designs.sh "a settled design was changed by hand, its decision map leaves a decision with no owner, no score suite draws it, its score has nothing to check or holds a decision or exception it cannot read, it draws the invoice screen itself or was made from an older invoice drawing, or a vendored design rounds tool is behind the skill."
+
+gate_check check-picture-reads.sh "a design score picture script records a figure in place of one it could not read."
 
 # ovation#102. The AppIcon catalog is DERIVED from icon/ovation-app-icon.png and
 # both are committed. Nothing asserted they were still in step, and both ways it

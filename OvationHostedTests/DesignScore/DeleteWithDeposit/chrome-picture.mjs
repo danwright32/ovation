@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { windowCorner } from "../ChromePicture/window-corner.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..", "..");
@@ -32,15 +33,13 @@ try {
     const at = {
       slot: boxOf(main),
       window: boxOf(win),
-      radius: parseFloat(getComputedStyle(win).borderTopLeftRadius),
+      corner: getComputedStyle(win).borderTopLeftRadius,
     };
     main.replaceChildren();
     return at;
   });
   if (!measured) throw new Error("the frame draws no veil in #mainslot, or no .win holds it, so there is no slot to measure");
-  if (!Number.isInteger(measured.radius)) {
-    throw new Error(`the window's corner radius reads ${measured.radius}, not a whole number of pixels a picture can name`);
-  }
+  const radius = windowCorner(measured.corner);
   for (const [name, box] of [["slot", measured.slot], ["window", measured.window]]) {
     if (box.some((n) => !Number.isInteger(n))) {
       throw new Error(`the ${name}'s box ${JSON.stringify(box)} is not on whole pixels, so a picture cannot name it`);
@@ -55,7 +54,7 @@ try {
       from: `frame ${frame} of docs/design/settled/delete-with-deposit.html, drawn by chrome-picture.mjs at ${width} wide with the round's panel and the window's main area emptied`,
       slot: measured.slot,
       window: measured.window,
-      windowRadius: measured.radius,
+      windowRadius: radius,
       width,
     },
     fixture: "fixture.json",
