@@ -443,9 +443,9 @@ struct InvoiceListPresenterTests {
         #expect(after.counted == before - 1)
     }
 
-    @Test("an invoice whose email could be either of two sends asks Which one went? among the sends to confirm, until it is settled",
+    @Test("an invoice whose email could be either of two sends asks Which went? among the sends to confirm, until it is settled",
           arguments: [Int64(0), 500])
-    func aSendThatCouldBeEitherAsksWhichOneWent(held: Int64) throws {
+    func aSendThatCouldBeEitherAsksWhichWent(held: Int64) throws {
         let context = try Self.store()
         let client = Self.client(context, "Alder Street Opera")
         let found = Self.invoice(context, for: client, shoot: Self.day(-18), due: Self.day(-4), number: 1037)
@@ -469,11 +469,11 @@ struct InvoiceListPresenterTests {
         let sends = found.unsentAnswers.map(\.id)
 
         let asked = list(couldBe: sends)
-        #expect(try row(asked).action == "Which one went?")
+        #expect(try row(asked).action == "Which went?")
         #expect(try row(asked).number == "1037")
         #expect(try row(asked).age == nil)
         #expect(try row(asked).cardLine == "To confirm")
-        #expect(asked.bands.first { $0.band == .sayWhetherItWasSent }?.rows.map(\.action) == ["Did it go?", "Which one went?"])
+        #expect(asked.bands.first { $0.band == .sayWhetherItWasSent }?.rows.map(\.action) == ["Did it go?", "Which went?"])
         #expect(asked.card.first { $0.label == "To confirm" }?.count == 2)
 
         for other in [[], [sends[0]], [sends[0], UUID()]] {
@@ -483,7 +483,7 @@ struct InvoiceListPresenterTests {
         }
 
         found.recordSendState(.sent(route: .foundInTheMailbox, at: Self.today.instant))
-        #expect(try row(list(couldBe: sends)).action != "Which one went?")
+        #expect(try row(list(couldBe: sends)).action != "Which went?")
         #expect(list(couldBe: sends).card.first { $0.label == "To confirm" }?.count == 1)
     }
 

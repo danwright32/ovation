@@ -368,16 +368,16 @@ final class InvoiceListPresenter {
         /// invoice foot's own word for sending it, so the two cannot drift apart.
         static let review = CorrectionFootWords.review
         static let didItGo = "Did it go?"
-        static let whichOneWent = "Which one went?"
+        static let whichWent = "Which went?"
 
         /// Every word, in one list, so what follows cannot be asked about a word
         /// nobody added to it (L41, L113).
         static let all = [send, remind, markCleared, useItHere,
-                          addDate, addHours, addTaxStatus, addALine, chooseAClient, review, didItGo, whichOneWent]
+                          addDate, addHours, addTaxStatus, addALine, chooseAClient, review, didItGo, whichWent]
 
         static func destination(of action: String, onADraftFromScratch: Bool) -> Destination? {
             switch action {
-            case addHours, addALine, review, didItGo, whichOneWent: return .theInvoiceScreen
+            case addHours, addALine, review, didItGo, whichWent: return .theInvoiceScreen
             case addDate, chooseAClient: return onADraftFromScratch ? .theInvoiceScreen : nil
             case send: return .theReviewSheet
             case remind: return .theReminderSheet
@@ -435,7 +435,7 @@ final class InvoiceListPresenter {
             number: invoice.sentStatus == .notSent && !wentUnrecorded
                 ? "draft" : invoice.number.map(String.init) ?? "draft",
             amount: amount(invoice),
-            action: standing.asksWhichSendWent ? Action.whichOneWent : wentUnrecorded ? nil
+            action: standing.asksWhichSendWent ? Action.whichWent : wentUnrecorded ? nil
                 : correctionWord(for: invoice) ?? action(for: invoice, band: band, isUnderWay: isUnderWay),
             age: correctionWord(for: invoice) == nil ? age(of: standing, in: band) : nil,
             shootNames: shoots.map(\.name),

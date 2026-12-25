@@ -38,9 +38,17 @@ struct WhichSendWentScreenTests {
                       subject: "Invoice 1042, Side by Side concert", recipients: ["office@cedarhillyo.example"])
     }
 
-    private static func show(documents: URL, in host: (ShellView) -> Void = { ViewHosting.host(view: $0) }) throws -> Shown {
+    private static func show(documents: URL, withoutAPDF: Bool = false,
+                             in host: (ShellView) -> Void = { ViewHosting.host(view: $0) }) throws -> Shown {
         let fixture = try WhichSendWentDesignScoreTests.fixture()
         let two = try TwoSendsMarkedUnsent(fixture, documents: documents)
+        if withoutAPDF {
+            let context = ModelContext(two.container)
+            let first = try #require(try context.fetch(FetchDescriptor<UnsentAnswer>()).first { $0.id == two.sends[0] })
+            #expect(first.document != nil)
+            first.document = nil
+            try context.save()
+        }
         let looked = two.foundAt.addingTimeInterval(3_600)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let found = FoundNotRecorded(email: .invoice, id: two.invoice, number: 1_042, client: nil, foundAt: two.foundAt)
@@ -171,7 +179,7 @@ struct WhichSendWentScreenTests {
         }
     }
 
-    @Test("the list's row asks Which one went?, says it to a screen reader, and pressing it opens the invoice")
+    @Test("the list's row asks Which went?, says it to a screen reader, and pressing it opens the invoice")
     func theRowOpensTheInvoice() async throws {
         try await WhichSendWentDesignScoreTests.withDocuments { documents in
             let shown = try Self.show(documents: documents)
@@ -180,8 +188,8 @@ struct WhichSendWentScreenTests {
             try await shown.shell.inspection.inspect { view in
                 let list = try view.find(InvoiceListView.self)
                 let row = try #require(try list.actualView().presenter.bands.flatMap(\.rows).first)
-                #expect(InvoiceListView.spoken(row).hasSuffix("invoice 1042, 691.36, Which one went?"))
-                try list.find(button: "Which one went?").tap()
+                #expect(InvoiceListView.spoken(row).hasSuffix("invoice 1042, 691.36, Which went?"))
+                try list.find(button: "Which went?").tap()
             }
             let seen = try await Self.wait(in: shown.shell) { $0.isOpen }
             #expect(seen.buttons.contains(Self.word))
@@ -307,6 +315,32 @@ struct WhichSendWentScreenTests {
             try row.find(button: Self.answer).tap()
         }
         #expect(chosen == 2)
+    }
+
+    @Test("a send that kept no PDF is offered in the panel without Open PDF, and choosing it makes the invoice sent with no PDF on its message")
+    func aSendWithNoPDFSettles() async throws {
+        try await WhichSendWentDesignScoreTests.withDocuments { documents in
+            let shown = try Self.show(documents: documents, withoutAPDF: true)
+            defer { ViewHosting.expel() }
+            _ = try await Self.open(shown)
+            try await Self.press(Self.word, in: shown.shell)
+            let rows = try await Self.wait(in: shown.shell) { $0.panel != nil }
+            #expect(rows.panel == ["Which one does the client have?",
+                                   "The 7:02 PM send, for 609.70", Self.answer,
+                                   "The 7:09 PM send, for 691.36", "Open PDF", Self.answer, "Cancel"])
+
+            try await Self.press(Self.answer, in: shown.shell)
+            _ = try await Self.wait(in: shown.shell) { $0.asking != nil }
+            try await Self.press(Self.answer, in: shown.shell)
+            _ = try await Self.wait(in: shown.shell) { $0.panel == nil && !$0.buttons.contains(Self.word) }
+
+            #expect(shown.told.sends == [shown.two.sends[0]])
+            let sent = try shown.two.stored()
+            #expect(sent.sentStatus.wasSent)
+            #expect(sent.everySentMessageRow.count == 1)
+            let message = try #require(sent.everySentMessageRow.first)
+            #expect(message.document == nil)
+        }
     }
 
     @Test("a real click on Say which one went opens the panel, and a real Escape closes it with nothing recorded")

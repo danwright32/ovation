@@ -67,10 +67,7 @@ struct InvoiceListView: View {
         width > 0 && OvationWindow.putsShootUnderneath(listWidth: width)
     }
 
-    /// The column widths, from the design record's own `--cols`. Named here once
-    /// so the header and every row are laid out by one declaration and cannot
-    /// drift apart (L553).
-    fileprivate enum Column {
+    enum Column {
         static let shootDate: CGFloat = 152
         static let number: CGFloat = 44
         static let amount: CGFloat = 88
@@ -434,8 +431,7 @@ struct InvoiceListLine: View {
         }
     }
 
-    /// The age and the action, at the end of the line.
-    private func end(_ row: InvoiceListPresenter.Row) -> some View {
+    func end(_ row: InvoiceListPresenter.Row) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 11) {
             if let age = row.age {
                 Text(age)
@@ -465,10 +461,6 @@ struct InvoiceListLine: View {
                            press: Self.press(action, on: row, open: open, review: review,
                                              remind: remind),
                            notYet: Self.notYet(action, on: row))
-                    // ON ONE LINE, WHATEVER THE WORD. A word wider than its column
-                    // runs left into the gap before the amount, as the design
-                    // record draws `Add tax status`, where wrapping it would make
-                    // its row taller than the rows around it.
                     .fixedSize()
             }
         }
