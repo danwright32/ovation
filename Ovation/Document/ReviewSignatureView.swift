@@ -22,14 +22,9 @@ struct ReviewSignaturePlace: View {
     /// is as long as Gmail holds it, and the sheet's Send must stay on the sheet.
     static let tallest: CGFloat = 132
 
-    /// How tall the line under the bars is, once a load has run long.
-    static let stillLoadingLine: CGFloat = 15
+    static let stillLoadingLine = OvationType.small.line
 
-    /// The least room a signature is given, in the smallest window with every band
-    /// drawn: what the bars and their still loading line take while it loads, so
-    /// the sheet needs no more room for a signature that arrived than for one
-    /// still being asked for, however long the asking runs.
-    static let smallest: CGFloat = 87
+    static let smallest = 72 + stillLoadingLine
 
     /// How much of a scrolled signature's foot fades while lines wait below.
     static let fade: CGFloat = 22
@@ -95,12 +90,11 @@ struct ReviewSignaturePlace: View {
     private var refusal: some View {
         HStack(alignment: .firstTextBaseline, spacing: 4) {
             Text(InvoiceMail.signatureDidNotLoad)
+                .typeFace(.signature)
                 .foregroundStyle(OvationPalette.refusal)
-            ActionWord(word: "Try again", style: .detail,
+            ActionWord(word: "Try again", style: .signature,
                        press: { review.tryLoadingSignatureAgain() }, treatment: .remedy)
         }
-        .typeFace(.detail)
-        .frame(minHeight: SignatureDrawing.unsized * SignatureDrawing.lineHeight)
         .padding(.top, 8)
         .padding(.bottom, 10)
     }
@@ -179,7 +173,7 @@ struct SignatureDrawing: View {
     static let unsized: CGFloat = 12.5
     static let scale = unsized / SignatureMarkup.unsizedText
     /// A line's height against its text size, as Gmail sets its messages.
-    static let lineHeight: CGFloat = 1.5
+    static let lineHeight: CGFloat = OvationType.signature.lineHeight
 
     /// Words Gmail colored keep their color. Words nobody colored take the
     /// sheet's own: its accent on a link, its ink where they are bold, as the
@@ -240,7 +234,8 @@ private struct SignatureLine: View {
             ForEach(Array(parts.enumerated()), id: \.offset) { _, part in
                 switch part {
                 case .words(let words):
-                    Text(words).lineSpacing(3)
+                    Text(words).designLine(tallestText * SignatureDrawing.lineHeight,
+                                           of: OvationType.signatureLine(size: tallestText))
                 case .picture(let asked, let held):
                     let size = Self.size(of: asked, holding: held)
                     // AT THE SIZE ASKED FOR, AND SMALLER ONLY WHERE THE BOX IS NARROWER

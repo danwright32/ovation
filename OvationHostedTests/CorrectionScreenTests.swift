@@ -1107,6 +1107,17 @@ struct CorrectionScreenTests {
             edited: { asked.edited += 1 })
     }
 
+    @Test("the line panel's refusal is set on the line the design draws a panel's refusal on, however long it is")
+    func theLinePanelsRefusalIsOnTheDesignsLine() async throws {
+        func height(_ refusal: String) async throws -> CGFloat {
+            DesignLineTests.height(try await Self.linePanel(try Self.world(), Asked(), refused: refusal))
+        }
+        let eleven = try await height(DesignLineTests.elevenLines)
+        let one = try await height(DesignLineTests.oneWord)
+        let designs = 10 * OvationType.dateRefusal.pitch
+        #expect(abs(eleven - one - designs) <= 1, "ten more lines are \(eleven - one) tall, and the design's \(designs)")
+    }
+
     @Test("the line panel says a refusal above its words, says when it is typed in, and never closes itself on Save or Remove")
     func theLinePanelWaitsAndSaysTheRefusal() async throws {
         let world = try Self.world()

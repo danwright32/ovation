@@ -1185,7 +1185,7 @@ struct NewInvoiceScreenTests {
         try OffscreenShot.capture(
             InvoiceListView(presenter: fixture.list, selected: .constant(nil),
                             open: { _ in }, settle: { _ in }, review: { _ in }),
-            size: CGSize(width: width, height: 560), scheme: .light, to: file)
+            size: CGSize(width: width, height: 560), scheme: .light, pixelsToAPoint: OffscreenShot.measuring, to: file)
 
         // The rule under the column header, then one under each row.
         let rules = try Self.rules(across: file)

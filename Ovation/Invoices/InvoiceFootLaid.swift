@@ -5,7 +5,7 @@ extension InvoiceScreenView {
         static let rule: CGFloat = 1
         static let above: CGFloat = 14
         static let below: CGFloat = 15
-        static let line: CGFloat = 14.5 * 1.55
+        static let line: CGFloat = OvationType.prominentAction.line
         static let gap: CGFloat = 16
         static let narrowGap: CGFloat = 12
         static let height: CGFloat = rule + above + line + below
