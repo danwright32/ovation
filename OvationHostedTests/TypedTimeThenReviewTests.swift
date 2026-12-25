@@ -67,7 +67,8 @@ struct TypedTimeThenReviewTests {
                 presenter: LaunchPresenter(store: store), store: store, now: { noon },
                 roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
                 shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
-                invoices: InvoiceListPresenter(invoices: [invoice], heldMoney: [:], today: today),
+                invoices: InvoiceListPresenter(invoices: [invoice], heldMoney: [:], today: today,
+                                               sendsUnderWay: [], foundNotRecorded: []),
                 openInvoice: { id in
                     let reader = ModelContext(container)
                     guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
@@ -99,7 +100,7 @@ struct TypedTimeThenReviewTests {
                 },
                 edits: edits,
                 reviewer: InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                          settingsFile: nil,
+                                          foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                                           makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                           loadSignature: HostedSignatures.loads,
                                           documentsRoot: nil, clock: { noon }))
