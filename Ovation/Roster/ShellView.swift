@@ -404,8 +404,8 @@ struct ShellView: View {
                  + "Close it before starting a new invoice."
         }
         if let asking = onScreen?.correctionAsking {
-            if asking.about == .markingTheInvoiceUnsent {
-                return "The \(InvoiceScreenView.markUnsent) panel is open. Close it before starting a new invoice."
+            if let panel = asking.nameWithNoCorrection {
+                return "The \(panel) panel is open. Close it before starting a new invoice."
             }
             return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."

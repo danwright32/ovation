@@ -447,6 +447,7 @@ final class InvoiceScreenPresenter {
         /// so clients that could not be read do not make a draft that has one look
         /// like a blank draft, which leaving the screen removes.
         let clientIsChosen: Bool
+        let clientIsFixed: Bool
         /// What the head says where the clients could not be read. It names what
         /// cannot be done here and points at the rail, where the failure itself is
         /// written, as the list's and the Clients screen's own such states do.
@@ -777,6 +778,7 @@ final class InvoiceScreenPresenter {
                     }
                 },
                 clientIsChosen: invoiceClient != nil,
+                clientIsFixed: invoice.firstSendMayHaveGone,
                 kinds: InvoiceKind.offered.map {
                     FromScratchHead.KindChoice(kind: $0, says: $0.exportLabel,
                                                isCurrent: $0 == invoice.kind)
@@ -1085,19 +1087,6 @@ final class InvoiceScreenPresenter {
         }
     }
 
-    /// What the head's state word says.
-    ///
-    /// AN UNSENT INVOICE IS A DRAFT HOWEVER FAR ALONG IT IS, which is PRD 46g and
-    /// ovation#364: a number means the client has it, not that one was reserved.
-    ///
-    /// AND A DRAFT HOLDING A NUMBER SAYS SO (ovation#411, Dan 2026-09-21). PRD 10c
-    /// gives a number back only while nothing was numbered after it, so an invoice
-    /// that took one at Review and was never sent holds it permanently until it is
-    /// sent or closed, and NOTHING anywhere said so: the list reads it as a draft
-    /// by design, which is right there and left the number with no surface at all.
-    /// Dan chose this screen over saying nothing and over reporting it only in the
-    /// year end reconciliation, because here the number is a fact about the thing
-    /// in front of him.
     private static func state(of invoice: Invoice, knowing firstSend: FirstSend?) -> String {
         guard !invoice.sentStatus.wasSent, firstSend == nil else {
             return invoice.number.map { "Invoice \($0)" } ?? "Draft"

@@ -158,7 +158,7 @@ struct LostFirstSendScreenTests {
         for word in Self.changesADraft { #expect(!before.buttons.contains(word)) }
 
         let recorder = SentFolderRecorder(modelContainer: world.container)
-        try await recorder.recordLooks(try await recorder.lostSendsToCheck(), at: Self.looked)
+        try await recorder.recordLooks(foundNothing: try await recorder.lostSendsToCheck(), couldNotTell: [], at: Self.looked)
         let after = try #require(shown.source.screen(for: world.id, footer: .fixed, launch: .beforeAnyFixture,
                                                      documentsRoot: nil)?.firstSend?.band(at: Self.looked))
         #expect(after.contains("today and did not find it."))
@@ -195,6 +195,25 @@ struct LostFirstSendScreenTests {
         try await Self.pressInThePanel("Cancel", in: shown.shell)
         for _ in 0..<300 where command.whyTheScreenIsBusy != nil { try await Task.sleep(nanoseconds: 10_000_000) }
         #expect(command.whyItCannotRun(container: world.container) == nil)
+    }
+
+    @Test("while Remove is asking about a draft's shoot, New invoice is refused naming that panel, never a correction")
+    func newInvoiceNamesTheRemoveShootPanel() async throws {
+        let world = try CorrectionScreenTests.world(paid: false, matinee: true)
+        try Self.lost(world)
+        try await SendSettler(modelContainer: world.container).markNotSent(world.id)
+        let command = NewInvoiceCommand()
+        let shown = try Self.show(world, newInvoice: command)
+        defer { ViewHosting.expel() }
+        _ = try await Self.openFromTheList(world, in: shown.shell)
+
+        try await Self.press("Remove", in: shown.shell)
+        let asked = try await Self.wait(in: shown.shell) { $0.asking != nil }
+        #expect(asked.asking?.actions.map(\.word) == ["Keep it", "Remove the shoot"])
+        for _ in 0..<300 where command.whyTheScreenIsBusy == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        #expect(command.whyItCannotRun(container: world.container)
+                == "The Remove shoot panel is open. Close it before starting a new invoice.")
     }
 
     @Test("Mark unsent asks first; Cancel changes nothing, and Mark unsent makes it a draft with Review")

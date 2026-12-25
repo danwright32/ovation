@@ -60,6 +60,7 @@ struct InvoiceChargesSchemaTests {
             "unsentAnswers": .identity("each send Dan said did not go, which belongs with the sends"),
             "chargesOfTheSend": .identity("what the page of a send under way charged, kept beside the charges and written only by the send"),
             "lastLookedForTheSendAt": .identity("when Gmail was last read for the send, which belongs with the send"),
+            "lastLookCouldNotTell": .identity("what that reading of Gmail showed, which belongs with the send"),
         ],
         "LineItem": [
             "id": .charges("Line.id"),

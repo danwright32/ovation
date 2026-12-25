@@ -122,7 +122,7 @@ struct LostFirstSendDesignScoreTests {
 
         func looked(at moment: Date) async throws {
             let recorder = SentFolderRecorder(modelContainer: container)
-            try await recorder.recordLooks(try await recorder.lostSendsToCheck(), at: moment)
+            try await recorder.recordLooks(foundNothing: try await recorder.lostSendsToCheck(), couldNotTell: [], at: moment)
         }
 
         func find(now: Date) async throws {

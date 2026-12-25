@@ -475,6 +475,7 @@ extension OvationSchemaV21 {
         var chargesOfTheSend: SendCharges?
 
         private(set) var lastLookedForTheSendAt: Date?
+        private(set) var lastLookCouldNotTell: Bool = false
 
         var issuingMessage: SentMessage? {
             orderedSentMessages.last { $0.kind.issuesTheInvoice }
@@ -657,6 +658,7 @@ extension OvationSchemaV21 {
             // marks the invoice changed.
             if notSentIsDansAnswer { notSentIsDansAnswer = false }
             if lastLookedForTheSendAt != nil { lastLookedForTheSendAt = nil }
+            if lastLookCouldNotTell { lastLookCouldNotTell = false }
             if status == .notSent {
                 taxStatusWhenSent = nil
             } else {
@@ -664,8 +666,9 @@ extension OvationSchemaV21 {
             }
         }
 
-        func recordLookForTheSend(at moment: Date) {
+        func recordLookForTheSend(at moment: Date, couldNotTell: Bool) {
             lastLookedForTheSendAt = moment
+            lastLookCouldNotTell = couldNotTell
         }
 
         func recordDansAnswerNotSent() {

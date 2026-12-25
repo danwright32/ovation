@@ -22,6 +22,7 @@ final class SendsUnderWay {
 enum FirstSendLook: Equatable, Hashable, Sendable {
     case notYet
     case foundNothing(at: Date)
+    case couldNotTell(at: Date)
     case numberShared
     case never
 
@@ -59,7 +60,8 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
     private static func look(for invoice: Invoice, begun: Date?, numbersShared: Set<Int64>) -> FirstSendLook {
         guard begun != nil else { return .never }
         if let number = invoice.number, numbersShared.contains(number) { return .numberShared }
-        return invoice.lastLookedForTheSendAt.map(FirstSendLook.foundNothing) ?? .notYet
+        return invoice.lastLookedForTheSendAt.map { invoice.lastLookCouldNotTell ? .couldNotTell(at: $0) : .foundNothing(at: $0) }
+            ?? .notYet
     }
 
     func band(at now: Date) -> String {
@@ -90,18 +92,30 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
             let carried = number.map { "the number \($0)" } ?? "its number"
             return " Another invoice also carries \(carried), so Ovation cannot tell from Gmail which of them an email "
                 + "was for, and is not looking for this one. It will look once the other invoice is canceled."
-        case .foundNothing(let looked) where now.timeIntervalSince(looked) > FirstSendLook.currentFor:
-            return " It last looked in Gmail's Sent folder on \(Self.day(of: looked) ?? "an earlier day") and did not "
-                + "find it, and has not been able to look since. It tries again every hour" + marks
         case .foundNothing(let looked):
-            let day = BusinessCalendar.dayKey(for: looked) < BusinessCalendar.dayKey(for: now) ? "yesterday" : "today"
-            return " It last looked in Gmail's Sent folder at \(BusinessCalendar.timeOfDay(for: looked)) \(day) and did "
-                + "not find it. It looks again every hour" + marks
+            return lastLooked(at: looked, now: now, showing: "did not find it") + marks
+        case .couldNotTell(let looked):
+            return lastLooked(at: looked, now: now, showing: "could not tell whether the email is there")
+                + ". Check Gmail's Sent folder yourself."
         }
     }
 
+    private func lastLooked(at looked: Date, now: Date, showing what: String) -> String {
+        guard now.timeIntervalSince(looked) <= FirstSendLook.currentFor else {
+            return " It last looked in Gmail's Sent folder on \(Self.day(of: looked) ?? "an earlier day") and \(what), "
+                + "and has not been able to look since. It tries again every hour"
+        }
+        let day = BusinessCalendar.dayKey(for: looked) < BusinessCalendar.dayKey(for: now) ? "yesterday" : "today"
+        return " It last looked in Gmail's Sent folder at \(BusinessCalendar.timeOfDay(for: looked)) \(day) and \(what). "
+            + "It looks again every hour"
+    }
+
     func nextChangeOfWords(after now: Date) -> Date? {
-        guard case .foundNothing(let looked) = look else { return nil }
+        let looked: Date
+        switch look {
+        case .foundNothing(let at), .couldNotTell(let at): looked = at
+        case .notYet, .numberShared, .never: return nil
+        }
         let goesStale = looked.addingTimeInterval(FirstSendLook.currentFor + 1)
         guard goesStale > now else { return nil }
         let midnight = BusinessCalendar.day(1, after: .stamping(now))
@@ -115,9 +129,13 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
 }
 
 extension InvoiceSender {
-    func recordLooks(_ sends: [LostSendToCheck], at moment: Date, save: RecordSave? = nil) async throws {
-        let looked = sends.reduce(into: [PersistentIdentifier: SendAttempt]()) { found, lost in
-            if case .neverAnswered(let attempt) = lost.send { found[lost.invoice] = attempt }
+    func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date,
+                     save: RecordSave? = nil) async throws {
+        var looked: [PersistentIdentifier: (attempt: SendAttempt, couldNotTell: Bool)] = [:]
+        for (sends, couldNotTell) in [(foundNothing, false), (couldNotTell, true)] {
+            for lost in sends {
+                if case .neverAnswered(let attempt) = lost.send { looked[lost.invoice] = (attempt, couldNotTell) }
+            }
         }
         guard !looked.isEmpty else { return }
         let gate = MoneyWriteGates.gate(for: modelContainer)
@@ -125,9 +143,9 @@ extension InvoiceSender {
         defer { gate.unlock() }
         try modelContainer.saveUndoingOnFailure(using: save) { context in
             for invoice in try context.fetch(FetchDescriptor<Invoice>()) {
-                guard let attempt = looked[invoice.persistentModelID], invoice.sentStatus == .attempting(attempt)
+                guard let look = looked[invoice.persistentModelID], invoice.sentStatus == .attempting(look.attempt)
                 else { continue }
-                invoice.recordLookForTheSend(at: moment)
+                invoice.recordLookForTheSend(at: moment, couldNotTell: look.couldNotTell)
             }
             return {}
         }

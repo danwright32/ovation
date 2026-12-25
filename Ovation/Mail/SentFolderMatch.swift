@@ -133,6 +133,8 @@ enum SentMailDoubt: String, Equatable, Sendable, CaseIterable {
     case subjectNotKept = "a message names other shoots than the invoice does now, and what the send named was not kept"
     case severalCouldBeIt = "more than one message could be it"
     case couldBeAnotherSend = "another send waiting on Gmail could be the same message"
+
+    var cameFromReadingGmail: Bool { self != .unidentifiedNearby }
 }
 
 enum SentMailVerdict: Equatable, Sendable {

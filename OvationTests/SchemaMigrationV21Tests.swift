@@ -49,6 +49,7 @@ struct SchemaMigrationV21Tests {
             #expect(answer.foundAt == nil)
             #expect(invoice.chargesOfTheSend == nil)
             #expect(invoice.lastLookedForTheSendAt == nil)
+            #expect(!invoice.lastLookCouldNotTell)
             #expect(try context.fetchCount(FetchDescriptor<SendCharges>()) == 0)
         }
     }

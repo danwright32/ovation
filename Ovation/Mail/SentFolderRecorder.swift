@@ -4,7 +4,7 @@ import SwiftData
 protocol SentFolderRecording: Sendable {
     func everyEmailWaiting() async throws -> Set<WaitingEmail>
     func lostSendsToCheck() async throws -> [LostSendToCheck]
-    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws
+    func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws
     func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>, now: Date) async throws
         -> InvoiceSender.FoundOutcome
     func correctionsToCheck() async throws -> [CorrectionToCheck]
@@ -26,8 +26,9 @@ actor SentFolderRecorder: SentFolderRecording {
         try modelContainer.reading { try SendsWaitingOnGmail.firstSends(in: $0) }
     }
 
-    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
-        try await InvoiceSender(modelContainer: modelContainer).recordLooks(sends, at: moment)
+    func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
+        try await InvoiceSender(modelContainer: modelContainer)
+            .recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: moment)
     }
 
     func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,

@@ -40,6 +40,8 @@ extension Invoice {
         }
     }
 
+    var firstSendMayHaveGone: Bool { !firstSendsNeverHeardBack.isEmpty }
+
     var messageFoundInTheMailbox: SentMessage? {
         orderedSentMessages.last { $0.kind == .invoice && $0.establishedBy == .foundInTheMailbox }
     }

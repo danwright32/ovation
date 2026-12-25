@@ -883,7 +883,7 @@ struct InvoiceScreenView: View {
         VStack(alignment: .leading, spacing: 0) {
             headingRow
             times
-            if let head = presenter.fromScratch, head.clients == nil {
+            if let head = presenter.fromScratch, head.clients == nil, !head.clientIsFixed {
                 // SAID WHERE THE CLIENT IS CHOSEN, in the face a refused write is
                 // said in, and on its own lines beneath the heading: the heading's
                 // row has no room for a sentence at half the screen.
@@ -1738,7 +1738,9 @@ struct InvoiceScreenView: View {
         case .recordPayment, .paidInFull:
             return [payment?.refusedClearing.map { ($0, OvationPalette.soft) },
                     refusedResend.map { ($0, OvationPalette.soft) }].compactMap { $0 }
-        case .correction, .none, .markUnsent:
+        case .none, .markUnsent:
+            return [payment?.refusedClearing.map { ($0, OvationPalette.soft) }].compactMap { $0 }
+        case .correction:
             return []
         }
     }

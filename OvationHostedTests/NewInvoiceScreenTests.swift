@@ -246,6 +246,40 @@ struct NewInvoiceScreenTests {
         #expect(world.problems.open.isEmpty)
     }
 
+    @Test("a draft from scratch whose first send may have gone out shows its client as text, with the kind and the date still to choose")
+    func adraftThatMayHaveGoneShowsItsClientAsText() async throws {
+        let world = try Self.world()
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+        let id = try #require(world.command.asked)
+        try Self.choose(.client(world.clients[0]), on: screen)
+        try await world.writes.settled()
+        _ = try await Self.screen(in: world.shell, "the client never reached the screen") {
+            $0.presenter.client == "Gallery Nine"
+        }
+        #expect(try await Self.words(of: world.shell).buttons == ["Change", "Choose a kind", "Set the date of the work"])
+
+        let context = ModelContext(world.container)
+        let sending = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        sending.number = 1_042
+        sending.recordSendState(.attempting(SendAttempt(destination: ["accounts@gallerynine.example"],
+                                                        wasRedirected: false, renderSHA256: "abc",
+                                                        startedAt: Self.noon, document: nil)))
+        try context.save()
+        try await SendSettler(modelContainer: world.container).markNotSent(id)
+        let open = try #require(try await Self.current(in: world.shell))
+        try Self.choose(.kind(.licensing), on: open)
+        let kind = InvoiceKind.licensing.exportLabel
+        _ = try await Self.screen(in: world.shell, "the kind never reached the screen") {
+            $0.presenter.fromScratch?.kind == kind && $0.presenter.state.contains("1042")
+        }
+
+        let head = try await Self.words(of: world.shell)
+        #expect(head.words.contains("Gallery Nine"))
+        #expect(head.buttons == [kind, "Set the date of the work"])
+    }
+
     /// ovation#937. Through the shell the app builds, so the word in the empty
     /// client picker reaches the same move the rail's Clients entry makes.
     @Test("in a store with no clients, the client picker's way to the Clients screen takes the window there")

@@ -217,6 +217,11 @@ struct CorrectionAsking: Equatable {
                          about: .markingTheInvoiceUnsent, step: .asking)
     }
 
+    var nameWithNoCorrection: String? {
+        if about == .markingTheInvoiceUnsent { return InvoiceScreenView.markUnsent }
+        return onADraft ? "Remove shoot" : nil
+    }
+
     private var goAhead: [AskingPanelContent.Action] {
         switch about {
         case .discarding: return [.init(id: Press.discard.rawValue, word: "Discard it", look: .destructive)]

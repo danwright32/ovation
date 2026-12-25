@@ -326,8 +326,8 @@ actor FirstListAgain: SentFolderRecording {
 
     func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
-    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
-        try await real.recordLooks(sends, at: moment)
+    func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
+        try await real.recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: moment)
     }
 
     func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
@@ -366,8 +366,8 @@ actor Listing: SentFolderRecording {
 
     func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
-    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
-        try await real.recordLooks(sends, at: moment)
+    func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
+        try await real.recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: moment)
     }
 
     func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,

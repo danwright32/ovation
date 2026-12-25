@@ -186,7 +186,7 @@ struct FailedSaveTests {
                 let recorder = SentFolderRecorder(modelContainer: container)
                 let lost = try await recorder.lostSendsToCheck()
                 try #require(!lost.isEmpty)
-                try await recorder.recordLooks(lost, at: FailedSaveTests.noon)
+                try await recorder.recordLooks(foundNothing: lost, couldNotTell: [], at: FailedSaveTests.noon)
             case .draftFromScratch:
                 _ = try await FromScratchDrafter(modelContainer: container)
                     .draft(for: world.client, kind: .photography, workDay: nil, at: FailedSaveTests.rate,

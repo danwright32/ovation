@@ -182,7 +182,7 @@ struct SchemaFingerprintTests {
     static let whatVersionNineteenProducesToday = "fmTdg+UFAPe6S/nH99+/xzuU8lIonotAmkJefLo/9bo="
 
     static let whatVersionTwentyProducesToday = "IKeryYfMZ/x3AvBpQcV2EglK9LhO3D1PA7WOrt63jdo="
-    static let whatVersionTwentyOneProducesToday = "uGvVyZDKaJ0uQ2ud2V7PRXXjRn0jzgJapxnOyMeWhYk="
+    static let whatVersionTwentyOneProducesToday = "UCvslYDzBgc3zqS4IsfABMu7fgBI/YTWpw21f/5VtPQ="
 
     /// SPELLED OUT BECAUSE COCOA DOES NOT EXPORT IT TO SWIFT. `NSPersistentStore`
     /// declares this key in Objective-C only, so a Swift caller has to name the

@@ -79,6 +79,82 @@ struct LostFirstSendTests {
         #expect(lost.nextChangeOfWords(after: stale) == nil)
     }
 
+    @Test("after a look that could not tell, both say so, on the day it was, and send Dan to the folder; an old one says Ovation has not been able to look since")
+    func lookedAndCouldNotTell() throws {
+        let checkIt = " Check Gmail's Sent folder yourself. If it never went out, "
+        let lost = Self.lost(.couldNotTell(at: Self.looked))
+        let time = BusinessCalendar.timeOfDay(for: Self.looked)
+        let soon = Self.looked.addingTimeInterval(60)
+        let said = " It last looked in Gmail's Sent folder at \(time) today and could not tell whether the email is "
+            + "there. It looks again every hour." + checkIt
+        #expect(lost.band(at: soon)
+            == "Invoice 1042 may have gone out on 12 Nov; Ovation lost touch with Gmail before learning whether it went."
+                + said + "mark it unsent.")
+        #expect(lost.read(at: soon)
+            == "Ovation began sending invoice 1042, Cedar Hill Youth Orchestra, over an hour ago and lost touch with "
+                + "Gmail before learning whether it went out." + said + "open the invoice and mark it unsent.")
+
+        let midnight = try #require(BusinessCalendar.startOfDay(forDayKey: "2026-11-13"))
+        let late = Self.lost(.couldNotTell(at: midnight.addingTimeInterval(-1_200)))
+        #expect(late.band(at: midnight.addingTimeInterval(60)).contains("at 11:40 PM yesterday and could not tell"))
+        #expect(late.nextChangeOfWords(after: midnight.addingTimeInterval(-60)) == midnight)
+
+        let stale = Self.looked.addingTimeInterval(FirstSendLook.currentFor + 1)
+        #expect(!lost.band(at: stale.addingTimeInterval(-1)).contains("since"))
+        #expect(lost.band(at: stale).contains(" It last looked in Gmail's Sent folder on 12 Nov and could not tell "
+            + "whether the email is there, and has not been able to look since. It tries again every hour." + checkIt))
+        #expect(lost.nextChangeOfWords(after: Self.looked) == stale)
+    }
+
+    @Test("a look that could not tell records that it could not, a later look replaces it, and a failed read leaves it standing")
+    func alookThatCouldNotTellIsRecorded() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let two = Fixture.mailbox(["m1": Fixture.message("m1"), "m2": Fixture.message("m2")])
+        let nothing = FakeMailbox(ids: [], messages: [:])
+        let later = Self.looked.addingTimeInterval(3_600)
+
+        await Self.check(container, mailbox: nothing).pass()
+        await Self.check(container, mailbox: two, at: later).pass()
+        #expect(try Self.read(id, in: container)?.look == .couldNotTell(at: later))
+
+        for failure in [GmailReadFailure.unreachable, .answered(status: 503), .unreadable] {
+            await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:], searchFailure: failure),
+                             at: later.addingTimeInterval(60)).pass()
+            #expect(try Self.read(id, in: container)?.look == .couldNotTell(at: later))
+        }
+
+        let last = later.addingTimeInterval(3_600)
+        await Self.check(container, mailbox: nothing, at: last).pass()
+        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: last))
+
+        await Self.check(container, mailbox: two, at: last).pass()
+        try await Fixture.markUnsent(id, in: container)
+        #expect(try !Fixture.reread(id, in: container).lastLookCouldNotTell)
+        await Self.check(container, mailbox: two, at: last).pass()
+        #expect(try Fixture.reread(id, in: container).lastLookedForTheSendAt == nil)
+    }
+
+    @Test("a send Ovation could not judge without reading Gmail claims no look")
+    func adoubtWithoutALookIsNoLook() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, sentAt: Fixture.foundAt, subject: nil,
+                                   gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
+        nameless.establishedBy = .gmailAccepted
+        context.insert(nameless)
+        nameless.invoice = invoice
+        try context.save()
+        let mailbox = Fixture.mailbox(["m1": Fixture.message()])
+
+        await Self.check(container, mailbox: mailbox).pass()
+
+        #expect(await mailbox.queries.isEmpty)
+        #expect(try Self.read(id, in: container)?.look == .notYet)
+    }
+
     @Test("a number another open invoice carries is said, with what makes Ovation look, and canceling the other one changes the words")
     func anumberCarriedTwice() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -147,16 +223,16 @@ struct LostFirstSendTests {
         let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
         let recorder = SentFolderRecorder(modelContainer: container)
         let listed = try await recorder.lostSendsToCheck()
-        try await recorder.recordLooks(listed, at: Self.looked)
+        try await recorder.recordLooks(foundNothing: listed, couldNotTell: [], at: Self.looked)
         #expect(try Fixture.reread(id, in: container).lastLookedForTheSendAt == Self.looked)
 
         try await Fixture.markUnsent(id, in: container)
         #expect(try Fixture.reread(id, in: container).lastLookedForTheSendAt == nil)
-        try await recorder.recordLooks(listed, at: Self.looked)
+        try await recorder.recordLooks(foundNothing: listed, couldNotTell: [], at: Self.looked)
         #expect(try Fixture.reread(id, in: container).lastLookedForTheSendAt == nil)
 
         try Fixture.sendAgain(id, .attempting(Fixture.attempt(from: Fixture.anHourOn)), in: container)
-        try await recorder.recordLooks(listed, at: Self.looked)
+        try await recorder.recordLooks(foundNothing: listed, couldNotTell: [], at: Self.looked)
         #expect(try Self.read(id, in: container)?.look == .notYet)
     }
 
@@ -341,9 +417,9 @@ actor RecorderThatCannotSave: SentFolderRecording {
     func correctionsToCheck() async throws -> [CorrectionToCheck] { try await real.correctionsToCheck() }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
 
-    func recordLooks(_ sends: [LostSendToCheck], at moment: Date) async throws {
+    func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
         try refuse()
-        try await real.recordLooks(sends, at: moment)
+        try await real.recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: moment)
     }
 
     func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,

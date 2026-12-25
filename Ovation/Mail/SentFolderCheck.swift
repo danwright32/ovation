@@ -103,7 +103,7 @@ final class SentFolderCheck {
             let looked = await look(for: firstSends, from: \.nextFirstSend, in: mailbox) { [recorder, now] in
                 try await recorder.settleSend($0, as: $1, weighedAgainst: $2, now: now()) != .nothingToSettle
             }
-            await recordLooks(looked.foundNothing)
+            await recordLooks(foundNothing: looked.foundNothing, couldNotTell: looked.couldNotTell)
             guard looked.reachedGmail else { return }
         }
         if hasPassed(.correction) {
@@ -132,7 +132,7 @@ final class SentFolderCheck {
     private func look<Send: SendLookedFor>(
         for sends: [Send], from next: ReferenceWritableKeyPath<SentFolderCheck, Int>, in mailbox: any GmailMailboxReading,
         settling settle: (Send, SentMailFound, Set<UUID>) async throws -> Bool
-    ) async -> (reachedGmail: Bool, foundNothing: [Send]) {
+    ) async -> (reachedGmail: Bool, foundNothing: [Send], couldNotTell: [Send]) {
         let moment = now()
         let ended = sends.filter { Self.hasEnded(begunAt: $0.mail.begunAt, now: moment, launchedAt: launchedAt) }
         var reachedGmail = true
@@ -148,6 +148,7 @@ final class SentFolderCheck {
             readings.append((send.mail, reading))
         }
         var foundNothing: [Send] = []
+        var couldNotTell: [Send] = []
         for (send, verdict) in zip(looked, SentFolderMatch.verdicts(for: readings)) {
             let (email, id) = (send.namedInProblemsAs.email, send.namedInProblemsAs.id)
             switch verdict {
@@ -157,18 +158,19 @@ final class SentFolderCheck {
             case .notInSent:
                 foundNothing.append(send)
                 clear(email, id, foundBetween: SentFolderMatch.window(from: send.mail.begunAt))
-            case .cannotTell, .gmailCouldNotBeRead, .mailboxUnreachable:
+            case .cannotTell(let doubt):
+                if doubt.cameFromReadingGmail { couldNotTell.append(send) }
+            case .gmailCouldNotBeRead, .mailboxUnreachable:
                 break
             }
         }
-        return (reachedGmail, foundNothing)
+        return (reachedGmail, foundNothing, couldNotTell)
     }
 
-    private func recordLooks(_ foundNothing: [LostSendToCheck]) async {
-        let looked = foundNothing.filter(\.wasNeverAnswered)
-        guard !looked.isEmpty else { return }
+    private func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck]) async {
+        guard (foundNothing + couldNotTell).contains(where: \.wasNeverAnswered) else { return }
         do {
-            try await recorder.recordLooks(looked, at: now())
+            try await recorder.recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: now())
             say(.lookNotRecorded, nil, resolvedBecause: "a later look could be saved")
         } catch {
             say(.lookNotRecorded, Self.lookNotSavedSentence(reason: error.localizedDescription), resolvedBecause: "")

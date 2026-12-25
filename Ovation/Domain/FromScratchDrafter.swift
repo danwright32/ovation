@@ -84,6 +84,7 @@ enum FromScratchChangeRefusal: Error, Equatable, Sendable {
     case alreadySent
     case kindNotOffered
     case carriesTheClientsMoney
+    case mayHaveGoneToTheClient
 
     var sentence: String {
         switch self {
@@ -102,6 +103,9 @@ enum FromScratchChangeRefusal: Error, Equatable, Sendable {
         case .carriesTheClientsMoney:
             return "This invoice has the current client's money or credit on it. Take "
                 + "that off before choosing another client."
+        case .mayHaveGoneToTheClient:
+            return "This invoice may already have gone out to its client, so it cannot be put under "
+                + "another one."
         }
     }
 }
@@ -232,11 +236,11 @@ actor FromScratchDrafter {
                 guard let held = try context.fetch(FetchDescriptor<Client>())
                     .first(where: { $0.persistentModelID == clientID })
                 else { throw FromScratchChangeRefusal.clientNotHeld }
-                // Money and credit on a draft are the current client's, so they cannot
-                // follow the invoice to another one.
-                if let current, current.persistentModelID != clientID,
-                   !invoice.allocations.isEmpty || invoice.referralCredit != nil {
-                    throw FromScratchChangeRefusal.carriesTheClientsMoney
+                if let current, current.persistentModelID != clientID {
+                    if invoice.firstSendMayHaveGone { throw FromScratchChangeRefusal.mayHaveGoneToTheClient }
+                    if !invoice.allocations.isEmpty || invoice.referralCredit != nil {
+                        throw FromScratchChangeRefusal.carriesTheClientsMoney
+                    }
                 }
                 invoice.client = held
             case .kind(let kind):
