@@ -57,7 +57,7 @@ actor InvoiceSender {
     /// Nothing in the app passes it.
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String], foundNotRecorded: @escaping FirstSendFound,
+              approvedRecipients: [String], foundNotRecorded: @escaping SendFound,
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               beforeSavingAttempt: (@Sendable () async -> Void)? = nil) async -> InvoiceSendOutcome {
@@ -73,7 +73,7 @@ actor InvoiceSender {
 
     private func sendOnce(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String], foundNotRecorded: @escaping FirstSendFound,
+              approvedRecipients: [String], foundNotRecorded: @escaping SendFound,
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               beforeSavingAttempt: (@Sendable () async -> Void)?) async -> InvoiceSendOutcome {
@@ -85,8 +85,12 @@ actor InvoiceSender {
 
             // 1. THE REFUSALS, every one before anything is written.
             if let underway = Self.alreadyUnderway(invoice.sentStatus) { return .refused(underway) }
-            if let went = ReviewGate.refusal(toSendAgain: invoice, foundInGmailAt: await foundNotRecorded(invoice.id)) {
-                return .refused(went)
+            do {
+                if let went = try await invoice.whyItCannotGo(in: reading, foundNotRecorded: foundNotRecorded) {
+                    return .refused(went)
+                }
+            } catch {
+                return .refused("Ovation could not read its invoices (\(error.localizedDescription)), so nothing was sent.")
             }
             guard let number = invoice.number else {
                 return .refused("This invoice has no number yet, so nothing was sent.")
@@ -113,6 +117,7 @@ actor InvoiceSender {
             guard render.chargedUnder == invoice.taxStatusCharged else {
                 return .refused(InvoiceMail.taxStatusChanged)
             }
+            guard Self.stillSays(render, of: invoice, footer: footer) else { return .refused(InvoiceMail.invoiceChanged) }
             guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return .refused(InvoiceMail.emptyMessage)
             }
@@ -176,14 +181,13 @@ actor InvoiceSender {
                     if let underway = Self.alreadyUnderway(written.sentStatus) {
                         throw RecordNotWritten.underway(underway)
                     }
-                    if let went = ReviewGate.refusal(toSendAgain: written,
-                                                     foundInGmailAt: await foundNotRecorded(written.id)) {
+                    if let went = try await written.whyItCannotGo(in: context, foundNotRecorded: foundNotRecorded) {
                         throw RecordNotWritten.wentBefore(went)
                     }
-                    let page = try? InvoiceDocument(invoice: written, footer: footer)
-                    if let page, ReviewSession.fingerprint(of: page) == render.fingerprint {
-                        written.keepChargesOfTheSend(attempt, figures: render.figures, in: context)
+                    guard Self.stillSays(render, of: written, footer: footer) else {
+                        throw RecordNotWritten.wentBefore(InvoiceMail.invoiceChanged)
                     }
+                    written.keepChargesOfTheSend(attempt, figures: render.figures, in: context)
                     written.recordSendState(.attempting(attempt))
                     if let beforeSavingAttempt { await beforeSavingAttempt() }
                     return {}
@@ -226,6 +230,10 @@ actor InvoiceSender {
                                   recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
                                                   receipt: receipt, kept: kept, figures: render.figures))
         }
+    }
+
+    private static func stillSays(_ render: RenderedInvoice, of invoice: Invoice, footer: InvoiceFooter) -> Bool {
+        (try? InvoiceDocument(invoice: invoice, footer: footer)).map(ReviewSession.fingerprint) == render.fingerprint
     }
 
     /// The record of one message Gmail accepted, with the identifiers AS GMAIL
@@ -668,6 +676,15 @@ enum InvoiceMail {
     /// Said when the client's sales tax status changed after the page was rendered, so
     /// the attached page no longer says what the invoice would record (ovation#600).
     static let taxStatusChanged = "This client's sales tax status changed after this was opened, so nothing was sent. Close it and review it again."
+
+    static let invoiceChanged = "This invoice changed after this was opened, so nothing was sent. Close it and review it again."
+
+    static func shootAlreadyWent(_ shoot: String, on invoice: Int64?, foundAt: Date) -> String {
+        let day = BusinessCalendar.dayAndMonth(.stamping(foundAt)).map { " on \($0)" } ?? ""
+        return "This draft's shoot \(shoot) was billed on \(invoice.map { "invoice \($0)" } ?? "another invoice"), which "
+            + "Gmail's Sent folder shows went out\(day), so this draft can't be sent yet. Ovation could not record that "
+            + "send and tries again every hour."
+    }
 
     /// What the sheet says once Gmail accepted. Built as a String, because a SwiftUI
     /// Text interpolating an integer groups it, and "invoice 1,123" names nothing issued.

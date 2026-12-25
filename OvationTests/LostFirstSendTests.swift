@@ -135,6 +135,69 @@ struct LostFirstSendTests {
         #expect(try Fixture.reread(id, in: container).lastLookedForTheSendAt == nil)
     }
 
+    @Test("a send Gmail shows, which another send could still be, is a look that could not tell")
+    func arefusedSettleIsALook() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let recorder = RecorderThatCannotSave(container)
+        await recorder.settleNothing()
+
+        await Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]), recorder: recorder).pass()
+
+        #expect(try Self.read(id, in: container)?.look == .couldNotTell(at: Self.looked))
+    }
+
+    @Test("a look Gmail answered with an error, or with nothing Ovation could read, is said with why, and clears once Gmail is read or nothing is left to look for",
+          arguments: [(GmailReadFailure.answered(status: 503), "Gmail answered Ovation's look in its Sent folder with an error (503)", true),
+                      (.unreadable, "Ovation could not read Gmail's answer to its look in the Sent folder", false)])
+    func alookGmailWouldNotAnswerIsSaid(failure: GmailReadFailure, begins: String, readLater: Bool) async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let problems = Self.problems()
+        func pass(_ mailbox: FakeMailbox) async { await Self.check(container, mailbox: mailbox, problems: problems).pass() }
+        let failing = FakeMailbox(ids: [], messages: [:], searchFailure: failure)
+
+        await pass(failing)
+        #expect(problems.open.map(\.shortName) == ["Gmail not read"])
+        #expect(problems.open.map(\.sentence) == [begins + ", so an email it lost touch with may have gone out without "
+            + "Ovation knowing. It tries again every hour."])
+
+        await pass(FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable))
+        #expect(problems.open.map(\.shortName) == ["Gmail not read"])
+
+        if readLater {
+            await pass(FakeMailbox(ids: [], messages: [:]))
+        } else {
+            try Fixture.cancel(id, in: container)
+            await pass(failing)
+        }
+        #expect(problems.open.isEmpty)
+    }
+
+    @Test("a send whose Send not recorded clears because Gmail no longer shows it is Send unconfirmed again at once")
+    func aclearedFindIsUnconfirmedAtOnce() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        _ = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let problems = Self.problems()
+        await Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]),
+                         recorder: RecorderThatCannotSave(container), problems: problems).pass()
+        let found = try #require(problems.open.first { $0.kind == .foundSendNotRecorded })
+        let (slept, asleep) = AsyncStream.makeStream(of: Void.self)
+        let watching = UnconfirmedSends(over: container, problems: problems, now: { Self.looked }, sleep: { _ in
+            asleep.yield()
+            try await Task.sleep(for: .seconds(86_400))
+        })
+        defer { watching.stop() }
+        var sleeps = slept.makeAsyncIterator()
+        _ = await sleeps.next()
+        #expect(problems.open.map(\.shortName) == ["Send not recorded"])
+
+        _ = problems.resolve(found.id, because: "Gmail no longer shows it", now: Self.looked)
+        for _ in 0..<2_000 where problems.open.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+
+        #expect(problems.open.map(\.shortName) == ["Send unconfirmed"])
+    }
+
     @Test("a send Ovation could not judge without reading Gmail claims no look")
     func adoubtWithoutALookIsNoLook() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -333,9 +396,9 @@ struct LostFirstSendTests {
 
         #expect(problems.open.map(\.shortName) == ["Send not recorded"])
         #expect(problems.open.map(\.sentence) == ["Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, "
-            + "went out on 12 Nov, but Ovation could not record it as sent. It tries again every hour."])
-        #expect(problems.open.firstSendFoundNotRecorded(for: invoice.id) == Fixture.foundAt)
-        #expect(problems.open.firstSendFoundNotRecorded(for: UUID()) == nil)
+            + "went out on 12 Nov, but Ovation could not record it as sent (the disk is full). It tries again every hour."])
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice.id) == Fixture.foundAt)
+        #expect(problems.open.foundNotRecorded(.invoice, for: UUID()) == nil)
         #expect(FoundNotRecorded.band(number: 1_123, foundAt: Fixture.foundAt) == "Gmail's Sent folder shows invoice "
             + "1123 went out on 12 Nov, but Ovation could not record it as sent. It tries again every hour.")
 

@@ -30,7 +30,7 @@
 #   0  every mark met
 #   1  a mark missed, which wins over a short case count
 #   2  UNMEASURED: every mark that could be judged was met, but a case count or the draft
-#      control is short, or a reminder or copy could not be judged. Not a pass
+#      control is short, or an email of any kind could not be judged. Not a pass
 #   3  could not run: Gmail could not be read, there is no sign in, or the probe did not build,
 #      so nothing was judged
 #   4  used wrongly: an argument is missing or malformed, or a run over a stand in names no

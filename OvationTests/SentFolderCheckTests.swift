@@ -52,11 +52,11 @@ struct SentFolderCheckTests {
         let check = Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]),
                                recorder: RecorderThatCannotSave(container), problems: problems)
         await check.pass()
-        #expect(problems.open.firstSendFoundNotRecorded(for: invoice) == Fixture.foundAt)
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice) == Fixture.foundAt)
 
         _ = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
         await check.pass()
-        #expect(problems.open.firstSendFoundNotRecorded(for: invoice) == Fixture.foundAt)
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice) == Fixture.foundAt)
 
         try Fixture.cancel(id, in: container)
         await check.pass()

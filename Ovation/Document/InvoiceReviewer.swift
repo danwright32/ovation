@@ -34,7 +34,7 @@ final class InvoiceReviewer {
     private let saveRecord: InvoiceSender.RecordSave?
     private let saveCorrection: CorrectionSender.SettleSave?
     private let documentsRoot: URL?
-    private let foundNotRecorded: FirstSendFound
+    private let foundNotRecorded: SendFound
 
     /// - Parameters:
     ///   - settingsFile: where the sending settings live, or nil in a build that must never
@@ -58,7 +58,7 @@ final class InvoiceReviewer {
     typealias MakeSender = @MainActor (SendingSettings, MessageSignature) async -> Result<SendingRoute, SenderUnavailable>
 
     init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
-         launch: @escaping () -> LaunchCutoff, foundNotRecorded: @escaping FirstSendFound, settingsFile: URL?,
+         launch: @escaping () -> LaunchCutoff, foundNotRecorded: @escaping SendFound, settingsFile: URL?,
          makeSender: @escaping MakeSender,
          loadSignature: @escaping SignatureLoad,
          everySecond: @escaping SignatureTick = InvoiceReview.everyRealSecond,
@@ -95,9 +95,14 @@ final class InvoiceReviewer {
         if let kind, let refusal = kind.refusal(for: invoice) {
             return .failure(.cannotSendAgain(refusal))
         }
-        if kind == nil,
-           let went = ReviewGate.refusal(toSendAgain: invoice, foundInGmailAt: foundNotRecorded(invoice.id)) {
-            return .failure(.foundInGmail(went))
+        if kind == nil {
+            do {
+                if let went = try await invoice.whyItCannotGo(in: container.mainContext, foundNotRecorded: foundNotRecorded) {
+                    return .failure(.foundInGmail(went))
+                }
+            } catch {
+                return .failure(.couldNotRender("its shoots could not be checked against other invoices"))
+            }
         }
         var taken: Int64?
         if kind == nil, invoice.number == nil {
@@ -253,7 +258,8 @@ final class InvoiceReviewer {
     /// correction goes back to unsent and the invoice stays sent. Nil when done.
     func correctionDidNotGoOut(_ invoiceID: PersistentIdentifier) async -> String? {
         do {
-            try await CorrectionSender(modelContainer: container).itDidNotGoOut(invoiceID)
+            try await CorrectionSender(modelContainer: container)
+                .itDidNotGoOut(invoiceID, foundNotRecorded: foundNotRecorded)
             return nil
         } catch {
             return Self.notSettled(error)
@@ -274,6 +280,7 @@ final class InvoiceReviewer {
 
     private static func notSettled(_ error: any Error) -> String {
         if let refusal = error as? CorrectionSettleRefusal { return refusal.sentence }
+        if let went = error as? GmailShowsItWent { return went.sentence }
         return "\(CorrectionSender.sentence(for: error)) The correction is still unsettled, and nothing was changed."
     }
 
@@ -281,10 +288,13 @@ final class InvoiceReviewer {
     /// (ovation#471). Nil when it was done.
     func markNotSent(_ invoiceID: PersistentIdentifier) async -> String? {
         do {
-            try await SendSettler(modelContainer: container).markNotSent(invoiceID)
+            try await SendSettler(modelContainer: container)
+                .markNotSent(invoiceID, foundNotRecorded: foundNotRecorded)
             return nil
         } catch let refusal as SendSettleRefusal {
             return refusal.sentence
+        } catch let went as GmailShowsItWent {
+            return went.sentence
         } catch {
             return "The invoice could not be changed, so it is still unsettled: \(error.localizedDescription)"
         }

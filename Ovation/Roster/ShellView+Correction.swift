@@ -86,7 +86,7 @@ extension ShellView {
                 askAboutTheCorrection(.wentOut(invoice, question: facts.wentOutQuestion,
                                                consequence: consequence))
             }
-            controls.askDidNotGoOut = { askAboutTheCorrection(.didNotGoOut(invoice)) }
+            if facts.mayStillBeUnsent { controls.askDidNotGoOut = { askAboutTheCorrection(.didNotGoOut(invoice)) } }
         }
         return controls
     }

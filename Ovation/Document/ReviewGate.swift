@@ -17,10 +17,6 @@ import Foundation
 /// two surfaces (L118).
 enum ReviewGate {
 
-    nonisolated static func refusal(toSendAgain invoice: Invoice, foundInGmailAt found: Date?) -> String? {
-        found.map { FoundNotRecorded.band(number: invoice.number, foundAt: $0) }
-    }
-
     /// Why this invoice cannot be reviewed, or nil when it can.
     ///
     /// IT TAKES THE FOOTER, AND THERE IS NO OVERLOAD THAT DOES NOT (ovation#319).

@@ -2,13 +2,6 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#1002. The hourly Gmail check, whose first pass runs at launch, settling
-/// a correction whose send Ovation lost track of by finding it in Gmail's Sent
-/// folder with the correction's own search.
-///
-/// GMAIL IS A STAND IN answering each search by its query, so the invoice's search
-/// and the correction's cannot answer for each other. THE CLOCK IS INJECTED, so no
-/// case waits for real.
 @MainActor
 struct LostCorrectionSearchTests {
 
@@ -264,6 +257,41 @@ struct LostCorrectionSearchTests {
         await recorder.mend()
         await Self.check(world, Self.holdingTheCorrection(), recorder: recorder, problems: problems).pass()
         #expect(problems.open.isEmpty)
+        #expect(try world.reread(invoice).charges == sheet.charges)
+    }
+
+    @Test("while a correction Gmail shows went out is not recorded, the screen says so and It did not go out is refused, and It went out is not")
+    func afoundCorrectionIsNotPutBackToUnsent() async throws {
+        let (world, invoice, sheet) = try await Fixture.unsettled()
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        await Self.check(world, Self.holdingTheCorrection(), recorder: RecorderThatCannotSave(world.container),
+                         problems: problems).pass()
+        let day = try #require(BusinessCalendar.dayAndMonth(.stamping(Self.foundAt)))
+        let said = "Gmail's Sent folder shows the correction to invoice 1042 went out on \(day), but Ovation could not "
+            + "record it as sent. It tries again every hour."
+        let source = InvoiceListSource(over: world.container, problems: problems, now: { Self.checkedAt })
+        defer { source.stop() }
+        let id = invoice.persistentModelID
+
+        let correcting = try #require(source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture,
+                                                    documentsRoot: nil)?.correction)
+        #expect(correcting.band == said)
+        #expect(!correcting.mayStillBeUnsent)
+        guard case .unsettled = correcting.foot else {
+            Issue.record("It went out is not offered: \(correcting.foot)")
+            return
+        }
+
+        let sender = CorrectionSender(modelContainer: world.container)
+        await #expect(throws: GmailShowsItWent(sentence: said)) {
+            try await sender.itDidNotGoOut(id, foundNotRecorded: problems.sendFound)
+        }
+        guard case .unconfirmed = try #require(try world.reread(invoice).correction).waiting else {
+            Issue.record("the correction was put back to unsent")
+            return
+        }
+
+        _ = try await sender.itWentOut(id, now: Self.checkedAt)
         #expect(try world.reread(invoice).charges == sheet.charges)
     }
 

@@ -3,6 +3,7 @@ import SwiftData
 
 extension ProblemKind {
     static let gmailCouldNotBeSetUp = ProblemKind("invoice-sent.gmail-could-not-be-set-up")
+    static let gmailCouldNotBeRead = ProblemKind("invoice-sent.gmail-could-not-be-read")
     static let sendCheckCouldNotReadInvoices = ProblemKind("invoice-sent.could-not-read-invoices")
     static let sendCouldNotBeDetermined = ProblemKind("invoice-sent.could-not-determine")
     static let sendWaitingOnGmailCheck = ProblemKind("invoice-sent.waiting-on-gmail-check")
@@ -35,6 +36,7 @@ final class SentFolderCheck {
     private var nextFirstSend = 0
     private var nextCorrection = 0
     private var nextResend = 0
+    private var looks = Looks()
     private var running: Task<Void, Never>?
 
     init(recorder: any SentFolderRecording, mailbox: @escaping Mailbox, problems: ProblemsStore,
@@ -99,6 +101,8 @@ final class SentFolderCheck {
         sayWhetherGmailCanBeSetUp(access)
         guard case .readable(let mailbox) = access else { return }
 
+        looks = Looks()
+        defer { sayWhetherGmailCouldBeRead() }
         if hasPassed(.firstSend) {
             let looked = await look(for: firstSends, from: \.nextFirstSend, in: mailbox) { [recorder, now] in
                 try await recorder.settleSend($0, as: $1, weighedAgainst: $2, now: now()) != .nothingToSettle
@@ -142,6 +146,7 @@ final class SentFolderCheck {
             let reading = await SentFolderMatch.read(send.mail, from: mailbox)
             guard reading != .stopped(.mailboxUnreachable) else {
                 reachedGmail = false
+                looks.reachedGmail = false
                 break
             }
             looked.append(send)
@@ -154,13 +159,21 @@ final class SentFolderCheck {
             switch verdict {
             case .found(let mail, let weighed):
                 await record(FoundNotRecorded(email: email, id: id, number: send.mail.number, client: send.client,
-                                              foundAt: mail.at)) { try await settle(send, mail, weighed) }
+                                              foundAt: mail.at)) {
+                    guard try await settle(send, mail, weighed) else {
+                        couldNotTell.append(send)
+                        return false
+                    }
+                    return true
+                }
             case .notInSent:
                 foundNothing.append(send)
                 clear(email, id, foundBetween: SentFolderMatch.window(from: send.mail.begunAt))
             case .cannotTell(let doubt):
                 if doubt.cameFromReadingGmail { couldNotTell.append(send) }
-            case .gmailCouldNotBeRead, .mailboxUnreachable:
+            case .gmailCouldNotBeRead(let status):
+                looks.unread = looks.unread ?? Self.couldNotBeReadSentence(status: status)
+            case .mailboxUnreachable:
                 break
             }
         }
@@ -181,7 +194,7 @@ final class SentFolderCheck {
         do {
             if try await saving() { clear(found.email, found.id) }
         } catch {
-            _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
+            _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence(because: error),
                                now: now(), ifOpenAndRead: .updateQuietly)
             guard let subject = found.unconfirmedSubject else { return }
             let unconfirmed = Problem.identity(kind: .sendUnconfirmed, subject: subject)
@@ -223,6 +236,16 @@ final class SentFolderCheck {
         say(.gmailCouldNotBeSetUp, sentence, resolvedBecause: "the Gmail sign in could be set up again")
     }
 
+    private struct Looks {
+        var reachedGmail = true
+        var unread: String?
+    }
+
+    private func sayWhetherGmailCouldBeRead() {
+        guard looks.unread != nil || looks.reachedGmail else { return }
+        say(.gmailCouldNotBeRead, looks.unread, resolvedBecause: "Gmail could be read, or no email is left to look for")
+    }
+
     private func say(_ kind: ProblemKind, _ sentence: String?, resolvedBecause reason: String) {
         let id = Problem.identity(kind: kind, subject: nil)
         if let sentence {
@@ -236,6 +259,12 @@ final class SentFolderCheck {
     static func couldNotReadSentence(_ emails: [String], reason: String) -> String {
         "Ovation could not read which \(emails.joined(separator: ", or which ")) it lost touch with Gmail while "
             + "sending (\(reason)), so the hourly check did not look for those. It tries again every hour."
+    }
+
+    static func couldNotBeReadSentence(status: Int?) -> String {
+        (status.map { "Gmail answered Ovation's look in its Sent folder with an error (\($0))" }
+            ?? "Ovation could not read Gmail's answer to its look in the Sent folder")
+            + ", so an email it lost touch with may have gone out without Ovation knowing. It tries again every hour."
     }
 
     static func lookNotSavedSentence(reason: String) -> String {

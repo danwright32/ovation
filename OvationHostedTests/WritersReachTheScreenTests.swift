@@ -1034,7 +1034,7 @@ struct WritersReachTheScreenTests {
         let draft = try Self.draft()
         let container = draft.context.container
         let noon = Self.noon
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _ in nil }, settingsFile: nil,
+        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, settingsFile: nil,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
@@ -1130,7 +1130,7 @@ struct WritersReachTheScreenTests {
         let draft = try Self.draft()
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
-                                       launch: { .beforeAnyFixture }, foundNotRecorded: { _ in nil }, settingsFile: nil,
+                                       launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, settingsFile: nil,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
@@ -1166,7 +1166,7 @@ struct WritersReachTheScreenTests {
         // waiting on Gmail for the rest of the run (ovation#1043).
         defer { gate.open() }
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
-                                       launch: { .beforeAnyFixture }, foundNotRecorded: { _ in nil }, settingsFile: settings,
+                                       launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, settingsFile: settings,
                                        makeSender: { _, _ in
                                            await gate.wait()
                                            return .failure(SenderUnavailable(sentence: "Gmail could not be reached."))
@@ -1248,7 +1248,7 @@ struct WritersReachTheScreenTests {
         let noon = Self.noon
         let today = Self.today
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                       foundNotRecorded: { _ in nil }, settingsFile: nil,
+                                       foundNotRecorded: { _, _ in nil }, settingsFile: nil,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,

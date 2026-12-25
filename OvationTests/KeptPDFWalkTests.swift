@@ -214,7 +214,9 @@ struct KeptPDFWalkTests {
             case .correctionFound:
                 let recorder = SentFolderRecorder(modelContainer: container)
                 let lost = try #require(try await recorder.correctionsToCheck().first)
-                _ = try await recorder.settleCorrection(lost, foundAt: foundAt, gmailMessageID: "gm-found-correction", now: foundAt)
+                let settled = try await recorder.settleCorrection(lost, foundAt: foundAt,
+                                                                  gmailMessageID: "gm-found-correction", now: foundAt)
+                guard settled == .applied else { throw Walked.endedElsewhere("\(settled)") }
             default: break
             }
 
@@ -238,9 +240,10 @@ struct KeptPDFWalkTests {
             guard path == .reminderUnansweredThenFound || path == .copyUnansweredThenFound else { return }
             let recorder = SentFolderRecorder(modelContainer: container)
             let waiting = try #require(try await recorder.resendsToCheck().first)
-            _ = try await recorder.settleResend(
-                waiting, as: waiting.mail.asGmailHoldsIt("gm-found", at: foundAt, thread: "thread-found",
+            let settled = try await recorder.settleResend(
+                waiting, as: waiting.mail.asGmailHoldsIt("gm-found", at: foundAt, thread: waiting.mail.threadAskedFor,
                                                          messageID: "<found@messages.example>"), weighedAgainst: [])
+            guard settled == .confirmed else { throw Walked.endedElsewhere("\(settled)") }
         }
     }
 
@@ -262,7 +265,7 @@ struct KeptPDFWalkTests {
         let answeredAt = later
         return await InvoiceSender(modelContainer: container).send(
             id, render: try render(of: id, page, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-            settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _ in nil },
+            settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _, _ in nil },
             through: Readiness().route(gmail), keepingIn: documents, clock: { answeredAt })
     }
 
@@ -303,8 +306,7 @@ struct KeptPDFWalkTests {
                                in container: ModelContainer) throws -> RenderedInvoice {
         let invoice = try invoice(id, in: container)
         let bytes = Data("%PDF-1.7 the page for \(String(invoice.number ?? 0)), \(page)".utf8)
-        return RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
-                               chargedUnder: invoice.taxStatusCharged, figures: InvoiceSenderTests.pageFigures)
+        return try .standIn(for: id, in: container, bytes: bytes)
     }
 
     /// The PDF the invoice's send under way kept, or nil where none is under way.

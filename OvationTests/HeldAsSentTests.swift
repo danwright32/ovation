@@ -1,0 +1,346 @@
+import BackstageGoogle
+import Foundation
+import SwiftData
+import Testing
+
+@MainActor
+struct HeldAsSentTests {
+
+    private static let begun = Date(timeIntervalSince1970: 1_794_531_600)
+    private static let foundAt = begun.addingTimeInterval(20)
+    private static let day = BusinessDate.stamping(begun)
+    private static let concertBooking = "0F6D9B0A-7F0E-4F63-9B1B-3D7F0A9C5E21"
+    private static let band = FoundNotRecorded.band(number: 1_123, foundAt: foundAt)
+    private static let found: SendFound = { email, _ in email == .invoice ? foundAt : nil }
+
+    private struct NoAnswer: Error {}
+    private struct DiskFull: Error {}
+
+    enum Route: String, CaseIterable, CustomTestStringConvertible {
+        case cancel, cancelAndRedraft, cancelWithADeposit, delete, billOnItsOwn, neverBill, markUnsent
+        var testDescription: String { rawValue }
+    }
+
+    @Test("while Gmail shows an invoice went out and that is not recorded, nothing that ends in a second invoice is done, and each route says why",
+          arguments: Route.allCases)
+    func everyRouteToASecondInvoiceIsRefused(route: Route) async throws {
+        let world = try await World(marked: route != .markUnsent, number: route == .delete ? nil : 1_123)
+        let before = try world.reading()
+
+        let said = try await world.press(route, found: Self.found)
+
+        #expect(said == (route == .delete ? FoundNotRecorded.band(number: nil, foundAt: Self.foundAt) : Self.band))
+        #expect(try world.reading() == before)
+        #expect(try await world.press(route, found: { _, _ in nil }) == nil)
+        #expect(try world.reading() != before)
+    }
+
+    @Test("the screen and the menu say it too: Cancel opens on the refusal, and Delete this draft is greyed with it")
+    func theScreenAndTheMenuRefuse() async throws {
+        let world = try await World()
+        let held = try world.screen(foundAt: Self.foundAt)
+        #expect(held.cancelling?.refusal == Self.band)
+        #expect(held.cancelling?.deposit == nil)
+        #expect(held.cancelling?.refusalKeepsTheQuestion == false)
+
+        let unnumbered = try await World(number: nil)
+        let heldDraft = try unnumbered.screen(foundAt: Self.foundAt)
+        #expect(heldDraft.deletion == nil)
+        #expect(InvoiceEditCommand.whyTheDraftCannotBeDeleted(heldDraft.editMenuFacts)
+                    == FoundNotRecorded.band(number: nil, foundAt: Self.foundAt))
+
+        #expect(try world.screen(foundAt: nil).cancelling?.refusal == nil)
+        #expect(try unnumbered.screen(foundAt: nil).deletion != nil)
+    }
+
+    @Test("a booked shoot moved to its own invoice comes back with the send that billed it, and the draft it went to is closed")
+    func amovedShootComesBack() async throws {
+        let world = try await World()
+        let sent = try world.invoice().charges
+        try await world.takeOff(.billOnItsOwn)
+
+        #expect(try await world.find() == .recorded)
+
+        let invoice = try world.invoice()
+        #expect(invoice.charges == sent)
+        #expect(invoice.correction == nil)
+        #expect(try world.holders(of: DraftChargesWriterTests.matineeBooking) == [1_123])
+        #expect(try ModelContext(world.container).fetchCount(FetchDescriptor<Shoot>()) == 2)
+        let own = try #require(try world.invoices().first { $0.persistentModelID != world.id })
+        #expect(own.closure != nil)
+        #expect(own.shoots.isEmpty && own.lineItems.isEmpty)
+    }
+
+    @Test("what was changed on the moved shoot since waits as a correction, not on the sent invoice")
+    func achangeToTheMovedShootWaits() async throws {
+        let world = try await World()
+        let sent = try world.invoice().charges
+        try await world.takeOff(.billOnItsOwn)
+        let own = try #require(try world.invoices().first { $0.persistentModelID != world.id })
+        let matinee = try #require(own.shoots.first).id
+        try await DraftChargesWriter(modelContainer: world.container)
+            .make(.charges(.endTime(shoot: matinee, try #require(ClockTime("17:00")))), on: own.persistentModelID, day: Self.day)
+
+        #expect(try await world.find() == .recorded)
+
+        let invoice = try world.invoice()
+        #expect(invoice.charges == sent)
+        let waiting = try #require(invoice.correction).charges
+        #expect(waiting.shoots.map(\.id) == sent.shoots.map(\.id))
+        #expect(waiting.shoots.map(\.shotUntil) == [ClockTime("21:00"), ClockTime("17:00")])
+        #expect(waiting.lines == sent.lines)
+    }
+
+    @Test("a booked shoot set to Never bill is on the sent invoice as the client was billed, and the correction waiting takes it off")
+    func ashootNeverBilledWaitsToComeOff() async throws {
+        let world = try await World()
+        let sent = try world.invoice().charges
+        try await world.takeOff(.neverBill)
+        let wanted = try world.invoice().charges
+
+        #expect(try await world.find() == .recorded)
+
+        let invoice = try world.invoice()
+        #expect(invoice.charges == sent)
+        #expect(invoice.correction?.charges == wanted)
+        #expect(try world.holders(of: DraftChargesWriterTests.matineeBooking) == [1_123])
+        let shoots = try ModelContext(world.container).fetch(FetchDescriptor<Shoot>())
+        #expect(shoots.filter { $0.bookingKey == DraftChargesWriterTests.matineeBooking }.count == 2)
+        #expect(Set(shoots.map(\.id)).count == shoots.count)
+        let lines = try ModelContext(world.container).fetch(FetchDescriptor<LineItem>())
+        #expect(Set(lines.map(\.id)).count == lines.count)
+    }
+
+    @Test("a booking never billed and then drafted again comes back from that draft too")
+    func abookingDraftedAgainComesBack() async throws {
+        let world = try await World()
+        let sent = try world.invoice().charges
+        try await world.takeOff(.neverBill)
+        let deleted = try #require(try world.invoices().first { $0.closure != nil }).persistentModelID
+        let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2026-08-01")))
+        _ = try await BookingDrafter(modelContainer: world.container)
+            .draftAgain(deleted, at: Money(dollars: 250), on: Self.day, launch: launch)
+
+        #expect(try await world.find() == .recorded)
+
+        #expect(try world.invoice().charges == sent)
+        #expect(try world.invoice().correction == nil)
+        #expect(try world.holders(of: DraftChargesWriterTests.matineeBooking) == [1_123])
+    }
+
+    @Test("a draft that holds more than the shoot that went keeps the rest, and stays open")
+    func adraftWithMoreOnItStaysOpen() async throws {
+        let world = try await World()
+        try await world.takeOff(.billOnItsOwn)
+        let own = try #require(try world.invoices().first { $0.persistentModelID != world.id }).persistentModelID
+        _ = try await InvoiceLineWriter(modelContainer: world.container)
+            .addLine(ofType: world.prints, amount: Money(dollars: 80), to: own, on: Self.day)
+
+        #expect(try await world.find() == .recorded)
+
+        let left = try #require(try world.invoices().first { $0.persistentModelID == own })
+        #expect(left.closure == nil)
+        #expect(left.shoots.isEmpty)
+        #expect(left.lineItems.map(\.summary) == ["Framed prints"])
+    }
+
+    enum Other: String, CaseIterable, CustomTestStringConvertible {
+        case sent, mayHaveGone, markedUnsent
+        var testDescription: String { rawValue }
+    }
+
+    @Test("where the invoice the shoot moved to was sent, or may have gone, nothing is recorded, and Send not recorded says why until that invoice is canceled",
+          arguments: Other.allCases)
+    func ashootBilledElsewhereIsNotBilledTwice(other: Other) async throws {
+        let world = try await World()
+        try await world.takeOff(.billOnItsOwn)
+        let own = try #require(try world.invoices().first { $0.persistentModelID != world.id }).persistentModelID
+        try world.numbered(own, 1_124, other)
+        let before = try world.reading()
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+
+        await world.look(problems)
+
+        #expect(try world.reading() == before)
+        let which = other == .sent ? "was sent" : "may have gone out"
+        #expect(problems.open.filter { $0.kind == .foundSendNotRecorded }.map(\.sentence) == [
+            "Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, went out on 12 Nov, but Ovation could "
+                + "not record it as sent (its shoot Side by Side matinee is now on invoice 1124, which \(which), so "
+                + "recording this one would bill that shoot twice until it comes off that invoice). It tries again "
+                + "every hour.",
+        ])
+
+        try LostSendFixture.cancel(own, in: world.container)
+        await world.look(problems)
+        #expect(problems.open.filter { $0.kind == .foundSendNotRecorded }.isEmpty)
+        #expect(try world.invoice().sentStatus.wasSent)
+        #expect(try world.holders(of: DraftChargesWriterTests.matineeBooking) == [1_123])
+    }
+
+    @Test("the draft a shoot moved to is not sent, and its review does not open, while Gmail shows the invoice that billed the shoot went out")
+    func thedraftAShootMovedToWaits() async throws {
+        let world = try await World()
+        try await world.takeOff(.billOnItsOwn)
+        let own = try #require(try world.invoices().first { $0.persistentModelID != world.id }).persistentModelID
+        try world.numbered(own, 1_124, nil)
+        let gone = try world.invoice().id
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        let outcome = await world.send(own, gmail: gmail, found: { email, id in
+            email == .invoice && id == gone ? Self.foundAt : nil
+        })
+
+        #expect(outcome == .refused(InvoiceMail.shootAlreadyWent("Side by Side matinee", on: 1_123, foundAt: Self.foundAt)))
+        #expect(gmail.sent.isEmpty)
+        #expect(await world.send(own, gmail: gmail, found: { _, _ in nil }).isSent)
+    }
+
+    @MainActor
+    final class World {
+        let container: ModelContainer
+        let id: PersistentIdentifier
+        let prints: PersistentIdentifier
+
+        init(marked: Bool = true, number: Int64? = 1_123) async throws {
+            let made = try DraftChargesWriterTests.World()
+            container = made.container
+            id = made.id
+            prints = made.prints
+            let context = ModelContext(container)
+            let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+            invoice.client?.setEmail("booker@client.example")
+            invoice.number = 1_123
+            invoice.orderedShoots.first?.bookingKey = HeldAsSentTests.concertBooking
+            try context.save()
+            let gmail = InvoiceSenderTests.FakeGmail()
+            gmail.answer = .neverAnswers(NoAnswer())
+            let went = await send(id, gmail: gmail, found: { _, _ in nil })
+            guard case .couldNotTell = went else {
+                Issue.record("the first send ended as \(went)")
+                return
+            }
+            if marked { try await SendSettler(modelContainer: container).markNotSent(id) }
+            if number == nil {
+                let later = ModelContext(container)
+                try #require(try later.fetch(FetchDescriptor<Invoice>()).first).number = nil
+                try later.save()
+            }
+        }
+
+        func invoices() throws -> [Invoice] { try ModelContext(container).fetch(FetchDescriptor<Invoice>()) }
+
+        func invoice() throws -> Invoice {
+            let wanted = id
+            return try #require(try invoices().first { $0.persistentModelID == wanted })
+        }
+
+        func holders(of booking: String) throws -> [Int64?] {
+            try invoices().filter { $0.closure == nil && $0.shoots.contains { $0.bookingKey == booking } }.map(\.number)
+        }
+
+        func reading() throws -> [String] {
+            try invoices().map { "\($0.id) \($0.sentStatus) \(String(describing: $0.closure)) \($0.charges)" }.sorted()
+        }
+
+        func screen(foundAt: Date?) throws -> InvoiceScreenPresenter {
+            InvoiceScreenPresenter(invoice: try invoice(), footer: .fixed, launch: .beforeAnyFixture,
+                                   today: HeldAsSentTests.day, documentsRoot: nil,
+                                   firstSendFacts: .init(foundNotRecordedAt: foundAt))
+        }
+
+        func takeOff(_ answer: BookedShootAnswer) async throws {
+            let matinee = try #require(try invoice().shoots.first { $0.bookingKey == DraftChargesWriterTests.matineeBooking })
+            try await DraftChargesWriter(modelContainer: container).make(.bookedShoot(matinee.id, answer), on: id,
+                                                                         day: HeldAsSentTests.day)
+        }
+
+        func press(_ route: Route, found: @escaping SendFound) async throws -> String? {
+            let now = HeldAsSentTests.begun
+            func said(_ outcome: CancelInvoice.Outcome) -> String? {
+                if case .refused(let sentence) = outcome { return sentence }
+                return nil
+            }
+            let matinee = try #require(try invoice().shoots.first { $0.bookingKey == DraftChargesWriterTests.matineeBooking }).id
+            switch route {
+            case .cancel:
+                return said(await CancelInvoice.run(.cancel, on: id, container: container, now: now, foundNotRecorded: found))
+            case .cancelAndRedraft:
+                return said(await CancelInvoice.run(.cancelAndRedraft, on: id, container: container, now: now,
+                                                    foundNotRecorded: found))
+            case .cancelWithADeposit:
+                return said(await CancelInvoice.run(.cancelSettlingTheDeposit(.heldForTheClient), on: id,
+                                                    container: container, now: now, foundNotRecorded: found))
+            case .delete:
+                let (container, id) = (container, id)
+                return await DraftDeletion.sentence {
+                    try await InvoiceCloser(modelContainer: container)
+                        .delete(id, reason: "", money: nil, on: HeldAsSentTests.day, foundNotRecorded: found)
+                }
+            case .billOnItsOwn:
+                return await DraftChargesWriter.run(.bookedShoot(matinee, .billOnItsOwn), on: id, container: container,
+                                                    now: now, foundNotRecorded: found)
+            case .neverBill:
+                return await DraftChargesWriter.run(.bookedShoot(matinee, .neverBill), on: id, container: container,
+                                                    now: now, foundNotRecorded: found)
+            case .markUnsent:
+                do {
+                    try await SendSettler(modelContainer: container).markNotSent(id, foundNotRecorded: found)
+                    return nil
+                } catch let went as GmailShowsItWent {
+                    return went.sentence
+                }
+            }
+        }
+
+        func find() async throws -> InvoiceSender.FoundOutcome {
+            let recorder = SentFolderRecorder(modelContainer: container)
+            let lost = try #require(try await recorder.lostSendsToCheck().first)
+            return try await recorder.settleSend(lost, foundAt: HeldAsSentTests.foundAt, gmailMessageID: "m1",
+                                                 now: HeldAsSentTests.foundAt)
+        }
+
+        func look(_ problems: ProblemsStore) async {
+            let gmail = StandInGmail([.init(
+                id: "m1", thread: "thread-1", at: HeldAsSentTests.foundAt, to: ["booker@client.example"],
+                subject: "Invoice 1123, Side by Side concert and Side by Side matinee", messageID: "<m1@messages.example>",
+                pdf: InvoiceMail.filename(number: 1_123))])
+            let looked = HeldAsSentTests.begun.addingTimeInterval(7_200)
+            await SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container), mailbox: { .readable(gmail) },
+                                  problems: problems, now: { looked }, hasPassed: { _ in true }, launchedAt: looked,
+                                  sleep: { _ in throw CancellationError() }).pass()
+        }
+
+        func numbered(_ other: PersistentIdentifier, _ number: Int64, _ went: Other?) throws {
+            let context = ModelContext(container)
+            let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == other })
+            invoice.number = number
+            let attempt = LostSendFixture.attempt(from: HeldAsSentTests.begun.addingTimeInterval(1_200))
+            switch went {
+            case nil: break
+            case .sent: invoice.recordSendState(.sent(route: .ovationSentIt, at: HeldAsSentTests.begun))
+            case .mayHaveGone: invoice.recordSendState(.attempting(attempt))
+            case .markedUnsent: UnsentAnswer.record(.invoice, clearing: attempt, on: invoice, in: context)
+            }
+            try context.save()
+        }
+
+        func send(_ id: PersistentIdentifier, gmail: InvoiceSenderTests.FakeGmail,
+                  found: @escaping SendFound) async -> InvoiceSendOutcome {
+            guard let page = try? RenderedInvoice.standIn(for: id, in: container) else { return .refused("no page") }
+            let begun = HeldAsSentTests.begun
+            return await InvoiceSender(modelContainer: container).send(
+                id, render: page, message: "Hello,\n\nThe invoice is attached.\n\nDan",
+                settings: SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example", destination: .clients),
+                footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: ["booker@client.example"],
+                foundNotRecorded: found, through: SendingRoute(sender: gmail, ready: { nil }),
+                keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { begun })
+        }
+    }
+}
+
+private extension InvoiceSendOutcome {
+    var isSent: Bool {
+        if case .sent = self { return true }
+        return false
+    }
+}

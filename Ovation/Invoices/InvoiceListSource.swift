@@ -122,7 +122,7 @@ final class InvoiceListSource {
     private let sendingAddress: () -> String?
     private var notices: StoreWriteNotices?
     private var following: [Following] = []
-    private var foundNotRecordedInTheList: Set<UUID> = []
+    private var foundWhenLastRead: Set<FoundNotRecorded.Named> = []
 
     /// - Parameters:
     ///   - read: the store, read whole.
@@ -183,10 +183,14 @@ final class InvoiceListSource {
         notices = StoreWriteNotices(container: container) { [weak self] in
             self?.reread()
         }
+        followTheSends()
+    }
+
+    func followTheSends() {
         following = [
             Following({ _ = SendsUnderWay.shared.invoices }) { [weak self] in self?.reread() },
             Following({ [problems] in _ = problems.open }) { [weak self] in
-                guard let self, problems.open.firstSendsFoundNotRecorded != foundNotRecordedInTheList else { return }
+                guard let self, problems.open.sendsFoundNotRecorded != foundWhenLastRead else { return }
                 reread()
             },
         ]
@@ -195,6 +199,7 @@ final class InvoiceListSource {
     /// Reads the store and derives both figures again.
     func reread() {
         let moment = now()
+        foundWhenLastRead = problems.open.sendsFoundNotRecorded
         let store: (invoices: [Invoice], clients: [Client])
         do {
             store = try read()
@@ -236,10 +241,9 @@ final class InvoiceListSource {
         // would bring the whole list back under the words still in the field. It
         // is kept HERE rather than read off the old list, because a failed read
         // leaves no old list to read it from (L14).
-        foundNotRecordedInTheList = problems.open.firstSendsFoundNotRecorded
         let made = InvoiceListPresenter(invoices: store.invoices, heldMoney: held,
                                         today: .stamping(moment), sendsUnderWay: SendsUnderWay.shared.invoices,
-                                        foundNotRecorded: foundNotRecordedInTheList)
+                                        foundNotRecorded: Set(foundWhenLastRead.filter { $0.email == .invoice }.map(\.id)))
         made.query = query
         made.queryChanged = { [weak self] words in self?.query = words }
         list = made
@@ -303,7 +307,8 @@ final class InvoiceListSource {
                 settle(Self.invoiceSubject, because: "the invoice was read")
                 guard let found = read.first(where: { $0.persistentModelID == id }) else { return nil }
                 invoice = found
-                firstSend.foundNotRecordedAt = problems.open.firstSendFoundNotRecorded(for: found.id)
+                firstSend.foundNotRecordedAt = problems.open.foundNotRecorded(.invoice, for: found.id)
+                firstSend.correctionFoundNotRecordedAt = problems.open.foundNotRecorded(.correction, for: found.id)
             } catch {
                 _ = problems.raise(
                     kind: .invoicesUnreadable,

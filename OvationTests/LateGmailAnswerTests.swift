@@ -183,15 +183,13 @@ struct LateGmailAnswerTests {
 
     private static func send(_ id: PersistentIdentifier, in container: ModelContainer,
                              gmail: GmailAnsweringLate) async -> InvoiceSendOutcome {
-        let charged = (try? reread(id, in: container))?.taxStatusCharged
-        let bytes = Data("%PDF-1.7 the one render".utf8)
+        guard let page = try? RenderedInvoice.standIn(for: id, in: container) else { return .refused("no page") }
         let answeredAt = begun
         return await InvoiceSender(modelContainer: container).send(
             id,
-            render: RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
-                                    chargedUnder: charged, figures: InvoiceSenderTests.pageFigures),
+            render: page,
             message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings, footer: .fixed,
-            launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _ in nil },
+            launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _, _ in nil },
             through: SendingRoute(sender: gmail, ready: { nil }),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { answeredAt })
     }

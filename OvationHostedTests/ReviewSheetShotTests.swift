@@ -259,7 +259,7 @@ struct ReviewSheetShotTests {
             everySecond = { try await hand.tick() }
             clock = hand.now
         }
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _ in nil }, settingsFile: settings,
+        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, settingsFile: settings,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "not in a picture")) },
                                        loadSignature: signature,
                                        everySecond: everySecond,

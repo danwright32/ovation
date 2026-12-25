@@ -781,7 +781,7 @@ struct OvationApp: App {
                              await DraftDeletion.sentence {
                                  try await InvoiceCloser(modelContainer: container)
                                      .delete(invoice, reason: "", money: money,
-                                             on: .stamping(Date()))
+                                             on: .stamping(Date()), foundNotRecorded: store.sendFound)
                              }
                          }
                      },
@@ -792,7 +792,8 @@ struct OvationApp: App {
                      writeCancellation: opened.map { container in
                          { invoice, choice in
                              await CancelInvoice.run(choice, on: invoice,
-                                                     container: container, now: Date())
+                                                     container: container, now: Date(),
+                                                     foundNotRecorded: store.sendFound)
                          }
                      },
                      // ovation#1017, PRD 1f. Deleting a test invoice outright, with
@@ -821,7 +822,8 @@ struct OvationApp: App {
                      writeDraft: opened.map { container in
                          { invoice, change in
                              await DraftChargesWriter.run(change, on: invoice,
-                                                          container: container, now: Date())
+                                                          container: container, now: Date(),
+                                                          foundNotRecorded: store.sendFound)
                          }
                      },
                      // ovation#1018, PRD 11m. Putting on an accepted correction's
@@ -897,7 +899,7 @@ struct OvationApp: App {
                          InvoiceReviewer(container: container,
                                          footer: { InvoiceFooterSetting(defaults: .standard).footer },
                                          launch: { [launchCutoff] in launchCutoff.cutoff },
-                                         foundNotRecorded: store.firstSendFound,
+                                         foundNotRecorded: store.sendFound,
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
                                          makeSender: { settings, signature in
                                              Self.gmailSender(for: settings, signature: signature)

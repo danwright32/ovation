@@ -71,7 +71,8 @@ final class UnconfirmedSends {
     private let now: () -> Date
     private let sleep: Sleep
     private var notices: StoreWriteNotices?
-    private var following: Following?
+    private var following: [Following] = []
+    private var foundWhenLastAsked: Set<FoundNotRecorded.Named> = []
     private var running: Task<Void, Never>?
 
     init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date,
@@ -88,7 +89,13 @@ final class UnconfirmedSends {
         notices = StoreWriteNotices(container: container) { [weak self] in
             self?.restart()
         }
-        following = Following({ _ = SendsUnderWay.shared.invoices }) { [weak self] in self?.restart() }
+        following = [
+            Following({ _ = SendsUnderWay.shared.invoices }) { [weak self] in self?.restart() },
+            Following({ _ = problems.open }) { [weak self] in
+                guard let self, problems.open.sendsFoundNotRecorded != foundWhenLastAsked else { return }
+                restart()
+            },
+        ]
         restart()
     }
 
@@ -115,13 +122,14 @@ final class UnconfirmedSends {
     func stop() {
         notices?.stop()
         notices = nil
-        following?.stop()
-        following = nil
+        following.forEach { $0.stop() }
+        following = []
         running?.cancel()
         running = nil
     }
 
     private func restart() {
+        foundWhenLastAsked = problems.open.sendsFoundNotRecorded
         running?.cancel()
         running = Task { await self.run() }
     }

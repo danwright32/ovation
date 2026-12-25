@@ -587,6 +587,7 @@ final class InvoiceScreenPresenter {
         /// Where Gmail accepted it and its charges are not on the invoice, what the
         /// band says of putting them on; nil in every other state.
         var accepted: Accepted? = nil
+        var mayStillBeUnsent = true
 
         enum Foot: Equatable {
             /// Not sent: Discard correction, and Review.
@@ -726,7 +727,7 @@ final class InvoiceScreenPresenter {
         // dead control (L651).
         discountBeingEdited = isADraft
             ? Self.discountEdit(invoice.discount) : nil
-        editMenuFacts = InvoiceEditCommand.Open(invoice)
+        editMenuFacts = InvoiceEditCommand.Open(invoice, gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt)
         // THE MENU'S OWN RULE, ASKED OF THE SAME FACTS, so each word is drawn exactly
         // where its menu entry is offered. A SENT INVOICE ONLY: what a draft's foot
         // offers from the menu is ovation#1072's. WHILE A CORRECTION WAITS THE FOOT
@@ -741,7 +742,7 @@ final class InvoiceScreenPresenter {
                 InvoiceEditCommand.offers($0, menuFacts) && !heldBack.contains($0)
             }
             : []
-        deletion = invoice.whyItIsNotADraftToDelete == nil
+        deletion = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt) == nil
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil
         let asking = Self.taxQuestion(for: invoice)
         taxQuestion = asking
@@ -758,7 +759,8 @@ final class InvoiceScreenPresenter {
         // own send may have gone out.
         mayEdit = waiting == nil ? isADraft : mayChange
         correction = waiting.map {
-            Self.correcting($0, on: invoice, drawn: drawn, sends: standing, today: today)
+            Self.correcting($0, on: invoice, drawn: drawn, sends: standing, today: today,
+                            foundAt: firstSendFacts.correctionFoundNotRecordedAt)
         }
         draftRemovals = draftMayChange
             ? drawn.charges.shoots.reduce(into: [:]) { found, shoot in
@@ -788,7 +790,8 @@ final class InvoiceScreenPresenter {
             : nil
         // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
         // so an entry that is drawn always has something to open.
-        let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant)
+        let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant,
+                                                           gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt)
         let depositToCancel = whyNotCancelled == nil && !invoice.sentStatus.wasSent
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today,
                             closing: .cancel(number: invoice.number))
@@ -941,7 +944,7 @@ final class InvoiceScreenPresenter {
     ///   waiting, which says what can be sent of the version the client has.
     private static func correcting(_ correction: InvoiceCorrection, on invoice: Invoice,
                                    drawn: Drawn, sends: FootAction,
-                                   today: BusinessDate) -> Correcting {
+                                   today: BusinessDate, foundAt: Date?) -> Correcting {
         let told = Self.priceOrNil(invoice.total)
         let about = invoice.number.map { "invoice \($0)" } ?? "this invoice"
         // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap.
@@ -985,7 +988,8 @@ final class InvoiceScreenPresenter {
             // The day is the attempt's, which the correction keeps whatever its
             // status has moved on to; one with no attempt kept names no day.
             let began = correction.sendAttempt.map { on($0.startedAt) } ?? ""
-            band = "Correction to \(about) may have gone out\(began); \(unsettled)"
+            band = foundAt.map { FoundNotRecorded.band(correctionTo: invoice.number, foundAt: $0) }
+                ?? "Correction to \(about) may have gone out\(began); \(unsettled)"
             foot = .unsettled(wentOutConsequence: wentOutConsequence())
         case .accepted(let at):
             let made = Correcting.Accepted(about: about, wentOut: on(at))
@@ -1009,7 +1013,8 @@ final class InvoiceScreenPresenter {
             sendQuestion: CorrectInvoice.sendQuestion(number: invoice.number),
             wentOutQuestion: CorrectInvoice.wentOutQuestion(number: invoice.number),
             foot: foot,
-            accepted: accepted)
+            accepted: accepted,
+            mayStillBeUnsent: foundAt == nil)
     }
 
     /// One shoot's day as the word that changes it reads it, on a correction and on a

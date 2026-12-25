@@ -298,16 +298,3 @@ actor FakeMailbox: GmailMailboxReading {
         return Data(json.utf8)
     }
 }
-
-extension SentMailToFind {
-    func asGmailHoldsIt(_ id: String = "m1", at moment: Date, thread: String? = nil,
-                        messageID: String? = nil) -> SentMailFound {
-        let said: String
-        switch subject {
-        case .asSent(let subject): said = subject
-        case .naming(let shoots), .notKept(let shoots): said = SentSubject.invoice(number, shoots: shoots)
-        }
-        return SentMailFound(gmailMessageID: id, at: moment, threadID: thread, messageID: messageID, subject: said,
-                             recipients: recipients)
-    }
-}

@@ -502,6 +502,27 @@ struct InvoiceListSourceTests {
         #expect(action() == offered)
     }
 
+    @Test("a store that cannot be read is read once for a found send, however many notices that raises")
+    func afailedReadDoesNotReadWithoutEnd() async throws {
+        let problems = Self.problems()
+        var reads = 0
+        let source = InvoiceListSource(read: {
+            reads += 1
+            throw CocoaError(.fileReadUnknown)
+        }, problems: problems, now: { Self.noon })
+        source.followTheSends()
+        defer { source.stop() }
+        let atRest = reads
+
+        let found = FoundNotRecorded(email: .correction, id: UUID(), number: 1_123, client: nil, foundAt: Self.noon)
+        _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
+                           now: Self.noon, ifOpenAndRead: .updateQuietly)
+        for _ in 0..<2_000 where reads == atRest { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<200 { await Task.yield() }
+
+        #expect(reads == atRest + 1)
+    }
+
     // MARK: a screen's reads that fail (ovation#936)
 
     /// A source over this store whose screen reads fail where asked, which a real

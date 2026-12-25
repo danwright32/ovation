@@ -84,7 +84,9 @@ extension ModelContainer {
     /// rows still in it stays alive with them and keeps the store file open
     /// (ovation#1123).
     ///
-    /// `rollback()` lets go of a write that inserted or changed rows. After a
+    /// `rollback()` undoes a write that inserted or changed rows, and the rows it
+    /// inserted are then cut loose too: one put on a stored row, as a send's kept
+    /// charges are on their invoice, can outlive the rollback holding the store. After a
     /// delete that cascades it stops the process when the rows reached were never
     /// read, and leaves the context alive when they were. So a write that deleted
     /// anything has every row it touched given a backing of its own, which cuts
@@ -93,7 +95,9 @@ extension ModelContainer {
     private func release(_ context: ModelContext) {
         let deleted = context.deletedModelsArray
         guard !deleted.isEmpty else {
+            let inserted = context.insertedModelsArray
             context.rollback()
+            for model in inserted { detach(model) }
             return
         }
         for model in deleted + context.insertedModelsArray + context.changedModelsArray {

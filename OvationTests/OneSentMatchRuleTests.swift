@@ -9,7 +9,7 @@ struct OneSentMatchRuleTests {
     private static let begun = Date(timeIntervalSince1970: 1_794_531_600)
     private static let foundAt = begun.addingTimeInterval(20)
     private static let looked = begun.addingTimeInterval(7_200)
-    private static let client = "booker@client.example"
+    private static let client = ["accounts@client.example", "booker@client.example"]
     private static let settings = SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example",
                                                   destination: .clients)
 
@@ -35,11 +35,11 @@ struct OneSentMatchRuleTests {
 
     @Test("a correction found in Gmail's Sent folder keeps the same four, and the next reminder replies in its thread")
     func areminderAfterAFoundCorrectionReplies() async throws {
-        let (world, invoice, sheet) = try await CorrectionSenderTests.unsettled(paying: 100)
+        let (world, invoice, sheet) = try await CorrectionSenderTests.unsettled(paying: 100, to: Self.client)
         let subject = InvoiceMail.correctedSubject(number: 1_042, shoots: sheet.charges.shoots.map(\.name))
         let gmail = StandInGmail([
             .init(id: "lost", thread: "thread-lost", at: CorrectionSenderTests.later.addingTimeInterval(20),
-                  to: CorrectionSenderTests.recipients, subject: subject, messageID: "<lost@messages.example>",
+                  to: Self.client, subject: subject, messageID: "<lost@messages.example>",
                   pdf: "Invoice 1042.pdf"),
         ])
 
@@ -80,7 +80,7 @@ struct OneSentMatchRuleTests {
                     .replacingOccurrences(of: "1042", with: "1043")
                 other.pdf = "Invoice 1124.pdf"
             case .anAbandonedDraft: other.labels = ["DRAFT"]
-            case .onlySomeOfTheAddresses: other.to = ["dan.own@icloud.example"]
+            case .onlySomeOfTheAddresses: other.to = Array((sent.to ?? []).prefix(1))
             case .oneAddressMore: other.to = (sent.to ?? []) + ["dan.own@icloud.example"]
             case .aMessageAlreadyRecorded: break
             case .beforeItBegan: other.at = sent.at?.addingTimeInterval(-21)
@@ -94,6 +94,7 @@ struct OneSentMatchRuleTests {
           arguments: Kind.allCases, NotTheSend.allCases)
     func whatIsNotTheSendSettlesNothing(kind: Kind, other: NotTheSend) async throws {
         let lost = try await Self.lost(kind)
+        #expect(lost.sent.to?.count == 2)
         var look = other.made(from: lost.sent)
         look.id = "other"
         look.messageID = "<other@messages.example>"
@@ -137,10 +138,10 @@ struct OneSentMatchRuleTests {
                 try !reread(id, in: container).sentStatus.wasSent
             }
         case .correction:
-            let (world, invoice, sheet) = try await CorrectionSenderTests.unsettled()
+            let (world, invoice, sheet) = try await CorrectionSenderTests.unsettled(to: client)
             let subject = InvoiceMail.correctedSubject(number: 1_042, shoots: sheet.charges.shoots.map(\.name))
             let sent = StandInGmail.Message(
-                id: "lost", at: CorrectionSenderTests.later.addingTimeInterval(20), to: CorrectionSenderTests.recipients,
+                id: "lost", at: CorrectionSenderTests.later.addingTimeInterval(20), to: client,
                 subject: subject, messageID: "<lost@messages.example>", pdf: "Invoice 1042.pdf")
             return Lost(container: world.container, sent: sent,
                         looked: CorrectionSenderTests.later.addingTimeInterval(7_200)) {
@@ -166,7 +167,7 @@ struct OneSentMatchRuleTests {
     private static func recordOnAnotherInvoice(_ gmailMessageID: String, in container: ModelContainer) throws {
         let other = try LostSendFixture.add(.sent(route: .ovationSentIt, at: begun), number: 1_130, to: container)
         let context = ModelContext(container)
-        let row = SentMessage(kind: .invoice, recipients: [client], sentAt: foundAt, subject: "Invoice 1130",
+        let row = SentMessage(kind: .invoice, recipients: client, sentAt: foundAt, subject: "Invoice 1130",
                               gmailThreadID: "thread-other", messageID: "<elsewhere@messages.example>",
                               gmailMessageID: gmailMessageID, document: nil, figures: nil)
         context.insert(row)
@@ -196,7 +197,7 @@ struct OneSentMatchRuleTests {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-        invoice.client?.setEmail(client)
+        invoice.client?.setEmail(client.joined(separator: ", "))
         invoice.number = 1_123
         for shoot in invoice.shoots {
             shoot.shotFrom = ClockTime("19:00")
@@ -213,7 +214,7 @@ struct OneSentMatchRuleTests {
         let moment = begun
         _ = await InvoiceSender(modelContainer: container).send(
             id, render: page, message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: [client], foundNotRecorded: { _ in nil },
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: client, foundNotRecorded: { _, _ in nil },
             through: InvoiceSenderTests.Readiness().route(gmail),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
         return (container, id, try #require(gmail.sent.first))
@@ -233,7 +234,7 @@ struct OneSentMatchRuleTests {
         let moment = begun
         return await InvoiceSender(modelContainer: container).resend(
             id, as: kind, render: page, message: "Hello,\n\nThe invoice again.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: [client],
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: client,
             through: InvoiceSenderTests.Readiness().route(gmail),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
     }

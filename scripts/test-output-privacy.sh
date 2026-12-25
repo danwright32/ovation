@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 170
+harness_begin "output privacy tests" 171
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -852,10 +852,14 @@ cat > "$SENT_MAILBOX" <<JSON
         "payload": { "headers": [ { "name": "Subject", "value": "Invoice 1201, $SHOOT" } ] } } } } }
 JSON
 mkdir -p "$WORK/sent-no-sign-in"
-check "the sent match probe prints no identity when it reads a mailbox" \
-    "$(leaks_in "$(OVATION_SENT_MATCH_BUILD_DIR="$WORK/sent-build" OVATION_SENT_MATCH_FIXTURE="$SENT_MAILBOX" \
-        OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/sent-pass" \
-        ./scripts/measure-sent-match.sh --ovation 1201 --not-sent "" --reminded 1201 2>&1)")" "clean"
+SENT_MATCH_SAID="$(OVATION_SENT_MATCH_BUILD_DIR="$WORK/sent-build" OVATION_SENT_MATCH_FIXTURE="$SENT_MAILBOX" \
+    OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/sent-pass" \
+    ./scripts/measure-sent-match.sh --ovation 1201 --not-sent "" --reminded 1201 2>&1)"
+check "the sent match probe prints no identity when it reads a mailbox" "$(leaks_in "$SENT_MATCH_SAID")" "clean"
+ON_A_MAC=0
+if [ "$(uname -s)" = "Darwin" ]; then ON_A_MAC=1; fi
+check "and on a Mac, the only place it runs, it did read this mailbox (1 = yes)" \
+    "$(grep -c '^  message m1:' <<< "$SENT_MATCH_SAID")" "$ON_A_MAC"
 check "and none when it refuses a name given in place of a number" \
     "$(leaks_in "$(OVATION_SENT_MATCH_BUILD_DIR="$WORK/sent-build" \
         OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/sent-pass" \

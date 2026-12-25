@@ -79,6 +79,7 @@ enum CancellationRefusal: Error, Equatable {
     case neverIssued
     /// Ovation has not settled whether it went out (ovation#45), as delete refuses it.
     case sendIsUnsettled
+    case gmailShowsItWent(String)
     /// It has been cancelled or dismissed already, carrying the day it happened.
     case alreadyClosed(on: String)
     /// A correction to it is waiting to be sent (ovation#46).
@@ -106,10 +107,11 @@ enum CancellationRefusal: Error, Equatable {
     /// would refuse. The writer's two other refusals, `depositIsNotAccountedFor`
     /// and `refundExceedsWhatWasPaid`, judge the answer about the money, which the
     /// deposit panel holds back until it is complete.
-    static func refusing(_ invoice: Invoice, now: Date) -> CancellationRefusal? {
+    static func refusing(_ invoice: Invoice, now: Date, gmailShowsItWentAt found: Date?) -> CancellationRefusal? {
         if let closure = invoice.closure {
             return .alreadyClosed(on: closure.closedOn.dayKey)
         }
+        if let went = invoice.whyItIsHeldAsSent(foundAt: found) { return .gmailShowsItWent(went) }
 
         // ASKED BEFORE EVERY OTHER RULE, because a correction that is not settled
         // makes the invoice's charges provisional: an answer about money or the tax
@@ -175,6 +177,8 @@ enum CancellationRefusal: Error, Equatable {
             return "Ovation has not settled whether this invoice went out, so it is not canceled "
                 + "until that is answered. If it never went, Mark unsent first, then cancel it. "
                 + "Nothing has been changed."
+        case .gmailShowsItWent(let sentence):
+            return sentence
         case .alreadyClosed(let day):
             return "This invoice was already closed on \(day), and closing it again would "
                 + "overwrite the reason and the date recorded then. Nothing has been changed."
@@ -212,6 +216,7 @@ enum DraftDeletionRefusal: Error, Equatable {
     case sent
     /// Ovation could not settle whether it went out (ovation#45, ovation#460).
     case sendIsUnsettled
+    case gmailShowsItWent(String)
     /// It was cancelled or deleted already, carrying the day it happened.
     case alreadyClosed(on: String)
     /// A deposit stands against it and the caller did not say what happened to it.
@@ -232,6 +237,8 @@ enum DraftDeletionRefusal: Error, Equatable {
         case .sendIsUnsettled:
             return "Ovation has not settled whether this invoice went out, so it is not deleted "
                 + "until that is answered. Nothing has been changed."
+        case .gmailShowsItWent(let sentence):
+            return sentence
         case .alreadyClosed(let day):
             return "This draft was already closed on \(day), and closing it again would overwrite "
                 + "the reason and the date recorded then. Nothing has been changed."
@@ -256,8 +263,9 @@ extension Invoice {
     ///
     /// ONE ANSWER, read by the writer and by the Edit menu's entry, so the entry is
     /// never offered on an invoice the write would refuse.
-    var whyItIsNotADraftToDelete: DraftDeletionRefusal? {
+    func whyItIsNotADraftToDelete(gmailShowsItWentAt found: Date?) -> DraftDeletionRefusal? {
         if let closure { return .alreadyClosed(on: closure.closedOn.dayKey) }
+        if let went = whyItIsHeldAsSent(foundAt: found) { return .gmailShowsItWent(went) }
         switch sentStatus {
         case .notSent: break
         case .sent: return .sent
@@ -286,7 +294,7 @@ actor InvoiceCloser {
     ///     chosen moment instead of only in whatever year the suite runs (L130).
     func cancel(_ invoiceID: PersistentIdentifier, reason: String,
                 money: CancelledInvoiceMoney? = nil,
-                on day: BusinessDate, now: Date) async throws {
+                on day: BusinessDate, now: Date, foundNotRecorded: @escaping SendFound) async throws {
         // THE SAME GATE `PaymentAllocator` TAKES (ovation#175). Being a
         // serialized writer excludes a second cancellation and nothing else: the
         // money refusal reads the very rows the allocator writes, from a
@@ -300,9 +308,10 @@ actor InvoiceCloser {
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             let invoice = try fetchInvoice(invoiceID, in: context)
-            try closeAsCancelled(invoice, reason: reason, money: money, on: day, now: now, in: context)
+            try closeAsCancelled(invoice, reason: reason, money: money, on: day, now: now,
+                                 gmailShowsItWentAt: await foundNotRecorded(.invoice, invoice.id), in: context)
             return {}
         }
     }
@@ -331,12 +340,13 @@ actor InvoiceCloser {
     /// THE REFERRAL CREDIT IS CARRIED to the draft (Dan, 2026-12-13, ovation#923),
     /// because the draft is the same job corrected. See `carryReferralCredit`.
     func cancelAndRedraft(_ invoiceID: PersistentIdentifier, reason: String,
-                          on day: BusinessDate, now: Date) async throws -> PersistentIdentifier {
+                          on day: BusinessDate, now: Date,
+                          foundNotRecorded: @escaping SendFound) async throws -> PersistentIdentifier {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        return try modelContainer.saveUndoingOnFailure { context in
+        return try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             let invoice = try fetchInvoice(invoiceID, in: context)
             if case .cancelled = invoice.closure, let draft = invoice.replacedBy, draft.closure == nil {
                 let found = draft.persistentModelID
@@ -344,7 +354,8 @@ actor InvoiceCloser {
             }
             // No answer about money, so a draft holding a deposit is refused here:
             // the panel that asks about a deposit offers no redraft.
-            try closeAsCancelled(invoice, reason: reason, money: nil, on: day, now: now, in: context)
+            try closeAsCancelled(invoice, reason: reason, money: nil, on: day, now: now,
+                                 gmailShowsItWentAt: await foundNotRecorded(.invoice, invoice.id), in: context)
             let draft = redraft(of: invoice, on: day, in: context)
             // The carry can refuse after the closure and the draft are written, and
             // the throw drops both with the context they were written in.
@@ -391,8 +402,9 @@ actor InvoiceCloser {
     /// Every refusal and every write one cancellation makes, short of the save,
     /// which the caller makes once for all of its work.
     private func closeAsCancelled(_ invoice: Invoice, reason: String, money: CancelledInvoiceMoney?,
-                                  on day: BusinessDate, now: Date, in context: ModelContext) throws {
-        if let refusal = CancellationRefusal.refusing(invoice, now: now) {
+                                  on day: BusinessDate, now: Date, gmailShowsItWentAt found: Date?,
+                                  in context: ModelContext) throws {
+        if let refusal = CancellationRefusal.refusing(invoice, now: now, gmailShowsItWentAt: found) {
             throw refusal
         }
         // Only a draft never sent reaches here with money on it: the rule above
@@ -520,17 +532,19 @@ actor InvoiceCloser {
     ///
     /// ONE CONTEXT AND ONE SAVE, under the gate every writer of money takes.
     func delete(_ invoiceID: PersistentIdentifier, reason: String,
-                money: CancelledInvoiceMoney?, on day: BusinessDate) async throws {
+                money: CancelledInvoiceMoney?, on day: BusinessDate,
+                foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
                 .first(where: { $0.persistentModelID == invoiceID }) else {
                 throw DraftDeletionRefusal.noSuchInvoice
             }
-            if let refusal = invoice.whyItIsNotADraftToDelete { throw refusal }
+            let found = await foundNotRecorded(.invoice, invoice.id)
+            if let refusal = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: found) { throw refusal }
 
             switch Self.fault(in: money, paid: invoice.amountPaid) {
             case .unanswered(let paid): throw DraftDeletionRefusal.moneyIsNotAccountedFor(paid: paid)

@@ -188,6 +188,7 @@ struct FoundAfterMarkUnsentTests {
                 for await _ in held {}
             })
         }
+        Task { _ = await first.value; gmailHasTheFirst.finish() }
         for await _ in reached {}
         try await SendSettler(modelContainer: container).markNotSent(id)
 
@@ -225,14 +226,26 @@ struct FoundAfterMarkUnsentTests {
         #expect(!writing.wasFoundWithoutItsCharges)
     }
 
-    @Test("a page rendered before its draft was changed is not taken for what the draft charges")
-    func anOutOfDatePageKeepsNoCharges() async throws {
+    @Test("a page rendered before its draft was changed is not sent, and the draft is left as it is, whenever it changed",
+          arguments: [true, false])
+    func anOutOfDatePageIsNotSent(changedBeforeThePress: Bool) async throws {
         let (container, id) = try Self.draft()
-        let stale = try Self.render(id, in: container)
-        try await Self.addALine("Rush delivery", in: container, to: id)
-        _ = await Self.send(id, in: container, render: stale, gmail: .init(.failure(NoAnswer()), meanwhile: {}))
+        let page = try Self.render(id, in: container)
+        let asks = Asks()
+        if changedBeforeThePress { try await Self.addALine("Rush delivery", in: container, to: id) }
 
-        #expect(try Self.reread(id, in: container).chargesOfTheSend == nil)
+        let outcome = await Self.send(id, in: container, render: page, ready: {
+            asks.count += 1
+            if !changedBeforeThePress { try? await Self.addALine("Rush delivery", in: container, to: id) }
+        }, gmail: .init(.failure(NoAnswer())) { await asks.reachedGmail() })
+
+        #expect(outcome == .refused(InvoiceMail.invoiceChanged))
+        #expect(!asks.gmailWasReached)
+        #expect(asks.count == (changedBeforeThePress ? 0 : 1))
+        let left = try Self.reread(id, in: container)
+        #expect(left.sentStatus == .notSent)
+        #expect(left.chargesOfTheSend == nil)
+        #expect(left.lineItems.contains { $0.summary == "Rush delivery" })
     }
 
     @Test("referral hours put on the draft after Mark unsent go back, because a correction holds none")
@@ -273,7 +286,7 @@ struct FoundAfterMarkUnsentTests {
         let asks = Asks()
         let gmail = LateGmailAnswerTests.GmailAnsweringLate(.success(Self.receipt("m2"))) { await asks.reachedGmail() }
 
-        let outcome = await Self.send(id, in: container, at: Self.begun.addingTimeInterval(7_200), foundNotRecorded: { _ in
+        let outcome = await Self.send(id, in: container, at: Self.begun.addingTimeInterval(7_200), foundNotRecorded: { _, _ in
             asks.count += 1
             return asks.count > asksBeforeItIsFound ? Self.foundAt : nil
         }, gmail: gmail)
@@ -353,7 +366,8 @@ struct FoundAfterMarkUnsentTests {
 
     private static func send(_ id: PersistentIdentifier, in container: ModelContainer, at moment: Date = begun,
                              render page: RenderedInvoice? = nil,
-                             foundNotRecorded: @escaping FirstSendFound = { _ in nil },
+                             foundNotRecorded: @escaping SendFound = { _, _ in nil },
+                             ready: @escaping @MainActor () async -> Void = {},
                              gmail: LateGmailAnswerTests.GmailAnsweringLate) async -> InvoiceSendOutcome {
         guard let rendered = try? page ?? render(id, in: container) else {
             Issue.record("the page could not be made")
@@ -362,7 +376,10 @@ struct FoundAfterMarkUnsentTests {
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered, message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings,
             footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: foundNotRecorded,
-            through: SendingRoute(sender: gmail, ready: { nil }),
+            through: SendingRoute(sender: gmail, ready: {
+                await ready()
+                return nil
+            }),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
     }
 }

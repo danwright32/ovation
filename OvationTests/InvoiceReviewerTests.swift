@@ -53,7 +53,7 @@ struct InvoiceReviewerTests {
                                  launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture },
                                  signature: @escaping SignatureLoad = SignatureFixtures.loads,
                                  hand: SecondHand? = nil,
-                                 foundNotRecorded: @escaping FirstSendFound = { _ in nil }) -> InvoiceReviewer {
+                                 foundNotRecorded: @escaping SendFound = { _, _ in nil }) -> InvoiceReviewer {
         let noon = Self.noon
         var everySecond = InvoiceReview.everyRealSecond
         var clock: @Sendable () -> Date = { noon }
@@ -233,7 +233,7 @@ struct InvoiceReviewerTests {
         let (container, id) = try Self.draft(numbered: 1_123)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let reviewer = try Self.reviewer(container, settings: Self.settingsFile(Self.clients),
-                                         foundNotRecorded: problems.firstSendFound)
+                                         foundNotRecorded: problems.sendFound)
         let found = FoundNotRecorded(email: .invoice, id: try Self.invoice(id, in: container).id, number: 1_123,
                                      client: nil, foundAt: Self.noon)
         let raised = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
@@ -741,7 +741,7 @@ struct InvoiceReviewerTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(
             container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-            foundNotRecorded: { _ in nil }, settingsFile: try Self.settingsFile(Self.clients),
+            foundNotRecorded: { _, _ in nil }, settingsFile: try Self.settingsFile(Self.clients),
             makeSender: { settings, signature in
                 OvationGmail.sender(
                     for: settings, signature: signature, connection: { connection },

@@ -532,7 +532,7 @@ struct InvoiceCancellationTests {
     /// switches over the refusals with no default, so a refusal added to
     /// `CancellationRefusal` does not compile here until it has a kind and an example.
     private enum RefusalKind: CaseIterable {
-        case fromAPriorTaxYear, paidAgainst, neverIssued, sendIsUnsettled, alreadyClosed
+        case fromAPriorTaxYear, paidAgainst, neverIssued, sendIsUnsettled, gmailShowsItWent, alreadyClosed
         case correctionIsWaiting, correctionMayHaveGone, correctionWentOut, noSuchInvoice
         case depositIsNotAccountedFor, refundExceedsWhatWasPaid
 
@@ -542,6 +542,7 @@ struct InvoiceCancellationTests {
             case .paidAgainst: self = .paidAgainst
             case .neverIssued: self = .neverIssued
             case .sendIsUnsettled: self = .sendIsUnsettled
+            case .gmailShowsItWent: self = .gmailShowsItWent
             case .alreadyClosed: self = .alreadyClosed
             case .correctionIsWaiting: self = .correctionIsWaiting
             case .correctionMayHaveGone: self = .correctionMayHaveGone
@@ -558,6 +559,8 @@ struct InvoiceCancellationTests {
             case .paidAgainst: return .paidAgainst(amount: Money(dollars: 100))
             case .neverIssued: return .neverIssued
             case .sendIsUnsettled: return .sendIsUnsettled
+            case .gmailShowsItWent:
+                return .gmailShowsItWent(FoundNotRecorded.band(number: 1_042, foundAt: Date(timeIntervalSince1970: 1_780_000_000)))
             case .alreadyClosed: return .alreadyClosed(on: "2026-06-01")
             case .correctionIsWaiting: return .correctionIsWaiting
             case .correctionMayHaveGone: return .correctionMayHaveGone

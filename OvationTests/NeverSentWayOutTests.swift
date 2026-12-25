@@ -152,7 +152,7 @@ struct NeverSentWayOutTests {
             return nil
         // The two about a deposit are the writer's, answered in the panel, and the
         // rule never gives them.
-        case .neverIssued, .fromAPriorTaxYear, .alreadyClosed, .noSuchInvoice,
+        case .neverIssued, .fromAPriorTaxYear, .alreadyClosed, .noSuchInvoice, .gmailShowsItWent,
              .depositIsNotAccountedFor, .refundExceedsWhatWasPaid:
             return nil
         }
@@ -165,7 +165,7 @@ struct NeverSentWayOutTests {
             return markUnsent(state)
         // A number points at cancel, which the walk asks of the same state.
         case .numbered, .sent, .alreadyClosed, .moneyIsNotAccountedFor, .refundExceedsWhatWasPaid,
-             .noSuchInvoice:
+             .noSuchInvoice, .gmailShowsItWent:
             return nil
         }
     }

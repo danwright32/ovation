@@ -70,7 +70,9 @@ For each invoice number it is given, the probe:
    search and judgment, which have to come back with that same message.
 4. Supposes a send that never happened, and hands that over too: a first send of a number that
    never went, at the time and to the address of each real email, and a send of each other kind at
-   the time and to the address of each real email. None may be found.
+   the time and to the address of each real email. The first must find nothing. The second may not
+   take the email it was built from, and for an invoice in SENT BY OVATION, which was never corrected,
+   looking for a correction must find nothing at all.
 
 What a reminder or a copy is looked for by comes from the invoice's own latest send or correction in
 Sent, a different message: the subject by the app's own rule (`SentSubject`), and a reminder's thread.
@@ -118,7 +120,7 @@ to find none.
 | Recipients present | messages taken as sent whose To, Cc and Bcc headers carried no address that could be read | zero (each one is reported by id) |
 | Enough cases | numbers given in each needed list | at least 2 SENT BY OVATION and 3 KNOWN NOT SENT, or UNMEASURED |
 | Reply details present | first sends and corrections with no thread id or no Message-ID | zero (each one is reported by id) |
-| Kinds told apart | numbers where the app's own rule takes an email for one of another kind, or finds a correction of an invoice never corrected | zero |
+| Kinds told apart | numbers where the app's own rule takes an email for one of another kind, or, looking for a correction of an invoice never corrected, answers anything but that there is none | zero |
 | Correction found | CORRECTED BY OVATION numbers with a correction in Sent, every one of which the app's own rule finds again | every one of them |
 | Reminder found | REMINDED BY OVATION numbers with a reminder in Sent, every one of which the app's own rule finds again | every one of them |
 | Copy found | COPIED BY OVATION numbers with a copy in Sent, every one of which the app's own rule finds again | every one of them |
@@ -192,7 +194,7 @@ left out:
 | --- | --- |
 | 0 | every mark met |
 | 1 | a mark missed |
-| 2 | UNMEASURED: every mark that could be judged was met, but a case count or the draft is short, or a reminder or copy could not be judged |
+| 2 | UNMEASURED: every mark that could be judged was met, but a case count or the draft is short, or an email of any kind could not be judged |
 | 3 | could not run: Gmail could not be read, there is no sign in, or the probe did not build, so nothing was judged |
 | 4 | used wrongly: an argument is missing or malformed, or a run over a stand in for Gmail names no domain for its passes, or the installed app's own |
 | 5 | every mark met, but a pass could not be recorded where Ovation reads it |

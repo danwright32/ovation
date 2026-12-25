@@ -55,7 +55,7 @@ struct LostFirstSendScreenTests {
             writeServiceType: { _, _ in nil }, writeDiscount: { _, _ in nil }, writePayment: { _, _ in nil },
             writeCleared: { _ in nil }, writeDraft: { _, _ in nil },
             reviewer: InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                      foundNotRecorded: problems.firstSendFound, settingsFile: nil,
+                                      foundNotRecorded: problems.sendFound, settingsFile: nil,
                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                       loadSignature: HostedSignatures.loads, documentsRoot: documents,
                                       clock: { looked }),

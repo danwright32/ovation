@@ -67,9 +67,7 @@ actor StandInGmail: GmailMailboxReading {
 
     enum Trouble: Sendable {
         case searching(for: String, GmailReadFailure)
-        case reading(String, GmailReadFailure)
         case returning(String, whenSearchedFor: String)
-        case hiding(String, whenSearchedFor: String)
     }
 
     private let messages: [Message]
@@ -86,16 +84,14 @@ actor StandInGmail: GmailMailboxReading {
         queries.append(query)
         let read = Query(query)
         var added: Set<String> = []
-        var hidden: Set<String> = []
         for trouble in troubles {
             switch trouble {
             case .searching(let part, let failure) where query.contains(part): throw failure
             case .returning(let id, let part) where query.contains(part): added.insert(id)
-            case .hiding(let id, let part) where query.contains(part): hidden.insert(id)
             default: break
             }
         }
-        let found = messages.filter { (added.contains($0.id) || $0.isReturned(by: read)) && !hidden.contains($0.id) }
+        let found = messages.filter { added.contains($0.id) || $0.isReturned(by: read) }
             .sorted { ($0.at ?? .distantFuture, $0.id) > ($1.at ?? .distantFuture, $1.id) }
             .map(\.id)
         return SentFolderSearchPage(messageIDs: Array(found.prefix(maxResults)), hasMore: found.count > maxResults)
@@ -103,7 +99,6 @@ actor StandInGmail: GmailMailboxReading {
 
     func message(_ id: String) async throws -> Data {
         messagesRead.append(id)
-        for case .reading(id, let failure) in troubles { throw failure }
         guard let message = messages.first(where: { $0.id == id }) else { throw GmailReadFailure.answered(status: 404) }
         return message.json
     }

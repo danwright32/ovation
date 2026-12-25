@@ -24,7 +24,7 @@ struct CorrectionReviewTests {
     private static func reviewer(_ world: CorrectionWorld, gmail: FakeGmail = .init(),
                                  at moment: Date = CorrectionWorld.now) throws -> InvoiceReviewer {
         InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                        foundNotRecorded: { _ in nil }, settingsFile: try settingsFile(),
+                        foundNotRecorded: { _, _ in nil }, settingsFile: try settingsFile(),
                         makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
                         loadSignature: SignatureFixtures.loads,
                         documentsRoot: InvoiceSenderTests.sharedDocuments.root,

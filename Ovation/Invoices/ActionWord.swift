@@ -15,9 +15,7 @@
 //
 // So a word with nowhere to go is drawn in the ordinary weight and the faint
 // colour, reading as what the row still needs rather than as an offer, and its
-// screen reader label says NOT YET and why. The row still says the same word,
-// which matters: PRD 46a counts the list's rows BY their action word, so what
-// the word IS may not change, only how it is drawn and what pressing it does.
+// screen reader label says NOT YET and why.
 //
 // ONE COMPONENT AND THE GUARD THAT KEEPS IT THE ONLY ONE, in the same change.
 // There were two hand rolled copies of this treatment when it was written, the

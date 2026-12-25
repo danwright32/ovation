@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 
 extension ProblemKind {
     static let foundSendNotRecorded = ProblemKind("invoice-sent.found-not-recorded")
@@ -29,7 +30,11 @@ struct FoundNotRecorded: Equatable, Sendable {
         }
     }
 
-    var sentence: String {
+    var sentence: String { sentence(because: nil) }
+
+    func sentence(because error: any Error) -> String { sentence(because: Self.reason(error)) }
+
+    private func sentence(because reason: String?) -> String {
         let about = [String(number), client].compactMap { $0 }.joined(separator: ", ")
         let named: String
         switch email {
@@ -38,20 +43,29 @@ struct FoundNotRecorded: Equatable, Sendable {
         case .reminder: named = "a reminder of invoice \(about)"
         case .copy: named = "a copy of invoice \(about)"
         }
-        return Self.says(client == nil ? named : named + ",", on: foundAt)
+        return Self.says(client == nil ? named : named + ",", on: foundAt, because: reason)
+    }
+
+    static func reason(_ error: any Error) -> String {
+        let said = (error as? CorrectedWriteRefusal)?.sentence ?? error.localizedDescription
+        return said.hasSuffix(".") ? String(said.dropLast()) : said
     }
 
     static func band(number: Int64?, foundAt: Date) -> String {
         says(number.map { "invoice \($0)" } ?? "this invoice", on: foundAt)
     }
 
-    private static func says(_ named: String, on foundAt: Date) -> String {
-        let day = BusinessCalendar.dayAndMonth(.stamping(foundAt)).map { " on \($0)" } ?? ""
-        return "Gmail's Sent folder shows \(named) went out\(day), but Ovation could not record it as sent. "
-            + "It tries again every hour."
+    static func band(correctionTo number: Int64?, foundAt: Date) -> String {
+        says(number.map { "the correction to invoice \($0)" } ?? "the correction to this invoice", on: foundAt)
     }
 
-    struct Named: Equatable, Sendable {
+    private static func says(_ named: String, on foundAt: Date, because reason: String? = nil) -> String {
+        let day = BusinessCalendar.dayAndMonth(.stamping(foundAt)).map { " on \($0)" } ?? ""
+        return "Gmail's Sent folder shows \(named) went out\(day), but Ovation could not record it as sent"
+            + (reason.map { " (\($0))" } ?? "") + ". It tries again every hour."
+    }
+
+    struct Named: Hashable, Sendable {
         let email: Email
         let id: UUID
         let foundAt: Date
@@ -65,11 +79,49 @@ struct FoundNotRecorded: Equatable, Sendable {
     }
 }
 
-typealias FirstSendFound = @MainActor @Sendable (UUID) -> Date?
+struct GmailShowsItWent: Error, Equatable {
+    let sentence: String
+}
+
+extension Invoice {
+    func whyItIsHeldAsSent(foundAt: Date?) -> String? {
+        guard closure == nil, !sentStatus.wasSent, let foundAt else { return nil }
+        return FoundNotRecorded.band(number: number, foundAt: foundAt)
+    }
+
+    func whyItCannotGo(in context: ModelContext, foundNotRecorded: SendFound,
+                       isolation: isolated (any Actor)? = #isolation) async throws -> String? {
+        if let went = whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, id)) { return went }
+        for billed in try shootsBilledBySendsMarkedUnsent(in: context) {
+            guard let foundAt = await foundNotRecorded(.invoice, billed.invoice) else { continue }
+            return InvoiceMail.shootAlreadyWent(billed.shoot, on: billed.number, foundAt: foundAt)
+        }
+        return nil
+    }
+
+    private func shootsBilledBySendsMarkedUnsent(in context: ModelContext) throws
+    -> [(invoice: UUID, number: Int64?, shoot: String)] {
+        try context.fetch(FetchDescriptor<Invoice>())
+            .filter { $0.id != id && $0.closure == nil && !$0.sentStatus.wasSent }
+            .flatMap { other in
+                other.unsentAnswers.filter { $0.send == .invoice }.flatMap { $0.charges?.charges.shoots ?? [] }
+                    .filter { went in shoots.contains { $0.isBilled(as: went) } }
+                    .map { (invoice: other.id, number: other.number, shoot: $0.name) }
+            }
+    }
+}
+
+extension Shoot {
+    func isBilled(as went: InvoiceCharges.Shoot) -> Bool {
+        id == went.id || (bookingKey != nil && bookingKey == went.bookingKey)
+    }
+}
+
+typealias SendFound = @MainActor @Sendable (FoundNotRecorded.Email, UUID) -> Date?
 
 extension ProblemsStore {
-    var firstSendFound: FirstSendFound {
-        { [self] in open.firstSendFoundNotRecorded(for: $0) }
+    var sendFound: SendFound {
+        { [self] in open.foundNotRecorded($0, for: $1) }
     }
 }
 
@@ -78,9 +130,11 @@ extension [Problem] {
         filter { $0.kind == .foundSendNotRecorded }.compactMap { FoundNotRecorded.named(by: $0.subject) }
     }
 
-    var firstSendsFoundNotRecorded: Set<UUID> { Set(foundNotRecorded.filter { $0.email == .invoice }.map(\.id)) }
+    var sendsFoundNotRecorded: Set<FoundNotRecorded.Named> {
+        Set(foundNotRecorded.filter { $0.email == .invoice || $0.email == .correction })
+    }
 
-    func firstSendFoundNotRecorded(for invoice: UUID) -> Date? {
-        foundNotRecorded.filter { $0.email == .invoice && $0.id == invoice }.map(\.foundAt).max()
+    func foundNotRecorded(_ email: FoundNotRecorded.Email, for id: UUID) -> Date? {
+        foundNotRecorded.filter { $0.email == email && $0.id == id }.map(\.foundAt).max()
     }
 }

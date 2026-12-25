@@ -61,7 +61,7 @@ final class InvoiceEditCommand {
         /// the answer the writer itself deletes on (ovation#1017).
         let isATestInvoice: Bool
 
-        init(_ invoice: Invoice) {
+        init(_ invoice: Invoice, gmailShowsItWentAt found: Date?) {
             isATestInvoice = invoice.isATestInvoice
             id = invoice.persistentModelID
             isClosed = invoice.closure != nil
@@ -71,7 +71,7 @@ final class InvoiceEditCommand {
             hasReferralCredit = invoice.referralCredit != nil
             clientHasCreditBanked = invoice.clientHasReferralCreditBanked
             isChargingSomething = invoice.pricing.charged > .zero
-            whyNotADraftToDelete = invoice.whyItIsNotADraftToDelete
+            whyNotADraftToDelete = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: found)
         }
     }
 

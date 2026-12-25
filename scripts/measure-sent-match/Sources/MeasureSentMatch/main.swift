@@ -237,7 +237,7 @@ struct FixtureMailbox: GmailMailboxReading {
             return .failure(Refusal("COULD NOT RUN: a message of the fixture mailbox at \(path) could not be read."))
         }
         let failures = ((root["failures"] as? [String: Any]) ?? [:]).mapValues { value -> GmailReadFailure in
-            (value as? Int).map { .answered(status: $0) } ?? .unreachable
+            (value as? Int).map { .answered(status: $0) } ?? (value as? String == "unreadable" ? .unreadable : .unreachable)
         }
         return .success(FixtureMailbox(held: held.sorted { ($0.at ?? 0, $0.id) > ($1.at ?? 0, $1.id) }, failures: failures))
     }
@@ -339,6 +339,8 @@ struct FolderSearch: Sendable {
             return .success(FolderSearch(list: list, number: number, candidates: candidates, cutShort: page.hasMore))
         } catch GmailReadFailure.answered(let status) {
             return .failure(Refusal("Gmail answered with error \(status)"))
+        } catch GmailReadFailure.unreadable {
+            return .failure(Refusal("Gmail's answer could not be read"))
         } catch {
             return .failure(Refusal("Gmail could not be reached, or would not let the probe read"))
         }
@@ -368,6 +370,13 @@ func theAppsVerdict(on mail: SentMailToFind,
     case .gmailCouldNotBeRead: return .failure(Refusal("Gmail's answer could not be read"))
     case .mailboxUnreachable: return .failure(Refusal("Gmail could not be reached, or would not let the probe read"))
     case .found, .notInSent, .cannotTell: return .success(verdict)
+    }
+}
+
+extension SentMailVerdict {
+    func found(_ id: String) -> Bool {
+        if case .found(let mail, _) = self { return mail.gmailMessageID == id }
+        return false
     }
 }
 
@@ -452,12 +461,12 @@ struct Mistaken: Sendable {
                                                  like: sent)
                 switch await theAppsVerdict(on: mail, from: reader) {
                 case .failure(let refusal): return .failure(refusal)
-                case .success(.found(let found, _)):
+                case .success(.notInSent): continue
+                case .success(let verdict):
                     let wasNeverSent = kind == .correction && search.list == .ovation
-                    guard found.gmailMessageID == candidate.id || wasNeverSent,
+                    guard wasNeverSent || verdict.found(candidate.id),
                           !mistaken.forAnotherKind.contains(search.number) else { continue }
                     mistaken.forAnotherKind.append(search.number)
-                case .success: continue
                 }
             }
         }

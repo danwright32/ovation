@@ -136,18 +136,21 @@ actor CorrectionSender {
     /// It did not go out: the correction goes back to not sent, to be changed or
     /// sent again. The invoice stays sent, as the client has it. A second press
     /// finds it already back and changes nothing.
-    func itDidNotGoOut(_ invoiceID: PersistentIdentifier) async throws {
+    func itDidNotGoOut(_ invoiceID: PersistentIdentifier, foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             guard let invoice = invoice(invoiceID, in: context) else { throw CorrectionSettleRefusal.noSuchInvoice }
             guard let correction = invoice.correction else { throw CorrectionSettleRefusal.noCorrectionWaiting }
             switch correction.sentStatus {
             case .notSent: return {}
             case .sent: throw CorrectionSettleRefusal.alreadyAccepted
             case .attempting, .couldNotDetermine: break
+            }
+            if let foundAt = await foundNotRecorded(.correction, invoice.id) {
+                throw GmailShowsItWent(sentence: FoundNotRecorded.band(correctionTo: invoice.number, foundAt: foundAt))
             }
             // THE SEND HE CLEARED IS KEPT WITH THE ANSWER (ovation#955): going back
             // to not sent drops the attempt, and with it the only record naming its
@@ -369,6 +372,7 @@ actor CorrectionSender {
         let mail: OutgoingMail
         let pdf: SendPDF
         let figures: SentFigures
+        let charges: InvoiceCharges
         /// When the attempt was written, on the day the page says it was corrected.
         let startedAt: Date
     }
@@ -491,7 +495,7 @@ actor CorrectionSender {
             return .failure(Refused(pdf.refused(said, holding: held)))
         }
         return .success(Begun(recipients: prepared.recipients, mail: prepared.mail, pdf: pdf,
-                              figures: asked.render.figures, startedAt: now))
+                              figures: asked.render.figures, charges: asked.approved, startedAt: now))
     }
 
     /// Gmail said no, so nothing went: the correction is not sent, as it was, and the
@@ -535,16 +539,19 @@ actor CorrectionSender {
     /// take the correction with it and leave nothing to apply.
     private func settle(_ invoiceID: PersistentIdentifier, begun: Begun, receipt: SentReceipt, sentAt: Date,
                         save: SettleSave?) -> InvoiceSendOutcome {
-        func recordAcceptance(in context: ModelContext) throws -> (Invoice, SentMessage)? {
+        func recordAcceptance(in context: ModelContext, lastTry: Bool = false) throws -> (Invoice, SentMessage)? {
             guard let invoice = invoice(invoiceID, in: context) else { return nil }
-            let accepted = InvoiceSender.message(.correction, to: begun.recipients, at: sentAt,
+            let correction = invoice.correction
+            let carriesWhatWaits = correction.map { !$0.sentStatus.wasSent && $0.charges == begun.charges } == true
+            let accepted = InvoiceSender.message(.correction, to: begun.recipients,
+                                                 at: carriesWhatWaits ? sentAt : begun.startedAt,
                                                  subject: begun.mail.subject, receipt: receipt,
                                                  kept: begun.pdf.reference, figures: begun.figures)
             if let recorded = try Self.alreadyRecorded(begun, as: accepted.gmailMessageID, on: invoice, in: context) {
                 recorded.fillWhatIsMissing(from: accepted)
                 return (invoice, recorded)
             }
-            let correction = invoice.correction
+            if lastTry, correction != nil, !carriesWhatWaits { throw AnotherVersionWaits() }
             if correction == nil {
                 guard invoice.everySentMessageRow.contains(where: { row in
                     row.kind == .correction && row.appliedAt.map { $0 >= begun.startedAt } == true
@@ -555,7 +562,11 @@ actor CorrectionSender {
             accepted.sentOn = .stamping(begun.startedAt)
             context.insert(accepted)
             accepted.invoice = invoice
-            correction?.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
+            if carriesWhatWaits {
+                correction?.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
+            } else if correction != nil {
+                try CorrectionApply.put(begun.charges, carriedBy: accepted, on: invoice, at: sentAt, in: context)
+            }
             return (invoice, accepted)
         }
         let removed = InvoiceMail.notRecorded("correction", "the invoice or its correction was removed while it was going")
@@ -577,10 +588,13 @@ actor CorrectionSender {
         // failed. The correction stays, recorded as sent, and the launch applies it.
         do {
             try modelContainer.saveUndoingOnFailure(using: save) { context in
-                guard try recordAcceptance(in: context) != nil else { throw AcceptanceGone() }
+                guard try recordAcceptance(in: context, lastTry: true) != nil else { throw AcceptanceGone() }
                 return {}
             }
             return .sent(at: sentAt, to: begun.recipients, notRecorded: InvoiceMail.correctionNotApplied(whyNotApplied))
+        } catch is AnotherVersionWaits {
+            let reason = whyNotApplied.hasSuffix(".") ? String(whyNotApplied.dropLast()) : whyNotApplied
+            return .sent(at: sentAt, to: begun.recipients, notRecorded: InvoiceMail.notRecorded("correction", reason))
         } catch is AcceptanceGone {
             return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
         } catch {
@@ -591,6 +605,7 @@ actor CorrectionSender {
 
     /// The invoice or its correction was removed while the correction was going.
     private struct AcceptanceGone: Error {}
+    private struct AnotherVersionWaits: Error {}
 
     // FETCHED AND MATCHED, NEVER SUBSCRIPTED: a subscript on a removed row traps.
     private func invoice(_ id: PersistentIdentifier, in context: ModelContext) -> Invoice? {

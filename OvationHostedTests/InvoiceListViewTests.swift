@@ -122,11 +122,6 @@ struct InvoiceListViewTests {
 
     // MARK: which action words are offered as controls (ovation#450)
 
-    /// EVERY ROW ENDED IN A WORD DRAWN AS A CONTROL AND NONE OF THEM DID WHAT
-    /// THE WORD SAID. This is the list at its real population, so it is the
-    /// surface where that shows: the only words offered as controls are the ones
-    /// with somewhere to go, and every other word is still THERE, because PRD
-    /// 46a counts the rows by their action.
     @Test("only the words with somewhere to go are drawn as controls, at the real count")
     func onlyliveWordsAreControls() throws {
         let context = try Self.store()

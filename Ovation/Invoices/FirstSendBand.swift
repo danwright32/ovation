@@ -6,6 +6,7 @@ extension InvoiceScreenPresenter {
         var numbersShared: Set<Int64> = []
         var underWay: Set<UUID> = []
         var foundNotRecordedAt: Date?
+        var correctionFoundNotRecordedAt: Date?
     }
 
     enum FirstSend: Equatable {

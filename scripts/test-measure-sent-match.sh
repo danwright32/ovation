@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 98
+harness_begin "sent match probe tests" 100
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -145,8 +145,8 @@ def hold(mid, number, subject, second, labels=("SENT",), headers=(to,), pdf=True
 
 for spec in sys.argv[2:]:
     number, kinds = spec.split(":")
-    if kinds in ("X", "E"):
-        failures["Invoice %s" % number] = "unreachable" if kinds == "X" else 500
+    if kinds in ("X", "E", "G"):
+        failures["Invoice %s" % number] = {"X": "unreachable", "E": 500, "G": "unreadable"}[kinds]
         continue
     invoice, corrected = "Invoice " + number, "Corrected invoice " + number
     for kind in kinds.split("+"):
@@ -226,6 +226,10 @@ check "a Gmail that stops answering partway is 3" "$PARTWAY_STATUS" "3"
 check "and it prints no marks and no result (0 = none)" "$(grep -c -E '^Marks|^Result' <<< "$PARTWAY")" "0"
 mailbox "$WORK/gmail-error.json" 1201:S 1202:E
 check_exit "a Gmail answering with an error is 3" 3 judge_on "$WORK/gmail-error.json" ${LISTS[@]+"${LISTS[@]}"}
+mailbox "$WORK/gmail-garbled.json" 1201:S 1202:G
+GARBLED="$(judge_on "$WORK/gmail-garbled.json" ${LISTS[@]+"${LISTS[@]}"} 2>&1)"; GARBLED_STATUS=$?
+check "a Gmail whose list of messages cannot be read is 3, and is not called one that could not be reached" \
+    "$GARBLED_STATUS:$(grep -c "Gmail's answer could not be read" <<< "$GARBLED"):$(grep -c 'could not be reached' <<< "$GARBLED")" "3:1:0"
 mkdir -p "$WORK/broken/Sources/Broken"
 cat > "$WORK/broken/Package.swift" <<'SWIFT'
 // swift-tools-version: 6.0
@@ -389,6 +393,12 @@ check "an invoice never corrected, on which a correction is found, is 1, and rec
     "$CONFUSED_STATUS:$(passes "$WORK/defaults/correction-confused")" "1:"
 check "and it names the number (1 = yes)" \
     "$(grep -c '^  Kinds told apart: MISSED (an email taken for one of another kind: 1201)$' <<< "$CONFUSED")" "1"
+mailbox "$WORK/corrections-alike.json" 1201:S+D 1202:S 1230:S+K 1201:L+L
+CONFUSED="$(PASS_DOMAIN="$WORK/defaults/corrections-alike" judge_on "$WORK/corrections-alike.json" \
+    ${LISTS[@]+"${LISTS[@]}"} "${CORRECTED[@]}" 2>&1)"
+CONFUSED_STATUS=$?
+check "one on which either of two emails could be a correction is 1 too, and records nothing" \
+    "$CONFUSED_STATUS:$(passes "$WORK/defaults/corrections-alike"):$(grep -c '^  Kinds told apart: MISSED (an email taken for one of another kind: 1201)$' <<< "$CONFUSED")" "1::1"
 check_exit "a corrected invoice also given as one never corrected is 4" 4 \
     judge --ovation 1201 --not-sent "" --corrected 1201
 check_exit "--corrected given twice is 4" 4 judge --ovation 1201 --not-sent "" --corrected 1230 --corrected 1231
