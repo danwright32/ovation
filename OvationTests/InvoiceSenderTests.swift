@@ -783,7 +783,7 @@ struct InvoiceSenderTests {
         let outcome = await InvoiceSender(modelContainer: container).resend(
             id, as: .reminder, render: reminded, message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
             settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-            approvedRecipients: ["booker@client.example"], through: Readiness().route(gmail),
+            approvedRecipients: ["booker@client.example"], isLookedFor: true, through: Readiness().route(gmail),
             keepingIn: documents.root, clock: { answeredAt })
         try #require(outcome == .sent(at: answeredAt, to: ["booker@client.example"]), "the reminder did not go: \(outcome)")
         try #require(gmail.sent.count == 2)

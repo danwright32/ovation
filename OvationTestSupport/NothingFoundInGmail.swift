@@ -14,14 +14,28 @@ extension FoundNotRecorded {
     var sentence: String { sentence(because: TheDiskIsFull(), readOn: .stamping(foundAt)) }
 }
 
+@MainActor
+extension SentMatchPasses {
+    static var allPassed: SentMatchPasses { SentMatchPasses(read: { _ in true }) }
+}
+
+extension UnconfirmedSends {
+    static func reading(_ container: ModelContainer) -> Read { reading(container, sentMatch: .allPassed) }
+
+    convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date,
+                     sleep: @escaping Sleep) {
+        self.init(over: container, problems: problems, sentMatch: .allPassed, now: now, sleep: sleep)
+    }
+}
+
 extension InvoiceListSource {
     convenience init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date) {
-        self.init(read: read, problems: problems, sendsUnderWay: SendsUnderWay(), now: now)
+        self.init(read: read, problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: now)
     }
 
     convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date,
                      sendingAddress: @escaping () -> String? = { nil }) {
-        self.init(over: container, problems: problems, sendsUnderWay: SendsUnderWay(), now: now,
+        self.init(over: container, problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: now,
                   sendingAddress: sendingAddress)
     }
 }

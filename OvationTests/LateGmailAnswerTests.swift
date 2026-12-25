@@ -38,7 +38,7 @@ struct LateGmailAnswerTests {
         @Sendable func lost() async throws -> LostFirstSend? {
             try await MainActor.run {
                 LostFirstSend(try Self.reread(id, in: container), numbersShared: [],
-                              underWay: SendsUnderWay.shared.invoices)
+                              underWay: SendsUnderWay.shared.invoices, firstSendsAreLookedFor: true)
             }
         }
         struct Unanswered: Error {}

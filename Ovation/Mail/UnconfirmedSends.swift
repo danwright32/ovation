@@ -83,14 +83,15 @@ final class UnconfirmedSends {
         self.sleep = sleep
     }
 
-    convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date,
-                     sleep: @escaping Sleep = { try await Task.sleep(for: $0) }) {
-        self.init(read: Self.reading(container), problems: problems, now: now, sleep: sleep)
+    convenience init(over container: ModelContainer, problems: ProblemsStore, sentMatch: SentMatchPasses,
+                     now: @escaping () -> Date, sleep: @escaping Sleep = { try await Task.sleep(for: $0) }) {
+        self.init(read: Self.reading(container, sentMatch: sentMatch), problems: problems, now: now, sleep: sleep)
         notices = StoreWriteNotices(container: container) { [weak self] in
             self?.restart()
         }
         following = [
             Following({ _ = SendsUnderWay.shared.invoices }) { [weak self] in self?.restart() },
+            Following({ _ = sentMatch.passed }) { [weak self] in self?.restart() },
             Following({ _ = problems.open }) { [weak self] in
                 guard let self, problems.open.sendsFoundNotRecorded != foundWhenLastAsked else { return }
                 restart()
@@ -99,9 +100,10 @@ final class UnconfirmedSends {
         restart()
     }
 
-    static func reading(_ container: ModelContainer) -> Read {
+    static func reading(_ container: ModelContainer, sentMatch: SentMatchPasses) -> Read {
         {
             let underWay = SendsUnderWay.shared.invoices
+            let areLookedFor = sentMatch.passed.contains(.firstSend)
             return try container.reading { context in
                 let corrections = try context.fetch(FetchDescriptor<InvoiceCorrection>())
                     .compactMap { correction -> Unconfirmed? in
@@ -113,7 +115,8 @@ final class UnconfirmedSends {
                 let invoices = try context.fetch(FetchDescriptor<Invoice>())
                 let shared = invoices.numbersSharedByOpenInvoices
                 return corrections + invoices.compactMap {
-                    LostFirstSend($0, numbersShared: shared, underWay: underWay).map(Unconfirmed.firstSend)
+                    LostFirstSend($0, numbersShared: shared, underWay: underWay, firstSendsAreLookedFor: areLookedFor)
+                        .map(Unconfirmed.firstSend)
                 }
             }
         }

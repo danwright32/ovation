@@ -42,7 +42,7 @@ struct LostFirstSendScreenTests {
                              in host: (ShellView) -> Void = { ViewHosting.host(view: $0) }) throws -> Shown {
         let looked = Self.looked
         let source = InvoiceListSource(over: world.container, problems: problems, sendsUnderWay: sendsUnderWay,
-                                       now: { looked })
+                                       sentMatch: .allPassed, now: { looked })
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
         let root = RootView(
@@ -57,7 +57,7 @@ struct LostFirstSendScreenTests {
             writeServiceType: { _, _ in nil }, writeDiscount: { _, _ in nil }, writePayment: { _, _ in nil },
             writeCleared: { _ in nil }, writeDraft: { _, _ in nil },
             reviewer: InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                      foundNotRecorded: problems.sendFound, settingsFile: nil,
+                                      foundNotRecorded: problems.sendFound, sentMatch: .allPassed, settingsFile: nil,
                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                       loadSignature: HostedSignatures.loads, documentsRoot: documents,
                                       clock: { looked }),

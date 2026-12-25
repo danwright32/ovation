@@ -299,7 +299,7 @@ struct HeldAsSentTests {
         func screen(foundAt: Date?) throws -> InvoiceScreenPresenter {
             InvoiceScreenPresenter(invoice: try invoice(), footer: .fixed, launch: .beforeAnyFixture,
                                    today: HeldAsSentTests.day, documentsRoot: nil,
-                                   firstSendFacts: .init(foundNotRecordedAt: foundAt))
+                                   firstSendFacts: .init(foundNotRecordedAt: foundAt, firstSendsAreLookedFor: true))
         }
 
         func takeOff(_ answer: BookedShootAnswer) async throws {
@@ -444,7 +444,7 @@ struct HeldAsSentTests {
         func reviewer(found: @escaping SendFound) -> InvoiceReviewer {
             let begun = HeldAsSentTests.begun
             return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                   foundNotRecorded: found, settingsFile: nil,
+                                   foundNotRecorded: found, sentMatch: .allPassed, settingsFile: nil,
                                    makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no Gmail here")) },
                                    loadSignature: SignatureFixtures.loads, clock: { begun })
         }

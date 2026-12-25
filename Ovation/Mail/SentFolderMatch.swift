@@ -160,6 +160,15 @@ enum SentMailVerdict: Equatable, Sendable {
 enum SentMailReading: Equatable, Sendable {
     case matches([SentMailFound])
     case stopped(SentMailVerdict)
+
+    var gmailAnswered: Bool {
+        switch self {
+        case .matches: return true
+        case .stopped(.mailboxUnreachable), .stopped(.gmailCouldNotBeRead): return false
+        case .stopped(.cannotTell(let doubt)): return doubt.cameFromReadingGmail
+        case .stopped: return true
+        }
+    }
 }
 
 enum SentFolderMatch {

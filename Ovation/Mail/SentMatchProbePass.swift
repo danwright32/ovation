@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 enum SentMatchKind: String, CaseIterable, Codable, Sendable {
     case firstSend = "first-send"
@@ -33,6 +34,28 @@ enum SentMatchMark: String, CaseIterable, Codable, Sendable {
     case correctionFound = "correction-found"
     case reminderFound = "reminder-found"
     case copyFound = "copy-found"
+}
+
+@MainActor
+@Observable
+final class SentMatchPasses {
+    private(set) var passed: Set<SentMatchKind>
+    private let read: @MainActor (SentMatchKind) -> Bool
+
+    init(read: @escaping @MainActor (SentMatchKind) -> Bool) {
+        self.read = read
+        passed = Set(SentMatchKind.allCases.filter(read))
+    }
+
+    convenience init(_ probePass: SentMatchProbePass) {
+        self.init(read: { probePass.hasPassed($0) })
+    }
+
+    func hasPassed(_ kind: SentMatchKind) -> Bool {
+        let hasNow = read(kind)
+        if hasNow != passed.contains(kind) { passed.formSymmetricDifference([kind]) }
+        return hasNow
+    }
 }
 
 struct SentMatchProbePass {

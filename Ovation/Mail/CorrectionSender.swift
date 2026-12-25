@@ -16,8 +16,7 @@
 //                       it; where that fails too it is left attempting, for Dan.
 //   Gmail said no       the correction goes back to not sent, as it was, and its
 //                       PDF is taken back once that is saved (`SendPDF`)
-//   no answer at all    left attempting: the client may hold it, so it is neither
-//                       changed nor sent again until Dan says which
+//   no answer at all    left attempting: the client may hold it
 //
 // THE MONEY WRITE GATE IS TAKEN FOR EACH WRITE AND NEVER HELD ACROSS GMAIL. The
 // apply moves money, so it runs under the gate every writer of money takes.

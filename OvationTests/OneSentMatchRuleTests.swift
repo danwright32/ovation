@@ -253,7 +253,7 @@ struct OneSentMatchRuleTests {
         return await InvoiceSender(modelContainer: container).resend(
             id, as: kind, render: page, message: "Hello,\n\nThe invoice again.\n\nDan", settings: settings,
             footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: client,
-            through: InvoiceSenderTests.Readiness().route(gmail),
+            isLookedFor: true, through: InvoiceSenderTests.Readiness().route(gmail),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
     }
 

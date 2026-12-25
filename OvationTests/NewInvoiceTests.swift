@@ -162,7 +162,7 @@ struct NewInvoiceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, sendsUnderWay: SendsUnderWay(), now: { noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { noon },
             readingFrom: container,
             readClients: { _ in throw CocoaError(.fileReadUnknown) })
     }
@@ -197,7 +197,7 @@ struct NewInvoiceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, sendsUnderWay: SendsUnderWay(), now: { Self.noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { Self.noon },
             readingFrom: container,
             readClients: { reader in
                 if clientsFail { throw CocoaError(.fileReadUnknown) }
@@ -229,7 +229,7 @@ struct NewInvoiceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, sendsUnderWay: SendsUnderWay(), now: { Self.noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { Self.noon },
             readingFrom: container,
             readClients: { _ in throw CocoaError(.fileReadUnknown) })
         defer { source.stop() }

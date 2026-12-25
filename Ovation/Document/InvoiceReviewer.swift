@@ -35,6 +35,7 @@ final class InvoiceReviewer {
     private let saveCorrection: CorrectionSender.SettleSave?
     private let documentsRoot: URL?
     private let foundNotRecorded: SendFound
+    private let sentMatch: SentMatchPasses
     private let whyItCannotGo: WhyItCannotGo
 
     /// - Parameters:
@@ -60,7 +61,8 @@ final class InvoiceReviewer {
     typealias MakeSender = @MainActor (SendingSettings, MessageSignature) async -> Result<SendingRoute, SenderUnavailable>
 
     init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
-         launch: @escaping () -> LaunchCutoff, foundNotRecorded: @escaping SendFound, settingsFile: URL?,
+         launch: @escaping () -> LaunchCutoff, foundNotRecorded: @escaping SendFound,
+         sentMatch: SentMatchPasses, settingsFile: URL?,
          makeSender: @escaping MakeSender,
          loadSignature: @escaping SignatureLoad,
          everySecond: @escaping SignatureTick = InvoiceReview.everyRealSecond,
@@ -76,6 +78,7 @@ final class InvoiceReviewer {
         self.footer = footer
         self.launch = launch
         self.foundNotRecorded = foundNotRecorded
+        self.sentMatch = sentMatch
         self.whyItCannotGo = whyItCannotGo
         self.settingsFile = settingsFile
         self.makeSender = makeSender
@@ -375,7 +378,8 @@ final class InvoiceReviewer {
         } else if let kind = review.kind {
             outcome = await sender.resend(
                 review.invoiceID, as: kind, render: render, message: review.message, settings: settings,
-                footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
+                footer: footer, launch: launch, approvedRecipients: review.goingTo,
+                isLookedFor: sentMatch.hasPassed(kind.lookedForAs), through: route,
                 keepingIn: documentsRoot, clock: clock, saveRecord: saveRecord)
         } else {
             outcome = await sender.send(
@@ -567,10 +571,6 @@ final class InvoiceReview: Identifiable {
         if case .refused = state { state = .ready }
     }
 
-    /// Dan saying a send Gmail never answered did not go (ovation#471). Only from
-    /// that state. The invoice goes back to a draft that KEEPS its number, so this
-    /// review stops holding the number as its own to hand back, and the sheet is
-    /// ready again; a refusal is said in place of the outcome.
     /// Whether Mark unsent is offered once Gmail never answered. Only on the FIRST
     /// send: it says the invoice was not issued, and a reminder or a copy that may not
     /// have gone says nothing about whether the invoice was (ovation#548).

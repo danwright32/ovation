@@ -65,7 +65,7 @@ struct InvoiceReviewerTests {
             clock = hand.now
         }
         return InvoiceReviewer(container: container, footer: footer, launch: launch, foundNotRecorded: foundNotRecorded,
-                               settingsFile: settings,
+                               sentMatch: .allPassed, settingsFile: settings,
                                makeSender: { _, signature in
                                    senderCalls.count += 1
                                    senderCalls.signatures.append(signature)
@@ -759,7 +759,7 @@ struct InvoiceReviewerTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(
             container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-            foundNotRecorded: { _, _ in nil }, settingsFile: try Self.settingsFile(Self.clients),
+            foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: try Self.settingsFile(Self.clients),
             makeSender: { settings, signature in
                 OvationGmail.sender(
                     for: settings, signature: signature, connection: { connection },

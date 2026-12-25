@@ -115,7 +115,7 @@ struct InvoiceListSourceTests {
         let source = InvoiceListSource(
             read: { (invoices: try context.fetch(FetchDescriptor<Invoice>()),
                      clients: try context.fetch(FetchDescriptor<Client>())) },
-            problems: Self.problems(), sendsUnderWay: SendsUnderWay(), now: { Self.noon },
+            problems: Self.problems(), sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { Self.noon },
             sendingAddress: { sending })
         #expect(try #require(source.clients?.pages[client.id]).usedBefore.map(\.said) == ["No invoices"])
 
@@ -513,7 +513,7 @@ struct InvoiceListSourceTests {
         elsewhere.began(invoice)
         func following(_ sends: SendsUnderWay) -> InvoiceListSource {
             let source = InvoiceListSource(over: container, problems: Self.problems(), sendsUnderWay: sends,
-                                           now: { LostSendFixture.begun })
+                                           sentMatch: .allPassed, now: { LostSendFixture.begun })
             source.followTheSends()
             return source
         }
@@ -530,6 +530,31 @@ struct InvoiceListSourceTests {
 
         #expect(action(source) == "Did it go?")
         #expect(action(other) == nil)
+    }
+
+    @Test("an open invoice whose first send may have gone out reads again by itself when a pass from the probe arrives, and says Ovation looks")
+    func anopenInvoiceFollowsThePass() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try LostSendFixture.add(.attempting(LostSendFixture.attempt()), to: container)
+        let throwaway = try ThrowawayDefaults()
+        let probePass = SentMatchProbePass(defaults: throwaway.defaults)
+        let sentMatch = SentMatchPasses(probePass)
+        let source = InvoiceListSource(over: container, problems: Self.problems(), sendsUnderWay: SendsUnderWay(),
+                                       sentMatch: sentMatch, now: { LostSendFixture.anHourOn })
+        defer { source.stop() }
+        func band() -> String? {
+            source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)?
+                .firstSend?.band(at: LostSendFixture.anHourOn)
+        }
+        #expect(band()?.contains(" Ovation cannot look for it in Gmail's Sent folder yet. ") == true)
+
+        let before = try #require(source.list)
+        probePass.record(.firstSend, met: SentMatchKind.firstSend.requiredMarks, at: LostSendFixture.anHourOn)
+        #expect(sentMatch.hasPassed(.firstSend))
+        for _ in 0..<2_000 where source.list === before { try await Task.sleep(for: .milliseconds(5)) }
+
+        #expect(source.list !== before, "nothing redraws the open invoice when the pass arrives")
+        #expect(band()?.contains(" It has not looked in Gmail's Sent folder yet. ") == true)
     }
 
     @Test("a store that cannot be read is read once for a found send, however many notices that raises")
@@ -566,7 +591,7 @@ struct InvoiceListSourceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, sendsUnderWay: SendsUnderWay(), now: { Self.noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { Self.noon },
             readingFrom: container,
             readInvoices: { reader in
                 if invoicesFail() { throw CocoaError(.fileReadUnknown) }

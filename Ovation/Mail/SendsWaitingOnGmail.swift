@@ -158,20 +158,30 @@ extension InvoiceCorrection {
     }
 }
 
+extension Invoice {
+    func holdsAnUnidentifiedMessage(near send: LostSend, number: Int64) -> Bool {
+        holdsAnUnidentifiedMessage(near: send.startedAt, thatCouldBe: subject(of: send), number: number)
+    }
+}
+
 private extension Invoice {
+    func holdsAnUnidentifiedMessage(near begunAt: Date, thatCouldBe subject: SentMailToFind.Subject,
+                                    number: Int64) -> Bool {
+        let near = 2 * SentFolderMatch.sendUnderWayAtMost
+        return orderedSentMessages.contains {
+            $0.holdsNoIdentity && abs($0.sentAt.timeIntervalSince(begunAt)) <= near
+                && ($0.subject.map { subject.couldBeIt($0, invoice: number) } ?? true)
+        }
+    }
+
     func mail(_ kind: SentMatchKind, as send: UUID, number: Int64, subject: SentMailToFind.Subject,
               to recipients: [String], begunAt: Date, into thread: String? = nil,
               recorded: RecordedGmailIDs) -> SentMailToFind {
-        let known = orderedSentMessages
-        let near = 2 * SentFolderMatch.sendUnderWayAtMost
-        return SentMailToFind(
+        SentMailToFind(
             kind: kind, send: send, number: number, subject: subject,
             recipients: ClientAddresses(fields: recipients).own, begunAt: begunAt, threadAskedFor: thread,
-            messageIDsRecorded: Set(known.compactMap(\.messageID)),
-            unidentifiedNearby: known.contains {
-                $0.holdsNoIdentity && abs($0.sentAt.timeIntervalSince(begunAt)) <= near
-                    && ($0.subject.map { subject.couldBeIt($0, invoice: number) } ?? true)
-            },
+            messageIDsRecorded: Set(orderedSentMessages.compactMap(\.messageID)),
+            unidentifiedNearby: holdsAnUnidentifiedMessage(near: begunAt, thatCouldBe: subject, number: number),
             recordedGmailIDs: recorded)
     }
 

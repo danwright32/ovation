@@ -276,7 +276,8 @@ actor InvoiceSender {
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
                 launch: LaunchCutoff,
-                approvedRecipients: [String], through route: SendingRoute,
+                approvedRecipients: [String], isLookedFor: Bool,
+                through route: SendingRoute,
                 keepingIn documentsRoot: URL?,
                 clock: @Sendable () -> Date,
                 savePending: RecordSave? = nil,
@@ -421,7 +422,8 @@ actor InvoiceSender {
             } catch RecordNotWritten.unreadable(let error) {
                 return .sent(at: sentAt, to: recipients,
                              notRecorded: InvoiceMail.notRecordedYet(
-                                kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)"))
+                                kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)",
+                                isLookedFor: isLookedFor))
             } catch RecordNotWritten.removed {
                 return .sent(at: sentAt, to: recipients,
                              notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
@@ -429,7 +431,8 @@ actor InvoiceSender {
                 // IT WENT, and that is said first; what failed is only the confirming
                 // of its row, which the failed save left unconfirmed.
                 return .sent(at: sentAt, to: recipients,
-                             notRecorded: InvoiceMail.notRecordedYet(kind.noun, error.localizedDescription))
+                             notRecorded: InvoiceMail.notRecordedYet(kind.noun, error.localizedDescription,
+                                                                     isLookedFor: isLookedFor))
             }
             return .sent(at: sentAt, to: recipients)
         }
@@ -588,6 +591,13 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     case reminder
     case copy
 
+    var lookedForAs: SentMatchKind {
+        switch self {
+        case .reminder: return .reminder
+        case .copy: return .copy
+        }
+    }
+
     /// The design record's own word for the foot.
     var footWord: String {
         switch self {
@@ -695,11 +705,11 @@ enum InvoiceMail {
         "Sent at \(time) to \(recipients.joined(separator: ", ")), and recorded against invoice \(String(number))."
     }
 
-    /// Said beneath a reminder or a copy that went when its record could not be
-    /// confirmed but its unconfirmed row is still there, which the hourly Sent folder
-    /// look can still confirm, so the history's silence is explained as temporary.
-    static func notRecordedYet(_ noun: String, _ reason: String) -> String {
-        "Ovation could not add this \(noun) to the invoice's history yet (\(reason)). It will add it if its hourly look in Gmail's Sent folder finds it."
+    static let cannotLookYet = "Ovation cannot look for it in Gmail's Sent folder yet. Check Gmail's Sent folder yourself."
+
+    static func notRecordedYet(_ noun: String, _ reason: String, isLookedFor: Bool) -> String {
+        "Ovation could not add this \(noun) to the invoice's history yet (\(reason)). "
+            + (isLookedFor ? "It will add it if its hourly look in Gmail's Sent folder finds it." : cannotLookYet)
     }
 
     /// Said beneath a message that went when there is nothing left to record it

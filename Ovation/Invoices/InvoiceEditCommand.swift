@@ -248,8 +248,7 @@ final class InvoiceEditCommand {
     /// ovation#47.
     ///
     /// AN UNNUMBERED DRAFT IS DELETED, NOT CANCELLED, and the design record's menu
-    /// draws one entry or the other by that state. A send Ovation has not settled is
-    /// neither, until Mark unsent makes it a draft. An invoice already cancelled has nothing
+    /// draws one entry or the other by that state. An invoice already cancelled has nothing
     /// left to cancel, so offering the word there would name something the rules
     /// never permit.
     ///

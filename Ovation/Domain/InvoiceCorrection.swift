@@ -51,10 +51,8 @@ extension OvationSchemaV21 {
         private(set) var figuresSent: SentFigures?
 
         /// The attempt its own send began with: who it was addressed to, the PDF
-        /// kept and when. Kept beside `sentStatus` because a status that moves on
-        /// to could not determine carries only a time, and settling the send still
-        /// needs what went. Nil until a send begins, and again once it is back to
-        /// not sent (schema version 13).
+        /// kept and when. Nil until a send begins, and again once it is back to not
+        /// sent (schema version 13).
         private(set) var attemptBegun: SendAttempt?
 
         @Relationship(deleteRule: .cascade, inverse: \CorrectionShoot.correction)

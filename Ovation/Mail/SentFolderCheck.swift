@@ -36,7 +36,7 @@ final class SentFolderCheck {
     private var nextFirstSend = 0
     private var nextCorrection = 0
     private var nextResend = 0
-    private var looks = Looks()
+    private var looks = Looks(nothingToLookFor: false)
     private var running: Task<Void, Never>?
     private var notices: StoreWriteNotices?
 
@@ -55,10 +55,10 @@ final class SentFolderCheck {
     }
 
     convenience init(over container: ModelContainer, problems: ProblemsStore, now: @escaping () -> Date,
-                     probePass: SentMatchProbePass) {
+                     sentMatch: SentMatchPasses) {
         self.init(recorder: SentFolderRecorder(modelContainer: container),
                   mailbox: { OvationGmail.mailbox(connection: { try OvationGmail.authManager() }) },
-                  problems: problems, now: now, hasPassed: { probePass.hasPassed($0) })
+                  problems: problems, now: now, hasPassed: { sentMatch.hasPassed($0) })
         notices = StoreWriteNotices(container: container) { [weak self] in
             Task { await self?.takeOffWhatIsSettled() }
         }
@@ -106,7 +106,9 @@ final class SentFolderCheck {
         sayWhetherGmailCanBeSetUp(access)
         guard case .readable(let mailbox) = access else { return }
 
-        looks = Looks()
+        let nothingToLookFor = unread.isEmpty && !(hasPassed(.firstSend) && !firstSends.isEmpty)
+            && !(hasPassed(.correction) && !corrections.isEmpty) && !resends.contains { hasPassed($0.mail.kind) }
+        looks = Looks(nothingToLookFor: nothingToLookFor)
         defer { sayWhetherGmailCouldBeRead() }
         if hasPassed(.firstSend) {
             let looked = await look(for: firstSends, from: \.nextFirstSend, in: mailbox) { [recorder, now] in
@@ -154,6 +156,7 @@ final class SentFolderCheck {
                 looks.reachedGmail = false
                 break
             }
+            if reading.gmailAnswered { looks.gmailAnswered = true }
             looked.append(send)
             readings.append((send.mail, reading))
         }
@@ -255,12 +258,15 @@ final class SentFolderCheck {
     }
 
     private struct Looks {
+        let nothingToLookFor: Bool
+        var gmailAnswered = false
         var reachedGmail = true
         var unread: String?
     }
 
     private func sayWhetherGmailCouldBeRead() {
-        guard looks.unread != nil || looks.reachedGmail else { return }
+        guard looks.unread != nil || (looks.reachedGmail && (looks.gmailAnswered || looks.nothingToLookFor))
+        else { return }
         say(.gmailCouldNotBeRead, looks.unread, resolvedBecause: "Gmail could be read, or no email is left to look for")
     }
 

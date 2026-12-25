@@ -49,6 +49,7 @@ struct OvationApp: App {
     /// open invoice, run when the store opens and after every write to it. Held
     /// for the life of the window, because the listening lives as long as it does.
     @State private var heldMoneyPass: HeldMoneyPass?
+    @State private var sentMatch = SentMatchPasses(SentMatchProbePass(defaults: .standard))
     @State private var sentFolderCheck: SentFolderCheck?
     @State private var unconfirmedSends: UnconfirmedSends?
     #if DEBUG
@@ -473,12 +474,12 @@ struct OvationApp: App {
             // client's address used before that is his own says so. Read through
             // the launch pass's reading, so sending settings that cannot be read
             // are the one problem the pass's reading raised.
-            list = InvoiceListSource(over: container, problems: store, sendsUnderWay: .shared, now: Date.init,
+            list = InvoiceListSource(over: container, problems: store, sendsUnderWay: .shared,
+                                     sentMatch: sentMatch, now: Date.init,
                                      sendingAddress: { yourAddresses?.sendingAddress() })
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
-            checking = SentFolderCheck(over: container, problems: store, now: Date.init,
-                                           probePass: SentMatchProbePass(defaults: .standard))
-            unconfirmed = UnconfirmedSends(over: container, problems: store, now: Date.init)
+            checking = SentFolderCheck(over: container, problems: store, now: Date.init, sentMatch: sentMatch)
+            unconfirmed = UnconfirmedSends(over: container, problems: store, sentMatch: sentMatch, now: Date.init)
         }
         opened = openedStore.container
         roster = rosterPair?.roster
@@ -919,6 +920,7 @@ struct OvationApp: App {
                                          footer: { InvoiceFooterSetting(defaults: .standard).footer },
                                          launch: { [launchCutoff] in launchCutoff.cutoff },
                                          foundNotRecorded: store.sendFound,
+                                         sentMatch: sentMatch,
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
                                          makeSender: { settings, signature in
                                              Self.gmailSender(for: settings, signature: signature)

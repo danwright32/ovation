@@ -56,10 +56,13 @@ folder for a given send only when all of these hold:
 - for a reminder sent as a reply, it is in the thread it replied in;
 - no other email Ovation recorded already holds it.
 
-Where two messages fit one send, or one message fits two sends, nothing is settled, with one
-exception: where the two are first sends of one invoice that Dan marked unsent, the invoice did go
-out. The app then records it Sent once if both kept the same charges and client, and records nothing
-if they differ (PRD 10i).
+Where more than one send or email could fit, a send is settled only where its email is forced: no
+other way of sharing the emails out among the sends would give it a different one. Where a second
+send fits only one of the first send's two emails, for example, both are settled. Where nothing
+forces which email is a send's, that send is not settled, with one exception: where two sends that
+one email fits are first sends of one invoice that Dan marked unsent, the invoice did go out. The
+app then records it Sent once if both kept the same charges and client, and records nothing if they
+differ (PRD 10i).
 
 For each invoice number it is given, the probe:
 

@@ -315,7 +315,7 @@ struct RefusedSendPDFTests {
             return await InvoiceSender(modelContainer: container).resend(
                 id, as: asked.kind == .reminder ? .reminder : .copy, render: try render(of: id, in: container),
                 message: "Hello,\n\nA reminder.\n\nDan", settings: settings, footer: .fixed,
-                launch: .beforeAnyFixture, approvedRecipients: recipients, through: readiness.route(gmail),
+                launch: .beforeAnyFixture, approvedRecipients: recipients, isLookedFor: true, through: readiness.route(gmail),
                 keepingIn: documents, clock: { answeredAt })
         }
     }

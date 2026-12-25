@@ -26,11 +26,13 @@ struct LostFirstSendTests {
                         now: { now }, hasPassed: { _ in true }, sleep: { _ in throw CancellationError() })
     }
 
-    private static func read(_ id: PersistentIdentifier, in container: ModelContainer) throws -> LostFirstSend? {
+    private static func read(_ id: PersistentIdentifier, in container: ModelContainer,
+                             areLookedFor: Bool = true) throws -> LostFirstSend? {
         let context = ModelContext(container)
         let invoices = try context.fetch(FetchDescriptor<Invoice>())
         return try LostFirstSend(#require(invoices.first { $0.persistentModelID == id }),
-                                 numbersShared: invoices.numbersSharedByOpenInvoices)
+                                 numbersShared: invoices.numbersSharedByOpenInvoices,
+                                 firstSendsAreLookedFor: areLookedFor)
     }
 
     @Test("before any look the band and Read say Ovation has not looked yet")
@@ -44,6 +46,67 @@ struct LostFirstSendTests {
             == "Ovation began sending invoice 1042, Cedar Hill Youth Orchestra, over an hour ago and lost touch with "
                 + "Gmail before learning whether it went out." + said
                 + " If it never went out, open the invoice and mark it unsent.")
+    }
+
+    private static let cannotLookFor = " Ovation cannot look for it in Gmail's Sent folder yet. Check Gmail's Sent folder yourself."
+
+    @Test("while no look can run for the send, both say Ovation cannot look yet and send Dan to the folder")
+    func cannotLook() {
+        #expect(Self.lost(.cannotLook).band(at: Self.looked)
+            == "Invoice 1042 may have gone out on 12 Nov; Ovation lost touch with Gmail before learning whether it went."
+                + Self.cannotLookFor + " If it never went out, mark it unsent.")
+        #expect(Self.lost(.cannotLook).read(at: Self.looked)
+            == "Ovation began sending invoice 1042, Cedar Hill Youth Orchestra, over an hour ago and lost touch with "
+                + "Gmail before learning whether it went out." + Self.cannotLookFor
+                + " If it never went out, open the invoice and mark it unsent.")
+        #expect(Self.lost(.cannotLook).nextChangeOfWords(after: Self.looked) == nil)
+    }
+
+    @Test("without a pass from the probe no look is promised, whatever an earlier look showed or the number says, and with one the words go back")
+    func withoutAPassNoLookIsPromised() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        #expect(try Self.read(id, in: container, areLookedFor: false)?.look == .cannotLook)
+        #expect(try Self.read(id, in: container)?.look == .notYet)
+
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:])).pass()
+        #expect(try Self.read(id, in: container, areLookedFor: false)?.look == .cannotLook)
+        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
+
+        _ = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
+        #expect(try Self.read(id, in: container, areLookedFor: false)?.look == .cannotLook)
+        #expect(try Self.read(id, in: container)?.look == .numberShared)
+    }
+
+    @Test("Send unconfirmed says Ovation cannot look until the hourly check reads a pass from the probe, and goes back by itself then")
+    func theProblemFollowsThePass() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        _ = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let problems = Self.problems()
+        let throwaway = try ThrowawayDefaults()
+        let probePass = SentMatchProbePass(defaults: throwaway.defaults)
+        let sentMatch = SentMatchPasses(probePass)
+        let watching = UnconfirmedSends(over: container, problems: problems, sentMatch: sentMatch, now: { Self.looked },
+                                        sleep: { _ in try await Task.sleep(for: .seconds(86_400)) })
+        defer { watching.stop() }
+        let check = SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container), mailbox: { .notSignedIn },
+                                    problems: problems, now: { Self.looked }, hasPassed: { sentMatch.hasPassed($0) },
+                                    sleep: { _ in throw CancellationError() })
+        func said(_ words: String) async throws -> Bool {
+            for _ in 0..<2_000 {
+                if problems.open.first?.sentence.contains(words) == true { return true }
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            return false
+        }
+        await check.pass()
+        #expect(try await said(Self.cannotLookFor))
+
+        probePass.record(.firstSend, met: SentMatchKind.firstSend.requiredMarks, at: Self.looked)
+        await check.pass()
+
+        #expect(try await said(" It has not looked in Gmail's Sent folder yet. It tries every hour"))
+        #expect(problems.open.map(\.shortName) == ["Send unconfirmed"])
     }
 
     @Test("after a look that found nothing both say when it was, on the day it was")
@@ -176,6 +239,53 @@ struct LostFirstSendTests {
         #expect(problems.open.isEmpty)
     }
 
+    enum StillUnread: String, CaseIterable, CustomTestStringConvertible {
+        case theInvoicesCouldNotBeRead, everySendIsUnderWay, aMessageNearbyHasNoID, gmailNotSignedIn
+        var testDescription: String { rawValue }
+    }
+
+    @Test("Gmail not read stays while a pass gets no answer from Gmail and something is left to look for", arguments: StillUnread.allCases)
+    func gmailNotReadWaitsForAnAnswer(still: StillUnread) async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        _ = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        let problems = Self.problems()
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:], searchFailure: .unreadable),
+                         problems: problems).pass()
+        #expect(problems.open.map(\.shortName) == ["Gmail not read"])
+        let answering = FakeMailbox(ids: [], messages: [:])
+
+        switch still {
+        case .theInvoicesCouldNotBeRead:
+            await Self.check(container, mailbox: answering, recorder: ReadsThatFail(container, failing: [.firstSends]),
+                             problems: problems).pass()
+        case .everySendIsUnderWay:
+            await SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container),
+                                  mailbox: { .readable(answering) }, problems: problems,
+                                  now: { Fixture.begun.addingTimeInterval(60) }, hasPassed: { _ in true },
+                                  launchedAt: Fixture.begun.addingTimeInterval(-60),
+                                  sleep: { _ in throw CancellationError() }).pass()
+        case .aMessageNearbyHasNoID:
+            let context = ModelContext(container)
+            let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, sentAt: Fixture.foundAt,
+                                       subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
+                                       document: nil, figures: nil)
+            nameless.establishedBy = .gmailAccepted
+            context.insert(nameless)
+            nameless.invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+            try context.save()
+            await Self.check(container, mailbox: answering, problems: problems).pass()
+        case .gmailNotSignedIn:
+            await Self.check(container, mailbox: nil, problems: problems).pass()
+        }
+
+        #expect(await answering.queries.isEmpty)
+        #expect(problems.open.contains { $0.shortName == "Gmail not read" })
+
+        guard still != .aMessageNearbyHasNoID else { return }
+        await Self.check(container, mailbox: answering, problems: problems).pass()
+        #expect(!problems.open.contains { $0.shortName == "Gmail not read" })
+    }
+
     @Test("a send whose Send not recorded clears because Gmail no longer shows it is Send unconfirmed again at once")
     func aclearedFindIsUnconfirmedAtOnce() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -200,10 +310,11 @@ struct LostFirstSendTests {
         #expect(problems.open.map(\.shortName) == ["Send unconfirmed"])
     }
 
-    @Test("a send Ovation could not judge without reading Gmail claims no look")
-    func adoubtWithoutALookIsNoLook() async throws {
+    @Test("while a message of the invoice near the send has no id to tell it apart, no look is promised, and once it has one the words go back")
+    func amessageWithNoIDNearbyStopsTheLook() async throws {
         let container = try OvationSchema.container(inMemory: true)
         let id = try Fixture.add(.attempting(Fixture.attempt()), to: container)
+        await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:])).pass()
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
         let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, sentAt: Fixture.foundAt, subject: nil,
@@ -217,7 +328,11 @@ struct LostFirstSendTests {
         await Self.check(container, mailbox: mailbox).pass()
 
         #expect(await mailbox.queries.isEmpty)
-        #expect(try Self.read(id, in: container)?.look == .notYet)
+        #expect(try Self.read(id, in: container)?.look == .cannotLook)
+
+        nameless.gmailMessageID = "gm-told-apart"
+        try context.save()
+        #expect(try Self.read(id, in: container)?.look == .foundNothing(at: Self.looked))
     }
 
     @Test("a number another open invoice carries is said, with what makes Ovation look, and canceling the other one changes the words")
@@ -250,8 +365,8 @@ struct LostFirstSendTests {
         let invoices = try context.fetch(FetchDescriptor<Invoice>())
         let sending = try #require(invoices.first { $0.persistentModelID == id })
 
-        #expect(invoices.compactMap { LostFirstSend($0, numbersShared: []) }.map(\.number) == [1_126])
-        #expect(LostFirstSend(sending, numbersShared: [], underWay: [sending.id]) == nil)
+        #expect(invoices.compactMap { LostFirstSend($0, numbersShared: [], firstSendsAreLookedFor: true) }.map(\.number) == [1_126])
+        #expect(LostFirstSend(sending, numbersShared: [], underWay: [sending.id], firstSendsAreLookedFor: true) == nil)
     }
 
     @Test("an invoice stored as could not determine, with no send on record, claims no look")

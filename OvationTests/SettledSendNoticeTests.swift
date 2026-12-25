@@ -16,7 +16,7 @@ struct SettledSendNoticeTests {
 
         func start(over container: ModelContainer) {
             check = SentFolderCheck(over: container, problems: problems, now: { CorrectionSenderTests.later },
-                                    probePass: SentMatchProbePass(defaults: throwaway.defaults))
+                                    sentMatch: SentMatchPasses(SentMatchProbePass(defaults: throwaway.defaults)))
         }
 
         func pass() async { await check?.pass() }

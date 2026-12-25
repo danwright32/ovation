@@ -2,16 +2,6 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#946. Every invoice that was never sent has a way out of the list, and
-/// any deposit on it is accounted for before it goes.
-///
-/// THE WALK TRIES EVERY STATE A NEVER SENT INVOICE CAN BE IN against both ways
-/// out, cancel's rule and delete's rule, because a stranding comes from two rules
-/// that are each right combining: cancel refused money and pointed at Edit and
-/// resend, and delete refused a number and pointed at cancel. A state neither rule
-/// accepts passes only where the refusal it gets names a step Dan can take, and
-/// that step is followed to the state it leaves, until a rule accepts it.
-///
 /// THE STATES ARE DERIVED FROM THE ENUMS. Each kind below switches over its enum
 /// with no default, so a send state added to `SentStatus` or a money source added
 /// to `AllocationSource` does not compile here until the walk covers it.

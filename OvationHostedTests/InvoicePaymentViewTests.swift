@@ -133,7 +133,7 @@ struct InvoicePaymentViewTests {
         controls.refusedClearing = "That check is not there."
         let presenter = InvoiceScreenPresenter(
             invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: Self.today, documentsRoot: nil,
-            firstSendFacts: .init(underWay: isUnderWay ? [invoice.id] : []))
+            firstSendFacts: .init(underWay: isUnderWay ? [invoice.id] : [], firstSendsAreLookedFor: true))
         #expect(presenter.footAction == (isUnderWay ? .none : .markUnsent))
 
         let drawn = try Self.text(in: InvoiceScreenView(presenter: presenter, close: {}, payment: controls))

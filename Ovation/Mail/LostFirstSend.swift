@@ -24,6 +24,7 @@ enum FirstSendLook: Equatable, Hashable, Sendable {
     case foundNothing(at: Date)
     case couldNotTell(at: Date)
     case numberShared
+    case cannotLook
     case never
 
     static let currentFor: TimeInterval = 7_200
@@ -44,22 +45,27 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
         self.look = look
     }
 
-    init?(_ invoice: Invoice, numbersShared: Set<Int64>, underWay: Set<UUID> = []) {
+    init?(_ invoice: Invoice, numbersShared: Set<Int64>, underWay: Set<UUID> = [], firstSendsAreLookedFor: Bool) {
         guard invoice.closure == nil, !underWay.contains(invoice.id) else { return nil }
-        let began: Date?
+        let attempt: SendAttempt?
         switch invoice.sentStatus {
-        case .attempting(let attempt): began = attempt.startedAt
-        case .couldNotDetermine: began = nil
+        case .attempting(let begun): attempt = begun
+        case .couldNotDetermine: attempt = nil
         case .notSent, .sent: return nil
         }
         let client = invoice.client
-        self.init(invoice: invoice.id, number: invoice.number, client: client?.name, startedAt: began,
-                  look: Self.look(for: invoice, begun: began, numbersShared: numbersShared))
+        self.init(invoice: invoice.id, number: invoice.number, client: client?.name, startedAt: attempt?.startedAt,
+                  look: Self.look(for: invoice, attempt: attempt, numbersShared: numbersShared,
+                                  firstSendsAreLookedFor: firstSendsAreLookedFor))
     }
 
-    private static func look(for invoice: Invoice, begun: Date?, numbersShared: Set<Int64>) -> FirstSendLook {
-        guard begun != nil else { return .never }
-        if let number = invoice.number, numbersShared.contains(number) { return .numberShared }
+    private static func look(for invoice: Invoice, attempt: SendAttempt?, numbersShared: Set<Int64>,
+                             firstSendsAreLookedFor: Bool) -> FirstSendLook {
+        guard let attempt else { return .never }
+        guard firstSendsAreLookedFor, let number = invoice.number,
+              !invoice.holdsAnUnidentifiedMessage(near: .neverAnswered(attempt), number: number)
+        else { return .cannotLook }
+        if numbersShared.contains(number) { return .numberShared }
         return invoice.lastLookedForTheSendAt.map { invoice.lastLookCouldNotTell ? .couldNotTell(at: $0) : .foundNothing(at: $0) }
             ?? .notYet
     }
@@ -92,6 +98,8 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
             let carried = number.map { "the number \($0)" } ?? "its number"
             return " Another invoice also carries \(carried), so Ovation cannot tell from Gmail which of them an email "
                 + "was for, and is not looking for this one. It will look once the other invoice is canceled."
+        case .cannotLook:
+            return " " + InvoiceMail.cannotLookYet
         case .foundNothing(let looked):
             return lastLooked(at: looked, now: now, showing: "did not find it") + marks
         case .couldNotTell(let looked):
@@ -114,7 +122,7 @@ struct LostFirstSend: Equatable, Hashable, Sendable {
         let looked: Date
         switch look {
         case .foundNothing(let at), .couldNotTell(let at): looked = at
-        case .notYet, .numberShared, .never: return nil
+        case .notYet, .numberShared, .cannotLook, .never: return nil
         }
         let goesStale = looked.addingTimeInterval(FirstSendLook.currentFor + 1)
         guard goesStale > now else { return BusinessCalendar.startOfNextYear(ifStillIn: looked, at: now) }

@@ -174,7 +174,8 @@ struct LostFirstSendDesignScoreTests {
             invoice: try #require(invoices.first { $0.persistentModelID == world.id }), footer: .fixed,
             launch: .beforeAnyFixture, today: .stamping(now),
             serviceTypes: try context.fetch(FetchDescriptor<ServiceType>()), documentsRoot: documents,
-            firstSendFacts: .init(numbersShared: invoices.numbersSharedByOpenInvoices, foundNotRecordedAt: foundAt))
+            firstSendFacts: .init(numbersShared: invoices.numbersSharedByOpenInvoices, foundNotRecordedAt: foundAt,
+                                  firstSendsAreLookedFor: true))
     }
 
     private struct Drawn {

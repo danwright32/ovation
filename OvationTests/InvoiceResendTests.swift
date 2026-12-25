@@ -88,7 +88,7 @@ struct InvoiceResendTests {
         return await (sender ?? InvoiceSender(modelContainer: container)).resend(
             id, as: kind, render: render(chargedUnder: chargedUnder ?? charged), message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
             settings: settings, footer: footer, launch: launch, approvedRecipients: approved,
-            through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt }, saveRecord: saveRecord,
+            isLookedFor: true, through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt }, saveRecord: saveRecord,
             findTarget: findTarget)
     }
 
@@ -388,10 +388,12 @@ struct InvoiceResendTests {
 
     private static func reviewer(_ container: ModelContainer, gmail: InvoiceSenderTests.FakeGmail = .init(),
                                  settings: URL?,
+                                 sentMatch: SentMatchPasses = .allPassed,
                                  saveRecord: InvoiceSender.RecordSave? = nil)
         -> InvoiceReviewer {
         let noon = Self.noon
-        return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, settingsFile: settings,
+        return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil },
+                               sentMatch: sentMatch, settingsFile: settings,
                                makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
                                loadSignature: SignatureFixtures.loads,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
@@ -718,7 +720,7 @@ struct InvoiceResendTests {
         let outcome = await Self.resend(kind, id, in: container, gmail: gmail, saveRecord: Self.failingSave)
 
         #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"],
-                                 notRecorded: InvoiceMail.notRecordedYet(kind.noun, "the disk is full")))
+                                 notRecorded: InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: true)))
         #expect(gmail.sent.count == 1, "it went, whatever happened to its record")
         #expect(try Self.messages(id, in: container).isEmpty)
         #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).map(\.isConfirmed) == [false],
@@ -761,7 +763,7 @@ struct InvoiceResendTests {
 
         #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"],
                                  notRecorded: InvoiceMail.notRecordedYet(
-                                    "reminder", "Ovation could not read the invoice back: the disk is full")))
+                                    "reminder", "Ovation could not read the invoice back: the disk is full", isLookedFor: true)))
         #expect(try Self.invoice(id, in: container).orderedSentMessages.isEmpty)
     }
 
@@ -793,7 +795,33 @@ struct InvoiceResendTests {
         await review.send()
 
         #expect(review.state == .sent(at: Self.noon, to: ["booker@client.example"],
-                                      notRecorded: InvoiceMail.notRecordedYet("reminder", "the disk is full")))
+                                      notRecorded: InvoiceMail.notRecordedYet("reminder", "the disk is full", isLookedFor: true)))
+    }
+
+    @Test("a reminder or a copy sent before its kind has a pass from the probe promises no look, and one sent after it does",
+          arguments: InvoiceMailKind.allCases)
+    func anunrecordedResendNobodyLooksFor(kind: InvoiceMailKind) async throws {
+        let (container, id) = try Self.sent()
+        let throwaway = try ThrowawayDefaults()
+        let probePass = SentMatchProbePass(defaults: throwaway.defaults)
+        for other in SentMatchKind.allCases where other != kind.lookedForAs {
+            probePass.record(other, met: other.requiredMarks, at: Self.noon)
+        }
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(), sentMatch: SentMatchPasses(probePass),
+                                     saveRecord: Self.failingSave)
+        func said() async throws -> ReviewSendState {
+            let review = try await reviewer.open(id, as: kind).get()
+            await review.send()
+            return review.state
+        }
+
+        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
+            "Ovation could not add this \(kind.noun) to the invoice's history yet (the disk is full). Ovation cannot look "
+                + "for it in Gmail's Sent folder yet. Check Gmail's Sent folder yourself."))
+
+        probePass.record(kind.lookedForAs, met: kind.lookedForAs.requiredMarks, at: Self.noon)
+        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
+            InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: true)))
     }
 
     @Test("the sentence for a reminder that went but could not be recorded, word for word")
@@ -804,7 +832,7 @@ struct InvoiceResendTests {
 
     @Test("the sentence for a reminder that went and whose record the hourly look can still add, word for word")
     func thenotRecordedYetSentence() {
-        #expect(InvoiceMail.notRecordedYet("reminder", "the disk is full")
+        #expect(InvoiceMail.notRecordedYet("reminder", "the disk is full", isLookedFor: true)
                     == "Ovation could not add this reminder to the invoice's history yet (the disk is full). It will add it if its hourly look in Gmail's Sent folder finds it.")
     }
 

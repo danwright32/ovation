@@ -81,13 +81,6 @@ enum CorrectInvoice {
     static let didNotGoOutConsequence = "If it did reach the client, sending it again sends them a second copy."
 }
 
-/// The asking panel for a correction, from the press that opens it to the panel
-/// closing: Discard correction's question, Remove's question about one shoot, the
-/// two answers about a send Gmail never answered, or why a correction is not
-/// discarded or sent. Remove on a draft's shoot asks through it too (ovation#1053),
-/// with a third answer where the shoot came from a booking. A value the shell
-/// holds and a test can drive without a screen.
-///
 /// A REFUSAL KEEPS THE QUESTION IT ANSWERS ABOVE IT, with only Close
 /// (`docs/design/settled/edit-and-resend.html` D10), so the sentence is read
 /// as the answer to what was pressed.

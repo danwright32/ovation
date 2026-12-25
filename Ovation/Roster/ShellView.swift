@@ -265,9 +265,6 @@ struct ShellView: View {
         /// is closed. A panel kept inside the screen would lose the outcome it was
         /// about to say when the screen is rebuilt after the write.
         var cancelAsking: CancelInvoiceAsking?
-        /// ovation#951. The asking panel for the correction waiting on this invoice,
-        /// or nil while it is closed: the question it is being asked, or why that
-        /// was refused. Held here for the reason the cancel panel is.
         var correctionAsking: CorrectionAsking?
         /// ovation#1017. The asking panel for deleting this test invoice, or nil
         /// while it is closed. Held here for the reason the cancel panel is.

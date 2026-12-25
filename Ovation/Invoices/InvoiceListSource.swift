@@ -119,6 +119,7 @@ final class InvoiceListSource {
     private let keptPDFs = InvoiceHistory.KeptPDFVerdicts()
     private let now: () -> Date
     private let sendsUnderWay: SendsUnderWay
+    private let sentMatch: SentMatchPasses
     /// The address Dan's sends are from, or nil where it is not known.
     private let sendingAddress: () -> String?
     private var notices: StoreWriteNotices?
@@ -139,7 +140,8 @@ final class InvoiceListSource {
     ///   - readInvoices, readServiceTypes, readClients: parameters only so a test
     ///     can make one of a screen's reads fail, which a real store cannot be
     ///     asked to do.
-    init(read: @escaping Read, problems: ProblemsStore, sendsUnderWay: SendsUnderWay, now: @escaping () -> Date,
+    init(read: @escaping Read, problems: ProblemsStore, sendsUnderWay: SendsUnderWay, sentMatch: SentMatchPasses,
+         now: @escaping () -> Date,
          sendingAddress: @escaping () -> String? = { nil },
          readingFrom: ModelContainer? = nil,
          readInvoices: @escaping (ModelContext) throws -> [Invoice]
@@ -155,6 +157,7 @@ final class InvoiceListSource {
         self.readClients = readClients
         self.problems = problems
         self.sendsUnderWay = sendsUnderWay
+        self.sentMatch = sentMatch
         self.now = now
         self.sendingAddress = sendingAddress
         reread()
@@ -169,6 +172,7 @@ final class InvoiceListSource {
         over container: ModelContainer,
         problems: ProblemsStore,
         sendsUnderWay: SendsUnderWay,
+        sentMatch: SentMatchPasses,
         now: @escaping () -> Date,
         sendingAddress: @escaping () -> String? = { nil }
     ) {
@@ -181,6 +185,7 @@ final class InvoiceListSource {
             },
             problems: problems,
             sendsUnderWay: sendsUnderWay,
+            sentMatch: sentMatch,
             now: now,
             sendingAddress: sendingAddress,
             readingFrom: container)
@@ -193,6 +198,7 @@ final class InvoiceListSource {
     func followTheSends() {
         following = [
             Following({ [sendsUnderWay] in _ = sendsUnderWay.invoices }) { [weak self] in self?.reread() },
+            Following({ [sentMatch] in _ = sentMatch.passed }) { [weak self] in self?.reread() },
             Following({ [problems] in _ = problems.open }) { [weak self] in
                 guard let self, problems.open.sendsFoundNotRecorded != foundWhenLastRead else { return }
                 reread()
@@ -303,7 +309,8 @@ final class InvoiceListSource {
             // EACH OF THE SCREEN'S READS SETTLES ITS OWN NOTICE when it works. The list
             // is read again only when the store is written, so a screen opening is
             // often the first evidence the store gives up its rows again.
-            var firstSend = InvoiceScreenPresenter.FirstSendFacts(underWay: sendsUnderWay.invoices)
+            var firstSend = InvoiceScreenPresenter.FirstSendFacts(
+                underWay: sendsUnderWay.invoices, firstSendsAreLookedFor: sentMatch.passed.contains(.firstSend))
             let invoice: Invoice
             do {
                 let read = try readInvoices(reader)

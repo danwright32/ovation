@@ -120,7 +120,7 @@ struct CorrectionScreenTests {
     private static func reviewer(_ world: World, _ heard: Heard) -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                        foundNotRecorded: { _, _ in nil }, settingsFile: nil,
+                        foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                         makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                         loadSignature: HostedSignatures.loads,
                         documentsRoot: nil, clock: { noon })
@@ -167,7 +167,7 @@ struct CorrectionScreenTests {
                 let types = (try? reader.fetch(FetchDescriptor<ServiceType>())) ?? []
                 return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
                                               today: today, serviceTypes: types, documentsRoot: nil,
-                                              firstSendFacts: .init(correctionFoundNotRecordedAt: foundInGmailAt))
+                                              firstSendFacts: .init(correctionFoundNotRecordedAt: foundInGmailAt, firstSendsAreLookedFor: true))
             },
             writePayment: payments ? { _, _ in nil } : nil,
             writeCleared: payments ? { _ in nil } : nil,

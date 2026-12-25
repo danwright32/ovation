@@ -7,6 +7,7 @@ extension InvoiceScreenPresenter {
         var underWay: Set<UUID> = []
         var foundNotRecordedAt: Date?
         var correctionFoundNotRecordedAt: Date?
+        var firstSendsAreLookedFor: Bool
     }
 
     enum FirstSend: Equatable {
@@ -20,7 +21,8 @@ extension InvoiceScreenPresenter {
                 self = .underWay
             } else if let at = facts.foundNotRecordedAt {
                 self = .foundNotRecorded(number: invoice.number, at: at)
-            } else if let lost = LostFirstSend(invoice, numbersShared: facts.numbersShared) {
+            } else if let lost = LostFirstSend(invoice, numbersShared: facts.numbersShared,
+                                                 firstSendsAreLookedFor: facts.firstSendsAreLookedFor) {
                 self = .lost(lost)
             } else {
                 return nil
