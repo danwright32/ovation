@@ -137,8 +137,28 @@ check_exit "and an actually unregistered model is still caught in the same file"
 
 # The real sources, once, so the seams are not the only thing ever exercised.
 check_exit "the real tree passes" 0 env OVATION_SCHEMA_SCAN_ROOT= OVATION_SCHEMA_FILE= "./$TARGET"
+MODELS=(
+    Client
+    CorrectionLine
+    CorrectionShoot
+    Expense
+    Invoice
+    InvoiceCorrection
+    LineItem
+    Payment
+    PaymentAllocation
+    ReferralLedgerEntry
+    Refund
+    SendCharges
+    SendChargesLine
+    SendChargesShoot
+    SentMessage
+    ServiceType
+    Shoot
+    UnsentAnswer
+)
 check "and it found every model, not a handful" \
-    "$(./$TARGET | grep -c '15 model type(s)')" "1"
+    "$(./$TARGET | grep -c " ${#MODELS[@]} model type(s)")" "1"
 
 # ---------------------------------------------------------------------------
 # A VERSION MUST DESCRIBE ITS OWN SHAPE (ovation#134).
