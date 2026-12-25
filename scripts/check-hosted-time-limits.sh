@@ -40,9 +40,10 @@ inside AppKit may still hold the process, so the CI job's own timeout stays as
 the backstop. The limit is what makes the common hang, an await nothing ever
 answers, fail by name.
 
-COMMENTS AND STRINGS ARE NOT READ. A limit written in a comment is prose, and a
-test name holding a brace must not end its suite early, so both are blanked
-before anything is matched, line breaks kept so line numbers stay true.
+COMMENTS, STRINGS AND SEARCH PATTERNS ARE NOT READ. A limit written in a comment
+is prose, and a brace in a test name or a /pattern/ must not end its suite early
+or carry it on over the suites below, so all three are blanked before anything is
+matched, line breaks kept so line numbers stay true.
 
 A RUN THAT JUDGED NOTHING IS REFUSED: no hosted folder, or one holding no
 `@Test`, would otherwise read as every suite having a limit (L98).
@@ -60,10 +61,8 @@ HOSTED = "OvationHostedTests"
 CEILING_MINUTES = 1
 ADVICE = "@Suite(.timeLimit(.minutes(%d)))" % CEILING_MINUTES
 
-# Comments and string literals, in one alternation so a `//` inside a string is
-# the string's and a quote inside a comment is the comment's. Multi line strings
-# come first, because `\"\"\"` would otherwise read as an empty string and a quote.
-PROSE = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|/\*[\s\S]*?\*/|//[^\n]*')
+PROSE = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|/\*[\s\S]*?\*/|//[^\n]*|#/[\s\S]*?/#'
+                   r'|(?<=[\s(\[,:=])/(?![\s/*=])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/')
 DECLARATION = re.compile(r"\b(struct|class|enum|actor|extension)\s+([A-Za-z_][\w.]*)")
 NOT_A_NAME = {"func", "var", "let", "subscript", "init", "deinit", "case"}
 TEST = re.compile(r"@Test\b")
