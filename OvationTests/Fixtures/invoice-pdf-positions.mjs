@@ -142,6 +142,7 @@ try {
   const text = `{
   "about": "Where docs/design/invoice-pdf.html and frame f12 of docs/design/settled/edit-and-resend.html draw every line of text and every rule, in the page's pixels. Written by node OvationTests/Fixtures/invoice-pdf-positions.mjs, never by hand.",
   "design": "${drawnBy(design)}",
+  "correctedDesign": "${drawnBy(corrected)}",
   "mostShootsOnOnePage": ${longest},
   "cases": [
 ${cases.map(({ lines, rules, ...rest }) => `    {

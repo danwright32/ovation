@@ -32,6 +32,7 @@ struct InvoicePDFPositionTests {
 
     struct Design: Decodable {
         let design: String
+        let correctedDesign: String
         let mostShootsOnOnePage: Int
         let cases: [Case]
     }
@@ -106,13 +107,20 @@ struct InvoicePDFPositionTests {
 
     private static func near(_ one: CGFloat, _ other: CGFloat, within: CGFloat = 0.05) -> Bool { abs(one - other) <= within }
 
-    @Test("the design's positions were read from the page as it is designed now")
-    func thePositionsAreTheDesignsOwn() throws {
-        let page = try String(contentsOf: Self.repository().appending(path: "docs/design/invoice-pdf.html"), encoding: .utf8)
+    private static func drawing(in path: String) throws -> String {
+        let page = try String(contentsOf: repository().appending(path: path), encoding: .utf8)
         let drawn = page.replacing(/<section class="record">[\s\S]*?<\/section>/, with: "")
-        let now = SHA256.hash(data: Data(drawn.utf8)).map { String(format: "%02x", $0) }.joined()
-        #expect(try Self.design().design == now,
-                "docs/design/invoice-pdf.html draws the page differently now: run node OvationTests/Fixtures/invoice-pdf-positions.mjs")
+        return SHA256.hash(data: Data(drawn.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    @Test("the design's positions were read from both pages as they are designed now")
+    func thePositionsAreTheDesignsOwn() throws {
+        let measured = try Self.design()
+        let again = "changed since its positions were read: run node OvationTests/Fixtures/invoice-pdf-positions.mjs"
+        #expect(measured.design == (try Self.drawing(in: "docs/design/invoice-pdf.html")),
+                "docs/design/invoice-pdf.html \(again)")
+        #expect(measured.correctedDesign == (try Self.drawing(in: "docs/design/settled/edit-and-resend.html")),
+                "docs/design/settled/edit-and-resend.html \(again)")
         #expect(Self.labels.count == 13)
         #expect(Self.labels.starts(with: try InvoiceFixtures.labels), "an invoice the design draws has no positions here")
     }

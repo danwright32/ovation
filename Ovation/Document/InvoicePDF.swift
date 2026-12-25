@@ -4,13 +4,6 @@
 // look, never what they say, so the page cannot disagree with what the review sheet
 // and the tests read (InvoiceDocument.swift).
 //
-// THE GEOMETRY IS THE DESIGN RECORD'S, translated rather than copied.
-// docs/design/invoice-pdf.html draws the page at 816 by 1056 CSS pixels, which is US
-// Letter at 96dpi; this lays it out in those pixels and draws at 612 by 792 POINTS,
-// every length the design's pixels times 0.75 (the design's first web idiom). Where the
-// design leans on a web behaviour, flex rows and table columns, the same widths are
-// computed here.
-//
 // CGFloat IS A LAYOUT QUANTITY, NOT MONEY (scripts/check-forbidden-constructs.sh).
 // Every figure on the page arrives as text already written by PDFText from integer
 // cents; nothing here computes an amount.

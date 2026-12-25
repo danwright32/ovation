@@ -1,6 +1,7 @@
 {
   "about": "Where docs/design/invoice-pdf.html and frame f12 of docs/design/settled/edit-and-resend.html draw every line of text and every rule, in the page's pixels. Written by node OvationTests/Fixtures/invoice-pdf-positions.mjs, never by hand.",
   "design": "c3a8500c731da63c8809e14ce36497adb57988445c341cf28f7ad95a98c7a862",
+  "correctedDesign": "21325893b264491d3f09b78209f1249333c73a3e3bcd55becd7b7d88fcf34dda",
   "mostShootsOnOnePage": 9,
   "cases": [
     {
