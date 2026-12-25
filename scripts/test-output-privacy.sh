@@ -1192,7 +1192,7 @@ check "and it really did refuse, so the case reached the lines that name a file"
 # ---------------------------------------------------------------------------
 WORD_TREE="$WORK/action-word-tree"
 mkdir -p "$WORD_TREE/Ovation/Invoices"
-printf 'struct ActionWord: View { var body: some View { Text("x").underline() } }\n' \
+printf 'struct ActionWord: View { var body: some View { Text("x").underline().textRenderer(Line()) } }\n' \
     > "$WORD_TREE/Ovation/Invoices/ActionWord.swift"
 printf '// the row for %s at %s\nText(action).underline()\n' \
     "$CLIENT" "$VENUE" > "$WORD_TREE/Ovation/Invoices/InvoiceListView.swift"

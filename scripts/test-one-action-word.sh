@@ -8,13 +8,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one action word tests" 11
+harness_begin "one action word tests" 20
 
 TARGET="scripts/check-one-action-word.sh"
 require_target "$TARGET"
 harness_temp_dir WORK
 
-OWNER_BODY='struct ActionWord: View { var body: some View { Text("x").underline() } }'
+OWNER_BODY='struct ActionWord: View { var body: some View { Text("x").underline(plain).textRenderer(Line()) } }'
 
 # A STAGED TREE SHAPED LIKE THE REAL ONE: the component where the check expects
 # it, plus whatever a case adds.
@@ -73,6 +73,39 @@ STATUS=$?
 check "an owner that no longer draws the shape is refused" "$STATUS" "1"
 check "and it says every other file is now exempt by accident" \
       "$(says "$OUT" "exempt by")" "yes"
+
+# ---------------------------------------------------------------------------
+copy() {
+    local root out status
+    root="$(stage "$1")"
+    printf '%s\n' "$2" > "$root/Ovation/Invoices/InvoiceListView.swift"
+    out="$(run_check "$root")"
+    status=$?
+    check "$1: refused" "$status" "1"
+    check "$1: named" "$(says "$out" "InvoiceListView.swift:1")" "yes"
+}
+copy "an underline with a condition" 'Text(action).underline(isActive)'
+copy "a second text renderer" 'struct Line: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) {} }'
+copy "a word drawn through a text renderer" 'Text(action).textRenderer(Line())'
+
+half() {
+    local root out status
+    root="$(stage half)"
+    printf 'struct ActionWord: View { var body: some View { %s } }\n' "$1" \
+        > "$root/Ovation/Invoices/ActionWord.swift"
+    out="$(run_check "$root")"
+    status=$?
+    check "an owner holding only $1 is refused, naming what it lost and not what it kept" \
+        "$status $(says "$out" "no longer draws $2") $(says "$out" "no longer draws $3")" "1 yes no"
+}
+half 'Text("x").underline(plain)' "a held back word's line" "an underline"
+half 'Text("x").textRenderer(Line())' "an underline" "a held back word's line"
+
+ROOT="$(stage namesake)"
+printf 'let kind = MyTextRendererKind.plain\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a longer name holding TextRenderer is not refused" "$STATUS $(says "$OUT" "InvoiceListView.swift")" "0 no"
 
 # ---------------------------------------------------------------------------
 # 5. AND A TREE WITH NO COMPONENT AT ALL IS REFUSED, rather than passing because

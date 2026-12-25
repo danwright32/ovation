@@ -1514,16 +1514,14 @@ struct CorrectionScreenTests {
         return try accepted(world, at: noon)
     }
 
-    /// Records the correction waiting on `world`'s invoice as accepted by Gmail at
-    /// `moment`, without applying it, and answers with the total the apply gives.
-    static func accepted(_ world: World, at moment: Date) throws -> Money {
+    static func accepted(_ world: World, at moment: Date, document: DocumentReference? = nil) throws -> Money {
         let context = ModelContext(world.container)
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
         let invoice = try #require(correction.invoice)
         let settlement = try #require(CorrectionSettlement(of: invoice))
         let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: moment,
                                    subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
-                                   document: nil, figures: settlement.figures)
+                                   document: document, figures: settlement.figures)
         accepted.establishedBy = .gmailAccepted
         context.insert(accepted)
         accepted.invoice = invoice
