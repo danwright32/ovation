@@ -1185,12 +1185,12 @@ struct NewInvoiceScreenTests {
         try OffscreenShot.capture(
             InvoiceListView(presenter: fixture.list, selected: .constant(nil),
                             open: { _ in }, settle: { _ in }, review: { _ in }),
-            size: CGSize(width: width, height: 560), scheme: .light, to: file)
+            size: CGSize(width: width, height: 560), scheme: .light, pixelsToAPoint: OffscreenShot.measuring, to: file)
 
         // The rule under the column header, then one under each row.
         let rules = try Self.rules(across: file)
         try #require(rules.count == 3, "the picture holds \(rules.count) rules, not the header's and two rows'")
-        #expect(abs((rules[1] - rules[0]) - (rules[2] - rules[1])) <= 1,
+        #expect(rules[1] - rules[0] == rules[2] - rules[1],
                 "the two rows are \(rules[1] - rules[0]) and \(rules[2] - rules[1]) pixels tall")
     }
 
