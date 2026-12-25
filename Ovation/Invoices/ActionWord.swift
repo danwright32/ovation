@@ -51,11 +51,13 @@ struct ActionWord: View {
         }
 
         func draw(layout: Text.Layout, in context: inout GraphicsContext) {
+            let pixels = context.environment.displayScale
             for line in layout {
                 context.draw(line)
                 let word = line.typographicBounds
+                let onAPixel = ((word.origin.y + Self.belowTheBaseline) * pixels).rounded() / pixels
                 context.fill(
-                    Path(CGRect(x: word.origin.x, y: word.origin.y + Self.belowTheBaseline,
+                    Path(CGRect(x: word.origin.x, y: onAPixel,
                                 width: word.width, height: Self.thickness)),
                     with: .foreground)
             }
