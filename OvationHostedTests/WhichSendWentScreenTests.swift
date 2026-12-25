@@ -278,6 +278,20 @@ struct WhichSendWentScreenTests {
         #expect(drawn.width <= room, "the row is \(drawn.width) wide, in \(room)")
     }
 
+    @Test("a send with no PDF kept has no Open PDF, and can still be the one the client has")
+    func noPDFKept() throws {
+        let send = WhichSend.Send(id: UUID(), name: "7:02 PM send", total: Money(cents: 60_970), pdf: .init(
+            id: "unsent", when: "", what: "", more: nil, was: nil, isPayment: false, pdf: .init(document: nil)))
+        var chosen = 0
+        for line in [InvoiceHistory.PDFLine.notKept, nil] {
+            let row = try WhichSendRow(send: send, line: line, open: {}, choose: { chosen += 1 }).inspect()
+            #expect(row.findAll(ViewType.Text.self).compactMap { try? $0.string() }
+                    == ["The 7:02 PM send, for 609.70", Self.answer])
+            try row.find(button: Self.answer).tap()
+        }
+        #expect(chosen == 2)
+    }
+
     @Test("a real click on Say which one went opens the panel, and a real Escape closes it with nothing recorded")
     func realClicksReachThePanel() async throws {
         try await WhichSendWentDesignScoreTests.withDocuments { documents in
