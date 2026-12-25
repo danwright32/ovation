@@ -103,8 +103,9 @@ half 'Text("x").textRenderer(Line())' "an underline" "a held back word's line"
 
 ROOT="$(stage namesake)"
 printf 'let kind = MyTextRendererKind.plain\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"
-run_check "$ROOT" > /dev/null
-check "a longer name holding TextRenderer is not refused" "$?" "0"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a longer name holding TextRenderer is not refused" "$STATUS $(says "$OUT" "InvoiceListView.swift")" "0 no"
 
 # ---------------------------------------------------------------------------
 # 5. AND A TREE WITH NO COMPONENT AT ALL IS REFUSED, rather than passing because

@@ -238,7 +238,8 @@ struct EditAndResendDesignScoreTests {
     private static func notHanded(to view: InvoiceScreenView) -> Set<String> {
         Set(Mirror(reflecting: view).children.compactMap { handed in
             let value = Mirror(reflecting: handed.value)
-            return value.displayStyle == .optional && value.children.isEmpty ? handed.label : nil
+            let canBeLeftOut = value.displayStyle == .optional || value.displayStyle == .dictionary
+            return canBeLeftOut && value.children.isEmpty ? handed.label : nil
         })
     }
 
@@ -649,6 +650,7 @@ struct EditAndResendDesignScoreTests {
         #expect(settled.fixture == spec.fixtureURL.lastPathComponent)
         #expect(settled.frames.map(\.id) == (1...18).map { "f\($0)" })
         let pageWidth = Int(EditAndResendSent.pageSize.width + 2 * EditAndResendSent.pageAt.x)
+        try #require(settled.widths.count == settled.frames.count, "a settled frame names no width")
         #expect(zip(settled.frames, settled.widths).allSatisfy { frame, width in
             width == (frame.draws == "pdf" ? pageWidth : Int(spec.chromeSize.width))
         })

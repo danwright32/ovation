@@ -61,9 +61,6 @@ HOSTED = "OvationHostedTests"
 CEILING_MINUTES = 1
 ADVICE = "@Suite(.timeLimit(.minutes(%d)))" % CEILING_MINUTES
 
-# Comments and string literals, in one alternation so a `//` inside a string is
-# the string's and a quote inside a comment is the comment's. Multi line strings
-# come first, because `\"\"\"` would otherwise read as an empty string and a quote.
 PROSE = re.compile(r'"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|/\*[\s\S]*?\*/|//[^\n]*|#/[\s\S]*?/#'
                    r'|(?<=[\s(\[,:=])/(?![\s/*=])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n\[])+/')
 DECLARATION = re.compile(r"\b(struct|class|enum|actor|extension)\s+([A-Za-z_][\w.]*)")
