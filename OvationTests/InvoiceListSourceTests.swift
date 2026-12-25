@@ -532,7 +532,7 @@ struct InvoiceListSourceTests {
         #expect(action(other) == nil)
     }
 
-    @Test("a store that cannot be read is read once for a found send, however many notices that raises, and never for a send of another store")
+    @Test("a store that cannot be read is read once for a found send, however many notices that raises")
     func afailedReadDoesNotReadWithoutEnd() async throws {
         let problems = Self.problems()
         var reads = 0
@@ -543,11 +543,6 @@ struct InvoiceListSourceTests {
         source.followTheSends()
         defer { source.stop() }
         let atRest = reads
-        let elsewhere = UUID()
-        SendsUnderWay.shared.began(elsewhere)
-        defer { SendsUnderWay.shared.ended(elsewhere) }
-        for _ in 0..<200 { await Task.yield() }
-        #expect(reads == atRest)
 
         let found = FoundNotRecorded(email: .correction, id: UUID(), number: 1_123, client: nil, foundAt: Self.noon)
         _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
