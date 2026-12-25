@@ -515,7 +515,7 @@ struct LostFirstSendTests {
         #expect(problems.open.map(\.shortName) == ["Send not recorded"])
         #expect(problems.open.map(\.sentence) == ["Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, "
             + "went out on 12 Nov, but Ovation could not record it as sent (the disk is full). It tries again every hour."])
-        #expect(problems.open.foundNotRecorded(.invoice, for: invoice.id) == Fixture.foundAt)
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice.id)?.at == Fixture.foundAt)
         #expect(problems.open.foundNotRecorded(.invoice, for: UUID()) == nil)
         #expect(FoundNotRecorded.band(number: 1_123, foundAt: Fixture.foundAt, readOn: .stamping(Self.looked)) == "Gmail's Sent folder shows invoice "
             + "1123 went out on 12 Nov, but Ovation could not record it as sent. It tries again every hour.")
@@ -566,7 +566,7 @@ struct LostFirstSendTests {
         #expect(found.sentence == "Gmail's Sent folder shows \(named) went out on 12 Nov, but Ovation could not record "
             + "it as sent (the disk is full). It tries again every hour.")
         #expect(FoundNotRecorded.named(by: found.subject)
-            == .init(email: email, id: found.id, foundAt: Fixture.foundAt))
+            == .init(email: email, id: found.id, found: FoundSend(at: Fixture.foundAt)))
     }
 
     @Test("a sentence that dates a send adds the year once the business year it went in is over, and not before")
@@ -581,7 +581,7 @@ struct LostFirstSendTests {
                 FoundNotRecorded.band(number: 1_042, foundAt: Fixture.foundAt, readOn: today),
                 FoundNotRecorded.band(correctionTo: 1_042, foundAt: Fixture.foundAt, readOn: today),
                 found.sentence(because: TheDiskIsFull(), readOn: today),
-                InvoiceMail.shootAlreadyWent("Spring gala", on: 1_042, foundAt: Fixture.foundAt, readOn: today),
+                InvoiceMail.shootAlreadyWent("Spring gala", on: 1_042, found: FoundSend(at: Fixture.foundAt), readOn: today),
                 stale.band(at: now),
                 stale.read(at: now),
             ]

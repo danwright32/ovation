@@ -281,9 +281,13 @@ final class SentFolderCheck {
             if try await saving() { clear(found.email, found.id) }
         } catch {
             let moment = now()
-            _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject,
+            let subject = found.subject(because: error)
+            _ = problems.raise(kind: .foundSendNotRecorded, subject: subject,
                                sentence: found.sentence(because: error, readOn: .stamping(moment)),
                                now: moment, ifOpenAndRead: .updateQuietly)
+            if let named = FoundNotRecorded.named(by: subject) {
+                clearFound(because: "Ovation now says something else about the same email") { $0.saysLess(than: named) }
+            }
             await takeOffWhatIsSettled()
             guard let subject = found.unconfirmedSubject else { return }
             let unconfirmed = Problem.identity(kind: .sendUnconfirmed, subject: subject)

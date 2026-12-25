@@ -149,8 +149,8 @@ actor CorrectionSender {
             case .sent: throw CorrectionSettleRefusal.alreadyAccepted
             case .attempting, .couldNotDetermine: break
             }
-            if let foundAt = await foundNotRecorded(.correction, invoice.id) {
-                throw GmailShowsItWent(sentence: FoundNotRecorded.band(correctionTo: invoice.number, foundAt: foundAt,
+            if let found = await foundNotRecorded(.correction, invoice.id) {
+                throw GmailShowsItWent(sentence: FoundNotRecorded.band(correctionTo: invoice.number, foundAt: found.at,
                                                                        readOn: day))
             }
             // THE SEND HE CLEARED IS KEPT WITH THE ANSWER (ovation#955): going back

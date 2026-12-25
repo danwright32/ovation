@@ -318,8 +318,8 @@ final class InvoiceListSource {
                 invoice = found
                 firstSend = InvoiceScreenPresenter.FirstSendFacts(
                     numbersShared: read.numbersSharedByOpenInvoices, underWay: sendsUnderWay.invoices,
-                    foundNotRecordedAt: problems.open.foundNotRecorded(.invoice, for: found.id),
-                    correctionFoundNotRecordedAt: problems.open.foundNotRecorded(.correction, for: found.id),
+                    foundNotRecorded: problems.open.foundNotRecorded(.invoice, for: found.id),
+                    correctionFoundNotRecorded: problems.open.foundNotRecorded(.correction, for: found.id),
                     firstSendsAreLookedFor: sentMatch.passed.contains(.firstSend))
             } catch {
                 _ = problems.raise(

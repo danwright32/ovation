@@ -115,6 +115,7 @@ struct ShellView: View {
     /// ovation#1018, PRD 11m. Putting on the charges of a correction Gmail accepted
     /// on one invoice, which opening it and Try again do. Nil where nothing can write.
     var applyAccepted: ((PersistentIdentifier) async -> AcceptedApplyOutcome)?
+    var writeWhichSend: ((PersistentIdentifier, UUID) async -> String?)?
 
     /// ovation#568. The Clients screen, derived in the same read as the list, or
     /// nil where that read failed (or in a hosted test written before it existed).
@@ -174,7 +175,10 @@ struct ShellView: View {
         /// was pressed on. The new reading states each line itself, from the verdict
         /// remembered for a file that still looks untouched or from a fresh one.
         var presenter: InvoiceScreenPresenter? {
-            didSet { pdfPresses.readAgain() }
+            didSet {
+                pdfPresses.readAgain()
+                whichSendAsking?.readAgain(presenter)
+            }
         }
         /// ovation#949, PRD 11j. What pressing Open PDF has come to on this invoice's
         /// sends since it was read.
@@ -275,6 +279,7 @@ struct ShellView: View {
         /// about to say when the screen is rebuilt after the write.
         var cancelAsking: CancelInvoiceAsking?
         var correctionAsking: CorrectionAsking?
+        var whichSendAsking: WhichSendAsking?
         /// ovation#1017. The asking panel for deleting this test invoice, or nil
         /// while it is closed. Held here for the reason the cancel panel is.
         var testDeletionAsking: DeleteTestInvoiceAsking?
@@ -287,7 +292,7 @@ struct ShellView: View {
         /// Whether one of the screen's asking panels is open. The screen asks one
         /// thing at a time, so each panel opens only while this is false.
         var isAsking: Bool {
-            cancelAsking != nil || correctionAsking != nil || testDeletionAsking != nil
+            cancelAsking != nil || correctionAsking != nil || testDeletionAsking != nil || whichSendAsking != nil
         }
     }
 
@@ -423,6 +428,9 @@ struct ShellView: View {
             }
             return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."
+        }
+        if onScreen?.whichSendAsking != nil {
+            return "The \(WhichSendAsking.word) panel is open. Close it before starting a new invoice."
         }
         if onScreen?.testDeletionAsking != nil {
             return "The \(InvoiceEditCommand.deleteTestInvoiceTitle) panel is open. "
@@ -1447,6 +1455,7 @@ struct ShellView: View {
                     correcting: correctionControls(for: held),
                     editingDraft: draftControls(for: held),
                     markUnsent: markUnsentControl(for: held),
+                    whichSend: whichSendControls(for: held),
                     now: now,
                     leaving: quitting?.leaving,
                     inspection: screenInspection)

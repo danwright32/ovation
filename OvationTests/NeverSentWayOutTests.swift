@@ -12,7 +12,7 @@ struct NeverSentWayOutTests {
     /// on the state the walk ends in, first with no answer about money, which a
     /// deposit must refuse, then with the answer the panel would hand over, and the
     /// invoice must then be closed with nothing standing against it.
-    @Test("no never sent invoice is left with no way out of the list, but for the one held between two sends that charged differently")
+    @Test("no never sent invoice is left with no way out of the list")
     func everyNeverSentStateHasAWayOut() async throws {
         let world = try World()
         var stranded: [String] = []
@@ -33,8 +33,8 @@ struct NeverSentWayOutTests {
         #expect(closed == State.neverSent.count)
     }
 
-    @Test("the one state with no way out yet: an invoice Gmail shows went out as one of two sends that charged differently")
-    func theOneStateWithNoWayOut() async throws {
+    @Test("an invoice Gmail shows went out as one of two sends that charged differently is held from every other way out, and saying which one went is its way out")
+    func sayingWhichSendWentIsTheWayOut() async throws {
         let world = try await HeldAsSentTests.World()
         _ = try await InvoiceLineWriter(modelContainer: world.container)
             .addLine(ofType: world.prints, amount: Money(dollars: 80), to: world.id, on: HeldAsSentTests.day)
@@ -44,19 +44,38 @@ struct NeverSentWayOutTests {
         for _ in 1...3 {
             await world.look(problems)
             let invoice = try world.invoice()
-            let foundAt = try #require(problems.open.foundNotRecorded(.invoice, for: invoice.id))
+            let found = try #require(problems.open.foundNotRecorded(.invoice, for: invoice.id))
             #expect(invoice.sentStatus == .notSent)
 
-            let said = FoundNotRecorded.band(number: 1_123, foundAt: foundAt, readOn: HeldAsSentTests.day)
-            let cancel = CancellationRefusal.refusing(invoice, now: HeldAsSentTests.begun, gmailShowsItWentAt: foundAt)
-            let delete = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: foundAt, readOn: HeldAsSentTests.day)
+            let said = try #require(WhichSend(invoice, found: found, readOn: HeldAsSentTests.day))
+                .band(readOn: HeldAsSentTests.day)
+            let cancel = CancellationRefusal.refusing(invoice, now: HeldAsSentTests.begun, gmailShowsItWent: found)
+            let delete = invoice.whyItIsNotADraftToDelete(gmailShowsItWent: found, readOn: HeldAsSentTests.day)
             #expect(cancel == .gmailShowsItWent(said))
             #expect(delete == .gmailShowsItWent(said))
         }
-        let why = FirstSendRefusal.couldBeEitherOfTwoSends
-        #expect(problems.open.filter { $0.kind == .foundSendNotRecorded }.allSatisfy {
-            $0.sentence.contains(why.localizedDescription)
-        })
+        let held = InvoiceScreenPresenter(
+            invoice: try world.invoice(), footer: .fixed, launch: .beforeAnyFixture, today: HeldAsSentTests.day,
+            documentsRoot: nil,
+            firstSendFacts: .init(numbersShared: [],
+                                  foundNotRecorded: problems.open.foundNotRecorded(.invoice, for: try world.invoice().id),
+                                  firstSendsAreLookedFor: true))
+        #expect(held.footAction == .sayWhichSend)
+
+        var asking = WhichSendAsking(try #require(held.firstSend?.which))
+        let told = asking.which.sends[1].id
+        let effect1 = asking.press(.choose(told), at: HeldAsSentTests.begun)
+        #expect(effect1 == .nothing)
+        let effect2 = asking.press(.say, at: HeldAsSentTests.begun)
+        #expect(effect2 == .settle(told))
+        let settler = WhichSendSettler(container: world.container, mailbox: { .readable(HeldAsSentTests.World.gmail()) },
+                                       firstSendsAreLookedFor: { true }, now: { HeldAsSentTests.begun })
+        #expect(await settler.clientHas(told, on: world.id) == nil)
+
+        await world.look(problems)
+        #expect(try world.invoice().sentStatus.wasSent)
+        #expect(problems.open.filter { $0.kind == .foundSendNotRecorded }.isEmpty)
+        #expect(CancellationRefusal.refusing(try world.invoice(), now: HeldAsSentTests.begun, gmailShowsItWent: nil) == nil)
     }
 
     @Test("the walk covers every never sent send state, both money sources and every correction")

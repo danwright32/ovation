@@ -149,17 +149,17 @@ extension InvoiceReferralCreditWriter {
 }
 
 extension InvoiceEditCommand.Open {
-    init(_ invoice: Invoice) { self.init(invoice, gmailShowsItWentAt: nil, readOn: noDayIsRead) }
+    init(_ invoice: Invoice) { self.init(invoice, gmailShowsItWent: nil, readOn: noDayIsRead) }
 }
 
 extension CancellationRefusal {
     static func refusing(_ invoice: Invoice, now: Date) -> CancellationRefusal? {
-        refusing(invoice, now: now, gmailShowsItWentAt: nil)
+        refusing(invoice, now: now, gmailShowsItWent: nil)
     }
 }
 
 extension Invoice {
     var whyItIsNotADraftToDelete: DraftDeletionRefusal? {
-        whyItIsNotADraftToDelete(gmailShowsItWentAt: nil, readOn: noDayIsRead)
+        whyItIsNotADraftToDelete(gmailShowsItWent: nil, readOn: noDayIsRead)
     }
 }

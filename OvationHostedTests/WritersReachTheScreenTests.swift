@@ -285,7 +285,7 @@ struct WritersReachTheScreenTests {
     /// invoice, one whose sends all missed its client, which this suite's draft is
     /// not either. `DeleteTestInvoicePanelTests` opens that panel the same way and
     /// presses Delete it, from RootView down.
-    private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion"]
+    private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion", "writeWhichSend"]
 
     @Test("the Clients screen is given the tax status, payment terms, shared address, past address removal and Draft again writes")
     func theclientsScreenIsGivenItsWrites() async throws {

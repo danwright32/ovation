@@ -1,0 +1,49 @@
+{
+ "from": "The lost first send design's own invoice (OvationHostedTests/DesignScore/LostFirstSend/fixture.json): Cedar Hill Youth Orchestra, invoice 1042, with Gallery prints as they stood for its second send. The two sends are the round's own.",
+ "number": "1042",
+ "client": "Cedar Hill Youth Orchestra",
+ "shootName": "Side by Side concert",
+ "shootDate": "29 Aug 2026",
+ "venue": "Cedar Hill Arts Center",
+ "ran": "Ran 7:00 PM to 9:00 PM",
+ "dated": "29 Aug 2026",
+ "due": "12 Sep 2026",
+ "rate": "250.00",
+ "taxLabel": "Sales tax, 8.875%",
+ "extra": {
+  "name": "Gallery prints",
+  "amount": "135.00"
+ },
+ "figures": {
+  "endHour": "9",
+  "endMin": "00",
+  "duration": "2h",
+  "hours": "2",
+  "amount": "500.00",
+  "subtotal": "635.00",
+  "tax": "56.36",
+  "total": "691.36"
+ },
+ "attemptOn": "30 Aug",
+ "foundOn": "30 Aug",
+ "history": [
+  {
+   "when": "24 Aug",
+   "what": "Draft created",
+   "more": "from a Downbeat booking",
+   "pdf": "none"
+  }
+ ],
+ "sends": [
+  {
+   "at": "7:02 PM",
+   "total": "609.70",
+   "extra": "60.00"
+  },
+  {
+   "at": "7:09 PM",
+   "total": "691.36",
+   "extra": "135.00"
+  }
+ ]
+}
