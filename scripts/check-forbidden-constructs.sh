@@ -451,6 +451,25 @@ RULES = (
         ),
     },
     {
+        "name": "a platform date control",
+        "tokens": ("DatePicker", "NSDatePicker"),
+        "because": (
+            "ovation#1079: a day or a time is typed into the settled design's digits "
+            "field, never into the platform's own control. Use DateDigitsField for a day "
+            "and TimeDigitsField for a time."
+        ),
+    },
+    {
+        "name": "a platform tooltip on the invoice screen",
+        "tokens": (".help(", "toolTip"),
+        "under": "Invoices/",
+        "because": (
+            "ovation#1185: why a word on the invoice screen cannot be pressed is said in "
+            "the settled design's own tip, which the pointer, the keyboard and a screen "
+            "reader all reach. Draw the word with FootWaitingWord."
+        ),
+    },
+    {
         "name": "a context made by hand",
         "tokens": ("ModelContext(",),
         "because": (
@@ -752,7 +771,7 @@ def unordered_pick_findings(lines):
     return findings
 
 # The folders of tests rules nine, eleven and fourteen read, and no other rule does.
-TEST_ROOTS = ("OvationTests", "OvationHostedTests")
+TEST_ROOTS = ("OvationTests", "OvationHostedTests", "OvationTestSupport")
 
 # RULE NINE, A SCRATCH STORE DELETED BY HAND (ovation#973). Read in the test
 # sources only, as rule eleven is. A file is under it once it names
@@ -1580,6 +1599,8 @@ def parse_allowlist(entries, root, problems, test_roots=()):
 def main(argv):
     if "--list" in argv:
         for rule in RULES:
+            if "under" in rule:
+                continue
             for token in rule["tokens"]:
                 print(token)
         return 0
@@ -1663,6 +1684,10 @@ def main(argv):
         for shape in SENT_MESSAGE_DOOR_RULE["allowed"]:
             print(shape)
         return 0
+    if "--list-test-roots" in argv:
+        for name in TEST_ROOTS:
+            print(name)
+        return 0
     if "--list-rules" in argv:
         for name in rule_names():
             print(name)
@@ -1712,7 +1737,8 @@ def main(argv):
             # EVERY rule was not scanned at all, and is not counted as scanned, so
             # an allowlist that has grown to cover everything still reads as
             # nothing checked rather than as a clean tree (L98).
-            applying = [rule for rule in RULES if (relative, rule["name"]) not in allowed]
+            applying = [rule for rule in RULES if (relative, rule["name"]) not in allowed
+                        and relative.replace(os.sep, "/").startswith(rule.get("under", ""))]
             drawing_applies = (relative, DRAWING_RULE["name"]) not in allowed
             view_store_applies = (relative, VIEW_STORE_RULE["name"]) not in allowed
             charged_sum_applies = (relative, CHARGED_SUM_RULE["name"]) not in allowed

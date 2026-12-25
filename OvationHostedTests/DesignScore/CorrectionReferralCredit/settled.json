@@ -24,20 +24,20 @@
      "decision": "The referral hours a correction gives back are said in the message to the client, which Dan reads and can edit before sending, and nowhere else on the sheet: no band, and no line on the invoice page",
      "why": "Round 1, 2026-12-18. Asked \"Where should the sheet say the hours given back?\", Dan chose \"Message only\".",
      "requirement": "11g",
-     "verify": "elsewhere",
-     "provenBy": "OvationTests/CorrectionReviewTests.swift: reviewOpensWithTheSettledMessage holds the whole message the sheet opens with, theMessageSaysTheHoursGoingBack holds the sentence where some of the credit stays and where none does, and theScreenAndTheSheetPriceTheCorrectionAlike holds it for every way a correction meets a credit"},
+     "frames": ["f1"],
+     "check": "The sheet's message says the referral credit is now 2.24 hours and the other 0.76 hours are back in the client's referral balance, and no other word on the sheet, and none on the invoice page it shows, says any hours were given back"},
     {"id": "D2",
      "decision": "A correction that comes to $0.00 says \"It now comes to $0.00, so nothing is due.\" in the message, with no due date",
      "why": "Round 2, 2026-12-18. Asked \"What should the message say when a correction comes to nothing?\", Dan chose \"So nothing is due\".",
      "requirement": "11g",
-     "verify": "elsewhere",
-     "provenBy": "OvationTests/CorrectionReviewTests.swift: theMessageSaysNothingIsDue holds the sentence, with and without money held, and reviewOpensWithTheSettledMessage holds it in the message the sheet opens with"},
+     "frames": ["f1"],
+     "check": "The sheet's message says \"It now comes to $0.00, so nothing is due.\" and names no due date"},
     {"id": "D3",
      "decision": "It went out asks \"Count the correction to invoice 1042?\" naming the new total and what is outstanding, and says nothing of the referral credit",
      "why": "Round 3, 2026-12-18. Asked \"Should It went out say the referral hours going back?\", Dan chose \"Total and outstanding\".",
      "requirement": "11h",
-     "verify": "elsewhere",
-     "provenBy": "OvationTests/CorrectionReviewTests.swift: anUnsettledSendMovesTheBankOnce holds the panel's sentence, \"Its total becomes 0.00, with nothing outstanding.\", for every way a correction meets a credit"}
+     "frames": ["f2"],
+     "check": "The panel is titled \"Count the correction to invoice 1042?\", says \"Its total becomes 0.00, with nothing outstanding.\" and names neither the referral credit nor its hours"}
   ],
   "exceptions": []
 }

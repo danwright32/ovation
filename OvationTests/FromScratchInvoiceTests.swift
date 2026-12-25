@@ -106,7 +106,7 @@ struct FromScratchInvoiceTests {
         let gmail = InvoiceSenderTests.FakeGmail()
         let noon = Self.noon
         let reviewer = InvoiceReviewer(
-            container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: settings,
+            container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: settings,
             makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
             loadSignature: SignatureFixtures.loads,
             documentsRoot: InvoiceSenderTests.sharedDocuments.root,

@@ -19,8 +19,10 @@ struct ReviewMessage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ReviewFieldLabel(text: "Subject")
-            Text(review.subject).typeFace(.body)
+            VStack(alignment: .leading, spacing: ReviewFieldLabel.below) {
+                ReviewFieldLabel(text: "Subject")
+                Text(review.subject).typeFace(.body)
+            }
 
             ReviewMessageField(review: review, signatureAtItsSmallest: signatureAtItsSmallest)
 
@@ -44,8 +46,6 @@ struct ReviewMessage: View {
         .padding(.top, 12)
     }
 
-    /// The least the message is given to be written in, whatever is under it:
-    /// five lines and a little.
     static let smallestMessage: CGFloat = 86
 }
 
@@ -57,7 +57,7 @@ struct ReviewMessageField: View {
     var signatureAtItsSmallest = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: ReviewFieldLabel.below) {
             ReviewFieldLabel(text: "Message")
             // THE DESIGN SYSTEM'S OWN EDITING CONTROL, the same bordered box the
             // Settings pane uses, never the platform's bare default (L607). ONE BOX
@@ -82,7 +82,9 @@ struct ReviewMessageField: View {
     }
 }
 
-private struct ReviewFieldLabel: View {
+struct ReviewFieldLabel: View {
+    static let below: CGFloat = 5
+
     let text: String
 
     var body: some View {

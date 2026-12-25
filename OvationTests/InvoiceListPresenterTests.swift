@@ -61,7 +61,7 @@ struct InvoiceListPresenterTests {
 
     private static func present(_ invoices: [Invoice],
                                 held: [Client: Money] = [:]) -> InvoiceListPresenter {
-        InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today)
+        InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today, sendsUnderWay: [], foundNotRecorded: [])
     }
 
     // MARK: which reading this is
@@ -402,11 +402,45 @@ struct InvoiceListPresenterTests {
         #expect(asked.card == [.init(label: "To confirm", count: 1)])
 
         let sending = InvoiceListPresenter(invoices: [lost], heldMoney: [:], today: Self.today,
-                                           sendsUnderWay: [lost.id])
+                                           sendsUnderWay: [lost.id], foundNotRecorded: [])
         let waiting = try #require(sending.bands.flatMap(\.rows).first)
         #expect(waiting.number == "1037")
         #expect(waiting.action == nil)
         #expect(sending.card.isEmpty)
+    }
+
+    @Test("an invoice Gmail shows went out, which could not be recorded, shows its number and asks for nothing: lost, marked unsent, or with money held",
+          arguments: [true, false], [Int64(0), 500])
+    func aFoundFirstSendAsksForNothing(markedUnsent: Bool, held: Int64) throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Alder Street Opera")
+        let found = Self.invoice(context, for: client, shoot: Self.day(-18), due: Self.day(-4), number: 1037)
+        let other = Self.invoice(context, for: client, shoot: Self.day(-3))
+        let attempt = SendAttempt(destination: ["office@alder.example"], wasRedirected: false, renderSHA256: "abc",
+                                  startedAt: Self.today.instant, document: nil)
+        found.recordSendState(.attempting(attempt))
+        if markedUnsent {
+            UnsentAnswer.record(.invoice, clearing: attempt, on: found, in: context)
+            found.recordDansAnswerNotSent()
+        }
+        #expect(found.sentStatus == (markedUnsent ? .notSent : .attempting(attempt)))
+        #expect(found.unsentAnswers.count == (markedUnsent ? 1 : 0))
+        func rows(_ foundNotRecorded: Set<UUID>) -> (row: InvoiceListPresenter.Row?, counted: Int) {
+            let list = InvoiceListPresenter(invoices: [found, other], heldMoney: [client: Money(dollars: held)],
+                                            today: Self.today, sendsUnderWay: [], foundNotRecorded: foundNotRecorded)
+            return (list.bands.flatMap(\.rows).first { $0.invoiceID == found.persistentModelID },
+                    list.card.map(\.count).reduce(0, +))
+        }
+
+        #expect(rows([]).row?.action != nil)
+        let before = rows([]).counted
+        let after = rows([found.id])
+
+        #expect(after.row != nil)
+        #expect(after.row?.number == "1037")
+        #expect(after.row?.action == nil)
+        #expect(after.row?.isCountedOnCard == false)
+        #expect(after.counted == before - 1)
     }
 
     @Test("one client's held money never moves another client's invoices")
@@ -446,10 +480,6 @@ struct InvoiceListPresenterTests {
         #expect(list.card == [.init(label: "To send", count: 2),
                               .init(label: "To chase", count: 1),
                               .init(label: "To confirm", count: 1)])
-        // PRD 46a: the card is a rollup, and its figure is counted from the ROWS
-        // it claims to count, on the row's own action. Counting from the band
-        // instead would be wrong for a blocked draft and for a moved row, which
-        // the two tests below are about.
         for line in list.card {
             #expect(line.count == list.bands.flatMap(\.rows)
                 .filter { $0.cardLine == line.label }
@@ -818,7 +848,8 @@ struct InvoiceListPresenterTests {
         #expect(Self.present([check]).bands.map(\.band) == [.checkNotCleared])
         // The next day, read against a later injected day and nothing else changed,
         // it has turned late.
-        let tomorrow = InvoiceListPresenter(invoices: [check], heldMoney: [:], today: Self.day(1))
+        let tomorrow = InvoiceListPresenter(invoices: [check], heldMoney: [:], today: Self.day(1),
+                                            sendsUnderWay: [], foundNotRecorded: [])
         #expect(tomorrow.bands.map(\.band) == [.checkNotClearedAfterSevenDays])
     }
 

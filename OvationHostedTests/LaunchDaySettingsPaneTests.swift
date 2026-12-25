@@ -67,17 +67,20 @@ struct LaunchDaySettingsPaneTests {
         #expect(confirmed.contains("6 Oct 2026"), "it said \(confirmed)")
     }
 
-    /// The date control is otherwise a set of anonymous segments to somebody
-    /// moving by control alone (L20).
-    @Test("the date control announces itself as the launch day")
+    @Test("the date field announces itself as the launch day, and each part of it by name with what it reads")
     func theDateControlIsNamed() throws {
         let view = LaunchDaySettingsView(
             cutoff: .notConfirmed,
             chosen: .constant(LaunchDay(dayKey: "2026-10-08")!),
             outcome: nil, confirm: {})
 
-        let picker = try view.inspect().find(ViewType.DatePicker.self)
-        #expect(try picker.accessibilityLabel().string() == "Launch day")
+        let drawn = try view.inspect()
+        #expect(throws: Never.self) { try drawn.find(viewWithAccessibilityLabel: "Launch day") }
+        let parts = try DateDigits.Part.allCases.map { part in
+            let said = try drawn.find(viewWithAccessibilityIdentifier: DigitsField<DateDigits.Part>.partID(part))
+            return "\(try said.accessibilityLabel().string()) \(try said.accessibilityValue().string())"
+        }
+        #expect(parts == ["Month 10", "Day 08", "Year 2026"])
     }
 
     /// THE OUTCOME OF A PRESS IS ABOUT THE DAY THAT WAS PRESSED. Once the control

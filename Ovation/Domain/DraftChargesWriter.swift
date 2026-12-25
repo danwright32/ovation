@@ -40,12 +40,16 @@ actor DraftChargesWriter {
     ///
     /// THE DAY COMES FROM `now`, which the app reads at its own edge.
     static func run(_ change: DraftChange, on invoice: PersistentIdentifier,
-                    container: ModelContainer, now: Date) async -> String? {
+                    container: ModelContainer, now: Date,
+                    foundNotRecorded: @escaping SendFound) async -> String? {
         do {
-            try await DraftChargesWriter(modelContainer: container).make(change, on: invoice, day: .stamping(now))
+            try await DraftChargesWriter(modelContainer: container)
+                .make(change, on: invoice, day: .stamping(now), foundNotRecorded: foundNotRecorded)
             return nil
         } catch let refusal as InvoiceChargesRefusal {
             return refusal.draftSentence
+        } catch let went as GmailShowsItWent {
+            return went.sentence
         } catch {
             return CorrectInvoice.sentence(for: error, changed: "the draft")
         }
@@ -55,19 +59,21 @@ actor DraftChargesWriter {
     ///
     /// - Parameter day: the day the change is made, which dates a draft of its own,
     ///   a booking recorded as never billed and any referral hours given back.
-    func make(_ change: DraftChange, on invoiceID: PersistentIdentifier, day: BusinessDate) async throws {
+    func make(_ change: DraftChange, on invoiceID: PersistentIdentifier, day: BusinessDate,
+              foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the invoice may have gone since
             // the screen read it, and a subscript on a missing row traps.
             guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
                 .first(where: { $0.persistentModelID == invoiceID })
             else { throw InvoiceLineRefusal.noSuchInvoice }
-            try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
-                                           unsettled: InvoiceLineRefusal.sendIsUnsettled)
+            try await invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                                                 unsettled: InvoiceLineRefusal.sendIsUnsettled,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
             switch change {
             case .charges(let change):
                 let type = try change.chargedAs.map { try ServiceType.chargeable($0, in: context) }

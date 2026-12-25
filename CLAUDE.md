@@ -68,7 +68,8 @@ header says what it runs in what order and why each stop is a 2.
 - Settled designs live in `docs/design/settled/`, each committed exactly as make-settled.py
   wrote it. The checks for hand-drawn design pages do not read that folder;
   `scripts/check-settled-designs.sh`, in the push gate, refuses a broken seal, a failing decision
-  map, or a file that is not a settled design (ovation#928). It reads them with the skill's tools
+  map, a design that leaves its score nothing to check or holds a decision or exception the score
+  cannot read (ovation#1195), or a file that is not a settled design (ovation#928). It reads them with the skill's tools
   copied verbatim into `vendor/design-rounds/`, so CI measures them too, and refuses while a copy
   differs from the skill's file, naming the `cp` that refreshes it. To change a settled design,
   run make-settled.py again and copy the result in; for a design that shows the invoice screen,
@@ -89,6 +90,10 @@ header says what it runs in what order and why each stop is a 2.
   picture, kept out of the test bundle by `project.yml`), and a hosted suite named
   `<Screen>DesignScoreTests` that draws each frame through `DesignScoreSpec`. The proof screen,
   `ProofDesignScoreTests`, is the worked example.
+- A picture script (`chrome-picture.mjs`) hands the text the page gives for the window's corner to
+  `ChromePicture/window-corner.mjs`, which returns whole pixels or throws, and never parses or
+  defaults a figure itself: `scripts/check-picture-reads.sh`, in the push gate, refuses one that
+  does (ovation#1192).
 - `vendor/design-score/DesignScoreCapture.swift` is claude-config's file verbatim,
   and the runner refuses while it differs, naming the `cp` that refreshes it.
 - The design side needs the shared Playwright, once per Mac:

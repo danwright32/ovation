@@ -93,10 +93,6 @@ struct InvoiceScreenViewTests {
         #expect(!drawn.contains(ShootTimesRefusal.invoiceWasSent.sentence))
     }
 
-    /// A TIME THAT IS NOT GIVEN IS NOT DRAWN AS A TIME. `DatePicker` has no empty
-    /// state, so handed a placeholder it renders one as a real time and a draft
-    /// read "Ran 7:00 PM to 12:00 AM", a plausible shoot ending at midnight. A
-    /// placeholder for a missing required value is a detection, not a label (L67).
     @Test("a shoot with no end time says so rather than drawing midnight")
     func amissingEndTimeSaysSo() throws {
         let view = InvoiceScreenView(presenter: try Self.draft(), close: {},
@@ -130,8 +126,6 @@ struct InvoiceScreenViewTests {
                 "an ordinary draft claimed to be holding a number")
     }
 
-    /// THE TIMES ARE NOT OFFERED ON A SENT INVOICE, drawn rather than offered and
-    /// then refused: a control that opens onto a refusal is a dead control (L651).
     @Test("a sent invoice draws its times as text, with no field to type into")
     func asentInvoiceHasNoField() throws {
         let sent = InvoiceScreenView(presenter: try Self.draft(sent: true, end: "20:30"),
@@ -139,11 +133,12 @@ struct InvoiceScreenViewTests {
         let draft = InvoiceScreenView(presenter: try Self.draft(end: "20:30"),
                                       close: {}, setTime: { _, _, _ in })
 
-        let sentPickers = try sent.inspect().findAll(ViewType.DatePicker.self).count
-        let draftPickers = try draft.inspect().findAll(ViewType.DatePicker.self).count
+        let sentFields = try sent.inspect().findAll(TimeDigitsField.self).count
+        let draftFields = try draft.inspect().findAll(TimeDigitsField.self).map { try $0.actualView() }
 
-        #expect(sentPickers == 0, "a sent invoice offered \\(sentPickers) time field(s)")
-        #expect(draftPickers == 2, "a draft should offer both times, and offered \\(draftPickers)")
+        #expect(sentFields == 0, "a sent invoice offered \(sentFields) time field(s)")
+        #expect(draftFields.map(\.spoken) == ["Start time for Autumn Evensong", "End time for Autumn Evensong"])
+        #expect(draftFields.map(\.time) == [ClockTime("19:00"), ClockTime("20:30")])
     }
 
     // MARK: the tax status, answered where it is said (ovation#457, PRD 5.5)

@@ -112,9 +112,7 @@ struct InvoiceNothingDueDesignScoreTests {
         return (read.string ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
     }
 
-    /// The slot's part of the page, rasterized at twice the design's width so a Mac drawing
-    /// two pixels a point shows it pixel for pixel.
-    private static func cut(_ pdf: Data, to slot: CGRect, pageWidth: CGFloat) throws -> CGImage {
+    static func cut(_ pdf: Data, to slot: CGRect, pageWidth: CGFloat) throws -> CGImage {
         let provider = try #require(CGDataProvider(data: pdf as CFData))
         let page = try #require(CGPDFDocument(provider)?.page(at: 1))
         let media = page.getBoxRect(.mediaBox)

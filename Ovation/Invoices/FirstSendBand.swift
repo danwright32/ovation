@@ -6,6 +6,8 @@ extension InvoiceScreenPresenter {
         var numbersShared: Set<Int64> = []
         var underWay: Set<UUID> = []
         var foundNotRecordedAt: Date?
+        var correctionFoundNotRecordedAt: Date?
+        var firstSendsAreLookedFor: Bool
     }
 
     enum FirstSend: Equatable {
@@ -19,7 +21,8 @@ extension InvoiceScreenPresenter {
                 self = .underWay
             } else if let at = facts.foundNotRecordedAt {
                 self = .foundNotRecorded(number: invoice.number, at: at)
-            } else if let lost = LostFirstSend(invoice, numbersShared: facts.numbersShared) {
+            } else if let lost = LostFirstSend(invoice, numbersShared: facts.numbersShared,
+                                                 firstSendsAreLookedFor: facts.firstSendsAreLookedFor) {
                 self = .lost(lost)
             } else {
                 return nil
@@ -30,7 +33,8 @@ extension InvoiceScreenPresenter {
             switch self {
             case .underWay: return nil
             case .lost(let lost): return lost.band(at: now)
-            case .foundNotRecorded(let number, let at): return FoundNotRecorded.band(number: number, foundAt: at)
+            case .foundNotRecorded(let number, let at):
+                return FoundNotRecorded.band(number: number, foundAt: at, readOn: .stamping(now))
             }
         }
 
@@ -44,10 +48,10 @@ extension InvoiceScreenPresenter {
         let says: String
         let pdf: InvoiceHistory.Entry?
 
-        init?(_ invoice: Invoice, history: InvoiceHistory) {
+        init?(_ invoice: Invoice, history: InvoiceHistory, readOn today: BusinessDate) {
             guard invoice.wasFoundWithoutItsCharges, case .sent(_, let at) = invoice.sentStatus else { return nil }
             let named = invoice.number.map { "Invoice \($0)" } ?? "This invoice"
-            let day = BusinessCalendar.dayAndMonth(.stamping(at)).map { " on \($0)" } ?? ""
+            let day = BusinessCalendar.dayInASentence(at, readOn: today).map { " on \($0)" } ?? ""
             says = "\(named) was marked unsent, and Gmail now shows it did go out\(day). Ovation did not keep what "
                 + "that email charged, so this page may differ from the PDF the client has."
             let went = invoice.orderedSentMessages.last { $0.kind == .invoice }?.document

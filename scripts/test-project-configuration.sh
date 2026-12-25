@@ -19,7 +19,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "project configuration tests" 30
+harness_begin "project configuration tests" 33
 
 require_target "project.yml"
 
@@ -280,6 +280,31 @@ check "a pure suite file importing the app module is found" \
 
 check "no file in the pure suite imports the app module" \
     "$(app_module_importers OvationTests)" ""
+
+unguarded_importers() {
+    local dir="$1" f found=""
+    for f in "$dir"/*.swift "$dir"/*/*.swift; do
+        [ -f "$f" ] || continue
+        if awk '/^#if HOSTED_TESTS$/ { hosted = 1; next } /^#(else|elseif|endif)/ { hosted = 0 }
+                /^[[:space:]]*(@testable[[:space:]]+)?import[[:space:]]+Ovation[[:space:]]*$/ && !hosted { bare = 1 }
+                END { exit !bare }' "$f"; then
+            found="${found}$(basename "$f") "
+        fi
+    done
+    printf '%s' "${found% }"
+}
+
+PLANTED_SUPPORT="$PLANTED/support"
+mkdir -p "$PLANTED_SUPPORT"
+printf '@testable import Ovation\n' > "$PLANTED_SUPPORT/Bare.swift"
+printf '#if HOSTED_TESTS\n@testable import Ovation\n#endif\n' > "$PLANTED_SUPPORT/Guarded.swift"
+printf '#if HOSTED_TESTS\nimport Testing\n#else\n@testable import Ovation\n#endif\n' > "$PLANTED_SUPPORT/Pure.swift"
+check "a support file both suites compile may import the app module only for the hosted one" \
+    "$(unguarded_importers "$PLANTED_SUPPORT")" "Bare.swift Pure.swift"
+check "the support folder actually holds something to check" \
+    "$([ -n "$(find OvationTestSupport -name '*.swift')" ] && printf 'yes' || printf 'no')" "yes"
+check "no file in the support folder imports the app module for the pure suite" \
+    "$(unguarded_importers OvationTestSupport)" ""
 
 # THE EXPECTATION IS DERIVED, NOT LISTED. This named the one hosted file that
 # existed when it was written, so the first correct addition to that suite broke

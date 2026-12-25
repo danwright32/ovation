@@ -19,13 +19,15 @@
 # the Clients screen are all still to be drawn and each of them wants this word.
 #
 # HOW A COPY IS RECOGNISED. Not by its name, which is the thing a copy changes,
-# but by the one modifier it cannot do without: `.underline()`. That is what a
-# hand rolled copy has to declare in order to look the same, whatever it calls
-# itself, and it is the reason this is checkable at all.
+# but by what it cannot do without: `.underline(`, or a text renderer, one of which
+# a hand rolled copy has to declare in order to look the same (ovation#969).
 #
-# THE LIST OF ALLOWED SITES IS ONE FILE and it is not empty: `ActionWord.swift`
-# itself. A guard whose allowed list is empty is one nobody would notice had
-# stopped matching anything (L98).
+# ONE FILE IS ALLOWED ALL OF IT, `ActionWord.swift` itself, so the list is not
+# empty: a guard whose allowed list is empty is one nobody would notice had
+# stopped matching anything (L98). `DesignLine.swift` is allowed a part of it: a
+# text renderer, because a tight heading's letters are drawn past their line
+# (ovation#1189), and only while the file fills and strokes nothing. An underline
+# there is refused as anywhere else.
 set -uo pipefail
 
 # The tree to judge, overridable so the suite can drive this over a STAGED tree
@@ -34,6 +36,9 @@ set -uo pipefail
 # nothing about what it would catch (L1, L2).
 REPO_ROOT="${OVATION_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 OWNER="Ovation/Invoices/ActionWord.swift"
+LETTERS="Ovation/Roster/DesignLine.swift"
+UNDERLINE='\.underline\('
+OWN_LINE='(^|[^[:alnum:]_])TextRenderer([^[:alnum:]_]|$)|\.textRenderer\('
 
 cd "$REPO_ROOT" || exit 1
 
@@ -45,18 +50,33 @@ fi
 
 # The owner must actually carry the thing, or the guard is exempting a file that
 # no longer does the job and every other site is free (L96, L400).
-if ! grep -q '\.underline()' "$OWNER"; then
-    echo "REFUSED: $OWNER no longer draws an underline, so the shape this guard"
+lost=""
+grep -qE "$UNDERLINE" "$OWNER" || lost="an underline"
+grep -qE "$OWN_LINE" "$OWNER" || lost="${lost:+$lost or }a held back word's line"
+if [ -n "$lost" ]; then
+    echo "REFUSED: $OWNER no longer draws $lost, so the shape this guard"
     echo "         recognises is not there and every other file is now exempt by"
     echo "         accident. Either the component moved or the idiom changed;"
     echo "         say which, here."
     exit 1
 fi
 
+DRAWS_MORE='\.(fill|stroke)\('
+if [ -f "$LETTERS" ] && grep -qE "$OWN_LINE" "$LETTERS"; then
+    if grep -qE "$DRAWS_MORE" "$LETTERS"; then
+        echo "REFUSED: $LETTERS may hold a text renderer because it draws only a"
+        echo "         heading's own letters past their line (ovation#1189), and it now"
+        echo "         draws something more, which could be a second underline."
+        exit 1
+    fi
+fi
+
 found=0
 while IFS= read -r file; do
     [ "$file" = "$OWNER" ] && continue
-    lines="$(grep -n '\.underline()' "$file")" || continue
+    shape="$UNDERLINE|$OWN_LINE"
+    [ "$file" = "$LETTERS" ] && shape="$UNDERLINE"
+    lines="$(grep -nE "$shape" "$file")" || continue
     [ -z "$lines" ] && continue
     if [ "$found" -eq 0 ]; then
         echo "REFUSED: a second hand rolled copy of the product's word-that-is-a-control."

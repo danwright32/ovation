@@ -187,6 +187,20 @@ enum InvoiceFixtures {
     }
 }
 
+@MainActor
+extension RenderedInvoice {
+    static func standIn(for id: PersistentIdentifier, in container: ModelContainer,
+                        bytes: Data = Data("%PDF-1.7 the one render".utf8), footer: InvoiceFooter = .fixed,
+                        figures: SentFigures = InvoiceSenderTests.pageFigures) throws -> RenderedInvoice {
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        let page = try? InvoiceDocument(invoice: invoice, footer: footer)
+        return RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes),
+                               fingerprint: page.map(ReviewSession.fingerprint) ?? "no page",
+                               chargedUnder: invoice.taxStatusCharged, figures: figures)
+    }
+}
+
 extension InvoiceAmount {
     /// The price a test reads, nil where there is none. Kept in the test target, so
     /// app code still has to say what it does with an invoice that has no price.

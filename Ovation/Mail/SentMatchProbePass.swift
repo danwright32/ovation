@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 enum SentMatchKind: String, CaseIterable, Codable, Sendable {
     case firstSend = "first-send"
@@ -9,10 +10,11 @@ enum SentMatchKind: String, CaseIterable, Codable, Sendable {
     var requiredMarks: Set<SentMatchMark> {
         let marksOfEveryRun: Set<SentMatchMark> = [
             .found, .noFalsePositives, .draftsRefused, .draftsSeen, .labelsPresent, .recipientsPresent, .enoughCases,
+            .replyDetailsPresent, .kindsToldApart,
         ]
         switch self {
         case .firstSend: return marksOfEveryRun
-        case .correction: return marksOfEveryRun.union([.correctionFound, .correctionToldApart])
+        case .correction: return marksOfEveryRun.union([.correctionFound])
         case .reminder: return marksOfEveryRun.union([.reminderFound])
         case .copy: return marksOfEveryRun.union([.copyFound])
         }
@@ -27,10 +29,33 @@ enum SentMatchMark: String, CaseIterable, Codable, Sendable {
     case labelsPresent = "labels-present"
     case recipientsPresent = "recipients-present"
     case enoughCases = "enough-cases"
+    case replyDetailsPresent = "reply-details-present"
+    case kindsToldApart = "kinds-told-apart"
     case correctionFound = "correction-found"
-    case correctionToldApart = "correction-told-apart"
     case reminderFound = "reminder-found"
     case copyFound = "copy-found"
+}
+
+@MainActor
+@Observable
+final class SentMatchPasses {
+    private(set) var passed: Set<SentMatchKind>
+    private let read: @MainActor (SentMatchKind) -> Bool
+
+    init(read: @escaping @MainActor (SentMatchKind) -> Bool) {
+        self.read = read
+        passed = Set(SentMatchKind.allCases.filter(read))
+    }
+
+    convenience init(_ probePass: SentMatchProbePass) {
+        self.init(read: { probePass.hasPassed($0) })
+    }
+
+    func hasPassed(_ kind: SentMatchKind) -> Bool {
+        let hasNow = read(kind)
+        if hasNow != passed.contains(kind) { passed.formSymmetricDifference([kind]) }
+        return hasNow
+    }
 }
 
 struct SentMatchProbePass {

@@ -16,7 +16,7 @@ Settled designs live in docs/design/settled/, apart from the hand drawn record,
 because they are a different kind of file: drawn inside the captured chrome
 rather than the record's window shell, so the record checks, which list only
 docs/design/*.html, would refuse every one. This check is theirs instead, and
-holds every file in that folder to four things:
+holds every file in that folder to five things:
 
   - its seal holds, as `design_file.py --sealed` reads it, which also refuses a
     file whose decision map or frames block is missing or is not JSON;
@@ -26,6 +26,12 @@ holds every file in that folder to four things:
     scripts/design-score.sh finds it by, lib/design-score-suite.sh. With none,
     design-score.sh gives no score, so a design could be settled and never
     scored with nothing to say so (ovation#1172);
+  - its score has something to check: `score/design_score.py score` counts at
+    least one decision left to check, over a capture with no frames. A design
+    whose every decision rests on the picture, is proven elsewhere or is excepted
+    can only ever be given no score, so its Match issue could never be confirmed
+    (ovation#1195). So could one holding a decision or an exception the score
+    cannot read, however many others it can check;
   - where it shows the invoice screen, that screen is drawn by the one drawing,
     OvationHostedTests/DesignScore/InvoiceScreen/drawing.js, as that file and its
     styles, drawing.css beside it, are now (ovation#1178). A settled page
@@ -50,10 +56,11 @@ holds every file in that folder to four things:
     being scored as the design. A page that shows no invoice screen is not held to
     any of this.
 
-BOTH ANSWERS COME FROM THE SKILL'S OWN TOOLS, never logic written here. The seal
-and the map are the skill's rules, and a reader written again agrees with the
-writer only until the writer changes. The skill is on Dan's Macs and on no
-CI runner, so the two tools are vendored, verbatim, in vendor/design-rounds/, and
+THE SEAL, THE MAP AND THE COUNT COME FROM THE SKILL'S OWN TOOLS, never logic
+written here. They are the skill's rules, and a reader written again agrees with
+the writer only until the writer changes. The skill is on Dan's Macs and on no
+CI runner, so the tools are vendored, verbatim, in vendor/design-rounds/, each at
+the path the skill keeps it at, with what they import beside them, and
 this runs those copies, which is what lets CI measure it. A copy is held to the
 skill's file by the rule design-score.sh holds its adapter to
 (lib/vendor-copy.sh): on a machine that has the skill, a copy that differs is
@@ -92,20 +99,24 @@ the tree, and the python3 they need is the one running this.
        hand over a file or folder: a fault here, which the push gate refuses as a
        fault on this machine rather than a refused design.
 """
+import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ROOT = os.environ.get("OVATION_SETTLED_ROOT") or os.path.join(REPO, "docs", "design", "settled")
 SKILL = os.environ.get("OVATION_DESIGN_ROUNDS") or os.path.join(
     os.path.expanduser("~"), ".claude", "skills", "design-rounds")
 COPIES = os.environ.get("OVATION_VENDORED_DESIGN_ROUNDS") or os.path.join(REPO, "vendor", "design-rounds")
-VENDORED = ("design_file.py", "check-decision-map.py")
+VENDORED = ("design_file.py", "check-decision-map.py",
+            os.path.join("score", "design_score.py"), os.path.join("score", "pngio.py"))
 VENDOR_LIB = os.path.join(REPO, "scripts", "lib", "vendor-copy.sh")
 SEAL_TOOL = os.path.join(COPIES, "design_file.py")
 MAP_TOOL = os.path.join(COPIES, "check-decision-map.py")
+SCORE_TOOL = os.path.join(COPIES, "score", "design_score.py")
 SUITES = os.environ.get("OVATION_DESIGN_SCORE_SUITES") or os.path.join(REPO, "OvationHostedTests")
 SUITE_LIB = os.path.join(REPO, "scripts", "lib", "design-score-suite.sh")
 DRAWING = os.environ.get("OVATION_INVOICE_DRAWING") or os.path.join(
@@ -184,6 +195,42 @@ def map_problems(path):
         return "its decision map is unreadable: %s" % (why or "check-decision-map.py gave no reason"), []
     raise ToolFault("check-decision-map.py exited %d on %s: %s"
                     % (done.returncode, os.path.basename(path), (done.stdout or done.stderr).strip()[:300]))
+
+
+def score_problem(path):
+    name = os.path.basename(path)
+    with tempfile.TemporaryDirectory(prefix="ovation-settled-count-") as folder:
+        with open(os.path.join(folder, "capture.json"), "w", encoding="utf-8") as handle:
+            json.dump({"format": "design-capture", "version": 1, "designFile": os.path.abspath(path),
+                       "frames": []}, handle)
+        done = subprocess.run([sys.executable, SCORE_TOOL, "score", folder],
+                              capture_output=True, text=True, errors="replace")
+        try:
+            with open(os.path.join(folder, "score.json"), encoding="utf-8") as handle:
+                score = json.load(handle)
+            counted, rows = score["decisions"]["of"], score["decisions"]["rows"]
+            resting = ["%s %s" % (row["id"], row["status"]) for row in rows]
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise ToolFault("design_score.py exited %d on %s and left no count of its decisions (%s): %s"
+                            % (done.returncode, name, type(error).__name__,
+                               (done.stderr or done.stdout).strip()[:300]))
+    if not resting:
+        said = "; ".join(str(why) for why in score.get("unmeasured") or []).replace(os.path.abspath(path), name)
+        if not said:
+            raise ToolFault("design_score.py read no decision from %s and gave no reason" % name)
+        return "its score cannot be read: %s" % said[:300], []
+    if type(counted) is not int or counted < 0:
+        raise ToolFault("design_score.py counted %r decisions to check in %s" % (counted, name))
+    unread = [row for row in resting if row.endswith(" unreadable")]
+    if unread:
+        return ("its score can never reach a verdict, since the score cannot tell how a decision is "
+                "checked. Give its \"verify\" as check, picture or elsewhere, with \"provenBy\" beside "
+                "elsewhere"), unread
+    if counted:
+        return None
+    return ("its score has nothing to check, since every decision rests on the picture, is proven "
+            "elsewhere or is excepted, so the score can never reach a verdict. Give it a decision "
+            "checked against the built screen"), resting
 
 
 def suite_problem(name):
@@ -353,6 +400,9 @@ def main():
             mapped = map_problems(path)
             if mapped is not None:
                 refused.append((name, mapped[0], mapped[1]))
+            unscored = score_problem(path) if seal is None and mapped is None else None
+            if unscored is not None:
+                refused.append((name, unscored[0], unscored[1]))
             undrawn = suite_problem(name)
             if undrawn is not None:
                 refused.append((name, undrawn, []))
@@ -381,7 +431,8 @@ def main():
         return 1
 
     print("OK: %d settled design(s) under %s, each exactly as make-settled.py sealed it, "
-          "with every decision owned and a score suite drawing it; %d of them made from the "
+          "with every decision owned, one or more left for its score to check, and a score "
+          "suite drawing it; %d of them made from the "
           "invoice drawing, and no other draws the invoice screen."
           % (len(pages), shown(ROOT), from_drawing))
     return 0

@@ -1,27 +1,8 @@
-// Draws the two pictures the built side of the correction in the list design score is
-// framed in.
-//
-//     node OvationHostedTests/DesignScore/CorrectionInList/chrome-picture.mjs
-//
-// This design's chromes are captured pages (list-chrome.html and foot-chrome.html,
-// the invoice list's own screen), and a SwiftUI snapshot can only draw a picture's
-// chrome. So the settled file's own frames are drawn here, by the same Chromium the
-// score's design side uses: f1 for the row chrome and f3 for the foot chrome, each
-// with what the round drew in its slot hidden, and that picture is what the snapshot
-// draws around the real row or foot line.
-//
-// THE SLOT IS HIDDEN, NOT EMPTIED. Each slot is `display: contents`, so emptying it
-// would close the gap and move every row below it up into the slot. Hiding what the
-// round drew keeps its box, and that box, measured before it is hidden, is the slot.
-// The window is the mock window's own box and corner.
-//
-// Run it again whenever docs/design/settled/correction-in-list.html is settled again.
-// It reads that file and writes row-chrome.png, foot-chrome.png, built-row.json and
-// built-foot.json in this folder, nothing else.
 import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { windowCorner } from "../ChromePicture/window-corner.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..", "..");
@@ -59,7 +40,7 @@ try {
         slot: boxOf(drawn).map(Math.round),
         exact: boxOf(drawn),
         window: boxOf(win).map(Math.round),
-        radius: parseFloat(getComputedStyle(win).borderTopLeftRadius) || 0,
+        corner: getComputedStyle(win).borderTopLeftRadius,
       };
       drawn.style.visibility = "hidden";
       return at;
@@ -67,6 +48,7 @@ try {
     if (!measured) {
       throw new Error(`frame ${picture.frame} draws nothing in #${picture.slot} inside a .win, so there is no slot to measure`);
     }
+    const radius = windowCorner(measured.corner, `frame ${picture.frame}'s window`);
     await web.settle(page, width);
     const png = `${picture.name}-chrome.png`;
     writeFileSync(join(here, png),
@@ -77,7 +59,7 @@ try {
         from: `frame ${picture.frame} of docs/design/settled/correction-in-list.html, drawn by chrome-picture.mjs at ${width} wide with what #${picture.slot} holds hidden; its box measured ${JSON.stringify(measured.exact)}, rounded to whole pixels`,
         slot: measured.slot,
         window: measured.window,
-        windowRadius: measured.radius,
+        windowRadius: radius,
         width,
       },
       fixture: "fixture.json",

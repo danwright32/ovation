@@ -51,10 +51,8 @@ extension OvationSchemaV21 {
         private(set) var figuresSent: SentFigures?
 
         /// The attempt its own send began with: who it was addressed to, the PDF
-        /// kept and when. Kept beside `sentStatus` because a status that moves on
-        /// to could not determine carries only a time, and settling the send still
-        /// needs what went. Nil until a send begins, and again once it is back to
-        /// not sent (schema version 13).
+        /// kept and when. Nil until a send begins, and again once it is back to not
+        /// sent (schema version 13).
         private(set) var attemptBegun: SendAttempt?
 
         @Relationship(deleteRule: .cascade, inverse: \CorrectionShoot.correction)
@@ -128,14 +126,6 @@ extension OvationSchemaV21 {
             try put(charges, in: context, asAChange: true)
         }
 
-        /// Puts what the invoice was sent charging on this correction, as it was
-        /// sent, for the caller to save.
-        ///
-        /// THE RULES FOR A CHANGE ARE NOT ASKED OF WHAT WAS SENT. An imported
-        /// invoice's due date is whatever its file gave, which can be before the
-        /// invoice date, and refusing the copy for that would leave the invoice
-        /// with no way to be corrected, under a sentence about a change nobody
-        /// made. Every change after the copy goes through `hold`.
         func holdAsSent(_ charges: InvoiceCharges, in context: ModelContext) throws {
             try put(charges, in: context, asAChange: false)
         }

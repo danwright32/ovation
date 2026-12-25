@@ -59,20 +59,24 @@ enum CancelInvoice {
     /// A REFUSAL IS AN ANSWER, in the writer's own sentence, and so is a save that
     /// failed: the panel has to be able to say either, so nothing is thrown past it.
     static func run(_ choice: Choice, on invoice: PersistentIdentifier,
-                    container: ModelContainer, now: Date) async -> Outcome {
+                    container: ModelContainer, now: Date,
+                    foundNotRecorded: @escaping SendFound) async -> Outcome {
         let closer = InvoiceCloser(modelContainer: container)
         let today = BusinessDate.stamping(now)
         do {
             switch choice {
             case .cancel:
-                try await closer.cancel(invoice, reason: reason, on: today, now: now)
+                try await closer.cancel(invoice, reason: reason, on: today, now: now,
+                                        foundNotRecorded: foundNotRecorded)
                 return .cancelled
             case .cancelSettlingTheDeposit(let money):
-                try await closer.cancel(invoice, reason: reason, money: money, on: today, now: now)
+                try await closer.cancel(invoice, reason: reason, money: money, on: today, now: now,
+                                        foundNotRecorded: foundNotRecorded)
                 return .cancelled
             case .cancelAndRedraft:
                 let draft = try await closer.cancelAndRedraft(invoice, reason: reason,
-                                                              on: today, now: now)
+                                                              on: today, now: now,
+                                                              foundNotRecorded: foundNotRecorded)
                 return .redrafted(draft)
             }
         } catch let refusal as CancellationRefusal {

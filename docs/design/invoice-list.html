@@ -660,9 +660,10 @@ function isWaiting(r) { return WAITING.indexOf(r.c + " / " + r.s) !== -1; }
 var HELD_ON_CLIENT = "500.00";
 
 /* THE CARD IS A ROLLUP, AND ITS FIGURES ARE COUNTED RATHER THAN TYPED (PRD 46a,
-   ovation#198). Each line names the row ACTIONS it rolls up. The figure comes
-   from counting the rows with those actions, and every row is STAMPED with the
-   line it belongs to as it is built, so the card's number and the rows under it
+   ovation#198). Each line names the row ACTIONS it rolls up, and a row whose
+   action is on no line names its line itself in `card`, as the first send that
+   may have gone out does for To confirm. The figure comes from counting the rows
+   of each line, named either way, and every row is STAMPED with the line it belongs to as it is built, so the card's number and the rows under it
    are one derivation read twice rather than two numbers a person keeps in step.
 
    THAT IS THE FAULT DAN FOUND ON 2026-09-10, in this file: a band saying 2 above

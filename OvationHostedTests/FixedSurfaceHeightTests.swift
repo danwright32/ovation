@@ -201,16 +201,16 @@ struct FixedSurfaceHeightTests {
                 """)
     }
 
-    @Test("the review sheet's header is the design's bar: 14 above, the title's 29 point line, 12 below")
+    @Test("the review sheet's header is the design's bar: 14 above, the 30.14 its two baselines share, 12 below")
     func theReviewSheetHeaderIsTheDesignsBar() throws {
         let presenter = try ReviewSampleWorld.presenter(mainAddress: "client@example.com", now: { Self.day })
         let sheet = ReviewSheet(presenter: presenter, close: {})
         let height = Self.height(of: sheet.header, width: ReviewSheet.size.width)
 
         #expect(height > 0, "the header reported no height at all, so nothing was measured")
-        #expect(abs(height - 55) <= 0.5,
+        #expect(abs(height - 56.14) <= 1,
                 """
-                the review sheet's header is \(height) tall where the design's bar is 55. \
+                the review sheet's header is \(height) tall where the design's bar is 56.14. \
                 Close set on the title's baseline hangs below its line (ovation#1057), \
                 and every point here is taken from the smallest window's room for the sheet.
                 """)

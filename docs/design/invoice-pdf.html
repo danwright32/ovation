@@ -260,8 +260,9 @@ ovation#114.</p>
 
 <h2>What is a web idiom and must be translated</h2>
 <p>1. The page is drawn at 816 by 1056 CSS pixels, which is US Letter at 96dpi.
-The real artefact is a PDF at 612 by 792 points and must be laid out in points,
-not scaled from this.</p>
+The real artefact is a PDF at 612 by 792 points: its lines and rules are placed
+on this page's pixels and each is drawn at 0.75 points a pixel, as type and
+vector lines and never as a picture.</p>
 <p>2. The mark is embedded here as a PNG because HTML cannot carry the vector.
 The real PDF must use the vector original at
 <code>Watermark/Logo Pdf/DanWright black.pdf</code>, or the mark will be soft in

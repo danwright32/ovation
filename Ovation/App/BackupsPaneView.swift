@@ -40,7 +40,7 @@ struct BackupsPaneView: View {
         VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Where backups go").typeFace(.bodyStrong)
-                Text(folder)
+                Text(folder).typeFace(.body)
                 // THE SENTENCE IS COMPOSED FROM THE RULE, not typed beside it (L679).
                 Text(retention).typeFace(.small).foregroundStyle(.secondary)
                 Button("Choose a folder", action: choose)
@@ -52,11 +52,11 @@ struct BackupsPaneView: View {
                 case .loading:
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text("Looking at your backups")
+                        Text("Looking at your backups").typeFace(.body)
                     }
                 case .sentence(let said):
                     // AN EMPTY STATE AND AN ERROR STATE ARE DIFFERENT SCREENS (L10).
-                    Text(said).foregroundStyle(.secondary)
+                    Text(said).typeFace(.body).foregroundStyle(.secondary)
                 case .rows(let rows):
                     if withList {
                         ScrollsWhenLong {
@@ -82,7 +82,7 @@ struct BackupsPaneView: View {
     private func archiveRow(_ row: RestorePresenter.Archive) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.takenAt.map(BusinessCalendar.dayKey(for:)) ?? row.name)
+                Text(row.takenAt.map(BusinessCalendar.dayKey(for:)) ?? row.name).typeFace(.body)
                 // WHETHER IT VERIFIES NOW, said plainly, because an archive that has
                 // rotted must not be offered as though it were sound (L336).
                 if !row.verifies {

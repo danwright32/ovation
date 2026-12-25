@@ -123,6 +123,24 @@ struct InvoicePaymentViewTests {
         #expect(drawn.contains("That check is not there."))
     }
 
+    @Test("while a first send may have gone out, or is under way, the foot says why a check was not cleared", arguments: [false, true])
+    func alostSendsFootSaysWhatHappened(isUnderWay: Bool) throws {
+        let context = try Self.context()
+        let invoice = Self.sent(context)
+        invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"], wasRedirected: false,
+                                                        renderSHA256: "abc", startedAt: Self.noon, document: nil)))
+        var controls = Asked().controls()
+        controls.refusedClearing = "That check is not there."
+        let presenter = InvoiceScreenPresenter(
+            invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: Self.today, documentsRoot: nil,
+            firstSendFacts: .init(underWay: isUnderWay ? [invoice.id] : [], firstSendsAreLookedFor: true))
+        #expect(presenter.footAction == (isUnderWay ? .none : .markUnsent))
+
+        let drawn = try Self.text(in: InvoiceScreenView(presenter: presenter, close: {}, payment: controls))
+
+        #expect(drawn.contains("That check is not there."))
+    }
+
     @Test("a paid invoice's foot says Paid in full and offers no payment")
     func apaidFoot() throws {
         let context = try Self.context()

@@ -241,12 +241,12 @@ struct AnotherDatePanel: View {
                         .padding(.bottom, 12)
                         .accessibilityAddTraits(.isHeader)
                     sentence(Self.words(asks.label, .small), OvationPalette.quiet)
-                        .systemLine(.small)
+                        .designLine(.small)
                         .padding(.bottom, 3)
                     DateDigitsField(spoken: asks.spoken, date: $picked, digits: $digits, change: pick)
                     if let refused {
-                        sentence(Self.words(refused, .small), OvationPalette.soft)
-                            .systemLine(.small)
+                        sentence(Self.words(refused, .dateRefusal), OvationPalette.soft)
+                            .designLine(.dateRefusal)
                             .padding(.top, 10)
                     }
                 }
@@ -257,7 +257,7 @@ struct AnotherDatePanel: View {
                                  pick: { digits.settle(); pick($0) }, show: { showing = $0 })
                     ForEach(booked.filter { $0.day.dayKey == picked.dayKey }) { booking in
                         sentence(Self.words(naming: booking), OvationPalette.ink)
-                            .systemLine(.body)
+                            .designLine(.body)
                             .padding(.top, 10)
                     }
                 }

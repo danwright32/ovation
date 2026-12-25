@@ -84,6 +84,7 @@ enum FromScratchChangeRefusal: Error, Equatable, Sendable {
     case alreadySent
     case kindNotOffered
     case carriesTheClientsMoney
+    case mayHaveGoneToTheClient
 
     var sentence: String {
         switch self {
@@ -102,6 +103,9 @@ enum FromScratchChangeRefusal: Error, Equatable, Sendable {
         case .carriesTheClientsMoney:
             return "This invoice has the current client's money or credit on it. Take "
                 + "that off before choosing another client."
+        case .mayHaveGoneToTheClient:
+            return "This invoice may already have gone out to its client, so it cannot be put under "
+                + "another one."
         }
     }
 }
@@ -208,7 +212,8 @@ actor FromScratchDrafter {
     /// THE DUE DATE FOLLOWS THE CLIENT AND THE DATE OF THE WORK ONLY WHILE IT IS THE
     /// STANDING ONE. A due date Dan set himself differs from what the standing terms
     /// give, and is then left alone, so choosing the client afterwards cannot undo it.
-    func apply(_ change: FromScratchChange, to invoiceID: PersistentIdentifier) async throws {
+    func apply(_ change: FromScratchChange, to invoiceID: PersistentIdentifier, on day: BusinessDate,
+               foundNotRecorded: @escaping SendFound) async throws {
         if case .left = change {
             _ = try await leave(invoiceID)
             return
@@ -217,12 +222,14 @@ actor FromScratchDrafter {
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
                 .first(where: { $0.persistentModelID == invoiceID })
             else { throw FromScratchChangeRefusal.invoiceNotHeld }
             guard invoice.wasMadeFromScratch else { throw FromScratchChangeRefusal.notMadeFromScratch }
-            guard case .notSent = invoice.sentStatus else { throw FromScratchChangeRefusal.alreadySent }
+            try await invoice.refuseUnlessUnsent(sent: FromScratchChangeRefusal.alreadySent,
+                                                 unsettled: FromScratchChangeRefusal.alreadySent,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
 
             let current = invoice.client
             let dueIsStanding = invoice.dueDate
@@ -232,11 +239,11 @@ actor FromScratchDrafter {
                 guard let held = try context.fetch(FetchDescriptor<Client>())
                     .first(where: { $0.persistentModelID == clientID })
                 else { throw FromScratchChangeRefusal.clientNotHeld }
-                // Money and credit on a draft are the current client's, so they cannot
-                // follow the invoice to another one.
-                if let current, current.persistentModelID != clientID,
-                   !invoice.allocations.isEmpty || invoice.referralCredit != nil {
-                    throw FromScratchChangeRefusal.carriesTheClientsMoney
+                if let current, current.persistentModelID != clientID {
+                    if invoice.firstSendMayHaveGone { throw FromScratchChangeRefusal.mayHaveGoneToTheClient }
+                    if !invoice.allocations.isEmpty || invoice.referralCredit != nil {
+                        throw FromScratchChangeRefusal.carriesTheClientsMoney
+                    }
                 }
                 invoice.client = held
             case .kind(let kind):

@@ -33,7 +33,7 @@ struct FromScratchHeading: View {
     /// through a row, so a list longer than this visibly continues.
     static let tallestClientList: CGFloat = 330
     /// One row of `PopupList`, and the padding above and below its rows.
-    private static let rowHeight: CGFloat = 24
+    private static let rowHeight: CGFloat = PopupList.rowHeight
     private static let listPadding: CGFloat = 10
 
     var body: some View {
@@ -46,7 +46,7 @@ struct FromScratchHeading: View {
                 // NO WORD WHERE THE CLIENTS COULD NOT BE READ. A word that opens a
                 // list with nothing in it reads as a store holding no client, so
                 // the screen's head says what happened in its place.
-                if let clients = head.clients {
+                if let clients = head.clients, !head.clientIsFixed {
                     ActionWord(word: head.clientIsChosen
                                    ? "Change" : InvoiceListPresenter.Action.chooseAClient,
                                style: .body,

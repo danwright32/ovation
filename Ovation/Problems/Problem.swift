@@ -243,6 +243,7 @@ extension ProblemKind {
         .exportPDFsLeftOut: "Export PDFs left out",
         .sendCouldNotBeDetermined: "Unsure if sent",
         .gmailCouldNotBeSetUp: "Gmail not set up",
+        .gmailCouldNotBeRead: "Gmail not read",
         .sendCheckCouldNotReadInvoices: "Sent check failed",
         .sentPDFsMissing: "Sent PDF missing",
         .sentPDFsUnchecked: "PDFs unchecked",

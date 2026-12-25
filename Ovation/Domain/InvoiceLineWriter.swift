@@ -34,12 +34,13 @@ actor InvoiceLineWriter {
     func addLine(ofType typeID: PersistentIdentifier,
                  amount: Money,
                  to invoiceID: PersistentIdentifier,
-                 on day: BusinessDate) async throws {
+                 on day: BusinessDate,
+                 foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
             // on a row deleted since the caller read it, and the screen is a
             // photograph taken at the last write.
@@ -47,8 +48,9 @@ actor InvoiceLineWriter {
                 .first(where: { $0.persistentModelID == invoiceID })
             else { throw InvoiceLineRefusal.noSuchInvoice }
 
-            try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
-                                           unsettled: InvoiceLineRefusal.sendIsUnsettled)
+            try await invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                                                 unsettled: InvoiceLineRefusal.sendIsUnsettled,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
 
             guard let type = try context.fetch(FetchDescriptor<ServiceType>())
                 .first(where: { $0.persistentModelID == typeID })
@@ -76,34 +78,37 @@ actor InvoiceLineWriter {
     /// (ovation#950). The rule is `InvoiceCharges.editingLine`'s, and its refusals
     /// reach the caller as `InvoiceChargesRefusal`.
     func editLine(_ lineID: PersistentIdentifier, summary: String, hours: Hours?,
-                  unitAmount: Money, on day: BusinessDate) async throws {
-        try await change(lineID, on: day) { charges, id in
+                  unitAmount: Money, on day: BusinessDate,
+                  foundNotRecorded: @escaping SendFound) async throws {
+        try await change(lineID, on: day, foundNotRecorded: foundNotRecorded) { charges, id in
             try charges.editingLine(id, summary: summary, hours: hours, unitAmount: unitAmount)
         }
     }
 
     /// Takes one line off its invoice and out of the store (ovation#950), by
     /// `InvoiceCharges.removingLine`'s rule.
-    func removeLine(_ lineID: PersistentIdentifier, on day: BusinessDate) async throws {
-        try await change(lineID, on: day) { charges, id in try charges.removingLine(id) }
+    func removeLine(_ lineID: PersistentIdentifier, on day: BusinessDate,
+                    foundNotRecorded: @escaping SendFound) async throws {
+        try await change(lineID, on: day, foundNotRecorded: foundNotRecorded) { charges, id in try charges.removingLine(id) }
     }
 
     /// Under the gate: finds the line and its invoice, refuses what may not change,
     /// asks the value for the change and writes it back in one save.
-    private func change(_ lineID: PersistentIdentifier, on day: BusinessDate,
+    private func change(_ lineID: PersistentIdentifier, on day: BusinessDate, foundNotRecorded: @escaping SendFound,
                         _ edit: (InvoiceCharges, UUID) throws -> InvoiceCharges) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             guard let line = try context.fetch(FetchDescriptor<LineItem>())
                 .first(where: { $0.persistentModelID == lineID }),
                 let invoice = line.invoice
             else { throw InvoiceLineRefusal.noSuchLine }
 
-            try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
-                                           unsettled: InvoiceLineRefusal.sendIsUnsettled)
+            try await invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
+                                                 unsettled: InvoiceLineRefusal.sendIsUnsettled,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
 
             try invoice.write(edit(invoice.charges, line.id), in: context, on: day)
             return {}

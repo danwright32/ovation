@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { windowCorner } from "../ChromePicture/window-corner.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..", "..");
@@ -38,7 +39,7 @@ try {
       const at = {
         slot: emptiesMain ? boxOf(main) : boxOf(slot),
         window: boxOf(win),
-        radius: parseFloat(getComputedStyle(win).borderTopLeftRadius),
+        corner: getComputedStyle(win).borderTopLeftRadius,
       };
       slot.replaceChildren();
       if (emptiesMain) main.replaceChildren();
@@ -47,9 +48,7 @@ try {
     if (!measured) {
       throw new Error(`frame ${picture.frame} draws nothing in #${picture.slot}, or no .win holds it, or no .main to empty, so there is no slot to measure`);
     }
-    if (!Number.isInteger(measured.radius)) {
-      throw new Error(`frame ${picture.frame}'s window corner radius reads ${measured.radius}, not a whole number of pixels a picture can name`);
-    }
+    const radius = windowCorner(measured.corner, `frame ${picture.frame}'s window`);
     for (const [name, box] of [["slot", measured.slot], ["window", measured.window]]) {
       if (box.some((n) => !Number.isInteger(n))) {
         throw new Error(`frame ${picture.frame}'s ${name} box ${JSON.stringify(box)} is not on whole pixels, so a picture cannot name it`);
@@ -65,7 +64,7 @@ try {
         from: `frame ${picture.frame} of docs/design/settled/correction-referral-credit.html, drawn by chrome-picture.mjs at ${width} wide with #${picture.slot}${picture.emptiesMain ? " and the window's main area" : ""} emptied`,
         slot: measured.slot,
         window: measured.window,
-        windowRadius: measured.radius,
+        windowRadius: radius,
         width,
       },
       fixture: "fixture.json",

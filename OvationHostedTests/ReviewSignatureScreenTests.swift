@@ -233,7 +233,8 @@ struct ReviewSignatureScreenTests {
         let barsAndLine = height(loading)
 
         #expect(bars > 0)
-        #expect(barsAndLine > bars)
+        #expect(barsAndLine - bars == 7 + OvationType.small.line,
+                "the still loading line adds \(barsAndLine - bars) points, and its words stand \(OvationType.small.line)")
         #expect(height(long) == barsAndLine)
     }
 

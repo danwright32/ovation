@@ -143,6 +143,18 @@ struct ClientsViewTests {
         #expect(drawn.filter { $0 == "$1,250.00" }.isEmpty == false)
     }
 
+    @Test("a payment that arrived and a note under a balance are each set on the line the design draws them on")
+    func arrivalsAndNotesAreOnTheDesignsLines() {
+        func tenMore(_ view: (String) -> some View) -> CGFloat {
+            DesignLineTests.height(view(DesignLineTests.elevenLines))
+                - DesignLineTests.height(view(DesignLineTests.oneWord))
+        }
+        let arrivals = tenMore { ClientsView.arrival($0, amount: "$1,000.00") }
+        let notes = tenMore { ClientsView.note($0) }
+        #expect(abs(arrivals - 10 * 11.5 * 1.55) <= 1, "ten more lines of an arrival are \(arrivals) tall")
+        #expect(abs(notes - 10 * 11.5 * 1.4) <= 1, "ten more lines of a note are \(notes) tall")
+    }
+
     /// THE QUESTION IS ASKED BEFORE A RECORDED STATUS CHANGES, with the count taken
     /// from the page's own invoices (PRD 51j1). Drawn from the state the presses
     /// leave, which `ClientPageInteractionTests` drives.

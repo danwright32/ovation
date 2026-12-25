@@ -49,6 +49,7 @@ struct SchemaMigrationV21Tests {
             #expect(answer.foundAt == nil)
             #expect(invoice.chargesOfTheSend == nil)
             #expect(invoice.lastLookedForTheSendAt == nil)
+            #expect(!invoice.lastLookCouldNotTell)
             #expect(try context.fetchCount(FetchDescriptor<SendCharges>()) == 0)
         }
     }
@@ -57,27 +58,32 @@ struct SchemaMigrationV21Tests {
     @Test("the charges a send kept are read back off the disk as they were, and go with their invoice")
     func keptChargesSurviveTheDisk() async throws {
         try await ScratchStore.with("twenty-one") { url in
-            let charged: InvoiceCharges
-            let figures: SentFigures
-            do {
-                let context = ModelContext(try OvationSchema.container(at: url))
+            let (charged, figures) = try OvationSchema.container(at: url).saveUndoingOnFailure { context in
                 let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-                charged = invoice.charges
-                figures = try #require(SentFigures(of: invoice))
+                invoice.discount = try #require(Discount(percentBasisPoints: 1_000))
+                invoice.referralCredit = try #require(ReferralCredit(hours: Hours(hundredths: 50), at: invoice.hourlyRate,
+                                                                     earnedFrom: nil))
+                let charged = invoice.charges
+                let figures = try #require(SentFigures(of: invoice))
                 let kept = SendCharges(startedAt: Self.startedAt, clientID: invoice.client?.id, charging: charged,
                                        figures: figures)
                 context.insert(kept)
                 invoice.chargesOfTheSend = kept
-                try context.save()
+                return { (charged, figures) }
             }
-            let context = ModelContext(try OvationSchema.container(at: url))
-            let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
-            let kept = try #require(invoice.chargesOfTheSend)
-            #expect(kept.charges == charged)
-            #expect(kept.figures == figures)
-            #expect(kept.clientID == invoice.client?.id)
-            context.delete(invoice)
-            try context.save()
+            let container = try OvationSchema.container(at: url)
+            try container.saveUndoingOnFailure { context in
+                let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+                let kept = try #require(invoice.chargesOfTheSend)
+                #expect(kept.charges == charged)
+                #expect(kept.charges.discount?.percentBasisPoints == 1_000)
+                #expect(kept.charges.referralCredit?.hours == Hours(hundredths: 50))
+                #expect(kept.figures == figures)
+                #expect(kept.clientID == invoice.client?.id)
+                context.delete(invoice)
+                return {}
+            }
+            let context = ModelContext(container)
             #expect(try context.fetchCount(FetchDescriptor<SendCharges>()) == 0)
             #expect(try context.fetchCount(FetchDescriptor<SendChargesShoot>()) == 0)
             #expect(try context.fetchCount(FetchDescriptor<SendChargesLine>()) == 0)

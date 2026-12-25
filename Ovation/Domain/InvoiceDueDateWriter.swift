@@ -17,8 +17,13 @@ import SwiftData
 actor InvoiceDueDateWriter {
 
     /// Records the day this invoice falls due.
-    func setDueDate(_ due: BusinessDate, on invoiceID: PersistentIdentifier) throws {
-        try modelContainer.saveUndoingOnFailure { context in
+    func setDueDate(_ due: BusinessDate, on invoiceID: PersistentIdentifier, on day: BusinessDate,
+                    foundNotRecorded: @escaping SendFound) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
             // on a row deleted since the caller read it, and the screen is a
             // photograph taken at the last write.
@@ -26,8 +31,9 @@ actor InvoiceDueDateWriter {
                 .first(where: { $0.persistentModelID == invoiceID })
             else { throw InvoiceDueDateRefusal.noSuchInvoice }
 
-            try invoice.refuseUnlessUnsent(sent: InvoiceDueDateRefusal.invoiceWasSent,
-                                           unsettled: InvoiceDueDateRefusal.sendIsUnsettled)
+            try await invoice.refuseUnlessUnsent(sent: InvoiceDueDateRefusal.invoiceWasSent,
+                                                 unsettled: InvoiceDueDateRefusal.sendIsUnsettled,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
 
             // A DUE DATE BEFORE THE INVOICE DATE IS REFUSED rather than saved and
             // rendered, by the one rule moving a shoot's date also keeps.

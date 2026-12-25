@@ -118,10 +118,13 @@ final class InvoiceListSource {
     /// PDF that looks untouched need not be read and hashed again for it.
     private let keptPDFs = InvoiceHistory.KeptPDFVerdicts()
     private let now: () -> Date
+    private let sendsUnderWay: SendsUnderWay
+    private let sentMatch: SentMatchPasses
     /// The address Dan's sends are from, or nil where it is not known.
     private let sendingAddress: () -> String?
     private var notices: StoreWriteNotices?
-    private var isFollowingSends = false
+    private var following: [Following] = []
+    private var foundWhenLastRead: Set<FoundNotRecorded.Named> = []
 
     /// - Parameters:
     ///   - read: the store, read whole.
@@ -137,7 +140,8 @@ final class InvoiceListSource {
     ///   - readInvoices, readServiceTypes, readClients: parameters only so a test
     ///     can make one of a screen's reads fail, which a real store cannot be
     ///     asked to do.
-    init(read: @escaping Read, problems: ProblemsStore, now: @escaping () -> Date,
+    init(read: @escaping Read, problems: ProblemsStore, sendsUnderWay: SendsUnderWay, sentMatch: SentMatchPasses,
+         now: @escaping () -> Date,
          sendingAddress: @escaping () -> String? = { nil },
          readingFrom: ModelContainer? = nil,
          readInvoices: @escaping (ModelContext) throws -> [Invoice]
@@ -152,6 +156,8 @@ final class InvoiceListSource {
         self.readServiceTypes = readServiceTypes
         self.readClients = readClients
         self.problems = problems
+        self.sendsUnderWay = sendsUnderWay
+        self.sentMatch = sentMatch
         self.now = now
         self.sendingAddress = sendingAddress
         reread()
@@ -165,6 +171,8 @@ final class InvoiceListSource {
     convenience init(
         over container: ModelContainer,
         problems: ProblemsStore,
+        sendsUnderWay: SendsUnderWay,
+        sentMatch: SentMatchPasses,
         now: @escaping () -> Date,
         sendingAddress: @escaping () -> String? = { nil }
     ) {
@@ -176,19 +184,32 @@ final class InvoiceListSource {
                 }
             },
             problems: problems,
+            sendsUnderWay: sendsUnderWay,
+            sentMatch: sentMatch,
             now: now,
             sendingAddress: sendingAddress,
             readingFrom: container)
         notices = StoreWriteNotices(container: container) { [weak self] in
             self?.reread()
         }
-        isFollowingSends = true
-        followTheSendsUnderWay()
+        followTheSends()
+    }
+
+    func followTheSends() {
+        following = [
+            Following({ [sendsUnderWay] in _ = sendsUnderWay.invoices }) { [weak self] in self?.reread() },
+            Following({ [sentMatch] in _ = sentMatch.passed }) { [weak self] in self?.reread() },
+            Following({ [problems] in _ = problems.open }) { [weak self] in
+                guard let self, problems.open.sendsFoundNotRecorded != foundWhenLastRead else { return }
+                reread()
+            },
+        ]
     }
 
     /// Reads the store and derives both figures again.
     func reread() {
         let moment = now()
+        foundWhenLastRead = problems.open.sendsFoundNotRecorded
         let store: (invoices: [Invoice], clients: [Client])
         do {
             store = try read()
@@ -231,7 +252,8 @@ final class InvoiceListSource {
         // is kept HERE rather than read off the old list, because a failed read
         // leaves no old list to read it from (L14).
         let made = InvoiceListPresenter(invoices: store.invoices, heldMoney: held,
-                                        today: .stamping(moment), sendsUnderWay: SendsUnderWay.shared.invoices)
+                                        today: .stamping(moment), sendsUnderWay: sendsUnderWay.invoices,
+                                        foundNotRecorded: Set(foundWhenLastRead.filter { $0.email == .invoice }.map(\.id)))
         made.query = query
         made.queryChanged = { [weak self] words in self?.query = words }
         list = made
@@ -287,7 +309,8 @@ final class InvoiceListSource {
             // EACH OF THE SCREEN'S READS SETTLES ITS OWN NOTICE when it works. The list
             // is read again only when the store is written, so a screen opening is
             // often the first evidence the store gives up its rows again.
-            var firstSend = InvoiceScreenPresenter.FirstSendFacts(underWay: SendsUnderWay.shared.invoices)
+            var firstSend = InvoiceScreenPresenter.FirstSendFacts(
+                underWay: sendsUnderWay.invoices, firstSendsAreLookedFor: sentMatch.passed.contains(.firstSend))
             let invoice: Invoice
             do {
                 let read = try readInvoices(reader)
@@ -295,7 +318,8 @@ final class InvoiceListSource {
                 settle(Self.invoiceSubject, because: "the invoice was read")
                 guard let found = read.first(where: { $0.persistentModelID == id }) else { return nil }
                 invoice = found
-                firstSend.foundNotRecordedAt = problems.open.firstSendFoundNotRecorded(for: found.id)
+                firstSend.foundNotRecordedAt = problems.open.foundNotRecorded(.invoice, for: found.id)
+                firstSend.correctionFoundNotRecordedAt = problems.open.foundNotRecorded(.correction, for: found.id)
             } catch {
                 _ = problems.raise(
                     kind: .invoicesUnreadable,
@@ -369,23 +393,11 @@ final class InvoiceListSource {
         _ = problems.resolve(raised, because: reason, now: now())
     }
 
-    private func followTheSendsUnderWay() {
-        guard isFollowingSends else { return }
-        withObservationTracking {
-            _ = SendsUnderWay.shared.invoices
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.isFollowingSends else { return }
-                self.reread()
-                self.followTheSendsUnderWay()
-            }
-        }
-    }
-
     func stop() {
         notices?.stop()
         notices = nil
-        isFollowingSends = false
+        following.forEach { $0.stop() }
+        following = []
     }
 
     /// What the rail draws beneath the card: everything Ovation is holding, across

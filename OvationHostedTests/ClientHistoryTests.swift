@@ -195,7 +195,8 @@ struct ClientHistoryTests {
             presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: roster,
             shell: shell,
-            invoices: InvoiceListPresenter(invoices: world.client.invoices, heldMoney: [:], today: today),
+            invoices: InvoiceListPresenter(invoices: world.client.invoices, heldMoney: [:], today: today,
+                                           sendsUnderWay: [], foundNotRecorded: []),
             openInvoice: { id in
                 let reader = ModelContext(container)
                 guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())

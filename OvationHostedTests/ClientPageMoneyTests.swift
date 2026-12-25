@@ -138,7 +138,8 @@ struct ClientPageMoneyTests {
             presenter: LaunchPresenter(store: store), store: store, now: { noon },
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
             shell: ShellPresenter(selected: .clients, rosterHasWork: { true }),
-            invoices: InvoiceListPresenter(invoices: [], heldMoney: [:], today: today),
+            invoices: InvoiceListPresenter(invoices: [], heldMoney: [:], today: today,
+                                           sendsUnderWay: [], foundNotRecorded: []),
             clients: try world.presenter(),
             writeDeposit: { await held.deposit($0, $1) },
             writeDraftAgain: { await held.draft($0) },
@@ -381,7 +382,8 @@ struct DraftDepositFootTests {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
-        let list = InvoiceListPresenter(invoices: [try held(draft)], heldMoney: [:], today: ClientPageMoneyTests.today)
+        let list = InvoiceListPresenter(invoices: [try held(draft)], heldMoney: [:], today: ClientPageMoneyTests.today,
+                                        sendsUnderWay: [], foundNotRecorded: [])
         let root = RootView(
             presenter: LaunchPresenter(store: store), store: store, now: { ClientPageMoneyTests.noon },
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),

@@ -5,7 +5,7 @@ extension InvoiceScreenView {
         static let rule: CGFloat = 1
         static let above: CGFloat = 14
         static let below: CGFloat = 15
-        static let line: CGFloat = 14.5 * 1.55
+        static let line: CGFloat = OvationType.prominentAction.line
         static let gap: CGFloat = 16
         static let narrowGap: CGFloat = 12
         static let height: CGFloat = rule + above + line + below
@@ -18,10 +18,11 @@ extension InvoiceScreenView {
         var second: CGRect?
         var sentences: [CGRect] = []
         var menuWords: [CGRect] = []
+        var tip: CGRect?
     }
 
     enum FootPlace {
-        case band, date, more, second, sentence, menuWord
+        case band, date, more, second, sentence, menuWord, tip
     }
 
     struct FootLaidKey: PreferenceKey {
@@ -34,6 +35,7 @@ extension InvoiceScreenView {
             value.second = value.second ?? next.second
             value.sentences += next.sentences
             value.menuWords += next.menuWords
+            value.tip = value.tip ?? next.tip
         }
     }
 }
@@ -51,6 +53,7 @@ extension View {
                     case .second: return .init(second: frame)
                     case .sentence: return .init(sentences: [frame])
                     case .menuWord: return .init(menuWords: [frame])
+                    case .tip: return .init(tip: frame)
                     }
                 }())
             }

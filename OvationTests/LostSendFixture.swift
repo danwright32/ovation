@@ -58,10 +58,10 @@ enum LostSendFixture {
         try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
     }
 
-    static func message(_ id: String = "m1", to address: String = recipients[0], at moment: Date = foundAt,
-                        label: String = "SENT") -> String {
+    static func message(_ id: String = "m1", to addresses: String = recipients.joined(separator: ", "),
+                        at moment: Date = foundAt, label: String = "SENT") -> String {
         let milliseconds = Int64(moment.timeIntervalSince1970 * 1_000)
-        return #"{"id":"\#(id)","labelIds":["\#(label)"],"internalDate":"\#(milliseconds)","payload":{"headers":[{"name":"To","value":"\#(address)"}]}}"#
+        return #"{"id":"\#(id)","labelIds":["\#(label)"],"internalDate":"\#(milliseconds)","payload":{"headers":[{"name":"To","value":"\#(addresses)"},{"name":"Subject","value":"Invoice 1123"}]}}"#
     }
 
     static func mailbox(_ messages: [String: String]) -> FakeMailbox {

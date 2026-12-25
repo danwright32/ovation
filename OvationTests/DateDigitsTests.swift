@@ -20,7 +20,7 @@ struct DateDigitsTests {
         mutating func press(_ keys: DateDigits.Key...) {
             for key in keys {
                 let outcome = digits.press(key, in: part, holding: date)
-                date = outcome.date
+                date = outcome.value
                 switch outcome.moves {
                 case .to(let next):
                     part = next

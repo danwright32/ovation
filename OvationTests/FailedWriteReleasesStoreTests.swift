@@ -38,6 +38,7 @@ struct FailedWriteReleasesStoreTests {
     enum Change: String, CaseIterable, Sendable {
         case insert = "inserts an invoice with its client, shoots and lines"
         case edit = "edits an invoice"
+        case keepCharges = "keeps what a send charged on an invoice"
         case deleteInvoice = "deletes an invoice, which cascades to its shoots, lines and correction"
         case deleteCorrection = "deletes a correction, which cascades to its own shoots and lines"
         case deleteAndInsert = "deletes a correction and inserts an invoice"
@@ -47,7 +48,7 @@ struct FailedWriteReleasesStoreTests {
         var savedCounts: (invoices: Int, corrections: Int) {
             switch self {
             case .insert: (2, 1)
-            case .edit: (1, 1)
+            case .edit, .keepCharges: (1, 1)
             case .deleteInvoice: (0, 0)
             case .deleteCorrection: (1, 0)
             case .deleteAndInsert: (2, 0)
@@ -122,6 +123,9 @@ struct FailedWriteReleasesStoreTests {
         #expect(invoices == expected.invoices, "the store holds \(invoices) invoices after the write")
         #expect(corrections == expected.corrections,
                 "the store holds \(corrections) corrections after the write")
+        #expect(try reader.fetchCount(FetchDescriptor<SendCharges>())
+                    == (asked.failure == .none && asked.change == .keepCharges ? 1 : 0),
+                "the send's charges are stored exactly when their write went through")
         let numbers = try reader.fetch(FetchDescriptor<Invoice>()).compactMap(\.number)
         #expect(numbers.contains(4_242) == (asked.failure == .none && asked.change == .edit),
                 "the edit is stored exactly when its write went through")
@@ -133,7 +137,7 @@ struct FailedWriteReleasesStoreTests {
         switch change {
         case .insert:
             _ = try InvoiceFixtures.invoice("Ordinary", in: context)
-        case .edit, .deleteInvoice, .deleteCorrection, .deleteAndInsert:
+        case .edit, .keepCharges, .deleteInvoice, .deleteCorrection, .deleteAndInsert:
             let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
                 .first { $0.persistentModelID == id })
             let correction = try #require(invoice.correction, "the invoice carries no correction")
@@ -141,6 +145,9 @@ struct FailedWriteReleasesStoreTests {
                     "the invoice has nothing for a delete to cascade to")
             switch change {
             case .edit: invoice.number = 4_242
+            case .keepCharges:
+                invoice.keepChargesOfTheSend(LostSendFixture.attempt(from: sentAt),
+                                             figures: try #require(SentFigures(of: invoice)), in: context)
             case .deleteInvoice: context.delete(invoice)
             case .deleteCorrection: context.delete(correction)
             case .insert, .deleteAndInsert:

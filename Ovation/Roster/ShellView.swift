@@ -265,9 +265,6 @@ struct ShellView: View {
         /// is closed. A panel kept inside the screen would lose the outcome it was
         /// about to say when the screen is rebuilt after the write.
         var cancelAsking: CancelInvoiceAsking?
-        /// ovation#951. The asking panel for the correction waiting on this invoice,
-        /// or nil while it is closed: the question it is being asked, or why that
-        /// was refused. Held here for the reason the cancel panel is.
         var correctionAsking: CorrectionAsking?
         /// ovation#1017. The asking panel for deleting this test invoice, or nil
         /// while it is closed. Held here for the reason the cancel panel is.
@@ -299,6 +296,7 @@ struct ShellView: View {
     @State private var selectedInvoice: PersistentIdentifier?
     /// The review open over the invoice, or nil (ovation#42).
     @State private var openReview: InvoiceReview?
+    @State var timesBeingSaved = TimesBeingSaved()
     @State private var reviewOnScreen = ReviewOnScreen<InvoiceReview>()
     @State private var saidOnTheList: String?
     @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
@@ -403,7 +401,10 @@ struct ShellView: View {
             return "The \(InvoiceEditCommand.cancelInvoiceTitle) panel is open. "
                  + "Close it before starting a new invoice."
         }
-        if onScreen?.correctionAsking != nil {
+        if let asking = onScreen?.correctionAsking {
+            if let panel = asking.nameWithNoCorrection {
+                return "The \(panel) panel is open. Close it before starting a new invoice."
+            }
             return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."
         }
@@ -519,6 +520,19 @@ struct ShellView: View {
         review(id) { refusal in landed(on: id) { $0.refusedReview = refusal } }
     }
 
+    private func reviewOnceTimesAreSaved() {
+        guard let id = onScreen?.id else { return }
+        DigitsKeys.leaveTheFieldBeingTypedIn()
+        guard let saving = timesBeingSaved.last(on: id) else { return }
+        Task {
+            if let refusal = await saving.value {
+                landed(on: id) { $0.headAnswered(refusal) }
+            } else if onScreen?.id == id, onScreen?.presenter?.mayReview == true {
+                startReview()
+            }
+        }
+    }
+
     /// ovation#517. Send from the list: the same review, opened over the list, so
     /// closing it leaves Dan on the list (Dan, 2026-09-24). A refusal is said on
     /// the list, where the press was.
@@ -540,7 +554,17 @@ struct ShellView: View {
     func review(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind? = nil,
                 correction: Bool = false, refused: @escaping (String) -> Void) {
         guard let reviewer else { return }
+        DigitsKeys.leaveTheFieldBeingTypedIn()
+        let saving = timesBeingSaved.last(on: invoiceID)
         Task {
+            if let refusal = await saving?.value {
+                if onScreen?.id == invoiceID {
+                    landed(on: invoiceID) { $0.headAnswered(refusal) }
+                } else {
+                    refused(refusal)
+                }
+                return
+            }
             switch await correction ? reviewer.openCorrection(invoiceID) : reviewer.open(invoiceID, as: kind) {
             case .success(let review):
                 reviewOnScreen.opened(review)
@@ -694,7 +718,7 @@ struct ShellView: View {
                         }
                 }
                 Text(RailFoot.onlyWhileOpen)
-                    .typeFace(.note)
+                    .typeFace(.closeNote)
                     .foregroundStyle(OvationPalette.railDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -751,19 +775,16 @@ struct ShellView: View {
 
     // MARK: what you are standing on
 
-    /// Hands one typed time to the writer, then builds the screen again from the
-    /// store.
-    ///
-    /// IT RE-READS RATHER THAN EDITING WHAT IS ON SCREEN. The presenter holds
-    /// values, so the derived duration, the line's amount, the totals and the
-    /// Review refusal all change together or not at all, and they come from the
-    /// same read (L14). Editing the screen in place would be a second derivation
-    /// of the same facts.
+    private func saveTime(_ shoot: PersistentIdentifier, _ edge: InvoiceScreenView.Edge,
+                          _ time: ClockTime?, on invoice: PersistentIdentifier) {
+        timesBeingSaved.save(on: invoice) { await typed(shoot, edge, time, on: invoice) }
+    }
+
     private func typed(_ shoot: PersistentIdentifier, _ edge: InvoiceScreenView.Edge,
-                       _ time: ClockTime?) async {
-        let id = onScreen?.id
+                       _ time: ClockTime?, on invoice: PersistentIdentifier) async -> String? {
         let refusal = await writeTime?(shoot, edge, time)
-        landed(on: id) { $0.headAnswered(refusal) }
+        landed(on: invoice) { $0.headAnswered(refusal) }
+        return refusal
     }
 
     /// The same shape for the due date: write, then re-read, so the foot and
@@ -1316,7 +1337,7 @@ struct ShellView: View {
                     presenter: open,
                     close: { leaveTheInvoice() },
                     setTime: writeTime == nil ? nil : { shoot, edge, time in
-                        Task { await typed(shoot, edge, time) }
+                        saveTime(shoot, edge, time, on: held.id)
                     },
                     setDueDate: writeDueDate == nil ? nil : { due in
                         Task { await dated(due) }
@@ -1348,6 +1369,7 @@ struct ShellView: View {
                     heldMoney: heldMoneyControls(for: held),
                     deletion: deletionControls(for: held),
                     review: reviewer == nil ? nil : { startReview() },
+                    reviewOnceTimesAreSaved: reviewOnceTimesAreSaved,
                     refusedReview: held.refusedReview,
                     resend: reviewer == nil ? nil : { kind in startResend(kind) },
                     refusedResend: held.refusedResend,
@@ -1635,7 +1657,7 @@ struct FootReading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(sentence)
-                .typeFace(.body, linesApart: 2)
+                .typeFace(.sentence)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -1674,7 +1696,7 @@ struct FootReadingList: View {
                             .typeFace(.railName)
                             .foregroundStyle(OvationPalette.ink)
                         Text(RailFoot.sentence(for: members))
-                            .typeFace(.body, linesApart: 2)
+                            .typeFace(.sentence)
                             .foregroundStyle(OvationPalette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)

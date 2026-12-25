@@ -63,6 +63,9 @@ struct PopupList: View {
     var ask: (() -> Void)?
     let choose: (Choice) -> Void
 
+    private static let rowPadding: CGFloat = 4
+    static let rowHeight: CGFloat = OvationType.body.line + 2 * rowPadding
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if choices.isEmpty {
@@ -92,7 +95,7 @@ struct PopupList: View {
     /// setting the popover's width to its own length on one line.
     @ViewBuilder private var empty: some View {
         Text(whenEmpty.says)
-            .typeFace(.body, linesApart: 3)
+            .typeFace(.emptyChoices)
             .foregroundStyle(OvationPalette.soft)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
@@ -137,7 +140,7 @@ struct PopupList: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 4)
+        .padding(.vertical, Self.rowPadding)
         // AS WIDE AS THE LIST, not as its words (ovation#615): a short entry is a
         // row of a list its longest entry or its minimum sets the width of.
         .frame(maxWidth: .infinity, alignment: .leading)

@@ -85,12 +85,7 @@ struct RefusedSendPDFTests {
             try context.save()
         }
 
-        /// A save refused, with the changes it was handed dropped, so the context
-        /// holding them lets the store on disk close with the case.
-        static func refuse(_ context: ModelContext) throws -> Never {
-            context.rollback()
-            throw Refused()
-        }
+        static func refuse(_ context: ModelContext) throws -> Never { throw Refused() }
     }
 
     @Test("no refused send of any kind leaves a PDF that no record names", arguments: Case.all)
@@ -185,7 +180,7 @@ struct RefusedSendPDFTests {
         let answeredAt = Self.later
         let outcome = await InvoiceSender(modelContainer: container).send(
             id, render: try Self.render(of: id, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-            settings: Self.settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: Self.recipients,
+            settings: Self.settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: Self.recipients, foundNotRecorded: { _, _ in nil },
             through: SendingRoute(sender: gmail, ready: { nil }), keepingIn: documents.root,
             clock: { answeredAt })
 
@@ -290,7 +285,7 @@ struct RefusedSendPDFTests {
             let answeredAt = later
             return await InvoiceSender(modelContainer: container).send(
                 id, render: try render(of: id, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-                settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+                settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _, _ in nil },
                 through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt })
 
         case .correction:
@@ -320,7 +315,7 @@ struct RefusedSendPDFTests {
             return await InvoiceSender(modelContainer: container).resend(
                 id, as: asked.kind == .reminder ? .reminder : .copy, render: try render(of: id, in: container),
                 message: "Hello,\n\nA reminder.\n\nDan", settings: settings, footer: .fixed,
-                launch: .beforeAnyFixture, approvedRecipients: recipients, through: readiness.route(gmail),
+                launch: .beforeAnyFixture, approvedRecipients: recipients, isLookedFor: true, through: readiness.route(gmail),
                 keepingIn: documents, clock: { answeredAt })
         }
     }
@@ -345,8 +340,7 @@ struct RefusedSendPDFTests {
         let invoice = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == id })
         let bytes = Data("%PDF-1.7 the page for \(String(invoice.number ?? 0))".utf8)
-        return RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
-                               chargedUnder: invoice.taxStatusCharged, figures: InvoiceSenderTests.pageFigures)
+        return try .standIn(for: id, in: container, bytes: bytes)
     }
 
     /// What the correction's review sheet would hold: a page saying the settlement's figures.

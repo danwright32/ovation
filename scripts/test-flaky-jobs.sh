@@ -12,7 +12,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "flaky job count tests" 29
+harness_begin "flaky job count tests" 33
 
 TARGET="scripts/check-flaky-jobs.sh"
 require_target "$TARGET"
@@ -212,5 +212,20 @@ check "and says why an empty month is not a pass" \
     "$(run_it | grep -c 'no run at all in the last 30 days')" "1"
 
 check_exit "an argument it does not take is refused as used wrongly" 3 run_it --days 7
+
+reset
+repository_asked() {
+    rm -f "$FIX/calls"
+    env -u OVATION_REPO -u GITHUB_REPOSITORY FIX="$FIX" OVATION_GH="$WORK/gh" "$@" \
+        python3 "$TARGET" >/dev/null 2>&1
+    sed -nE 's|^run list .*--repo ([^ ]+) .*|\1|p' "$FIX/calls" | sort -u
+}
+check "it asks about the repository OVATION_REPO names, before the workflow's own" \
+    "$(repository_asked OVATION_REPO=named/first GITHUB_REPOSITORY=named/second)" "named/first"
+check "with no OVATION_REPO it asks about the workflow's own repository" \
+    "$(repository_asked GITHUB_REPOSITORY=named/second)" "named/second"
+check "with neither it asks about Ovation's" "$(repository_asked)" "danwright32/ovation"
+check "and it spells that name nowhere itself, since lib/github_repo.py holds it" \
+    "$(grep -c 'danwright32/ovation' "$TARGET")" "0"
 
 harness_end

@@ -65,7 +65,8 @@ struct DraftShootScreenTests {
             presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
             shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
-            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today),
+            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today,
+                                           sendsUnderWay: [], foundNotRecorded: []),
             openInvoice: { id in
                 let reader = ModelContext(container)
                 guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())

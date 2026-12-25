@@ -26,12 +26,13 @@ import SwiftData
 actor InvoiceDiscountWriter {
 
     /// Records this invoice's discount, or takes it off when given nothing.
-    func setDiscount(_ discount: Discount?, on invoiceID: PersistentIdentifier) async throws {
+    func setDiscount(_ discount: Discount?, on invoiceID: PersistentIdentifier, on day: BusinessDate,
+                     foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript
             // traps on a row deleted since the caller read it, and the screen is a
             // photograph taken at the last write.
@@ -39,8 +40,9 @@ actor InvoiceDiscountWriter {
                 .first(where: { $0.persistentModelID == invoiceID })
             else { throw InvoiceDiscountRefusal.noSuchInvoice }
 
-            try invoice.refuseUnlessUnsent(sent: InvoiceDiscountRefusal.invoiceWasSent,
-                                           unsettled: InvoiceDiscountRefusal.sendIsUnsettled)
+            try await invoice.refuseUnlessUnsent(sent: InvoiceDiscountRefusal.invoiceWasSent,
+                                                 unsettled: InvoiceDiscountRefusal.sendIsUnsettled,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
 
             invoice.discount = discount
             return {}

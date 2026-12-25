@@ -64,6 +64,7 @@ struct FailedSaveTests {
             "invoice \(invoice.id) \(invoice.kind) dated \(invoice.invoiceDate?.dayKey ?? "none")"
                 + " due \(invoice.dueDate?.dayKey ?? "none") discount \(String(describing: invoice.discount))"
                 + " sent \(String(describing: invoice.sentStatus)) for \(invoice.client?.name ?? "nobody")"
+                + " looked for \(String(describing: invoice.lastLookedForTheSendAt))"
         }
         let shoots = try context.fetch(FetchDescriptor<Shoot>()).map { shoot in
             "shoot \(shoot.id) on \(shoot.day?.dayKey ?? "none") from \(String(describing: shoot.shotFrom))"
@@ -139,7 +140,7 @@ struct FailedSaveTests {
     enum Write: String, CaseIterable, Sendable, CustomTestStringConvertible {
         case dueDate, discount, addLine, removeLine, shootStart, shootEnd, shootDay
         case paymentTerm, sharedAddress, taxStatus, newServiceType
-        case settleSend, lostSendFound
+        case settleSend, lostSendFound, recordLook
         case draftFromScratch, draftChange, leaveBlankDraft, discardBlankDrafts
 
         var testDescription: String { rawValue }
@@ -181,6 +182,11 @@ struct FailedSaveTests {
                 let recorder = SentFolderRecorder(modelContainer: container)
                 let lost = try #require(try await recorder.lostSendsToCheck().first)
                 _ = try await recorder.settleSend(lost, foundAt: FailedSaveTests.noon, gmailMessageID: "m1", now: FailedSaveTests.noon)
+            case .recordLook:
+                let recorder = SentFolderRecorder(modelContainer: container)
+                let lost = try await recorder.lostSendsToCheck()
+                try #require(!lost.isEmpty)
+                try await recorder.recordLooks(foundNothing: lost, couldNotTell: [], at: FailedSaveTests.noon)
             case .draftFromScratch:
                 _ = try await FromScratchDrafter(modelContainer: container)
                     .draft(for: world.client, kind: .photography, workDay: nil, at: FailedSaveTests.rate,

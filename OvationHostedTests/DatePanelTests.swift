@@ -85,7 +85,7 @@ struct DatePanelTests {
         // included, and a click is placed from the window's bottom.
         try RealClick.click(at: NSPoint(x: frame.midX, y: window.frame.height - frame.midY), in: window)
         let holder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "nothing"
-        #expect(window.firstResponder is DateDigitsKeys.KeyView,
+        #expect(window.firstResponder is DigitsKeys.KeyView,
                 "a click on the field's \(part) left the keyboard with \(holder). \(RealClick.said)")
     }
 

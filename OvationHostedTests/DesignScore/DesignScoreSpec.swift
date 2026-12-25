@@ -43,7 +43,6 @@ struct DesignScoreSpec {
     /// as a panel floated over the whole window does, and the window's space is
     /// named here as `ShellView` names it in the app.
     let window: CGRect
-    /// The window's corner radius in the chrome picture, 0 where none is named.
     let windowRadius: CGFloat
     let fixtureURL: URL
     private let chrome: CGImage
@@ -98,7 +97,19 @@ struct DesignScoreSpec {
         } else {
             window = slot
         }
-        windowRadius = CGFloat(chromeSpec["windowRadius"] as? Int ?? 0)
+        if chromeSpec["window"] == nil {
+            guard chromeSpec["windowRadius"] == nil else {
+                throw refuse("its chrome names a corner radius and no window to hold it")
+            }
+            windowRadius = 0
+        } else {
+            guard let named = chromeSpec["windowRadius"] as? NSNumber, CFGetTypeID(named) != CFBooleanGetTypeID(),
+                  let corner = named as? Int, corner >= 0 else {
+                throw refuse("its chrome's window has no corner radius in whole pixels, so its corners were never "
+                    + "measured. Draw the picture again with the screen's chrome-picture.mjs (ovation#1192)")
+            }
+            windowRadius = CGFloat(corner)
+        }
         guard let source = CGImageSourceCreateWithURL(chromeURL as CFURL, nil),
               let picture = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
             throw refuse("the chrome picture \(chromeURL.path) could not be read")

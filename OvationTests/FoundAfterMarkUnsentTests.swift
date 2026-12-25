@@ -110,7 +110,7 @@ struct FoundAfterMarkUnsentTests {
 
         await #expect(throws: DiskFull.self) {
             try await InvoiceSender(modelContainer: container)
-                .settleFoundInTheMailbox(lost, foundAt: Self.foundAt, gmailMessageID: "m1", now: Self.foundAt,
+                .settleFoundInTheMailbox(lost, as: lost.mail.asGmailHoldsIt(at: Self.foundAt), weighedAgainst: [], now: Self.foundAt,
                                          save: { _ in throw DiskFull() })
         }
 
@@ -177,6 +177,32 @@ struct FoundAfterMarkUnsentTests {
         #expect(ids.count == 2)
     }
 
+    @Test("a second send Gmail accepts naming no id, after the first one's late answer made the invoice sent, is still recorded")
+    func anIDlessSecondSendIsRecorded() async throws {
+        let (container, id) = try Self.draft()
+        let (reached, gmailHasTheFirst) = AsyncStream.makeStream(of: Void.self)
+        let (held, answerTheFirst) = AsyncStream.makeStream(of: Void.self)
+        let first = Task {
+            await Self.send(id, in: container, gmail: .init(.success(Self.receipt("m1"))) {
+                gmailHasTheFirst.finish()
+                for await _ in held {}
+            })
+        }
+        Task { _ = await first.value; gmailHasTheFirst.finish() }
+        for await _ in reached {}
+        try await SendSettler(modelContainer: container).markNotSent(id)
+
+        _ = await Self.send(id, in: container, at: Self.begun.addingTimeInterval(60),
+                            gmail: .init(.success(Self.receipt(nil))) {
+                                answerTheFirst.finish()
+                                _ = await first.value
+                            })
+
+        let rows = try Self.reread(id, in: container).orderedSentMessages
+        #expect(Set(rows.map(\.gmailMessageID)) == ["m1", nil])
+        #expect(rows.count == 2)
+    }
+
     @Test("a send that kept no charges is found as it stands, says so until a correction is sent, and has no correction")
     func asendWithNoChargesKeptSaysSo() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -188,6 +214,13 @@ struct FoundAfterMarkUnsentTests {
         let invoice = try Self.reread(id, in: container)
         #expect(invoice.wasFoundWithoutItsCharges)
         #expect(invoice.correction == nil)
+        func said(on day: String) throws -> String? {
+            InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
+                                   today: try #require(BusinessCalendar.day(forKey: day)), documentsRoot: nil)
+                .foundWithoutItsCharges?.says
+        }
+        #expect(try said(on: "2026-12-31")?.contains("it did go out on 12 Nov. ") == true)
+        #expect(try said(on: "2027-01-01")?.contains("it did go out on 12 Nov 2026. ") == true)
 
         let context = ModelContext(container)
         let writing = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
@@ -200,14 +233,26 @@ struct FoundAfterMarkUnsentTests {
         #expect(!writing.wasFoundWithoutItsCharges)
     }
 
-    @Test("a page rendered before its draft was changed is not taken for what the draft charges")
-    func anOutOfDatePageKeepsNoCharges() async throws {
+    @Test("a page rendered before its draft was changed is not sent, and the draft is left as it is, whenever it changed",
+          arguments: [true, false])
+    func anOutOfDatePageIsNotSent(changedBeforeThePress: Bool) async throws {
         let (container, id) = try Self.draft()
-        let stale = try Self.render(id, in: container)
-        try await Self.addALine("Rush delivery", in: container, to: id)
-        _ = await Self.send(id, in: container, render: stale, gmail: .init(.failure(NoAnswer()), meanwhile: {}))
+        let page = try Self.render(id, in: container)
+        let asks = Asks()
+        if changedBeforeThePress { try await Self.addALine("Rush delivery", in: container, to: id) }
 
-        #expect(try Self.reread(id, in: container).chargesOfTheSend == nil)
+        let outcome = await Self.send(id, in: container, render: page, ready: {
+            asks.count += 1
+            if !changedBeforeThePress { try? await Self.addALine("Rush delivery", in: container, to: id) }
+        }, gmail: .init(.failure(NoAnswer())) { await asks.reachedGmail() })
+
+        #expect(outcome == .refused(InvoiceMail.invoiceChanged))
+        #expect(!asks.gmailWasReached)
+        #expect(asks.count == (changedBeforeThePress ? 0 : 1))
+        let left = try Self.reread(id, in: container)
+        #expect(left.sentStatus == .notSent)
+        #expect(left.chargesOfTheSend == nil)
+        #expect(left.lineItems.contains { $0.summary == "Rush delivery" })
     }
 
     @Test("referral hours put on the draft after Mark unsent go back, because a correction holds none")
@@ -228,6 +273,37 @@ struct FoundAfterMarkUnsentTests {
         #expect(try await ReferralLedger(modelContainer: container).spendStanding(onInvoice: invoice.id) == .zero)
     }
 
+    @Test("a discount and a referral credit taken off after Mark unsent are back on the found invoice, with the hours spent again")
+    func whatCameOffTheFiguresComesBack() async throws {
+        let (container, id) = try Self.draft()
+        let context = ModelContext(container)
+        let writing = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        let client = try #require(writing.client)
+        writing.discount = try #require(Discount(percentBasisPoints: 1_000))
+        writing.referralCredit = ReferralCredit(hours: Hours(hundredths: 50), at: writing.hourlyRate, earnedFrom: nil)
+        try ReferralLedger.recordSpend(Hours(hundredths: 50), by: client, onInvoice: writing.id,
+                                       on: .stamping(Self.begun), in: context)
+        try context.save()
+        let sent = try Self.reread(id, in: container).charges
+        _ = await Self.send(id, in: container, gmail: .init(.failure(NoAnswer()), meanwhile: {}))
+        try await SendSettler(modelContainer: container).markNotSent(id)
+        let ledger = ReferralLedger(modelContainer: container)
+        try await InvoiceReferralCreditWriter(modelContainer: container).removeReferralCredit(on: id, on: .stamping(Self.begun))
+        try await InvoiceDiscountWriter(modelContainer: container).setDiscount(nil, on: id)
+        let invoiceID = try Self.reread(id, in: container).id
+        #expect(try await ledger.spendStanding(onInvoice: invoiceID) == .zero)
+
+        #expect(try await Self.find(in: container) == .recorded)
+
+        let invoice = try Self.reread(id, in: container)
+        #expect(invoice.charges == sent)
+        #expect(invoice.discount?.percentBasisPoints == 1_000)
+        #expect(invoice.referralCredit?.hours == Hours(hundredths: 50))
+        #expect(try await ledger.spendStanding(onInvoice: invoiceID) == Hours(hundredths: -50))
+        #expect(invoice.correction?.charges.discount == nil)
+        #expect(invoice.correction?.charges.taxStatus == sent.taxStatus)
+    }
+
     @Test("a draft put under another client after Mark unsent is not recorded as that client's invoice")
     func anotherClientIsNotRecorded() async throws {
         let (container, id) = try await Self.markedUnsent()
@@ -239,6 +315,31 @@ struct FoundAfterMarkUnsentTests {
 
         await #expect(throws: FirstSendRefusal.wentToAnotherClient) { try await Self.find(in: container) }
         #expect(try Self.reread(id, in: container).sentStatus == .notSent)
+    }
+
+    @Test("a draft marked unsent that Gmail shows went out is not sent again while that cannot be recorded, whenever the check finds it",
+          arguments: [0, 1])
+    func aFoundDraftIsNotSentAgain(asksBeforeItIsFound: Int) async throws {
+        let (container, id) = try await Self.markedUnsent()
+        let asks = Asks()
+        let gmail = LateGmailAnswerTests.GmailAnsweringLate(.success(Self.receipt("m2"))) { await asks.reachedGmail() }
+
+        let outcome = await Self.send(id, in: container, at: Self.begun.addingTimeInterval(7_200), foundNotRecorded: { _, _ in
+            asks.count += 1
+            return asks.count > asksBeforeItIsFound ? Self.foundAt : nil
+        }, gmail: gmail)
+
+        #expect(outcome == .refused(FoundNotRecorded.band(number: 1_123, foundAt: Self.foundAt,
+                                                               readOn: .stamping(Self.begun))))
+        #expect(!asks.gmailWasReached)
+        #expect(try Self.reread(id, in: container).sentStatus == .notSent)
+    }
+
+    @MainActor
+    private final class Asks {
+        var count = 0
+        var gmailWasReached = false
+        func reachedGmail() { gmailWasReached = true }
     }
 
     private static func receipt(_ gmailMessageID: String?) -> SentReceipt {
@@ -304,6 +405,8 @@ struct FoundAfterMarkUnsentTests {
 
     private static func send(_ id: PersistentIdentifier, in container: ModelContainer, at moment: Date = begun,
                              render page: RenderedInvoice? = nil,
+                             foundNotRecorded: @escaping SendFound = { _, _ in nil },
+                             ready: @escaping @MainActor () async -> Void = {},
                              gmail: LateGmailAnswerTests.GmailAnsweringLate) async -> InvoiceSendOutcome {
         guard let rendered = try? page ?? render(id, in: container) else {
             Issue.record("the page could not be made")
@@ -311,8 +414,11 @@ struct FoundAfterMarkUnsentTests {
         }
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered, message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
-            through: SendingRoute(sender: gmail, ready: { nil }),
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: foundNotRecorded,
+            through: SendingRoute(sender: gmail, ready: {
+                await ready()
+                return nil
+            }),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
     }
 }

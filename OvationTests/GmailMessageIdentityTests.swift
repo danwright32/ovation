@@ -167,25 +167,22 @@ struct GmailMessageIdentityTests {
 
     // MARK: the checks under the write gate, reached directly
 
-    /// A reminder and a copy, so their subjects differ and neither could be the
-    /// other's message by the timing rule; the first row confirmed holds Gmail's id
-    /// and no Message-ID, so only the id can stop the second settle.
     @Test("a Gmail id one row was confirmed with is never confirmed onto a second row")
     func agmailIDIsTakenOnce() async throws {
         let (container, id) = try Self.sent()
         let documents = InvoiceSenderTests.ScratchDocuments()
-        _ = await Self.resend(.reminder, id, at: Self.begun, in: container, gmail: Self.unanswered(),
-                              documents: documents.root)
-        _ = await Self.resend(.copy, id, at: Self.begun, in: container, gmail: Self.unanswered(),
-                              documents: documents.root)
+        for _ in 1...2 {
+            _ = await Self.resend(.copy, id, at: Self.begun, in: container, gmail: Self.unanswered(),
+                                  documents: documents.root)
+        }
         let recorder = SentFolderRecorder(modelContainer: container)
         let resends = try await recorder.resendsToCheck()
         #expect(resends.count == 2)
-        let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
-                                        messageID: nil, gmailMessageID: "gm-one")
+        let both = Set(resends.map(\.mail.send))
+        let found = resends[0].mail.asGmailHoldsIt("gm-one", at: Self.begun.addingTimeInterval(20), thread: "thread-own")
 
-        let first = try await recorder.settleResend(resends[0], as: found)
-        let second = try await recorder.settleResend(resends[1], as: found)
+        let first = try await recorder.settleResend(resends[0], as: found, weighedAgainst: both)
+        let second = try await recorder.settleResend(resends[1], as: found, weighedAgainst: both)
 
         #expect(first == .confirmed)
         #expect(second == .nothingToSettle)
@@ -205,10 +202,10 @@ struct GmailMessageIdentityTests {
         context.insert(held)
         held.invoice = try Self.invoice(invoice.persistentModelID, in: context)
         try context.save()
-        let attempt = try #require(try world.reread(invoice).correction?.sendAttempt)
+        let lost = try #require(try await SentFolderRecorder(modelContainer: world.container).correctionsToCheck().first)
 
         let outcome = try await CorrectionSender(modelContainer: world.container)
-            .settleFoundInTheMailbox(invoice.persistentModelID, attempt: attempt,
+            .settleFoundInTheMailbox(lost,
                                      foundAt: CorrectionSenderTests.later.addingTimeInterval(30),
                                      gmailMessageID: "gm-held", now: CorrectionWorld.now.addingTimeInterval(3_600))
 
@@ -216,9 +213,6 @@ struct GmailMessageIdentityTests {
         #expect(try CorrectionSenderTests.corrections(on: invoice, in: world).isEmpty)
     }
 
-    /// Two copies begun together, so either could be the message by the timing
-    /// rule. The second one's own look came back without it, as Gmail can answer
-    /// two searches differently, so the pairing never weighed it against the first.
     @Test("a row read in the same pass whose own look did not see the message still holds the other back")
     func arowWhoseLookMissedTheMessageStillHoldsBack() async throws {
         let (container, id) = try Self.sent()
@@ -230,12 +224,11 @@ struct GmailMessageIdentityTests {
         let recorder = SentFolderRecorder(modelContainer: container)
         let resends = try await recorder.resendsToCheck()
         #expect(resends.count == 2)
-        let match = UnconfirmedResends.Match(gmailMessageID: "gm-one", at: Self.begun.addingTimeInterval(20),
-                                             threadID: "thread-own", messageID: nil)
+        let match = resends[0].mail.asGmailHoldsIt("gm-one", at: Self.begun.addingTimeInterval(20), thread: "thread-own")
 
-        let verdicts = UnconfirmedResends.verdicts(for: [(resends[0], .matches([match])),
-                                                         (resends[1], .matches([]))])
-        let settled = try await recorder.settleResend(resends[0], as: verdicts[0])
+        let verdicts = SentFolderMatch.verdicts(for: [(resends[0].mail, .matches([match])), (resends[1].mail, .matches([]))])
+        guard case .found(let found, let weighed) = verdicts[0] else { Issue.record("\(verdicts[0])"); return }
+        let settled = try await recorder.settleResend(resends[0], as: found, weighedAgainst: weighed)
 
         #expect(settled == .nothingToSettle, "the row whose look missed the message was taken as ruled out")
         #expect(try SentMessages.awaitingGmail(in: ModelContext(container)).count == 2)
@@ -243,8 +236,6 @@ struct GmailMessageIdentityTests {
 
     // MARK: a first send's look
 
-    /// The invoice the number was on before was canceled after it went; its message
-    /// holds Gmail's id. The look for the invoice now on the number finds both.
     @Test("a lost first send is not settled by a message another invoice's row holds")
     func afirstSendIsNotAnotherInvoicesMessage() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -292,7 +283,7 @@ struct GmailMessageIdentityTests {
 
     @Test("a lost correction is not settled by a message a row holds, and keeps Gmail's id for the one it is")
     func acorrectionIsNotAnotherRowsMessage() async throws {
-        let (world, invoice, _) = try await CorrectionSenderTests.unsettled()
+        let (world, invoice, sheet) = try await CorrectionSenderTests.unsettled()
         let context = ModelContext(world.container)
         let held = SentMessage(kind: .reminder, recipients: CorrectionSenderTests.recipients,
                                sentAt: CorrectionWorld.firstSentAt.addingTimeInterval(86_400),
@@ -303,11 +294,10 @@ struct GmailMessageIdentityTests {
         try context.save()
         let heldAt = CorrectionSenderTests.later.addingTimeInterval(10)
         let foundAt = CorrectionSenderTests.later.addingTimeInterval(30)
-        let query = SentFolderMatch.correctionQuery(for: 1_042)
-        let mailbox = QueryMailbox(answers: [query: ["gm-held", "c1"]], messages: [
-            "gm-held": Self.firstSend("gm-held", at: heldAt),
-            "c1": Self.firstSend("c1", at: foundAt),
-        ])
+        let subject = InvoiceMail.correctedSubject(number: 1_042, shoots: sheet.charges.shoots.map(\.name))
+        let mailbox = StandInGmail([("gm-held", heldAt), ("c1", foundAt)].map { id, moment in
+            .init(id: id, at: moment, to: CorrectionSenderTests.recipients, subject: subject, pdf: "Invoice 1042.pdf")
+        })
         let checkedAt = CorrectionWorld.now.addingTimeInterval(7_200)
 
         await SentFolderCheck(recorder: SentFolderRecorder(modelContainer: world.container),
@@ -369,7 +359,7 @@ struct GmailMessageIdentityTests {
                                     chargedUnder: charged, figures: InvoiceSenderTests.pageFigures),
             message: "Hello,\n\nA copy.\n\nThank you,\nDan", settings: settings, footer: .fixed,
             launch: .beforeAnyFixture, approvedRecipients: [client],
-            through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { moment })
+            isLookedFor: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { moment })
     }
 
     /// One message as Gmail answers a reminder's or a copy's look.
@@ -378,10 +368,9 @@ struct GmailMessageIdentityTests {
         return #"{"id":"\#(id)","threadId":"thread-\#(id)","labelIds":["SENT"],"internalDate":"\#(millis)","payload":{"headers":[{"name":"To","value":"\#(client)"},{"name":"Subject","value":"\#(subject)"}]}}"#
     }
 
-    /// One message as Gmail answers a first send's or a correction's look.
     private static func firstSend(_ id: String, at moment: Date) -> String {
         let millis = Int64(moment.timeIntervalSince1970 * 1_000)
-        return #"{"id":"\#(id)","labelIds":["SENT"],"internalDate":"\#(millis)","payload":{"headers":[{"name":"To","value":"\#(client)"}]}}"#
+        return #"{"id":"\#(id)","labelIds":["SENT"],"internalDate":"\#(millis)","payload":{"headers":[{"name":"To","value":"\#(client)"},{"name":"Subject","value":"Invoice 1123"}]}}"#
     }
 
     /// Two messages under the same subject to the same client: `gm-a` just after

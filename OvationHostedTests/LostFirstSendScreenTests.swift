@@ -37,9 +37,12 @@ struct LostFirstSendScreenTests {
                              problems: ProblemsStore = ProblemsStore(journal: InMemoryProblemsJournal()),
                              documents: URL? = nil,
                              openFile: ((URL) async -> String?)? = nil,
+                             newInvoice: NewInvoiceCommand? = nil,
+                             sendsUnderWay: SendsUnderWay = SendsUnderWay(),
                              in host: (ShellView) -> Void = { ViewHosting.host(view: $0) }) throws -> Shown {
         let looked = Self.looked
-        let source = InvoiceListSource(over: world.container, problems: problems, now: { looked })
+        let source = InvoiceListSource(over: world.container, problems: problems, sendsUnderWay: sendsUnderWay,
+                                       sentMatch: .allPassed, now: { looked })
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
         let root = RootView(
@@ -50,12 +53,15 @@ struct LostFirstSendScreenTests {
             openInvoice: { id in
                 source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: documents)
             },
+            writeTime: { _, _, _ in nil }, writeDueDate: { _, _ in nil }, writeLine: { _, _, _ in nil },
+            writeServiceType: { _, _ in nil }, writeDiscount: { _, _ in nil }, writePayment: { _, _ in nil },
+            writeCleared: { _ in nil }, writeDraft: { _, _ in nil },
             reviewer: InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                      settingsFile: nil,
+                                      foundNotRecorded: problems.sendFound, sentMatch: .allPassed, settingsFile: nil,
                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                       loadSignature: HostedSignatures.loads, documentsRoot: documents,
                                       clock: { looked }),
-            openFile: openFile)
+            newInvoice: newInvoice, openFile: openFile)
         let shell = try root.inspect().find(ShellView.self).actualView()
         host(shell)
         return Shown(shell: shell, source: source, problems: problems)
@@ -107,6 +113,14 @@ struct LostFirstSendScreenTests {
         return try await wait(in: shell) { $0.isOpen }
     }
 
+    private static func openFromTheList(_ world: CorrectionScreenTests.World, in shell: ShellView) async throws -> Seen {
+        try await shell.inspection.inspect { view in
+            let open = try #require(try view.find(InvoiceListView.self).actualView().open, "the list opens nothing")
+            open(world.id)
+        }
+        return try await wait(in: shell) { $0.isOpen }
+    }
+
     private static func press(_ word: String, in shell: ShellView) async throws {
         try await shell.screenInspection.inspect { view in try view.find(button: word).tap() }
     }
@@ -143,13 +157,66 @@ struct LostFirstSendScreenTests {
         #expect(before.texts.contains("Invoice 1042"))
         #expect(!before.texts.contains { $0.hasPrefix("Draft") })
         #expect(before.buttons.contains(Self.markUnsent))
-        for word in ["Review", "Add a line", "Record a payment", "Change"] { #expect(!before.buttons.contains(word)) }
+        for word in Self.changesADraft { #expect(!before.buttons.contains(word)) }
 
         let recorder = SentFolderRecorder(modelContainer: world.container)
-        try await recorder.recordLooks(try await recorder.lostSendsToCheck(), at: Self.looked)
-        let after = try #require(shown.source.screen(for: world.id, footer: .fixed, launch: .beforeAnyFixture,
-                                                     documentsRoot: nil)?.firstSend?.band(at: Self.looked))
-        #expect(after.contains("today and did not find it."))
+        try await recorder.recordLooks(foundNothing: try await recorder.lostSendsToCheck(), couldNotTell: [], at: Self.looked)
+        try await Self.press("Back to the list", in: shown.shell)
+        #expect(try await Self.wait(in: shown.shell) { !$0.isOpen }.isOpen == false)
+        let after = try await Self.open(shown.shell)
+        #expect(after.band?.contains("today and did not find it.") == true, "\(after.band ?? "no band")")
+    }
+
+    private static let changesADraft = ["Review", "Add a line", "Record a payment", "Change"]
+
+    @Test("the same invoice marked unsent offers every word that changes a draft, so a lost send's offering none is not the words being missing")
+    func adraftOffersEveryWord() async throws {
+        let world = try Self.world()
+        try await SendSettler(modelContainer: world.container).markNotSent(world.id)
+        let shown = try Self.show(world)
+        defer { ViewHosting.expel() }
+
+        let draft = try await Self.openFromTheList(world, in: shown.shell)
+
+        for word in Self.changesADraft { #expect(draft.buttons.contains(word), "no \(word)") }
+    }
+
+    @Test("while Mark unsent is asking, New invoice is refused naming that panel, and the refusal stops when it closes")
+    func newInvoiceNamesTheMarkUnsentPanel() async throws {
+        let world = try Self.world()
+        let command = NewInvoiceCommand()
+        let shown = try Self.show(world, newInvoice: command)
+        defer { ViewHosting.expel() }
+        _ = try await Self.open(shown.shell)
+
+        try await Self.press(Self.markUnsent, in: shown.shell)
+        _ = try await Self.wait(in: shown.shell) { $0.asking != nil }
+        for _ in 0..<300 where command.whyTheScreenIsBusy == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(command.whyItCannotRun(container: world.container)
+                == "The Mark unsent panel is open. Close it before starting a new invoice.")
+
+        try await Self.pressInThePanel("Cancel", in: shown.shell)
+        for _ in 0..<300 where command.whyTheScreenIsBusy != nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(command.whyItCannotRun(container: world.container) == nil)
+    }
+
+    @Test("while Remove is asking about a draft's shoot, New invoice is refused naming that panel, never a correction")
+    func newInvoiceNamesTheRemoveShootPanel() async throws {
+        let world = try CorrectionScreenTests.world(paid: false, matinee: true)
+        try Self.lost(world)
+        try await SendSettler(modelContainer: world.container).markNotSent(world.id)
+        let command = NewInvoiceCommand()
+        let shown = try Self.show(world, newInvoice: command)
+        defer { ViewHosting.expel() }
+        _ = try await Self.openFromTheList(world, in: shown.shell)
+
+        try await Self.press("Remove", in: shown.shell)
+        let asked = try await Self.wait(in: shown.shell) { $0.asking != nil }
+        #expect(asked.asking?.actions.map(\.word) == ["Keep it", "Remove the shoot"])
+        for _ in 0..<300 where command.whyTheScreenIsBusy == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+
+        #expect(command.whyItCannotRun(container: world.container)
+                == "The Remove shoot panel is open. Close it before starting a new invoice.")
     }
 
     @Test("Mark unsent asks first; Cancel changes nothing, and Mark unsent makes it a draft with Review")
@@ -231,13 +298,14 @@ struct LostFirstSendScreenTests {
     @Test("a send still with Gmail is not called lost: no band, no Mark unsent, no Review, and nothing to press in the list")
     func asendStillUnderWay() async throws {
         let world = try Self.world()
-        SendsUnderWay.shared.began(world.invoice.id)
-        defer { SendsUnderWay.shared.ended(world.invoice.id) }
-        let shown = try Self.show(world)
+        let sends = SendsUnderWay()
+        sends.began(world.invoice.id)
+        let shown = try Self.show(world, sendsUnderWay: sends)
         defer { ViewHosting.expel() }
 
         let list = try await Self.look(at: shown.shell)
-        #expect(!list.buttons.contains("Did it go?"))
+        #expect(list.texts.contains("1042"))
+        #expect(Set(list.texts + list.buttons).isDisjoint(with: InvoiceListPresenter.Action.all))
         let open = try #require(shown.source.screen(for: world.id, footer: .fixed, launch: .beforeAnyFixture,
                                                     documentsRoot: nil))
         #expect(open.firstSend == .underWay)
@@ -265,11 +333,7 @@ struct LostFirstSendScreenTests {
             return nil
         })
         defer { ViewHosting.expel() }
-        try await shown.shell.inspection.inspect { view in
-            let list = try view.find(InvoiceListView.self).actualView()
-            let open = try #require(list.open, "the list opens nothing")
-            open(world.id)
-        }
+        _ = try await Self.openFromTheList(world, in: shown.shell)
 
         let seen = try await Self.wait(in: shown.shell) { $0.band != nil }
         #expect(seen.band == "Invoice 1042 was marked unsent, and Gmail now shows it did go out on 6 Oct. Ovation did "
