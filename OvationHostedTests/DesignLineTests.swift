@@ -49,7 +49,7 @@ struct DesignLineTests {
     private static func grays(_ view: some View, size: CGSize) throws -> (gray: [UInt8], row: Int, scale: Int) {
         let file = FileManager.default.temporaryDirectory.appending(path: "ovation-ink-\(UUID().uuidString).png")
         defer { try? FileManager.default.removeItem(at: file) }
-        try OffscreenShot.capture(view, size: size, scheme: .light, to: file)
+        try OffscreenShot.capture(view, size: size, scheme: .light, pixelsToAPoint: OffscreenShot.measuring, to: file)
         let picture = try #require(NSBitmapImageRep(data: Data(contentsOf: file))?.cgImage)
         let row = picture.width
         var gray = [UInt8](repeating: 255, count: row * picture.height)
@@ -108,6 +108,23 @@ struct DesignLineTests {
             }
             return CGFloat(try #require(inked.last) - (try #require(inked.first)) + 1) / CGFloat(scale)
         }
+    }
+
+    private struct OnePixelDown: View {
+        @Environment(\.displayScale) private var pixels
+
+        var body: some View {
+            Color.white.overlay(alignment: .top) {
+                Color.black.frame(height: 1 / pixels).offset(y: 10 + 1 / pixels)
+            }
+        }
+    }
+
+    @Test("ink is measured at two pixels to a point, whatever the display draws at")
+    func measuredAtOneScale() throws {
+        let size = CGSize(width: 40, height: 40)
+        let marks = try Self.marks(in: CGRect(origin: .zero, size: size), of: OnePixelDown(), size: size, by: 60)
+        #expect(marks == [10.5...11], "a line one pixel thick, one pixel under 10 points, was drawn at \(marks)")
     }
 
     @Test("one, two and three lines are as tall as the design draws them, in every style",

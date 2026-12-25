@@ -28,7 +28,7 @@ struct HeldBackWordLineTests {
                     view.padding(10)
                 }
                 .frame(width: size.width, height: size.height, alignment: .topLeading),
-                size: size, scheme: scheme, to: file)
+                size: size, scheme: scheme, pixelsToAPoint: OffscreenShot.measuring, to: file)
             let bytes = try OffscreenShot.bytes(of: CGRect(origin: .zero, size: size), in: file, drawnAt: size.width)
             let points = Int(size.width * size.height)
             scale = Int((Double(bytes.count / 4) / Double(points)).squareRoot().rounded())

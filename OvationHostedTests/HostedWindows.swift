@@ -302,6 +302,10 @@ enum HostedWindows {
 class HostedWindow: NSWindow {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 
+    var pixelsToAPoint: CGFloat?
+
+    override var backingScaleFactor: CGFloat { pixelsToAPoint ?? super.backingScaleFactor }
+
     override init(contentRect: NSRect, styleMask style: NSWindow.StyleMask,
                   backing backingStoreType: NSWindow.BackingStoreType, defer flag: Bool) {
         super.init(contentRect: contentRect, styleMask: style, backing: backingStoreType, defer: flag)
