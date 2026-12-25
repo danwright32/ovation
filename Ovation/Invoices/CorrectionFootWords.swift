@@ -54,6 +54,7 @@ extension InvoiceScreenView {
 struct CorrectionFootWords: View {
     let foot: InvoiceScreenPresenter.Correcting.Foot?
     let controls: InvoiceScreenView.CorrectionControls
+    let onceTyped: (() -> Void) -> Void
 
     nonisolated static let review = "Review"
     static let discard = "Discard correction"
@@ -65,7 +66,7 @@ struct CorrectionFootWords: View {
         case .review?:
             quiet(Self.discard, press: controls.askToDiscard)
             if let review = controls.review {
-                ActionWord(word: Self.review, style: .item, press: review, notYet: nil)
+                ActionWord(word: Self.review, style: .item, press: { onceTyped(review) }, notYet: nil)
             }
         case .unsettled?:
             if let ask = controls.askDidNotGoOut { quiet(Self.didNotGoOut, press: ask) }

@@ -16,15 +16,18 @@ struct TypedTimeThenReviewTests {
     @MainActor
     final class Times {
         var held: WritersReachTheScreenTests.HeldAnswers? = .init()
+        private(set) var asked = 0
+        var asAReviewOpens: (@MainActor () -> Void)?
 
         func answered(_ write: () async -> String?) async -> String? {
+            asked += 1
             if let held, let refused = await held.hold() { return refused }
             return await write()
         }
     }
 
     @MainActor
-    private struct World {
+    struct World {
         let container: ModelContainer
         let invoice: Invoice
         let times = Times()
@@ -33,7 +36,7 @@ struct TypedTimeThenReviewTests {
         let window: NSWindow
         var id: PersistentIdentifier { invoice.persistentModelID }
 
-        init(sent: Bool, ended: Bool = true) async throws {
+        init(sent: Bool, ended: Bool = true, discount: Discount? = nil) async throws {
             let container = try OvationSchema.container(inMemory: true)
             let context = ModelContext(container)
             let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
@@ -51,6 +54,9 @@ struct TypedTimeThenReviewTests {
                                        describedAs: "Photography", for: shoot)
             if !ended { line.hours = nil }
             invoice.add(line)
+            invoice.discount = discount
+            context.insert(ServiceType(name: "Rush turnaround", role: .ordinary,
+                                       defaultUnitAmount: Money(dollars: 150)))
             if sent {
                 invoice.number = 1_042
                 invoice.recordSendState(.sent(route: .ovationSentIt, at: noon))
@@ -74,7 +80,9 @@ struct TypedTimeThenReviewTests {
                     guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
                         .first(where: { $0.persistentModelID == id }) else { return nil }
                     return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
-                                                  today: today, serviceTypes: [], documentsRoot: nil)
+                                                  today: today,
+                                                  serviceTypes: (try? reader.fetch(FetchDescriptor<ServiceType>())) ?? [],
+                                                  documentsRoot: nil)
                 },
                 writeTime: { shoot, edge, time in
                     await times.answered {
@@ -90,12 +98,40 @@ struct TypedTimeThenReviewTests {
                         }
                     }
                 },
-                writeCorrection: { invoice, change in
-                    guard case .endTime = change else {
-                        return await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
+                writeLine: { invoice, type, amount in
+                    await times.answered {
+                        do {
+                            try await InvoiceLineWriter(modelContainer: container)
+                                .addLine(ofType: type, amount: amount, to: invoice, on: today,
+                                         foundNotRecorded: { _, _ in nil })
+                            return nil
+                        } catch {
+                            return "\(error)"
+                        }
                     }
-                    return await times.answered {
-                        await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
+                },
+                writeDiscount: { invoice, discount in
+                    await times.answered {
+                        do {
+                            try await InvoiceDiscountWriter(modelContainer: container)
+                                .setDiscount(discount, on: invoice, on: today, foundNotRecorded: { _, _ in nil })
+                            return nil
+                        } catch {
+                            return "\(error)"
+                        }
+                    }
+                },
+                writePayment: { _, _ in await times.answered { nil } },
+                writeCleared: { _ in nil },
+                writeDeletion: { _, _ in await times.answered { nil } },
+                writeCorrection: { invoice, change in
+                    switch change {
+                    case .endTime, .addLine:
+                        return await times.answered {
+                            await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
+                        }
+                    default:
+                        return await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
                     }
                 },
                 edits: edits,
@@ -103,7 +139,12 @@ struct TypedTimeThenReviewTests {
                                           foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                                           makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                           loadSignature: HostedSignatures.loads,
-                                          documentsRoot: nil, clock: { noon }))
+                                          documentsRoot: nil, clock: { noon },
+                                          whyItCannotGo: { invoice, context, day, found in
+                                              times.asAReviewOpens?()
+                                              return try await invoice.whyItCannotGo(in: context, readOn: day,
+                                                                                     foundNotRecorded: found)
+                                          }))
             shell = try root.inspect().find(ShellView.self).actualView()
             window = RealClick.host(shell, size: size)
             try await open(offering: sent ? 0 : ended ? 2 : 1)
@@ -162,6 +203,14 @@ struct TypedTimeThenReviewTests {
             try RealClick.click(at: NSPoint(x: size.width - InvoiceScreenView.Column.sideMargin - 16, y: 26), in: window)
         }
 
+        func reviewFromTheList() async throws {
+            let id = id
+            try await shell.inspection.inspect { view in
+                let press = try #require(try view.find(InvoiceListView.self).actualView().review)
+                press(id)
+            }
+        }
+
         func review() async throws -> InvoiceReview? {
             let seen = Seen<InvoiceReview>()
             try await shell.inspection.inspect { view in
@@ -190,23 +239,33 @@ struct TypedTimeThenReviewTests {
 
     final class Seen<Value> { var value: Value? }
 
-    private static func opensLate(_ world: World, _ press: () async throws -> Void) async throws -> InvoiceReview {
+    static func opensLate(_ world: World, _ press: () async throws -> Void) async throws -> InvoiceReview {
         try await press()
         let held = try #require(world.times.held)
+        #expect(try await RealKey.eventually {
+            if world.times.asked > 0 { return true }
+            return try await world.review() != nil
+        },
+                "the press saved nothing and opened nothing. \(RealClick.said)")
+        if let early = try await world.review() {
+            Issue.record("the review opened on \(try total(of: early)) before what was typed was saved")
+            return early
+        }
+        try #require(world.times.asked > 0)
         await held.arrived()
         var opened = false
         for _ in 0..<30 where !opened {
             opened = try await world.review() != nil
             try await Task.sleep(nanoseconds: 10_000_000)
         }
-        #expect(!opened, "the review opened while the time typed was still being saved")
+        #expect(!opened, "the review opened while what was typed was still being saved")
         held.answer()
         let review = try await world.reviewOpens()
         let refusal = try await world.screen()?.presenter.refusal ?? "none"
-        return try #require(review, "no review opened once the time was saved; refused: \(refusal). \(RealClick.said)")
+        return try #require(review, "no review opened once what was typed was saved; refused: \(refusal). \(RealClick.said)")
     }
 
-    private static func total(of review: InvoiceReview) throws -> Money {
+    static func total(of review: InvoiceReview) throws -> Money {
         try review.presenter.rendered().figures.total
     }
 

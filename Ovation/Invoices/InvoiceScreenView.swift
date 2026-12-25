@@ -129,6 +129,9 @@ struct InvoiceScreenView: View {
     /// (L646, L14).
     @State private var discountTyped = ""
     @State private var discountIsPercent = true
+    @State private var discountGiven: InvoiceScreenPresenter.DiscountEdit?
+    @State private var lineHeldReview: String?
+    @State private var discountHeldReview: String?
 
     /// The line being added, or nil where none is. Local to this viewing, like
     /// the revealed times above it: a row half built is a state of looking at the
@@ -227,7 +230,7 @@ struct InvoiceScreenView: View {
     /// NIL DRAWS THE WORD QUIET RATHER THAN HIDING IT, so the foot does not change
     /// shape depending on what is wired (L678).
     var review: (() -> Void)?
-    var reviewOnceTimesAreSaved: (() -> Void)?
+    var reviewOnceSaved: (() -> Void)?
     var refusedReview: String?
 
     /// ovation#548. Sending this sent invoice again, as a reminder or a copy, through
@@ -409,6 +412,12 @@ struct InvoiceScreenView: View {
                 shootDayBeingChanged = nil
             }
         }
+        .onChange(of: lineBeingAdded) { _, _ in lineHeldReview = nil }
+        .onChange(of: discountShown) { _, _ in discountHeldReview = nil }
+        .onChange(of: presenter.discountBeingEdited == nil) { _, gone in
+            if gone { discountGiven = nil }
+        }
+        .onDisappear(perform: saveWhatIsTyped)
         .ovationAppearance()
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
@@ -447,7 +456,8 @@ struct InvoiceScreenView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 BandWords(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
                 if let kind = correcting.bandSends, let word = correcting.bandWord, let resend {
-                    ActionWord(word: word, style: .body, press: { resend(kind) }, treatment: .heldBack)
+                    ActionWord(word: word, style: .body, press: { onceTyped { resend(kind) } },
+                               treatment: .heldBack)
                         .fixedSize()
                 }
                 CorrectionTryAgain(correcting: correcting, controls: self.correcting)
@@ -895,6 +905,8 @@ struct InvoiceScreenView: View {
             }
             if let refused { refusedInTheHead(refused) }
             if let refusedDateAtRest { refusedInTheHead(refusedDateAtRest) }
+            if let lineHeldReview { refusedInTheHead(lineHeldReview) }
+            if let discountHeldReview { refusedInTheHead(discountHeldReview) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Column.sideMargin)
@@ -973,7 +985,10 @@ struct InvoiceScreenView: View {
                     .accessibilityValue(history.isOpen ? "expanded" : "collapsed")
                     .fixedSize()
             }
-            Button("Back to the list", action: close)
+            Button("Back to the list") {
+                saveWhatIsTyped()
+                close()
+            }
                 .buttonStyle(WholeTarget())
                 .typeFace(.body)
                 .foregroundStyle(OvationPalette.quiet)
@@ -1391,6 +1406,19 @@ struct InvoiceScreenView: View {
         lineBeingAdded = nil
     }
 
+    private func saveWhatIsTyped() {
+        if offersALine { commitLine() }
+        commitDiscount()
+    }
+
+    private func onceTyped(_ goOn: () -> Void) {
+        lineHeldReview = offersALine ? lineBeingAdded?.holdsReview : nil
+        discountHeldReview = discountIsTyped ? discountShown.holdsReview : nil
+        if lineHeldReview == nil, offersALine { commitLine() }
+        if discountHeldReview == nil { commitDiscount() }
+        if lineHeldReview == nil, discountHeldReview == nil { goOn() }
+    }
+
     /// Asks for the type, leaving the panel open until the answer: it closes once
     /// the type is written and says a refusal where the name was typed.
     ///
@@ -1546,7 +1574,10 @@ struct InvoiceScreenView: View {
                          commitDiscount()
                      },
                      commit: commitDiscount,
-                     remove: { setDiscount?(nil) })
+                     remove: {
+                         discountGiven = discountShown
+                         setDiscount?(nil)
+                     })
             // NO SIDE MARGIN OF ITS OWN: it is inside the money block, which
             // already carries it, and a second one would put this line's right
             // edge off the one every figure above it shares (L553).
@@ -1555,27 +1586,40 @@ struct InvoiceScreenView: View {
             // that discount rather than an empty field, which no later change
             // would ever fix.
             .onChange(of: presenter.discountBeingEdited, initial: true) { _, _ in
-                discountTyped = editing.typed
-                discountIsPercent = editing.isPercent
+                if !discountIsTyped { showTheDiscount(editing) }
             }
             // AND AGAIN WHEN A WRITE FINISHES, which is the case the line above
             // cannot see: a refused write leaves the stored discount where it was,
             // after `commitDiscount` has already put the would be value in the
             // field.
             .onChange(of: discountSettled) { _, _ in
-                discountTyped = editing.typed
-                discountIsPercent = editing.isPercent
+                if !discountIsTyped { showTheDiscount(editing) }
             }
+    }
+
+    private var discountShown: InvoiceScreenPresenter.DiscountEdit {
+        .init(isPercent: discountIsPercent, typed: discountTyped)
+    }
+
+    private var discountIsTyped: Bool {
+        presenter.discountBeingEdited != nil && setDiscount != nil
+            && discountGiven != nil && discountGiven != discountShown
+    }
+
+    private func showTheDiscount(_ edit: InvoiceScreenPresenter.DiscountEdit) {
+        discountTyped = edit.typed
+        discountIsPercent = edit.isPercent
+        discountGiven = edit
     }
 
     /// Reads what was typed and saves it, or leaves the discount as it is where
     /// the value is one the discount refuses. The field then shows what was
     /// saved, for the reason `InvoiceScreenPresenter.discountCommitted` gives.
     private func commitDiscount() {
-        guard let commit = InvoiceScreenPresenter.discountCommitted(
+        guard discountIsTyped, let commit = InvoiceScreenPresenter.discountCommitted(
             typed: discountTyped, isPercent: discountIsPercent) else { return }
         setDiscount?(commit.discount)
-        discountTyped = commit.fieldShows
+        showTheDiscount(.init(isPercent: discountIsPercent, typed: commit.fieldShows))
     }
 
     // MARK: the tax status question
@@ -1726,7 +1770,8 @@ struct InvoiceScreenView: View {
             case .correction:
                 // Nothing is drawn where nothing can write the correction.
                 if let correcting {
-                    CorrectionFootWords(foot: presenter.correction?.foot, controls: correcting)
+                    CorrectionFootWords(foot: presenter.correction?.foot, controls: correcting,
+                                        onceTyped: onceTyped)
                 }
             case .markUnsent:
                 QuietFootWord(word: Self.markUnsent, press: markUnsent)
@@ -1749,21 +1794,27 @@ struct InvoiceScreenView: View {
     @ViewBuilder
     private var secondWord: some View {
         if let kind = presenter.footSecond {
-            QuietFootWord(word: kind.footWord, press: resend.map { resend in { resend(kind) } })
+            QuietFootWord(word: kind.footWord, press: resend.map { resend in { onceTyped { resend(kind) } } })
         }
+    }
+
+    private func reviewOnceTyped() {
+        guard let reviewOnceSaved else { return }
+        onceTyped(reviewOnceSaved)
     }
 
     @ViewBuilder
     private var reviewWord: some View {
         if let refusal = presenter.refusal {
             if presenter.refusalAtTheFoot == nil {
-                FootWaitingWord(word: "Review", waitsOn: refusal, pressed: reviewOnceTimesAreSaved)
+                FootWaitingWord(word: "Review", waitsOn: refusal, pressed: reviewOnceTyped)
             } else {
                 ActionWord(word: "Review", style: .item, press: nil, notYet: refusal)
-                    .overlay { MouseDown(pressed: reviewOnceTimesAreSaved) }
+                    .overlay { MouseDown(pressed: reviewOnceTyped) }
             }
         } else {
-            ActionWord(word: "Review", style: .item, press: review, notYet: nil)
+            ActionWord(word: "Review", style: .item,
+                       press: review.map { review in { onceTyped(review) } }, notYet: nil)
         }
     }
 }

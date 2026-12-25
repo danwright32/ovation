@@ -9,10 +9,14 @@ extension ShellView {
     /// A REFUSAL IS SAID WHERE THE CHANGE WAS ASKED FOR: a date's or a written
     /// line's in the panel it was typed in while that is open, a line added under
     /// the table, and anything else in the head.
-    @discardableResult
-    func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange) async -> String? {
-        guard let write = writeCorrection else { return nil }
-        if let panel = Self.panelWaiting(on: change), !goesOut(panel, on: invoice) { return nil }
+    func correct(_ invoice: PersistentIdentifier, _ change: CorrectionChange) {
+        guard let write = writeCorrection else { return }
+        if let panel = Self.panelWaiting(on: change), !goesOut(panel, on: invoice) { return }
+        changesBeingSaved.save(on: invoice) { await corrected(invoice, change, by: write) }
+    }
+
+    private func corrected(_ invoice: PersistentIdentifier, _ change: CorrectionChange,
+                           by write: (PersistentIdentifier, CorrectionChange) async -> String?) async -> String? {
         let refusal = await write(invoice, change)
         landed(on: invoice) { held in
             switch change {
@@ -50,14 +54,7 @@ extension ShellView {
         guard writeCorrection != nil, let facts = held.presenter?.correction else { return nil }
         let invoice = held.id
         var controls = InvoiceScreenView.CorrectionControls(
-            change: { change in
-                switch change {
-                case .startTime, .endTime:
-                    timesBeingSaved.save(on: invoice) { await corrected(invoice, change) }
-                default:
-                    Task { await corrected(invoice, change) }
-                }
-            },
+            change: { change in correct(invoice, change) },
             askToDiscard: {
                 // Opened on the refusal where the screen already knows the
                 // correction may not be discarded.
@@ -102,7 +99,7 @@ extension ShellView {
         else { return nil }
         let invoice = held.id
         return InvoiceScreenView.DraftControls(
-            change: { change in Task { await drafted(invoice, .charges(change)) } },
+            change: { change in changeTheDraft(invoice, change) },
             askToRemoveShoot: { shoot, removal in
                 askAboutTheCorrection(.removeDraftShoot(invoice, shoot: shoot, question: removal.question,
                                                         consequence: removal.consequence,
@@ -113,20 +110,22 @@ extension ShellView {
     /// One change to the draft, written and read back. A written line's refusal is
     /// said in its panel and a shoot day's in its date panel, each of which closes
     /// on the answer, as a correction's is.
-    private func drafted(_ invoice: PersistentIdentifier, _ change: DraftChange) async {
+    private func changeTheDraft(_ invoice: PersistentIdentifier, _ change: CorrectionChange) {
         guard let write = writeDraft else { return }
-        var panel: WritableKeyPath<InvoiceScreenView.Waiting, PanelAnswer>?
-        if case .charges(let charges) = change { panel = Self.panelWaiting(on: charges) }
+        let panel = Self.panelWaiting(on: change)
         if let panel, !goesOut(panel, on: invoice) { return }
-        let refusal = await write(invoice, change)
-        landed(on: invoice) { held in
-            if panel == \InvoiceScreenView.Waiting.date {
-                held.dateAnswered(refusal, fromTheHead: true)
-            } else if let panel {
-                held.panelAnswered(panel, refusal)
-            } else {
-                held.linesAnswered(refusal)
+        changesBeingSaved.save(on: invoice) {
+            let refusal = await write(invoice, .charges(change))
+            landed(on: invoice) { held in
+                if panel == \InvoiceScreenView.Waiting.date {
+                    held.dateAnswered(refusal, fromTheHead: true)
+                } else if let panel {
+                    held.panelAnswered(panel, refusal)
+                } else {
+                    held.linesAnswered(refusal)
+                }
             }
+            return refusal
         }
     }
 
@@ -143,7 +142,7 @@ extension ShellView {
         let invoice = held.id
         onScreen?.acceptedApplyTried = true
         onScreen?.acceptedApply = .trying
-        Task {
+        changesBeingSaved.save(on: invoice) {
             let outcome = await applyAccepted(invoice)
             landed(on: invoice) { held in
                 switch outcome {
@@ -151,6 +150,7 @@ extension ShellView {
                 case .failed(let why, let at): held.acceptedApply = .failed(why, at: at)
                 }
             }
+            return nil
         }
     }
 
@@ -170,7 +170,7 @@ extension ShellView {
             onScreen?.correctionAsking = nil
         case .discard, .wentOut, .didNotGoOut, .markUnsent, .removeShoot, .bookedShoot:
             onScreen?.correctionAsking = asking
-            Task { await answeredTheCorrectionPanel(of: asking, effect) }
+            changesBeingSaved.save(on: asking.invoice) { await answeredTheCorrectionPanel(of: asking, effect) }
         }
     }
 
@@ -178,39 +178,39 @@ extension ShellView {
     /// shows what the answer left or stays on the panel saying why nothing changed.
     /// A question about a draft is answered by the draft's writer.
     private func answeredTheCorrectionPanel(of asked: CorrectionAsking,
-                                            _ effect: CorrectionAsking.Effect) async {
+                                            _ effect: CorrectionAsking.Effect) async -> String? {
         let invoice = asked.invoice
         let refusal: String?
         switch effect {
         case .wentOut:
-            guard let reviewer else { return }
+            guard let reviewer else { return nil }
             refusal = await reviewer.correctionWentOut(invoice)
         case .didNotGoOut:
-            guard let reviewer else { return }
+            guard let reviewer else { return nil }
             refusal = await reviewer.correctionDidNotGoOut(invoice)
         case .markUnsent:
-            guard let reviewer else { return }
+            guard let reviewer else { return nil }
             refusal = await reviewer.markNotSent(invoice)
         case .discard:
-            guard let write = writeCorrection else { return }
+            guard let write = writeCorrection else { return nil }
             refusal = await write(invoice, .discard)
         case .removeShoot(let shoot) where asked.onADraft:
-            guard let write = writeDraft else { return }
+            guard let write = writeDraft else { return nil }
             refusal = await write(invoice, .charges(.removeShoot(shoot)))
         case .removeShoot(let shoot):
-            guard let write = writeCorrection else { return }
+            guard let write = writeCorrection else { return nil }
             refusal = await write(invoice, .removeShoot(shoot))
         case .bookedShoot(let shoot, let answer):
-            guard let write = writeDraft else { return }
+            guard let write = writeDraft else { return nil }
             refusal = await write(invoice, .bookedShoot(shoot, answer))
         case .nothing, .close:
-            return
+            return nil
         }
         guard var asking = onScreen?.correctionAsking, asking.invoice == invoice else {
             // The panel is gone, so there is nowhere to say it; the screen still
             // has to stop describing the invoice as it was.
             landed(on: invoice) { $0.refusedWrite = refusal }
-            return
+            return refusal
         }
         switch asking.finished(refusal: refusal) {
         case .stay:
@@ -218,5 +218,6 @@ extension ShellView {
         case .close:
             landed(on: invoice) { $0.correctionAsking = nil }
         }
+        return refusal
     }
 }
