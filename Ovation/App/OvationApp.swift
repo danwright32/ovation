@@ -571,7 +571,7 @@ struct OvationApp: App {
     var body: some Scene {
         Window(OvationBuild.displayName, id: OvationBuild.mainWindowID) {
             RootView(presenter: presenter, store: store, now: Date.init, exportCommand: exportCommand,
-                     roster: roster, shell: shell, invoices: invoiceList?.list,
+                     roster: roster, shell: shell, signIn: sentFolderCheck?.signIn, invoices: invoiceList?.list,
                      heldMoney: invoiceList?.heldMoney,
                      // ovation#457. The SOURCE resolves an invoice, because it
                      // owns the container and a view may not (PRD 51l).
@@ -926,12 +926,12 @@ struct OvationApp: App {
                                          makeSender: { settings, signature in
                                              Self.gmailSender(for: settings, signature: signature)
                                          },
-                                         // ovation#1012. The signature the Gmail account
-                                         // keeps, through the one sign in the send uses.
-                                         loadSignature: { mayAskToSignIn in
-                                             await OvationGmail.signature(
+                                         loadSignature: { [sentFolderCheck] mayAskToSignIn in
+                                             let signature = await OvationGmail.signature(
                                                  mayAskToSignIn: mayAskToSignIn,
                                                  connection: { try OvationGmail.authManager() })
+                                             Task { await sentFolderCheck?.lookIfSignedInSince() }
+                                             return signature
                                          },
                                          documentsRoot: DocumentStore.liveRoot(),
                                          clock: { Date() })

@@ -41,6 +41,7 @@ Exit codes, one per outcome (L11):
        step on the main actor
     7  it offers no Settings scene, or one without the backups pane
     8  it never builds the sent folder check, or builds it and never starts it
+    9  it never hands the window the sent folder check's sign in
 """
 import os
 import re
@@ -143,6 +144,7 @@ def closure_bodies(code, label):
 # in the one file no test compiles. The object built must be the one started:
 # another object's `.start()` does not answer for it.
 BUILDS_THE_SENT_FOLDER_CHECK = re.compile(r"\b(\w+)\s*=\s*SentFolderCheck\s*\(")
+HANDS_ON_THE_SIGN_IN = re.compile(r"\bsignIn:\s*\w+\??\.signIn\b")
 OFFERS_SETTINGS = re.compile(r"\bSettings\s*\{")
 OFFERS_THE_BACKUP_PANE = re.compile(r"\bBackupSettingsPresenter\s*\(")
 
@@ -247,10 +249,15 @@ def main():
                 "directly, so they pass while the app never reads Gmail again at all "
                 "(ovation#45)." % ENTRY)
 
+    if not HANDS_ON_THE_SIGN_IN.search(code):
+        fail(9, "%s never hands the window the sent folder check's sign in, so Gmail "
+                "signed out is said with no way to sign in beside it, and every view "
+                "test still passes because each hands one over itself (ovation#1224)." % ENTRY)
+
     print("OK: the entry point builds the launch sequence, runs it once from a task, "
           "keeps the heavy work off the main actor, stands aside for a second "
-          "running copy, takes the store it opened, offers the backups pane, and "
-          "starts the sent folder check.")
+          "running copy, takes the store it opened, offers the backups pane, "
+          "starts the sent folder check, and hands the window its sign in.")
 
 
 main()

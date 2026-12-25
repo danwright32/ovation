@@ -1,3 +1,4 @@
+import BackstageGoogle
 import Foundation
 import Observation
 
@@ -26,10 +27,48 @@ enum SigningIn: Equatable, Sendable {
         }
     }
 
+    static let waitingWords = "Waiting on Google in your browser"
+
     var sentence: String? {
-        guard case .didNotFinish(let why) = self else { return nil }
-        let reason = why.hasSuffix(".") ? String(why.dropLast()) : why
-        return "Signing in to Gmail did not finish (\(reason)), so Ovation has not looked for the email."
+        switch self {
+        case .idle, .waitingOnGoogle: return nil
+        case .looking:
+            return "You are signed in to Gmail. Ovation is looking in the Sent folder for the email it lost touch with "
+                + "while sending."
+        case .didNotFinish(let why): return "Signing in to Gmail did not finish. \(why)"
+        }
+    }
+
+    func wait(at moment: Date) -> String? {
+        switch self {
+        case .idle, .didNotFinish: return nil
+        case .waitingOnGoogle(let since): return "\(Self.waitingWords), \(Self.seconds(since: since, at: moment))"
+        case .looking(let since): return "Looking, \(Self.seconds(since: since, at: moment))"
+        }
+    }
+
+    private static func seconds(since: Date, at moment: Date) -> String {
+        "\(max(0, Int(moment.timeIntervalSince(since))))s"
+    }
+
+    static func reason(for error: any Error) -> String {
+        guard case .exchangeFailed(let answer)? = error as? GmailAuthManager.AuthError else {
+            return asASentence(error.localizedDescription)
+        }
+        guard let refusal = try? JSONDecoder().decode(GoogleRefusal.self, from: Data(answer.utf8)) else {
+            return asASentence(answer)
+        }
+        return asASentence(refusal.error_description ?? "Google answered \(refusal.error)")
+    }
+
+    private struct GoogleRefusal: Decodable {
+        let error: String
+        let error_description: String?
+    }
+
+    private static func asASentence(_ words: String) -> String {
+        let trimmed = words.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".")))
+        return trimmed.prefix(1).uppercased() + trimmed.dropFirst() + "."
     }
 }
 
@@ -38,7 +77,10 @@ enum SigningIn: Equatable, Sendable {
 final class SignInToLook {
     typealias Connection = @MainActor () throws -> (any GmailSignIn)?
 
+    static let notInThisBuild = "This build of Ovation does not reach Gmail."
+
     private(set) var state = SigningIn.idle
+    var wait: String? { state.wait(at: now()) }
     private let connection: Connection
     private let now: () -> Date
     private let look: @MainActor () async -> Void
@@ -55,12 +97,12 @@ final class SignInToLook {
         state = pressed
         do {
             guard let gmail = try connection() else {
-                state = state.after(.failed(why: "this build of Ovation does not reach Gmail"))
+                state = state.after(.failed(why: Self.notInThisBuild))
                 return
             }
             if !gmail.isConnected { try await gmail.connectNow() }
         } catch {
-            state = state.after(.failed(why: error.localizedDescription))
+            state = state.after(.failed(why: SigningIn.reason(for: error)))
             return
         }
         state = state.after(.signedIn(at: now()))

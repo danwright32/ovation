@@ -5,6 +5,7 @@ extension ProblemKind {
     static let gmailCouldNotBeSetUp = ProblemKind("invoice-sent.gmail-could-not-be-set-up")
     static let gmailCouldNotBeRead = ProblemKind("invoice-sent.gmail-could-not-be-read")
     static let signedOutOfGmail = ProblemKind("invoice-sent.signed-out-of-gmail")
+    static let gmailNotReached = ProblemKind("invoice-sent.gmail-not-reached")
     static let sendCheckCouldNotReadInvoices = ProblemKind("invoice-sent.could-not-read-invoices")
     static let sendCouldNotBeDetermined = ProblemKind("invoice-sent.could-not-determine")
     static let sendWaitingOnGmailCheck = ProblemKind("invoice-sent.waiting-on-gmail-check")
@@ -102,13 +103,13 @@ final class SentFolderCheck {
     }
 
     func lookIfSignedInSince() async {
-        guard saysItIsSignedOut, !aFollowUpWaits else { return }
+        guard saysItIsSignedOut || saysGmailWasNotReached, !aFollowUpWaits else { return }
         aFollowUpWaits = true
         await afterTheLookUnderWay { [self] in
             aFollowUpWaits = false
-            guard saysItIsSignedOut else { return }
-            if case .readable = mailbox() { return await lookOnce() }
-            clearSignedOut(whenNothingIsLeftIn: await readWhatWaits())
+            if saysItIsSignedOut, case .readable = mailbox() { return await lookOnce() }
+            guard saysItIsSignedOut || saysGmailWasNotReached else { return }
+            clearSignedOutAndNotReached(whenNothingIsLeftIn: await readWhatWaits())
         }
     }
 
@@ -167,7 +168,7 @@ final class SentFolderCheck {
                 Self.couldNotReadSentence(waiting.unread.map(\.emails), reason: $0.error.localizedDescription)
             },
             resolvedBecause: "the hourly check could read the invoices again")
-        clearSignedOut(whenNothingIsLeftIn: waiting)
+        clearSignedOutAndNotReached(whenNothingIsLeftIn: waiting)
 
         guard SentMatchKind.allCases.contains(where: hasPassed) else { return }
         let access = mailbox()
@@ -178,7 +179,7 @@ final class SentFolderCheck {
         looks = Looks(nothingToLookFor: nothingIsLeft(in: waiting))
         defer {
             sayWhetherGmailCouldBeRead()
-            sayWhetherTheLookEndedSignedOut(with: waiting)
+            sayWhatTheLookLeftToSay(with: waiting)
         }
         if hasPassed(.firstSend) {
             let looked = await look(for: waiting.firstSends ?? [], from: \.nextFirstSend,
@@ -331,10 +332,12 @@ final class SentFolderCheck {
     }
 
     private var saysItIsSignedOut: Bool { problems.open.contains { $0.kind == .signedOutOfGmail } }
+    private var saysGmailWasNotReached: Bool { problems.open.contains { $0.kind == .gmailNotReached } }
 
-    private func clearSignedOut(whenNothingIsLeftIn waiting: Waiting) {
+    private func clearSignedOutAndNotReached(whenNothingIsLeftIn waiting: Waiting) {
         guard nothingIsLeft(in: waiting) else { return }
         say(.signedOutOfGmail, nil, resolvedBecause: "no email is left to look for")
+        say(.gmailNotReached, nil, resolvedBecause: "no email is left to look for")
     }
 
     private func sayWhenSignedOut(_ access: SentFolderMailbox, with waiting: Waiting) {
@@ -342,19 +345,25 @@ final class SentFolderCheck {
         case .readable, .doesNotReachGmail: return
         case .couldNotSetUp:
             say(.signedOutOfGmail, nil, resolvedBecause: "the Gmail sign in could not be set up")
+            say(.gmailNotReached, nil, resolvedBecause: "the Gmail sign in could not be set up")
         case .notSignedIn:
+            say(.gmailNotReached, nil, resolvedBecause: "Ovation is no longer signed in to Gmail")
             guard waiting.holdsAnEmail(ofAKindThat: hasPassed) else { return }
             if !saysItIsSignedOut { signIn.entryWasRaisedAfresh() }
             say(.signedOutOfGmail, Self.signedOutSentence, resolvedBecause: "")
         }
     }
 
-    private func sayWhetherTheLookEndedSignedOut(with waiting: Waiting) {
+    private func sayWhatTheLookLeftToSay(with waiting: Waiting) {
         if !looks.reachedGmail, case .notSignedIn = mailbox() {
-            sayWhenSignedOut(.notSignedIn, with: waiting)
-        } else {
-            say(.signedOutOfGmail, nil, resolvedBecause: "Ovation is signed in to Gmail again")
+            return sayWhenSignedOut(.notSignedIn, with: waiting)
         }
+        if looks.settledWhetherGmailAnswers {
+            say(.gmailNotReached, nil, resolvedBecause: "Gmail could be reached again")
+        } else if saysItIsSignedOut, !looks.reachedGmail {
+            say(.gmailNotReached, Self.notReachedSentence, resolvedBecause: "")
+        }
+        say(.signedOutOfGmail, nil, resolvedBecause: "Ovation is signed in to Gmail again")
     }
 
     private struct Looks {
@@ -362,11 +371,14 @@ final class SentFolderCheck {
         var gmailAnswered = false
         var reachedGmail = true
         var unread: String?
+
+        var settledWhetherGmailAnswers: Bool {
+            unread != nil || (reachedGmail && (gmailAnswered || nothingToLookFor))
+        }
     }
 
     private func sayWhetherGmailCouldBeRead() {
-        guard looks.unread != nil || (looks.reachedGmail && (looks.gmailAnswered || looks.nothingToLookFor))
-        else { return }
+        guard looks.settledWhetherGmailAnswers else { return }
         say(.gmailCouldNotBeRead, looks.unread, resolvedBecause: "Gmail could be read, or no email is left to look for")
     }
 
@@ -398,6 +410,9 @@ final class SentFolderCheck {
 
     static let signedOutSentence = "Ovation is not signed in to Gmail, so it cannot look in the Sent folder for an "
         + "email it lost touch with while sending. Sign in and it looks straight away."
+
+    static let notReachedSentence = "You are signed in to Gmail, but Ovation could not reach it to look for the email it "
+        + "lost touch with. It tries again every hour."
 
     static func couldNotSetUpSentence(reason: String) -> String {
         "Ovation could not set up its Gmail sign in (\(reason)), so it cannot look in Gmail for a send "

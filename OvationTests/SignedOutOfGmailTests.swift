@@ -1,3 +1,4 @@
+import BackstageGoogle
 import Foundation
 import SwiftData
 import Testing
@@ -11,6 +12,11 @@ struct SignedOutOfGmailTests {
     private static let lost = SentStatus.attempting(Fixture.attempt())
     private static let sentence = "Ovation is not signed in to Gmail, so it cannot look in the Sent folder for an email "
         + "it lost touch with while sending. Sign in and it looks straight away."
+
+    private static let notReached = "You are signed in to Gmail, but Ovation could not reach it to look for the email it "
+        + "lost touch with. It tries again every hour."
+    private static let looking = "You are signed in to Gmail. Ovation is looking in the Sent folder for the email it lost "
+        + "touch with while sending."
 
     @MainActor
     private final class World {
@@ -38,6 +44,7 @@ struct SignedOutOfGmailTests {
         }
 
         var entry: Problem? { problems.open.first { $0.kind == .signedOutOfGmail } }
+        var notReached: Problem? { problems.open.first { $0.kind == .gmailNotReached } }
     }
 
     private static func until(_ done: @MainActor () async -> Bool) async throws {
@@ -103,8 +110,9 @@ struct SignedOutOfGmailTests {
     }
 
     @Test("the entry goes once Ovation is signed in and a look has run, whatever Gmail answered",
-          arguments: [nil, GmailReadFailure.answered(status: 500), .unreachable])
-    func aLookThatRanClearsIt(failure: GmailReadFailure?) async throws {
+          arguments: zip([nil, GmailReadFailure.answered(status: 500), .unreachable],
+                         [[], [ProblemKind.gmailCouldNotBeRead], [.gmailNotReached]]))
+    func aLookThatRanClearsIt(failure: GmailReadFailure?, said: [ProblemKind]) async throws {
         let world = try World()
         await world.check.pass()
         try #require(world.entry != nil)
@@ -113,7 +121,115 @@ struct SignedOutOfGmailTests {
         await world.check.pass()
 
         #expect(world.entry == nil)
-        #expect(world.problems.open.contains { $0.kind == .gmailCouldNotBeRead } == (failure == .answered(status: 500)))
+        #expect(world.problems.open.map(\.kind) == said)
+    }
+
+    @Test("a look that followed a sign in and could not reach Gmail says so in place of being signed out",
+          arguments: [true, false])
+    func aLookAfterSigningInThatMissedGmailSaysSo(pressedHere: Bool) async throws {
+        let offline = FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable)
+        let world = try World(signedInReads: offline)
+        await world.check.pass()
+        try #require(world.entry != nil)
+        world.connection.finish()
+
+        if pressedHere {
+            await world.check.signIn.press()
+        } else {
+            world.access = .readable(offline)
+            await world.check.lookIfSignedInSince()
+        }
+
+        #expect(world.problems.open.map(\.kind) == [.gmailNotReached])
+        #expect(world.notReached?.sentence == Self.notReached)
+        #expect(world.notReached?.shortName == "Gmail not reached")
+        #expect(world.check.signIn.state == .idle)
+    }
+
+    @Test("an hourly look that cannot reach Gmail, with nobody having signed in, says nothing")
+    func anOrdinaryLookThatMissedGmailSaysNothing() async throws {
+        let world = try World(access: .readable(FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable)))
+
+        await world.check.pass()
+        await world.check.pass()
+
+        #expect(world.problems.open.isEmpty)
+    }
+
+    private static func notReachedWorld() async throws -> World {
+        let world = try World(signedInReads: FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable))
+        await world.check.pass()
+        world.connection.finish()
+        await world.check.signIn.press()
+        try #require(world.problems.open.map(\.kind) == [.gmailNotReached])
+        return world
+    }
+
+    @Test("Gmail not reached stands, still read, while later looks miss Gmail too, and goes once one reads the folder")
+    func notReachedGoesOnceTheFolderIsRead() async throws {
+        let world = try await Self.notReachedWorld()
+        world.problems.acknowledge(try #require(world.notReached).id, now: Fixture.anHourOn)
+
+        await world.check.pass()
+        #expect(world.notReached?.occurrences == 1)
+        #expect(world.notReached?.acknowledgedAt == Fixture.anHourOn)
+
+        world.access = .readable(FakeMailbox(ids: [], messages: [:]))
+        await world.check.pass()
+        #expect(world.problems.open.isEmpty)
+    }
+
+    @Test("Gmail not reached gives way to the error Gmail answered a later look with")
+    func anErrorTakesTheNotReachedEntrysPlace() async throws {
+        let world = try await Self.notReachedWorld()
+
+        world.access = .readable(FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 500)))
+        await world.check.pass()
+
+        #expect(world.problems.open.map(\.kind) == [.gmailCouldNotBeRead])
+    }
+
+    @Test("Gmail not reached goes once no email is waiting, at the next look or at the write that settled it",
+          arguments: [true, false])
+    func notReachedGoesWithTheEmail(atALook: Bool) async throws {
+        let world = try await Self.notReachedWorld()
+        let id = try #require(try ModelContext(world.container).fetch(FetchDescriptor<Invoice>()).first).persistentModelID
+
+        await world.check.lookIfSignedInSince()
+        #expect(world.notReached?.occurrences == 1)
+
+        try Fixture.cancel(id, in: world.container)
+        if atALook { await world.check.pass() } else { await world.check.lookIfSignedInSince() }
+        #expect(world.problems.open.isEmpty)
+    }
+
+    @Test("signed out again, or with no sign in to be had, Gmail not reached never stands beside what replaced it",
+          arguments: [true, false])
+    func notReachedNeverStandsBesideSignedOut(signedOut: Bool) async throws {
+        let world = try await Self.notReachedWorld()
+
+        world.access = signedOut ? .notSignedIn : .couldNotSetUp(reason: "the client file is unusable")
+        await world.check.pass()
+
+        #expect(world.problems.open.map(\.kind) == [signedOut ? .signedOutOfGmail : .gmailCouldNotBeSetUp])
+    }
+
+    @Test("two waiting emails are one entry, one look, and one word that Gmail was not reached")
+    func twoWaitingEmailsAreOneEntry() async throws {
+        let world = try World(signedInReads: FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable))
+        _ = try Fixture.add(Self.lost, number: 1_124, to: world.container)
+        await world.check.pass()
+        #expect(world.problems.open.map(\.kind) == [.signedOutOfGmail])
+
+        world.connection.finish()
+        await world.check.signIn.press()
+        #expect(world.problems.open.map(\.kind) == [.gmailNotReached])
+
+        let mailbox = FakeMailbox(ids: [], messages: [:])
+        world.access = .readable(mailbox)
+        await world.check.pass()
+        #expect(await mailbox.queries.count == 2)
+        #expect(world.problems.open.isEmpty)
     }
 
     @Test("the entry stands while the look after signing in is still running")
@@ -306,8 +422,8 @@ struct SignedOutOfGmailTests {
         await world.check.signIn.press()
 
         #expect(world.check.signIn.state == .didNotFinish(why: "Google did not grant access."))
-        #expect(world.check.signIn.state.sentence == "Signing in to Gmail did not finish (Google did not grant access), "
-            + "so Ovation has not looked for the email.")
+        #expect(world.check.signIn.state.sentence
+            == "Signing in to Gmail did not finish. Google did not grant access.")
         #expect(world.entry != nil)
         #expect(await mailbox.queries.isEmpty)
 
@@ -359,7 +475,7 @@ struct SignedOutOfGmailTests {
         await signIn.press()
 
         #expect(signIn.state == .didNotFinish(why: isBroken
-            ? "Google did not grant access." : "this build of Ovation does not reach Gmail"))
+            ? "Google did not grant access." : "This build of Ovation does not reach Gmail."))
         #expect(looks == 0)
     }
 
@@ -390,9 +506,52 @@ struct SignedOutOfGmailTests {
         }
     }
 
-    @Test("only a sign in that did not finish has a sentence of its own")
-    func onlyAFailureHasASentence() {
-        #expect(Self.states.map { $0.sentence != nil } == [false, false, false, true])
+    @Test("only a look and a sign in that did not finish replace the entry's sentence")
+    func whatEachStateSays() {
+        #expect(Self.states.map(\.sentence) == [
+            nil, nil, Self.looking, "Signing in to Gmail did not finish. no answer",
+        ])
+    }
+
+    @Test("only a wait and a look count, from the moment each began, and never below nothing")
+    func whatEachStateCounts() {
+        let at = Self.start.addingTimeInterval(12.9)
+        #expect(Self.states.map { $0.wait(at: at) } == [
+            nil, "Waiting on Google in your browser, 12s", "Looking, 12s", nil,
+        ])
+        #expect(SigningIn.looking(since: Self.start).wait(at: Self.start.addingTimeInterval(-3)) == "Looking, 0s")
+    }
+
+    private static let reasons: [(any Error, String)] = [
+        (GmailAuthManager.AuthError.exchangeFailed("Timed out waiting for Google. Close any old browser tabs and try again."),
+         "Timed out waiting for Google. Close any old browser tabs and try again."),
+        (GmailAuthManager.AuthError.exchangeFailed("no code in redirect"), "No code in redirect."),
+        (GmailAuthManager.AuthError.exchangeFailed("""
+            {
+              "error": "invalid_client",
+              "error_description": "The provided client secret is invalid."
+            }
+            """), "The provided client secret is invalid."),
+        (GmailAuthManager.AuthError.exchangeFailed(#"{"error": "invalid_grant"}"#), "Google answered invalid_grant."),
+        (GmailAuthManager.AuthError.consentRefused("access_denied"), "Google did not grant access: access_denied."),
+        (GmailAuthManager.AuthError.clientConfigUnusable("it is not JSON."),
+         "The Gmail client configuration file is there but can't be used: it is not JSON."),
+        (GmailAuthManager.AuthError.alreadyConnecting,
+         "A Gmail sign-in is already in progress. Finish it in the browser."),
+        (GmailAuthManager.AuthError.scopesNotGranted(["gmail.send"]),
+         "Google granted less than was asked for. Not granted: gmail.send."),
+        (GmailAuthManager.AuthError.listenerUnreachable,
+         "Couldn't start the Gmail sign-in on this Mac, so the browser was not opened."),
+        (GmailAuthManager.AuthError.tokenSaveFailed,
+         "Couldn't save the Gmail credentials to disk. Check available storage and try again."),
+        (NotFinished(), "Google did not grant access."),
+    ]
+
+    @Test("each reason a sign in did not finish stands as a sentence of its own, with one full stop")
+    func eachReasonIsASentence() {
+        for (error, said) in Self.reasons {
+            #expect(SigningIn.reason(for: error) == said)
+        }
     }
 }
 

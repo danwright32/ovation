@@ -173,7 +173,7 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { SettingsView(backups: BackupSettingsPresenter()) }
         Window("x", id: "x") {
-            RootView()
+            RootView(signIn: sentFolderCheck?.signIn)
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -235,7 +235,7 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { SettingsView(backups: BackupSettingsPresenter()) }
         Window("x", id: "x") {
-            RootView()
+            RootView(signIn: sentFolderCheck?.signIn)
                 .task {
                     if let storeURL = StoreLocation.liveStoreURL() {
                         var sequence = StoreLaunchSequence(storeURL: storeURL, problems: store)
@@ -262,7 +262,7 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { SettingsView(backups: BackupSettingsPresenter()) }
         Window("x", id: "x") {
-            RootView()
+            RootView(signIn: sentFolderCheck?.signIn)
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -301,7 +301,7 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { SettingsView(backups: BackupSettingsPresenter()) }
         Window("x", id: "x") {
-            RootView()
+            RootView(signIn: sentFolderCheck?.signIn)
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -400,7 +400,7 @@ struct OvationApp: App {
     }
     var body: some Scene {
         Window("x", id: "x") {
-            RootView()
+            RootView(signIn: sentFolderCheck?.signIn)
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -437,7 +437,7 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { Text("nothing here") }
         Window("x", id: "x") {
-            RootView()
+            RootView(signIn: sentFolderCheck?.signIn)
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -475,6 +475,10 @@ sed 's/^\( *\)check.start()$/\1\/\/ check.start() runs from somewhere else/' "${
     > "${WORK}/started-in-a-comment.swift"
 check "a start written only in a comment does not count" 8 \
     "$(run_on "${WORK}/started-in-a-comment.swift")"
+sed 's/RootView(signIn: sentFolderCheck?.signIn)/RootView(signIn: nil)/' "${WORK}/task-guarded.swift" \
+    > "${WORK}/window-given-no-sign-in.swift"
+check "an entry point that hands the window no sign in is refused" 9 \
+    "$(run_on "${WORK}/window-given-no-sign-in.swift")"
 
 echo "launch sequence wiring tests: ${PASSED} passed, ${FAILED} failed"
 [[ "${FAILED}" -eq 0 ]]
