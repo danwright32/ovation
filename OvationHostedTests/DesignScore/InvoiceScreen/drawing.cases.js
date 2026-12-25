@@ -162,7 +162,7 @@ function cases(Drawing) {
   const moneyRows = (drawn) => all(drawn, "sline").map((row) => words(row.children[0]));
   const OWED = Object.assign({}, UNANSWERED, { owedOnceSent: "544.38" });
   same("nor does it say anything is outstanding, which the same invoice does once it is sent",
-    [moneyRows(unanswered), moneyRows(Drawing.screen(Drawing.of(OWED, "sent")))],
+    [moneyRows(Drawing.screen(Drawing.of(OWED, "unanswered"))), moneyRows(Drawing.screen(Drawing.of(OWED, "sent")))],
     [["Subtotal", "Sales tax, 8.875%", "Total"], ["Subtotal", "Sales tax, 8.875%", "Total", "Outstanding"]]);
 
   return { ran, failures };
