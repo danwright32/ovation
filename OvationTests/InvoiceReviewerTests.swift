@@ -398,8 +398,8 @@ struct InvoiceReviewerTests {
         #expect(review.message.hasSuffix("Dan"))
     }
 
-    @Test("every email names the shoots in the order the invoice lists them, in its subject and its message, however the store hands them back")
-    func everyEmailNamesTheShootsInOrder() async throws {
+    @Test("the first email, a reminder and a copy name the shoots in the order the invoice lists them, on the sheet and as sent")
+    func theShootsAreNamedInTheInvoicesOrder() async throws {
         let (container, id) = try Self.draft()
         let context = container.mainContext
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
@@ -419,15 +419,23 @@ struct InvoiceReviewerTests {
         let gmail = InvoiceSenderTests.FakeGmail()
         let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail)
         let inOrder = "First and Second and Third and Fourth and Fifth and Sixth"
-        for kind in [InvoiceMailKind?.none, .reminder, .copy] {
+        func sendAndCheck(_ kind: InvoiceMailKind?) async throws {
             let review = try await reviewer.open(id, as: kind).get()
             #expect(review.message.contains(inOrder), "the message reads: \(review.message)")
+            #expect(review.subject.hasSuffix(", \(inOrder)"), "the sheet's subject reads: \(review.subject)")
             await review.send()
+            #expect(gmail.sent.last?.subject == review.subject)
         }
+        try await sendAndCheck(nil)
+        try await sendAndCheck(.reminder)
+        try await sendAndCheck(.copy)
 
-        let subjects = gmail.sent.map(\.subject)
-        #expect(subjects.count == 3)
-        #expect(subjects.allSatisfy { $0.hasSuffix(", \(inOrder)") }, "the subjects read: \(subjects)")
+        for message in try context.fetch(FetchDescriptor<SentMessage>()) { message.subject = nil }
+        try context.save()
+        try await sendAndCheck(.reminder)
+
+        #expect(gmail.sent.count == 4)
+        #expect(gmail.sent.last?.subject.hasPrefix("Reminder: ") == true)
     }
 
     @Test("the message on a draft a deposit was taken on says what is left of it, or that it was paid",
