@@ -208,7 +208,6 @@ struct ReviewSheet: View {
                 // place once long, so the fixed part counts it at its smallest.
                 ReviewMessage(review: review, signatureAtItsSmallest: !withRecipients)
             }
-            Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
         .padding(.top, 16)
