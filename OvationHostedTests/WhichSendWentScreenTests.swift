@@ -264,6 +264,20 @@ struct WhichSendWentScreenTests {
         }
     }
 
+    @Test("a send's row fits inside the panel however long its name and total are", arguments: [
+        ("7:02 PM send", Int64(60_970)), ("11:58 PM send on 31 Dec 2026", 1_269_136),
+        ("1st 11:58:10 PM send on 31 Dec 2026", 12_569_136),
+    ])
+    func theRowFits(name: String, cents: Int64) {
+        let design = InvoicePanelDesign.sends
+        let room = design.width - design.padding.leading - design.padding.trailing
+        let send = WhichSend.Send(id: UUID(), name: name, total: Money(cents: cents), pdf: .init(
+            id: "unsent", when: "", what: name, more: nil, was: nil, isPayment: false, pdf: nil))
+        let row = WhichSendRow(send: send, line: .openPDF, open: {}, choose: {})
+        let drawn = NSHostingController(rootView: row).sizeThatFits(in: CGSize(width: room, height: 400))
+        #expect(drawn.width <= room, "the row is \(drawn.width) wide, in \(room)")
+    }
+
     @Test("a real click on Say which one went opens the panel, and a real Escape closes it with nothing recorded")
     func realClicksReachThePanel() async throws {
         try await WhichSendWentDesignScoreTests.withDocuments { documents in

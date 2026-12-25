@@ -66,13 +66,14 @@ struct AskingPanel: View {
 
     struct Heading: View {
         let words: String
+        var below: CGFloat = 16
 
         var body: some View {
             Text(words)
                 .typeStyle(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 16)
+                .padding(.bottom, below)
                 .accessibilityAddTraits(.isHeader)
         }
     }

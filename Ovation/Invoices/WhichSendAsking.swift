@@ -127,8 +127,6 @@ extension InvoiceScreenView {
 }
 
 struct WhichSendPanel: View {
-    static let nameWidth: CGFloat = 190
-
     let controls: InvoiceScreenView.WhichSendControls
     let asking: WhichSendAsking
     let pdf: (WhichSend.Send) -> InvoiceHistory.PDFLine?
@@ -139,8 +137,11 @@ struct WhichSendPanel: View {
         if case .choosing = asking.step {
             InvoicePanel(.sends, escape: escape) {
                 VStack(alignment: .leading, spacing: 0) {
-                    AskingPanel.Heading(words: WhichSendAsking.question)
-                    ForEach(asking.which.sends) { send in row(send) }
+                    AskingPanel.Heading(words: WhichSendAsking.question, below: 13)
+                    ForEach(asking.which.sends) { send in
+                        WhichSendRow(send: send, line: pdf(send), open: open.map { open in { open(send.pdf) } },
+                                     choose: { controls.press(.choose(send.id)) })
+                    }
                     AskingPanel.Words(actions: asking.panel(at: controls.now()).actions, press: pressed)
                 }
             }
@@ -158,24 +159,32 @@ struct WhichSendPanel: View {
         default: controls.press(.close)
         }
     }
+}
 
-    private func row(_ send: WhichSend.Send) -> some View {
-        let line = pdf(send)
-        return VStack(alignment: .leading, spacing: 3) {
+struct WhichSendRow: View {
+    static let nameWidth: CGFloat = 190
+
+    let send: WhichSend.Send
+    let line: InvoiceHistory.PDFLine?
+    let open: (() -> Void)?
+    let choose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 Text(send.says)
                     .typeFace(.body)
                     .foregroundStyle(OvationPalette.ink)
                     .frame(minWidth: Self.nameWidth, alignment: .leading)
-                    .fixedSize()
+                    .fixedSize(horizontal: false, vertical: true)
                 if let line, let word = line.word {
-                    ActionWord(word: word, style: .body, press: open.map { open in { open(send.pdf) } },
+                    ActionWord(word: word, style: .note, press: open,
                                notYet: InvoiceScreenView.nothingOpensAFile,
                                spoken: InvoiceHistory.spokenOpenPDF(send.pdf, again: line != .openPDF),
                                treatment: .heldBack)
                         .fixedSize()
                 }
-                ActionWord(word: WhichSendAsking.answer, style: .body, press: { controls.press(.choose(send.id)) },
+                ActionWord(word: WhichSendAsking.answer, style: .note, press: choose,
                            spoken: "\(WhichSendAsking.answer), \(send.says)", treatment: .heldBack)
                     .fixedSize()
             }
@@ -186,7 +195,6 @@ struct WhichSendPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.top, 5)
         .padding(.bottom, 8)
     }
 }
