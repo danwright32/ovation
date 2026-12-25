@@ -21,7 +21,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "sent match probe tests" 100
+harness_begin "sent match probe tests" 101
 
 TARGET="scripts/measure-sent-match.sh"
 PACKAGE="scripts/measure-sent-match"
@@ -445,8 +445,14 @@ check_exit "a Gmail answering a reminder's own search with an error is 3" 3 \
     judge_on "$WORK/resend-e.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1201
 mailbox "$WORK/resend-crowded.json" 1201:S+D 1202:S "1203:S+$(printf 'D+%.0s' {1..50})M"
 CUT_SHORT="$(judge_on "$WORK/resend-crowded.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; CUT_SHORT_STATUS=$?
-check "a reminder past the messages the probe reads is unmeasured, and says the list was cut short" \
+check "a reminder whose invoice's own send is past the messages the probe reads is unmeasured, and says the list was cut short" \
     "$CUT_SHORT_STATUS:$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, whose list of messages was cut short)$' <<< "$CUT_SHORT")" "2:1"
+mailbox "$WORK/resend-unread.json" 1201:S+D 1202:S "1203:M+S+$(printf 'D+%.0s' {1..49})D"
+PASS_DOMAIN="$WORK/defaults/unread"
+UNREAD="$(judge_on "$WORK/resend-unread.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; UNREAD_STATUS=$?
+check "a reminder itself past the messages the probe reads is unmeasured, never missed, and records no pass for reminders" \
+    "$UNREAD_STATUS:$(grep -c '^REMINDED BY OVATION 1203: reminders in Sent 0,' <<< "$UNREAD"):$(grep -c '^  Reminder found: UNMEASURED (not judged: 1203, whose list of messages was cut short)$' <<< "$UNREAD"):$(passes "$PASS_DOMAIN")" "2:1:1:"
+unset PASS_DOMAIN
 mailbox "$WORK/resend-alone.json" 1201:S+D 1202:S 1203:M
 ALONE="$(judge_on "$WORK/resend-alone.json" ${LISTS[@]+"${LISTS[@]}"} --reminded 1203 2>&1)"; ALONE_STATUS=$?
 check "a reminder with no earlier send of its invoice to compare it with is unmeasured, and says so" \
