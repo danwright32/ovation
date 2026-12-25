@@ -271,7 +271,8 @@ struct DepositsDesignScoreTests {
 
     private static func drawn(_ fixture: DepositsFixture) throws -> Drawn {
         let drafts = try fixture.drafts.mapValues { try draft(fixture, $0) }
-        let list = InvoiceListPresenter(invoices: [try #require(drafts["part"])], heldMoney: [:], today: today)
+        let list = InvoiceListPresenter(invoices: [try #require(drafts["part"])], heldMoney: [:], today: today,
+                                        sendsUnderWay: [], foundNotRecorded: [])
         return Drawn(drafts: drafts, clients: try clients(fixture),
                      row: try #require(list.bands.flatMap(\.rows).first))
     }
