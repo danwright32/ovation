@@ -82,7 +82,7 @@ struct UnconfirmedResendTests {
                                     chargedUnder: charged, figures: page.figures),
             message: "Hello,\n\nA reminder.\n\nThank you,\nDan", settings: settings, footer: .fixed,
             launch: .beforeAnyFixture, approvedRecipients: [client],
-            isLookedFor: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { at },
+            kindHasPassed: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { at },
             savePending: savePending, saveRecord: saveRecord)
     }
 

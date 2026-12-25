@@ -57,7 +57,7 @@ struct LostCorrectionSearchTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let recorder = RecorderThatCannotSave(world.container)
         func unconfirmedPass() async {
-            await UnconfirmedSends(read: UnconfirmedSends.reading(world.container), problems: problems,
+            await UnconfirmedSends(read: UnconfirmedSends.reading(world.container, sentMatch: .allPassed), problems: problems,
                                    now: { Self.checkedAt }).pass()
         }
         await unconfirmedPass()

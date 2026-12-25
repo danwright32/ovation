@@ -88,7 +88,7 @@ struct InvoiceResendTests {
         return await (sender ?? InvoiceSender(modelContainer: container)).resend(
             id, as: kind, render: render(chargedUnder: chargedUnder ?? charged), message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
             settings: settings, footer: footer, launch: launch, approvedRecipients: approved,
-            isLookedFor: true, through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt }, saveRecord: saveRecord,
+            kindHasPassed: true, through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt }, saveRecord: saveRecord,
             findTarget: findTarget)
     }
 
@@ -388,7 +388,7 @@ struct InvoiceResendTests {
 
     private static func reviewer(_ container: ModelContainer, gmail: InvoiceSenderTests.FakeGmail = .init(),
                                  settings: URL?,
-                                 sentMatch: SentMatchPasses = .allPassed,
+                                 sentMatch: SentMatchPasses = .nonePassed,
                                  saveRecord: InvoiceSender.RecordSave? = nil)
         -> InvoiceReviewer {
         let noon = Self.noon
@@ -789,7 +789,8 @@ struct InvoiceResendTests {
     @Test("the sheet says a reminder went and that its record could not be kept")
     func thesheetSaysItWasNotRecorded() async throws {
         let (container, id) = try Self.sent()
-        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(), saveRecord: Self.failingSave)
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(), sentMatch: .allPassed,
+                                     saveRecord: Self.failingSave)
         let review = try await reviewer.open(id, as: .reminder).get()
 
         await review.send()
@@ -820,6 +821,52 @@ struct InvoiceResendTests {
                 + "for it in Gmail's Sent folder yet. Check Gmail's Sent folder yourself."))
 
         probePass.record(kind.lookedForAs, met: kind.lookedForAs.requiredMarks, at: Self.noon)
+        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
+            InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: true)))
+    }
+
+    enum NotLookedFor: String, CaseIterable, CustomTestStringConvertible {
+        case numberShared, amessageNearbyHasNoID
+        var testDescription: String { rawValue }
+    }
+
+    @Test("a reminder or a copy the hourly look skips, for a number two open invoices carry or a message nearby with no id, promises no look",
+          arguments: InvoiceMailKind.allCases, NotLookedFor.allCases)
+    func anunrecordedResendTheLookSkips(kind: InvoiceMailKind, because reason: NotLookedFor) async throws {
+        let (container, id) = try Self.sent()
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        let lookForIt: () -> Void
+        switch reason {
+        case .numberShared:
+            let other = Invoice(client: invoice.client, kind: .photography, invoiceDate: invoice.invoiceDate,
+                                hourlyRate: invoice.hourlyRate, taxRate: invoice.taxRate, createdOn: nil)
+            context.insert(other)
+            other.number = invoice.number
+            lookForIt = { other.number = 1_124 }
+        case .amessageNearbyHasNoID:
+            let nameless = SentMessage(kind: SentMessageKind(kind), recipients: ["booker@client.example"], sentAt: Self.noon,
+                                       subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
+                                       document: nil, figures: nil)
+            nameless.establishedBy = .gmailAccepted
+            context.insert(nameless)
+            nameless.invoice = invoice
+            lookForIt = { nameless.gmailMessageID = "gm-told-apart" }
+        }
+        try context.save()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(), sentMatch: .allPassed,
+                                     saveRecord: Self.failingSave)
+        func said() async throws -> ReviewSendState {
+            let review = try await reviewer.open(id, as: kind).get()
+            await review.send()
+            return review.state
+        }
+
+        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
+            InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: false)))
+
+        lookForIt()
+        try context.save()
         #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
             InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: true)))
     }

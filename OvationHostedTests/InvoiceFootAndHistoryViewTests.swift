@@ -707,6 +707,27 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(abs(ten - designs) <= 1, "ten more lines are \(ten) tall, and the design's \(designs)")
     }
 
+    @Test("why the PDF that went cannot be opened, said in the band over an invoice found without its charges, is set as the history sets it",
+          arguments: [true, false])
+    func whyThePDFThatWentCannotBeOpened(pressed: Bool) throws {
+        let context = try Self.context()
+        let invoice = Self.sent(context)
+        let answer = UnsentAnswer(.invoice, clearing: SendAttempt(
+            destination: ["booker@example.com"], wasRedirected: false, renderSHA256: "a", startedAt: .now, document: nil))
+        answer.foundAt = .now
+        context.insert(answer)
+        answer.invoice = invoice
+        let found = try #require(Self.present(invoice).foundWithoutItsCharges)
+        func bandIsTall(_ reason: String) -> CGFloat {
+            NSHostingController(rootView: FoundWithoutItsChargesBand(
+                found: found, pdf: pressed ? .couldNotOpen(reason) : .refused(reason), open: nil))
+                .sizeThatFits(in: CGSize(width: 856, height: 2_000)).height
+        }
+        let ten = bandIsTall(DesignLineTests.elevenLines) - bandIsTall(DesignLineTests.oneWord)
+        let designs = 10 * OvationType.pdfRefusal.pitch
+        #expect(abs(ten - designs) <= 1, "ten more lines are \(ten) tall, and the design's \(designs)")
+    }
+
     @Test("an invoice line with its venue under it is as tall as the two lines the design draws")
     func alineWithItsVenue() throws {
         let context = try Self.context()

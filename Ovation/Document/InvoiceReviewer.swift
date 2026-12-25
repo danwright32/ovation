@@ -379,7 +379,7 @@ final class InvoiceReviewer {
             outcome = await sender.resend(
                 review.invoiceID, as: kind, render: render, message: review.message, settings: settings,
                 footer: footer, launch: launch, approvedRecipients: review.goingTo,
-                isLookedFor: sentMatch.hasPassed(kind.lookedForAs), through: route,
+                kindHasPassed: sentMatch.hasPassed(kind.lookedForAs), through: route,
                 keepingIn: documentsRoot, clock: clock, saveRecord: saveRecord)
         } else {
             outcome = await sender.send(
