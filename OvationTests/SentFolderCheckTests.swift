@@ -488,9 +488,12 @@ struct SentFolderMailboxTests {
         #expect(connection.connects == 0)
     }
 
-    @Test("a build that does not reach Gmail gives no mailbox and no failure")
+    @Test("a build that does not reach Gmail is its own answer, never a missing sign in")
     func nosignInIsNoMailbox() {
-        #expect(OvationGmail.mailbox(connection: { nil }).isNotSignedIn)
+        guard case .doesNotReachGmail = OvationGmail.mailbox(connection: { nil }) else {
+            Issue.record("a build that does not reach Gmail was read as something else")
+            return
+        }
     }
 
     @Test("a sign in that cannot be set up is a failure naming why, never the same as no sign in")

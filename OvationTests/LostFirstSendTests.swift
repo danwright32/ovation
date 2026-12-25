@@ -89,8 +89,9 @@ struct LostFirstSendTests {
         let watching = UnconfirmedSends(over: container, problems: problems, sentMatch: sentMatch, now: { Self.looked },
                                         sleep: { _ in try await Task.sleep(for: .seconds(86_400)) })
         defer { watching.stop() }
-        let check = SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container), mailbox: { .notSignedIn },
-                                    problems: problems, now: { Self.looked }, hasPassed: { sentMatch.hasPassed($0) },
+        let check = SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container),
+                                    mailbox: { .doesNotReachGmail }, problems: problems, now: { Self.looked },
+                                    hasPassed: { sentMatch.hasPassed($0) },
                                     sleep: { _ in throw CancellationError() })
         func said(_ words: String) async throws -> Bool {
             for _ in 0..<2_000 {

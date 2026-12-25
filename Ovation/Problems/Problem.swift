@@ -244,6 +244,7 @@ extension ProblemKind {
         .sendCouldNotBeDetermined: "Unsure if sent",
         .gmailCouldNotBeSetUp: "Gmail not set up",
         .gmailCouldNotBeRead: "Gmail not read",
+        .signedOutOfGmail: "Gmail signed out",
         .sendCheckCouldNotReadInvoices: "Sent check failed",
         .sentPDFsMissing: "Sent PDF missing",
         .sentPDFsUnchecked: "PDFs unchecked",
