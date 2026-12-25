@@ -18,8 +18,8 @@ const extra = (kind, amount) => ({ kind, amount });
 const shoots = (count) => Array.from({ length: count }, (_, at) =>
   shoot(`Evening performance number ${at + 1}`, "Fairhaven Opera House", `March ${at + 1}, 2027`, 1.25));
 
-const added = [
-  { ...base, label: "Many shoots", lines: shoots(9) },
+const added = (most) => [
+  { ...base, label: "Many shoots", lines: shoots(most) },
   {
     ...base, label: "Long names", client: "The Marrowbone Percussion Group Trust of Greater Fairhaven and Westfield",
     lines: [
@@ -113,15 +113,6 @@ const browser = await web.launchChrome(playwright, undefined, web.LAUNCH_ARGS);
 try {
   const page = await browser.newPage({ viewport: { width: 900, height: 1400 } });
   await page.goto(pathToFileURL(design).href);
-  await page.evaluate((more) => { FIXTURES.push(...more); }, added);
-  const labels = await page.evaluate(() => FIXTURES.map((fixture) => fixture.label));
-  const cases = [];
-  for (const [at, label] of labels.entries()) {
-    await page.evaluate((index) => { hold.replaceChildren(buildPage(FIXTURES[index])); }, at);
-    await web.settle(page, 900);
-    const { label: _, ...input } = added.find((one) => one.label === label) ?? {};
-    cases.push({ label, ...(Object.keys(input).length ? { input } : {}), ...await page.evaluate(measure) });
-  }
   const longest = await page.evaluate(({ start, line }) => {
     const fits = (count) => {
       const lines = Array.from({ length: count }, (_, at) => ({ ...line, shoot: `Evening performance number ${at + 1}` }));
@@ -133,6 +124,16 @@ try {
     while (fits(count + 1)) count += 1;
     return count;
   }, { start: base, line: shoots(1)[0] });
+  const more = added(longest);
+  await page.evaluate((cases) => { FIXTURES.push(...cases); }, more);
+  const labels = await page.evaluate(() => FIXTURES.map((fixture) => fixture.label));
+  const cases = [];
+  for (const [at, label] of labels.entries()) {
+    await page.evaluate((index) => { hold.replaceChildren(buildPage(FIXTURES[index])); }, at);
+    await web.settle(page, 900);
+    const { label: _, ...input } = more.find((one) => one.label === label) ?? {};
+    cases.push({ label, ...(Object.keys(input).length ? { input } : {}), ...await page.evaluate(measure) });
+  }
   await page.goto(pathToFileURL(corrected).href);
   const frame = await page.evaluate(() => window.designFrameDocument("f12"));
   await page.setContent(frame, { waitUntil: "load" });
