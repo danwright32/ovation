@@ -6,9 +6,10 @@
 //
 // THE GEOMETRY IS THE DESIGN RECORD'S, translated rather than copied.
 // docs/design/invoice-pdf.html draws the page at 816 by 1056 CSS pixels, which is US
-// Letter at 96dpi; this lays it out at 612 by 792 POINTS, every length the design's
-// pixels times 0.75 (the design's first web idiom). Where the design leans on a web
-// behaviour, flex rows and table columns, the same widths are computed here.
+// Letter at 96dpi; this lays it out in those pixels and draws at 612 by 792 POINTS,
+// every length the design's pixels times 0.75 (the design's first web idiom). Where the
+// design leans on a web behaviour, flex rows and table columns, the same widths are
+// computed here.
 //
 // CGFloat IS A LAYOUT QUANTITY, NOT MONEY (scripts/check-forbidden-constructs.sh).
 // Every figure on the page arrives as text already written by PDFText from integer
@@ -93,11 +94,10 @@ enum InvoicePDF {
         case overflowsOnePage
     }
 
-    /// The design's pixels, as points.
     private static func pt(_ pixels: CGFloat) -> CGFloat { pixels * 0.75 }
 
-    private static let pageWidth: CGFloat = 612
-    private static let pageHeight: CGFloat = 792
+    private static let pageWidth: CGFloat = 816
+    private static let pageHeight: CGFloat = 1056
 
     /// PRD 50: the letterhead's inks, as the design record writes them.
     private enum Ink {
@@ -116,7 +116,7 @@ enum InvoicePDF {
     /// Draws the page and returns the PDF's bytes.
     static func render(_ document: InvoiceDocument, resources: InvoicePDFResources) throws -> Data {
         let bytes = NSMutableData()
-        var media = CGRect(x: 0, y: 0, width: pageWidth, height: pageHeight)
+        var media = CGRect(x: 0, y: 0, width: pt(pageWidth), height: pt(pageHeight))
         guard let consumer = CGDataConsumer(data: bytes as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &media, nil)
         else { throw Failure.contextUnavailable }
@@ -134,18 +134,14 @@ enum InvoicePDF {
         return bytes as Data
     }
 
-    /// One page being laid out, top down. `cursor` is the distance from the top of the
-    /// page to where the next thing goes; CoreGraphics counts from the bottom, so every
-    /// draw converts.
     private struct Page {
         let context: CGContext
         let resources: InvoicePDFResources
         var cursor: CGFloat = 0
 
-        private let left = pt(64)
-        private var width: CGFloat { pageWidth - pt(64) * 2 }
-        /// Where content must stop: above the bottom padding and the colour bar.
-        private var floor: CGFloat { pageHeight - pt(54) }
+        private let left: CGFloat = 64
+        private var width: CGFloat { pageWidth - 64 * 2 }
+        private var floor: CGFloat { pageHeight - 54 }
 
         init(context: CGContext, resources: InvoicePDFResources) {
             self.context = context
@@ -156,26 +152,37 @@ enum InvoicePDF {
 
         private enum Face { case regular, bold, serifBold }
 
-        private func font(_ face: Face, px: CGFloat) -> CTFont {
-            let size = pt(px)
-            switch face {
-            case .regular: return CTFontCreateWithFontDescriptor(resources.regular, size, nil)
-            case .bold: return CTFontCreateWithFontDescriptor(resources.bold, size, nil)
-            case .serifBold:
-                // The weight axis, 'wght', set to the bold instance the design names.
-                let weightAxis = (0x77 << 24) | (0x67 << 16) | (0x68 << 8) | 0x74
-                let bold = CTFontDescriptorCreateCopyWithVariation(resources.serif, weightAxis as CFNumber, 700)
-                return CTFontCreateWithFontDescriptor(bold, size, nil)
-            }
-        }
-
         private struct Style {
             var face: Face
             var px: CGFloat
             var ink: CGColor
             var tracking: CGFloat = 0
             var uppercase = false
-            var lineHeight: CGFloat = 1.55
+            var tabular = false
+            var leading: CGFloat = 1.55
+
+            var lineHeight: CGFloat { (px * leading * 64).rounded(.down) / 64 }
+        }
+
+        private func font(_ style: Style) -> CTFont {
+            let size = pt(style.px)
+            switch style.face {
+            case .regular: return CTFontCreateWithFontDescriptor(resources.regular, size, nil)
+            case .bold: return CTFontCreateWithFontDescriptor(resources.bold, size, nil)
+            case .serifBold:
+                let weightAxis = (0x77 << 24) | (0x67 << 16) | (0x68 << 8) | 0x74
+                let opticalSizeAxis = (0x6F << 24) | (0x70 << 16) | (0x73 << 8) | 0x7A
+                var attributes: [CFString: Any] = [
+                    kCTFontVariationAttribute: [weightAxis: 700, opticalSizeAxis: style.px],
+                ]
+                if style.tabular {
+                    attributes[kCTFontFeatureSettingsAttribute] = [
+                        [kCTFontOpenTypeFeatureTag: "tnum", kCTFontOpenTypeFeatureValue: 1] as [CFString: Any],
+                    ]
+                }
+                let bold = CTFontDescriptorCreateCopyWithAttributes(resources.serif, attributes as CFDictionary)
+                return CTFontCreateWithFontDescriptor(bold, size, nil)
+            }
         }
 
         private static let body = Style(face: .regular, px: 10.5, ink: Ink.text)
@@ -188,21 +195,12 @@ enum InvoicePDF {
         /// names, dates and figures are untracked and copy exactly. ActualText written
         /// through CoreGraphics tags did not change what PDFKit reads. Dan saw the page with
         /// and without the spacing and kept it (2026-09-14, ovation#167).
-        private static let label = Style(face: .bold, px: 8, ink: Ink.label, tracking: 0.14, uppercase: true, lineHeight: 1)
-        private static let big = Style(face: .serifBold, px: 25, ink: Ink.text, lineHeight: 1.1)
-        private static let title = Style(face: .serifBold, px: 27, ink: Ink.text, lineHeight: 1.1)
+        private static let label = Style(face: .bold, px: 8, ink: Ink.label, tracking: 0.14, uppercase: true, leading: 1)
+        private static let big = Style(face: .serifBold, px: 25, ink: Ink.text, tabular: true, leading: 1.1)
+        private static let title = Style(face: .serifBold, px: 27, ink: Ink.text, tracking: -0.01, leading: 1.1)
 
-        private func attributed(_ string: String, _ style: Style, alignment: CTTextAlignment) -> NSAttributedString {
-            let font = self.font(style.face, px: style.px)
-            var align = alignment
-            var line = pt(style.px) * style.lineHeight
-            let settings = [
-                CTParagraphStyleSetting(spec: .alignment, valueSize: MemoryLayout<CTTextAlignment>.size, value: &align),
-                CTParagraphStyleSetting(spec: .minimumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: &line),
-                CTParagraphStyleSetting(spec: .maximumLineHeight, valueSize: MemoryLayout<CGFloat>.size, value: &line),
-            ]
-            let paragraph = CTParagraphStyleCreate(settings, settings.count)
-            return NSAttributedString(string: style.uppercase ? string.uppercased() : string, attributes: [
+        private func attributed(_ string: String, _ style: Style, _ font: CTFont) -> NSAttributedString {
+            NSAttributedString(string: style.uppercase ? string.uppercased() : string, attributes: [
                 // LIGATURES OFF. Lato joins ti, ft and ffi into single glyphs the PDF's text
                 // layer cannot map back, so a client copying "Meeting" got "Mee+ng" and
                 // "matinee" read "maBnee" (measured 2026-09-14). The page must say in its
@@ -210,37 +208,45 @@ enum InvoicePDF {
                 kCTLigatureAttributeName as NSAttributedString.Key: 0,
                 kCTFontAttributeName as NSAttributedString.Key: font,
                 kCTForegroundColorAttributeName as NSAttributedString.Key: style.ink,
-                kCTKernAttributeName as NSAttributedString.Key: pt(style.px) * style.tracking,
-                kCTParagraphStyleAttributeName as NSAttributedString.Key: paragraph,
+                kCTTrackingAttributeName as NSAttributedString.Key: pt(style.px) * style.tracking,
             ])
         }
 
-        /// How tall `string` sets in a column of `width`.
-        private func height(_ string: String, _ style: Style, width: CGFloat) -> CGFloat {
-            guard !string.isEmpty else { return 0 }
-            let setter = CTFramesetterCreateWithAttributedString(attributed(string, style, alignment: .left))
-            let size = CTFramesetterSuggestFrameSizeWithConstraints(
-                setter, CFRange(location: 0, length: 0), nil,
-                CGSize(width: width, height: .greatestFiniteMagnitude), nil)
-            return ceil(size.height)
+        private func lines(_ string: String, _ style: Style, _ font: CTFont, width: CGFloat) -> [CTLine] {
+            let attributed = attributed(string, style, font)
+            let setter = CTTypesetterCreateWithAttributedString(attributed)
+            var lines: [CTLine] = []
+            var start = 0
+            while start < attributed.length {
+                let count = max(CTTypesetterSuggestLineBreak(setter, start, Double(pt(width))), 1)
+                lines.append(CTTypesetterCreateLine(setter, CFRange(location: start, length: count)))
+                start += count
+            }
+            return lines
         }
 
-        /// Sets `string` with its top at `top` (from the top of the page) in a column,
-        /// and answers how tall it was.
         @discardableResult
         private func text(_ string: String, _ style: Style, x: CGFloat, top: CGFloat, width: CGFloat,
                           alignment: CTTextAlignment = .left) -> CGFloat {
-            guard !string.isEmpty else { return 0 }
-            let tall = height(string, style, width: width)
-            let setter = CTFramesetterCreateWithAttributedString(attributed(string, style, alignment: alignment))
-            let path = CGPath(rect: CGRect(x: x, y: pageHeight - top - tall, width: width, height: tall), transform: nil)
-            CTFrameDraw(CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), path, nil), context)
-            return tall
+            let font = font(style)
+            let ascent = (CTFontGetAscent(font) / pt(1)).rounded()
+            let descent = (CTFontGetDescent(font) / pt(1)).rounded()
+            let aboveText = ((style.lineHeight - ascent - descent) / 2).rounded(.down)
+            let lines = lines(string, style, font, width: width)
+            for (index, line) in lines.enumerated() {
+                let baseline = (top + CGFloat(index) * style.lineHeight + aboveText + ascent).rounded()
+                let hanging = CTLineGetTrailingWhitespaceWidth(line) / pt(1) - style.px * style.tracking
+                let wide = CTLineGetTypographicBounds(line, nil, nil, nil) / pt(1) - hanging
+                context.textPosition = CGPoint(x: pt(alignment == .right ? x + width - wide : x),
+                                               y: pt(pageHeight - baseline))
+                CTLineDraw(line, context)
+            }
+            return CGFloat(lines.count) * style.lineHeight
         }
 
         private func rule(top: CGFloat, x: CGFloat, width: CGFloat, ink: CGColor) {
             context.setFillColor(ink)
-            context.fill(CGRect(x: x, y: pageHeight - top - pt(1), width: width, height: pt(1)))
+            context.fill(CGRect(x: pt(x), y: pt(pageHeight - top.rounded() - 1), width: pt(width), height: pt(1)))
         }
 
         private func checkRoom() throws {
@@ -250,26 +256,26 @@ enum InvoicePDF {
         // MARK: the page, top to bottom, in the design's order
 
         mutating func draw(_ document: InvoiceDocument) throws {
-            cursor = pt(54)
+            cursor = 54
             head(document)
             strip(document)
             cursor += text(document.title, Self.title, x: left, top: cursor, width: width)
             if let corrected = document.correctedLine {
-                cursor += pt(5)
+                cursor += 5
                 cursor += text(corrected, Self.muted, x: left, top: cursor, width: width)
             }
-            cursor += pt(18)
+            cursor += 18
             try items(document)
-            cursor += pt(20)
+            cursor += 20
             try money(document)
-            cursor += pt(30)
+            cursor += 30
             try foot(document)
             footbar()
         }
 
         /// The mark at the left, contained in 218 by 54 pixels; the amount due at the right.
         private mutating func head(_ document: InvoiceDocument) {
-            let box = CGRect(x: left, y: pageHeight - cursor - pt(54), width: pt(218), height: pt(54))
+            let box = CGRect(x: pt(left), y: pt(pageHeight - cursor - 54), width: pt(218), height: pt(54))
             let bounds = resources.mark.getBoxRect(.mediaBox)
             let scale = min(box.width / bounds.width, box.height / bounds.height)
             context.saveGState()
@@ -281,35 +287,35 @@ enum InvoicePDF {
 
             var top = cursor
             top += text(document.amountDueLabel, Self.label, x: left, top: top, width: width, alignment: .right)
-            top += pt(5)
+            top += 5
             top += text(document.amountDue, Self.big, x: left, top: top, width: width, alignment: .right)
-            top += pt(3)
+            top += 3
             top += text(document.dueLine, Self.muted, x: left, top: top, width: width, alignment: .right)
-            cursor = max(top, cursor + pt(54)) + pt(30)
+            cursor = max(top, cursor + 54) + 30
         }
 
         /// Bill to, Invoice, Issued: three equal columns between two rules.
         private mutating func strip(_ document: InvoiceDocument) {
             rule(top: cursor, x: left, width: width, ink: Ink.text)
-            let gap = pt(34)
+            let gap: CGFloat = 34
             let column = (width - gap * CGFloat(document.strip.count - 1)) / CGFloat(max(document.strip.count, 1))
             var tallest: CGFloat = 0
             for (index, pair) in document.strip.enumerated() {
                 let x = left + CGFloat(index) * (column + gap)
-                var top = cursor + pt(12)
+                var top = cursor + 1 + 12
                 top += text(pair.first ?? "", Self.label, x: x, top: top, width: column)
-                top += pt(4)
+                top += 4
                 top += text(pair.count > 1 ? pair[1] : "", Self.body, x: x, top: top, width: column)
                 tallest = max(tallest, top - cursor)
             }
-            cursor += tallest + pt(12)
+            cursor += tallest + 12
             rule(top: cursor, x: left, width: width, ink: Ink.hairline)
-            cursor += pt(1) + pt(24)
+            cursor += 1 + 24
         }
 
         /// Description, Hours, Rate, Amount, at the design's column widths.
         private mutating func items(_ document: InvoiceDocument) throws {
-            let widths = [width - pt(74) - pt(84) - pt(96), pt(74), pt(84), pt(96)]
+            let widths = [width - 74 - 84 - 96, 74, 84, 96]
             var xs: [CGFloat] = []
             var x = left
             for w in widths { xs.append(x); x += w }
@@ -318,53 +324,53 @@ enum InvoicePDF {
                 headTall = max(headTall, text(heading, Self.label, x: xs[index], top: cursor, width: widths[index],
                                               alignment: index == 0 ? .left : .right))
             }
-            cursor += headTall + pt(7)
+            cursor += headTall + 7
             rule(top: cursor, x: left, width: width, ink: Ink.text)
-            cursor += pt(1)
+            cursor += 1
             for row in document.items {
-                var top = cursor + pt(9)
+                var top = cursor + 9
                 let described = text(row[0], Self.bodyBold, x: xs[0], top: top, width: widths[0])
                 var descriptionTall = described
                 if row.count > 1, !row[1].isEmpty {
-                    descriptionTall += pt(2) + text(row[1], Self.muted, x: xs[0], top: top + described + pt(2), width: widths[0])
+                    descriptionTall += 2 + text(row[1], Self.muted, x: xs[0], top: top + described + 2, width: widths[0])
                 }
                 var figuresTall: CGFloat = 0
                 for index in 2..<min(row.count, 5) {
                     figuresTall = max(figuresTall, text(row[index], Self.body, x: xs[index - 1], top: top,
                                                         width: widths[index - 1], alignment: .right))
                 }
-                top += max(descriptionTall, figuresTall) + pt(9)
+                top += max(descriptionTall, figuresTall) + 9
                 cursor = top
                 try checkRoom()
                 rule(top: cursor, x: left, width: width, ink: Ink.hairline)
-                cursor += pt(1)
+                cursor += 1
             }
         }
 
         /// The money block, 268 pixels wide at the right, with the heavy last row.
         private mutating func money(_ document: InvoiceDocument) throws {
-            let blockWidth = pt(268)
+            let blockWidth: CGFloat = 268
             let x = left + width - blockWidth
             for (index, row) in document.money.enumerated() {
                 let last = index == document.money.count - 1
                 let label = row.first ?? ""
                 let figure = row.count > 1 ? row[1] : ""
                 if label == "Taxable" {
-                    cursor += pt(3)
+                    cursor += 3
                     rule(top: cursor, x: x, width: blockWidth, ink: Ink.hairline)
-                    cursor += pt(1) + pt(3)
+                    cursor += 1 + 3
                 }
                 if last {
-                    cursor += pt(5)
+                    cursor += 5
                     rule(top: cursor, x: x, width: blockWidth, ink: Ink.text)
-                    cursor += pt(1) + pt(8)
+                    cursor += 1 + 8
                 } else {
-                    cursor += pt(5)
+                    cursor += 5
                 }
                 let tall = max(text(label, Self.body, x: x, top: cursor, width: blockWidth),
                                text(figure, last ? Self.bodyBold : Self.body, x: x, top: cursor, width: blockWidth,
                                     alignment: .right))
-                cursor += tall + (last ? 0 : pt(5))
+                cursor += tall + 5
                 try checkRoom()
             }
         }
@@ -372,8 +378,8 @@ enum InvoicePDF {
         /// Payment, Note, Contact: three equal columns under a hairline.
         private mutating func foot(_ document: InvoiceDocument) throws {
             rule(top: cursor, x: left, width: width, ink: Ink.hairline)
-            cursor += pt(1) + pt(12)
-            let gap = pt(30)
+            cursor += 1 + 12
+            let gap: CGFloat = 30
             let count = CGFloat(max(document.foot.count, 1))
             let column = (width - gap * (count - 1)) / count
             var tallest: CGFloat = 0
@@ -382,7 +388,7 @@ enum InvoicePDF {
                 var top = cursor
                 top += text(block.label, Self.label, x: x, top: top, width: column)
                 for line in block.lines {
-                    top += pt(4)
+                    top += 4
                     top += text(line, Self.body, x: x, top: top, width: column)
                 }
                 tallest = max(tallest, top - cursor)
@@ -394,7 +400,7 @@ enum InvoicePDF {
         /// The letterhead's colour bar across the foot of the page, 20 pixels tall.
         private func footbar() {
             context.setFillColor(Ink.bar)
-            context.fill(CGRect(x: 0, y: 0, width: pageWidth, height: pt(20)))
+            context.fill(CGRect(x: 0, y: 0, width: pt(pageWidth), height: pt(20)))
         }
     }
 }
