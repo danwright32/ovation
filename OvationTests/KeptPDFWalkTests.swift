@@ -235,7 +235,7 @@ struct KeptPDFWalkTests {
             _ = await InvoiceSender(modelContainer: container).resend(
                 id, as: kind, render: try render(of: id, "resend", in: container),
                 message: "Hello,\n\nThe invoice again.\n\nDan", settings: settings, footer: .fixed,
-                launch: .beforeAnyFixture, approvedRecipients: recipients, isLookedFor: true, through: Readiness().route(gmail),
+                launch: .beforeAnyFixture, approvedRecipients: recipients, kindHasPassed: true, through: Readiness().route(gmail),
                 keepingIn: documents, clock: { answeredAt })
             guard path == .reminderUnansweredThenFound || path == .copyUnansweredThenFound else { return }
             let recorder = SentFolderRecorder(modelContainer: container)

@@ -359,7 +359,7 @@ struct GmailMessageIdentityTests {
                                     chargedUnder: charged, figures: InvoiceSenderTests.pageFigures),
             message: "Hello,\n\nA copy.\n\nThank you,\nDan", settings: settings, footer: .fixed,
             launch: .beforeAnyFixture, approvedRecipients: [client],
-            isLookedFor: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { moment })
+            kindHasPassed: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { moment })
     }
 
     /// One message as Gmail answers a reminder's or a copy's look.

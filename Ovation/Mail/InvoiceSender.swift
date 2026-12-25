@@ -276,7 +276,7 @@ actor InvoiceSender {
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
                 launch: LaunchCutoff,
-                approvedRecipients: [String], isLookedFor: Bool,
+                approvedRecipients: [String], kindHasPassed: Bool,
                 through route: SendingRoute,
                 keepingIn documentsRoot: URL?,
                 clock: @Sendable () -> Date,
@@ -398,6 +398,10 @@ actor InvoiceSender {
             let sentAt = clock()
             await gate.lock()
             defer { gate.unlock() }
+            func isLookedFor() -> Bool {
+                kindHasPassed
+                    && (try? modelContainer.reading { try SendsWaitingOnGmail.looksFor(resend: rowID, in: $0) }) == true
+            }
             // TWO OUTCOMES, NEVER ONE (L11): a read that failed says it failed and why,
             // and only a read that worked and found nothing says the invoice is gone.
             // The network call above is long enough for a QuickBooks import revert or a
@@ -423,16 +427,14 @@ actor InvoiceSender {
                 return .sent(at: sentAt, to: recipients,
                              notRecorded: InvoiceMail.notRecordedYet(
                                 kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)",
-                                isLookedFor: isLookedFor))
+                                isLookedFor: isLookedFor()))
             } catch RecordNotWritten.removed {
                 return .sent(at: sentAt, to: recipients,
                              notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
             } catch {
-                // IT WENT, and that is said first; what failed is only the confirming
-                // of its row, which the failed save left unconfirmed.
                 return .sent(at: sentAt, to: recipients,
                              notRecorded: InvoiceMail.notRecordedYet(kind.noun, error.localizedDescription,
-                                                                     isLookedFor: isLookedFor))
+                                                                     isLookedFor: isLookedFor()))
             }
             return .sent(at: sentAt, to: recipients)
         }

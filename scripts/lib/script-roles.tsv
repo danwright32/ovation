@@ -142,6 +142,7 @@ check-ported-artifacts.sh	gated	A repo wide guard.
 check-preconditions.sh	gated	The entry point for the checks a push does not run. It is itself a check, and it runs the others.
 check-schema-registered.sh	gated	A repo wide guard.
 check-problem-kinds-raised.sh	gated	A repo wide guard.
+check-review-waits.sh	gated	Run by the push gate. Review opened on the total before a discount or a line's amount just typed, because only the times' writes were waited for (ovation#1218). This reads every file of the invoice screen and refuses work started there whose write does not go through changesBeingSaved.save(on:), unless scripts/outside-the-review-wait.tsv names it with why it changes nothing that is billed. test-review-waits.sh plants each spelling of one.
 check-review-samples-absent.sh	gated	Run by the push gate. The review sheet's samples are #if DEBUG, which is a claim nobody checks, so this reads the sample terms out of the sources and requires every one of them to be IN the Debug product and NONE in Release (ovation#318). Its own suite stages both products; on a machine that has built neither it answers CANNOT MEASURE rather than clean.
 test-one-action-word.sh	suite
 test-type-styles.sh	suite
@@ -256,6 +257,7 @@ test-measure-sent-match.sh	suite
 test-migration-stages.sh	suite
 test-motion-owner.sh	suite
 test-output-privacy.sh	suite	
+test-review-waits.sh	suite	
 test-picture-reads.sh	suite	
 test-plan-claims.sh	suite	
 test-plan-issues.sh	suite

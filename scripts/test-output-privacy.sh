@@ -33,7 +33,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "output privacy tests" 171
+harness_begin "output privacy tests" 173
 
 require_target "scripts/check-identity-leaks.sh"
 harness_temp_dir WORK
@@ -1287,6 +1287,17 @@ check "the picture reads check prints no identity from the script it refuses" \
     "$(leaks_in "$PICTURE_OUT")" "clean"
 check "and it really did refuse, so the case reached the lines that name a file" \
     "$(printf '%s' "$PICTURE_OUT" | grep -c 'REFUSED')" "1"
+
+WAITS_TREE="$WORK/waits-tree"
+mkdir -p "$WAITS_TREE/Ovation/Roster" "$WAITS_TREE/scripts"
+printf 'struct ShellView {\n    func save() { changesBeingSaved.save(on: invoice) { nil } }\n    func bill() { Task { await write("%s", at: "%s") } }\n}\n' \
+    "$CLIENT" "$VENUE" > "$WAITS_TREE/Ovation/Roster/ShellView.swift"
+printf '# nothing goes around the wait\n' > "$WAITS_TREE/scripts/outside-the-review-wait.tsv"
+WAITS_OUT="$(OVATION_REPO_ROOT="$WAITS_TREE" ./scripts/check-review-waits.sh 2>&1)"
+check "the review waits check prints no identity from the file it refuses" \
+    "$(leaks_in "$WAITS_OUT")" "clean"
+check "and it really did refuse, so the case reached the lines that name a file" \
+    "$(printf '%s' "$WAITS_OUT" | grep -c 'REFUSED')" "1"
 
 CLOCK_TREE="$WORK/clock-tree"
 mkdir -p "$CLOCK_TREE/Ovation/App" "$CLOCK_TREE/Ovation/Document"

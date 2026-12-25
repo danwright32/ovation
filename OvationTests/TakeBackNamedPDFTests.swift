@@ -333,7 +333,7 @@ struct TakeBackNamedPDFTests {
         return await InvoiceSender(modelContainer: container).resend(
             id, as: kind, render: render, message: "Hello,\n\nThe invoice again.\n\nDan", settings: settings,
             footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
-            isLookedFor: true, through: SendingRoute(sender: gmail, ready: { nil }), keepingIn: documents, clock: { answeredAt })
+            kindHasPassed: true, through: SendingRoute(sender: gmail, ready: { nil }), keepingIn: documents, clock: { answeredAt })
     }
 
     /// One page for both sends, drawn under the tax status the invoice is charged under.

@@ -638,7 +638,7 @@ final class InvoiceScreenPresenter {
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
          serviceTypes: [ServiceType]? = [], clients: [Client]? = [], documentsRoot: URL?,
          keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil,
-         firstSendFacts: FirstSendFacts = FirstSendFacts(firstSendsAreLookedFor: true)) {
+         firstSendFacts: FirstSendFacts) {
         let firstSend = FirstSend(invoice, knowing: firstSendFacts)
         self.firstSend = firstSend
         serviceTypesCouldNotBeRead = serviceTypes == nil

@@ -84,3 +84,14 @@ struct DiscountLine: View {
                    spoken: ("in force", "not in force")) { setUnit(wanted) }
     }
 }
+
+extension InvoiceScreenPresenter.DiscountEdit {
+    @MainActor var holdsReview: String? {
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        guard Hundredths.read(typed, stripping: isPercent ? "%" : "$") == nil
+            || InvoiceScreenPresenter.discountAsked(typed: typed, isPercent: isPercent) == nil
+        else { return nil }
+        return "\"\(text)\" is not a discount this invoice can take, so the review did not open."
+    }
+}

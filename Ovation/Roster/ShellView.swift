@@ -223,6 +223,13 @@ struct ShellView: View {
             waiting.newType.forget()
         }
 
+        mutating func reviewHeldBack(by refusal: String) {
+            headAnswered(refusal)
+            if refusedLine == refusal { refusedLine = nil }
+            if refusedTax == refusal { refusedTax = nil }
+            if refusedHeldMoney == refusal { refusedHeldMoney = nil }
+        }
+
         /// Why the last write was refused, or nil. A refusal here is a race (the row
         /// went, or the invoice was sent from elsewhere), because the field is not
         /// offered at all on an invoice that may not be edited. It is still SAID: a
@@ -296,7 +303,8 @@ struct ShellView: View {
     @State private var selectedInvoice: PersistentIdentifier?
     /// The review open over the invoice, or nil (ovation#42).
     @State private var openReview: InvoiceReview?
-    @State var timesBeingSaved = TimesBeingSaved()
+    @State var changesBeingSaved = ChangesBeingSaved()
+    @State var reviewsOpening: Set<PersistentIdentifier> = []
     @State private var reviewOnScreen = ReviewOnScreen<InvoiceReview>()
     @State private var saidOnTheList: String?
     @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
@@ -437,7 +445,11 @@ struct ShellView: View {
     private func tellTheWriterItWasLeft() {
         guard let held = onScreen, let writeFromScratch,
               held.presenter?.fromScratch?.clientIsChosen == false else { return }
-        Task { if let refusal = await writeFromScratch(held.id, .left) { saidOnTheList = refusal } }
+        changesBeingSaved.save(on: held.id) {
+            let refusal = await writeFromScratch(held.id, .left)
+            if let refusal { saidOnTheList = refusal }
+            return refusal
+        }
     }
 
     // MARK: the invoice on screen
@@ -489,14 +501,15 @@ struct ShellView: View {
 
     /// One change from the draft's head, written and then read back, so the head,
     /// the foot's refusal and the due date change together or not at all.
-    private func changedFromScratch(_ change: FromScratchChange) async {
-        guard let id = onScreen?.id else { return }
-        var isTheDate = false
-        if case .workDay = change { isTheDate = true }
+    private func changeFromScratch(_ change: FromScratchChange, on id: PersistentIdentifier) {
+        let isTheDate = if case .workDay = change { true } else { false }
         if isTheDate, !goesOut(\.date, on: id) { return }
-        let refusal = await writeFromScratch?(id, change)
-        landed(on: id) {
-            if isTheDate { $0.dateAnswered(refusal, fromTheHead: true) } else { $0.headAnswered(refusal) }
+        changesBeingSaved.save(on: id) {
+            let refusal = await writeFromScratch?(id, change)
+            landed(on: id) {
+                if isTheDate { $0.dateAnswered(refusal, fromTheHead: true) } else { $0.headAnswered(refusal) }
+            }
+            return refusal
         }
     }
 
@@ -520,13 +533,14 @@ struct ShellView: View {
         review(id) { refusal in landed(on: id) { $0.refusedReview = refusal } }
     }
 
-    private func reviewOnceTimesAreSaved() {
+    private func reviewOnceSaved() {
         guard let id = onScreen?.id else { return }
         DigitsKeys.leaveTheFieldBeingTypedIn()
-        guard let saving = timesBeingSaved.last(on: id) else { return }
+        let saved = changesBeingSaved.saved(on: id)
+        guard changesBeingSaved.made(on: id) > saved else { return }
         Task {
-            if let refusal = await saving.value {
-                landed(on: id) { $0.headAnswered(refusal) }
+            if let refusal = await changesBeingSaved.refusal(on: id, after: saved) {
+                landed(on: id) { $0.reviewHeldBack(by: refusal) }
             } else if onScreen?.id == id, onScreen?.presenter?.mayReview == true {
                 startReview()
             }
@@ -549,33 +563,50 @@ struct ShellView: View {
         review(id, as: kind) { refusal in landed(on: id) { $0.refusedResend = refusal } }
     }
 
+    static let mostOpenings = 3
+    static let keptChanging = "The invoice kept changing while the review was opening, so the review did not open. Press Review again."
+
     /// Opens the review of one invoice, whichever screen asked, through the one
     /// reviewer, so what is sent never depends on where the press came from.
     func review(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind? = nil,
                 correction: Bool = false, refused: @escaping (String) -> Void) {
         guard let reviewer else { return }
         DigitsKeys.leaveTheFieldBeingTypedIn()
-        let saving = timesBeingSaved.last(on: invoiceID)
+        guard reviewsOpening.insert(invoiceID).inserted else { return }
+        var counted = changesBeingSaved.saved(on: invoiceID)
         Task {
-            if let refusal = await saving?.value {
-                if onScreen?.id == invoiceID {
-                    landed(on: invoiceID) { $0.headAnswered(refusal) }
-                } else {
-                    refused(refusal)
+            defer { reviewsOpening.remove(invoiceID) }
+            for _ in 0..<Self.mostOpenings {
+                if let refusal = await changesBeingSaved.refusal(on: invoiceID, after: counted) {
+                    return holdBackTheReview(of: invoiceID, by: refusal, elsewhere: refused)
                 }
-                return
+                counted = changesBeingSaved.made(on: invoiceID)
+                let opened = correction ? await reviewer.openCorrection(invoiceID)
+                                        : await reviewer.open(invoiceID, as: kind)
+                let isUpToDate = changesBeingSaved.made(on: invoiceID) == counted
+                switch opened {
+                case .success(let review) where isUpToDate:
+                    guard openReview == nil else { return await reviewer.close(review) }
+                    reviewOnScreen.opened(review)
+                    openReview = review
+                    return readAgain()
+                case .success(let review):
+                    _ = await changesBeingSaved.refusal(on: invoiceID, after: counted)
+                    await reviewer.close(review)
+                case .failure(let refusal) where isUpToDate:
+                    return refused(refusal.sentence)
+                case .failure:
+                    break
+                }
             }
-            switch await correction ? reviewer.openCorrection(invoiceID) : reviewer.open(invoiceID, as: kind) {
-            case .success(let review):
-                reviewOnScreen.opened(review)
-                openReview = review
-                // THE NUMBER MAY HAVE BEEN TAKEN, so the invoice screen behind the
-                // sheet, when that is where it opened, is built again and shows it.
-                readAgain()
-            // The invoice screen's own refusals read it again as they are noted.
-            case .failure(let refusal): refused(refusal.sentence)
-            }
+            holdBackTheReview(of: invoiceID, by: Self.keptChanging, elsewhere: refused)
         }
+    }
+
+    private func holdBackTheReview(of invoice: PersistentIdentifier, by refusal: String,
+                                   elsewhere: (String) -> Void) {
+        guard onScreen?.id == invoice else { return elsewhere(refusal) }
+        landed(on: invoice) { $0.reviewHeldBack(by: refusal) }
     }
 
     /// Closes the review ONCE, however many routes arrive: a second press of Close,
@@ -777,7 +808,7 @@ struct ShellView: View {
 
     private func saveTime(_ shoot: PersistentIdentifier, _ edge: InvoiceScreenView.Edge,
                           _ time: ClockTime?, on invoice: PersistentIdentifier) {
-        timesBeingSaved.save(on: invoice) { await typed(shoot, edge, time, on: invoice) }
+        changesBeingSaved.save(on: invoice) { await typed(shoot, edge, time, on: invoice) }
     }
 
     private func typed(_ shoot: PersistentIdentifier, _ edge: InvoiceScreenView.Edge,
@@ -789,10 +820,13 @@ struct ShellView: View {
 
     /// The same shape for the due date: write, then re-read, so the foot and
     /// everything derived from the date change together or not at all (L14).
-    private func dated(_ due: BusinessDate) async {
-        guard let id = onScreen?.id, goesOut(\.date, on: id) else { return }
-        let refusal = await writeDueDate?(id, due)
-        landed(on: id) { $0.dateAnswered(refusal) }
+    private func saveDueDate(_ due: BusinessDate, on id: PersistentIdentifier) {
+        guard goesOut(\.date, on: id) else { return }
+        changesBeingSaved.save(on: id) {
+            let refusal = await writeDueDate?(id, due)
+            landed(on: id) { $0.dateAnswered(refusal) }
+            return refusal
+        }
     }
 
     /// ovation#510. The payment controls the invoice screen asks for, or nil where
@@ -809,7 +843,7 @@ struct ShellView: View {
                 onScreen?.refusedClearing = nil
                 onScreen?.payingIsOpen = true
             },
-            record: { entry in Task { await paid(entry) } },
+            record: { entry in record(entry, on: held.id) },
             close: {
                 onScreen?.payingIsOpen = false
                 onScreen?.refusedPayment = nil
@@ -827,22 +861,25 @@ struct ShellView: View {
     /// PAYMENT MARKED. The new payment is whatever payment entry the re-read has that
     /// the screen before it did not, found by identity (L237); a refused press finds
     /// none and opens nothing.
-    private func paid(_ entry: PaymentEntry) async {
-        guard let held = onScreen, !held.paymentIsRecording else { return }
-        let before = held.presenter?.history.entries ?? []
+    private func record(_ entry: PaymentEntry, on invoice: PersistentIdentifier) {
+        guard let held = onScreen, held.id == invoice, !held.paymentIsRecording else { return }
         onScreen?.paymentIsRecording = true
-        let refusal = await writePayment?(held.id, entry)
-        landed(on: held.id) { now in
-            now.paymentIsRecording = false
-            now.refusedPayment = refusal
-            guard refusal == nil else { return }
-            now.payingIsOpen = false
-            let recorded = InvoiceHistory.newlyRecorded(
-                before: before, after: now.presenter?.history.entries ?? [])
-            if !recorded.isEmpty {
-                now.historyMarks = recorded
-                now.historyIsOpen = true
+        changesBeingSaved.save(on: invoice) {
+            let before = onScreen?.presenter?.history.entries ?? []
+            let refusal = await writePayment?(invoice, entry)
+            landed(on: invoice) { now in
+                now.paymentIsRecording = false
+                now.refusedPayment = refusal
+                guard refusal == nil else { return }
+                now.payingIsOpen = false
+                let recorded = InvoiceHistory.newlyRecorded(
+                    before: before, after: now.presenter?.history.entries ?? [])
+                if !recorded.isEmpty {
+                    now.historyMarks = recorded
+                    now.historyIsOpen = true
+                }
             }
+            return refusal
         }
     }
 
@@ -891,17 +928,20 @@ struct ShellView: View {
         guard writeHeldMoney != nil else { return nil }
         return InvoiceScreenView.HeldMoneyControls(
             refused: held.refusedHeldMoney,
-            apply: { invoice in Task { await movedHeldMoney(invoice, .apply) } },
-            remove: { invoice in Task { await movedHeldMoney(invoice, .remove) } })
+            apply: { invoice in moveHeldMoney(invoice, .apply) },
+            remove: { invoice in moveHeldMoney(invoice, .remove) })
     }
 
     /// Puts held money on or takes it off, then re-reads the invoice, so the held
     /// money line, Outstanding, the foot and the sheet's starting amount all
     /// change together or not at all (L14).
-    private func movedHeldMoney(_ invoice: PersistentIdentifier, _ change: HeldMoneyChange) async {
+    private func moveHeldMoney(_ invoice: PersistentIdentifier, _ change: HeldMoneyChange) {
         let id = onScreen?.id
-        let refusal = await writeHeldMoney?(invoice, change)
-        landed(on: id) { $0.refusedHeldMoney = refusal }
+        changesBeingSaved.save(on: id ?? invoice) {
+            let refusal = await writeHeldMoney?(invoice, change)
+            landed(on: id) { $0.refusedHeldMoney = refusal }
+            return refusal
+        }
     }
 
     /// The deposit panel's controls, for Delete this draft or for canceling a
@@ -913,12 +953,11 @@ struct ShellView: View {
             isOpen: held.deletingIsOpen, isDeleting: held.deletionIsRunning,
             refused: held.refusedDeletion,
             delete: { money in
-                Task {
-                    if held.depositPanelCancels {
-                        await cancelledSettlingTheDeposit(money)
-                    } else {
-                        await deleted(money)
-                    }
+                guard onScreen?.id == held.id, onScreen?.deletionIsRunning == false else { return }
+                onScreen?.deletionIsRunning = true
+                changesBeingSaved.save(on: held.id) {
+                    held.depositPanelCancels ? await cancelledSettlingTheDeposit(money, on: held.id)
+                                             : await deleted(money, on: held.id)
                 }
             },
             close: { closeTheDeletePanel() },
@@ -930,11 +969,11 @@ struct ShellView: View {
     /// deposit, then reads it again, so the band, the foot and the menu all say it
     /// was cancelled. A refusal stays on the panel, beside the button it answers,
     /// as a delete's does.
-    private func cancelledSettlingTheDeposit(_ money: CancelledInvoiceMoney?) async {
-        guard let write = writeCancellation, let held = onScreen, !held.deletionIsRunning else { return }
-        onScreen?.deletionIsRunning = true
-        let outcome = await write(held.id, .cancelSettlingTheDeposit(money))
-        guard onScreen?.id == held.id else { return }
+    private func cancelledSettlingTheDeposit(_ money: CancelledInvoiceMoney?,
+                                             on invoice: PersistentIdentifier) async -> String? {
+        guard let write = writeCancellation else { return nil }
+        let outcome = await write(invoice, .cancelSettlingTheDeposit(money))
+        guard onScreen?.id == invoice else { return outcome.refusal }
         onScreen?.deletionIsRunning = false
         switch outcome {
         case .cancelled, .redrafted:
@@ -946,25 +985,25 @@ struct ShellView: View {
             onScreen?.refusedDeletion = sentence
             onScreen?.deletionWasRefused = true
         }
+        return outcome.refusal
     }
 
     /// Deletes the draft on screen, then leaves it for the list, where a deleted
     /// draft is not drawn. A refusal stays on the panel, beside the button it
     /// answers, and the invoice stays open under it.
-    private func deleted(_ money: CancelledInvoiceMoney?) async {
-        guard let held = onScreen, !held.deletionIsRunning else { return }
-        onScreen?.deletionIsRunning = true
-        let refusal = await writeDeletion?(held.id, money)
+    private func deleted(_ money: CancelledInvoiceMoney?, on invoice: PersistentIdentifier) async -> String? {
+        let refusal = await writeDeletion?(invoice, money)
         // The draft can be left while the delete is in flight, and what the write
         // said is then about an invoice that is no longer on screen.
-        guard onScreen?.id == held.id else { return }
+        guard onScreen?.id == invoice else { return refusal }
         guard let refusal else {
             leaveTheInvoice()
-            return
+            return nil
         }
         onScreen?.deletionIsRunning = false
         onScreen?.refusedDeletion = refusal
         onScreen?.deletionWasRefused = true
+        return refusal
     }
 
     /// Keep it, Escape and a click outside the panel.
@@ -1018,19 +1057,23 @@ struct ShellView: View {
     /// together or not at all (L14). This is the one write on this screen that
     /// changes a fact about the CLIENT, so everything derived from it moves at
     /// once and none of it is edited in place.
-    private func answered(_ client: PersistentIdentifier, _ status: TaxStatus) async {
-        let id = onScreen?.id
-        let refusal = await writeTaxStatus?(client, status)
-        landed(on: id) { $0.refusedTax = refusal }
+    private func answerTax(_ client: PersistentIdentifier, _ status: TaxStatus, on id: PersistentIdentifier) {
+        changesBeingSaved.save(on: id) {
+            let refusal = await writeTaxStatus?(client, status)
+            landed(on: id) { $0.refusedTax = refusal }
+            return refusal
+        }
     }
 
     /// The same shape again for a line: write, then re-read, so the row, the
     /// money block and the Review refusal all change together or not at all
     /// (L14).
-    private func lined(_ type: PersistentIdentifier, _ amount: Money) async {
-        guard let id = onScreen?.id else { return }
-        let refusal = await writeLine?(id, type, amount)
-        landed(on: id) { $0.linesAnswered(refusal) }
+    private func addLine(_ type: PersistentIdentifier, _ amount: Money, on id: PersistentIdentifier) {
+        changesBeingSaved.save(on: id) {
+            let refusal = await writeLine?(id, type, amount)
+            landed(on: id) { $0.linesAnswered(refusal) }
+            return refusal
+        }
     }
 
     /// And for a new service type, which changes what the list offers rather
@@ -1050,21 +1093,26 @@ struct ShellView: View {
     /// is open when the write lands. The menu presses on the invoice it was
     /// describing, and using the screen's own id instead would act on a
     /// different one if it had changed in between (L166).
-    private func discounted(_ invoice: PersistentIdentifier, _ discount: Discount?) async {
-        let refusal = await writeDiscount?(invoice, discount)
-        landed(on: invoice) {
-            $0.linesAnswered(refusal)
-            $0.discountSettled += 1
+    private func setDiscount(_ discount: Discount?, on invoice: PersistentIdentifier) {
+        changesBeingSaved.save(on: invoice) {
+            let refusal = await writeDiscount?(invoice, discount)
+            landed(on: invoice) {
+                $0.linesAnswered(refusal)
+                $0.discountSettled += 1
+            }
+            return refusal
         }
     }
 
     /// The same shape again for the referral credit, which moves the client's
     /// balance as well as the invoice, so BOTH surfaces showing either have to be
     /// rebuilt from the store rather than from what this thought it wrote (L14).
-    private func creditChanged(_ invoice: PersistentIdentifier,
-                               _ change: ReferralCreditChange) async {
-        let refusal = await writeReferralCredit?(invoice, change)
-        landed(on: invoice) { $0.linesAnswered(refusal) }
+    private func changeCredit(_ invoice: PersistentIdentifier, _ change: ReferralCreditChange) {
+        changesBeingSaved.save(on: invoice) {
+            let refusal = await writeReferralCredit?(invoice, change)
+            landed(on: invoice) { $0.linesAnswered(refusal) }
+            return refusal
+        }
     }
 
     /// Tells the Edit menu what it is looking at.
@@ -1079,17 +1127,17 @@ struct ShellView: View {
         // store and leave the invoice on screen describing what it used to be
         // (L14).
         edits?.addDiscount = writeDiscount == nil ? nil : { invoice, discount in
-            Task { await discounted(invoice, discount) }
+            setDiscount(discount, on: invoice)
         }
         // PUBLISHED IN THE SAME BREATH AS THE REST, which is what stops the menu
         // describing an invoice it cannot act on: this function is the only place
         // that says what is open, so an entry whose action was set anywhere else
         // would go stale the first time the screen changed (L14).
         edits?.applyReferralCredit = writeReferralCredit == nil ? nil : { invoice in
-            Task { await creditChanged(invoice, .apply) }
+            changeCredit(invoice, .apply)
         }
         edits?.removeReferralCredit = writeReferralCredit == nil ? nil : { invoice in
-            Task { await creditChanged(invoice, .remove) }
+            changeCredit(invoice, .remove)
         }
         // ASKED ABOUT THE INVOICE THE MENU WAS DESCRIBING, and opened only while
         // that is still the one on screen, so the panel never asks about a
@@ -1117,7 +1165,7 @@ struct ShellView: View {
     }
 
     private var openingTheCorrection: ((PersistentIdentifier) -> Void)? {
-        writeCorrection == nil ? nil : { invoice in Task { await corrected(invoice, .open) } }
+        writeCorrection == nil ? nil : { invoice in correct(invoice, .open) }
     }
 
     /// The foot's copies of the menu's entries, aimed at the invoice on screen.
@@ -1195,7 +1243,7 @@ struct ShellView: View {
             onScreen?.cancelAsking = nil
         case .write(let choice):
             onScreen?.cancelAsking = asking
-            Task { await cancelled(asking.invoice, choice) }
+            changesBeingSaved.save(on: asking.invoice) { await cancelled(asking.invoice, choice) }
         }
     }
 
@@ -1204,15 +1252,15 @@ struct ShellView: View {
     ///
     /// A REDRAFT OPENS THE DRAFT IT MADE, in place of the invoice it cancelled,
     /// which is the whole of the one step: the mistake is corrected on the draft.
-    private func cancelled(_ invoice: PersistentIdentifier, _ choice: CancelInvoice.Choice) async {
-        guard let write = writeCancellation else { return }
+    private func cancelled(_ invoice: PersistentIdentifier, _ choice: CancelInvoice.Choice) async -> String? {
+        guard let write = writeCancellation else { return nil }
         let outcome = await write(invoice, choice)
         guard let held = onScreen, var asking = held.cancelAsking, asking.invoice == invoice else {
             // The panel is gone, so there is nowhere to say it; the screen still
             // has to stop describing the invoice as it was.
             readAgain()
             publishWhatIsOpen()
-            return
+            return outcome.refusal
         }
         switch asking.finished(outcome) {
         case .stay:
@@ -1225,6 +1273,7 @@ struct ShellView: View {
             // It takes the invoice's place, and so where that was opened from.
             show((draft, held.origin))
         }
+        return outcome.refusal
     }
 
     // MARK: deleting a test invoice (ovation#1017)
@@ -1250,7 +1299,7 @@ struct ShellView: View {
             onScreen?.testDeletionAsking = nil
         case .write:
             onScreen?.testDeletionAsking = asking
-            Task { await deletedTheTest(asking.invoice) }
+            changesBeingSaved.save(on: asking.invoice) { await deletedTheTest(asking.invoice) }
         }
     }
 
@@ -1259,8 +1308,8 @@ struct ShellView: View {
     /// being no invoice left to say it over, and not said where it lands on the
     /// roster, which has no place for it. A refusal stays in the panel, over the
     /// invoice read again.
-    private func deletedTheTest(_ invoice: PersistentIdentifier) async {
-        guard let write = writeTestInvoiceDeletion else { return }
+    private func deletedTheTest(_ invoice: PersistentIdentifier) async -> String? {
+        guard let write = writeTestInvoiceDeletion else { return nil }
         let outcome = await write(invoice)
         guard var asking = onScreen?.testDeletionAsking, asking.invoice == invoice else {
             // The panel is gone, so a refusal has nowhere to be said. A delete that
@@ -1268,7 +1317,7 @@ struct ShellView: View {
             readAgain()
             publishWhatIsOpen()
             if case .deleted(let said) = outcome, onScreen == nil { sayWhereItLanded(said) }
-            return
+            return outcome.refusal
         }
         switch asking.finished(outcome) {
         case .stay:
@@ -1279,6 +1328,7 @@ struct ShellView: View {
             leaveTheInvoice()
             sayWhereItLanded(said)
         }
+        return outcome.refusal
     }
 
     /// Says what leaving an invoice did on the screen the window landed on, so it
@@ -1340,36 +1390,36 @@ struct ShellView: View {
                         saveTime(shoot, edge, time, on: held.id)
                     },
                     setDueDate: writeDueDate == nil ? nil : { due in
-                        Task { await dated(due) }
+                        saveDueDate(due, on: held.id)
                     },
                     waiting: held.waiting,
                     forgetRefusal: { onScreen?.waiting[keyPath: $0].forget() },
                     refused: held.refusedWrite,
                     changeFromScratch: writeFromScratch == nil ? nil : { change in
-                        Task { await changedFromScratch(change) }
+                        changeFromScratch(change, on: held.id)
                     },
                     // The rail's own move to Clients, so the two cannot differ.
                     openClients: { shell.go(to: .clients) },
                     answerTax: writeTaxStatus == nil ? nil : { client, status in
-                        Task { await answered(client, status) }
+                        answerTax(client, status, on: held.id)
                     },
                     refusedTax: held.refusedTax,
                     addLine: writeLine == nil ? nil : { type, amount in
-                        Task { await lined(type, amount) }
+                        addLine(type, amount, on: held.id)
                     },
                     createType: writeServiceType == nil ? nil : { name, usual in
                         Task { await madeType(name, usual) }
                     },
                     refusedLine: held.refusedLine,
                     setDiscount: writeDiscount == nil ? nil : { discount in
-                        Task { await discounted(held.id, discount) }
+                        setDiscount(discount, on: held.id)
                     },
                     discountSettled: held.discountSettled,
                     payment: paymentControls(for: held),
                     heldMoney: heldMoneyControls(for: held),
                     deletion: deletionControls(for: held),
                     review: reviewer == nil ? nil : { startReview() },
-                    reviewOnceTimesAreSaved: reviewOnceTimesAreSaved,
+                    reviewOnceSaved: reviewOnceSaved,
                     refusedReview: held.refusedReview,
                     resend: reviewer == nil ? nil : { kind in startResend(kind) },
                     refusedResend: held.refusedResend,

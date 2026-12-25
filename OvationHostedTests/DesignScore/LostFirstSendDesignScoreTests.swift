@@ -223,7 +223,7 @@ struct LostFirstSendDesignScoreTests {
 
     private static func problems(_ world: World, at now: Date) async -> [Problem] {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
-        await UnconfirmedSends(read: UnconfirmedSends.reading(world.container), problems: problems, now: { now }).pass()
+        await UnconfirmedSends(read: UnconfirmedSends.reading(world.container, sentMatch: .allPassed), problems: problems, now: { now }).pass()
         return problems.open
     }
 
@@ -342,7 +342,7 @@ struct LostFirstSendDesignScoreTests {
             texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
             buttons = drawn.findAll(ViewType.Button.self).compactMap { try? $0.labelView().text().string() }
             fields = drawn.findAll(ViewType.TextField.self).count
-            times = drawn.findAll(ViewType.DatePicker.self).count + buttons.filter { $0 == "Not given" }.count
+            times = drawn.findAll(TimeDigitsField.self).count + buttons.filter { $0 == "Not given" }.count
         }
 
         func follows(_ label: String, _ value: String) -> Bool {

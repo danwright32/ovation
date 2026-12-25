@@ -72,7 +72,7 @@ struct EditAndResendSent {
             (try? $0.accessibilityIdentifier()) == InvoiceScreenView.correctionBandID
         }).isEmpty
         let editing = buttons.filter { ["Change", "Remove", "Add a line"].contains($0) }
-        let fields = drawn.findAll(ViewType.DatePicker.self).count
+        let fields = drawn.findAll(TimeDigitsField.self).count
         let owed = texts.firstIndex(of: "Outstanding").map { Array(texts[$0...].prefix(2)) }
         let lastRow = view.presenter.money.last.map { [$0.label, $0.value] }
         let laid = InvoiceFootAndHistoryViewTests.footLaid(of: view, at: width)

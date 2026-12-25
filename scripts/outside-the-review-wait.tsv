@@ -1,0 +1,11 @@
+# Work the invoice screen starts that Review does not wait for, because it changes nothing the invoice bills (ovation#1218).
+# Three tab separated columns: file, what is awaited, why Review need not wait for it.
+Ovation/Invoices/HeldMoneyPass.swift	pass	Looks for held money to place across every invoice, from the app and not from a press on one invoice's screen.
+Ovation/Invoices/NewInvoiceCommand.swift	FromScratchDrafter	Makes a new draft, which has no review until it is on screen.
+Ovation/Roster/ShellView.swift	changesBeingSaved.refusal	Is the wait itself, asked by Review.
+Ovation/Roster/ShellView.swift	reviewer.open	Is Review opening, which happens once the wait is over.
+Ovation/Roster/ShellView.swift	reviewer.openCorrection	Is a correction's Review opening, which happens once the wait is over.
+Ovation/Roster/ShellView.swift	reviewer.close	Closes a review and gives back a number it took, which is no part of what is billed.
+Ovation/Roster/ShellView.swift	cleared	Marks a check already recorded as cleared, which changes neither the total nor what is owed.
+Ovation/Roster/ShellView.swift	madeType	Adds a service type to the list, which puts nothing on any invoice until a line uses it.
+Ovation/Roster/ShellView.swift	presenter.keptPDFs.press	Opens a PDF already sent, which writes nothing.

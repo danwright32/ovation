@@ -222,6 +222,7 @@ struct EditAndResendDesignScoreTests {
             heldMoney: .init(apply: { _ in }, remove: { _ in }),
             deletion: .init(delete: { _ in }, close: {}),
             review: {},
+            reviewOnceSaved: {},
             resend: { _ in },
             menuActions: [.editAndResend: {}, .cancel: {}],
             history: .init(isOpen: historyIsOpen, marked: [], toggle: {}, openPDF: { _ in }),
@@ -230,7 +231,9 @@ struct EditAndResendDesignScoreTests {
                 change: { _ in }, askToDiscard: {}, review: {},
                 askWentOut: {}, askDidNotGoOut: {}, askToRemoveShoot: { _ in }),
             editingDraft: presenter.correction != nil || !presenter.mayEdit ? nil : .init(
-                change: { _ in }, askToRemoveShoot: { _, _ in }))
+                change: { _ in }, askToRemoveShoot: { _, _ in }),
+            markUnsent: {},
+            now: { .distantPast })
     }
 
     private static let leftOut: Set<String> = ["refused", "refusedTax", "refusedLine", "refusedReview", "refusedResend", "asking"]
@@ -738,7 +741,7 @@ struct EditAndResendDesignScoreTests {
         for sent in [now.sent.screen, now.neitherOpens.screen] {
             #expect(Self.notHanded(to: Self.screen(sent)) == Self.leftOut.union(["correcting", "editingDraft"]))
         }
-        let times = try Self.screen(now.draft).inspect().findAll(ViewType.DatePicker.self).count
+        let times = try Self.screen(now.draft).inspect().findAll(TimeDigitsField.self).count
         #expect(times == 4, "the draft's two shoots are drawn with \(times) time fields, not a start and an end each")
     }
 

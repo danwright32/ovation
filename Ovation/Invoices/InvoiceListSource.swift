@@ -309,17 +309,18 @@ final class InvoiceListSource {
             // EACH OF THE SCREEN'S READS SETTLES ITS OWN NOTICE when it works. The list
             // is read again only when the store is written, so a screen opening is
             // often the first evidence the store gives up its rows again.
-            var firstSend = InvoiceScreenPresenter.FirstSendFacts(
-                underWay: sendsUnderWay.invoices, firstSendsAreLookedFor: sentMatch.passed.contains(.firstSend))
+            let firstSend: InvoiceScreenPresenter.FirstSendFacts
             let invoice: Invoice
             do {
                 let read = try readInvoices(reader)
-                firstSend.numbersShared = read.numbersSharedByOpenInvoices
                 settle(Self.invoiceSubject, because: "the invoice was read")
                 guard let found = read.first(where: { $0.persistentModelID == id }) else { return nil }
                 invoice = found
-                firstSend.foundNotRecordedAt = problems.open.foundNotRecorded(.invoice, for: found.id)
-                firstSend.correctionFoundNotRecordedAt = problems.open.foundNotRecorded(.correction, for: found.id)
+                firstSend = InvoiceScreenPresenter.FirstSendFacts(
+                    numbersShared: read.numbersSharedByOpenInvoices, underWay: sendsUnderWay.invoices,
+                    foundNotRecordedAt: problems.open.foundNotRecorded(.invoice, for: found.id),
+                    correctionFoundNotRecordedAt: problems.open.foundNotRecorded(.correction, for: found.id),
+                    firstSendsAreLookedFor: sentMatch.passed.contains(.firstSend))
             } catch {
                 _ = problems.raise(
                     kind: .invoicesUnreadable,

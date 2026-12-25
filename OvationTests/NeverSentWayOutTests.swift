@@ -12,7 +12,7 @@ struct NeverSentWayOutTests {
     /// on the state the walk ends in, first with no answer about money, which a
     /// deposit must refuse, then with the answer the panel would hand over, and the
     /// invoice must then be closed with nothing standing against it.
-    @Test("no never sent invoice is left with no way out of the list, but for the one state that waits on Dan")
+    @Test("no never sent invoice is left with no way out of the list, but for the one held between two sends that charged differently")
     func everyNeverSentStateHasAWayOut() async throws {
         let world = try World()
         var stranded: [String] = []
@@ -33,7 +33,7 @@ struct NeverSentWayOutTests {
         #expect(closed == State.neverSent.count)
     }
 
-    @Test("the one state with no way out, which waits on Dan: an invoice Gmail shows went out as one of two sends that charged differently")
+    @Test("the one state with no way out yet: an invoice Gmail shows went out as one of two sends that charged differently")
     func theOneStateWithNoWayOut() async throws {
         let world = try await HeldAsSentTests.World()
         _ = try await InvoiceLineWriter(modelContainer: world.container)

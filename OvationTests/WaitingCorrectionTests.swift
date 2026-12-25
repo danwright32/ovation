@@ -54,7 +54,7 @@ struct WaitingCorrectionTests {
     }
 
     private static func pass(over world: CorrectionWorld, problems: ProblemsStore, at now: Date) async {
-        await UnconfirmedSends(read: UnconfirmedSends.reading(world.container),
+        await UnconfirmedSends(read: UnconfirmedSends.reading(world.container, sentMatch: .allPassed),
                                      problems: problems, now: { now })
             .pass()
     }
@@ -274,7 +274,7 @@ struct WaitingCorrectionTests {
         try Self.unconfirmed(world, since: CorrectionWorld.now, lookedFor: true)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let later = CorrectionWorld.now.addingTimeInterval(7_200)
-        let watching = UnconfirmedSends(over: world.container, problems: problems, now: { later },
+        let watching = UnconfirmedSends(over: world.container, problems: problems, sentMatch: .allPassed, now: { later },
                                               sleep: { _ in try await Task.sleep(for: .seconds(86_400)) })
         defer { watching.stop() }
         try await Self.until { !Self.unconfirmedProblems(problems).isEmpty }
@@ -292,7 +292,7 @@ struct WaitingCorrectionTests {
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let clock = ManualClock(handed.addingTimeInterval(600))
         let asked = SleepsAsked()
-        let watching = UnconfirmedSends(over: world.container, problems: problems, now: { clock.now },
+        let watching = UnconfirmedSends(over: world.container, problems: problems, sentMatch: .allPassed, now: { clock.now },
                                               sleep: { duration in
                                                   await asked.add(duration)
                                                   guard clock.now < handed.addingTimeInterval(3_600) else {
