@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "hosted time limit tests" 33
+harness_begin "hosted time limit tests" 36
 
 TARGET="scripts/check-hosted-time-limits.sh"
 require_target "$TARGET"
@@ -105,6 +105,28 @@ STATUS=$?
 check "a limit written in a comment does not count" "$STATUS" "1"
 check "and the suite is named" "$(says "$OUT" "ProseTests.swift:3 ProseTests")" "yes"
 check "and a type naming @Test only in a comment or string is not a suite" "$(says "$OUT" "Quiet")" "no"
+
+ROOT="$(stage pattern)"
+add "$ROOT" "PatternTests.swift" 'import Testing
+@Suite(.timeLimit(.minutes(1)))
+struct PatternTests {
+    @Test func reads() { let half = (4 / 2) / 1; _ = "a".matches(of: /\.word \{([^}]*)\}/).map(\.1) }
+    @Test func after() {}
+}'
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a closing brace in a search pattern does not end the suite early" "$STATUS" "0"
+
+add "$ROOT" "PatternTests.swift" 'import Testing
+@Suite(.timeLimit(.minutes(1)))
+struct PatternTests {
+    @Test func reads() { _ = "a".firstMatch(of: /\{/) }
+}
+struct BareBelowTests { @Test func hangs() async {} }'
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "an opening brace in a search pattern does not hide a bare suite below it" "$STATUS" "1"
+check "and the bare one is named" "$(says "$OUT" "PatternTests.swift:6 BareBelowTests")" "yes"
 
 # ---------------------------------------------------------------------------
 # 5. A LIMIT ON EVERY TEST is the same protection, and one test without it is not.
