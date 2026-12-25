@@ -2,7 +2,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "type style check tests" 106
+harness_begin "type style check tests" 114
 
 TARGET="scripts/check-type-styles.sh"
 require_target "$TARGET"
@@ -121,6 +121,33 @@ check "a style chosen by a call of two values is a style and nothing more" \
     "$(refused_for 'Text(words).typeFace(style(of: row, at: index))' "a line height set by hand")" "passed (0)"
 check "a layout naming the space between its own rows is not a line set by hand" \
     "$(refused_for 'WordFlow(wordSpacing: 4, lineSpacing: 2) { words }' "a line height set by hand")" "passed (0)"
+
+check "a line height typed beside a face's line is refused" \
+    "$(refused_for 'Text(words).designLine(18, of: style.faceLine)' "a line height set by hand")" "refused"
+check "and so is one whose call is left open at the end of its line" \
+    "$(refused_for 'Text(words).designLine(' "a line height set by hand")" "refused"
+check "and so is one written inside a view with no dot before it" \
+    "$(refused_for 'var body: some View { designLine(size * 1.2, of: face) }' "a line height set by hand")" "refused"
+check "and so is one worked out by a call" \
+    "$(refused_for 'Text(words).designLine(max(16, 18), of: face)' "a line height set by hand")" "refused"
+check "a style's own line given to words already in its font is the list's line" \
+    "$(refused_for 'Text(words).designLine(.body.strong(if: on))' "a line height set by hand")" "passed (0)"
+
+signature_line() {
+    local root out status
+    root="$(stage signature)"
+    printf 'Text(words).designLine(%s,\n    of: OvationType.signatureLine(size: tallestText))\n' "$2" \
+        > "$root/Ovation/$1"
+    out="$(run_check "$root")"
+    status=$?
+    if [ "$status" -eq 1 ] && grep -qF -- "$1:1  a line height set by hand" <<< "$out"; then echo refused; else echo "passed ($status)"; fi
+}
+check "the signature's line, worked out from its own tallest words, passes" \
+    "$(signature_line Document/ReviewSignatureView.swift 'tallestText * SignatureDrawing.lineHeight')" "passed (0)"
+check "a height typed by hand in the signature's file is refused" \
+    "$(signature_line Document/ReviewSignatureView.swift '18')" "refused"
+check "the signature's line worked out in any other file is refused" \
+    "$(signature_line Invoices/InvoiceListView.swift 'tallestText * SignatureDrawing.lineHeight')" "refused"
 
 ROOT="$(stage line)"
 printf 'extension View { func designLine(_ extra: CGFloat) -> some View { lineSpacing(extra) } }\n' \

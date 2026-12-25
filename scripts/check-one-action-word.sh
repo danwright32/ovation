@@ -22,9 +22,12 @@
 # but by what it cannot do without: `.underline(`, or a text renderer, one of which
 # a hand rolled copy has to declare in order to look the same (ovation#969).
 #
-# THE LIST OF ALLOWED SITES IS ONE FILE and it is not empty: `ActionWord.swift`
-# itself. A guard whose allowed list is empty is one nobody would notice had
-# stopped matching anything (L98).
+# ONE FILE IS ALLOWED ALL OF IT, `ActionWord.swift` itself, so the list is not
+# empty: a guard whose allowed list is empty is one nobody would notice had
+# stopped matching anything (L98). `DesignLine.swift` is allowed a part of it: a
+# text renderer, because a tight heading's letters are drawn past their line
+# (ovation#1189), and only while the file fills and strokes nothing. An underline
+# there is refused as anywhere else.
 set -uo pipefail
 
 # The tree to judge, overridable so the suite can drive this over a STAGED tree

@@ -5,6 +5,7 @@ REPO_ROOT="${OVATION_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 LIST="Ovation/Roster/OvationType.swift"
 PDF="Ovation/Document/InvoicePDF.swift"
 LINE="Ovation/Roster/DesignLine.swift"
+SIGNATURE="Ovation/Document/ReviewSignatureView.swift"
 
 cd "$REPO_ROOT" || exit 1
 
@@ -47,7 +48,7 @@ if [ -z "$FILES" ]; then
 fi
 COUNT="$(printf '%s\n' "$FILES" | wc -l | tr -d ' ')" || broke "count the Swift files under Ovation/" "wc or tr" "$?"
 
-FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v pdf="$PDF" -v lines="$LINE" '
+FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v pdf="$PDF" -v lines="$LINE" -v signature="$SIGNATURE" '
     function flag(kind) { printf "    %s:%d  %s\n", FILENAME, FNR, kind }
     FILENAME == list || FILENAME == pdf { next }
     {
@@ -62,6 +63,10 @@ FOUND="$(printf '%s\n' "$FILES" | tr '\n' '\0' | xargs -0 awk -v list="$LIST" -v
         gsub(/\.font = style\.font[ \t]*$/, "", rest)
         if (FILENAME != lines && line ~ /\.(lineSpacing|lineHeight)\(|\\\.(lineSpacing|lineHeight)([^A-Za-z0-9_]|$)/) flag("a line height set by hand")
         if (line ~ /\.(typeFace|typeStyle)\(([^()]|\([^()]*\))*,/) flag("a line height set by hand")
+        pitched = line
+        gsub(/designLine\(([^(),]|\([^()]*\))*\)/, "", pitched)
+        if (FILENAME == signature) sub(/\.designLine\(tallestText \* SignatureDrawing\.lineHeight,[ \t]*$/, "", pitched)
+        if (FILENAME != lines && pitched ~ /(^|[^A-Za-z0-9_])designLine\(/) flag("a line height set by hand")
         if (line ~ /\.system\(/) flag("a system font")
         else if (line ~ /NSFont/) flag("an AppKit font")
         else if (line ~ /CTFont/) flag("a Core Text font")
