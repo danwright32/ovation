@@ -29,6 +29,12 @@ struct ActionDestinationTests {
         #expect(InvoiceListPresenter.cardLine(for: word) == nil)
     }
 
+    @Test("Which one went? goes to the invoice, and the word alone is not counted, as Did it go? is not")
+    func whichOneWentGoesToTheInvoice() {
+        #expect(InvoiceListPresenter.Action.destination(of: "Which one went?", onADraftFromScratch: false) == .theInvoiceScreen)
+        #expect(InvoiceListPresenter.cardLine(for: "Which one went?") == nil)
+    }
+
     /// ovation#517. SEND OPENS THE REVIEW SHEET over that invoice, the same sheet
     /// the invoice screen's Review opens, so what is sent never depends on where
     /// the press came from.
@@ -57,7 +63,8 @@ struct ActionDestinationTests {
     func everyotherWordHasNowhereToGo() {
         let live = [InvoiceListPresenter.Action.addHours, InvoiceListPresenter.Action.addALine,
                     InvoiceListPresenter.Action.send, InvoiceListPresenter.Action.remind,
-                    InvoiceListPresenter.Action.review, InvoiceListPresenter.Action.didItGo]
+                    InvoiceListPresenter.Action.review, InvoiceListPresenter.Action.didItGo,
+                    "Which one went?"]
         let expected = Set(InvoiceListPresenter.Action.all).subtracting(live)
 
         let nowhere = Set(InvoiceListPresenter.Action.all
@@ -103,7 +110,7 @@ struct ActionDestinationTests {
         #expect(InvoiceListPresenter.Action.all == [
             "Send", "Remind", "Mark cleared",
             "Use it here", "Add date", "Add hours", "Add tax status", "Add a line",
-            "Choose", "Review", "Did it go?",
+            "Choose", "Review", "Did it go?", "Which one went?",
         ])
     }
 

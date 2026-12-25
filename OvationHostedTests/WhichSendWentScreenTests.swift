@@ -171,6 +171,23 @@ struct WhichSendWentScreenTests {
         }
     }
 
+    @Test("the list's row asks Which one went?, says it to a screen reader, and pressing it opens the invoice")
+    func theRowOpensTheInvoice() async throws {
+        try await WhichSendWentDesignScoreTests.withDocuments { documents in
+            let shown = try Self.show(documents: documents)
+            defer { ViewHosting.expel() }
+
+            try await shown.shell.inspection.inspect { view in
+                let list = try view.find(InvoiceListView.self)
+                let row = try #require(try list.actualView().presenter.bands.flatMap(\.rows).first)
+                #expect(InvoiceListView.spoken(row).hasSuffix("invoice 1042, 691.36, Which one went?"))
+                try list.find(button: "Which one went?").tap()
+            }
+            let seen = try await Self.wait(in: shown.shell) { $0.isOpen }
+            #expect(seen.buttons.contains(Self.word))
+        }
+    }
+
     @Test("Open PDF opens that send's own page")
     func openPDFOpensThatSends() async throws {
         try await WhichSendWentDesignScoreTests.withDocuments { documents in

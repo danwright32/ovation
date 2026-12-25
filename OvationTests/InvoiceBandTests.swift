@@ -53,7 +53,7 @@ struct InvoiceBandTests {
         InvoiceBand.today - InvoiceBand.checkIsLateAfterDays + 1, Int.min,
     ]
 
-    /// Every combination of the seven facts a band is allowed to read.
+    /// Every combination of the eight facts a band is allowed to read.
     private static var everyStanding: [InvoiceStanding] {
         var all: [InvoiceStanding] = []
         for ending in endings {
@@ -69,12 +69,14 @@ struct InvoiceBandTests {
                                 // across every other fact.
                                 for unreadable in [false, true] {
                                     for checkDay in checkDays {
-                                        all.append(InvoiceStanding(
-                                            ending: ending, sent: sent, shootDay: shootDay,
-                                            dueDay: dueDay, money: money,
-                                            couldSettleMoreThanOne: couldSettle,
-                                            datesCouldNotBeRead: unreadable,
-                                            checkRecordedDay: checkDay))
+                                        for asks in [false, true] {
+                                            all.append(InvoiceStanding(
+                                                ending: ending, sent: sent, shootDay: shootDay,
+                                                dueDay: dueDay, money: money,
+                                                couldSettleMoreThanOne: couldSettle,
+                                                datesCouldNotBeRead: unreadable,
+                                                checkRecordedDay: checkDay, asksWhichSendWent: asks))
+                                        }
                                     }
                                 }
                             }
@@ -107,7 +109,8 @@ struct InvoiceBandTests {
         let place = it.couldSettleMoreThanOne ? ", could settle more than one" : ""
         let unread = it.datesCouldNotBeRead ? ", DATES WOULD NOT READ" : ""
         let check = it.checkRecordedDay.map { ", check recorded on day \($0)" } ?? ""
-        return "\(ending), \(sent), \(shoot), \(due), \(it.money)\(place)\(unread)\(check)"
+        let which = it.asksWhichSendWent ? ", asks which send went" : ""
+        return "\(ending), \(sent), \(shoot), \(due), \(it.money)\(place)\(unread)\(check)\(which)"
     }
 
     // MARK: the property

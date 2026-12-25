@@ -113,6 +113,30 @@ struct WhichSendWentTests {
         #expect(try two.world.invoice().everySentMessageRow.count == 1)
     }
 
+    @Test("the invoice list asks Which one went? as soon as the look finds the email, and stops once Dan has said")
+    func theListAsksUntilHeSays() async throws {
+        let two = try await TwoSends(looked: false)
+        let source = InvoiceListSource(over: two.world.container, problems: two.problems, sendsUnderWay: SendsUnderWay(),
+                                       sentMatch: .allPassed, now: { Self.pressedAt })
+        defer { source.stop() }
+        let id = two.world.id
+        func word() -> String? { source.list?.bands.flatMap(\.rows).first { $0.invoiceID == id }?.action }
+        func until(_ holds: () -> Bool) async throws {
+            for _ in 0..<2_000 where !holds() { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        #expect(word() != "Which one went?")
+
+        await two.world.look(two.problems)
+        try await until { word() == "Which one went?" }
+        #expect(word() == "Which one went?")
+
+        #expect(await two.settler().clientHas(try two.which().sends[1].id, on: id) == nil)
+        await two.world.look(two.problems)
+        try await until { word() != "Which one went?" }
+        #expect(source.list?.bands.flatMap(\.rows).contains { $0.invoiceID == id } == true)
+        #expect(word() != "Which one went?")
+    }
+
     enum Stopped: String, CaseIterable, CustomTestStringConvertible {
         case signedOut, notSetUp, offline, anError, tookTooLong, gone, notPassed, sharedNumber, twoLooksRead
         var testDescription: String { rawValue }

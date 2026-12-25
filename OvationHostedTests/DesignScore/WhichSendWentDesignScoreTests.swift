@@ -241,6 +241,15 @@ struct WhichSendWentDesignScoreTests {
         let directory = URL(fileURLWithPath: named)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let fixture = try Self.fixture()
+        for width in [CGFloat(1_064), 868] {
+            let two = try TwoSendsMarkedUnsent(fixture, documents: nil)
+            let list = InvoiceListPresenter(
+                invoices: [try two.stored()], heldMoney: [:], today: .stamping(two.foundAt), sendsUnderWay: [],
+                foundNotRecorded: [.init(email: .invoice, id: two.invoice, found: two.found)])
+            try OffscreenShot.capture(AnyView(InvoiceListView(presenter: list, selected: .constant(nil), open: { _ in })),
+                                      size: CGSize(width: width - OvationWindow.railWidth, height: 200), scheme: .light,
+                                      to: directory.appending(path: "row-\(Int(width)).png"))
+        }
         try await Self.withDocuments { documents in
             let presenter = try Self.screen(try TwoSendsMarkedUnsent(fixture, documents: documents), documents: documents)
             for panel in ["none", "choosing", "askingFirst"] {

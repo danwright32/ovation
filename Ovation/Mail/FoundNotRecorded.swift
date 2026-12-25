@@ -175,6 +175,12 @@ extension [Problem] {
     }
 
     func foundNotRecorded(_ email: FoundNotRecorded.Email, for id: UUID) -> FoundSend? {
-        foundNotRecorded.filter { $0.email == email && $0.id == id }.map(\.found).max { $0.at < $1.at }
+        foundNotRecorded.found(email, for: id)
+    }
+}
+
+extension Collection where Element == FoundNotRecorded.Named {
+    func found(_ email: FoundNotRecorded.Email, for id: UUID) -> FoundSend? {
+        filter { $0.email == email && $0.id == id }.map(\.found).max { $0.at < $1.at }
     }
 }

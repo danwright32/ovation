@@ -253,7 +253,7 @@ final class InvoiceListSource {
         // leaves no old list to read it from (L14).
         let made = InvoiceListPresenter(invoices: store.invoices, heldMoney: held,
                                         today: .stamping(moment), sendsUnderWay: sendsUnderWay.invoices,
-                                        foundNotRecorded: Set(foundWhenLastRead.filter { $0.email == .invoice }.map(\.id)))
+                                        foundNotRecorded: foundWhenLastRead)
         made.query = query
         made.queryChanged = { [weak self] words in self?.query = words }
         list = made

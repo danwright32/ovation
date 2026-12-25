@@ -141,6 +141,8 @@ struct InvoiceStanding: Equatable, Hashable, Sendable {
     /// off the invoice here.
     var couldSettleMoreThanOne: Bool
 
+    var asksWhichSendWent: Bool
+
     /// A date is STORED on this invoice and would not read back (L50).
     ///
     /// IT IS NOT THE SAME AS HAVING NO DATE, and separating them is the whole
@@ -169,7 +171,7 @@ struct InvoiceStanding: Equatable, Hashable, Sendable {
     init(ending: Ending? = nil, sent: SentStatus = .notSent, shootDay: Int? = nil,
          dueDay: Int? = nil, money: Money = .nothing,
          couldSettleMoreThanOne: Bool = false, datesCouldNotBeRead: Bool = false,
-         checkRecordedDay: Int? = nil) {
+         checkRecordedDay: Int? = nil, asksWhichSendWent: Bool = false) {
         self.ending = ending
         self.sent = sent
         self.shootDay = shootDay
@@ -178,6 +180,7 @@ struct InvoiceStanding: Equatable, Hashable, Sendable {
         self.couldSettleMoreThanOne = couldSettleMoreThanOne
         self.datesCouldNotBeRead = datesCouldNotBeRead
         self.checkRecordedDay = checkRecordedDay
+        self.asksWhichSendWent = asksWhichSendWent
     }
 
     /// Whether this invoice is drawn in the list at all.
@@ -270,7 +273,7 @@ extension InvoiceBand {
             return it.ending == nil && it.couldSettleMoreThanOne
 
         case .sayWhetherItWasSent:
-            return it.isLive && it.sent.needsAPerson
+            return it.isLive && it.needsAPerson
 
         case .draftShootToday:
             return it.isLiveDraft && !it.datesCouldNotBeRead && it.shootDay == Self.today
@@ -359,7 +362,9 @@ private extension InvoiceStanding {
     var isLive: Bool { isDrawn && !couldSettleMoreThanOne }
 
     /// Live, and the mailbox match has not raised a question about it.
-    var isLiveAndAnswered: Bool { isLive && !sent.needsAPerson }
+    var isLiveAndAnswered: Bool { isLive && !needsAPerson }
+
+    var needsAPerson: Bool { sent.needsAPerson || asksWhichSendWent }
 
     /// A draft: nothing has established that it went out.
     var isLiveDraft: Bool { isLiveAndAnswered && !sent.wasSent }
@@ -389,7 +394,7 @@ extension InvoiceStanding {
     /// on money; asking the allocations again here would be a second predicate over
     /// the same facts, and two predicates over one question is how two surfaces come
     /// to disagree about one invoice (L370, L16).
-    init(of invoice: Invoice, today: BusinessDate, couldSettleMoreThanOne: Bool) {
+    init(of invoice: Invoice, today: BusinessDate, couldSettleMoreThanOne: Bool, asksWhichSendWent: Bool = false) {
         self.init(
             ending: invoice.closure.map { closure in
                 switch closure {
@@ -412,7 +417,8 @@ extension InvoiceStanding {
             datesCouldNotBeRead:
                 (invoice.invoiceDate != nil && Self.day(of: invoice.invoiceDate, from: today) == nil)
                 || (invoice.dueDate != nil && Self.day(of: invoice.dueDate, from: today) == nil),
-            checkRecordedDay: Self.checkRecordedDay(of: invoice, from: today))
+            checkRecordedDay: Self.checkRecordedDay(of: invoice, from: today),
+            asksWhichSendWent: asksWhichSendWent)
     }
 
     /// The day the oldest check still waiting to clear against this invoice was

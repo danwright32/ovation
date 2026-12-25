@@ -425,7 +425,7 @@ struct InvoiceListPresenterTests {
         }
         #expect(found.sentStatus == (markedUnsent ? .notSent : .attempting(attempt)))
         #expect(found.unsentAnswers.count == (markedUnsent ? 1 : 0))
-        func rows(_ foundNotRecorded: Set<UUID>) -> (row: InvoiceListPresenter.Row?, counted: Int) {
+        func rows(_ foundNotRecorded: Set<FoundNotRecorded.Named>) -> (row: InvoiceListPresenter.Row?, counted: Int) {
             let list = InvoiceListPresenter(invoices: [found, other], heldMoney: [client: Money(dollars: held)],
                                             today: Self.today, sendsUnderWay: [], foundNotRecorded: foundNotRecorded)
             return (list.bands.flatMap(\.rows).first { $0.invoiceID == found.persistentModelID },
@@ -434,13 +434,57 @@ struct InvoiceListPresenterTests {
 
         #expect(rows([]).row?.action != nil)
         let before = rows([]).counted
-        let after = rows([found.id])
+        let after = rows([.init(email: .invoice, id: found.id, found: FoundSend(at: Self.today.instant))])
 
         #expect(after.row != nil)
         #expect(after.row?.number == "1037")
         #expect(after.row?.action == nil)
         #expect(after.row?.isCountedOnCard == false)
         #expect(after.counted == before - 1)
+    }
+
+    @Test("an invoice whose email could be either of two sends asks Which one went? among the sends to confirm, until it is settled",
+          arguments: [Int64(0), 500])
+    func aSendThatCouldBeEitherAsksWhichOneWent(held: Int64) throws {
+        let context = try Self.store()
+        let client = Self.client(context, "Alder Street Opera")
+        let found = Self.invoice(context, for: client, shoot: Self.day(-18), due: Self.day(-4), number: 1037)
+        let lost = Self.invoice(context, for: Self.client(context, "Linden Consort"), shoot: Self.day(-20), number: 1036)
+        Self.invoice(context, for: client, shoot: Self.day(-3))
+        for minutes in [0, 5] {
+            let attempt = SendAttempt(destination: ["office@alder.example"], wasRedirected: false, renderSHA256: "abc",
+                                      startedAt: Self.today.instant.addingTimeInterval(TimeInterval(minutes * 60)), document: nil)
+            UnsentAnswer.record(.invoice, clearing: attempt, on: found, in: context)
+            lost.recordSendState(.attempting(attempt))
+        }
+        func list(couldBe: [UUID]) -> InvoiceListPresenter {
+            InvoiceListPresenter(
+                invoices: context.registeredInvoices(), heldMoney: [client: Money(dollars: held)], today: Self.today,
+                sendsUnderWay: [], foundNotRecorded: [
+                    .init(email: .invoice, id: found.id, found: FoundSend(at: Self.today.instant, couldBe: couldBe))])
+        }
+        func row(_ list: InvoiceListPresenter) throws -> InvoiceListPresenter.Row {
+            try #require(list.bands.flatMap(\.rows).first { $0.invoiceID == found.persistentModelID })
+        }
+        let sends = found.unsentAnswers.map(\.id)
+
+        let asked = list(couldBe: sends)
+        #expect(try row(asked).action == "Which one went?")
+        #expect(try row(asked).number == "1037")
+        #expect(try row(asked).age == nil)
+        #expect(try row(asked).cardLine == "To confirm")
+        #expect(asked.bands.first { $0.band == .sayWhetherItWasSent }?.rows.map(\.action) == ["Did it go?", "Which one went?"])
+        #expect(asked.card.first { $0.label == "To confirm" }?.count == 2)
+
+        for other in [[], [sends[0]], [sends[0], UUID()]] {
+            let held = list(couldBe: other)
+            #expect(try row(held).action == nil)
+            #expect(try row(held).isCountedOnCard == false)
+        }
+
+        found.recordSendState(.sent(route: .foundInTheMailbox, at: Self.today.instant))
+        #expect(try row(list(couldBe: sends)).action != "Which one went?")
+        #expect(list(couldBe: sends).card.first { $0.label == "To confirm" }?.count == 1)
     }
 
     @Test("one client's held money never moves another client's invoices")

@@ -196,7 +196,7 @@ final class InvoiceListPresenter {
     ///     and no single invoice can answer about itself.
     ///   - today: the day the list is being read on, injected.
     init(invoices: [Invoice], heldMoney: [Client: Money], today: BusinessDate, sendsUnderWay: Set<UUID>,
-         foundNotRecorded: Set<UUID>) {
+         foundNotRecorded: Set<FoundNotRecorded.Named>) {
         // TWO PASSES, AND THE FIRST ONE CANNOT BE SKIPPED. Whether an invoice
         // belongs in the held money band is a fact about its client's WHOLE set of
         // open invoices, so every invoice has to be read before any of them can be
@@ -225,10 +225,11 @@ final class InvoiceListPresenter {
             // asked about rather than having the money put on it by itself (14j).
             // The invoice screen draws no held money beneath a blank Total, for
             // the same reason.
-            let moves = read.isOpenForHeldMoney && !invoice.isUnpriced
+            let asksWhichSendWent = Self.asksWhichSendWent(invoice, foundNotRecorded, sendsUnderWay, readOn: today)
+            let moves = read.isOpenForHeldMoney && !invoice.isUnpriced && !asksWhichSendWent
                 && (invoice.client.map { waiting.contains($0) } ?? false)
             let standing = InvoiceStanding(of: invoice, today: today,
-                                           couldSettleMoreThanOne: moves)
+                                           couldSettleMoreThanOne: moves, asksWhichSendWent: asksWhichSendWent)
             // TOTAL BY CONSTRUCTION. `InvoiceBandTests` proves that exactly one
             // band claims every drawn state, so `first` here is the only one, and
             // a state claimed by nothing is an invoice that ended, deleted or
@@ -367,15 +368,16 @@ final class InvoiceListPresenter {
         /// invoice foot's own word for sending it, so the two cannot drift apart.
         static let review = CorrectionFootWords.review
         static let didItGo = "Did it go?"
+        static let whichOneWent = "Which one went?"
 
         /// Every word, in one list, so what follows cannot be asked about a word
         /// nobody added to it (L41, L113).
         static let all = [send, remind, markCleared, useItHere,
-                          addDate, addHours, addTaxStatus, addALine, chooseAClient, review, didItGo]
+                          addDate, addHours, addTaxStatus, addALine, chooseAClient, review, didItGo, whichOneWent]
 
         static func destination(of action: String, onADraftFromScratch: Bool) -> Destination? {
             switch action {
-            case addHours, addALine, review, didItGo: return .theInvoiceScreen
+            case addHours, addALine, review, didItGo, whichOneWent: return .theInvoiceScreen
             case addDate, chooseAClient: return onADraftFromScratch ? .theInvoiceScreen : nil
             case send: return .theReviewSheet
             case remind: return .theReminderSheet
@@ -404,15 +406,23 @@ final class InvoiceListPresenter {
         return here ? .showing(row) : .theRowHasGone
     }
 
+    private static func asksWhichSendWent(_ invoice: Invoice, _ foundNotRecorded: Set<FoundNotRecorded.Named>,
+                                          _ sendsUnderWay: Set<UUID>, readOn today: BusinessDate) -> Bool {
+        guard let found = foundNotRecorded.found(.invoice, for: invoice.id) else { return false }
+        let facts = InvoiceScreenPresenter.FirstSendFacts(numbersShared: [], underWay: sendsUnderWay,
+                                                          foundNotRecorded: found, firstSendsAreLookedFor: false)
+        return InvoiceScreenPresenter.FirstSend(invoice, knowing: facts, readOn: today)?.which != nil
+    }
+
     private static func row(for invoice: Invoice, standing: InvoiceStanding,
                             band: InvoiceBand, today: BusinessDate,
-                            sendsUnderWay: Set<UUID>, foundNotRecorded: Set<UUID>) -> Row {
+                            sendsUnderWay: Set<UUID>, foundNotRecorded: Set<FoundNotRecorded.Named>) -> Row {
         let shoots = invoice.orderedShoots
         // Bound first rather than read as `invoice.client?.member`: that form trips a
         // compiler fault that depends on how files are batched (ovation#497).
         let client = invoice.client
         let isUnderWay = sendsUnderWay.contains(invoice.id)
-        let wentUnrecorded = !invoice.sentStatus.wasSent && foundNotRecorded.contains(invoice.id)
+        let wentUnrecorded = !invoice.sentStatus.wasSent && foundNotRecorded.found(.invoice, for: invoice.id) != nil
         return Row(
             invoiceID: invoice.persistentModelID,
             // A draft kept with no client says so, in the screen's own words. An
@@ -425,12 +435,13 @@ final class InvoiceListPresenter {
             number: invoice.sentStatus == .notSent && !wentUnrecorded
                 ? "draft" : invoice.number.map(String.init) ?? "draft",
             amount: amount(invoice),
-            action: wentUnrecorded ? nil
+            action: standing.asksWhichSendWent ? Action.whichOneWent : wentUnrecorded ? nil
                 : correctionWord(for: invoice) ?? action(for: invoice, band: band, isUnderWay: isUnderWay),
             age: correctionWord(for: invoice) == nil ? age(of: standing, in: band) : nil,
             shootNames: shoots.map(\.name),
             isADraftFromScratch: invoice.isADraftFromScratch,
-            asksWhetherItWent: band == .sayWhetherItWasSent && !isUnderWay && !wentUnrecorded)
+            asksWhetherItWent: band == .sayWhetherItWasSent && !isUnderWay
+                && (!wentUnrecorded || standing.asksWhichSendWent))
     }
 
     /// The dates a combined invoice covers, as one span, and nil where there is
