@@ -211,7 +211,7 @@ enum InvoicePDF {
             var lines: [CTLine] = []
             var start = 0
             while start < attributed.length {
-                let count = max(CTTypesetterSuggestLineBreak(setter, start, Double(pt(width))), 1)
+                let count = max(CTTypesetterSuggestLineBreak(setter, start, pt(width)), 1)
                 lines.append(CTTypesetterCreateLine(setter, CFRange(location: start, length: count)))
                 start += count
             }
