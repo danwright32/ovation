@@ -85,10 +85,6 @@ struct InvoicePDFRendererTests {
         let faces = Self.embeddedFaces(try Self.render())
         #expect(faces.contains("Lato-Regular"))
         #expect(faces.contains("Lato-Bold"))
-        // ONE FACE AT ONE WEIGHT, possibly more than one embedded instance: CoreText sets
-        // the optical size axis from the point size, as a browser does by default, so the
-        // title and the amount due embed at their own optical sizes (measured: 20.25 and
-        // 18.75 points). The weight is what the design settles, and the next test holds it.
         #expect(!faces.filter { $0.hasPrefix("Merriweather") }.isEmpty, "the title face is missing: \(faces)")
         #expect(faces.filter { !$0.hasPrefix("Lato-Regular") && !$0.hasPrefix("Lato-Bold")
                                 && !$0.hasPrefix("Merriweather") }.isEmpty,
