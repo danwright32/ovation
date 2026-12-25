@@ -949,8 +949,13 @@ invoice screen's own money formatter is `screenMoney`, no longer sharing the PDF
 
 ## What is still open
 
-Nothing is waiting on Dan. Every open design question was settled on 2026-09-29, and the decisions
-are recorded as the latest comments on the issues below, which stay open for the building.
+Four questions wait on Dan, each asked on its issue:
+
+- **How a long past address and its count fit on a client's page** (`ovation#1143`).
+- **Whether a sent invoice's row in the list says how long ago it was sent** (`ovation#1203`).
+- **Whether the check of a settled design's requirements passes over the PRD's leading heading and
+  source** (`ovation#965`).
+- **Whether screens with interlocking state should use a reducer** (`ovation#745`).
 
 Every open issue carrying the `design-decision` label is named here, and
 `scripts/check-design-record-open.sh` refuses the record when one is not. The label goes on an
