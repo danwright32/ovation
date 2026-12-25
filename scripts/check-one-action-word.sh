@@ -33,6 +33,7 @@ set -uo pipefail
 # nothing about what it would catch (L1, L2).
 REPO_ROOT="${OVATION_REPO_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 OWNER="Ovation/Invoices/ActionWord.swift"
+LETTERS="Ovation/Roster/DesignLine.swift"
 UNDERLINE='\.underline\('
 OWN_LINE='(^|[^[:alnum:]_])TextRenderer([^[:alnum:]_]|$)|\.textRenderer\('
 
@@ -57,10 +58,22 @@ if [ -n "$lost" ]; then
     exit 1
 fi
 
+DRAWS_MORE='\.(fill|stroke)\('
+if [ -f "$LETTERS" ] && grep -qE "$OWN_LINE" "$LETTERS"; then
+    if grep -qE "$DRAWS_MORE" "$LETTERS"; then
+        echo "REFUSED: $LETTERS may hold a text renderer because it draws only a"
+        echo "         heading's own letters past their line (ovation#1189), and it now"
+        echo "         draws something more, which could be a second underline."
+        exit 1
+    fi
+fi
+
 found=0
 while IFS= read -r file; do
     [ "$file" = "$OWNER" ] && continue
-    lines="$(grep -nE "$UNDERLINE|$OWN_LINE" "$file")" || continue
+    shape="$UNDERLINE|$OWN_LINE"
+    [ "$file" = "$LETTERS" ] && shape="$UNDERLINE"
+    lines="$(grep -nE "$shape" "$file")" || continue
     [ -z "$lines" ] && continue
     if [ "$found" -eq 0 ]; then
         echo "REFUSED: a second hand rolled copy of the product's word-that-is-a-control."
