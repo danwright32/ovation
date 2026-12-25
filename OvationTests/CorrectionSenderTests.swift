@@ -669,7 +669,10 @@ struct CorrectionSenderTests {
         #expect(secondGmail.failure == nil)
         #expect(outcome == .sent(at: Self.later, to: Self.recipients))
         let messages = try Self.corrections(on: invoice, in: world)
-        #expect(messages.map(\.gmailMessageID).sorted { ($0 ?? "") < ($1 ?? "") } == [gmailMessageID, "c1"].sorted { ($0 ?? "") < ($1 ?? "") })
+        let recorded: Set<String?> = Set(messages.map(\.gmailMessageID))
+        let answered: Set<String?> = ["c1", gmailMessageID]
+        #expect(messages.count == 2)
+        #expect(recorded == answered)
         #expect(messages.allSatisfy { $0.appliedAt != nil && $0.establishedBy == .gmailAccepted })
         let read = try world.reread(invoice)
         #expect(read.correction == nil)
