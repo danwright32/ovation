@@ -493,8 +493,13 @@ actor RecorderThatCannotSave: SentFolderRecording {
 
     private let real: SentFolderRecorder
     private var isFull = true
+    private let beforeRefusing: @Sendable () async throws -> Void
+    private(set) var refusals = 0
 
-    init(_ container: ModelContainer) { real = SentFolderRecorder(modelContainer: container) }
+    init(_ container: ModelContainer, beforeRefusing: @escaping @Sendable () async throws -> Void = {}) {
+        real = SentFolderRecorder(modelContainer: container)
+        self.beforeRefusing = beforeRefusing
+    }
 
     func mend() { isFull = false }
 
@@ -504,35 +509,40 @@ actor RecorderThatCannotSave: SentFolderRecording {
         settlesNothing = true
     }
 
-    private func refuse() throws { if isFull { throw Full() } }
+    private func refuse() async throws {
+        guard isFull else { return }
+        try await beforeRefusing()
+        refusals += 1
+        throw Full()
+    }
 
-    func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
+    func everySendWaiting() async throws -> Set<WaitingSend> { try await real.everySendWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
     func correctionsToCheck() async throws -> [CorrectionToCheck] { try await real.correctionsToCheck() }
     func resendsToCheck() async throws -> [ResendToCheck] { try await real.resendsToCheck() }
 
     func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
-        try refuse()
+        try await refuse()
         try await real.recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: moment)
     }
 
     func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
                     now: Date) async throws -> InvoiceSender.FoundOutcome {
-        try refuse()
+        try await refuse()
         if settlesNothing { return .nothingToSettle }
         return try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func settleCorrection(_ lost: CorrectionToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
                           now: Date) async throws -> CorrectionSender.FoundOutcome {
-        try refuse()
+        try await refuse()
         if settlesNothing { return .nothingToSettle }
         return try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
                       weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
-        try refuse()
+        try await refuse()
         if settlesNothing { return .nothingToSettle }
         return try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)
     }

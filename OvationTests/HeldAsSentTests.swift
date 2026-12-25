@@ -14,7 +14,6 @@ struct HeldAsSentTests {
     private static let found: SendFound = { email, _ in email == .invoice ? foundAt : nil }
 
     private struct NoAnswer: Error {}
-    private struct DiskFull: Error {}
 
     enum Route: String, CaseIterable, CustomTestStringConvertible {
         case cancel, cancelAndRedraft, cancelWithADeposit, delete, billOnItsOwn, neverBill, markUnsent
@@ -495,7 +494,7 @@ struct HeldAsSentTests {
     }
 }
 
-private extension InvoiceSendOutcome {
+extension InvoiceSendOutcome {
     var isSent: Bool {
         if case .sent = self { return true }
         return false

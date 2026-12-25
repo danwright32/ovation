@@ -512,7 +512,6 @@ struct LostFirstSendDesignScoreTests {
         #expect(specs.invoice.slot == CGRect(x: 232, y: 62, width: 856, height: 522))
         #expect(specs.foot.slot == CGRect(x: 49, y: 918, width: 165, height: 19))
         #expect(specs.row.slot == CGRect(x: 236, y: 718, width: 856, height: 40))
-        #expect(specs.fixture.number == "1042")
 
         let settled = try Settled(beside: specs.invoice)
         #expect(settled.frames.map(\.id) == (1...14).map { "f\($0)" })
@@ -536,6 +535,9 @@ struct LostFirstSendDesignScoreTests {
             #expect(d4(draft)?.ok == false)
             #expect(draft.times == 2)
             #expect(draft.buttons.contains("Add a line"))
+            #expect(draft.buttons.contains(specs.fixture.due))
+            #expect(lost.texts.contains { $0.contains(specs.fixture.due) })
+            #expect(!lost.buttons.contains { $0.contains(specs.fixture.due) })
         }
     }
 

@@ -163,7 +163,7 @@ struct LateGmailAnswerTests {
         try context.save()
     }
 
-    private static func draft() throws -> (ModelContainer, PersistentIdentifier) {
+    static func draft() throws -> (ModelContainer, PersistentIdentifier) {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
@@ -181,8 +181,8 @@ struct LateGmailAnswerTests {
         try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
     }
 
-    private static func send(_ id: PersistentIdentifier, in container: ModelContainer,
-                             gmail: GmailAnsweringLate) async -> InvoiceSendOutcome {
+    static func send(_ id: PersistentIdentifier, in container: ModelContainer,
+                     gmail: GmailAnsweringLate) async -> InvoiceSendOutcome {
         guard let page = try? RenderedInvoice.standIn(for: id, in: container) else { return .refused("no page") }
         let answeredAt = begun
         return await InvoiceSender(modelContainer: container).send(

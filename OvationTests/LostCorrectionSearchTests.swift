@@ -352,7 +352,7 @@ actor FirstListAgain: SentFolderRecording {
         return outcome
     }
 
-    func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
+    func everySendWaiting() async throws -> Set<WaitingSend> { try await real.everySendWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
     func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
         try await real.recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: moment)
@@ -392,7 +392,7 @@ actor Listing: SentFolderRecording {
         try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
-    func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
+    func everySendWaiting() async throws -> Set<WaitingSend> { try await real.everySendWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] { try await real.lostSendsToCheck() }
     func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
         try await real.recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: moment)

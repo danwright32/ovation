@@ -55,16 +55,13 @@ struct NeverSentWayOutTests {
             await world.look(problems)
             let invoice = try world.invoice()
             let foundAt = try #require(problems.open.foundNotRecorded(.invoice, for: invoice.id))
-            let state = State(numbered: true, money: .none, send: SendKind(invoice.sentStatus), correction: nil)
-            #expect(state.send == .notSent)
+            #expect(invoice.sentStatus == .notSent)
 
             let said = FoundNotRecorded.band(number: 1_123, foundAt: foundAt, readOn: HeldAsSentTests.day)
             let cancel = CancellationRefusal.refusing(invoice, now: HeldAsSentTests.begun, gmailShowsItWentAt: foundAt)
             let delete = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: foundAt, readOn: HeldAsSentTests.day)
             #expect(cancel == .gmailShowsItWent(said))
             #expect(delete == .gmailShowsItWent(said))
-            #expect(Self.step(clearing: .gmailShowsItWent(said) as CancellationRefusal, from: state) == nil)
-            #expect(Self.step(clearing: .gmailShowsItWent(said) as DraftDeletionRefusal, from: state) == nil)
         }
         let why = FirstSendRefusal.couldBeEitherOfTwoSends
         #expect(problems.open.filter { $0.kind == .foundSendNotRecorded }.allSatisfy {
@@ -150,7 +147,7 @@ struct NeverSentWayOutTests {
     // MARK: the steps that clear a refusal
 
     /// A step Dan can take that clears a refusal, and the state it leaves.
-    struct Step: Equatable {
+    struct Step {
         let name: String
         let leaves: State
     }

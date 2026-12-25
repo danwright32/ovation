@@ -6,10 +6,24 @@ struct WaitingEmail: Hashable, Sendable {
     let id: UUID
 }
 
+struct WaitingSend: Hashable, Sendable {
+    let email: WaitingEmail
+    let begunAt: Date
+
+    func isTheOne(in found: FoundNotRecorded.Named) -> Bool {
+        email == WaitingEmail(email: found.email, id: found.id)
+            && SentFolderMatch.window(from: begunAt).contains(found.foundAt)
+    }
+}
+
 protocol SendLookedFor: Sendable {
     var client: String? { get }
     var mail: SentMailToFind { get }
     var namedInProblemsAs: WaitingEmail { get }
+}
+
+extension SendLookedFor {
+    var waiting: WaitingSend { WaitingSend(email: namedInProblemsAs, begunAt: mail.begunAt) }
 }
 
 struct LostSendToCheck: SendLookedFor, Equatable {
@@ -71,10 +85,10 @@ struct SendsWaitingOnGmail {
         return sends
     }
 
-    static func everyEmailWaiting(in context: ModelContext) throws -> Set<WaitingEmail> {
-        Set(try firstSends(in: context, sharingANumberToo: true).map(\.namedInProblemsAs)
-            + corrections(in: context, sharingANumberToo: true).map(\.namedInProblemsAs)
-            + resends(in: context, sharingANumberToo: true).map(\.namedInProblemsAs))
+    static func everySendWaiting(in context: ModelContext) throws -> Set<WaitingSend> {
+        Set(try firstSends(in: context, sharingANumberToo: true).map(\.waiting)
+            + corrections(in: context, sharingANumberToo: true).map(\.waiting)
+            + resends(in: context, sharingANumberToo: true).map(\.waiting))
     }
 
     static func firstSends(in context: ModelContext, sharingANumberToo: Bool = false) throws -> [LostSendToCheck] {

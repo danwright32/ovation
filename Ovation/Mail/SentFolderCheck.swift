@@ -38,6 +38,7 @@ final class SentFolderCheck {
     private var nextResend = 0
     private var looks = Looks()
     private var running: Task<Void, Never>?
+    private var notices: StoreWriteNotices?
 
     init(recorder: any SentFolderRecording, mailbox: @escaping Mailbox, problems: ProblemsStore,
          now: @escaping () -> Date, hasPassed: @escaping @MainActor (SentMatchKind) -> Bool, launchedAt: Date? = nil,
@@ -58,6 +59,9 @@ final class SentFolderCheck {
         self.init(recorder: SentFolderRecorder(modelContainer: container),
                   mailbox: { OvationGmail.mailbox(connection: { try OvationGmail.authManager() }) },
                   problems: problems, now: now, hasPassed: { probePass.hasPassed($0) })
+        notices = StoreWriteNotices(container: container) { [weak self] in
+            Task { await self?.takeOffWhatIsSettled() }
+        }
     }
 
     func start() {
@@ -68,6 +72,7 @@ final class SentFolderCheck {
     func stop() {
         running?.cancel()
         running = nil
+        notices?.stop()
     }
 
     func run() async {
@@ -84,7 +89,7 @@ final class SentFolderCheck {
         var corrections: [CorrectionToCheck] = []
         var resends: [ResendToCheck] = []
         do {
-            keepOnly(try await recorder.everyEmailWaiting())
+            keepOnly(try await recorder.everySendWaiting())
             firstSends = try await recorder.lostSendsToCheck()
             if !firstSends.contains(where: \.wasNeverAnswered) {
                 say(.lookNotRecorded, nil, resolvedBecause: "no lost send is left to look for")
@@ -202,6 +207,7 @@ final class SentFolderCheck {
             _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject,
                                sentence: found.sentence(because: error, readOn: .stamping(moment)),
                                now: moment, ifOpenAndRead: .updateQuietly)
+            await takeOffWhatIsSettled()
             guard let subject = found.unconfirmedSubject else { return }
             let unconfirmed = Problem.identity(kind: .sendUnconfirmed, subject: subject)
             if problems.open.contains(where: { $0.id == unconfirmed }) {
@@ -216,9 +222,15 @@ final class SentFolderCheck {
         }
     }
 
-    private func keepOnly(_ waiting: Set<WaitingEmail>) {
-        clearFound(because: "Ovation no longer waits for the email") {
-            !waiting.contains(WaitingEmail(email: $0.email, id: $0.id))
+    private func takeOffWhatIsSettled() async {
+        guard !problems.open.foundNotRecorded.isEmpty,
+              let waiting = try? await recorder.everySendWaiting() else { return }
+        keepOnly(waiting)
+    }
+
+    private func keepOnly(_ waiting: Set<WaitingSend>) {
+        clearFound(because: "Ovation no longer waits for the email") { found in
+            !waiting.contains { $0.isTheOne(in: found) }
         }
     }
 

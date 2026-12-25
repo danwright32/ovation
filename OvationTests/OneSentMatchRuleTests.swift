@@ -161,9 +161,7 @@ struct OneSentMatchRuleTests {
                 try world.reread(invoice).correction != nil
             }
         case .reminder, .copy:
-            let (container, id) = try draft()
-            try LostSendFixture.sendAgain(id, .sent(route: .ovationSentIt, at: begun.addingTimeInterval(-86_400)),
-                                          in: container)
+            let (container, id) = try sentInvoice()
             let gmail = unanswered()
             _ = await resend(kind == .copy ? .copy : .reminder, id, in: container, gmail: gmail)
             let mail = try #require(gmail.sent.first)
@@ -206,6 +204,13 @@ struct OneSentMatchRuleTests {
         return gmail
     }
 
+    static func sentInvoice() throws -> (ModelContainer, PersistentIdentifier) {
+        let (container, id) = try draft()
+        try LostSendFixture.sendAgain(id, .sent(route: .ovationSentIt, at: begun.addingTimeInterval(-86_400)),
+                                      in: container)
+        return (container, id)
+    }
+
     private static func draft() throws -> (ModelContainer, PersistentIdentifier) {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
@@ -241,8 +246,8 @@ struct OneSentMatchRuleTests {
                                chargedUnder: document.chargedUnder, figures: document.figures)
     }
 
-    private static func resend(_ kind: InvoiceMailKind, _ id: PersistentIdentifier, in container: ModelContainer,
-                               gmail: InvoiceSenderTests.FakeGmail) async -> InvoiceSendOutcome {
+    static func resend(_ kind: InvoiceMailKind, _ id: PersistentIdentifier, in container: ModelContainer,
+                       gmail: any MailSender) async -> InvoiceSendOutcome {
         guard let page = try? render(id, in: container) else { return .refused("no page") }
         let moment = begun
         return await InvoiceSender(modelContainer: container).resend(

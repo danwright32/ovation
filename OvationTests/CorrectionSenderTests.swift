@@ -12,7 +12,7 @@ import Testing
 struct CorrectionSenderTests {
 
     private typealias FakeGmail = InvoiceSenderTests.FakeGmail
-    private typealias Readiness = InvoiceSenderTests.Readiness
+    typealias Readiness = InvoiceSenderTests.Readiness
 
     static let later = CorrectionWorld.now.addingTimeInterval(4)
     private static let settings = SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example",
@@ -51,15 +51,15 @@ struct CorrectionSenderTests {
                 settlement.charges)
     }
 
-    private static func send(_ invoice: Invoice, in world: CorrectionWorld, gmail: any MailSender,
-                             reviewed given: (render: RenderedInvoice, charges: InvoiceCharges)? = nil,
-                             message: String = "Hello,\n\nA corrected invoice is attached.\n\nDan",
-                             approved: [String] = recipients, readiness: Readiness = .init(),
-                             correctedOn: BusinessDate = .stamping(later),
-                             documents: URL? = InvoiceSenderTests.sharedDocuments.root,
-                             clock: (@Sendable () -> Date)? = nil,
-                             begun: CorrectionSender.SettleSave? = nil,
-                             save: CorrectionSender.SettleSave? = nil)
+    static func send(_ invoice: Invoice, in world: CorrectionWorld, gmail: any MailSender,
+                     reviewed given: (render: RenderedInvoice, charges: InvoiceCharges)? = nil,
+                     message: String = "Hello,\n\nA corrected invoice is attached.\n\nDan",
+                     approved: [String] = recipients, readiness: Readiness = .init(),
+                     correctedOn: BusinessDate = .stamping(later),
+                     documents: URL? = InvoiceSenderTests.sharedDocuments.root,
+                     clock: (@Sendable () -> Date)? = nil,
+                     begun: CorrectionSender.SettleSave? = nil,
+                     save: CorrectionSender.SettleSave? = nil)
     async throws -> InvoiceSendOutcome {
         let sheet = try given ?? reviewed(invoice, in: world)
         let answeredAt = later

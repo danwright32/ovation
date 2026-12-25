@@ -433,7 +433,7 @@ actor ReadsThatFail: SentFolderRecording {
 
     private func refuse(_ read: Read) throws { if failing.contains(read) { throw Unreadable() } }
 
-    func everyEmailWaiting() async throws -> Set<WaitingEmail> { try await real.everyEmailWaiting() }
+    func everySendWaiting() async throws -> Set<WaitingSend> { try await real.everySendWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] {
         try refuse(.firstSends)
         return try await real.lostSendsToCheck()

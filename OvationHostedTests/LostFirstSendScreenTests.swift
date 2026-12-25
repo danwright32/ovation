@@ -304,7 +304,8 @@ struct LostFirstSendScreenTests {
         defer { ViewHosting.expel() }
 
         let list = try await Self.look(at: shown.shell)
-        #expect(!list.buttons.contains("Did it go?"))
+        #expect(list.texts.contains("1042"))
+        #expect(Set(list.texts + list.buttons).isDisjoint(with: InvoiceListPresenter.Action.all))
         let open = try #require(shown.source.screen(for: world.id, footer: .fixed, launch: .beforeAnyFixture,
                                                     documentsRoot: nil))
         #expect(open.firstSend == .underWay)
