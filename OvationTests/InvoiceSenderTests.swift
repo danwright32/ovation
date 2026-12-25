@@ -57,18 +57,17 @@ struct InvoiceSenderTests {
                                          discount: .zero, paid: Money(dollars: 100), owed: Money(cents: 30_828),
                                          chargedUnder: .notExempt, taxRate: TaxRate(thousandthsOfAPercent: 8_875))
 
-    private static func render(chargedUnder: TaxStatus? = .notExempt) -> RenderedInvoice {
+    private static func render() -> (bytes: Data, sha256: String) {
         let bytes = Data("%PDF-1.7 the one render".utf8)
-        return RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
-                               chargedUnder: chargedUnder, figures: pageFigures)
+        return (bytes, DocumentStore.hash(of: bytes))
     }
 
     /// The render as the review sheet would have taken it: under the tax status the
     /// invoice is charged under in the store right now.
     private static func renderAsStored(_ id: PersistentIdentifier, in container: ModelContainer) -> RenderedInvoice {
-        let invoice = try? ModelContext(container).fetch(FetchDescriptor<Invoice>())
-            .first { $0.persistentModelID == id }
-        return render(chargedUnder: invoice?.taxStatusCharged)
+        (try? .standIn(for: id, in: container, bytes: render().bytes, footer: footer))
+            ?? RenderedInvoice(bytes: render().bytes, sha256: render().sha256, fingerprint: "no page",
+                               chargedUnder: nil, figures: pageFigures)
     }
 
     /// A numbered draft that nothing refuses, built the way ReviewGate's suite builds one.
@@ -106,7 +105,7 @@ struct InvoiceSenderTests {
         let shown = approved ?? settings.destination.recipients(forClient: ["booker@client.example"])
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered ?? renderAsStored(id, in: container), message: message, settings: settings, footer: footer,
-            launch: launch, approvedRecipients: shown, through: readiness.route(gmail),
+            launch: launch, approvedRecipients: shown, foundNotRecorded: { _, _ in nil }, through: readiness.route(gmail),
             keepingIn: documents, clock: { answeredAt })
     }
 
@@ -481,7 +480,7 @@ struct InvoiceSenderTests {
             return Task {
                 await sender.send(id, render: render, message: "Hello,\n\nThe invoice is attached.",
                                   settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-                                  approvedRecipients: ["booker@client.example"], through: route,
+                                  approvedRecipients: ["booker@client.example"], foundNotRecorded: { _, _ in nil }, through: route,
                                   keepingIn: Self.sharedDocuments.root, clock: { answeredAt })
             }
         }
@@ -521,7 +520,7 @@ struct InvoiceSenderTests {
             return Task {
                 await sender.send(id, render: render, message: "Hello,\n\nThe invoice is attached.",
                                   settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-                                  approvedRecipients: ["booker@client.example"], through: route,
+                                  approvedRecipients: ["booker@client.example"], foundNotRecorded: { _, _ in nil }, through: route,
                                   keepingIn: Self.sharedDocuments.root, clock: { answeredAt },
                                   beforeSavingAttempt: { await held.hold() })
             }
@@ -769,9 +768,7 @@ struct InvoiceSenderTests {
         let gmail = FakeGmail()
         // Each page drawn under what the invoice is charged under, as a real review's is.
         let firstBytes = Data("%PDF-1.7 as first sent".utf8)
-        let first = RenderedInvoice(bytes: firstBytes, sha256: DocumentStore.hash(of: firstBytes), fingerprint: "f",
-                                    chargedUnder: Self.renderAsStored(id, in: container).chargedUnder,
-                                    figures: Self.pageFigures)
+        let first = try RenderedInvoice.standIn(for: id, in: container, bytes: firstBytes, footer: Self.footer)
         let laterFigures = SentFigures(total: Money(cents: 40_828), tax: Money(cents: 3_328), discount: .zero,
                                        paid: Money(dollars: 250), owed: Money(cents: 15_828),
                                        chargedUnder: .notExempt, taxRate: TaxRate(thousandthsOfAPercent: 8_875))
@@ -786,7 +783,7 @@ struct InvoiceSenderTests {
         let outcome = await InvoiceSender(modelContainer: container).resend(
             id, as: .reminder, render: reminded, message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
             settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-            approvedRecipients: ["booker@client.example"], through: Readiness().route(gmail),
+            approvedRecipients: ["booker@client.example"], isLookedFor: true, through: Readiness().route(gmail),
             keepingIn: documents.root, clock: { answeredAt })
         try #require(outcome == .sent(at: answeredAt, to: ["booker@client.example"]), "the reminder did not go: \(outcome)")
         try #require(gmail.sent.count == 2)

@@ -86,7 +86,7 @@ enum OffscreenShot {
     /// Hosts a view in an offscreen window and writes what it drew, as a PNG.
     @discardableResult
     static func capture(_ view: some View, size: CGSize, scheme: ColorScheme,
-                        to url: URL) throws -> Capture {
+                        pixelsToAPoint: CGFloat? = nil, to url: URL) throws -> Capture {
         // THE SURFACE AT ITS OWN SIZE, over a window sized backdrop, because that is
         // how it appears. Hosting it as the whole content stretched it to the window
         // and measured the host rather than the surface (L472).
@@ -99,6 +99,7 @@ enum OffscreenShot {
         let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size),
                               styleMask: [.titled, .closable],
                               backing: .buffered, defer: false)
+        window.pixelsToAPoint = pixelsToAPoint
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = NSHostingView(rootView: framed)
         HostedWindows.offscreen(window)
@@ -111,7 +112,7 @@ enum OffscreenShot {
         defer { window.close() }
 
         guard let content = window.contentView,
-              let bitmap = content.bitmapImageRepForCachingDisplay(in: content.bounds) else {
+              let bitmap = bitmap(for: content, pixelsToAPoint: pixelsToAPoint) else {
             throw Failure.nothingToDraw
         }
         content.cacheDisplay(in: content.bounds, to: bitmap)
@@ -121,6 +122,18 @@ enum OffscreenShot {
         }
         try data.write(to: url)
         return Capture(substitutedPages: pages)
+    }
+
+    static let measuring: CGFloat = 2
+
+    private static func bitmap(for content: NSView, pixelsToAPoint: CGFloat?) -> NSBitmapImageRep? {
+        guard let pixelsToAPoint else { return content.bitmapImageRepForCachingDisplay(in: content.bounds) }
+        let bitmap = NSBitmapImageRep(
+            bitmapDataPlanes: nil, pixelsWide: Int((content.bounds.width * pixelsToAPoint).rounded()),
+            pixelsHigh: Int((content.bounds.height * pixelsToAPoint).rounded()), bitsPerSample: 8, samplesPerPixel: 4,
+            hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        bitmap?.size = content.bounds.size
+        return bitmap
     }
 
     // MARK: the page PDFKit does not draw (ovation#374)

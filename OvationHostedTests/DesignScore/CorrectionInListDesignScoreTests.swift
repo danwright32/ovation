@@ -130,7 +130,8 @@ struct CorrectionInListDesignScoreTests {
 
     private static func row(over container: ModelContainer) throws -> InvoiceListPresenter.Row {
         let invoices = try ModelContext(container).fetch(FetchDescriptor<Invoice>())
-        let list = InvoiceListPresenter(invoices: invoices, heldMoney: [:], today: today)
+        let list = InvoiceListPresenter(invoices: invoices, heldMoney: [:], today: today,
+                                        sendsUnderWay: [], foundNotRecorded: [])
         return try #require(list.bands.flatMap(\.rows).first)
     }
 

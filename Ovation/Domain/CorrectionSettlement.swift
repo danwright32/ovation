@@ -128,9 +128,7 @@ extension InvoiceCorrection {
     /// message, all price a waiting correction as this, and `writeCorrected`
     /// leaves the invoice charging it.
     func charges(onceAppliedTo invoice: Invoice) -> InvoiceCharges {
-        var applied = charges
-        applied.referralCredit = invoice.referralCredit
-        return applied.withReferralCreditThatFits
+        invoice.charges(onceCorrectedTo: charges)
     }
 
     /// What the client would owe once this is sent: what it comes to less the
@@ -147,6 +145,12 @@ extension Invoice {
     /// What this invoice charges once its waiting correction is applied, or nil
     /// where none waits.
     var chargesOnceCorrected: InvoiceCharges? { correction?.charges(onceAppliedTo: self) }
+
+    func charges(onceCorrectedTo corrected: InvoiceCharges) -> InvoiceCharges {
+        var applied = corrected
+        applied.referralCredit = referralCredit
+        return applied.withReferralCreditThatFits
+    }
 }
 
 /// What a correction comes to, against the money standing on its invoice.
@@ -275,10 +279,6 @@ extension Invoice {
     /// Puts a correction's charges on this sent invoice and its children, in
     /// place, for the caller to save: a row already here keeps its row, a new one
     /// is added under the id the correction gave it, and one left out is removed.
-    ///
-    /// THE ONE WRITER OF A SENT INVOICE'S CHARGES, and only the apply of a
-    /// correction Gmail accepted calls it. `write(_:in:)` refuses a sent invoice,
-    /// and goes on refusing one.
     ///
     /// THE TAX STATUS BECOMES THE CORRECTION'S, which is the one the invoice first
     /// went out under, so an invoice sent before that was recorded stops following
@@ -423,7 +423,16 @@ enum CorrectionApply {
                       in context: ModelContext) throws -> Bool {
         guard message.kind == .correction, message.appliedAt == nil else { return false }
         guard let correction = invoice.correction else { throw CorrectionRefusal.noCorrectionWaiting }
-        guard let settlement = CorrectionSettlement(of: invoice) else {
+        try put(correction.charges, carriedBy: message, on: invoice, at: now, in: context)
+        invoice.correction = nil
+        context.delete(correction)
+        return true
+    }
+
+    static func put(_ charges: InvoiceCharges, carriedBy message: SentMessage, on invoice: Invoice, at now: Date,
+                    in context: ModelContext) throws {
+        guard let settlement = CorrectionSettlement(charging: invoice.charges(onceCorrectedTo: charges),
+                                                    against: invoice.sharesThatCanGoBack) else {
             throw CorrectedWriteRefusal.notPricedYet
         }
         let types = Dictionary(try context.fetch(FetchDescriptor<ServiceType>()).map { ($0.id, $0) },
@@ -435,11 +444,8 @@ enum CorrectionApply {
             message.replacedFigures = SentFigures(of: invoice)
         }
 
-        try invoice.writeCorrected(correction.charges, serviceTypes: types, in: context, on: .stamping(now))
+        try invoice.writeCorrected(charges, serviceTypes: types, in: context, on: .stamping(now))
         invoice.giveBack(settlement.moneyBack, on: .stamping(now), in: context)
-        invoice.correction = nil
-        context.delete(correction)
         message.appliedAt = now
-        return true
     }
 }

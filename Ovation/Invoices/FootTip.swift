@@ -95,20 +95,18 @@ struct TabStop: NSViewRepresentable {
 struct FootTip: View {
     static let width: CGFloat = 244
     static let above: CGFloat = 8
-    static let line: CGFloat = 12 * 1.45
 
     let says: String
 
     var body: some View {
-        let apart = Self.line - OvationType.small.systemLine
         Text(says)
-            .typeFace(.small, linesApart: apart)
+            .typeFace(.tip)
             .foregroundStyle(OvationPalette.onTip)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 10)
-            .padding(.vertical, 7 + apart / 2)
+            .padding(.vertical, 7)
             .frame(width: Self.width)
             .background {
                 RoundedRectangle(cornerRadius: 6)

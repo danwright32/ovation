@@ -64,7 +64,8 @@ struct InvoiceListShotTests {
         // to show was never in it (L1).
         let population = Self.population(context)
         let presenter = InvoiceListPresenter(
-            invoices: population.invoices, heldMoney: population.held, today: Self.today)
+            invoices: population.invoices, heldMoney: population.held, today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(nil), open: { _ in }, review: { _ in })
 

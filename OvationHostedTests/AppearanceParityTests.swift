@@ -209,6 +209,7 @@ struct AppearanceParityTests {
                                    describedAs: "Photography", for: shoot)
         line.hours = nil
         invoice.add(line)
-        return InvoiceListPresenter(invoices: [invoice], heldMoney: [:], today: today)
+        return InvoiceListPresenter(invoices: [invoice], heldMoney: [:], today: today,
+                                    sendsUnderWay: [], foundNotRecorded: [])
     }
 }

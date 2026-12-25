@@ -253,7 +253,7 @@ var InvoiceDrawing = (function () {
   }
 
   function sumsOf(F, figures, outstanding) {
-    var rows = [];
+    var rows = [], owed = outstanding && F.owedOnceSent;
     if (figures.credit) {
       rows.push({ label: "Services", figure: figures.services }, { label: "Referral credit", figure: "-" + figures.credit });
     }
@@ -262,10 +262,11 @@ var InvoiceDrawing = (function () {
                 { label: "Total", figure: figures.total, total: true });
     }
     if (F.paid) rows.push({ label: "Paid " + F.paid.on + " by " + F.paid.method, figure: "-" + F.paid.amount, paid: true });
-    if (F.owedOnceSent) rows.push({ label: outstanding, figure: F.owedOnceSent, outstanding: true });
-    return { owed: !!F.owedOnceSent, rows: rows };
+    if (owed) rows.push({ label: outstanding, figure: owed, outstanding: true });
+    return { owed: !!owed, rows: rows };
   }
 
+  var OUTSTANDING = { draft: "Owed once sent", sent: "Outstanding", waiting: "Owed once sent", maybe: "Owed once sent" };
   var KINDS = ["draft", "sent", "waiting", "maybe", "unanswered"];
 
   function of(F, kind) {
@@ -288,7 +289,7 @@ var InvoiceDrawing = (function () {
       }),
       addLine: editable,
       needsHours: F.needsHours,
-      sums: sumsOf(F, figures, kind === "sent" ? "Outstanding" : "Owed once sent"),
+      sums: sumsOf(F, figures, OUTSTANDING[kind]),
       foot: { dated: "Dated " + F.dated + ", due ", due: F.due }
     };
     if (kind === "draft") {

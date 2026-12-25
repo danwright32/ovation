@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { windowCorner } from "../ChromePicture/window-corner.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..", "..");
@@ -38,7 +39,7 @@ try {
         exact: boxOf(drawn),
         slot: boxOf(drawn).map(Math.round),
         window: boxOf(win).map(Math.round),
-        radius: parseFloat(getComputedStyle(win).borderTopLeftRadius) || 0,
+        corner: getComputedStyle(win).borderTopLeftRadius,
         ...(opened ? { read: boxOf(opened).map(Math.round) } : {}),
       };
       for (const hidden of hides) {
@@ -49,6 +50,7 @@ try {
     if (!measured) {
       throw new Error(`frame ${picture.frame} draws nothing at ${picture.slot} inside a .win, so there is no slot to measure`);
     }
+    const radius = windowCorner(measured.corner);
     await web.settle(page, picture.width);
     const png = `${picture.name}-chrome.png`;
     writeFileSync(join(here, png), await page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" }));
@@ -58,7 +60,7 @@ try {
         from: `frame ${picture.frame} of ${settled}, drawn by chrome-picture.mjs at ${picture.width} wide with what ${picture.slot} holds hidden; its box measured ${JSON.stringify(measured.exact)}, rounded to whole pixels`,
         slot: measured.slot,
         window: measured.window,
-        windowRadius: measured.radius,
+        windowRadius: radius,
         ...(measured.read ? { read: measured.read } : {}),
         width: picture.width,
       },

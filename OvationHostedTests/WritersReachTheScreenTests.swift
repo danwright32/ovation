@@ -105,7 +105,8 @@ struct WritersReachTheScreenTests {
             presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: roster,
             shell: ShellPresenter(selected: destination, rosterHasWork: { true }),
-            invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today),
+            invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today,
+                                           sendsUnderWay: [], foundNotRecorded: []),
             openInvoice: { _ in
                 openings?.record("openInvoice")
                 return InvoiceScreenPresenter(invoice: draft.invoice, footer: .fixed, launch: .beforeAnyFixture, today: today,
@@ -962,7 +963,8 @@ struct WritersReachTheScreenTests {
         let before = openings.names.count
         #expect(before >= 1, "opening the row read the invoice")
 
-        let reread = InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: Self.today)
+        let reread = InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: Self.today,
+                                          sendsUnderWay: [], foundNotRecorded: [])
         try await shell.inspection.inspect { view in
             try view.hStack().callOnChange(oldValue: UUID?.none,
                                            newValue: Optional(reread.reading))
@@ -1034,7 +1036,7 @@ struct WritersReachTheScreenTests {
         let draft = try Self.draft()
         let container = draft.context.container
         let noon = Self.noon
-        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, settingsFile: nil,
+        let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
@@ -1130,7 +1132,7 @@ struct WritersReachTheScreenTests {
         let draft = try Self.draft()
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
-                                       launch: { .beforeAnyFixture }, settingsFile: nil,
+                                       launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
@@ -1166,7 +1168,7 @@ struct WritersReachTheScreenTests {
         // waiting on Gmail for the rest of the run (ovation#1043).
         defer { gate.open() }
         let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
-                                       launch: { .beforeAnyFixture }, settingsFile: settings,
+                                       launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: settings,
                                        makeSender: { _, _ in
                                            await gate.wait()
                                            return .failure(SenderUnavailable(sentence: "Gmail could not be reached."))
@@ -1248,7 +1250,7 @@ struct WritersReachTheScreenTests {
         let noon = Self.noon
         let today = Self.today
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                       settingsFile: nil,
+                                       foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil,
@@ -1260,7 +1262,8 @@ struct WritersReachTheScreenTests {
             presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: RosterPresenter(clients: [blocking], write: { _, _ in }),
             shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
-            invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today),
+            invoices: InvoiceListPresenter(invoices: [draft.invoice], heldMoney: [:], today: today,
+                                           sendsUnderWay: [], foundNotRecorded: []),
             openInvoice: { id in
                 let invoices = (try? draft.context.fetch(FetchDescriptor<Invoice>())) ?? []
                 return invoices.first { $0.persistentModelID == id }.map {

@@ -120,7 +120,7 @@ struct CorrectionScreenTests {
     private static func reviewer(_ world: World, _ heard: Heard) -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                        settingsFile: nil,
+                        foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                         makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                         loadSignature: HostedSignatures.loads,
                         documentsRoot: nil, clock: { noon })
@@ -147,7 +147,8 @@ struct CorrectionScreenTests {
                                refusingShootDays: String? = nil,
                                holdingDueDates: WritersReachTheScreenTests.HeldAnswers? = nil,
                                refusingLines: String? = nil,
-                               holdingLines: WritersReachTheScreenTests.HeldAnswers? = nil) -> RootView {
+                               holdingLines: WritersReachTheScreenTests.HeldAnswers? = nil,
+                               foundInGmailAt: Date? = nil) -> RootView {
         let store = ProblemsStore(journal: InMemoryProblemsJournal())
         let blocking = Client(name: "Client 0", taxStatus: .neverRecorded)
         blocking.setEmail("c0@example.example")
@@ -157,14 +158,16 @@ struct CorrectionScreenTests {
             presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: roster,
             shell: ShellPresenter(selected: .invoices, rosterHasWork: { true }),
-            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today),
+            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today,
+                                           sendsUnderWay: [], foundNotRecorded: []),
             openInvoice: { id in
                 let reader = ModelContext(container)
                 guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
                     .first(where: { $0.persistentModelID == id }) else { return nil }
                 let types = (try? reader.fetch(FetchDescriptor<ServiceType>())) ?? []
                 return InvoiceScreenPresenter(invoice: invoice, footer: .fixed, launch: .beforeAnyFixture,
-                                              today: today, serviceTypes: types, documentsRoot: nil)
+                                              today: today, serviceTypes: types, documentsRoot: nil,
+                                              firstSendFacts: .init(correctionFoundNotRecordedAt: foundInGmailAt, firstSendsAreLookedFor: true))
             },
             writePayment: payments ? { _, _ in nil } : nil,
             writeCleared: payments ? { _ in nil } : nil,
@@ -1107,6 +1110,17 @@ struct CorrectionScreenTests {
             edited: { asked.edited += 1 })
     }
 
+    @Test("the line panel's refusal is set on the line the design draws a panel's refusal on, however long it is")
+    func theLinePanelsRefusalIsOnTheDesignsLine() async throws {
+        func height(_ refusal: String) async throws -> CGFloat {
+            DesignLineTests.height(try await Self.linePanel(try Self.world(), Asked(), refused: refusal))
+        }
+        let eleven = try await height(DesignLineTests.elevenLines)
+        let one = try await height(DesignLineTests.oneWord)
+        let designs = 10 * OvationType.dateRefusal.pitch
+        #expect(abs(eleven - one - designs) <= 1, "ten more lines are \(eleven - one) tall, and the design's \(designs)")
+    }
+
     @Test("the line panel says a refusal above its words, says when it is typed in, and never closes itself on Save or Remove")
     func theLinePanelWaitsAndSaysTheRefusal() async throws {
         let world = try Self.world()
@@ -1404,7 +1418,7 @@ struct CorrectionScreenTests {
     /// was then looked for with Gmail out of reach: the attempt and its figures
     /// written first, as the send writes them, then the state that says only when
     /// Gmail could not be reached.
-    private static func unsettled(_ world: World, heard: Heard) async throws -> ShellView {
+    private static func unsettled(_ world: World, heard: Heard, foundInGmailAt: Date? = nil) async throws -> ShellView {
         try await world.make(.open)
         let context = ModelContext(world.container)
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
@@ -1416,10 +1430,23 @@ struct CorrectionScreenTests {
             carrying: figures)
         correction.recordSendState(.couldNotDetermine(checkedAt: noon.addingTimeInterval(3_600)))
         try context.save()
-        let shell = try shell(of: window(world, heard: heard, edits: InvoiceEditCommand(), reviews: true))
+        let shell = try shell(of: window(world, heard: heard, edits: InvoiceEditCommand(), reviews: true,
+                                         foundInGmailAt: foundInGmailAt))
         ViewHosting.host(view: shell)
         try await open(world, in: shell)
         return shell
+    }
+
+    @Test("a correction Gmail shows went out, not recorded yet, says so and offers only It went out")
+    func aCorrectionFoundInGmailIsNotPutBack() async throws {
+        let world = try Self.world()
+        let shell = try await Self.unsettled(world, heard: Heard(), foundInGmailAt: Self.noon)
+        defer { ViewHosting.expel() }
+
+        let seen = try await Self.look(at: shell)
+
+        #expect(Self.footWords(seen) == ["It went out"])
+        #expect(seen.band == FoundNotRecorded.band(correctionTo: 1_042, foundAt: Self.noon, readOn: Self.today))
     }
 
     @Test("a correction whose send may have gone out offers only the two answers, and It did not go out puts it back to unsent")

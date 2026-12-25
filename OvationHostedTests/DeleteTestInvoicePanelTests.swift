@@ -106,7 +106,8 @@ struct DeleteTestInvoicePanelTests {
             presenter: LaunchPresenter(store: store), store: store, now: { Date(timeIntervalSince1970: 1_790_000_000) },
             roster: roster,
             shell: shell ?? ShellPresenter(selected: .invoices, rosterHasWork: { true }),
-            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today),
+            invoices: InvoiceListPresenter(invoices: [world.invoice], heldMoney: [:], today: today,
+                                           sendsUnderWay: [], foundNotRecorded: []),
             openInvoice: { id in
                 let reader = ModelContext(container)
                 guard let invoice = try? reader.fetch(FetchDescriptor<Invoice>())
@@ -399,7 +400,7 @@ struct DeleteTestInvoicePanelTests {
         let edits = InvoiceEditCommand()
         let noon = Self.noon
         let reviewer = InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                       settingsFile: nil,
+                                       foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { noon })
@@ -417,10 +418,8 @@ struct DeleteTestInvoicePanelTests {
             let send = try #require(list.review, "the list was given no Send")
             send(gone.persistentModelID)
         }
-        let refused = try await Self.wait(in: shell) { _ in true }
-        var refusalShown = false
-        try await shell.inspection.inspect { view in refusalShown = (try? view.find(text: refusal)) != nil }
-        #expect(refusalShown, "no refusal was on the list, so what follows proves nothing")
+        let refused = try await Self.wait(in: shell) { $0.listFoot == refusal }
+        #expect(refused.listFoot == refusal, "no refusal was on the list, so what follows proves nothing")
         #expect(!refused.listSaysItWasDeleted)
 
         try await Self.open(world, in: shell)
@@ -438,7 +437,7 @@ struct DeleteTestInvoicePanelTests {
     private static func reviewer(_ world: World) -> InvoiceReviewer {
         let noon = Self.noon
         return InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                               settingsFile: nil,
+                               foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
                                makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
                                loadSignature: HostedSignatures.loads,
                                documentsRoot: nil, clock: { noon })

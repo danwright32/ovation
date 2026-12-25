@@ -447,6 +447,7 @@ final class InvoiceScreenPresenter {
         /// so clients that could not be read do not make a draft that has one look
         /// like a blank draft, which leaving the screen removes.
         let clientIsChosen: Bool
+        let clientIsFixed: Bool
         /// What the head says where the clients could not be read. It names what
         /// cannot be done here and points at the rail, where the failure itself is
         /// written, as the list's and the Clients screen's own such states do.
@@ -586,6 +587,7 @@ final class InvoiceScreenPresenter {
         /// Where Gmail accepted it and its charges are not on the invoice, what the
         /// band says of putting them on; nil in every other state.
         var accepted: Accepted? = nil
+        var mayStillBeUnsent = true
 
         enum Foot: Equatable {
             /// Not sent: Discard correction, and Review.
@@ -636,7 +638,7 @@ final class InvoiceScreenPresenter {
     init(invoice: Invoice, footer: InvoiceFooter, launch: LaunchCutoff, today: BusinessDate,
          serviceTypes: [ServiceType]? = [], clients: [Client]? = [], documentsRoot: URL?,
          keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil,
-         firstSendFacts: FirstSendFacts = FirstSendFacts()) {
+         firstSendFacts: FirstSendFacts = FirstSendFacts(firstSendsAreLookedFor: true)) {
         let firstSend = FirstSend(invoice, knowing: firstSendFacts)
         self.firstSend = firstSend
         serviceTypesCouldNotBeRead = serviceTypes == nil
@@ -700,7 +702,7 @@ final class InvoiceScreenPresenter {
         case .review, .none, .correction, .markUnsent: footSecond = nil
         }
         history = InvoiceHistory(invoice)
-        foundWithoutItsCharges = FoundWithoutItsCharges(invoice, history: history)
+        foundWithoutItsCharges = FoundWithoutItsCharges(invoice, history: history, readOn: today)
         self.documentsRoot = documentsRoot
         let keptPDFs = keptPDFs ?? InvoiceHistory.KeptPDFVerdicts()
         self.keptPDFs = keptPDFs
@@ -725,7 +727,8 @@ final class InvoiceScreenPresenter {
         // dead control (L651).
         discountBeingEdited = isADraft
             ? Self.discountEdit(invoice.discount) : nil
-        editMenuFacts = InvoiceEditCommand.Open(invoice)
+        editMenuFacts = InvoiceEditCommand.Open(invoice, gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt,
+                                                readOn: today)
         // THE MENU'S OWN RULE, ASKED OF THE SAME FACTS, so each word is drawn exactly
         // where its menu entry is offered. A SENT INVOICE ONLY: what a draft's foot
         // offers from the menu is ovation#1072's. WHILE A CORRECTION WAITS THE FOOT
@@ -740,7 +743,8 @@ final class InvoiceScreenPresenter {
                 InvoiceEditCommand.offers($0, menuFacts) && !heldBack.contains($0)
             }
             : []
-        deletion = invoice.whyItIsNotADraftToDelete == nil
+        deletion = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt,
+                                                    readOn: today) == nil
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil
         let asking = Self.taxQuestion(for: invoice)
         taxQuestion = asking
@@ -757,7 +761,8 @@ final class InvoiceScreenPresenter {
         // own send may have gone out.
         mayEdit = waiting == nil ? isADraft : mayChange
         correction = waiting.map {
-            Self.correcting($0, on: invoice, drawn: drawn, sends: standing, today: today)
+            Self.correcting($0, on: invoice, drawn: drawn, sends: standing, today: today,
+                            foundAt: firstSendFacts.correctionFoundNotRecordedAt)
         }
         draftRemovals = draftMayChange
             ? drawn.charges.shoots.reduce(into: [:]) { found, shoot in
@@ -777,6 +782,7 @@ final class InvoiceScreenPresenter {
                     }
                 },
                 clientIsChosen: invoiceClient != nil,
+                clientIsFixed: invoice.firstSendMayHaveGone,
                 kinds: InvoiceKind.offered.map {
                     FromScratchHead.KindChoice(kind: $0, says: $0.exportLabel,
                                                isCurrent: $0 == invoice.kind)
@@ -786,7 +792,8 @@ final class InvoiceScreenPresenter {
             : nil
         // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
         // so an entry that is drawn always has something to open.
-        let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant)
+        let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant,
+                                                           gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt)
         let depositToCancel = whyNotCancelled == nil && !invoice.sentStatus.wasSent
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today,
                             closing: .cancel(number: invoice.number))
@@ -939,20 +946,18 @@ final class InvoiceScreenPresenter {
     ///   waiting, which says what can be sent of the version the client has.
     private static func correcting(_ correction: InvoiceCorrection, on invoice: Invoice,
                                    drawn: Drawn, sends: FootAction,
-                                   today: BusinessDate) -> Correcting {
+                                   today: BusinessDate, foundAt: Date?) -> Correcting {
         let told = Self.priceOrNil(invoice.total)
         let about = invoice.number.map { "invoice \($0)" } ?? "this invoice"
         // A DAY IT CANNOT READ IS LEFT OUT, never drawn as a gap.
         var version = "the version sent"
         if case .sent(_, let at) = invoice.sentStatus,
-           let day = BusinessCalendar.day(forKey: BusinessCalendar.dayKey(for: at)),
-           let written = BusinessCalendar.dayAndMonth(day) {
+           let written = BusinessCalendar.dayInASentence(at, readOn: today) {
             version += " \(written)"
         }
         version += told.map { ", for \($0)" } ?? ""
         func on(_ moment: Date) -> String {
-            BusinessCalendar.day(forKey: BusinessCalendar.dayKey(for: moment))
-                .flatMap(BusinessCalendar.dayAndMonth).map { " on \($0)" } ?? ""
+            BusinessCalendar.dayInASentence(moment, readOn: today).map { " on \($0)" } ?? ""
         }
         let mayChange = !correction.sendMayHaveGone
         var bandSends: InvoiceMailKind?
@@ -983,7 +988,8 @@ final class InvoiceScreenPresenter {
             // The day is the attempt's, which the correction keeps whatever its
             // status has moved on to; one with no attempt kept names no day.
             let began = correction.sendAttempt.map { on($0.startedAt) } ?? ""
-            band = "Correction to \(about) may have gone out\(began); \(unsettled)"
+            band = foundAt.map { FoundNotRecorded.band(correctionTo: invoice.number, foundAt: $0, readOn: today) }
+                ?? "Correction to \(about) may have gone out\(began); \(unsettled)"
             foot = .unsettled(wentOutConsequence: wentOutConsequence())
         case .accepted(let at):
             let made = Correcting.Accepted(about: about, wentOut: on(at))
@@ -1007,7 +1013,8 @@ final class InvoiceScreenPresenter {
             sendQuestion: CorrectInvoice.sendQuestion(number: invoice.number),
             wentOutQuestion: CorrectInvoice.wentOutQuestion(number: invoice.number),
             foot: foot,
-            accepted: accepted)
+            accepted: accepted,
+            mayStillBeUnsent: foundAt == nil)
     }
 
     /// One shoot's day as the word that changes it reads it, on a correction and on a
@@ -1085,19 +1092,6 @@ final class InvoiceScreenPresenter {
         }
     }
 
-    /// What the head's state word says.
-    ///
-    /// AN UNSENT INVOICE IS A DRAFT HOWEVER FAR ALONG IT IS, which is PRD 46g and
-    /// ovation#364: a number means the client has it, not that one was reserved.
-    ///
-    /// AND A DRAFT HOLDING A NUMBER SAYS SO (ovation#411, Dan 2026-09-21). PRD 10c
-    /// gives a number back only while nothing was numbered after it, so an invoice
-    /// that took one at Review and was never sent holds it permanently until it is
-    /// sent or closed, and NOTHING anywhere said so: the list reads it as a draft
-    /// by design, which is right there and left the number with no surface at all.
-    /// Dan chose this screen over saying nothing and over reporting it only in the
-    /// year end reconciliation, because here the number is a fact about the thing
-    /// in front of him.
     private static func state(of invoice: Invoice, knowing firstSend: FirstSend?) -> String {
         guard !invoice.sentStatus.wasSent, firstSend == nil else {
             return invoice.number.map { "Invoice \($0)" } ?? "Draft"

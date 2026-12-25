@@ -413,7 +413,6 @@ struct InvoiceScreenView: View {
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
-    /// The band a waiting correction says itself in, then the head.
     private var top: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let correcting = presenter.correction {
@@ -851,7 +850,7 @@ struct InvoiceScreenView: View {
     /// everywhere on this screen (`.hpdfsaid`).
     private func pdfSaid(_ sentence: String, isAFault: Bool) -> some View {
         Text(sentence)
-            .typeFace(isAFault ? .detail : .note, linesApart: isAFault ? 2 : 0)
+            .typeFace(isAFault ? .pdfRefusal : .note)
             .foregroundStyle(isAFault ? OvationPalette.soft : OvationPalette.quiet)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -884,7 +883,7 @@ struct InvoiceScreenView: View {
         VStack(alignment: .leading, spacing: 0) {
             headingRow
             times
-            if let head = presenter.fromScratch, head.clients == nil {
+            if let head = presenter.fromScratch, head.clients == nil, !head.clientIsFixed {
                 // SAID WHERE THE CLIENT IS CHOSEN, in the face a refused write is
                 // said in, and on its own lines beneath the heading: the heading's
                 // row has no room for a sentence at half the screen.
@@ -1171,7 +1170,7 @@ struct InvoiceScreenView: View {
                 }
                 if !row.beneath.isEmpty {
                     Text(row.beneath)
-                        .typeFace(.detail)
+                        .typeFace(.lineBeneath)
                         .foregroundStyle(OvationPalette.quiet)
                         .lineLimit(1)
                 }
@@ -1673,7 +1672,9 @@ struct InvoiceScreenView: View {
         case .recordPayment, .paidInFull:
             return [payment?.refusedClearing.map { ($0, OvationPalette.soft) },
                     refusedResend.map { ($0, OvationPalette.soft) }].compactMap { $0 }
-        case .correction, .none, .markUnsent:
+        case .none, .markUnsent:
+            return [payment?.refusedClearing.map { ($0, OvationPalette.soft) }].compactMap { $0 }
+        case .correction:
             return []
         }
     }

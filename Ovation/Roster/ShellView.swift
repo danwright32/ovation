@@ -265,9 +265,6 @@ struct ShellView: View {
         /// is closed. A panel kept inside the screen would lose the outcome it was
         /// about to say when the screen is rebuilt after the write.
         var cancelAsking: CancelInvoiceAsking?
-        /// ovation#951. The asking panel for the correction waiting on this invoice,
-        /// or nil while it is closed: the question it is being asked, or why that
-        /// was refused. Held here for the reason the cancel panel is.
         var correctionAsking: CorrectionAsking?
         /// ovation#1017. The asking panel for deleting this test invoice, or nil
         /// while it is closed. Held here for the reason the cancel panel is.
@@ -404,7 +401,10 @@ struct ShellView: View {
             return "The \(InvoiceEditCommand.cancelInvoiceTitle) panel is open. "
                  + "Close it before starting a new invoice."
         }
-        if onScreen?.correctionAsking != nil {
+        if let asking = onScreen?.correctionAsking {
+            if let panel = asking.nameWithNoCorrection {
+                return "The \(panel) panel is open. Close it before starting a new invoice."
+            }
             return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."
         }
@@ -718,7 +718,7 @@ struct ShellView: View {
                         }
                 }
                 Text(RailFoot.onlyWhileOpen)
-                    .typeFace(.note)
+                    .typeFace(.closeNote)
                     .foregroundStyle(OvationPalette.railDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -1657,7 +1657,7 @@ struct FootReading: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(sentence)
-                .typeFace(.body, linesApart: 2)
+                .typeFace(.sentence)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
@@ -1696,7 +1696,7 @@ struct FootReadingList: View {
                             .typeFace(.railName)
                             .foregroundStyle(OvationPalette.ink)
                         Text(RailFoot.sentence(for: members))
-                            .typeFace(.body, linesApart: 2)
+                            .typeFace(.sentence)
                             .foregroundStyle(OvationPalette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)

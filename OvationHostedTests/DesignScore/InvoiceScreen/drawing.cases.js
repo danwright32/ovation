@@ -144,9 +144,8 @@ function cases(Drawing) {
     all(byTheHour, "lrow").slice(1).map((row) => all(row, "fig").map(words)),
     [["", "", "60.00"], ["2.0", "75.00", "150.00"]]);
 
-  const unanswered = Drawing.screen(Drawing.of(Object.assign({}, SENT, {
-    attemptOn: "30 Aug", whatTheLookSays: "It has not looked yet.",
-  }), "unanswered"));
+  const UNANSWERED = Object.assign({}, SENT, { attemptOn: "30 Aug", whatTheLookSays: "It has not looked yet." });
+  const unanswered = Drawing.screen(Drawing.of(UNANSWERED, "unanswered"));
   same("a first send that may have gone out reads Invoice N at the top right, never Draft",
     all(unanswered, "hdright")[0].children.map(words), ["Invoice 1042", "History", "Back to the list"]);
   same("its band says when it may have gone out, then what the look showed",
@@ -160,8 +159,11 @@ function cases(Drawing) {
     [all(unanswered, "tfield").length, all(unanswered, "duebtn").length, all(unanswered, "laddbtn").length,
      all(unanswered, "heldback").length, words(all(unanswered, "hdrpair")[0]).indexOf("Ran 7:00 PM to 9:00 PM")],
     [0, 0, 0, 0, 0]);
-  same("nor does it say anything is outstanding",
-    all(unanswered, "sline").map((row) => words(row.children[0])), ["Subtotal", "Sales tax, 8.875%", "Total"]);
+  const moneyRows = (drawn) => all(drawn, "sline").map((row) => words(row.children[0]));
+  const OWED = Object.assign({}, UNANSWERED, { owedOnceSent: "544.38" });
+  same("nor does it say anything is outstanding, which the same invoice does once it is sent",
+    [moneyRows(Drawing.screen(Drawing.of(OWED, "unanswered"))), moneyRows(Drawing.screen(Drawing.of(OWED, "sent")))],
+    [["Subtotal", "Sales tax, 8.875%", "Total"], ["Subtotal", "Sales tax, 8.875%", "Total", "Outstanding"]]);
 
   return { ran, failures };
 }

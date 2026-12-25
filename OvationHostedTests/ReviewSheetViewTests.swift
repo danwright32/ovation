@@ -128,7 +128,107 @@ struct ReviewSheetViewTests {
         }
     }
 
+    @Test("each warning band stands the design's room above and below its words", arguments: [true, false])
+    func theBandsStandTheDesignsRoom(redirected: Bool) async throws {
+        let drawn = try await Self.drawn(redirected: redirected, dueToday: !redirected)
+        let said = try #require(redirected ? drawn.review.destinationWarning : drawn.review.presenter.dueDateWarning)
+        let across = try #require(try drawn.marks(from: 5, to: 15, by: 5).first, "no band was drawn")
+        let ruleAbove: CGFloat = 1
+        let ruleBelow: CGFloat = redirected ? 0 : 1
+        let band = (across.lowerBound + ruleAbove)...(across.upperBound - ruleBelow)
+        let inside = CGRect(x: 20, y: band.lowerBound, width: 380, height: band.upperBound - band.lowerBound)
+        let ink = try #require(try drawn.marks(in: inside, by: 40).first { $0.upperBound - $0.lowerBound > 3 },
+                               "the band says nothing")
+        let words = try Self.box(of: said, in: redirected ? .action : .small, inkedAt: ink)
+
+        let designs = try Self.designs(/\.rs-band\.warn \{ padding: (\d+)px 20px;/)
+        #expect(abs(words.lowerBound - band.lowerBound - designs) <= 0.6,
+                "\(words.lowerBound - band.lowerBound) points above the words, and the design's \(designs)")
+        #expect(abs(band.upperBound - words.upperBound - designs) <= 0.6,
+                "\(band.upperBound - words.upperBound) points below the words, and the design's \(designs)")
+    }
+
+    @Test("the recipients start the design's room under the head, and Send ends the design's room above the sheet's foot")
+    func theRailStandsTheDesignsRoom() async throws {
+        let drawn = try await Self.drawn(redirected: false, dueToday: false)
+        let rail = try drawn.marks(from: 423, to: 600, by: 40, startingAt: 50)
+        let head = try #require(try drawn.marks(in: CGRect(x: 423, y: 40, width: 177, height: 28), by: 5).first,
+                                "no rule was drawn under the head")
+        let label = try Self.box(of: "Going to", in: .label, inkedAt: try #require(rail.first))
+        let above = try Self.designs(/\.rs-rail \{ padding: (\d+)px 20px;/)
+        #expect(abs(label.lowerBound - head.upperBound - above) <= 0.6,
+                "\(label.lowerBound - head.upperBound) points above Going to, and the design's \(above)")
+
+        let foot = CGRect(x: 600, y: drawn.size.height - 44, width: 180, height: 44)
+        let send = try #require(try drawn.marks(in: foot, by: 5).last, "no Send was drawn")
+        let below = try Self.designs(/\.rs-foot \{ [^}]*padding: (\d+)px 24px/)
+        #expect(abs(drawn.size.height - send.upperBound - below) <= 1,
+                "\(drawn.size.height - send.upperBound) points below Send, and the design's \(below)")
+    }
+
+    @Test("each field's label stands the design's room above what is under it: the recipients, the subject and the message")
+    func theLabelsStandTheDesignsRoom() async throws {
+        let drawn = try await Self.drawn(redirected: false, dueToday: false)
+        let rail = try drawn.marks(from: 423, to: 600, by: 40, startingAt: 60)
+        try #require(rail.count >= 5, "the rail holds \(rail)")
+        let underMessage = CGRect(x: 440, y: rail[4].upperBound.rounded(.up) + 1, width: 160, height: 12)
+        let box = try #require(try drawn.marks(in: underMessage, by: 5).last, "no message box was drawn")
+        let half: CGFloat = 0.5
+        let address = try Self.box(of: "booker@example.com", in: .body, inkedAt: rail[1])
+        let subject = try Self.box(of: drawn.review.subject, in: .body, inkedAt: rail[3])
+        let designs = try Self.designs(/\.rs-lab \{ [^}]*margin-bottom: (\d+)px;/)
+        for (words, mark, under) in [("Going to", rail[0], address.lowerBound), ("Subject", rail[2], subject.lowerBound),
+                                     ("Message", rail[4], box.lowerBound + half)] {
+            let label = try Self.box(of: words, in: .label, inkedAt: mark)
+            #expect(abs(under - label.upperBound - designs) <= 0.6,
+                    "\(under - label.upperBound) points under \(words), and the design's \(designs)")
+        }
+    }
+
     // MARK: staging
+
+    @MainActor
+    private struct Drawn {
+        let review: InvoiceReview
+        let size = CGSize(width: ReviewSheet.size.width, height: ReviewSheet.smallestHeight)
+
+        func marks(in region: CGRect, by levels: Int) throws -> [ClosedRange<CGFloat>] {
+            try DesignLineTests.marks(in: region, of: ReviewSheet(presenter: review.presenter, review: review, close: {}),
+                                      size: size, by: levels)
+        }
+
+        func marks(from left: CGFloat, to right: CGFloat, by levels: Int,
+                   startingAt top: CGFloat = 0) throws -> [ClosedRange<CGFloat>] {
+            try marks(in: CGRect(x: left, y: top.rounded(.up), width: right - left, height: size.height - top.rounded(.up)),
+                      by: levels)
+        }
+    }
+
+    private static func drawn(redirected: Bool, dueToday: Bool) async throws -> Drawn {
+        Drawn(review: try await ReviewSheetShotTests.review(redirected: redirected, dueToday: dueToday,
+                                                            day: Date(timeIntervalSince1970: 1_790_000_000)))
+    }
+
+    private static func box(of words: String, in style: OvationType,
+                            inkedAt ink: ClosedRange<CGFloat>) throws -> ClosedRange<CGFloat> {
+        let size = CGSize(width: 400, height: 60)
+        let alone = Text(words).typeFace(style).foregroundStyle(.black)
+        let marks = try DesignLineTests.marks(
+            in: CGRect(origin: .zero, size: size),
+            of: alone.padding(.top, 20).frame(width: size.width, height: size.height, alignment: .topLeading),
+            size: size, by: 40)
+        let inked = try #require(marks.first, "\(words) drew nothing")
+        let top = ink.lowerBound - (inked.lowerBound - 20)
+        return top...(top + DesignLineTests.height(alone))
+    }
+
+    private static func designs(_ rule: Regex<(Substring, Substring)>) throws -> CGFloat {
+        let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let page = try String(contentsOf: repository.appending(path: "docs/design/settled/review-signature.html"),
+                              encoding: .utf8)
+        let found = try #require(page.firstMatch(of: rule), "the settled design no longer draws this")
+        return CGFloat(try #require(Double(found.output.1)))
+    }
 
     private static func sheet(mainAddress: String = "booker@example.com",
                               overrideAddress: String? = nil) throws -> ReviewSheet {

@@ -1,7 +1,3 @@
-// Correcting a sent invoice from the invoice screen (ovation#951, ovation#952): the
-// changes to a waiting correction, its asking panel, Review, and Dan's two answers
-// about a send Gmail never answered. A draft's lines and shoots are changed through
-// the same controls and panel (ovation#1053).
 import SwiftData
 import SwiftUI
 
@@ -91,7 +87,7 @@ extension ShellView {
                 askAboutTheCorrection(.wentOut(invoice, question: facts.wentOutQuestion,
                                                consequence: consequence))
             }
-            controls.askDidNotGoOut = { askAboutTheCorrection(.didNotGoOut(invoice)) }
+            if facts.mayStillBeUnsent { controls.askDidNotGoOut = { askAboutTheCorrection(.didNotGoOut(invoice)) } }
         }
         return controls
     }
@@ -158,9 +154,6 @@ extension ShellView {
         }
     }
 
-    /// Opens a correction's panel over the invoice it is about. The screen asks one
-    /// thing at a time, so nothing opens over the cancel panel, the delete test
-    /// invoice panel or another invoice.
     private func askAboutTheCorrection(_ asking: CorrectionAsking) {
         guard let held = onScreen, held.id == asking.invoice,
               held.cancelAsking == nil, held.testDeletionAsking == nil else { return }

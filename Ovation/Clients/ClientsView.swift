@@ -218,6 +218,7 @@ struct ClientsView: View {
                 if page.addressProblem != nil || page.recipients != nil {
                     fact("") {
                         Text(page.addressProblem ?? page.recipients ?? "")
+                            .typeFace(.row)
                             .foregroundStyle(OvationPalette.faint)
                     }
                 }
@@ -225,7 +226,7 @@ struct ClientsView: View {
                     usedBefore(page)
                 }
                 if let bookedBy = page.bookedBy {
-                    fact("Booked by") { Text(bookedBy).foregroundStyle(OvationPalette.ink) }
+                    fact("Booked by") { Text(bookedBy).typeFace(.row).foregroundStyle(OvationPalette.ink) }
                 }
                 fact("Sales tax") { taxValue(page) }
                 fact("Payment terms") { termValue(page) }
@@ -278,13 +279,14 @@ struct ClientsView: View {
                     .overlay(RoundedRectangle(cornerRadius: 4).stroke(OvationPalette.quiet))
             } else {
                 Text(value)
+                    .typeFace(.row)
                     .foregroundStyle(OvationPalette.ink)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .textSelection(.enabled)
             }
         } else {
-            Text("Nothing recorded").foregroundStyle(OvationPalette.faint)
+            Text("Nothing recorded").typeFace(.row).foregroundStyle(OvationPalette.faint)
         }
     }
 
@@ -460,15 +462,9 @@ struct ClientsView: View {
                     Text(held)
                         .typeFace(.figureLarge)
                         .foregroundStyle(OvationPalette.ink)
-                    if let said = page.heldSaid { note(said) }
+                    if let said = page.heldSaid { Self.note(said) }
                     ForEach(Array(page.arrivals.enumerated()), id: \.offset) { _, arrival in
-                        HStack(alignment: .firstTextBaseline) {
-                            note(arrival.words)
-                            Spacer(minLength: 10)
-                            Text(arrival.amount)
-                                .typeFace(.figureNote)
-                                .foregroundStyle(OvationPalette.faint)
-                        }
+                        Self.arrival(arrival.words, amount: arrival.amount)
                     }
                 }
             }
@@ -477,7 +473,7 @@ struct ClientsView: View {
                     Text(referral)
                         .typeFace(.largeWord)
                         .foregroundStyle(OvationPalette.ink)
-                    note("Earned by referring. Comes off an invoice in its own block above the subtotal")
+                    Self.note("Earned by referring. Comes off an invoice in its own block above the subtotal")
                 }
             }
             if page.held == nil || page.referral == nil {
@@ -502,9 +498,19 @@ struct ClientsView: View {
         .overlay(Rectangle().stroke(OvationPalette.rule))
     }
 
-    private func note(_ said: String) -> some View {
+    static func arrival(_ words: String, amount: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            note(words, in: .note)
+            Spacer(minLength: 10)
+            Text(amount)
+                .typeFace(.figureNote)
+                .foregroundStyle(OvationPalette.faint)
+        }
+    }
+
+    static func note(_ said: String, in style: OvationType = .closeNote) -> some View {
         Text(said)
-            .typeFace(.note)
+            .typeFace(style)
             .foregroundStyle(OvationPalette.faint)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -590,10 +596,6 @@ struct ClientInvoiceRows: View {
     /// How far apart the rows stand, and the first of them under its heading: the
     /// settled design's `gap: 16px`.
     static let gap: CGFloat = 16
-    /// The line a row's words stand centered in, the settled design's 20.92 point
-    /// line box on whole points. With 7 points over and under it and the rule's
-    /// one, a row is 36 points.
-    private static let lineHeight: CGFloat = 21
 
     var body: some View {
         VStack(alignment: .leading, spacing: Self.gap) {
@@ -641,7 +643,6 @@ struct ClientInvoiceRows: View {
                 wideFigures(line, opens: opens)
             }
         }
-        .frame(minHeight: Self.lineHeight)
         .padding(.vertical, 7)
         // THE RULE HAS A POINT OF ITS OWN under the padding, as the design's
         // border has, where an overlay alone would draw it inside the padding.
