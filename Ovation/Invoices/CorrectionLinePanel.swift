@@ -102,10 +102,9 @@ struct CorrectionLinePanel: View {
                     .frame(width: 140)
                     .padding(.bottom, 16)
             }
-            // The date panel's sentence for a refusal, above the words it answers.
             if let refused {
                 Text(refused)
-                    .typeFace(.small)
+                    .typeFace(.dateRefusal)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 12)

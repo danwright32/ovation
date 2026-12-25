@@ -19,9 +19,7 @@ enum OvationType: CaseIterable {
 
     /// A small capital label over a column or a section: `.dhead`, `.lhd`, `.mlabel`.
     case label
-    /// The smallest words, a note under a line: `.arrival`, `.mnote`, `.heldback`.
     case note
-    /// A field's name and a quiet line: `.duebad`, `.discedit .lab`.
     case small
     /// The count or state beside a title: `.toolbar .meta`, `.invstate`.
     case meta

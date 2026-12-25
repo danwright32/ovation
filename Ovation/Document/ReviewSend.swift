@@ -46,7 +46,7 @@ struct ReviewMessage: View {
         .padding(.top, 12)
     }
 
-    static let smallestMessage: CGFloat = 86
+    static let smallestMessage: CGFloat = 85
 }
 
 /// The Message field: its label, and the one box that holds the message and the

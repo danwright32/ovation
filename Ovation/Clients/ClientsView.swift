@@ -462,15 +462,9 @@ struct ClientsView: View {
                     Text(held)
                         .typeFace(.figureLarge)
                         .foregroundStyle(OvationPalette.ink)
-                    if let said = page.heldSaid { note(said) }
+                    if let said = page.heldSaid { Self.note(said) }
                     ForEach(Array(page.arrivals.enumerated()), id: \.offset) { _, arrival in
-                        HStack(alignment: .firstTextBaseline) {
-                            note(arrival.words)
-                            Spacer(minLength: 10)
-                            Text(arrival.amount)
-                                .typeFace(.figureNote)
-                                .foregroundStyle(OvationPalette.faint)
-                        }
+                        Self.arrival(arrival.words, amount: arrival.amount)
                     }
                 }
             }
@@ -479,7 +473,7 @@ struct ClientsView: View {
                     Text(referral)
                         .typeFace(.largeWord)
                         .foregroundStyle(OvationPalette.ink)
-                    note("Earned by referring. Comes off an invoice in its own block above the subtotal")
+                    Self.note("Earned by referring. Comes off an invoice in its own block above the subtotal")
                 }
             }
             if page.held == nil || page.referral == nil {
@@ -504,9 +498,19 @@ struct ClientsView: View {
         .overlay(Rectangle().stroke(OvationPalette.rule))
     }
 
-    private func note(_ said: String) -> some View {
+    static func arrival(_ words: String, amount: String) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            note(words, in: .note)
+            Spacer(minLength: 10)
+            Text(amount)
+                .typeFace(.figureNote)
+                .foregroundStyle(OvationPalette.faint)
+        }
+    }
+
+    static func note(_ said: String, in style: OvationType = .closeNote) -> some View {
         Text(said)
-            .typeFace(.closeNote)
+            .typeFace(style)
             .foregroundStyle(OvationPalette.faint)
             .fixedSize(horizontal: false, vertical: true)
     }

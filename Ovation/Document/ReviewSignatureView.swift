@@ -22,14 +22,9 @@ struct ReviewSignaturePlace: View {
     /// is as long as Gmail holds it, and the sheet's Send must stay on the sheet.
     static let tallest: CGFloat = 132
 
-    /// How tall the line under the bars is, once a load has run long.
-    static let stillLoadingLine: CGFloat = 15
+    static let stillLoadingLine = OvationType.small.line
 
-    /// The least room a signature is given, in the smallest window with every band
-    /// drawn: what the bars and their still loading line take while it loads, so
-    /// the sheet needs no more room for a signature that arrived than for one
-    /// still being asked for, however long the asking runs.
-    static let smallest: CGFloat = 87
+    static let smallest = 72 + stillLoadingLine
 
     /// How much of a scrolled signature's foot fades while lines wait below.
     static let fade: CGFloat = 22
