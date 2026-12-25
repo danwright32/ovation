@@ -521,13 +521,15 @@ struct InvoiceFootAndHistoryViewTests {
 
     // MARK: Open PDF under each send (ovation#949, PRD 11j)
 
-    /// A folder of kept PDFs for one case, removed with it.
-    private final class Documents {
+    final class Documents {
         let root = URL.temporaryDirectory
             .appending(path: "ovation-history-pane-\(UUID().uuidString)", directoryHint: .isDirectory)
         var store: DocumentStore { DocumentStore(root: root) }
         func keep(_ words: String) throws -> DocumentReference {
-            try store.store(Data("%PDF-1.7 \(words)".utf8), extension: "pdf")
+            try keep(Data("%PDF-1.7 \(words)".utf8))
+        }
+        func keep(_ pdf: Data) throws -> DocumentReference {
+            try store.store(pdf, extension: "pdf")
         }
         deinit { try? FileManager.default.removeItem(at: root) }
     }
