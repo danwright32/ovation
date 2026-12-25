@@ -526,6 +526,8 @@ struct SignedOutOfGmailTests {
         (GmailAuthManager.AuthError.exchangeFailed("Timed out waiting for Google. Close any old browser tabs and try again."),
          "Timed out waiting for Google. Close any old browser tabs and try again."),
         (GmailAuthManager.AuthError.exchangeFailed("no code in redirect"), "No code in redirect."),
+        (GmailAuthManager.AuthError.exchangeFailed("Google did not return a refresh token. Revoke prior access and retry."),
+         "Google did not return a refresh token. Revoke prior access and retry."),
         (GmailAuthManager.AuthError.exchangeFailed("""
             {
               "error": "invalid_client",
@@ -552,6 +554,37 @@ struct SignedOutOfGmailTests {
         for (error, said) in Self.reasons {
             #expect(SigningIn.reason(for: error) == said)
         }
+    }
+
+    private nonisolated static let madeUpTokens = #"{"access_token": "made up words", "unexpected": {"refresh_token": "more made up words"}}"#
+
+    @Test("no part of an answer that is not a refusal or the package's own sentence is said on screen or aloud", arguments: [
+        .exchangeFailed(madeUpTokens),
+        .exchangeFailed("<!DOCTYPE html><html><body><h1>Sorry, made up page</h1></body></html>"),
+        .exchangeFailed(""),
+        .exchangeFailed("unknown"),
+        .exchangeFailed("A sentence nobody has read."),
+        .exchangeFailed("No code in redirect: made up words"),
+        .exchangeFailed(#"{"error": "Made up words 123"}"#),
+        .exchangeFailed(#"{"error": {"message": "made up words"}}"#),
+        .refreshFailed(madeUpTokens),
+        .consentRefused(madeUpTokens),
+        .consentRefused(""),
+    ] as [GmailAuthManager.AuthError])
+    func anAnswerIsNeverShown(error: GmailAuthManager.AuthError) async {
+        let signIn = SignInToLook(connection: { throw error }, now: { Self.start }, look: {})
+        await signIn.press()
+
+        let said = "Signing in to Gmail did not finish. Google's answer could not be read."
+        #expect(signIn.state.sentence == said)
+        #expect(RailFoot.announcement(from: .waitingOnGoogle(since: Self.start), to: signIn.state, among: []) == said)
+    }
+
+    @Test("a refusal says Google's words for it and nothing else its answer held")
+    func aRefusalSaysOnlyItsOwnWords() {
+        let answer = #"{"error": "invalid_grant", "error_description": "Bad Request", "access_token": "made up words"}"#
+        #expect(SigningIn.reason(for: GmailAuthManager.AuthError.exchangeFailed(answer)) == "Bad Request.")
+        #expect(SigningIn.reason(for: GmailAuthManager.AuthError.refreshFailed(answer)) == "Bad Request.")
     }
 }
 

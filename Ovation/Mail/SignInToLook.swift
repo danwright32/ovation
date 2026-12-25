@@ -52,18 +52,41 @@ enum SigningIn: Equatable, Sendable {
     }
 
     static func reason(for error: any Error) -> String {
-        guard case .exchangeFailed(let answer)? = error as? GmailAuthManager.AuthError else {
+        guard let refused = error as? GmailAuthManager.AuthError else {
             return asASentence(error.localizedDescription)
         }
-        guard let refusal = try? JSONDecoder().decode(GoogleRefusal.self, from: Data(answer.utf8)) else {
-            return asASentence(answer)
+        switch refused {
+        case .exchangeFailed(let answer), .refreshFailed(let answer):
+            return asASentence(packageSentences.contains(answer) ? answer : refusal(in: answer) ?? unreadableAnswer)
+        case .consentRefused(let code):
+            return asASentence(isARefusalCode(code) ? refused.localizedDescription : unreadableAnswer)
+        case .noClientConfig, .notConnected, .listenerUnreachable, .stateMismatch, .authExpired, .tokenSaveFailed,
+             .alreadyConnecting, .noScopes, .grantUnreported, .scopesNotGranted, .clientConfigUnusable:
+            return asASentence(refused.localizedDescription)
         }
-        return asASentence(refusal.error_description ?? "Google answered \(refusal.error)")
     }
+
+    private static let unreadableAnswer = "Google's answer could not be read."
+
+    private static let packageSentences: Set = [
+        "no code in redirect",
+        "Timed out waiting for Google. Close any old browser tabs and try again.",
+        "Google did not return a refresh token. Revoke prior access and retry.",
+    ]
 
     private struct GoogleRefusal: Decodable {
         let error: String
         let error_description: String?
+    }
+
+    private static func refusal(in answer: String) -> String? {
+        guard let refusal = try? JSONDecoder().decode(GoogleRefusal.self, from: Data(answer.utf8)),
+              isARefusalCode(refusal.error) else { return nil }
+        return refusal.error_description ?? "Google answered \(refusal.error)"
+    }
+
+    private static func isARefusalCode(_ words: String) -> Bool {
+        words.wholeMatch(of: /[a-z_]{1,40}/) != nil
     }
 
     private static func asASentence(_ words: String) -> String {
