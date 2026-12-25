@@ -132,17 +132,29 @@ enum SentMailDoubt: String, Equatable, Sendable, CaseIterable {
     case noRecipient = "a sent message carries no recipient that can be read"
     case subjectNotKept = "a message names other shoots than the invoice does now, and what the send named was not kept"
     case severalCouldBeIt = "more than one message could be it"
-    case couldBeAnotherSend = "another send waiting on Gmail could be the same message"
 
     var cameFromReadingGmail: Bool { self != .unidentifiedNearby }
 }
 
 enum SentMailVerdict: Equatable, Sendable {
     case found(SentMailFound, weighedAgainst: Set<UUID>)
+    case sharedWithAnotherSend(SentMailFound)
     case notInSent
     case cannotTell(SentMailDoubt)
     case gmailCouldNotBeRead(status: Int?)
     case mailboxUnreachable
+
+    var showsAMessage: Bool {
+        switch self {
+        case .found, .sharedWithAnotherSend: return true
+        case .notInSent, .cannotTell, .gmailCouldNotBeRead, .mailboxUnreachable: return false
+        }
+    }
+
+    var weighedAgainst: Set<UUID> {
+        guard case .found(_, let weighed) = self else { return [] }
+        return weighed
+    }
 }
 
 enum SentMailReading: Equatable, Sendable {
@@ -216,8 +228,12 @@ enum SentFolderMatch {
                 decided[whose[place]] = .found(forced, weighedAgainst: Set(weighed))
             } else if matches.isEmpty {
                 decided[whose[place]] = .notInSent
+            } else if let shared = matches.filter({ match in
+                ids.indices.contains { $0 != place && ids[$0].contains(match.gmailMessageID) }
+            }).min(by: { ($0.at, $0.gmailMessageID) < ($1.at, $1.gmailMessageID) }) {
+                decided[whose[place]] = .sharedWithAnotherSend(shared)
             } else {
-                decided[whose[place]] = .cannotTell(matches.count > 1 ? .severalCouldBeIt : .couldBeAnotherSend)
+                decided[whose[place]] = .cannotTell(.severalCouldBeIt)
             }
         }
         return readings.enumerated().map { index, pair in

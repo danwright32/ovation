@@ -53,7 +53,10 @@ struct InvoiceReviewerTests {
                                  launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture },
                                  signature: @escaping SignatureLoad = SignatureFixtures.loads,
                                  hand: SecondHand? = nil,
-                                 foundNotRecorded: @escaping SendFound = { _, _ in nil }) -> InvoiceReviewer {
+                                 foundNotRecorded: @escaping SendFound = { _, _ in nil },
+                                 whyItCannotGo: @escaping InvoiceReviewer.WhyItCannotGo = {
+                                     try await $0.whyItCannotGo(in: $1, foundNotRecorded: $2)
+                                 }) -> InvoiceReviewer {
         let noon = Self.noon
         var everySecond = InvoiceReview.everyRealSecond
         var clock: @Sendable () -> Date = { noon }
@@ -74,7 +77,7 @@ struct InvoiceReviewerTests {
                                loadSignature: signature,
                                everySecond: everySecond,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
-                               clock: clock)
+                               clock: clock, whyItCannotGo: whyItCannotGo)
     }
 
     final class SenderCalls: @unchecked Sendable {
@@ -247,6 +250,20 @@ struct InvoiceReviewerTests {
 
         _ = problems.resolve(raised.id, because: "the email is recorded", now: Self.noon)
         #expect(await reviewer.open(id).map(\.number) == .success(1_123))
+    }
+
+    @Test("a review that could not read the invoices says so with the error, and gives the draft no number")
+    func areviewThatCannotReadTheInvoicesSaysSo() async throws {
+        struct Locked: LocalizedError { var errorDescription: String? { "the store is locked" } }
+        let (container, id) = try Self.draft()
+
+        let refused = await (try Self.reviewer(container, settings: Self.settingsFile(Self.clients),
+                                               whyItCannotGo: { _, _, _ in throw Locked() })).open(id)
+
+        guard case .failure(let refusal) = refused else { Issue.record("the review opened"); return }
+        #expect(refusal.sentence
+                    == "Ovation could not read its invoices (the store is locked), so there is nothing to review.")
+        #expect(try Self.invoice(id, in: container).number == nil)
     }
 
     @Test("with no sending settings, Send refuses by name and never asks for Gmail")

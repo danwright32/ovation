@@ -213,7 +213,7 @@ struct SentFolderMatchTests {
         #expect(await Self.verdict(["m1": Self.message(), "m2": Self.message("m2")]) == .cannotTell(.severalCouldBeIt))
     }
 
-    @Test("one message two sends could each be is neither's, and two between them settle both")
+    @Test("one message two sends could each be is said to be shared, the earliest where there are two, and one each settles both")
     func oneMessageForTwoSends() async throws {
         let first = Self.mail()
         let second = Self.mail(begunAt: Self.begun.addingTimeInterval(60))
@@ -221,7 +221,9 @@ struct SentFolderMatchTests {
         let early = try #require(try SentFolderMatch.sent("m2", in: Data(Self.message("m2").utf8)).get())
 
         #expect(SentFolderMatch.verdicts(for: [(first, .matches([shared])), (second, .matches([shared]))])
-            == [.cannotTell(.couldBeAnotherSend), .cannotTell(.couldBeAnotherSend)])
+            == [.sharedWithAnotherSend(shared), .sharedWithAnotherSend(shared)])
+        #expect(SentFolderMatch.verdicts(for: [(first, .matches([shared, early])), (second, .matches([shared, early]))])
+            == [.sharedWithAnotherSend(early), .sharedWithAnotherSend(early)])
         #expect(SentFolderMatch.verdicts(for: [(first, .matches([early, shared])), (second, .matches([shared]))])
             == [.found(early, weighedAgainst: [first.send]), .found(shared, weighedAgainst: [first.send, second.send])])
     }

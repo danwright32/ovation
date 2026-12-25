@@ -63,6 +63,14 @@ struct SendsWaitingOnGmail {
         return !waiting.contains { $0.send != send.send && !weighed.contains($0.send) && $0.couldBeIt(found) }
     }
 
+    func firstSendsOfOneInvoice(thatCouldBe found: SentMailFound) -> [LostSendToCheck] {
+        let sends = firstSends.filter { $0.mail.couldBeIt(found) }
+        let others = corrections.map(\.mail) + resends.map(\.mail)
+        guard Set(sends.map(\.invoiceID)).count == 1, !sends.contains(where: \.mail.unidentifiedNearby),
+              !others.contains(where: { $0.couldBeIt(found) }) else { return [] }
+        return sends
+    }
+
     static func everyEmailWaiting(in context: ModelContext) throws -> Set<WaitingEmail> {
         Set(try firstSends(in: context, sharingANumberToo: true).map(\.namedInProblemsAs)
             + corrections(in: context, sharingANumberToo: true).map(\.namedInProblemsAs)

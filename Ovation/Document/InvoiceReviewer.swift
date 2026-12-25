@@ -35,6 +35,7 @@ final class InvoiceReviewer {
     private let saveCorrection: CorrectionSender.SettleSave?
     private let documentsRoot: URL?
     private let foundNotRecorded: SendFound
+    private let whyItCannotGo: WhyItCannotGo
 
     /// - Parameters:
     ///   - settingsFile: where the sending settings live, or nil in a build that must never
@@ -55,6 +56,7 @@ final class InvoiceReviewer {
     ///     launch that may not touch anything real, which refuses at Send
     ///     (ovation#949). The app passes its live folder; a caller that leaves this out gets a
     ///     reviewer whose every send refuses.
+    typealias WhyItCannotGo = @MainActor (Invoice, ModelContext, SendFound) async throws -> String?
     typealias MakeSender = @MainActor (SendingSettings, MessageSignature) async -> Result<SendingRoute, SenderUnavailable>
 
     init(container: ModelContainer, footer: @escaping () -> InvoiceFooter,
@@ -64,6 +66,7 @@ final class InvoiceReviewer {
          everySecond: @escaping SignatureTick = InvoiceReview.everyRealSecond,
          documentsRoot: URL? = nil,
          clock: @escaping @Sendable () -> Date,
+         whyItCannotGo: @escaping WhyItCannotGo = { try await $0.whyItCannotGo(in: $1, foundNotRecorded: $2) },
          saveRecord: InvoiceSender.RecordSave? = nil,
          saveCorrection: CorrectionSender.SettleSave? = nil) {
         self.saveCorrection = saveCorrection
@@ -71,6 +74,7 @@ final class InvoiceReviewer {
         self.footer = footer
         self.launch = launch
         self.foundNotRecorded = foundNotRecorded
+        self.whyItCannotGo = whyItCannotGo
         self.settingsFile = settingsFile
         self.makeSender = makeSender
         self.loadSignature = loadSignature
@@ -97,11 +101,11 @@ final class InvoiceReviewer {
         }
         if kind == nil {
             do {
-                if let went = try await invoice.whyItCannotGo(in: container.mainContext, foundNotRecorded: foundNotRecorded) {
+                if let went = try await whyItCannotGo(invoice, container.mainContext, foundNotRecorded) {
                     return .failure(.foundInGmail(went))
                 }
             } catch {
-                return .failure(.couldNotRender("its shoots could not be checked against other invoices"))
+                return .failure(.couldNotReadInvoices(error.localizedDescription))
             }
         }
         var taken: Int64?
@@ -637,6 +641,7 @@ enum ReviewOpenRefusal: Error, Equatable {
     /// refusing rule's own sentence, which the screen says under the question.
     case correctionCannotGo(String)
     case foundInGmail(String)
+    case couldNotReadInvoices(String)
 
     var sentence: String {
         switch self {
@@ -644,6 +649,8 @@ enum ReviewOpenRefusal: Error, Equatable {
             return sentence
         case .noSuchInvoice: return "That invoice is no longer there."
         case .couldNotNumber(let detail): return "This invoice could not be given a number, so it cannot be reviewed: \(detail)"
+        case .couldNotReadInvoices(let detail):
+            return "Ovation could not read its invoices (\(detail)), so there is nothing to review."
         case .couldNotRender(let detail): return "This invoice could not be drawn, so there is nothing to review: \(detail)"
         }
     }

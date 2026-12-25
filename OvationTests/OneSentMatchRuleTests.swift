@@ -122,6 +122,19 @@ struct OneSentMatchRuleTests {
         #expect(try lost.isStillLost())
     }
 
+    @Test("one email that two reminders, or two copies, could each be is neither's", arguments: [Kind.reminder, .copy])
+    func oneEmailForTwoResendsSettlesNeither(kind: Kind) async throws {
+        let lost = try await Self.lost(kind)
+        let id = try #require(try ModelContext(lost.container).fetch(FetchDescriptor<Invoice>()).first).persistentModelID
+        _ = await Self.resend(kind == .copy ? .copy : .reminder, id, in: lost.container, gmail: Self.unanswered())
+        #expect(try SentMessages.awaitingGmail(in: ModelContext(lost.container)).count == 2)
+
+        await Self.look(lost.container, StandInGmail([lost.sent]), at: lost.looked)
+
+        #expect(try SentMessages.awaitingGmail(in: ModelContext(lost.container)).count == 2)
+        #expect(try Self.holding("lost", in: lost.container) == 0)
+    }
+
     private struct Lost {
         let container: ModelContainer
         let sent: StandInGmail.Message

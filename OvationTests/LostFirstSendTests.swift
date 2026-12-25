@@ -371,7 +371,7 @@ struct LostFirstSendTests {
         #expect(problems.open.map(\.shortName) == ["Send unconfirmed"])
     }
 
-    @Test("two lost first sends have a line each")
+    @Test("two lost first sends are a problem each, sharing one line in the foot")
     func twoLostSends() async throws {
         let container = try OvationSchema.container(inMemory: true)
         for number in [1_123, 1_124] as [Int64] { _ = try Fixture.add(.attempting(Fixture.attempt()), number: number, to: container) }

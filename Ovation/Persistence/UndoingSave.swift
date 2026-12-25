@@ -6,13 +6,7 @@
 // that throws, or whose save fails, is let go of before it is dropped, so nothing
 // of it, a delete included, is stored by any later save.
 //
-// Letting go of a failed write is `rollback()` only for a write that deleted
-// nothing. After a delete that cascades, `rollback()` stops the process (measured
-// in `InvoiceCorrectorTests`), and even with the rows read first it leaves the
-// context alive. So a failed write that deleted anything has the rows it touched
-// cut loose from its context instead.
-//
-// A saved write lets go of the rows it deleted the same way. A row deleted and
+// A saved write lets go of the rows it deleted too. A row deleted and
 // saved, an invoice with what cascades from it, can stay alive after the save
 // holding its context, and the context the store, though the context no longer
 // lists it as anything (ovation#1144). The rows it saved stay attached, since a
@@ -80,18 +74,6 @@ extension ModelContainer {
         }
     }
 
-    /// Lets go of a write that failed. A context dropped with a failed write's
-    /// rows still in it stays alive with them and keeps the store file open
-    /// (ovation#1123).
-    ///
-    /// `rollback()` undoes a write that inserted or changed rows, and the rows it
-    /// inserted are then cut loose too: one put on a stored row, as a send's kept
-    /// charges are on their invoice, can outlive the rollback holding the store. After a
-    /// delete that cascades it stops the process when the rows reached were never
-    /// read, and leaves the context alive when they were. So a write that deleted
-    /// anything has every row it touched given a backing of its own, which cuts
-    /// the row loose from the context and lets the context go. No caller may keep a
-    /// row from a write that failed, since afterwards it is attached to nothing.
     private func release(_ context: ModelContext) {
         let deleted = context.deletedModelsArray
         guard !deleted.isEmpty else {

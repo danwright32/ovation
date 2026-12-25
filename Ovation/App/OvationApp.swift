@@ -684,8 +684,10 @@ struct OvationApp: App {
                          { invoice, discount in
                              let writer = InvoiceDiscountWriter(modelContainer: container)
                              do {
-                                 try await writer.setDiscount(discount, on: invoice)
+                                 try await writer.setDiscount(discount, on: invoice, foundNotRecorded: store.sendFound)
                                  return nil
+                             } catch let went as GmailShowsItWent {
+                                 return went.sentence
                              } catch let refusal as InvoiceDiscountRefusal {
                                  return refusal.sentence
                              } catch {
@@ -707,11 +709,15 @@ struct OvationApp: App {
                              do {
                                  switch change {
                                  case .apply:
-                                     try await writer.applyReferralCredit(on: invoice, on: today)
+                                     try await writer.applyReferralCredit(on: invoice, on: today,
+                                                                          foundNotRecorded: store.sendFound)
                                  case .remove:
-                                     try await writer.removeReferralCredit(on: invoice, on: today)
+                                     try await writer.removeReferralCredit(on: invoice, on: today,
+                                                                           foundNotRecorded: store.sendFound)
                                  }
                                  return nil
+                             } catch let went as GmailShowsItWent {
+                                 return went.sentence
                              } catch let refusal as InvoiceReferralCreditRefusal {
                                  return refusal.sentence
                              } catch {

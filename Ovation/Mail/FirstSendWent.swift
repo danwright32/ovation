@@ -4,6 +4,7 @@ import SwiftData
 enum FirstSendRefusal: LocalizedError, Equatable {
     case wentToAnotherClient
     case shootIsOnAnother(shoot: String, invoice: Int64?, wasSent: Bool)
+    case couldBeEitherOfTwoSends
 
     var errorDescription: String? {
         switch self {
@@ -11,6 +12,8 @@ enum FirstSendRefusal: LocalizedError, Equatable {
         case .shootIsOnAnother(let shoot, let invoice, let wasSent):
             return "its shoot \(shoot) is now on \(invoice.map { "invoice \($0)" } ?? "another invoice"), which "
                 + (wasSent ? "was sent" : "may have gone out") + ", so recording this one would bill that shoot twice until it comes off that invoice"
+        case .couldBeEitherOfTwoSends:
+            return "two sends of it began within ten minutes of each other, so Ovation cannot tell which one this was"
         }
     }
 }
@@ -81,7 +84,7 @@ extension Invoice {
             }
             for closed in holders where closed.closure != nil { closed.renameItsCopy(of: went) }
             guard let holder = holders.first(where: { $0.closure == nil }),
-                  let row = holder.shoots.first(where: { $0.isBilled(as: went) }) else { continue }
+                  let row = holder.orderedShoots.first(where: { $0.isBilled(as: went) }) else { continue }
             let lines = holder.orderedLineItems.filter { $0.shoot?.id == row.id }
             holder.shoots.removeAll { $0.id == row.id }
             holder.lineItems.removeAll { line in lines.contains { $0.id == line.id } }

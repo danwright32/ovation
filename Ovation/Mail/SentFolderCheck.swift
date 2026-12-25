@@ -154,13 +154,15 @@ final class SentFolderCheck {
         }
         var foundNothing: [Send] = []
         var couldNotTell: [Send] = []
-        for (send, verdict) in zip(looked, SentFolderMatch.verdicts(for: readings)) {
+        let judged = Array(zip(looked, SentFolderMatch.verdicts(for: readings)))
+        let shown = Set(judged.filter { $1.showsAMessage }.map(\.0.namedInProblemsAs))
+        for (send, verdict) in judged {
             let (email, id) = (send.namedInProblemsAs.email, send.namedInProblemsAs.id)
             switch verdict {
-            case .found(let mail, let weighed):
+            case .found(let mail, _), .sharedWithAnotherSend(let mail):
                 await record(FoundNotRecorded(email: email, id: id, number: send.mail.number, client: send.client,
                                               foundAt: mail.at)) {
-                    guard try await settle(send, mail, weighed) else {
+                    guard try await settle(send, mail, verdict.weighedAgainst) else {
                         couldNotTell.append(send)
                         return false
                     }
@@ -168,7 +170,9 @@ final class SentFolderCheck {
                 }
             case .notInSent:
                 foundNothing.append(send)
-                clear(email, id, foundBetween: SentFolderMatch.window(from: send.mail.begunAt))
+                if !shown.contains(send.namedInProblemsAs) {
+                    clear(email, id, foundBetween: SentFolderMatch.window(from: send.mail.begunAt))
+                }
             case .cannotTell(let doubt):
                 if doubt.cameFromReadingGmail { couldNotTell.append(send) }
             case .gmailCouldNotBeRead(let status):

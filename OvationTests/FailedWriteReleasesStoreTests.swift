@@ -123,6 +123,9 @@ struct FailedWriteReleasesStoreTests {
         #expect(invoices == expected.invoices, "the store holds \(invoices) invoices after the write")
         #expect(corrections == expected.corrections,
                 "the store holds \(corrections) corrections after the write")
+        #expect(try reader.fetchCount(FetchDescriptor<SendCharges>())
+                    == (asked.failure == .none && asked.change == .keepCharges ? 1 : 0),
+                "the send's charges are stored exactly when their write went through")
         let numbers = try reader.fetch(FetchDescriptor<Invoice>()).compactMap(\.number)
         #expect(numbers.contains(4_242) == (asked.failure == .none && asked.change == .edit),
                 "the edit is stored exactly when its write went through")

@@ -89,6 +89,13 @@ extension Invoice {
         return FoundNotRecorded.band(number: number, foundAt: foundAt)
     }
 
+    func refuseWhileGmailShowsItWent(_ foundNotRecorded: SendFound,
+                                     isolation: isolated (any Actor)? = #isolation) async throws {
+        if let went = whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, id)) {
+            throw GmailShowsItWent(sentence: went)
+        }
+    }
+
     func whyItCannotGo(in context: ModelContext, foundNotRecorded: SendFound,
                        isolation: isolated (any Actor)? = #isolation) async throws -> String? {
         if let went = whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, id)) { return went }

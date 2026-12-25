@@ -205,16 +205,18 @@ struct SentFolderRecorderTests {
         return (id, try await SentFolderRecorder(modelContainer: container).lostSendsToCheck())
     }
 
-    @Test("where two sends to the same addresses could both be a message, it settles neither")
-    func aMessageBothCouldBeSettlesNeither() async throws {
+    @Test("where a message could be either of two sends of one invoice that kept nothing of what they charged, the invoice is sent once")
+    func aMessageBothCouldBeSettlesTheInvoiceOnce() async throws {
         let container = try OvationSchema.container(inMemory: true)
         let again = ["Accounts <ACCOUNTS@client.example>", "booker@client.example"]
         let (id, listed) = try await Self.twoLostSends(secondTo: again, in: container)
         let both = Fixture.begun.addingTimeInterval(90)
 
-        #expect(try await Self.settle(try #require(listed.last), foundAt: both, in: container) == .nothingToSettle)
+        #expect(try await Self.settle(try #require(listed.last), foundAt: both, in: container) == .recorded)
         #expect(try await Self.settle(try #require(listed.first), foundAt: both, in: container) == .nothingToSettle)
-        #expect(try Fixture.reread(id, in: container).sentStatus == .notSent)
+        let invoice = try Fixture.reread(id, in: container)
+        #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: both))
+        #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
     }
 
     @Test("a send's message is still its own where a later send to other addresses began before it arrived")

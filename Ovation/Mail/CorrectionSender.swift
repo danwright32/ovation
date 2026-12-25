@@ -542,7 +542,11 @@ actor CorrectionSender {
         func recordAcceptance(in context: ModelContext, lastTry: Bool = false) throws -> (Invoice, SentMessage)? {
             guard let invoice = invoice(invoiceID, in: context) else { return nil }
             let correction = invoice.correction
-            let carriesWhatWaits = correction.map { !$0.sentStatus.wasSent && $0.charges == begun.charges } == true
+            let theClientHoldsALaterOne = invoice.everySentMessageRow.contains {
+                $0.kind == .correction && $0.appliedAt != nil && $0.sentAt >= begun.startedAt
+            }
+            let carriesWhatWaits = !theClientHoldsALaterOne
+                && correction.map { !$0.sentStatus.wasSent && $0.charges == begun.charges } == true
             let accepted = InvoiceSender.message(.correction, to: begun.recipients,
                                                  at: carriesWhatWaits ? sentAt : begun.startedAt,
                                                  subject: begun.mail.subject, receipt: receipt,
@@ -551,12 +555,12 @@ actor CorrectionSender {
                 recorded.fillWhatIsMissing(from: accepted)
                 return (invoice, recorded)
             }
-            if lastTry, correction != nil, !carriesWhatWaits { throw AnotherVersionWaits() }
-            if correction == nil {
-                guard invoice.everySentMessageRow.contains(where: { row in
-                    row.kind == .correction && row.appliedAt.map { $0 >= begun.startedAt } == true
-                }) else { return nil }
+            if theClientHoldsALaterOne {
                 accepted.appliedAt = sentAt
+            } else if correction == nil {
+                return nil
+            } else if lastTry, !carriesWhatWaits {
+                throw AnotherVersionWaits()
             }
             accepted.establishedBy = .gmailAccepted
             accepted.sentOn = .stamping(begun.startedAt)
@@ -564,7 +568,7 @@ actor CorrectionSender {
             accepted.invoice = invoice
             if carriesWhatWaits {
                 correction?.recordSendState(.sent(route: .ovationSentIt, at: sentAt))
-            } else if correction != nil {
+            } else if !theClientHoldsALaterOne {
                 try CorrectionApply.put(begun.charges, carriedBy: accepted, on: invoice, at: sentAt, in: context)
             }
             return (invoice, accepted)

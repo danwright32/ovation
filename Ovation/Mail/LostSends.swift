@@ -60,6 +60,20 @@ extension Invoice {
         }
     }
 
+    fileprivate func send(_ lost: LostSendToCheck, whichWentAs mail: SentMailFound, weighedAgainst weighed: Set<UUID>,
+                          among waiting: SendsWaitingOnGmail) throws -> LostSend? {
+        if waiting.stillWaits(lost.mail, for: mail, weighedAgainst: weighed) { return lost.send }
+        let sends = waiting.firstSendsOfOneInvoice(thatCouldBe: mail)
+        guard sends.count > 1, sends.contains(where: {
+            $0.mail.send == lost.mail.send && $0.mail.begunAt == lost.mail.begunAt
+        }) else { return nil }
+        let kept = sends.map { chargesKept(for: $0.send) }
+        guard kept.allSatisfy({ $0?.charges == kept[0]?.charges && $0?.clientID == kept[0]?.clientID }) else {
+            throw FirstSendRefusal.couldBeEitherOfTwoSends
+        }
+        return sends.max { ($0.mail.begunAt, $0.mail.send.uuidString) < ($1.mail.begunAt, $1.mail.send.uuidString) }?.send
+    }
+
     fileprivate func answer(marking send: LostSend) -> UnsentAnswer? {
         guard case .markedUnsent(let answer, _, _) = send else { return nil }
         return unsentAnswers.first { $0.id == answer }
@@ -86,15 +100,16 @@ extension InvoiceSender {
         await gate.lock()
         defer { gate.unlock() }
         return try modelContainer.saveUndoingOnFailure(using: save) { context in
-            guard try SendsWaitingOnGmail(in: context).stillWaits(lost.mail, for: mail, weighedAgainst: weighed),
-                  let invoice = try context.fetch(FetchDescriptor<Invoice>())
-                    .first(where: { $0.persistentModelID == lost.invoice })
+            guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
+                    .first(where: { $0.persistentModelID == lost.invoice }),
+                  let send = try invoice.send(lost, whichWentAs: mail, weighedAgainst: weighed,
+                                              among: SendsWaitingOnGmail(in: context))
             else { return { .nothingToSettle } }
-            let answer = invoice.answer(marking: lost.send)
-            let found = SentMessage(kind: .invoice, recipients: lost.send.destination, sentAt: mail.at,
+            let answer = invoice.answer(marking: send)
+            let found = SentMessage(kind: .invoice, recipients: send.destination, sentAt: mail.at,
                                     subject: mail.subject, gmailThreadID: mail.threadID, messageID: mail.messageID,
-                                    gmailMessageID: mail.gmailMessageID, document: invoice.pdfKept(for: lost.send),
-                                    figures: invoice.chargesKept(for: lost.send)?.figures)
+                                    gmailMessageID: mail.gmailMessageID, document: invoice.pdfKept(for: send),
+                                    figures: invoice.chargesKept(for: send)?.figures)
             found.establishedBy = .foundInTheMailbox
             if let answer {
                 try invoice.settleAsSent(answer, by: .foundInTheMailbox, at: mail.at, now: now, in: context)

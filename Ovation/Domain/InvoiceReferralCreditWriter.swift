@@ -40,8 +40,8 @@ actor InvoiceReferralCreditWriter {
     /// THE DAY IS GIVEN, NEVER READ FROM THE CLOCK, the shape `InvoiceCloser`
     /// already uses: a ledger entry is a fact about a date, and a writer that
     /// asked the clock itself could not be tested across one (L524).
-    func applyReferralCredit(on invoiceID: PersistentIdentifier,
-                             on day: BusinessDate) async throws {
+    func applyReferralCredit(on invoiceID: PersistentIdentifier, on day: BusinessDate,
+                             foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
@@ -50,6 +50,7 @@ actor InvoiceReferralCreditWriter {
         // holds now, the ledger's own writes included.
         try await modelContainer.readingAcrossAwaits { reading in
             let invoice = try Self.open(invoiceID, in: reading)
+            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded)
             guard let client = invoice.client else {
                 throw InvoiceReferralCreditRefusal.noSuchClient
             }
@@ -124,8 +125,8 @@ actor InvoiceReferralCreditWriter {
     /// IT FINISHES A HALF DONE REMOVAL rather than refusing one, for the same
     /// reason: the refusal is asked of BOTH records, so a removal interrupted
     /// between them can be completed by pressing it again.
-    func removeReferralCredit(on invoiceID: PersistentIdentifier,
-                              on day: BusinessDate) async throws {
+    func removeReferralCredit(on invoiceID: PersistentIdentifier, on day: BusinessDate,
+                              foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
@@ -134,6 +135,7 @@ actor InvoiceReferralCreditWriter {
         // holds now, the ledger's own writes included.
         try await modelContainer.readingAcrossAwaits { reading in
             let invoice = try Self.open(invoiceID, in: reading)
+            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded)
             let ledger = ReferralLedger(modelContainer: modelContainer)
             let standing = try await ledger.spendStanding(onInvoice: invoice.id)
             guard invoice.referralCredit != nil || standing < .zero else {

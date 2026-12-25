@@ -51,6 +51,22 @@ extension DraftChargesWriter {
     }
 }
 
+extension InvoiceDiscountWriter {
+    func setDiscount(_ discount: Discount?, on invoiceID: PersistentIdentifier) async throws {
+        try await setDiscount(discount, on: invoiceID, foundNotRecorded: { _, _ in nil })
+    }
+}
+
+extension InvoiceReferralCreditWriter {
+    func applyReferralCredit(on invoiceID: PersistentIdentifier, on day: BusinessDate) async throws {
+        try await applyReferralCredit(on: invoiceID, on: day, foundNotRecorded: { _, _ in nil })
+    }
+
+    func removeReferralCredit(on invoiceID: PersistentIdentifier, on day: BusinessDate) async throws {
+        try await removeReferralCredit(on: invoiceID, on: day, foundNotRecorded: { _, _ in nil })
+    }
+}
+
 extension InvoiceEditCommand.Open {
     init(_ invoice: Invoice) { self.init(invoice, gmailShowsItWentAt: nil) }
 }

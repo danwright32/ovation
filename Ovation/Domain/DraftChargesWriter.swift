@@ -73,9 +73,7 @@ actor DraftChargesWriter {
             else { throw InvoiceLineRefusal.noSuchInvoice }
             try invoice.refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
                                            unsettled: InvoiceLineRefusal.sendIsUnsettled)
-            if let went = invoice.whyItIsHeldAsSent(foundAt: await foundNotRecorded(.invoice, invoice.id)) {
-                throw GmailShowsItWent(sentence: went)
-            }
+            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded)
             switch change {
             case .charges(let change):
                 let type = try change.chargedAs.map { try ServiceType.chargeable($0, in: context) }

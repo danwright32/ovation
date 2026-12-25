@@ -51,6 +51,7 @@ final class InvoiceEditCommand {
         /// Why this is not a draft that can be deleted, in the writer's own answer,
         /// or nil where it is one.
         let whyNotADraftToDelete: DraftDeletionRefusal?
+        let gmailShowsItWent: String?
         /// Whether it has been cancelled or deleted, which is not a state of being
         /// sent: a cancelled invoice was sent and stays so.
         let isClosed: Bool
@@ -72,6 +73,7 @@ final class InvoiceEditCommand {
             clientHasCreditBanked = invoice.clientHasReferralCreditBanked
             isChargingSomething = invoice.pricing.charged > .zero
             whyNotADraftToDelete = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: found)
+            gmailShowsItWent = invoice.whyItIsHeldAsSent(foundAt: found)
         }
     }
 
@@ -139,7 +141,7 @@ final class InvoiceEditCommand {
         case .attempting, .couldNotDetermine:
             return InvoiceDiscountRefusal.sendIsUnsettled.sentence
         }
-        return nil
+        return open.gmailShowsItWent
     }
 
     /// Whether the entry is drawn at all. ovation#495.
@@ -198,6 +200,7 @@ final class InvoiceEditCommand {
         case .attempting, .couldNotDetermine:
             return InvoiceReferralCreditRefusal.sendIsUnsettled.sentence
         }
+        if let went = open.gmailShowsItWent { return went }
         if open.hasReferralCredit { return nil }
         if !open.clientHasCreditBanked {
             return InvoiceReferralCreditRefusal.noCreditToSpend.sentence

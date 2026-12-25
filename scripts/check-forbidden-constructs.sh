@@ -761,7 +761,7 @@ def unordered_pick_findings(lines):
     return findings
 
 # The folders of tests rules nine, eleven and fourteen read, and no other rule does.
-TEST_ROOTS = ("OvationTests", "OvationHostedTests")
+TEST_ROOTS = ("OvationTests", "OvationHostedTests", "OvationTestSupport")
 
 # RULE NINE, A SCRATCH STORE DELETED BY HAND (ovation#973). Read in the test
 # sources only, as rule eleven is. A file is under it once it names
@@ -1673,6 +1673,10 @@ def main(argv):
     if "--list-sent-message-door-allowed" in argv:
         for shape in SENT_MESSAGE_DOOR_RULE["allowed"]:
             print(shape)
+        return 0
+    if "--list-test-roots" in argv:
+        for name in TEST_ROOTS:
+            print(name)
         return 0
     if "--list-rules" in argv:
         for name in rule_names():

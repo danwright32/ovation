@@ -266,6 +266,37 @@ struct FoundAfterMarkUnsentTests {
         #expect(try await ReferralLedger(modelContainer: container).spendStanding(onInvoice: invoice.id) == .zero)
     }
 
+    @Test("a discount and a referral credit taken off after Mark unsent are back on the found invoice, with the hours spent again")
+    func whatCameOffTheFiguresComesBack() async throws {
+        let (container, id) = try Self.draft()
+        let context = ModelContext(container)
+        let writing = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        let client = try #require(writing.client)
+        writing.discount = try #require(Discount(percentBasisPoints: 1_000))
+        writing.referralCredit = ReferralCredit(hours: Hours(hundredths: 50), at: writing.hourlyRate, earnedFrom: nil)
+        try ReferralLedger.recordSpend(Hours(hundredths: 50), by: client, onInvoice: writing.id,
+                                       on: .stamping(Self.begun), in: context)
+        try context.save()
+        let sent = try Self.reread(id, in: container).charges
+        _ = await Self.send(id, in: container, gmail: .init(.failure(NoAnswer()), meanwhile: {}))
+        try await SendSettler(modelContainer: container).markNotSent(id)
+        let ledger = ReferralLedger(modelContainer: container)
+        try await InvoiceReferralCreditWriter(modelContainer: container).removeReferralCredit(on: id, on: .stamping(Self.begun))
+        try await InvoiceDiscountWriter(modelContainer: container).setDiscount(nil, on: id)
+        let invoiceID = try Self.reread(id, in: container).id
+        #expect(try await ledger.spendStanding(onInvoice: invoiceID) == .zero)
+
+        #expect(try await Self.find(in: container) == .recorded)
+
+        let invoice = try Self.reread(id, in: container)
+        #expect(invoice.charges == sent)
+        #expect(invoice.discount?.percentBasisPoints == 1_000)
+        #expect(invoice.referralCredit?.hours == Hours(hundredths: 50))
+        #expect(try await ledger.spendStanding(onInvoice: invoiceID) == Hours(hundredths: -50))
+        #expect(invoice.correction?.charges.discount == nil)
+        #expect(invoice.correction?.charges.taxStatus == sent.taxStatus)
+    }
+
     @Test("a draft put under another client after Mark unsent is not recorded as that client's invoice")
     func anotherClientIsNotRecorded() async throws {
         let (container, id) = try await Self.markedUnsent()

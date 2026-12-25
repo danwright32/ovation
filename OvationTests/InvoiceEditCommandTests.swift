@@ -18,6 +18,22 @@ import Testing
 @MainActor
 struct InvoiceEditCommandTests {
 
+    @Test("while Gmail shows a draft went out, neither the discount nor the referral credit is offered, in the band's own words, whether the credit is on it or not",
+          arguments: [false, true])
+    func afoundDraftOffersNeither(credited: Bool) throws {
+        let invoice = try Self.invoice(credited: credited, banked: Hours(whole: 2))
+        invoice.number = 1_123
+        let open = InvoiceEditCommand.Open(invoice, gmailShowsItWentAt: Self.noon)
+
+        let band = FoundNotRecorded.band(number: 1_123, foundAt: Self.noon)
+        #expect(InvoiceEditCommand.whyADiscountCannotBeAdded(open) == band)
+        #expect(InvoiceEditCommand.whyTheReferralCreditCannotChange(open) == band)
+        #expect(!InvoiceEditCommand.offers(.addDiscount, open))
+        #expect(!InvoiceEditCommand.offers(.referralCredit, open))
+        #expect(InvoiceEditCommand.offers(.addDiscount, InvoiceEditCommand.Open(invoice)))
+        #expect(InvoiceEditCommand.offers(.referralCredit, InvoiceEditCommand.Open(invoice)))
+    }
+
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
 
     private static func invoice(sent: Bool = false, discounted: Bool = false,

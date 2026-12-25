@@ -18,13 +18,15 @@ struct HeldAsSentTests {
 
     enum Route: String, CaseIterable, CustomTestStringConvertible {
         case cancel, cancelAndRedraft, cancelWithADeposit, delete, billOnItsOwn, neverBill, markUnsent
+        case discount, applyCredit, removeCredit
         var testDescription: String { rawValue }
     }
 
-    @Test("while Gmail shows an invoice went out and that is not recorded, nothing that ends in a second invoice is done, and each route says why",
+    @Test("while Gmail shows an invoice went out and that is not recorded, nothing that ends in a second invoice or in figures a correction cannot carry is done, and each route says why",
           arguments: Route.allCases)
     func everyRouteToASecondInvoiceIsRefused(route: Route) async throws {
         let world = try await World(marked: route != .markUnsent, number: route == .delete ? nil : 1_123)
+        try await world.ready(for: route)
         let before = try world.reading()
 
         let said = try await world.press(route, found: Self.found)
@@ -190,9 +192,60 @@ struct HeldAsSentTests {
             email == .invoice && id == gone ? Self.foundAt : nil
         })
 
-        #expect(outcome == .refused(InvoiceMail.shootAlreadyWent("Side by Side matinee", on: 1_123, foundAt: Self.foundAt)))
+        let went = InvoiceMail.shootAlreadyWent("Side by Side matinee", on: 1_123, foundAt: Self.foundAt)
+        #expect(outcome == .refused(went))
         #expect(gmail.sent.isEmpty)
+        let review = await world.reviewer(found: { email, id in
+            email == .invoice && id == gone ? Self.foundAt : nil
+        }).open(own)
+        #expect(review.map(\.number) == .failure(.foundInGmail(went)))
+        #expect(await world.reviewer(found: { _, _ in nil }).open(own).map(\.number) == .success(1_124))
         #expect(await world.send(own, gmail: gmail, found: { _, _ in nil }).isSent)
+    }
+
+    enum Between: String, CaseIterable, CustomTestStringConvertible {
+        case nothing, aLine, theTaxStatus
+        var testDescription: String { rawValue }
+    }
+
+    @Test("a message two sends of one invoice marked unsent could each be makes it sent once where both charged the same, and otherwise holds it and says why",
+          arguments: Between.allCases)
+    func amessageEitherOfTwoSendsCouldBe(changed: Between) async throws {
+        let world = try await World()
+        switch changed {
+        case .nothing: break
+        case .aLine:
+            _ = try await InvoiceLineWriter(modelContainer: world.container)
+                .addLine(ofType: world.prints, amount: Money(dollars: 80), to: world.id, on: Self.day)
+        case .theTaxStatus: try world.setTheClientExempt()
+        }
+        try await world.sendAgainMarkedUnsent(at: Self.begun.addingTimeInterval(10))
+        try world.markUnsentASendToSomebodyElse(begunAt: Self.begun.addingTimeInterval(-5))
+        let before = try world.reading()
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+
+        for _ in 1...2 { await world.look(problems) }
+
+        let said = problems.open.filter { $0.kind == .foundSendNotRecorded }.map(\.sentence)
+        let invoice = try world.invoice()
+        guard changed != .nothing else {
+            #expect(said.isEmpty)
+            #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: Self.foundAt))
+            #expect(invoice.everySentMessageRow.map(\.gmailMessageID) == ["m1"])
+            #expect(invoice.correction == nil)
+            return
+        }
+        #expect(said == [
+            "Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, went out on 12 Nov, but Ovation could "
+                + "not record it as sent (two sends of it began within ten minutes of each other, so Ovation cannot "
+                + "tell which one this was). It tries again every hour.",
+        ])
+        #expect(try world.reading() == before)
+        #expect(invoice.everySentMessageRow.isEmpty)
+        #expect(try await world.press(.cancelAndRedraft, found: problems.sendFound) == Self.band)
+        let gmail = InvoiceSenderTests.FakeGmail()
+        #expect(await world.send(world.id, gmail: gmail, found: problems.sendFound) == .refused(Self.band))
+        #expect(gmail.sent.isEmpty)
     }
 
     @MainActor
@@ -254,6 +307,25 @@ struct HeldAsSentTests {
                                                                          day: HeldAsSentTests.day)
         }
 
+        func ready(for route: Route) async throws {
+            guard route == .applyCredit || route == .removeCredit else { return }
+            let client = try #require(try invoice().client).persistentModelID
+            try await ReferralLedger(modelContainer: container)
+                .earn(Hours(whole: 1), for: client, fromBooking: "cedar-hill-2026-10-01", on: HeldAsSentTests.day)
+            guard route == .removeCredit else { return }
+            try await InvoiceReferralCreditWriter(modelContainer: container)
+                .applyReferralCredit(on: id, on: HeldAsSentTests.day)
+        }
+
+        private func saying(_ write: () async throws -> Void) async throws -> String? {
+            do {
+                try await write()
+                return nil
+            } catch let went as GmailShowsItWent {
+                return went.sentence
+            }
+        }
+
         func press(_ route: Route, found: @escaping SendFound) async throws -> String? {
             let now = HeldAsSentTests.begun
             func said(_ outcome: CancelInvoice.Outcome) -> String? {
@@ -283,13 +355,59 @@ struct HeldAsSentTests {
                 return await DraftChargesWriter.run(.bookedShoot(matinee, .neverBill), on: id, container: container,
                                                     now: now, foundNotRecorded: found)
             case .markUnsent:
-                do {
+                return try await saying {
                     try await SendSettler(modelContainer: container).markNotSent(id, foundNotRecorded: found)
-                    return nil
-                } catch let went as GmailShowsItWent {
-                    return went.sentence
+                }
+            case .discount:
+                return try await saying {
+                    try await InvoiceDiscountWriter(modelContainer: container)
+                        .setDiscount(InvoiceEditCommand.whatItAdds, on: id, foundNotRecorded: found)
+                }
+            case .applyCredit:
+                return try await saying {
+                    try await InvoiceReferralCreditWriter(modelContainer: container)
+                        .applyReferralCredit(on: id, on: HeldAsSentTests.day, foundNotRecorded: found)
+                }
+            case .removeCredit:
+                return try await saying {
+                    try await InvoiceReferralCreditWriter(modelContainer: container)
+                        .removeReferralCredit(on: id, on: HeldAsSentTests.day, foundNotRecorded: found)
                 }
             }
+        }
+
+        func setTheClientExempt() throws {
+            let context = ModelContext(container)
+            try #require(try context.fetch(FetchDescriptor<Client>()).first).taxStatus = .exempt
+            try context.save()
+        }
+
+        func sendAgainMarkedUnsent(at moment: Date) async throws {
+            let gmail = InvoiceSenderTests.FakeGmail()
+            gmail.answer = .neverAnswers(NoAnswer())
+            let went = await send(id, gmail: gmail, found: { _, _ in nil }, at: moment)
+            guard case .couldNotTell = went else {
+                Issue.record("the second send ended as \(went)")
+                return
+            }
+            try await SendSettler(modelContainer: container).markNotSent(id)
+        }
+
+        func markUnsentASendToSomebodyElse(begunAt moment: Date) throws {
+            let context = ModelContext(container)
+            let wanted = id
+            let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == wanted })
+            UnsentAnswer.record(.invoice, clearing: LostSendFixture.attempt(from: moment, to: ["another@client.example"]),
+                                on: invoice, in: context)
+            try context.save()
+        }
+
+        func reviewer(found: @escaping SendFound) -> InvoiceReviewer {
+            let begun = HeldAsSentTests.begun
+            return InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
+                                   foundNotRecorded: found, settingsFile: nil,
+                                   makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no Gmail here")) },
+                                   loadSignature: SignatureFixtures.loads, clock: { begun })
         }
 
         func find() async throws -> InvoiceSender.FoundOutcome {
@@ -325,9 +443,8 @@ struct HeldAsSentTests {
         }
 
         func send(_ id: PersistentIdentifier, gmail: InvoiceSenderTests.FakeGmail,
-                  found: @escaping SendFound) async -> InvoiceSendOutcome {
+                  found: @escaping SendFound, at begun: Date = HeldAsSentTests.begun) async -> InvoiceSendOutcome {
             guard let page = try? RenderedInvoice.standIn(for: id, in: container) else { return .refused("no page") }
-            let begun = HeldAsSentTests.begun
             return await InvoiceSender(modelContainer: container).send(
                 id, render: page, message: "Hello,\n\nThe invoice is attached.\n\nDan",
                 settings: SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example", destination: .clients),

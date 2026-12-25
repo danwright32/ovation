@@ -751,6 +751,70 @@ struct CorrectionSenderTests {
                     == (waiting == .acceptedNotApplied ? "Gallery prints, framed" : "Gallery prints"))
     }
 
+    @Test("a late acceptance of a version older than the one the client holds is recorded and never put on the invoice, whatever waits now",
+          arguments: [false, true])
+    func alateAnswerAboutAnOlderVersionChangesNothing(whatWaitsIsTheOldVersionAgain: Bool) async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try Self.reviewed(invoice, in: world)
+        let id = invoice.persistentModelID
+        let container = world.container
+        let secondWent = Self.later.addingTimeInterval(1_200)
+        let answered = Self.later.addingTimeInterval(2_400)
+        let hand = Hand(Self.later)
+        let corrector = InvoiceCorrector(modelContainer: container)
+        @Sendable func naming(_ name: String) async throws {
+            _ = try await corrector.change(id) { charges in
+                var changed = charges
+                changed.lines[changed.lines.count - 1].summary = name
+                return changed
+            }
+        }
+        let old = try #require(sheet.charges.lines.last).summary
+        let gmail = LateGmailAnswerTests.GmailAnsweringLate(
+            .success(SentReceipt(threadId: "thread-1", messageID: nil, gmailMessageID: "c1"))) {
+            try await CorrectionSender(modelContainer: container).itDidNotGoOut(id)
+            try await naming("Gallery prints, framed")
+            let context = ModelContext(container)
+            let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+            let correction = try #require(read.correction)
+            correction.recordSendBegan(
+                SendAttempt(destination: ["booker@client.example"], wasRedirected: false, renderSHA256: "second",
+                            startedAt: secondWent, document: nil),
+                carrying: try #require(CorrectionSettlement(of: read)?.figures))
+            correction.recordSendState(.sent(route: .ovationSentIt, at: secondWent))
+            let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: secondWent,
+                                       subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: "c2",
+                                       document: nil, figures: nil)
+            accepted.establishedBy = .gmailAccepted
+            context.insert(accepted)
+            accepted.invoice = read
+            try context.save()
+            let applied = try await CorrectionSender(modelContainer: container).applyAccepted(at: secondWent)
+            #expect(applied.applied == 1)
+            _ = try await corrector.open(id, on: .stamping(secondWent))
+            try await naming(whatWaitsIsTheOldVersionAgain ? old : "Gallery prints, matted")
+            hand.now = answered
+        }
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet, clock: { hand.now })
+
+        #expect(gmail.failure == nil)
+        #expect(outcome == .sent(at: answered, to: Self.recipients))
+        let read = try world.reread(invoice)
+        #expect(read.charges.lines.last?.summary == "Gallery prints, framed")
+        let correction = try #require(read.correction)
+        #expect(correction.sentStatus == .notSent)
+        #expect(correction.charges.lines.last?.summary == (whatWaitsIsTheOldVersionAgain ? old : "Gallery prints, matted"))
+        let late = try #require(try Self.corrections(on: invoice, in: world).first { $0.gmailMessageID == "c1" })
+        #expect(late.appliedAt != nil)
+        #expect(late.sentAt == Self.later)
+        #expect(read.messageOfTheVersionHeld?.gmailMessageID == "c2")
+        #expect(try await CorrectionSender(modelContainer: container).applyAccepted(at: answered).applied == 0)
+        #expect(try world.reread(invoice).charges == read.charges)
+    }
+
     @Test("a late acceptance whose charges cannot go on beside another version is said to be not recorded, and nothing is applied later",
           arguments: [1, 2])
     func alateAcceptanceThatCannotBeWrittenIsSaid(failures: Int) async throws {

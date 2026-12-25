@@ -859,7 +859,7 @@ check "the sent match probe prints no identity when it reads a mailbox" "$(leaks
 ON_A_MAC=0
 if [ "$(uname -s)" = "Darwin" ]; then ON_A_MAC=1; fi
 check "and on a Mac, the only place it runs, it did read this mailbox (1 = yes)" \
-    "$(grep -c '^  message m1:' <<< "$SENT_MATCH_SAID")" "$ON_A_MAC"
+    "$(if grep -q '^  message m1:' <<< "$SENT_MATCH_SAID"; then echo 1; else echo 0; fi)" "$ON_A_MAC"
 check "and none when it refuses a name given in place of a number" \
     "$(leaks_in "$(OVATION_SENT_MATCH_BUILD_DIR="$WORK/sent-build" \
         OVATION_SENT_MATCH_CREDENTIALS_DIR="$WORK/sent-no-sign-in" OVATION_SENT_MATCH_PASS_DOMAIN="$WORK/sent-pass" \

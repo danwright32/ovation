@@ -369,7 +369,7 @@ func theAppsVerdict(on mail: SentMailToFind,
     case .gmailCouldNotBeRead(let status?): return .failure(Refusal("Gmail answered with error \(status)"))
     case .gmailCouldNotBeRead: return .failure(Refusal("Gmail's answer could not be read"))
     case .mailboxUnreachable: return .failure(Refusal("Gmail could not be reached, or would not let the probe read"))
-    case .found, .notInSent, .cannotTell: return .success(verdict)
+    case .found, .sharedWithAnotherSend, .notInSent, .cannotTell: return .success(verdict)
     }
 }
 
