@@ -28,7 +28,7 @@ struct HeldBackWordLineTests {
                     view.padding(10)
                 }
                 .frame(width: size.width, height: size.height, alignment: .topLeading),
-                size: size, scheme: scheme, to: file)
+                size: size, scheme: scheme, pixelsToAPoint: OffscreenShot.measuring, to: file)
             let bytes = try OffscreenShot.bytes(of: CGRect(origin: .zero, size: size), in: file, drawnAt: size.width)
             let points = Int(size.width * size.height)
             scale = Int((Double(bytes.count / 4) / Double(points)).squareRoot().rounded())
@@ -144,6 +144,26 @@ struct HeldBackWordLineTests {
         #expect(bare.lines(atLeast: 20).isEmpty, "the bare word already draws a line, so nothing was judged")
         #expect(lines.count == gaps.count && lines.count > 1, "\(gaps.count) lines of text are underlined \(lines.count) times")
         #expect(lines.allSatisfy { $0.count == Self.thickness * held.scale }, "the lines are drawn on rows \(lines)")
+    }
+
+    @Test("a held back word's underline fills whole pixels under every line, in each style it is drawn in, at two and at three lines",
+          arguments: styles, [2, 3])
+    func everyWrappedUnderlineFillsWholePixels(style: OvationType, wrapped: Int) throws {
+        let one = "heheheh"
+        let word = Array(repeating: one, count: wrapped).joined(separator: " ")
+        let width = Self.size(Self.bare(one, style)).width + 2
+        let room = CGSize(width: 120, height: 100)
+        let held = try Picture(Self.held(word, style).frame(width: width, alignment: .leading), size: room)
+        let accent = try Picture(OvationPalette.accent.frame(width: 40, height: 20), size: room)
+        let ink = accent.rows[20 * accent.scale][20 * accent.scale]
+        let lines = held.lines(atLeast: 20)
+
+        #expect(lines.count == wrapped, "\(wrapped) lines of text are underlined \(lines.count) times")
+        for line in lines {
+            #expect(line.count == Self.thickness * held.scale, "\(style)'s underline is drawn on rows \(line)")
+            #expect(line.allSatisfy { row in held.rows[row].filter { $0 == ink }.count >= 20 * held.scale },
+                    "\(style)'s underline on rows \(line) is paler than the accent")
+        }
     }
 
     @Test("the line takes no room: a held back word is exactly as big as the bare word, on one line and wrapped", arguments: styles)

@@ -345,7 +345,7 @@ gate_check check-waiting-sentences-agree.sh "a refusal the app says has drifted 
 # still want this word. Fast: one grep per Swift file under Ovation/.
 gate_check check-one-action-word.sh "a second hand rolled copy of the product's word-that-is-a-control."
 
-gate_check check-type-styles.sh "a font set by hand outside the list of text styles, or a window whose root sets no default text style."
+gate_check check-type-styles.sh "a font or a line height set by hand outside the list of text styles, or a window whose root sets no default text style."
 
 gate_check check-american-spelling.sh "a British spelling in text the app writes, or an exception to the spelling check that excepts nothing."
 

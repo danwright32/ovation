@@ -23,12 +23,12 @@ struct ClientFact<Value: View>: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             Text(label)
+                .typeFace(.row)
                 .foregroundStyle(OvationPalette.faint)
                 .frame(width: 128, alignment: .leading)
             value
             Spacer(minLength: 0)
         }
-        .typeFace(.row)
     }
 }
 
@@ -49,11 +49,6 @@ struct ClientUsedBefore: View {
     var placed: ((PastAddressPart, CGRect) -> Void)?
 
     private static var space: String { "used before" }
-
-    /// The line box each line stands centered in: the settled design's 20.92 point
-    /// line at 13.5 points, and its 20.1 for the question's 13, on whole points.
-    private static let lineHeight: CGFloat = 21
-    private static let askingHeight: CGFloat = 20
 
     var body: some View {
         ClientFact(label: "Used before") {
@@ -81,7 +76,6 @@ struct ClientUsedBefore: View {
                                     .layoutPriority(2)
                             }
                         }
-                        .frame(minHeight: Self.lineHeight)
                     }
                 }
             }
@@ -91,6 +85,7 @@ struct ClientUsedBefore: View {
 
     private func address(_ line: ClientsPresenter.PastAddress) -> some View {
         Text(line.address)
+            .typeFace(.row)
             .foregroundStyle(OvationPalette.soft)
             .lineLimit(1)
             .truncationMode(.middle)
@@ -115,10 +110,9 @@ struct ClientUsedBefore: View {
                 address(line)
                 question
             }
-            .frame(minHeight: Self.lineHeight)
             VStack(alignment: .leading, spacing: 2) {
-                address(line).frame(minHeight: Self.lineHeight)
-                question.frame(minHeight: Self.askingHeight)
+                address(line)
+                question
             }
         }
     }

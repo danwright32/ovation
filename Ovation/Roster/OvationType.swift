@@ -19,9 +19,7 @@ enum OvationType: CaseIterable {
 
     /// A small capital label over a column or a section: `.dhead`, `.lhd`, `.mlabel`.
     case label
-    /// The smallest words, a note under a line: `.arrival`, `.mnote`, `.heldback`.
     case note
-    /// A field's name and a quiet line: `.duebad`, `.discedit .lab`.
     case small
     /// The count or state beside a title: `.toolbar .meta`, `.invstate`.
     case meta
@@ -51,6 +49,13 @@ enum OvationType: CaseIterable {
     case mark
     case step
     case largeWord
+    case dateRefusal
+    case lineBeneath
+    case pdfRefusal
+    case closeNote
+    case emptyChoices
+    case signature
+    case signatureName
 
     case figureNote
     case figureSmall
@@ -123,10 +128,12 @@ enum OvationType: CaseIterable {
         case .railLabel: 10
         case .label: 10.5
         case .tiny, .groupLabel: 11
-        case .note, .figureNote: 11.5
-        case .small, .meta, .figureSmall, .figureSmallStrong: 12
-        case .detail, .action, .faultName, .figureDetail, .figureDetailStrong: 12.5
-        case .body, .bodyMedium, .bodyStrong, .railName, .sentence, .sentenceStrong, .figure, .figureStrong: 13
+        case .note, .closeNote, .figureNote: 11.5
+        case .small, .dateRefusal, .meta, .figureSmall, .figureSmallStrong: 12
+        case .detail, .lineBeneath, .pdfRefusal, .signature, .signatureName, .action, .faultName, .figureDetail,
+             .figureDetailStrong: 12.5
+        case .body, .bodyMedium, .bodyStrong, .railName, .sentence, .sentenceStrong, .emptyChoices, .figure,
+             .figureStrong: 13
         case .row, .rowStrong, .figureRow, .figureRowStrong: 13.5
         case .item, .itemStrong: 14
         case .line, .prominentAction: 14.5
@@ -141,7 +148,7 @@ enum OvationType: CaseIterable {
     var weight: Int {
         switch self {
         case .railLabel, .label, .groupLabel, .faultName, .railName: 700
-        case .action, .bodyStrong, .sentenceStrong, .rowStrong, .itemStrong, .prominentAction, .baseStrong,
+        case .action, .signatureName, .bodyStrong, .sentenceStrong, .rowStrong, .itemStrong, .prominentAction, .baseStrong,
              .figureDetailStrong: 600
         case .meta, .bodyMedium, .largeWord, .figureSmallStrong, .figureStrong, .figureRowStrong, .figureTotal,
              .figureLarge: 500
@@ -153,14 +160,23 @@ enum OvationType: CaseIterable {
         switch self {
         case .pageTitle, .outcome, .mark, .step: 1
         case .headName: 1.1
+        case .lineBeneath: 1.3
+        case .dateRefusal: 1.35
+        case .pdfRefusal, .closeNote, .emptyChoices: 1.4
         case .sentence, .sentenceStrong: 1.45
+        case .signature, .signatureName: 1.5
         default: 1.55
         }
     }
 
+    var pitch: CGFloat { size * lineHeight }
+
+    var line: CGFloat { pitch.rounded() }
+
     var strong: OvationType {
         switch self {
         case .detail: .action
+        case .signature: .signatureName
         case .body: .bodyStrong
         case .sentence: .sentenceStrong
         case .row: .rowStrong
@@ -175,15 +191,9 @@ enum OvationType: CaseIterable {
 
     var postScriptName: String { face.postScriptName(weight: weight) }
 
-    var systemLine: CGFloat {
-        let system = NSFont.systemFont(ofSize: size)
-        return (system.ascender - system.descender + system.leading).rounded(.up)
-    }
+    var ownLine: CGFloat { faceLine.tall }
 
-    var ownLine: CGFloat {
-        let font = resolved() ?? NSFont.systemFont(ofSize: size)
-        return font.ascender.rounded() + (-font.descender).rounded() + font.leading.rounded()
-    }
+    var faceLine: FaceLine { FaceLine(resolved() ?? NSFont.systemFont(ofSize: size)) }
 
     var spaceWidth: CGFloat {
         let font = resolved() ?? NSFont.systemFont(ofSize: size)
@@ -259,6 +269,13 @@ enum OvationFonts {
     private final class BundleMarker {}
 }
 
+extension FaceLine {
+    init(_ font: NSFont) {
+        self.init(size: font.pointSize, ascent: font.ascender.rounded(),
+                  descent: (-font.descender).rounded(), leading: font.leading.rounded())
+    }
+}
+
 extension Font.Weight {
     init(css: Int) {
         switch css {
@@ -272,6 +289,12 @@ extension Font.Weight {
 
 extension OvationType {
     static let menuNote: OvationType = .tiny
+
+    static func signatureLine(size: CGFloat) -> FaceLine {
+        _ = OvationFonts.registration
+        return FaceLine(NSFont(name: Face.text.postScriptName(weight: 400), size: size)
+                        ?? NSFont.systemFont(ofSize: size))
+    }
 
     static func signature(size: CGFloat, bold: Bool, italic: Bool) -> Font {
         _ = OvationFonts.registration
@@ -292,8 +315,8 @@ extension View {
         font(style.font).designLine(style)
     }
 
-    func typeFace(_ style: OvationType, linesApart: CGFloat = 0) -> some View {
-        font(style.font).systemLine(style, apart: linesApart)
+    func typeFace(_ style: OvationType) -> some View {
+        typeStyle(style)
     }
 
     func typeRoot() -> some View {

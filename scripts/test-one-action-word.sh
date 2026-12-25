@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one action word tests" 20
+harness_begin "one action word tests" 23
 
 TARGET="scripts/check-one-action-word.sh"
 require_target "$TARGET"
@@ -100,6 +100,21 @@ half() {
 }
 half 'Text("x").underline(plain)' "a held back word's line" "an underline"
 half 'Text("x").textRenderer(Line())' "an underline" "a held back word's line"
+
+letters() {
+    local root out
+    root="$(stage letters)"
+    mkdir -p "$root/Ovation/Roster"
+    printf '%s\n' "$1" > "$root/Ovation/Roster/DesignLine.swift"
+    out="$(run_check "$root")"
+    printf '%s' "$?"
+}
+check "the file that sets a style's line may draw a heading's letters past it" \
+    "$(letters 'struct Past: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) { for line in layout { context.draw(line) } } }')" "0"
+check "and is refused once that renderer draws anything more" \
+    "$(letters 'struct Past: TextRenderer { func draw(layout: Text.Layout, in context: inout GraphicsContext) { context.fill(rule, with: .foreground) } }')" "1"
+check "and an underline there is refused as anywhere else" \
+    "$(letters 'Text(action).underline()')" "1"
 
 ROOT="$(stage namesake)"
 printf 'let kind = MyTextRendererKind.plain\n' > "$ROOT/Ovation/Invoices/InvoiceListView.swift"

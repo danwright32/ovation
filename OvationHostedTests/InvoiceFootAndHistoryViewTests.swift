@@ -687,6 +687,48 @@ struct InvoiceFootAndHistoryViewTests {
         #expect(word.style == .note)
     }
 
+    @Test("why a kept PDF cannot be opened is set on the design's line, however long the reason")
+    func whyAPDFCannotBeOpened() throws {
+        let documents = Documents()
+        let presenter = try Self.corrected(first: nil, correction: try documents.keep("as corrected"), keptIn: documents)
+        let corrected = try Self.entry("Corrected invoice sent", in: presenter)
+        let size = CGSize(width: 856, height: 1_000)
+        func paneEnds(_ reason: String) throws -> CGFloat {
+            var presses = InvoiceHistory.PDFPresses()
+            _ = presses.press(corrected.id)
+            presses.finish(corrected.id, refusal: reason)
+            let view = InvoiceScreenView(presenter: presenter, close: {},
+                                         history: Self.history(isOpen: true, presses: presses, asked: Asked()))
+            let words = CGRect(x: size.width - 196, y: 60, width: 180, height: size.height - 64)
+            return try #require(DesignLineTests.marks(in: words, of: view, size: size, by: 60).last).upperBound
+        }
+        let ten = try paneEnds(DesignLineTests.elevenLines) - paneEnds(DesignLineTests.oneWord)
+        let designs = 10 * OvationType.pdfRefusal.pitch
+        #expect(abs(ten - designs) <= 1, "ten more lines are \(ten) tall, and the design's \(designs)")
+    }
+
+    @Test("an invoice line with its venue under it is as tall as the two lines the design draws")
+    func alineWithItsVenue() throws {
+        let context = try Self.context()
+        let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
+        context.insert(client)
+        let invoice = Invoice(client: client, kind: .photography, invoiceDate: Self.today,
+                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: Self.today)
+        context.insert(invoice)
+        for name in ["Autumn Evensong", "Winter Evensong", "Spring Evensong"] {
+            invoice.add(Shoot(name: name, when: .dayOnly(Self.today), venue: "St Anne's"))
+        }
+        let presenter = Self.present(invoice)
+        try #require(presenter.lines.filter { !$0.beneath.isEmpty }.count == 3)
+        let size = CGSize(width: 856, height: 700)
+        let rules = try DesignLineTests.marks(in: CGRect(x: 2, y: 150, width: 18, height: 340),
+                                              of: InvoiceScreenView(presenter: presenter, close: {}), size: size, by: 3)
+        let rows = zip(rules.dropFirst(), rules).map { $0.upperBound - $1.upperBound }
+        let designs = OvationType.line.line + 1 + OvationType.lineBeneath.line + 16
+        #expect(rows.filter { abs($0 - designs) <= 0.5 }.count == 3,
+                "the rules stand \(rows) apart, and three lines of the design's \(designs) were drawn")
+    }
+
     @Test("with nothing to open a file with, Open PDF is drawn and cannot be pressed")
     func nothingToOpenWith() throws {
         let documents = Documents()

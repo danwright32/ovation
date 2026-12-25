@@ -71,7 +71,7 @@ struct AddingLineRow: View {
             // screen has not been given is never drawn as one.
             TextField("", text: $line.amount)
                 .textFieldStyle(.roundedBorder)
-                .typeFace(.figureRow)
+                .font(OvationType.figureRow.font)
                 .multilineTextAlignment(.trailing)
                 .frame(width: columns.amount)
                 .accessibilityLabel("Amount")

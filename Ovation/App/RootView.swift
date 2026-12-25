@@ -223,7 +223,7 @@ struct LaunchNoticeView: View {
             HStack(spacing: 12) {
                 Button(RailFoot.readIt, action: dismiss)
                 if let waiting = Self.waitingSentence(waiting) {
-                    Text(waiting).foregroundStyle(.secondary)
+                    Text(waiting).typeFace(.body).foregroundStyle(.secondary)
                 }
             }
         }
@@ -246,10 +246,11 @@ struct ProblemsListView: View {
             Text("Problems").typeFace(.panelTitle)
 
             if problems.isEmpty {
-                Text(Self.nothingWrong).foregroundStyle(.secondary)
+                Text(Self.nothingWrong).typeFace(.body).foregroundStyle(.secondary)
             } else {
                 ForEach(problems) { problem in
                     Text(problem.sentence)
+                        .typeFace(.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -295,7 +296,7 @@ struct RunningExportView: View {
                         .foregroundStyle(OvationPalette.railFault)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
-                    Text(said)
+                    Text(said).typeFace(.body)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -330,7 +331,7 @@ struct StartingView: View {
                 .typeFace(.panelTitle)
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text(progress.sentence)
+                Text(progress.sentence).typeFace(.body)
             }
             // THE SECOND SIGNAL OF LIFE. A step that is itself slow does not
             // change, and a screen frozen on one sentence is the indefinite wait
