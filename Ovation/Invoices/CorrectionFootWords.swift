@@ -66,12 +66,12 @@ struct CorrectionFootWords: View {
         case .review?:
             quiet(Self.discard, press: controls.askToDiscard)
             if let review = controls.review {
-                ActionWord(word: Self.review, style: .item, press: { onceTyped(review) }, notYet: nil)
+                ActionWord(word: Self.review, style: .prominentAction, press: { onceTyped(review) }, treatment: .main)
             }
         case .unsettled?:
             if let ask = controls.askDidNotGoOut { quiet(Self.didNotGoOut, press: ask) }
             if let ask = controls.askWentOut {
-                ActionWord(word: Self.wentOut, style: .item, press: ask, notYet: nil)
+                ActionWord(word: Self.wentOut, style: .prominentAction, press: ask, treatment: .main)
             }
         case .accepted?, nil:
             EmptyView()

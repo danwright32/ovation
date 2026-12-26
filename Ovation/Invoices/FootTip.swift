@@ -12,7 +12,7 @@ struct FootWaitingWord: View {
     private var isShown: Bool { isUnderThePointer || hasTheKeyboard }
 
     var body: some View {
-        ActionWord(word: word, style: .item, press: nil, notYet: waitsOn)
+        ActionWord(word: word, style: .prominentAction, press: nil, notYet: waitsOn, treatment: .main)
             .frame(height: InvoiceScreenView.FootBand.line)
             .overlay { MouseDown(pressed: pressed) }
             .contentShape(Rectangle())

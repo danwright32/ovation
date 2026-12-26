@@ -368,6 +368,7 @@ struct DraftShootScreenTests {
             let times = try #require(lines.indices.contains(at + 1) ? lines[at + 1] : nil)
             #expect(times.first == "Ran" && times.contains("to"), "the line under \(name) reads \(times)")
             #expect(times.last?.contains("billed as") == true, "the line under \(name) ends \(times.last ?? "with nothing")")
+            #expect(times.last?.contains("rounded") == false, "each row repeats the rule the one shoot's sentence gives: \(times.last ?? "")")
         }
     }
 

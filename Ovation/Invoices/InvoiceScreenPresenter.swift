@@ -86,43 +86,19 @@ final class InvoiceScreenPresenter {
         }
     }
 
-    /// One row of the money block, label and figure.
     struct MoneyRow: Equatable {
         let label: String
         let value: String
-        /// Whether it is drawn as the closing figure rather than a step toward it.
         let isTotal: Bool
-        /// Whether this is the discount's row, so the screen can put its
-        /// controls directly beneath it.
-        ///
-        /// A FLAG RATHER THAN THE LABEL. The design record puts that line
-        /// "beneath it", meaning beneath the discount row and above the tax and
-        /// the total, and a view finding the row by matching its words would
-        /// break on the first refinement of them, which already differ between
-        /// a share and an amount (L103).
         var isDiscount = false
-        /// The check that `Mark cleared` on this row clears, or nil where the row
-        /// offers no such thing (PRD 51n). Only a check that has not cleared
-        /// carries one.
+        var endsTheSum = false
+        var standsUnderARule: Bool { isTotal || endsTheSum }
         var clears: PersistentIdentifier?
-        /// A quiet line rather than a figure: a check waiting to clear on an
-        /// invoice already paid in full, said under the Total (round 2).
         var isQuiet = false
-        /// What the screen draws each row under. Two payments can share their
-        /// words, "Check, not cleared", and a row keyed by its label would draw
-        /// one of them twice and the other not at all.
         var id: String { key ?? label }
         var key: String?
-        /// The invoice `Remove` on this row takes the client's held money back off,
-        /// or nil where the row offers no such thing (PRD 14i). Only the held money
-        /// line carries one.
         var takesOffHeld: PersistentIdentifier?
-        /// What pressing this row's word puts the client's held money on, or nil
-        /// where it offers nothing (PRD 14i and 14j).
         var offersHeld: HeldOffer?
-        /// A sentence rather than a label and a figure: what stays held, or why
-        /// nothing was put on this invoice (PRD 14j, 14k). Drawn quiet, across the
-        /// block, with no figure beside it.
         var isSentence = false
     }
 
@@ -159,20 +135,22 @@ final class InvoiceScreenPresenter {
         var heading = ""
     }
 
-    /// One shoot in the head, with the times Dan types and what they produce
-    /// (round 4b: "beside the shoot", chosen by Dan and then re-drawn at the
-    /// multiple event case he was worried about).
     struct TimedShoot: Identifiable, Equatable {
         let id: PersistentIdentifier
-        /// The shoot as the charges name it, which is how a correction's writer is
-        /// told which shoot a time or a date is for.
         let charged: UUID
         let name: String
         let start: ClockTime?
         let end: ClockTime?
-        /// What the times produce, or what is missing. Empty when there is
-        /// nothing to say.
-        let derived: String
+        let billing: Billing
+        var derived: String { billing.said }
+    }
+
+    struct Billing: Equatable {
+        var ran = ""
+        var hours = ""
+        var why = ""
+        var said: String { hours.isEmpty ? ran : "\(ran), billed as \(hours) hours, \(why)" }
+        var saidInARow: String { hours.isEmpty ? ran : "\(ran), billed as \(hours) hours" }
     }
 
     /// The four columns, in the design's order.
@@ -936,7 +914,7 @@ final class InvoiceScreenPresenter {
     private static func timed(_ timed: Drawn.TimedRow) -> TimedShoot {
         TimedShoot(id: timed.row, charged: timed.shoot.id, name: timed.shoot.name,
                    start: timed.shoot.shotFrom, end: timed.shoot.shotUntil,
-                   derived: derived(from: timed.shoot.shotFrom, until: timed.shoot.shotUntil))
+                   billing: billing(from: timed.shoot.shotFrom, until: timed.shoot.shotUntil))
     }
 
     /// What the band, the panels and the shoot's date word say for a waiting
@@ -1062,33 +1040,18 @@ final class InvoiceScreenPresenter {
                             consequence: consequence, asksAboutItsBooking: asksAboutItsBooking)
     }
 
-    /// THE ROUNDING IS NEVER SILENT, AND IT SAYS WHICH RULE MOVED THE FIGURE, which
-    /// round 4 settled and neither of the two files the design record was merged
-    /// from ever drew: both stopped at "billed as 1.50", so the reason the figure
-    /// moved was on the page nowhere. `ShootDuration.Priced.atMinimum` has existed
-    /// since it was written and nothing had read it (L46).
-    private static func derived(from start: ClockTime?, until end: ClockTime?) -> String {
+    private static func billing(from start: ClockTime?, until end: ClockTime?) -> Billing {
         guard let start, let end else {
-            // Nothing to derive yet, and the row already carries the waiting word,
-            // so the head says nothing rather than saying it twice (L605).
-            return ""
+            return Billing()
         }
         switch ShootDuration.between(start, and: end) {
         case .priced(let priced):
-            // THE REASON IS ALWAYS GIVEN, which is what round 4 settled, and it is
-            // not a claim that the figure moved: it names the rule that produced
-            // it. An earlier version here gave it only when the figure had moved
-            // UP, which left the design's own worked example ("1h 32m, billed as
-            // 1.50 hours, rounded to the nearest quarter") unexplained, because
-            // 1.53 hours rounds DOWN to the quarter.
             let why = priced.atMinimum
                 ? "the one hour minimum"
                 : "rounded to the nearest quarter"
-            return "\(elapsed(priced.elapsedMinutes)), billed as "
-                + "\(PDFText.hoursFigure(priced.billed)) hours, \(why)"
+            return Billing(ran: elapsed(priced.elapsedMinutes), hours: PDFText.hoursFigure(priced.billed), why: why)
         case .longerThanAShoot:
-            // The gate's own short word, never a second wording of it (L118).
-            return ReviewGate.says(for: .durationLongerThanAShoot) ?? ""
+            return Billing(ran: ReviewGate.says(for: .durationLongerThanAShoot) ?? "")
         }
     }
 
@@ -1228,7 +1191,7 @@ final class InvoiceScreenPresenter {
             // A FLAT CHARGE DRAWS NEITHER, blank rather than zero. The design
             // record says it in as many words: a value the invoice has no number
             // for yet is blank, never zero, because a zero is legitimate.
-            hours: billedHours.map(PDFText.hours) ?? "",
+            hours: billedHours.map(PDFText.hoursFigure) ?? "",
             rate: billedHours == nil ? "" : PDFText.amount(charge.unitAmount),
             // A correction is a line below zero, and the lines must add up to the
             // total printed beneath them, so its minus is kept.
@@ -1237,34 +1200,11 @@ final class InvoiceScreenPresenter {
             changes: changes)
     }
 
-    /// The money block, in the design's order.
-    ///
-    /// THE FIGURES ARE THE CHARGES' OWN PRICING, the arithmetic the invoice's total
-    /// and the PDF read, never recomputed here, so this screen and the PDF cannot
-    /// come to disagree about what an invoice comes to (L107).
-    ///
-    /// - Parameter totalCarriesTheWeight: whether Total is the closing figure, which
-    ///   it is not where a row beneath it says what is owed.
     private static func moneyRows(_ charges: InvoiceCharges, totalCarriesTheWeight: Bool) -> [MoneyRow] {
-        // BLANK, NEVER ZERO, while the invoice has no number for these yet. The
-        // design record states it exactly: "A value the invoice has no number for
-        // yet. Blank, never zero: a zero total is a legitimate comped invoice (PRD
-        // 5.1b) and the two must never look alike."
-        //
-        // FOUND BY LOOKING AT THE RENDERING (ovation#457). A draft waiting on the
-        // time its shoot ended drew `Subtotal 0.00`, `Sales tax 0.00`, `Total 0.00`,
-        // which is the same page a comped invoice draws, and is ovation#458's
-        // defect class arriving on the screen instead of in the gate.
         let pricing = charges.pricing
         let prices = pricing.prices
         func figure(_ amount: InvoiceAmount) -> String { priceOrNil(amount) ?? "" }
         var rows: [MoneyRow] = []
-        // PRD 8, round 6: the credit is its OWN block between the lines and the
-        // subtotal, never a line among the charges, and the lines are totalled as
-        // `Services` above it so the subtotal still explains itself.
-        //
-        // WITH NO CREDIT THE TWO ARE ONE NUMBER, so only the subtotal is drawn. A
-        // `Services` row above an identical `Subtotal` states one fact twice (L605).
         if pricing.referralCredit > .zero {
             rows.append(MoneyRow(label: "Services",
                                  value: prices.map {
@@ -1276,8 +1216,6 @@ final class InvoiceScreenPresenter {
                                  isTotal: false))
         }
         rows.append(MoneyRow(label: "Subtotal", value: figure(pricing.subtotal), isTotal: false))
-        // PRD 4a: below the subtotal, and the tax is charged on what is left, so
-        // `Taxable` follows or the subtotal stops explaining the tax.
         if let discount = charges.discount {
             let share = discount.percentBasisPoints.map { ", \(percent($0))" } ?? ""
             rows.append(MoneyRow(label: "Discount" + share,
@@ -1286,45 +1224,14 @@ final class InvoiceScreenPresenter {
             rows.append(MoneyRow(label: "Taxable", value: figure(pricing.taxable),
                                  isTotal: false))
         }
-        // NEVER RECORDED IS NOT THE SAME AS NOT EXEMPT, which PRD 5.5 states
-        // outright, and neither the tax nor the total is drawn until it has been
-        // answered. The design record draws exactly this: "a figure taken off a
-        // price nobody has established asserts something the screen cannot
-        // support."
-        //
-        // THE DEFECT THIS FIXES (ovation#457, found 2026-09-22). `isTaxed` answers
-        // TRUE for a status nobody recorded, deliberately, so a tax return can
-        // never under collect on an unknown. The screen read that as a decision
-        // and printed "Sales tax, 8.875%" with a real figure and a total beneath
-        // it, which is a tax decision the app does not have rendered as the
-        // recorded one (L192). The two zeroes on this screen are different things
-        // and so are the two taxed states: an exempt client's $0.00 is a MEASURED
-        // value, and an unanswered status has no value at all.
-        //
-        // AND A CLIENTLESS INVOICE IS THE SAME CASE, found in this diff rather than
-        // separately (L387). `invoice.tax` charges it, because its own guard reads
-        // `client?.taxStatus.isTaxed ?? true`, while the label here read `== true`
-        // and so called it exempt: one row asserting an exemption over a charged
-        // figure. Nothing recorded a status for a client that does not exist, so
-        // neither row is drawn, and `ReviewGate` already refuses the invoice
-        // through `InvoiceDocument.refusalToRender`.
-        //
-        // ONE READING OF THE STATUS decides both the label and whether the row is
-        // there, so the word and the figure beside it cannot disagree again (L544).
-        // Bound first rather than read as `invoice.client?.member`: that form trips a
-        // compiler fault that depends on how files are batched (ovation#497).
-        // THE STATUS THE INVOICE IS CHARGED UNDER, which for a sent one is the one it
-        // went out with rather than the client's today (ovation#482, PRD 51j1).
         guard let status = charges.taxStatus, status != .neverRecorded else {
             return rows
         }
-        // THE DESIGN'S OWN SEPARATOR, a comma rather than the PDF's parenthesis.
-        // Both were settled on the surface they are drawn on.
         let rate = status.isTaxed ? charges.taxRate.description : "exempt"
         rows.append(MoneyRow(label: "Sales tax, \(rate)", value: figure(pricing.tax),
                              isTotal: false))
         rows.append(MoneyRow(label: "Total", value: priceOrNil(pricing.total) ?? "",
-                             isTotal: totalCarriesTheWeight))
+                             isTotal: totalCarriesTheWeight, endsTheSum: true))
         return rows
     }
 

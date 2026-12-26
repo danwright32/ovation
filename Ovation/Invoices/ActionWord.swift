@@ -14,18 +14,19 @@ struct ActionWord: View {
         case action
         case heldBack
         case remedy
+        case main
     }
 
     var drawn: OvationType {
         switch treatment {
         case .action, .remedy: return style.strong
-        case .heldBack: return style
+        case .heldBack, .main: return style
         }
     }
 
     var ink: Color {
         switch (treatment, ground) {
-        case (.heldBack, .page), (.remedy, .page): return OvationPalette.accent
+        case (.heldBack, .page), (.remedy, .page), (.main, _): return OvationPalette.accent
         case (.action, _), (.heldBack, .rail), (.remedy, .rail): return ground.ink
         }
     }
@@ -68,6 +69,7 @@ struct ActionWord: View {
         switch treatment {
         case .action, .remedy: Text(word).underline()
         case .heldBack: Text(word).textRenderer(LineBelowTheWord())
+        case .main: Text(word)
         }
     }
 

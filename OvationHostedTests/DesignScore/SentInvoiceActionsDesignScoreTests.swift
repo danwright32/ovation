@@ -133,7 +133,7 @@ struct SentInvoiceActionsDesignScoreTests {
         case sentWithMoneyOwed, unsentDraft
     }
 
-    private static func presented(_ fixture: SentInvoiceActionsFixture,
+    static func presented(_ fixture: SentInvoiceActionsFixture,
                                   as state: FixtureState) throws -> InvoiceScreenPresenter {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
@@ -176,7 +176,7 @@ struct SentInvoiceActionsDesignScoreTests {
                                       serviceTypes: [], documentsRoot: nil)
     }
 
-    private static func screen(_ presenter: InvoiceScreenPresenter, narrow: Bool = false) -> InvoiceScreenView {
+    static func screen(_ presenter: InvoiceScreenPresenter, narrow: Bool = false) -> InvoiceScreenView {
         InvoiceScreenView(
             presenter: presenter, close: {},
             setDueDate: { _ in },
@@ -213,7 +213,7 @@ struct SentInvoiceActionsDesignScoreTests {
         let gap = laid.more.flatMap { more in laid.second.map { $0.minX - more.maxX } }
         let sentence = laid.sentences.first
         let rightMargin = band.map { $0.maxX - InvoiceScreenView.Column.sideMargin }
-        let dateLine = InvoiceFootAndHistoryViewTests.dateLine
+        let dateLine = InvoiceFootAndHistoryViewTests.dateLine + 2 * DueDateControl.boxEdge
         return [
             DesignScoreCheck("D6", ok: laid.more != nil && laid.menuWords.isEmpty && bandIsOneRow
                                  && gap.map { abs($0 - InvoiceScreenView.FootBand.narrowGap) <= 0.5 } == true,

@@ -379,7 +379,7 @@ struct LostFirstSendDesignScoreTests {
             DesignScoreCheck("D3", ok: head == ["Invoice \(fixture.number)", "History", "Back to the list"]
                                 && !words.texts.contains { $0.hasPrefix("Draft") },
                              detail: "the head's right side reads \(head). "),
-            DesignScoreCheck("D4", ok: words.texts.contains("Ran") && words.fields + words.times == 0 && changes.isEmpty
+            DesignScoreCheck("D4", ok: words.texts.contains { $0.hasPrefix("Ran ") } && words.fields + words.times == 0 && changes.isEmpty
                                 && !words.buttons.contains { $0.contains(fixture.due) },
                              detail: "the times are drawn with \(words.times) controls, beside \(words.fields) fields; "
                                 + "the controls that change it are \(changes). "),

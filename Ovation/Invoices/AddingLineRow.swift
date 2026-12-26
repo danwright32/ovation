@@ -94,7 +94,10 @@ struct AddingLineRow: View {
         .padding(Self.inset)
         .background(OvationPalette.sunk)
         .padding(.horizontal, columns.side - Self.inset)
-        .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.ruleSoft) }
+        .padding(.bottom, InvoiceScreenView.Column.rule)
+        .overlay(alignment: .bottom) {
+            Divider().overlay(OvationPalette.ruleSoft).padding(.horizontal, columns.side - Self.inset)
+        }
         // ESCAPE NEEDS SOMETHING IN THE ROW TO HOLD FOCUS, and the chooser is a
         // plain button, which a click does not focus on a Mac. So the field is
         // focused when the row appears and again when the list closes, which is

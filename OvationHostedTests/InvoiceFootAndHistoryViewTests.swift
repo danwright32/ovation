@@ -182,8 +182,8 @@ struct InvoiceFootAndHistoryViewTests {
         let date = try #require(laid.date, "the foot reported no date, so nothing was measured")
         let oneLine = Self.unwrapped(DueDateControl(issued: presenter.issued, due: presenter.due,
                                                     choices: presenter.dueChoices))
-        #expect(date.height <= Self.dateLine + 0.5,
-                "the date is \(date.height) points tall where one line of its type is \(Self.dateLine)")
+        #expect(date.height <= oneLine.height + 0.5,
+                "the date is \(date.height) points tall where one line of it is \(oneLine.height)")
         #expect(date.width >= oneLine.width - 0.5,
                 "the date was given \(date.width) points and needs \(oneLine.width)")
         let band = try #require(laid.band, "the foot reported no band")
