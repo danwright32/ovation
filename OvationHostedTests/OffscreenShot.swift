@@ -32,6 +32,7 @@
 import AppKit
 import PDFKit
 import SwiftUI
+import Testing
 @testable import Ovation
 
 /// ON THE MAIN ACTOR, because it drives AppKit. It used to inherit that from the
@@ -101,7 +102,7 @@ enum OffscreenShot {
         window.contentView = NSHostingView(rootView: framed)
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
-        if let scrollBars { window.show(scrollBars) }
+        if let scrollBars { try window.show(scrollBars) }
         window.displayIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         defer { window.close() }
@@ -229,11 +230,14 @@ extension NSScroller.Style {
 }
 
 extension NSWindow {
-    func show(_ scrollBars: NSScroller.Style) {
+    func show(_ scrollBars: NSScroller.Style) throws {
         func scrollViews(in view: NSView) -> [NSScrollView] {
             ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
         }
-        for scroll in contentView.map(scrollViews) ?? [] { scroll.scrollerStyle = scrollBars }
+        let found = contentView.map(scrollViews) ?? []
+        try #require(!found.isEmpty, "nothing here scrolls, so no scroll bar was set")
+        for scroll in found { scroll.scrollerStyle = scrollBars }
         layoutIfNeeded()
+        #expect(found.allSatisfy { $0.scrollerStyle == scrollBars }, "a scroll view did not keep the scroll bar it was given")
     }
 }

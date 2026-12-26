@@ -200,7 +200,7 @@ struct CopyToRowTests {
           arguments: [NSScroller.Style.overlay, .legacy])
     func realClicksOpenAndRemove(beside scrollBars: NSScroller.Style) async throws {
         let hosted = try await Self.hosted()
-        hosted.window.show(scrollBars)
+        try hosted.window.show(scrollBars)
         hosted.review.copyTo.addSomeone()
         let box = try await hosted.box()
         hosted.review.copyTo.finish(goingTo: [])

@@ -162,6 +162,7 @@ struct ReviewSheetDesignTests {
         let left = try rules(at: 424)
         #expect(left.count == 6, "the rules run at \(left), and three one point rules are six half points")
         #expect(try rules(at: 777 - scrollBars.room) == left)
+        #expect(try rules(at: 777).isEmpty == (scrollBars == .legacy), "the scroll bar takes no room, or the rules run under it")
         #expect(try rules(at: 420).isEmpty, "a rule runs past the fields")
     }
 
