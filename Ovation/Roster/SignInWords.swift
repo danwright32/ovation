@@ -23,7 +23,7 @@ struct FootEntryWords: View {
 
     private func offered(_ signIn: SignInToLook) -> some View {
         let isCounting = signIn.wait != nil
-        return Group {
+        return ZStack(alignment: .leading) {
             if isCounting {
                 EverySecond {
                     Text(signIn.wait ?? "")
