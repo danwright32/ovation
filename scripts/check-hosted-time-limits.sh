@@ -49,7 +49,6 @@ A RUN THAT JUDGED NOTHING IS REFUSED: no hosted folder, or one holding no
 `@Test`, would otherwise read as every suite having a limit (L98).
 
 Exit codes: 0 every hosted test is covered, 1 refused.
-Seam: OVATION_REPO_ROOT, so the suite drives this over staged trees (L1, L2).
 """
 import os
 import re

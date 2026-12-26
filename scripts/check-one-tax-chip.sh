@@ -49,8 +49,6 @@ Exit codes, one per outcome (L11):
     0  one chip, in the app and in the design record
     1  a second treatment, a drifted copy, or an owner that no longer carries
        the shape, which leaves every other file exempt by accident
-
-Seam: OVATION_REPO_ROOT, so the suite drives this over staged trees (L1, L2).
 """
 import glob
 import os

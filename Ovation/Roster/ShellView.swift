@@ -552,7 +552,7 @@ struct ShellView: View {
         Task {
             if let refusal = await changesBeingSaved.refusal(on: id, after: saved) {
                 landed(on: id) { $0.reviewHeldBack(by: refusal) }
-            } else if onScreen?.id == id, onScreen?.presenter?.mayReview == true {
+            } else if isShowing(id), onScreen?.presenter?.mayReview == true {
                 startReview()
             }
         }

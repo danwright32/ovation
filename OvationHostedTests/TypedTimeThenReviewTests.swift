@@ -355,6 +355,24 @@ struct TypedTimeThenReviewTests {
         #expect(try Self.total(of: review) == Self.twoHoursAndTax)
     }
 
+    @Test("a click on a grayed Review opens no review once Clients is what shows")
+    func aGrayedReviewOnceLeft() async throws {
+        let world = try await World(sent: false, ended: false)
+        try await world.giveTheEnd()
+        try world.typeAnEnd(of: "9:00pm")
+        try world.clickTheFootsLastWord()
+        let held = try #require(world.times.held)
+        await held.arrived()
+
+        world.shell.shell.go(to: .clients)
+        held.answer()
+
+        #expect(try await RealKey.eventually {
+            try world.storedInvoice().shoots.first?.shotUntil == ClockTime("21:00")
+        }, "the time typed was not saved")
+        try await Self.opensNothing(world)
+    }
+
     @Test("a greyed Review opens nothing with no time typed, or where the time typed is not the one it waits on")
     func aGreyedReviewStillWaits() async throws {
         let world = try await World(sent: false, ended: false)

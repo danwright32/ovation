@@ -51,8 +51,6 @@ import os
 import re
 import sys
 
-# The tree to judge, overridable so the suite can drive this over a STAGED tree
-# rather than only over the repository it lives in (L1, L2).
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
 from repo_root import ROOT as REPO_ROOT  # noqa: E402
 
