@@ -89,8 +89,9 @@ struct LostFirstSendTests {
         let watching = UnconfirmedSends(over: container, problems: problems, sentMatch: sentMatch, now: { Self.looked },
                                         sleep: { _ in try await Task.sleep(for: .seconds(86_400)) })
         defer { watching.stop() }
-        let check = SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container), mailbox: { .notSignedIn },
-                                    problems: problems, now: { Self.looked }, hasPassed: { sentMatch.hasPassed($0) },
+        let check = SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container),
+                                    mailbox: { .doesNotReachGmail }, problems: problems, now: { Self.looked },
+                                    hasPassed: { sentMatch.hasPassed($0) },
                                     sleep: { _ in throw CancellationError() })
         func said(_ words: String) async throws -> Bool {
             for _ in 0..<2_000 {
@@ -240,11 +241,14 @@ struct LostFirstSendTests {
     }
 
     enum StillUnread: String, CaseIterable, CustomTestStringConvertible {
-        case theInvoicesCouldNotBeRead, everySendIsUnderWay, aMessageNearbyHasNoID, gmailNotSignedIn
+        case theInvoicesCouldNotBeRead, everySendIsUnderWay, aMessageNearbyHasNoID, gmailNotSignedIn, notSignedInAndNoID
         var testDescription: String { rawValue }
+        var noLookCanRun: Bool { self == .aMessageNearbyHasNoID || self == .notSignedInAndNoID }
+        var stands: String { self == .gmailNotSignedIn ? "Gmail signed out" : "Gmail not read" }
     }
 
-    @Test("Gmail not read stays while a pass gets no answer from Gmail and something is left to look for", arguments: StillUnread.allCases)
+    @Test("Gmail not read stays while a pass gets no answer from Gmail and something is left to look for, or gives way to Gmail signed out",
+          arguments: StillUnread.allCases)
     func gmailNotReadWaitsForAnAnswer(still: StillUnread) async throws {
         let container = try OvationSchema.container(inMemory: true)
         _ = try Fixture.add(.attempting(Fixture.attempt()), to: container)
@@ -264,7 +268,7 @@ struct LostFirstSendTests {
                                   now: { Fixture.begun.addingTimeInterval(60) }, hasPassed: { _ in true },
                                   launchedAt: Fixture.begun.addingTimeInterval(-60),
                                   sleep: { _ in throw CancellationError() }).pass()
-        case .aMessageNearbyHasNoID:
+        case .aMessageNearbyHasNoID, .notSignedInAndNoID:
             let context = ModelContext(container)
             let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, sentAt: Fixture.foundAt,
                                        subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
@@ -273,15 +277,15 @@ struct LostFirstSendTests {
             context.insert(nameless)
             nameless.invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
             try context.save()
-            await Self.check(container, mailbox: answering, problems: problems).pass()
+            await Self.check(container, mailbox: still == .notSignedInAndNoID ? nil : answering, problems: problems).pass()
         case .gmailNotSignedIn:
             await Self.check(container, mailbox: nil, problems: problems).pass()
         }
 
         #expect(await answering.queries.isEmpty)
-        #expect(problems.open.contains { $0.shortName == "Gmail not read" })
+        #expect(problems.open.map(\.shortName).filter { $0.hasPrefix("Gmail") } == [still.stands])
 
-        guard still != .aMessageNearbyHasNoID else { return }
+        guard !still.noLookCanRun else { return }
         await Self.check(container, mailbox: answering, problems: problems).pass()
         #expect(!problems.open.contains { $0.shortName == "Gmail not read" })
     }
@@ -514,7 +518,7 @@ struct LostFirstSendTests {
         #expect(problems.open.map(\.shortName) == ["Send not recorded"])
         #expect(problems.open.map(\.sentence) == ["Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, "
             + "went out on 12 Nov, but Ovation could not record it as sent (the disk is full). It tries again every hour."])
-        #expect(problems.open.foundNotRecorded(.invoice, for: invoice.id) == Fixture.foundAt)
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice.id)?.at == Fixture.foundAt)
         #expect(problems.open.foundNotRecorded(.invoice, for: UUID()) == nil)
         #expect(FoundNotRecorded.band(number: 1_123, foundAt: Fixture.foundAt, readOn: .stamping(Self.looked)) == "Gmail's Sent folder shows invoice "
             + "1123 went out on 12 Nov, but Ovation could not record it as sent. It tries again every hour.")
@@ -565,7 +569,7 @@ struct LostFirstSendTests {
         #expect(found.sentence == "Gmail's Sent folder shows \(named) went out on 12 Nov, but Ovation could not record "
             + "it as sent (the disk is full). It tries again every hour.")
         #expect(FoundNotRecorded.named(by: found.subject)
-            == .init(email: email, id: found.id, foundAt: Fixture.foundAt))
+            == .init(email: email, id: found.id, found: FoundSend(at: Fixture.foundAt)))
     }
 
     @Test("a sentence that dates a send adds the year once the business year it went in is over, and not before")
@@ -580,7 +584,7 @@ struct LostFirstSendTests {
                 FoundNotRecorded.band(number: 1_042, foundAt: Fixture.foundAt, readOn: today),
                 FoundNotRecorded.band(correctionTo: 1_042, foundAt: Fixture.foundAt, readOn: today),
                 found.sentence(because: TheDiskIsFull(), readOn: today),
-                InvoiceMail.shootAlreadyWent("Spring gala", on: 1_042, foundAt: Fixture.foundAt, readOn: today),
+                InvoiceMail.shootAlreadyWent("Spring gala", on: 1_042, found: FoundSend(at: Fixture.foundAt), readOn: today),
                 stale.band(at: now),
                 stale.read(at: now),
             ]

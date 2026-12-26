@@ -15,8 +15,9 @@ import ViewInspector
 /// A LIST THAT GROWS FOR EVER HAS NO TALLEST STATE, and Dan settled what that means on
 /// 2026-09-30: the surface fits its FIXED part without scrolling, in its tallest state
 /// with every warning drawn, and the list scrolls inside its own box once long, with no
-/// minimum row count. So each surface is asked for its fixed part, which is the whole
-/// surface with the list left out, and a second case proves the list is in a box of its
+/// minimum row count. So each surface is asked for its fixed part, which leaves out
+/// whatever scrolls: the list, and on the review sheet the page and every field between
+/// the head and the foot. A second case proves the list is in a box of its
 /// own that scrolls, because a fixed part that fits says nothing if the list still
 /// pushes it off the bottom.
 ///
@@ -161,14 +162,7 @@ struct FixedSurfaceHeightTests {
 
     // MARK: the review sheet, at its own size
 
-    /// ITS TALLEST STATES, and there are two, because the warnings it carries exclude
-    /// each other. REDIRECTED: the send will reach a test address, so both bands are
-    /// drawn, the red one and the due date's, and nobody is named as passed over.
-    /// OVERRIDDEN: the send goes to the client's own override, so only the due date band
-    /// is drawn and the rail names who booked it. Both have an empty message, which
-    /// adds the line saying what Send is waiting on, and a signature longer than its
-    /// place, which is that place at its tallest (ovation#1012).
-    @Test("the review sheet fits its fixed part in each of its two tallest states",
+    @Test("the review sheet's head, bands and foot fit the smallest window in each of its two tallest states, with room between them for the whole message field",
           arguments: [true, false])
     func theReviewSheetFitsItsTallestStates(redirected: Bool) async throws {
         let day = Date(timeIntervalSince1970: 1_790_000_000)
@@ -190,14 +184,15 @@ struct FixedSurfaceHeightTests {
         let needed = Self.height(of: sheet.fixedPart, width: ReviewSheet.size.width)
 
         #expect(needed > 0, "the sheet reported no height at all, so nothing was measured")
-        // AT THE SMALLEST HEIGHT IT IS EVER GIVEN, which since ovation#547 is less than
-        // its own 560 at the smallest window, because it floats clear of both edges.
-        #expect(ReviewSheet.smallestHeight >= needed,
+        let field = NSHostingController(rootView: ReviewMessageField(review: review))
+            .sizeThatFits(in: CGSize(width: 356, height: 1)).height
+        #expect(field > ReviewMessage.smallestMessage, "the message field reported \(field), so nothing was measured")
+        #expect(ReviewSheet.smallestHeight >= needed + field,
                 """
                 the review sheet is \(ReviewSheet.smallestHeight) tall in the smallest window \
                 and its fixed part needs \
-                \(needed) \(redirected ? "sent to a test address" : "sent to an override"), \
-                due today, with an empty message. The foot would be cut off.
+                \(needed) beside a message field of \(field), \(redirected ? "sent to a test address" : "sent to an override"), \
+                due today, with an empty message. The message being typed could not be seen whole.
                 """)
     }
 
@@ -210,8 +205,7 @@ struct FixedSurfaceHeightTests {
         #expect(height > 0, "the header reported no height at all, so nothing was measured")
         #expect(abs(height - 56.14) <= 1,
                 """
-                the review sheet's header is \(height) tall where the design's bar is 56.14. \
-                Close set on the title's baseline hangs below its line (ovation#1057), \
+                the review sheet's header is \(height) tall where the design's bar is 56.14, \
                 and every point here is taken from the smallest window's room for the sheet.
                 """)
     }

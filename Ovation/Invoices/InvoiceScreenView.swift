@@ -274,6 +274,7 @@ struct InvoiceScreenView: View {
 
     static let markUnsent = "Mark unsent"
     var markUnsent: (() -> Void)?
+    var whichSend: WhichSendControls?
     var now: (() -> Date)?
     var leaving: PassthroughSubject<Void, Never>?
     private static let nobodyLeaves = PassthroughSubject<Void, Never>()
@@ -350,6 +351,10 @@ struct InvoiceScreenView: View {
                 DeleteDraftPanel(facts: facts, refused: deletion.refused,
                                  isDeleting: deletion.isDeleting, delete: deletion.delete,
                                  close: deletion.close, edited: deletion.edited)
+            } else if let whichSend, let asking = whichSend.asking {
+                WhichSendPanel(controls: whichSend, asking: asking,
+                               pdf: { history?.pdfPresses.line(for: $0.pdf.id, atRest: presenter.pdfLines[$0.pdf.id]) },
+                               open: history?.openPDF)
             } else if let asking {
                 Self.askingSheet(asking)
             } else if let payment, payment.isOpen, let starts = presenter.paymentStarts {
@@ -1478,7 +1483,7 @@ struct InvoiceScreenView: View {
         case .recordPayment, .paidInFull:
             return [payment?.refusedClearing.map { ($0, OvationPalette.soft) },
                     refusedResend.map { ($0, OvationPalette.soft) }].compactMap { $0 }
-        case .none, .markUnsent:
+        case .none, .markUnsent, .sayWhichSend:
             return [payment?.refusedClearing.map { ($0, OvationPalette.soft) }].compactMap { $0 }
         case .correction:
             return []
@@ -1537,6 +1542,8 @@ struct InvoiceScreenView: View {
                 }
             case .markUnsent:
                 QuietFootWord(word: Self.markUnsent, press: markUnsent)
+            case .sayWhichSend:
+                QuietFootWord(word: WhichSendAsking.word, press: whichSend?.ask)
             case .none:
                 EmptyView()
             }

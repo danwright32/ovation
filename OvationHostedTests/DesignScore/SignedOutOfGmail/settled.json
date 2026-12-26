@@ -1,0 +1,154 @@
+{
+ "title": "Ovation, signed out of Gmail while a lost email waits",
+ "intro": "For Dan, when Ovation lost touch with Gmail while sending an email and is no longer signed in, so it cannot look for it (ovation#1224): what the sidebar's foot says, how signing in is offered, and what the panel shows until the look is done. Dan chose where Sign in goes and what the wait looks like in two rounds on 2026-12-25, then settled all six states together the same day.",
+ "requirements": [
+  {
+   "number": "44h",
+   "text": "While an email Ovation lost touch with is waiting to be found and Ovation is not signed in to Gmail, the foot names it `Gmail signed out`, and its `Read` offers `Sign in` first, in the strong ink, with `I have read this` quiet beside it (Dan, 2026-12-25, ovation#1224, asked \"Where should Sign in go when Ovation is signed out of Gmail and a lost email is waiting?\", answered \"Sign in leads\"). `Sign in` is offered the same way in the list `and N more` opens. Only that press opens the browser; the hourly look never does."
+  },
+  {
+   "number": "44i",
+   "text": "After `Sign in` is pressed the panel stays open and a line counting the seconds takes the place of its two words, with the sentence unchanged (Dan, 2026-12-25, ovation#1224, asked what the panel should say while Google's page is open, answered \"The words become the wait\"). Once signed in the sentence says so and that Ovation is looking. A sign in that does not finish says why and offers `Sign in` again. A look that ran takes the entry away. A look that could not reach Gmail renames it `Gmail not reached` and says Ovation tries again every hour, so signing in never ends in silence (settled 2026-12-25 with every state drawn)."
+  }
+ ],
+ "chrome": {
+  "captured": "list-foot-chrome.html",
+  "from": "docs/design/invoice-list.html at 19ba166, drawn headless at 1180 wide on 2026-12-18; the foot's first line emptied. It is the lost first send design's own capture, OvationHostedTests/DesignScore/LostFirstSend/list-foot-chrome.html.",
+  "slot": "#footslot",
+  "width": 1120
+ },
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "none": "The two versions of ovation#1224 were offered as offer toolu_01CZZ6LTuocqt27UoxMytECt, and Dan picked Bigger on 2026-12-25 before these rounds. They settled how that version looks, and neither asked how far to go."
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "Signed out, with Read open",
+   "width": 1120,
+   "variant": {
+    "state": "atRest"
+   }
+  },
+  {
+   "id": "f2",
+   "title": "Waiting on Google after Sign in",
+   "width": 1120,
+   "variant": {
+    "state": "waiting"
+   }
+  },
+  {
+   "id": "f3",
+   "title": "Signed in, and looking for the email",
+   "width": 1120,
+   "variant": {
+    "state": "looking"
+   }
+  },
+  {
+   "id": "f4",
+   "title": "The sign in did not finish",
+   "width": 1120,
+   "variant": {
+    "state": "didNotFinish"
+   }
+  },
+  {
+   "id": "f5",
+   "title": "Signed in, but Gmail could not be reached",
+   "width": 1120,
+   "variant": {
+    "state": "couldNotLook"
+   }
+  },
+  {
+   "id": "f6",
+   "title": "In the list of everything open",
+   "width": 1120,
+   "variant": {
+    "state": "atRest",
+    "list": true
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "Signed out, the panel offers Sign in first and strong, with I have read this quiet beside it",
+   "why": "Round 1, 2026-12-25 (ovation#1224): Sign in leads. Signing in is what fixes it, and the app draws its main word and its second one this way on an invoice.",
+   "requirement": "44h",
+   "frames": [
+    "f1",
+    "f4",
+    "f6"
+   ],
+   "check": "Sign in comes first in the strong ink, underlined, and I have read this follows it on the same line, underlined, in the quiet ink at regular weight."
+  },
+  {
+   "id": "D2",
+   "decision": "The foot names it Gmail signed out, and Read says what Ovation cannot do and that signing in fixes it",
+   "why": "Shown at rest in both rounds and settled 2026-12-25 (ovation#1224).",
+   "requirement": "44h",
+   "frames": [
+    "f1",
+    "f2",
+    "f6"
+   ],
+   "check": "The foot's first line reads Gmail signed out, and the panel reads: Ovation is not signed in to Gmail, so it cannot look in the Sent folder for an email it lost touch with while sending. Sign in and it looks straight away."
+  },
+  {
+   "id": "D3",
+   "decision": "While Google's page is open the sentence stays and a counting line takes the place of the two words",
+   "why": "Round 2, 2026-12-25 (ovation#1224): The words become the wait. The panel keeps its size and the reason for signing in stays readable.",
+   "requirement": "44i",
+   "frames": [
+    "f2"
+   ],
+   "check": "Under the unchanged sentence one quiet line reads Waiting on Google in your browser, 12s, and neither Sign in nor I have read this is drawn."
+  },
+  {
+   "id": "D4",
+   "decision": "Once signed in, the sentence says Ovation is looking, and never that it is signed out",
+   "why": "Settled 2026-12-25 (ovation#1224) with every state drawn: the first sentence would be false by then.",
+   "requirement": "44i",
+   "frames": [
+    "f3"
+   ],
+   "check": "The panel reads You are signed in to Gmail. Ovation is looking in the Sent folder for the email it lost touch with while sending. Then one quiet line reads Looking, 2s, and no word is drawn."
+  },
+  {
+   "id": "D5",
+   "decision": "A sign in that did not finish says why and offers Sign in again",
+   "why": "Settled 2026-12-25 (ovation#1224) with every state drawn. The wait ends by itself after 90 seconds.",
+   "requirement": "44i",
+   "frames": [
+    "f4"
+   ],
+   "check": "The panel reads Signing in to Gmail did not finish. Timed out waiting for Google. Close any old browser tabs and try again. Then Sign in and I have read this."
+  },
+  {
+   "id": "D6",
+   "decision": "Signed in but Gmail not reached, the foot's line is renamed and says Ovation tries again every hour",
+   "why": "Settled 2026-12-25 (ovation#1224) with every state drawn: without it a sign in could end with nothing said.",
+   "requirement": "44i",
+   "frames": [
+    "f5"
+   ],
+   "check": "The foot's first line reads Gmail not reached, and the panel reads You are signed in to Gmail, but Ovation could not reach it to look for the email it lost touch with. It tries again every hour. Its one word is I have read this, in the strong ink."
+  },
+  {
+   "id": "D7",
+   "decision": "In the list of everything open the entry offers the same two words, and the other entries are unchanged",
+   "why": "Settled 2026-12-25 (ovation#1224) with every state drawn.",
+   "requirement": "44h",
+   "frames": [
+    "f6"
+   ],
+   "check": "The list's first entry is named Gmail signed out and offers Sign in, then I have read this quiet; each other entry offers I have read this alone, in the strong ink."
+  }
+ ],
+ "exceptions": []
+}

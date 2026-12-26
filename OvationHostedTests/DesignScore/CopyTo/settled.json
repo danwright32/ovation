@@ -1,0 +1,30 @@
+{
+ "title": "Copy to in the review sheet",
+ "intro": "For Dan, approving an email before it goes to a client: the Copy to row of the review sheet, where he can copy someone on it (ovation#1231). Drawn inside the settled review and send sheet, for invoice 1042. Settled by Dan in two rounds on 2026-12-25.",
+ "requirements": [
+  {"number": "52l", "text": "The review sheet carries a Copy to row under Going to on every email it sends, a first send, a reminder, a sent copy and a correction alike; each opens with nobody copied, and nobody copied on one email is remembered for the next (ovation#1231)."},
+  {"number": "52m", "text": "Add someone becomes a field in the row; Return, or leaving the field, adds the address to the list above it, each address with Remove beside it, and Add someone returns under the list (ovation#1231)."},
+  {"number": "52n", "text": "An address that cannot be read stays in its field, the row says \"This is not an email address. Nothing is sent until it is fixed or cleared.\" under it, and Send is grayed until it is fixed or cleared (ovation#1231)."},
+  {"number": "52o", "text": "The email goes to the addresses the sheet shows when Send is pressed and to no other, and the record of the send and the invoice's History name who was copied; while sends go to the test address, a copied address receives nothing (ovation#1231)."}
+ ],
+ "chrome": {"captured": "chrome.html", "from": "frame f1 of docs/design/settled/review-signature.html, the settled review sheet, drawn headless at 1180 wide on 2026-12-25", "slot": "#copyslot", "width": 1180},
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {"offer": "toolu_01Mo6WftEaZaqy58mgYW7RhK", "chose": "expected"},
+ "frames": [
+  {"id": "f1", "title": "Nobody copied", "width": 1180, "variant": {}},
+  {"id": "f2", "title": "Typing a second address", "width": 1180, "variant": {"copied": ["first"], "typing": "second"}},
+  {"id": "f3", "title": "Two copied", "width": 1180, "variant": {"copied": ["first", "second"]}},
+  {"id": "f4", "title": "Not an address", "width": 1180, "variant": {"copied": ["first"], "typing": "bad"}}
+ ],
+ "decisions": [
+  {"id": "D1", "decision": "Copy to sits between Going to and Subject, and opens with only Add someone in it", "why": "The review sheet's settled design has drawn it there since 2026-09-09, and Dan chose on 2026-12-25 to remember nobody from one email to the next.", "requirement": "52l", "frames": ["f1"], "check": "The Copy to row comes after Going to and before Subject and holds one control, Add someone, and no address."},
+  {"id": "D2", "decision": "Add someone becomes a field in the row", "why": "Round 1, 2026-12-25: In the row, over one box holding every address and a small panel over the sheet.", "requirement": "52m", "frames": ["f2"], "check": "The Copy to row lists bookkeeper@cedarhillyo.example and holds a field reading treasurer@cedarhillyo.example, with no Add someone."},
+  {"id": "D3", "decision": "Each copied address is a line of its own with Remove beside it, and Add someone returns under them", "why": "Round 1, 2026-12-25: part of In the row.", "requirement": "52m", "frames": ["f3"], "check": "The Copy to row lists bookkeeper@cedarhillyo.example then treasurer@cedarhillyo.example, two Remove controls, then Add someone."},
+  {"id": "D4", "decision": "An address that cannot be read keeps its place, says why under the field, and grays Send", "why": "Round 2, 2026-12-25: the rule Dan settled for an empty message on 2026-09-09, the reason under the field and Send waiting.", "requirement": "52n", "frames": ["f4"], "check": "Under the field reading treasurer@cedarhillyo the row reads This is not an email address. Nothing is sent until it is fixed or cleared. and Send is disabled."},
+  {"id": "D5", "decision": "Return, or leaving the field, adds what is typed", "why": "Round 2, 2026-12-25: leaving a field saves it everywhere else in the app.", "requirement": "52m", "verify": "elsewhere", "provenBy": "ovation#1231's test that types an address, leaves the field and finds it listed"},
+  {"id": "D6", "decision": "The email goes to exactly the addresses shown, and the record says who was copied", "why": "ovation#1231: what Dan approves includes who it goes to.", "requirement": "52o", "verify": "elsewhere", "provenBy": "ovation#1231's tests of the message sent, the recorded send, the History line and a send to the test address"}
+ ],
+ "exceptions": []
+}

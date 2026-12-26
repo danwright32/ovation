@@ -1,0 +1,5 @@
+.whichrow { display: flex; align-items: baseline; gap: 14px; margin-top: 5px; }
+.whichrow .which { color: var(--ink); min-width: 190px; }
+.corrask .whichrow { margin-bottom: 8px; font-size: 13px; }
+.corrask .whichrow .heldback { white-space: nowrap; }
+.corrask.whichask { width: 520px; }

@@ -76,7 +76,8 @@ actor CorrectionSender {
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, charging approved: InvoiceCharges,
               correctedOn: BusinessDate,
               message: String, settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String], through route: SendingRoute, keepingIn documentsRoot: URL?,
+              approvedRecipients: [String], copying: [String] = [], approvedCopied: [String] = [],
+              through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               saveBegun: SettleSave? = nil,
               saveSettled: SettleSave? = nil) async -> InvoiceSendOutcome {
@@ -84,7 +85,8 @@ actor CorrectionSender {
         let asking = Asked(invoiceID: invoiceID, render: render, approved: approved,
                            correctedOn: correctedOn, message: message,
                            settings: settings, footer: footer, launch: launch,
-                           approvedRecipients: approvedRecipients, documentsRoot: documentsRoot)
+                           approvedRecipients: approvedRecipients, copying: copying, approvedCopied: approvedCopied,
+                           documentsRoot: documentsRoot)
 
         // 1. THE REFUSALS, every one before anything is written and before Gmail is
         // made ready, which is where a browser can ask Dan to sign in.
@@ -149,8 +151,8 @@ actor CorrectionSender {
             case .sent: throw CorrectionSettleRefusal.alreadyAccepted
             case .attempting, .couldNotDetermine: break
             }
-            if let foundAt = await foundNotRecorded(.correction, invoice.id) {
-                throw GmailShowsItWent(sentence: FoundNotRecorded.band(correctionTo: invoice.number, foundAt: foundAt,
+            if let found = await foundNotRecorded(.correction, invoice.id) {
+                throw GmailShowsItWent(sentence: FoundNotRecorded.band(correctionTo: invoice.number, foundAt: found.at,
                                                                        readOn: day))
             }
             // THE SEND HE CLEARED IS KEPT WITH THE ANSWER (ovation#955): going back
@@ -209,7 +211,7 @@ actor CorrectionSender {
                                 found: SentMailFound?, in context: ModelContext) -> SentMessage {
         let correction = invoice.correction
         let made = SentMessage(
-            kind: .correction, recipients: attempt.destination, sentAt: found?.at ?? attempt.startedAt,
+            kind: .correction, recipients: attempt.destination, copied: attempt.copied, sentAt: found?.at ?? attempt.startedAt,
             subject: found?.subject ?? invoice.number.flatMap { correction?.subject(number: $0) },
             gmailThreadID: found?.threadID, messageID: found?.messageID, gmailMessageID: found?.gmailMessageID,
             document: attempt.document, figures: correction?.figuresSent)
@@ -358,6 +360,8 @@ actor CorrectionSender {
         let footer: InvoiceFooter
         let launch: LaunchCutoff
         let approvedRecipients: [String]
+        let copying: [String]
+        let approvedCopied: [String]
         let documentsRoot: URL?
     }
 
@@ -432,13 +436,14 @@ actor CorrectionSender {
         guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
                                               mimeType: "application/pdf", data: asked.render.bytes),
               let mail = OutgoingMail(
-                to: recipients,
+                to: recipients, cc: asked.settings.destination.copied(asked.copying),
                 subject: InvoiceMail.correctedSubject(number: number,
                                                       shoots: settlement.charges.shoots.map(\.name)),
                 body: asked.message, attachments: [attachment])
         else {
             return .failure(Refused("The message could not be put together, so nothing was sent."))
         }
+        guard mail.cc == asked.approvedCopied else { return .failure(Refused(InvoiceMail.recipientsChanged)) }
         do {
             let size = try sender.measure(mail)
             guard size.fits else {
@@ -473,7 +478,7 @@ actor CorrectionSender {
         case .failure(let notKept): return .failure(Refused(notKept.sentence))
         case .success(let made): pdf = made
         }
-        let attempt = SendAttempt(destination: prepared.recipients,
+        let attempt = SendAttempt(destination: prepared.recipients, copied: prepared.mail.cc,
                                   wasRedirected: asked.settings.destination.isRedirected,
                                   renderSHA256: asked.render.sha256, startedAt: now, document: pdf.reference)
         do {
@@ -548,7 +553,7 @@ actor CorrectionSender {
             }
             let carriesWhatWaits = !theClientHoldsALaterOne
                 && correction.map { !$0.sentStatus.wasSent && $0.charges == begun.charges } == true
-            let accepted = InvoiceSender.message(.correction, to: begun.recipients,
+            let accepted = InvoiceSender.message(.correction, to: begun.recipients, copied: begun.mail.cc,
                                                  at: carriesWhatWaits ? sentAt : begun.startedAt,
                                                  subject: begun.mail.subject, receipt: receipt,
                                                  kept: begun.pdf.reference, figures: begun.figures)
@@ -583,9 +588,9 @@ actor CorrectionSender {
                 try CorrectionApply.apply(accepted, to: invoice, at: sentAt, in: context)
                 return {}
             }
-            return .sent(at: sentAt, to: begun.recipients)
+            return .sent(at: sentAt, to: begun.recipients, copied: begun.mail.cc)
         } catch is AcceptanceGone {
-            return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
+            return .sent(at: sentAt, to: begun.recipients, copied: begun.mail.cc, notRecorded: removed)
         } catch {
             whyNotApplied = Self.sentence(for: error)
         }
@@ -596,12 +601,12 @@ actor CorrectionSender {
                 guard try recordAcceptance(in: context, lastTry: true) != nil else { throw AcceptanceGone() }
                 return {}
             }
-            return .sent(at: sentAt, to: begun.recipients, notRecorded: InvoiceMail.correctionNotApplied(whyNotApplied))
+            return .sent(at: sentAt, to: begun.recipients, copied: begun.mail.cc, notRecorded: InvoiceMail.correctionNotApplied(whyNotApplied))
         } catch is AnotherVersionWaits {
             let reason = whyNotApplied.hasSuffix(".") ? String(whyNotApplied.dropLast()) : whyNotApplied
-            return .sent(at: sentAt, to: begun.recipients, notRecorded: InvoiceMail.notRecorded("correction", reason))
+            return .sent(at: sentAt, to: begun.recipients, copied: begun.mail.cc, notRecorded: InvoiceMail.notRecorded("correction", reason))
         } catch is AcceptanceGone {
-            return .sent(at: sentAt, to: begun.recipients, notRecorded: removed)
+            return .sent(at: sentAt, to: begun.recipients, copied: begun.mail.cc, notRecorded: removed)
         } catch {
             return .couldNotTell("Gmail accepted the correction, and Ovation could not record that "
                 + "(\(error.localizedDescription)). Answer It went out on the invoice to count it.")
@@ -668,8 +673,9 @@ extension InvoiceMail {
     /// What the sheet says once Gmail accepted a correction. It claims the send and
     /// nothing about the invoice, since the line beneath it says where the charges
     /// could not be put on the invoice yet.
-    static func correctionSentLine(time: String, to recipients: [String], number: Int64) -> String {
-        "Corrected invoice \(String(number)) sent at \(time) to \(recipients.joined(separator: ", "))."
+    static func correctionSentLine(time: String, to recipients: [String], copied: [String] = [],
+                                   number: Int64) -> String {
+        "Corrected invoice \(String(number)) sent at \(time) \(whoItWentTo(recipients, copied: copied))."
     }
 
     /// The message a correction's sheet starts from, which Dan edits in place. Built

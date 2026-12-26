@@ -23,7 +23,7 @@
 // three entities that hold one (ovation#951).
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation every older
-// copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`, `SentStatus`,
+// copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`,
 // `SentFigures`, `DocumentReference`, `SentMessageKind` and the vocabularies are
 // shared by every version, so a change to one of THEM changes what this file
 // describes, and the fingerprint pin is what would say so.

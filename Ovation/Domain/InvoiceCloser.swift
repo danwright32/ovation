@@ -107,11 +107,11 @@ enum CancellationRefusal: Error, Equatable {
     /// would refuse. The writer's two other refusals, `depositIsNotAccountedFor`
     /// and `refundExceedsWhatWasPaid`, judge the answer about the money, which the
     /// deposit panel holds back until it is complete.
-    static func refusing(_ invoice: Invoice, now: Date, gmailShowsItWentAt found: Date?) -> CancellationRefusal? {
+    static func refusing(_ invoice: Invoice, now: Date, gmailShowsItWent found: FoundSend?) -> CancellationRefusal? {
         if let closure = invoice.closure {
             return .alreadyClosed(on: closure.closedOn.dayKey)
         }
-        if let went = invoice.whyItIsHeldAsSent(foundAt: found, readOn: .stamping(now)) { return .gmailShowsItWent(went) }
+        if let went = invoice.whyItIsHeldAsSent(by: found, readOn: .stamping(now)) { return .gmailShowsItWent(went) }
 
         // ASKED BEFORE EVERY OTHER RULE, because a correction that is not settled
         // makes the invoice's charges provisional: an answer about money or the tax
@@ -263,9 +263,9 @@ extension Invoice {
     ///
     /// ONE ANSWER, read by the writer and by the Edit menu's entry, so the entry is
     /// never offered on an invoice the write would refuse.
-    func whyItIsNotADraftToDelete(gmailShowsItWentAt found: Date?, readOn today: BusinessDate) -> DraftDeletionRefusal? {
+    func whyItIsNotADraftToDelete(gmailShowsItWent found: FoundSend?, readOn today: BusinessDate) -> DraftDeletionRefusal? {
         if let closure { return .alreadyClosed(on: closure.closedOn.dayKey) }
-        if let went = whyItIsHeldAsSent(foundAt: found, readOn: today) { return .gmailShowsItWent(went) }
+        if let went = whyItIsHeldAsSent(by: found, readOn: today) { return .gmailShowsItWent(went) }
         switch sentStatus {
         case .notSent: break
         case .sent: return .sent
@@ -311,7 +311,7 @@ actor InvoiceCloser {
         try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             let invoice = try fetchInvoice(invoiceID, in: context)
             try closeAsCancelled(invoice, reason: reason, money: money, on: day, now: now,
-                                 gmailShowsItWentAt: await foundNotRecorded(.invoice, invoice.id), in: context)
+                                 gmailShowsItWent: await foundNotRecorded(.invoice, invoice.id), in: context)
             return {}
         }
     }
@@ -355,7 +355,7 @@ actor InvoiceCloser {
             // No answer about money, so a draft holding a deposit is refused here:
             // the panel that asks about a deposit offers no redraft.
             try closeAsCancelled(invoice, reason: reason, money: nil, on: day, now: now,
-                                 gmailShowsItWentAt: await foundNotRecorded(.invoice, invoice.id), in: context)
+                                 gmailShowsItWent: await foundNotRecorded(.invoice, invoice.id), in: context)
             let draft = redraft(of: invoice, on: day, in: context)
             // The carry can refuse after the closure and the draft are written, and
             // the throw drops both with the context they were written in.
@@ -402,9 +402,9 @@ actor InvoiceCloser {
     /// Every refusal and every write one cancellation makes, short of the save,
     /// which the caller makes once for all of its work.
     private func closeAsCancelled(_ invoice: Invoice, reason: String, money: CancelledInvoiceMoney?,
-                                  on day: BusinessDate, now: Date, gmailShowsItWentAt found: Date?,
+                                  on day: BusinessDate, now: Date, gmailShowsItWent found: FoundSend?,
                                   in context: ModelContext) throws {
-        if let refusal = CancellationRefusal.refusing(invoice, now: now, gmailShowsItWentAt: found) {
+        if let refusal = CancellationRefusal.refusing(invoice, now: now, gmailShowsItWent: found) {
             throw refusal
         }
         // Only a draft never sent reaches here with money on it: the rule above
@@ -544,7 +544,7 @@ actor InvoiceCloser {
                 throw DraftDeletionRefusal.noSuchInvoice
             }
             let found = await foundNotRecorded(.invoice, invoice.id)
-            if let refusal = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: found, readOn: day) { throw refusal }
+            if let refusal = invoice.whyItIsNotADraftToDelete(gmailShowsItWent: found, readOn: day) { throw refusal }
 
             switch Self.fault(in: money, paid: invoice.amountPaid) {
             case .unanswered(let paid): throw DraftDeletionRefusal.moneyIsNotAccountedFor(paid: paid)

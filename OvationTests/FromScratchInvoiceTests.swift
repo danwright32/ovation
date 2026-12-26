@@ -117,7 +117,7 @@ struct FromScratchInvoiceTests {
         #expect(review.numberTakenHere == number)
 
         await review.send()
-        guard case .sent(_, let to, _) = review.state else {
+        guard case .sent(_, let to, _, _) = review.state else {
             Issue.record("the send did not go: \(review.state)")
             return
         }
