@@ -709,8 +709,6 @@ enum InvoiceMail {
             + "send and tries again every hour."
     }
 
-    /// What the sheet says once Gmail accepted. Built as a String, because a SwiftUI
-    /// Text interpolating an integer groups it, and "invoice 1,123" names nothing issued.
     static func whoItWentTo(_ recipients: [String], copied: [String]) -> String {
         [("to", recipients), ("copied to", copied)].filter { !$0.1.isEmpty }
             .map { "\($0) \($1.joined(separator: ", "))" }.joined(separator: ", ")

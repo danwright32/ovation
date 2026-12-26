@@ -186,7 +186,6 @@ extension SentMessage {
         return row
     }
 
-    /// Whether this message is known to have gone.
     var everyoneItWentTo: [String] { recipients + copied }
 
     var isConfirmed: Bool { unconfirmedSince == nil }
