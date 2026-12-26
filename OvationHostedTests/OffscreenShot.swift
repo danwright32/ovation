@@ -83,6 +83,16 @@ enum OffscreenShot {
     /// uses nowhere.
     static let substituteMark = (r: CGFloat(1), g: CGFloat(0), b: CGFloat(1))
 
+    private final class NeverKey: HostedWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
+    static func window(_ size: CGSize) -> HostedWindow {
+        NeverKey(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable],
+                 backing: .buffered, defer: false)
+    }
+
     /// Hosts a view in an offscreen window and writes what it drew, as a PNG.
     @discardableResult
     static func capture(_ view: some View, size: CGSize, scheme: ColorScheme,
@@ -96,9 +106,7 @@ enum OffscreenShot {
         }
         .frame(width: size.width, height: size.height)
 
-        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.titled, .closable],
-                              backing: .buffered, defer: false)
+        let window = window(size)
         window.pixelsToAPoint = pixelsToAPoint
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = NSHostingView(rootView: framed)

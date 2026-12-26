@@ -1437,9 +1437,8 @@ starts from the money and the sheet shows where it will go.
   the weight.
 - **The invoice list does not change.** A part paid row keeps `560.00 owed of 960.00`.
 
-Both ways in open the payment sheet a sent invoice already has (PRD 51m). `invoice.html` does not
-draw the draft's foot yet, and no settled design file draws any of this: those follow
-`ovation#1178`.
+Both ways in open the payment sheet a sent invoice already has (PRD 51m). The settled design is
+`settled/deposits.html`; `invoice.html` does not draw the draft's foot yet.
 
 Drawn: `clients.html` shows `.dname .act` reading `Record a payment`.
 

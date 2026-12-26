@@ -1,0 +1,239 @@
+{
+ "title": "Ovation, recording a deposit and drafting a deleted booking again",
+ "intro": "For Dan, when a client pays before the invoice goes out, or before there is an invoice at all, and when he needs the draft of a booking he deleted (ovation#96, ovation#692). Settled by him on 2026-12-23 over five rounds: how far to go, where Record a payment sits on an unsent draft, where it sits on a client's page, how a part paid row in the list reads, and where a deleted draft's booking is found. The invoice frames are Juniper Row Playhouse's draft, the list frame is that draft's row, and the client frames are three clients of the Clients page.",
+ "requirements": [
+  {
+   "number": "14p",
+   "text": "An unsent draft's foot offers Record a payment beside Review. It opens the payment sheet, headed Record a payment on this draft, and what it records reads as an ordinary payment line under the Total with Outstanding beneath it."
+  },
+  {
+   "number": "14m",
+   "text": "Where an Outstanding line is drawn it carries the weight, and Total drops to an ordinary line."
+  },
+  {
+   "number": "14q",
+   "text": "A client's page offers Record a payment beside the client's name, in the same place on every client, holding money or not. It opens the payment sheet, headed Record a payment from and the client's name, with the amount empty."
+  },
+  {
+   "number": "14r",
+   "text": "A deleted draft's booking is listed among its client's invoices by the day it was booked for, marked deleted, with Draft again. It is not on the invoice list and is not offered in File, New invoice."
+  },
+  {
+   "number": "13c",
+   "text": "Every invoice row on a client's page opens that invoice, and a chevron at its end shows at rest that it opens. A deleted draft's booking has no invoice to open and draws no chevron."
+  },
+  {
+   "number": "6",
+   "text": "A part paid row in the invoice list shows the outstanding balance and says which figure it is showing."
+  }
+ ],
+ "chromes": [
+  {
+   "name": "invoice",
+   "captured": "invoice-chrome.html",
+   "slot": "#mainslot",
+   "width": 1112,
+   "from": "The design record's invoice page at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied. It is the edit and resend design's own capture."
+  },
+  {
+   "name": "clients",
+   "captured": "clients-chrome.html",
+   "slot": "#mainslot",
+   "width": 1112,
+   "from": "The design record's clients page at e9753da, drawn headless at 1180 wide on 2026-12-23; its window alone, the main area emptied."
+  },
+  {
+   "name": "list",
+   "captured": "list-chrome.html",
+   "slot": "#rowslot",
+   "width": 1112,
+   "from": "The design record's invoice list page at e9753da, its search set to win and two idle groups open, drawn headless at 1180 wide on 2026-12-23; its window alone, three part paid rows saying what is owed of their totals as round 4 settled, and Juniper Row Playhouse's row emptied."
+  }
+ ],
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "offer": "toolu_01E95yjVRBerckVahdEZwQvK",
+  "chose": "expected"
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "A draft still waiting on its times",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "invoice": "waiting"
+   }
+  },
+  {
+   "id": "f2",
+   "title": "The draft once a deposit is on it",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "invoice": "part"
+   }
+  },
+  {
+   "id": "f3",
+   "title": "Recording a deposit on the draft",
+   "chrome": "invoice",
+   "width": 1112,
+   "variant": {
+    "invoice": "priced",
+    "sheet": true
+   }
+  },
+  {
+   "id": "f4",
+   "title": "A client holding money",
+   "chrome": "clients",
+   "width": 1112,
+   "variant": {
+    "client": "Harborlight Ballet"
+   }
+  },
+  {
+   "id": "f5",
+   "title": "A client with nothing held",
+   "chrome": "clients",
+   "width": 1112,
+   "variant": {
+    "client": "Gallowmere Brass Band"
+   }
+  },
+  {
+   "id": "f6",
+   "title": "Recording a deposit before its booking",
+   "chrome": "clients",
+   "width": 1112,
+   "variant": {
+    "client": "Gallowmere Brass Band",
+    "sheet": true
+   }
+  },
+  {
+   "id": "f7",
+   "title": "A deleted draft's booking among its client's invoices",
+   "chrome": "clients",
+   "width": 1112,
+   "variant": {
+    "client": "Inglenook Jazz Collective"
+   }
+  },
+  {
+   "id": "f8",
+   "title": "The part paid draft's row in the invoice list",
+   "chrome": "list",
+   "width": 1112,
+   "variant": {
+    "row": true
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "Record a payment stands beside Review in an unsent draft's foot, quiet, whether or not the draft has a price yet",
+   "why": "Round 2, 2026-12-23 (ovation#96): Beside Review. It is always in view and one press, against a second press behind More and a place under the money that moves.",
+   "requirement": "14p",
+   "frames": [
+    "f1",
+    "f2",
+    "f3"
+   ],
+   "check": "The foot's words read Record a payment, then Review, and Record a payment is the quiet one."
+  },
+  {
+   "id": "D2",
+   "decision": "A deposit on a draft reads as a payment on a sent invoice does: a line under the Total, and Outstanding beneath it carrying the weight",
+   "why": "Round 1, 2026-12-23 (ovation#96): As asked. It is the sent invoice's own payment line, so the draft says the same thing the invoice will.",
+   "requirement": "14m",
+   "frames": [
+    "f2"
+   ],
+   "check": "After Sales tax the figures read Total 1,088.75, Paid 28 Sep by Zelle -300.00, Outstanding 788.75, in that order."
+  },
+  {
+   "id": "D3",
+   "decision": "On a draft it opens the payment sheet a sent invoice has, headed Record a payment on this draft",
+   "why": "Round 1, 2026-12-23 (ovation#96): As asked. A draft has no number to name, and the sheet is one he already knows.",
+   "requirement": "14p",
+   "frames": [
+    "f3"
+   ],
+   "check": "The sheet's heading reads Record a payment on this draft, over Amount, Received, By, Cancel and Record."
+  },
+  {
+   "id": "D4",
+   "decision": "On a client's page Record a payment stands beside the client's name, in the same place whether or not the client holds money",
+   "why": "Round 3, 2026-12-23 (ovation#96): Beside the name. It does not move from client to client, as it would beside a money box most clients do not have.",
+   "requirement": "14q",
+   "frames": [
+    "f4",
+    "f5",
+    "f7"
+   ],
+   "check": "Record a payment follows the client's name, on the page holding 1,250.00 and on the pages holding nothing."
+  },
+  {
+   "id": "D5",
+   "decision": "There it opens the same sheet, headed Record a payment from and the client's name, with no amount filled in",
+   "why": "Round 1, 2026-12-23 (ovation#96): As asked. No invoice says what the money should come to, so nothing is offered for him to correct.",
+   "requirement": "14q",
+   "frames": [
+    "f6"
+   ],
+   "check": "The sheet's heading reads Record a payment from Gallowmere Brass Band, and the amount it opens with is empty. The frame draws it with 400.00 typed."
+  },
+  {
+   "id": "D6",
+   "decision": "A deleted draft's booking is a row among its client's invoices, at the day it was booked for: draft, the shoot, its date, deleted, and Draft again",
+   "why": "Round 5, 2026-12-23 (ovation#96, ovation#692): On the client's page. It is where he looks for a client's work, against a group in the invoice list and an offer in File, New invoice.",
+   "requirement": "14r",
+   "frames": [
+    "f7"
+   ],
+   "check": "Above invoice 1124 a row reads draft, Late set at the Annex, 7 Nov 2026, deleted, and its only button is Draft again."
+  },
+  {
+   "id": "D7",
+   "decision": "The deleted row draws no chevron, and every other row does",
+   "why": "It has no invoice to open, and the chevron is what says a row opens.",
+   "requirement": "13c",
+   "frames": [
+    "f7"
+   ],
+   "check": "Inglenook Jazz Collective's page draws a chevron on 1124 and 1101 and none on the deleted row."
+  },
+  {
+   "id": "D8",
+   "decision": "A part paid draft's row in the invoice list keeps the words every part paid row has: what is owed of the total, in the Amount column",
+   "why": "Round 4, 2026-12-23 (ovation#96): Today's build. Asked with four part paid rows on one screen, he kept 560.00 owed of 960.00 as it is.",
+   "requirement": "6",
+   "frames": [
+    "f8"
+   ],
+   "check": "Juniper Row Playhouse's row reads 788.75 owed of 1,088.75 under Amount and offers no action."
+  },
+  {
+   "id": "D9",
+   "decision": "A deleted booking is on no other screen",
+   "why": "Round 5, 2026-12-23 (ovation#692): of three places drawn he chose the client's page alone.",
+   "requirement": "14r",
+   "verify": "elsewhere",
+   "provenBy": "A test that no band of the invoice list holds a deleted draft"
+  },
+  {
+   "id": "D10",
+   "decision": "Pressing Draft again twice makes one draft",
+   "why": "The row stays as history, so it can be pressed again.",
+   "requirement": "14r",
+   "verify": "elsewhere",
+   "provenBy": "The test that pressing Draft again twice, one after the other or at once, makes one draft"
+  }
+ ],
+ "exceptions": []
+}

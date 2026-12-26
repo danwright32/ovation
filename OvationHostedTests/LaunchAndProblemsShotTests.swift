@@ -59,8 +59,7 @@ struct LaunchAndProblemsShotTests {
             let dark = directory.appending(path: "\(screen.name)-dark.png")
             try OffscreenShot.capture(Self.asTheWindowRootsIt(screen.root), size: Self.window, scheme: .dark, to: dark)
             if screen.holdsStill {
-                #expect(try Data(contentsOf: light) == Data(contentsOf: dark),
-                        "\(screen.name) draws differently in dark, so something on it takes a color from the system and not from the window's pin to light")
+                try LightAndDark.expectSame(light, dark, called: screen.name)
             }
             written += [light.lastPathComponent, dark.lastPathComponent]
         }

@@ -437,8 +437,9 @@ struct ClientsPresenter: Equatable {
                 }
                 return true
             }
-            .sorted { $0.precedesOnItsClientsPage($1) }
-            .map { invoice in
+            .map { (invoice: $0, day: $0.dayOnItsClientsPage(openBookings: openBookings)) }
+            .sorted { $0.invoice.precedesOnItsClientsPage($1.invoice, days: ($0.day, $1.day)) }
+            .map { invoice, day in
                 let deletedBooking = invoice.deletedBooking(openBookings: openBookings)
                 let isDeleted = deletedBooking != nil
                 return InvoiceLine(
@@ -446,7 +447,7 @@ struct ClientsPresenter: Equatable {
                     number: invoice.number.map { String($0) } ?? (isDeleted ? "draft" : ""),
                     shoot: invoice.orderedShoots.map(\.name)
                         .filter { !$0.isEmpty }.joined(separator: " and "),
-                    date: invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "",
+                    date: day.flatMap(BusinessCalendar.shortDate) ?? "",
                     amount: isDeleted ? "deleted" : Self.amount(of: invoice.total),
                     status: deletedBooking.map(Self.said) ?? status(of: invoice),
                     sentUnder: invoice.taxStatusWhenSent,
@@ -481,9 +482,9 @@ struct ClientsPresenter: Equatable {
 }
 
 private extension Invoice {
-    func precedesOnItsClientsPage(_ other: Invoice) -> Bool {
-        let day = invoiceDate?.dayKey ?? "9999"
-        let otherDay = other.invoiceDate?.dayKey ?? "9999"
+    func precedesOnItsClientsPage(_ other: Invoice, days: (own: BusinessDate?, others: BusinessDate?)) -> Bool {
+        let day = days.own?.dayKey ?? "9999"
+        let otherDay = days.others?.dayKey ?? "9999"
         if day != otherDay { return day > otherDay }
         if isDeletedDraft != other.isDeletedDraft { return other.isDeletedDraft }
         let numbered = number ?? Int64.max

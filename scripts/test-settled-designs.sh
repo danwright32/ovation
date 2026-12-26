@@ -28,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 101
+harness_begin "settled design check tests" 104
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -580,6 +580,15 @@ check "a drawing that drops a written line's hours and rate fails its cases" \
 without needs 's/needs: F.needsHours }/needs: "Needs the times" }/'
 check "a drawing whose head says anything but Needs hours for a draft with no times fails its cases" \
     "$DIFFERS $ST $(grep -c '^FAILED: its head says the same Needs hours' <<< "$OUT")" "1 1 1"
+without duebox 's/dueBox: editable/dueBox: true/'
+check "a drawing that boxes a due date nobody can change fails its cases" \
+    "$DIFFERS $ST $(grep -c '^FAILED: the due date has a box only where it can be changed' <<< "$OUT")" "1 1 1"
+without deposit '/m.foot.actions = \["Record a payment"\];$/d'
+check "a drawing whose draft offers no Record a payment fails its cases" \
+    "$DIFFERS $ST $(grep -c '^FAILED: a draft.s Record a payment is drawn quiet' <<< "$OUT")" "1 1 1"
+without colon 's/el("span", "tsep", ":")/el("span", "tsep", ".")/'
+check "a drawing whose time field has no colon fails its cases" \
+    "$DIFFERS $ST $(grep -c '^FAILED: a time field reads its hour, a colon' <<< "$OUT")" "1 1 1"
 OUT="$("${NODE:-node}" "$CASES" "$REAL_RULE" "$WORK/no-such-drawing.js" 2>&1)"; ST=$?
 check "a drawing that is not there is a fault in the cases, never a pass" \
     "$ST $(grep -c '^CASES FAULT: ' <<< "$OUT")" "4 1"

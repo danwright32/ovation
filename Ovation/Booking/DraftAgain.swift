@@ -22,6 +22,19 @@ extension Invoice {
         guard case .deleted = closure, shoots.contains(where: { $0.bookingKey != nil }) else { return nil }
         return bookedShootsToDraftAgain(openBookings: openBookings).isEmpty ? .draftedAgain : .mayBeDraftedAgain
     }
+
+    func dayOnItsClientsPage(openBookings: Set<String>) -> BusinessDate? {
+        guard deletedBooking(openBookings: openBookings) != nil else { return invoiceDate }
+        let waiting = bookedShootsToDraftAgain(openBookings: openBookings)
+        let booked = waiting.isEmpty ? shoots.filter { $0.bookingKey != nil } : waiting
+        return booked.firstDayBooked ?? invoiceDate
+    }
+}
+
+extension [Shoot] {
+    var firstDayBooked: BusinessDate? {
+        compactMap(\.dayItWasBookedFor).min { $0.dayKey < $1.dayKey }
+    }
 }
 
 extension Shoot {
@@ -85,7 +98,7 @@ extension BookingDrafter {
             }
             let booked = deleted.bookedShootsToDraftAgain(openBookings: openBookings)
             let days = booked.compactMap(\.dayItWasBookedFor)
-            guard days.count == booked.count, let first = days.min(by: { $0.dayKey < $1.dayKey }) else {
+            guard days.count == booked.count, let first = booked.firstDayBooked else {
                 throw DraftAgainRefusal.noShootDay
             }
             if case .quickBooks(let shootOn) = launchDay.whoBills(shootOn: first) {
