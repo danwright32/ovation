@@ -213,7 +213,8 @@ struct HeldBackWordLineTests {
         #expect(held == bare)
     }
 
-    @Test("an action word and a remedy keep the underline they had", arguments: [ActionWord.Treatment.action, .remedy])
+    @Test("an action word, a remedy and a second word keep the ordinary underline",
+          arguments: [ActionWord.Treatment.action, .remedy, .second])
     func otherWordsKeepTheirUnderline(treatment: ActionWord.Treatment) throws {
         let word = ActionWord(word: "Open PDF", style: .body, press: {}, treatment: treatment)
         let room = CGSize(width: 120, height: 50)

@@ -566,8 +566,9 @@ struct ClientsPresenterTests {
 
     // MARK: used before (ovation#1055, PRD 38d and 38e)
 
-    private static func send(_ invoice: Invoice, to recipients: [String], in context: ModelContext) {
-        let message = SentMessage(kind: .invoice, recipients: recipients, sentAt: noon, subject: "Invoice",
+    private static func send(_ invoice: Invoice, to recipients: [String], copied: [String] = [],
+                             in context: ModelContext) {
+        let message = SentMessage(kind: .invoice, recipients: recipients, copied: copied, sentAt: noon, subject: "Invoice",
                                   gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         context.insert(message)
         message.invoice = invoice
@@ -672,6 +673,22 @@ struct ClientsPresenterTests {
             .pages[client.id]).usedBefore[1]
         #expect(some.said == "3 invoices")
         #expect(some.asking == "Remove it? 2 of its 3 invoices will count as test sends; "
+                + "the other also went to another of the client's addresses.")
+    }
+
+    @Test("an invoice copied to the address counts as one that went to it, and one copied to another of the client's addresses is not said to become a test send")
+    func acopiedAddressCountsAsReached() throws {
+        let context = try Self.store()
+        let client = Self.drayton(context)
+        Self.send(Self.invoice(context, for: client, number: 1_102, dayKey: "2026-02-10"),
+                  to: ["treasurer@draytonarts.example"], copied: ["office@draytonarts.example"], in: context)
+        Self.send(Self.invoice(context, for: client, number: 1_103, dayKey: "2026-03-10"),
+                  to: ["bookkeeper@cedarhillyo.example"], copied: ["treasurer@draytonarts.example"], in: context)
+        let presenter = ClientsPresenter(clients: try context.fetch(FetchDescriptor<Client>()))
+
+        let line = try #require(presenter.pages[client.id]).usedBefore[1]
+        #expect(line.said == "2 invoices")
+        #expect(line.asking == "Remove it? 1 of its 2 invoices will count as a test send; "
                 + "the other also went to another of the client's addresses.")
     }
 

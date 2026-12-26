@@ -234,6 +234,7 @@ struct EditAndResendDesignScoreTests {
             editingDraft: presenter.correction != nil || !presenter.mayEdit ? nil : .init(
                 change: { _ in }, askToRemoveShoot: { _, _ in }),
             markUnsent: {},
+            whichSend: .init(ask: {}, asking: nil, press: { _ in }, now: { .distantPast }),
             now: { .distantPast },
             leaving: PassthroughSubject<Void, Never>())
     }

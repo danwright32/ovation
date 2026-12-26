@@ -23,6 +23,15 @@ struct ClientAddresses: Equatable, Sendable {
         return bare.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
+    static func isOneAddress(_ value: String) -> Bool {
+        value.filter { $0 == "@" }.count == 1 && !value.contains(where: { $0.isWhitespace })
+    }
+
+    static func oneAddress(in value: String) -> String? {
+        let normalized = normalized(value)
+        return isOneAddress(normalized) ? normalized : nil
+    }
+
     func areAmong(_ recipients: [String]) -> Bool {
         recipients.contains { own.contains(Self.normalized($0)) }
     }

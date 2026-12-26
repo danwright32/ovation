@@ -1,0 +1,59 @@
+{
+  "chrome": {
+    "captured": "foot-chrome.png",
+    "from": "every frame of docs/design/settled/signed-out-of-gmail.html, drawn by chrome-picture.mjs at 1120 wide with the first line and its panel hidden, and the same picture in each; the line's box measured [49,529.59375,165,19.375], rounded to whole pixels",
+    "slot": [
+      49,
+      530,
+      165,
+      19
+    ],
+    "window": [
+      28,
+      47,
+      1064,
+      620
+    ],
+    "windowRadius": 10,
+    "read": {
+      "f1": [
+        246,
+        438,
+        300,
+        132
+      ],
+      "f2": [
+        246,
+        439,
+        300,
+        130
+      ],
+      "f3": [
+        246,
+        458,
+        300,
+        111
+      ],
+      "f4": [
+        246,
+        457,
+        300,
+        113
+      ],
+      "f5": [
+        246,
+        457,
+        300,
+        113
+      ],
+      "f6": [
+        246,
+        59,
+        300,
+        581
+      ]
+    },
+    "width": 1120
+  },
+  "fixture": "fixture.json"
+}

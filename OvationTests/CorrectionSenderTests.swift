@@ -349,7 +349,7 @@ struct CorrectionSenderTests {
         let outcome = try await Self.send(invoice, in: world, gmail: gmail,
                                           save: FailingSave(failures: 1).save)
 
-        guard case .sent(at: Self.later, to: Self.recipients, notRecorded: let why?) = outcome else {
+        guard case .sent(at: Self.later, to: Self.recipients, copied: [], notRecorded: let why?) = outcome else {
             Issue.record("expected sent with a note, got \(outcome)")
             return
         }
@@ -841,7 +841,7 @@ struct CorrectionSenderTests {
         let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet,
                                           save: FailingSave(failures: failures).save)
 
-        guard case .sent(_, _, let notRecorded?) = outcome else {
+        guard case .sent(_, _, _, let notRecorded?) = outcome else {
             Issue.record("nothing said it was not recorded: \(outcome)")
             return
         }

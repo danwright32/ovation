@@ -52,6 +52,7 @@ enum OvationPalette {
     /// A sentence saying something Ovation needed did not arrive, `.sigheld` in
     /// `docs/design/settled/review-signature.html`. About 9:1 on the page.
     static let refusal = Color(hex: 0x7A2E20)
+    static let refusalRule = Color(hex: 0xC08A7E)
 
     // Ink, in the four weights the design uses.
     static let ink = Color(hex: 0x1F1812)
@@ -70,6 +71,10 @@ enum OvationPalette {
     // White on this red is about 9:1, well clear of text contrast.
     static let redirectBand = Color(hex: 0x7A1E1E)
     static let onRedirectBand = Color.white
+
+    static let warningBand = Color(hex: 0xFBF3E6)
+    static let warningBandRule = Color(hex: 0xE0CBA6)
+    static let onWarningBand = Color(hex: 0x4A3A22)
 
     static let tip = Color(hex: 0x2A211B)
     static let onTip = Color(hex: 0xF6F3F0)

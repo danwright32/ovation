@@ -4,7 +4,7 @@ import SwiftData
 enum FirstSendRefusal: LocalizedError, Equatable {
     case wentToAnotherClient
     case shootIsOnAnother(shoot: String, invoice: Int64?, wasSent: Bool)
-    case couldBeEitherOfTwoSends
+    case couldBeOneOf([UUID])
 
     var errorDescription: String? {
         switch self {
@@ -12,8 +12,8 @@ enum FirstSendRefusal: LocalizedError, Equatable {
         case .shootIsOnAnother(let shoot, let invoice, let wasSent):
             return "its shoot \(shoot) is now on \(invoice.map { "invoice \($0)" } ?? "another invoice"), which "
                 + (wasSent ? "was sent" : "may have gone out") + ", so recording this one would bill that shoot twice until it comes off that invoice"
-        case .couldBeEitherOfTwoSends:
-            return "two sends of it began within ten minutes of each other, so Ovation cannot tell which one this was"
+        case .couldBeOneOf(let sends):
+            return "\(sends.count) sends of it began within ten minutes of each other, so Ovation cannot tell which one this was"
         }
     }
 }
@@ -35,7 +35,8 @@ extension Invoice {
 
     func answer(clearing attempt: SendAttempt) -> UnsentAnswer? {
         unsentAnswers.first {
-            $0.send == .invoice && $0.startedAt == attempt.startedAt && $0.destination == attempt.destination
+            $0.send == .invoice && $0.startedAt == attempt.startedAt
+                && $0.destination == attempt.destination && $0.copied == attempt.copied
         }
     }
 

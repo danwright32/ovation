@@ -361,10 +361,10 @@ struct ClientsPresenter: Equatable {
         return client.addressesUsedBefore.map { address in
             let there = ClientAddresses(fields: [address])
             let rest = ClientAddresses(fields: Array(own.subtracting([address])))
-            let wentThere = invoices.filter { $0.orderedSentMessages.contains { there.areAmong($0.recipients) } }
+            let wentThere = invoices.filter { $0.orderedSentMessages.contains { there.areAmong($0.everyoneItWentTo) } }
             let went = wentThere.count
             let becomeTests = wentThere.filter { invoice in
-                !invoice.everySentMessageRow.contains { rest.areAmong($0.recipients) }
+                !invoice.everySentMessageRow.contains { rest.areAmong($0.everyoneItWentTo) }
             }.count
             let found = client.pastAddressWasFoundFromASend(address)
             return PastAddress(address: address,

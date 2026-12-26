@@ -11,6 +11,7 @@ struct InvoicePanelTests {
     enum Panel: String, CaseIterable, CustomTestStringConvertible {
         case deleting = "delete-this-draft"
         case asking = "asking-panel"
+        case sends = "say-which-one-went"
         case line = "change-a-line"
         case date = "date-panel"
         case newType = "new-service-type"
@@ -22,6 +23,7 @@ struct InvoicePanelTests {
             switch self {
             case .deleting: Drawing(from: ".askpanel.money", top: 64, width: 420)
             case .asking: Drawing(from: ".newpanel.askpanel", top: 210, width: 380)
+            case .sends: Drawing(from: ".newpanel.askpanel.corrask.whichask", top: 210, width: 520)
             case .line: Drawing(from: ".newpanel.askpanel.corrlinepanel", top: 210, width: 380)
             case .date: Drawing(from: ".newpanel.calpanel.cal-beside", top: 56, width: 520)
             case .newType: Drawing(from: ".newpanel", top: 210, width: 344)
@@ -80,6 +82,13 @@ struct InvoicePanelTests {
                               .init(id: "delete", word: "Delete it", look: .destructive)],
                     underTitle: 16),
                 press: { _ in }, escape: close)))
+        case .sends:
+            let fixture = try WhichSendWentDesignScoreTests.fixture()
+            let two = try TwoSendsMarkedUnsent(fixture, documents: nil)
+            let which = try #require(WhichSend(try two.stored(), found: two.found, readOn: try day("2026-10-02")))
+            return AnyView(WhichSendPanel(
+                controls: .init(ask: {}, asking: nil, press: { if $0 == .close { close() } }, now: { two.foundAt }),
+                asking: WhichSendAsking(which), pdf: { _ in .openPDF }, open: { _ in }))
         case .line:
             return AnyView(InvoiceScreenView.lineSheet(.init(line: UUID(), name: "Gallery prints", amount: ""),
                                                 types: [], change: { _ in }, close: close))
@@ -104,7 +113,7 @@ struct InvoicePanelTests {
         case .line: return Grayed(word: "Save", type: .row)
         case .newType: return Grayed(word: "Create", type: .row)
         case .payment: return Grayed(word: "Record", type: .prominentAction)
-        case .asking, .date: return nil
+        case .asking, .sends, .date: return nil
         }
     }
 

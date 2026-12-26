@@ -19,7 +19,9 @@ struct SchemaMigrationV21Tests {
                 let invoice = OvationSchemaV20.Invoice()
                 invoice.number = 1_123
                 invoice.client = client
-                invoice.sentStatus = .attempting(attempt)
+                invoice.sentStatus = .attempting(SendAttemptBeforeCopied(
+                    destination: attempt.destination, wasRedirected: false, renderSHA256: "b",
+                    startedAt: Self.startedAt, document: Self.page))
                 let reminder = OvationSchemaV20.SentMessage()
                 reminder.kind = .reminder
                 reminder.recipients = ["office@calderstreet.example"]

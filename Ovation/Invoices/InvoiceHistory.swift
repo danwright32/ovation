@@ -416,11 +416,10 @@ struct InvoiceHistory: Equatable {
         return Sortable(day: day, rank: 4, id: id, what: "Moved to held money", more: figure)
     }
 
-    /// "to a@b.example, c@d.example", then how the send is known where Gmail was not
-    /// seen to accept it, or nil where neither has anything to say.
     private static func goneTo(_ message: SentMessage) -> String? {
-        let to = message.recipients.isEmpty ? nil : "to " + message.recipients.joined(separator: ", ")
-        let parts = [to, howKnown(message.establishedBy)].compactMap { $0 }
+        let who = message.everyoneItWentTo.isEmpty ? nil
+            : InvoiceMail.whoItWentTo(message.recipients, copied: message.copied)
+        let parts = [who, howKnown(message.establishedBy)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 
@@ -611,9 +610,8 @@ extension InvoiceHistory {
             return line
         }
 
-        /// The line under each send, by its entry's id, for one reading of the invoice.
-        func lines(for history: InvoiceHistory, in documentsRoot: URL?) -> [String: PDFLine] {
-            history.entries.reduce(into: [:]) { lines, entry in
+        func lines(for entries: [Entry], in documentsRoot: URL?) -> [String: PDFLine] {
+            entries.reduce(into: [:]) { lines, entry in
                 lines[entry.id] = line(for: entry, in: documentsRoot)
             }
         }

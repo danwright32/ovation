@@ -54,7 +54,7 @@ three things in it are web idioms that must be translated rather than copied:
 | A row's first column | The SHOOT carries the weight and the client goes quiet, always, not only where a client has several shoots (Dan, 2026-09-09). |
 | An amount that is not a figure | An unpriced draft says `no price` and a comped invoice says `comped`, both quiet, in the amount column. Before this both drew `0.00` and read as one row while needing opposite actions (ovation#117). |
 | A row | One line at 29px: client and shoot name, shoot date, invoice number or draft, amount, action. Venue and shoot times are deliberately absent and need a home (ovation#95). Where one invoice covers several shoots it names the LAST one, counts the rest, and shows a date span. |
-| Actions | A word, not a button. "Mark cleared", never "Cleared": a control says what it does. The one question is "Did it go?", on an invoice or a correction whose send may have gone out, and it opens the invoice (ovation#1003, ovation#41). |
+| Actions | A word, not a button. "Mark cleared", never "Cleared": a control says what it does. There are two questions, and each opens the invoice: "Did it go?", on an invoice or a correction whose send may have gone out (ovation#1003, ovation#41), and "Which went?", on an invoice whose email could be more than one of its sends (Dan, 2026-12-25, ovation#41). |
 | Selection | A tint only, no left bar. A bar flush against the espresso sidebar is invisible, and a tint is what macOS uses anyway. |
 | Counts | Five, in the sidebar card, each appearing exactly once, and every one of them a count of INVOICES. Four until `To place` was added on 2026-09-10 (ovation#190, PRD 46d). No inventory counts: a number in the chrome only ever means this many things need you. |
 | Money held | A figure, in dollars, on its own line UNDER the card rather than a fifth count in it, in the colour the rail's status lines use. Settled 2026-09-10 (ovation#187, PRD 46b), and drawn only when there is some. |
@@ -152,6 +152,7 @@ seen from a still, which is why the file behaves rather than only draws.
 | The recipients | The address and nothing else, unless it is not the person who booked the shoot, and then it names who was passed over. Silent on 30 of 31. |
 | The sending states | The sheet becomes the outcome. The document and the recipients are replaced by one statement and one way onward. Working carries the elapsed seconds. |
 | The warnings | A band across the sheet. The due date being past is information and carries no control; a shared address is a question and carries `That is right`, which stays answered. |
+| Copying somebody | A row under Going to, on every email the sheet sends. Add someone becomes a field in the row, each address added is a line with Remove beside it, and one that cannot be read stays in its field with the reason under it while the Send is grayed. Settled over two rounds on 2026-12-25 as `settled/copy-to.html` (PRD 52l to 52o, ovation#1231). |
 | The message | Editable in place, and an EMPTY one refuses the send: the reason is said under the message, the Send is greyed, and the greyed control carries what it is waiting for. |
 
 ### The preview is the attachment, and that is a requirement rather than a rendering detail
@@ -859,10 +860,8 @@ draws it with the same class. It is drawn in `review-send.html`'s `.rs-foot`, wi
 beside the rule, and `check-design-control-inset.sh` now holds the two ends equal, its exemption
 line gone (`asserted by check-design-control-inset.sh`).
 
-**The app has no such foot yet.** The shipping `ReviewSheet` puts `Send` under the message in its
-right column, 20 points in like the rest of that column, and has `Close` in its head rather than
-`Cancel` in a foot, so there was nothing there to move without first building the foot this file
-draws, which is ovation#695.
+**The app has the same foot** (ovation#695). `ReviewFoot` holds `Cancel` and `Send`, and both ends
+read the one `ReviewFoot.inset`.
 
 ## Two decisions of 2026-09-29, and where each is drawn
 
