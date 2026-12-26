@@ -2,8 +2,8 @@
 // took, and how long the launch was prepared to wait for it.
 //
 // WHY IT EXISTS. The launch backup's deadline (ovation#507) grows with what it
-// copies, from allowances calibrated on a synthetic 300MB folder and on
-// BackupCostTests, never on Dan's real backups. Past that deadline a launch that
+// copies, from allowances calibrated on synthetic folders, never on Dan's real
+// backups. Past that deadline a launch that
 // would upgrade the store REFUSES to open (ovation#505), so headroom shrinking as
 // receipts accumulate, or a folder that has become slow, would first be seen as a
 // refusal nobody can explain. A calibration measured once under represents the

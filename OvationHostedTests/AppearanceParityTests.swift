@@ -4,9 +4,7 @@
 // says Ovation does not follow the system appearance and has no dark half, which
 // Dan accepted in exchange for not carrying a second palette and a second set of
 // contrast guards through every screen. That held only for as long as nothing on
-// a screen painted its OWN background, and a native control does: the `DatePicker`
-// for the shoot's times rendered black with white text in dark while the page
-// around it stayed cream, on the Mac Dan actually uses (L231, L607).
+// a screen painted its OWN background, which a native control does (L231, L607).
 //
 // WHY IT WAS NOT CAUGHT. Two of the four shot suites already carried this
 // assertion, and both are OPT IN on a shot directory CI does not set, so each
@@ -68,7 +66,6 @@ struct AppearanceParityTests {
         case theInvoiceAddingALine
         case theInvoiceList
         case theInvoiceSettings
-        /// ovation#655. Its date control is a native one, which paints its own.
         case theLaunchDaySettings
         case theSettingsWindow
         case theReviewSheet

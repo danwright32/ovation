@@ -84,7 +84,7 @@ struct TimeDigitsFieldTests {
         return last
     }
 
-    private static func keyViews(in window: NSWindow) -> [DigitsKeys.KeyView] {
+    static func keyViews(in window: NSWindow) -> [DigitsKeys.KeyView] {
         func all(_ view: NSView) -> [DigitsKeys.KeyView] {
             (view as? DigitsKeys.KeyView).map { [$0] } ?? view.subviews.flatMap(all)
         }
@@ -92,7 +92,7 @@ struct TimeDigitsFieldTests {
             .sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }
     }
 
-    private static func type(_ line: String, in window: NSWindow) {
+    static func type(_ line: String, in window: NSWindow) {
         let codes: [Character: UInt16] = ["0": 29, "1": 18, "2": 19, "3": 20, "4": 21, "5": 23, "9": 25,
                                           ":": 41, "a": 0, "p": 35, "m": 46]
         for character in line {

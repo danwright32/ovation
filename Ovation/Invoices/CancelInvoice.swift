@@ -38,6 +38,11 @@ enum CancelInvoice {
         case redrafted(PersistentIdentifier)
         /// Nothing was written, and this is why.
         case refused(String)
+
+        var refusal: String? {
+            if case .refused(let sentence) = self { return sentence }
+            return nil
+        }
     }
 
     /// What the panel says once an invoice has been cancelled.

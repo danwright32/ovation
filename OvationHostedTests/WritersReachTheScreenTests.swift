@@ -1124,10 +1124,10 @@ struct WritersReachTheScreenTests {
     }
 
     /// ovation#547, PRD 48a. Review opens the sheet FLOATING over the window, and a
-    /// real Escape closes it through the reviewer, as Close does, so the number the
+    /// real Escape closes it through the reviewer, as Cancel does, so the number the
     /// review took is handed back. Escape is PRESSED AS A KEY, never by calling the
     /// sheet's exit command, which runs whether or not a real Escape would reach it.
-    @Test("a real Escape on a ready review sheet closes it and gives the number back, as Close does")
+    @Test("a real Escape on a ready review sheet closes it and gives the number back, as Cancel does")
     func escapeKeyClosesAReadyReview() async throws {
         let draft = try Self.draft()
         let noon = Self.noon
@@ -1152,7 +1152,7 @@ struct WritersReachTheScreenTests {
         #expect(try Self.storedNumber(of: draft) == nil, "a real Escape did not hand back the number the review took")
     }
 
-    /// While a send waits on Gmail, Close is disabled and Escape does nothing; once
+    /// While a send waits on Gmail, the sheet offers no button and Escape does nothing; once
     /// Gmail has answered, the same press closes the sheet, which is what shows the
     /// first press was really delivered and refused rather than lost.
     @Test("a real Escape while a send holds the review sheet open does nothing")
@@ -1329,10 +1329,16 @@ struct WritersReachTheScreenTests {
         addLine(draft.type.persistentModelID, Money(dollars: 150))
         let setDiscount = try #require(screen.setDiscount)
         setDiscount(InvoiceEditCommand.whatItAdds)
+        try #require(try await Self.eventually(in: shell) {
+            $0?.refusedTax != nil && $0?.refusedLine == "refused by writeDiscount"
+        }, "the refusals under the lines and beside the tax never arrived")
+        try await shell.inspection.inspect { try $0.actualView().changesBeingSaved.aPressBegins() }
         let review = try #require(screen.review)
         review()
+        try #require(try await Self.eventually(in: shell) { $0?.refusedReview != nil }, "Review was never refused")
         let resend = try #require(screen.resend)
         resend(.reminder)
+        try #require(try await Self.eventually(in: shell) { $0?.refusedResend != nil }, "Remind was never refused")
         let payment = try #require(screen.payment)
         payment.record(PaymentEntry(amount: Money(dollars: 100), method: .zelle,
                                     received: today, press: UUID()))
@@ -1434,7 +1440,7 @@ struct WritersReachTheScreenTests {
                 "state the shell is known to keep was not read off it, so nothing was judged")
         #expect(Set(kept) == ["onScreen",
                               "selectedClient", "selectedInvoice", "openReview",
-                              "reviewOnScreen", "saidOnTheList",
+                              "reviewOnScreen", "reviewsOpening", "saidOnTheList", "changesBeingSaved",
                               "doneOnTheClientsPage", "clientPageScroll", "clientDeposit"],
                 "the shell keeps \(kept.sorted())")
     }

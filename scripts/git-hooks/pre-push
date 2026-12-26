@@ -501,6 +501,8 @@ gate_check check-settled-designs.sh "a settled design was changed by hand, its d
 
 gate_check check-picture-reads.sh "a design score picture script records a figure in place of one it could not read."
 
+gate_check check-review-waits.sh "a write on the invoice screen goes around the wait Review keeps."
+
 # ovation#102. The AppIcon catalog is DERIVED from icon/ovation-app-icon.png and
 # both are committed. Nothing asserted they were still in step, and both ways it
 # goes wrong are silent: the artwork replaced without the script being re-run, so
