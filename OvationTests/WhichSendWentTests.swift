@@ -138,7 +138,7 @@ struct WhichSendWentTests {
     }
 
     enum Stopped: String, CaseIterable, CustomTestStringConvertible {
-        case signedOut, notSetUp, offline, anError, tookTooLong, gone, notPassed, sharedNumber, twoLooksRead
+        case signedOut, notSetUp, neverReachesGmail, offline, anError, tookTooLong, gone, notPassed, sharedNumber, twoLooksRead
         var testDescription: String { rawValue }
 
         var says: String {
@@ -146,6 +146,7 @@ struct WhichSendWentTests {
             case .signedOut:
                 return "Ovation is not signed in to Gmail, so nothing was recorded. Sign in to Gmail, then say which one went."
             case .notSetUp: return "Ovation could not set up its Gmail sign in (no keys), so nothing was recorded."
+            case .neverReachesGmail: return "This build of Ovation does not reach Gmail, so nothing was recorded."
             case .offline:
                 return "Ovation could not reach Gmail, so nothing was recorded. Try again once this Mac is online."
             case .anError:
@@ -182,6 +183,7 @@ struct WhichSendWentTests {
         switch stopped {
         case .signedOut: settler = two.settler(.notSignedIn)
         case .notSetUp: settler = two.settler(.couldNotSetUp(reason: "no keys"))
+        case .neverReachesGmail: settler = two.settler(.doesNotReachGmail)
         case .offline: settler = two.settler(.readable(FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable)))
         case .anError:
             settler = two.settler(.readable(FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 503))))

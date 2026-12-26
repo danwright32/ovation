@@ -16,6 +16,7 @@ struct WhichSendSettler {
         case numberShared(Int64)
         case notSignedIn
         case couldNotSetUp(String)
+        case doesNotReachGmail
         case unreachable
         case answeredWithAnError(Int?)
         case tookTooLong
@@ -37,6 +38,8 @@ struct WhichSendSettler {
                 return "Ovation is not signed in to Gmail, \(Self.nothingRecorded) Sign in to Gmail, then say which one went."
             case .couldNotSetUp(let reason):
                 return "Ovation could not set up its Gmail sign in (\(reason)), \(Self.nothingRecorded)"
+            case .doesNotReachGmail:
+                return "This build of Ovation does not reach Gmail, \(Self.nothingRecorded)"
             case .unreachable:
                 return "Ovation could not reach Gmail, \(Self.nothingRecorded) Try again once this Mac is online."
             case .answeredWithAnError(let status):
@@ -99,6 +102,7 @@ struct WhichSendSettler {
         switch mailbox() {
         case .readable(let mailbox): return mailbox
         case .notSignedIn: throw Refusal.notSignedIn
+        case .doesNotReachGmail: throw Refusal.doesNotReachGmail
         case .couldNotSetUp(let reason): throw Refusal.couldNotSetUp(reason)
         }
     }
