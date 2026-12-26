@@ -52,6 +52,7 @@ struct Digits<Value: DigitsValue>: Equatable {
         var moves: DigitsMove<Part>?
         var took = false
         var droppedDigits = false
+        var emptiedDigits = false
     }
 
     private struct Typing: Equatable {
@@ -115,7 +116,7 @@ struct Digits<Value: DigitsValue>: Equatable {
             typed.digits.removeLast()
             if typed.digits.isEmpty {
                 typing = nil
-                return Outcome(value: typed.before)
+                return Outcome(value: typed.before, emptiedDigits: true)
             }
             typing = typed
             return Outcome(value: value)

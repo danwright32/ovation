@@ -1,6 +1,5 @@
 import SwiftData
 import Testing
-@testable import Ovation
 
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
@@ -80,7 +79,24 @@ struct ChangesBeingSavedTests {
         #expect(await changes.refusal(on: first, after: counted) == "the third was refused")
     }
 
-    @Test("a change made while another is waited for is waited for too, and the count of changes made is never set back")
+    @Test("a refusal that lands while a press is down is told to that press, once, and one told before it began is not")
+    func aPressReadsWhatWasRefusedSinceItBegan() async {
+        let changes = ChangesBeingSaved()
+        changes.save(on: first) { "refused before" }
+        await changes.allSaved()
+        changes.aPressBegins()
+        #expect(await changes.refusal(on: first, after: changes.savedAsThePressBegan(on: first)) == nil)
+
+        changes.save(on: first) { "refused while it was down" }
+        changes.save(on: second) { "refused on another invoice" }
+        await changes.allSaved()
+
+        #expect(await changes.refusal(on: first, after: changes.savedAsThePressBegan(on: first)) == "refused while it was down")
+        #expect(await changes.refusal(on: first, after: changes.savedAsThePressBegan(on: first)) == nil)
+        #expect(await changes.refusal(on: second, after: changes.savedAsThePressBegan(on: second)) == "refused on another invoice")
+    }
+
+    @Test("a change made while another is waited for is waited for too,and the count of changes made is never set back")
     func aChangeDuringTheWait() async {
         let changes = ChangesBeingSaved()
         let log = Log()

@@ -104,7 +104,7 @@ DOORTHROUGH="$([ -x "./$TARGET" ] && "./$TARGET" --list-sent-message-door-allowe
 DOORTHROUGH_COUNT="$(printf '%s\n' "$DOORTHROUGH" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
-    $((52 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
+    $((54 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
@@ -1785,11 +1785,16 @@ mkdir -p "$TIPPED/Invoices" "$TIPPED/Document"
 printf 'struct Word: View {\n    var body: some View {\n        Text("Review")\n            .help("Waiting on the tax status.")\n    }\n}\n' \
     | tee "$TIPPED/Invoices/Word.swift" > "$TIPPED/Document/Word.swift"
 printf 'final class Word: NSView {\n    func says(_ why: String) { toolTip = why }\n}\n' > "$TIPPED/Invoices/Drawn.swift"
+printf 'final class Word: NSView {\n    func says(_ why: String) {\n        addToolTip(bounds, owner: why, userData: nil)\n        matrix.setToolTip(why, for: cell)\n    }\n}\n' > "$TIPPED/Invoices/Added.swift"
 TIPPED_SAYS="$(run_on "$TIPPED")"
 check "the platform's own tooltip planted on the invoice screen is refused, naming the file and the line" \
     "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F -x '  Invoices/Word.swift:4: .help( (a platform tooltip on the invoice screen)')" "1"
 check "and so is one set on a view of its own" \
     "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F -x '  Invoices/Drawn.swift:2: toolTip (a platform tooltip on the invoice screen)')" "1"
+check "and so is one added to a rectangle of a view" \
+    "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F -x '  Invoices/Added.swift:3: addToolTip (a platform tooltip on the invoice screen)')" "1"
+check "and so is one set on a cell" \
+    "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F -x '  Invoices/Added.swift:4: setToolTip (a platform tooltip on the invoice screen)')" "1"
 check "and names what to draw in its place" \
     "$(printf '%s\n' "$TIPPED_SAYS" | grep -c '^a platform tooltip on the invoice screen: .*FootWaitingWord')" "1"
 check "a file outside the invoice screen's folder is not under that rule" \

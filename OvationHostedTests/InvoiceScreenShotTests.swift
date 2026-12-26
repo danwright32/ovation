@@ -218,16 +218,9 @@ struct InvoiceScreenShotTests {
                                                  pdfPresses: presses, openPDF: { _ in })
     }
 
-    private static func payment(for state: State) -> InvoiceScreenView.PaymentControls? {
-        switch state {
-        case .sentAndOwed, .recordingAPayment, .partPaidByACheck, .paidByACheckWaiting,
-             .historyOpenAfterRecording, .historyWithRecordedSends:
-            return InvoiceScreenView.PaymentControls(
-                isOpen: state == .recordingAPayment,
-                open: {}, record: { _ in }, close: {}, markCleared: { _ in })
-        default:
-            return nil
-        }
+    private static func payment(for state: State) -> InvoiceScreenView.PaymentControls {
+        InvoiceScreenView.PaymentControls(isOpen: state == .recordingAPayment,
+                                          open: {}, record: { _ in }, close: {}, markCleared: { _ in })
     }
 
     private static func presenter(for state: State) throws -> InvoiceScreenPresenter {

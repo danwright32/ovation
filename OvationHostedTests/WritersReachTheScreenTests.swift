@@ -1332,6 +1332,7 @@ struct WritersReachTheScreenTests {
         try #require(try await Self.eventually(in: shell) {
             $0?.refusedTax != nil && $0?.refusedLine == "refused by writeDiscount"
         }, "the refusals under the lines and beside the tax never arrived")
+        try await shell.inspection.inspect { try $0.actualView().changesBeingSaved.aPressBegins() }
         let review = try #require(screen.review)
         review()
         try #require(try await Self.eventually(in: shell) { $0?.refusedReview != nil }, "Review was never refused")

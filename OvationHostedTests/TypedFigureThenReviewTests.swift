@@ -149,6 +149,19 @@ struct TypedFigureThenReviewTests {
         #expect(try Times.total(of: review) == Self.tenPercentOffAndTax)
     }
 
+    @Test("Mark cleared holds Review until the check is cleared")
+    func markClearedHoldsReview() async throws {
+        let world = try await World(sent: false)
+        let payment = try #require(try await world.screen()?.payment)
+
+        let review = try await Times.opensLate(world) {
+            payment.markCleared(world.id)
+            try world.clickTheFootsLastWord()
+        }
+
+        #expect(try Times.total(of: review) == Self.oneHourAndTax)
+    }
+
     @Test("a discount changed while the review is opening is on the review that opens")
     func aChangeAsTheReviewOpens() async throws {
         let world = try await World(sent: false)
@@ -318,5 +331,83 @@ struct TypedFigureThenReviewTests {
         }
 
         #expect(try Times.total(of: review) == (isTheDiscount ? Self.tenPercentOffAndTax : Self.withALineAndTax))
+    }
+
+    private static let tenPercent = Discount(percentBasisPoints: 1_000)
+
+    @Test("leaving the invoice saves a discount only where Review would take it, and an empty one as nothing off",
+          arguments: [("1o", 1_000), ("150", 1_000), ("", 0), ("15", 1_500)], [true, false])
+    func leavingSavesWhatReviewWouldTake(_ typed: (text: String, stored: Int64), _ byTheWord: Bool) async throws {
+        let world = try await World(sent: false, discount: Self.tenPercent)
+        world.times.held = nil
+        try await Self.type(typed.text, in: world)
+
+        if byTheWord {
+            try await world.shell.screenInspection.inspect { view in
+                try view.find(button: "Back to the list").tap()
+            }
+        } else {
+            try await world.goBackToTheList()
+        }
+
+        let saves = typed.stored == 1_000 ? 0 : 1
+        #expect(try await RealKey.eventually { try await world.screen() == nil })
+        for _ in 0..<30 { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(world.times.asked == saves, "leaving with \"\(typed.text)\" typed saved the discount \(world.times.asked) times")
+        #expect(try world.storedInvoice().discount == Discount(percentBasisPoints: typed.stored))
+    }
+
+    @Test("a figure refused once its invoice has been left is said on the list", arguments: [true, false])
+    func aFigureRefusedOnceLeft(_ isTheDiscount: Bool) async throws {
+        let world = try await World(sent: false, discount: isTheDiscount ? Self.nothingOff : nil)
+        if !isTheDiscount { try await Self.startALine(in: world) }
+        try await Self.type(isTheDiscount ? "10" : "150", in: world)
+
+        try await world.goBackToTheList()
+        let held = try #require(world.times.held)
+        #expect(try await RealKey.eventually { world.times.asked == 1 }, "leaving did not save the figure")
+        try #require(world.times.asked == 1)
+        await held.arrived()
+        held.answer("That was not saved.")
+
+        #expect(try await RealKey.eventually { try await world.said(at: ShellView.listFootID) == "That was not saved." },
+                "the figure typed was lost and nothing said so")
+    }
+
+    @Test("quitting with a figure still in its field saves it first, then quits", arguments: [true, false])
+    func quittingSavesTheFigure(_ isTheDiscount: Bool) async throws {
+        let world = try await World(sent: false, discount: isTheDiscount ? Self.nothingOff : nil)
+        if !isTheDiscount { try await Self.startALine(in: world) }
+        try await Self.type(isTheDiscount ? "10" : "150", in: world)
+        var goes: Bool?
+
+        let reply = world.quitting.asked { goes = $0 }
+
+        #expect(reply == .terminateLater, "Ovation quit on a figure still being typed")
+        try #require(reply == .terminateLater)
+        let held = try #require(world.times.held)
+        await held.arrived()
+        held.answer()
+        #expect(try await RealKey.eventually { goes != nil })
+        #expect(goes == true)
+        let stored = try world.storedInvoice()
+        if isTheDiscount {
+            #expect(stored.discount == Self.tenPercent)
+        } else {
+            #expect(stored.orderedLineItems.count == 2)
+        }
+    }
+
+    @Test("quitting with a discount that cannot be read leaves the one stored, and quits")
+    func quittingOnAnUnreadableDiscount() async throws {
+        let world = try await World(sent: false, discount: Self.tenPercent)
+        world.times.held = nil
+        try await Self.type("1o", in: world)
+
+        #expect(world.quitting.asked { _ in } == .terminateNow)
+
+        for _ in 0..<30 { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(world.times.asked == 0)
+        #expect(try world.storedInvoice().discount == Self.tenPercent)
     }
 }

@@ -32,6 +32,7 @@ struct TypedTimeThenReviewTests {
         let invoice: Invoice
         let times = Times()
         let edits = InvoiceEditCommand()
+        let quitting = SavesBeforeQuitting()
         let shell: ShellView
         let window: NSWindow
         var id: PersistentIdentifier { invoice.persistentModelID }
@@ -122,7 +123,7 @@ struct TypedTimeThenReviewTests {
                     }
                 },
                 writePayment: { _, _ in await times.answered { nil } },
-                writeCleared: { _ in nil },
+                writeCleared: { _ in await times.answered { nil } },
                 writeDeletion: { _, _ in await times.answered { nil } },
                 writeCorrection: { invoice, change in
                     switch change {
@@ -134,6 +135,7 @@ struct TypedTimeThenReviewTests {
                         return await CorrectInvoice.run(change, on: invoice, container: container, now: noon)
                     }
                 },
+                clients: ClientsPresenter(clients: [client]),
                 edits: edits,
                 reviewer: InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
                                           foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
@@ -144,7 +146,8 @@ struct TypedTimeThenReviewTests {
                                               times.asAReviewOpens?()
                                               return try await invoice.whyItCannotGo(in: context, readOn: day,
                                                                                      foundNotRecorded: found)
-                                          }))
+                                          }),
+                quitting: quitting)
             shell = try root.inspect().find(ShellView.self).actualView()
             window = RealClick.host(shell, size: size)
             try await open(offering: sent ? 0 : ended ? 2 : 1)
@@ -199,8 +202,66 @@ struct TypedTimeThenReviewTests {
             TimeDigitsFieldTests.type(time, in: window)
         }
 
+        private var footsLastWord: NSPoint {
+            NSPoint(x: size.width - InvoiceScreenView.Column.sideMargin - 16, y: 26)
+        }
+
+        private var footsEmptyMiddle: NSPoint { NSPoint(x: size.width / 2, y: 26) }
+
         func clickTheFootsLastWord() throws {
-            try RealClick.click(at: NSPoint(x: size.width - InvoiceScreenView.Column.sideMargin - 16, y: 26), in: window)
+            try RealClick.click(at: footsLastWord, in: window)
+        }
+
+        func clickWhereNothingIs() throws {
+            try RealClick.click(at: footsEmptyMiddle, in: window)
+        }
+
+        func pressTheFootsLastWord(_ whileItIsDown: () async throws -> Void) async throws {
+            try await press(at: footsLastWord, whileItIsDown)
+        }
+
+        func pressWhereNothingIs(_ whileItIsDown: () async throws -> Void) async throws {
+            try await press(at: footsEmptyMiddle, whileItIsDown)
+        }
+
+        private func press(at point: NSPoint, _ whileItIsDown: () async throws -> Void) async throws {
+            NSApp.sendEvent(try #require(RealClick.mouseEvent(.leftMouseDown, at: point, in: window)))
+            try await whileItIsDown()
+            NSApp.sendEvent(try #require(RealClick.mouseEvent(.leftMouseUp, at: point, in: window)))
+        }
+
+        func theTimeIsRefused(_ refusal: String) async throws {
+            let held = try #require(times.held)
+            #expect(try await RealKey.eventually { times.asked == 1 }, "the mouse down did not start the save")
+            try #require(times.asked == 1)
+            await held.arrived()
+            held.answer(refusal)
+            #expect(try await RealKey.eventually { try await screen()?.refused == refusal })
+        }
+
+        func resend(_ kind: InvoiceMailKind) async throws {
+            let press = try await screen()?.resend
+            #expect(press != nil, "the screen was given no Remind")
+            press?(kind)
+        }
+
+        func goBackToTheList() async throws {
+            let screen = try await screen()
+            #expect(screen != nil, "no invoice is on screen to leave")
+            screen?.close()
+        }
+
+        func storedInvoice() throws -> Invoice {
+            try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
+                .first { $0.persistentModelID == id })
+        }
+
+        func said(at foot: String) async throws -> String? {
+            let seen = Seen<String>()
+            try await shell.inspection.inspect { view in
+                seen.value = try? view.find(viewWithAccessibilityIdentifier: foot).text().string()
+            }
+            return seen.value
         }
 
         func reviewFromTheList() async throws {
@@ -386,5 +447,122 @@ struct TypedTimeThenReviewTests {
         #expect(try await RealKey.eventually { try await world.screen()?.refused == "That start was not saved." },
                 "Review opened nothing and said nothing")
         #expect(try await world.review() == nil, "a review opened on a start time that was refused")
+    }
+
+    private static let refusal = "That time was not saved."
+
+    private static func opensNothing(_ world: World) async throws {
+        for _ in 0..<30 { try await Task.sleep(nanoseconds: 10_000_000) }
+        if let review = try await world.review() {
+            Issue.record("a review opened on \(try total(of: review)), the time before the one refused")
+        }
+    }
+
+    @Test("a time refused between the mouse going down on Review and coming up opens no review, and pressing again opens it",
+          arguments: [false, true])
+    func aTimeRefusedWhileThePressIsDown(_ isACorrection: Bool) async throws {
+        let world = try await World(sent: isACorrection)
+        if isACorrection { try await world.startCorrecting() }
+        try world.typeAnEnd(of: "9:00pm")
+
+        try await world.pressTheFootsLastWord { try await world.theTimeIsRefused(Self.refusal) }
+
+        try await Self.opensNothing(world)
+        #expect(try await world.screen()?.refused == Self.refusal)
+
+        world.times.held = nil
+        try world.clickTheFootsLastWord()
+        let review = try #require(try await world.reviewOpens(), "Review was still held back. \(RealClick.said)")
+        #expect(try Self.total(of: review) == Self.oneHourAndTax)
+    }
+
+    @Test("a time refused while the mouse is down on Remind or Send a copy opens nothing, and pressing again opens it",
+          arguments: [InvoiceMailKind.reminder, .copy])
+    func theOtherWordsReadThatRefusal(_ kind: InvoiceMailKind) async throws {
+        let world = try await World(sent: true)
+        try await world.startCorrecting()
+        try world.typeAnEnd(of: "9:00pm")
+
+        try await world.pressWhereNothingIs {
+            try await world.theTimeIsRefused(Self.refusal)
+            try await world.resend(kind)
+        }
+
+        try await Self.opensNothing(world)
+        world.times.held = nil
+        try await world.resend(kind)
+        #expect(try await world.reviewOpens()?.kind == kind)
+    }
+
+    @Test("a time refused before the press began holds back nothing")
+    func aRefusalAlreadyShownHoldsNothing() async throws {
+        let world = try await World(sent: false)
+        try world.typeAnEnd(of: "9:00pm")
+        try world.clickWhereNothingIs()
+        try await world.theTimeIsRefused(Self.refusal)
+
+        world.times.held = nil
+        try world.clickTheFootsLastWord()
+
+        let review = try #require(try await world.reviewOpens(), "a refusal already on screen held a fresh press back")
+        #expect(try Self.total(of: review) == Self.oneHourAndTax)
+    }
+
+    @Test("a time refused once its invoice has been left is said on the list, or on the client's page where that is what shows",
+          arguments: [Destination.invoices, .clients])
+    func aTimeRefusedOnceLeft(_ landing: Destination) async throws {
+        let world = try await World(sent: false)
+        try world.typeAnEnd(of: "9:00pm")
+        if landing == .clients {
+            world.shell.shell.go(to: .clients)
+        } else {
+            try await world.goBackToTheList()
+        }
+        let held = try #require(world.times.held)
+        #expect(try await RealKey.eventually { world.times.asked == 1 }, "leaving did not save the time")
+        try #require(world.times.asked == 1)
+        await held.arrived()
+        held.answer(Self.refusal)
+
+        let foot = landing == .clients ? ShellView.clientsPageFootID : ShellView.listFootID
+        #expect(try await RealKey.eventually { try await world.said(at: foot) == Self.refusal },
+                "the time typed was lost and nothing said so")
+    }
+
+    @Test("quitting with a time still in its field saves it first, then quits")
+    func quittingSavesTheTime() async throws {
+        let world = try await World(sent: false)
+        try world.typeAnEnd(of: "9:00pm")
+        var goes: Bool?
+
+        let reply = world.quitting.asked { goes = $0 }
+
+        #expect(reply == .terminateLater, "Ovation quit on a time still being typed")
+        try #require(reply == .terminateLater)
+        let held = try #require(world.times.held)
+        await held.arrived()
+        #expect(goes == nil, "Ovation quit before the time was saved")
+        held.answer()
+        #expect(try await RealKey.eventually { goes != nil })
+        #expect(goes == true)
+        #expect(try world.storedInvoice().shoots.first?.shotUntil == ClockTime("21:00"))
+    }
+
+    @Test("a time refused as Ovation quits keeps it open with the refusal in the head, and quitting again quits")
+    func aRefusedTimeKeepsOvationOpen() async throws {
+        let world = try await World(sent: false)
+        try world.typeAnEnd(of: "9:00pm")
+        var goes: Bool?
+        let reply = world.quitting.asked { goes = $0 }
+        try #require(reply == .terminateLater, "Ovation quit on a time still being typed")
+
+        let held = try #require(world.times.held)
+        await held.arrived()
+        held.answer(Self.refusal)
+
+        #expect(try await RealKey.eventually { goes != nil })
+        #expect(goes == false, "Ovation quit on a time that was refused")
+        #expect(try await RealKey.eventually { try await world.screen()?.refused == Self.refusal })
+        #expect(world.quitting.asked { _ in } == .terminateNow, "a refusal already shown keeps Ovation from quitting")
     }
 }

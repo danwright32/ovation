@@ -36,8 +36,8 @@ struct BackupCostTests {
         }
     }
 
-    @Test("every document is hashed for the manifest AND read again to verify")
-    func everyDocumentIsReadTwice() throws {
+    @Test("every document is in the manifest with its hash, and a later check reads the last of them")
+    func everyDocumentIsInTheManifestAndTheLastIsChecked() throws {
         let count = 12
         let world = try World(documents: count)
         defer { world.cleanUp() }
@@ -46,7 +46,7 @@ struct BackupCostTests {
         let manifest = try world.manifest(of: archive)
         let documents = manifest.files.filter { $0.path.hasPrefix("documents/") }
         #expect(documents.count == count,
-                "the first pass hashed every document to build the manifest")
+                "a document is missing from the manifest")
         #expect(documents.allSatisfy { !$0.sha256.isEmpty })
 
         #expect(try world.service.verify(archive: archive).failures.isEmpty,
@@ -66,7 +66,7 @@ struct BackupCostTests {
 
         let report = try world.service.verify(archive: archive)
         #expect(!report.failures.isEmpty,
-                "the second pass read the last document and found the damage")
+                "the check did not find the damage in the last document")
         #expect(report.failures.contains { $0.path.hasSuffix(last.path.split(separator: "/").last!) })
     }
 

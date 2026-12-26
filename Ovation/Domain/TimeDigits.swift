@@ -102,7 +102,7 @@ struct TimeEntry: Equatable {
             changed = nil
         } else if outcome.took {
             changed = outcome.value
-        } else if outcome.value != holds {
+        } else if outcome.emptiedDigits {
             changed = changedBeforeDigits
         }
         takeWhatWasRead()

@@ -330,6 +330,20 @@ struct TimeDigitsTests {
         }
     }
 
+    @Test("a digit typed and taken back over an end time not given writes nothing, the digit it already showed included",
+          arguments: [("13:00", "1:00 PM"), ("01:00", "1:00 AM"), ("19:00", "7:00 PM")])
+    func aDigitTakenBackWritesNothing(offered: String, drawn: String) throws {
+        for part in [TimeDigits.Part.hour, .minute] {
+            var field = try Field(nil, startingFrom: offered, in: part)
+            field.press(.digit(1), .delete)
+            #expect(field.shown == drawn)
+
+            field.move(to: nil)
+
+            #expect(field.written.isEmpty, "1 typed and taken back in the \(part.spoken) wrote \(field.written)")
+        }
+    }
+
     @Test("a record read while digits are typed shows once they are taken back or put back, with the keyboard still in the field")
     func aRecordReadWhileTypingIsNotKeptBack() throws {
         var takenBack = try Field("19:00")

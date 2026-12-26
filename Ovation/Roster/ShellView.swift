@@ -148,6 +148,7 @@ struct ShellView: View {
     /// PDFs on this Mac, answering with a sentence where it could not. Nil where
     /// nothing may be opened, and then Open PDF is drawn and cannot be pressed.
     var openFile: ((URL) async -> String?)?
+    var quitting: SavesBeforeQuitting?
 
     /// Everything the shell holds about the invoice on screen, as ONE value.
     ///
@@ -228,6 +229,7 @@ struct ShellView: View {
             if refusedLine == refusal { refusedLine = nil }
             if refusedTax == refusal { refusedTax = nil }
             if refusedHeldMoney == refusal { refusedHeldMoney = nil }
+            if refusedClearing == refusal { refusedClearing = nil }
         }
 
         /// Why the last write was refused, or nil. A refusal here is a race (the row
@@ -384,6 +386,12 @@ struct ShellView: View {
         .onChange(of: whyNoNewInvoiceNow, initial: true) { _, why in
             newInvoice?.whyTheScreenIsBusy = why
         }
+        .onAppear {
+            changesBeingSaved.watchForPresses()
+            changesBeingSaved.refused = sayWhatWasRefusedOnceLeft
+            quitting?.changes = changesBeingSaved
+        }
+        .onDisappear { changesBeingSaved.stopWatchingForPresses() }
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
 
@@ -445,11 +453,12 @@ struct ShellView: View {
     private func tellTheWriterItWasLeft() {
         guard let held = onScreen, let writeFromScratch,
               held.presenter?.fromScratch?.clientIsChosen == false else { return }
-        changesBeingSaved.save(on: held.id) {
-            let refusal = await writeFromScratch(held.id, .left)
-            if let refusal { saidOnTheList = refusal }
-            return refusal
-        }
+        changesBeingSaved.save(on: held.id) { await writeFromScratch(held.id, .left) }
+    }
+
+    private func sayWhatWasRefusedOnceLeft(_ invoice: PersistentIdentifier, _ refusal: String) {
+        guard onScreen?.id != invoice || shell.selected != .invoices else { return }
+        sayWhereItLanded(refusal)
     }
 
     // MARK: the invoice on screen
@@ -536,7 +545,7 @@ struct ShellView: View {
     private func reviewOnceSaved() {
         guard let id = onScreen?.id else { return }
         DigitsKeys.leaveTheFieldBeingTypedIn()
-        let saved = changesBeingSaved.saved(on: id)
+        let saved = changesBeingSaved.savedAsThePressBegan(on: id)
         guard changesBeingSaved.made(on: id) > saved else { return }
         Task {
             if let refusal = await changesBeingSaved.refusal(on: id, after: saved) {
@@ -573,7 +582,7 @@ struct ShellView: View {
         guard let reviewer else { return }
         DigitsKeys.leaveTheFieldBeingTypedIn()
         guard reviewsOpening.insert(invoiceID).inserted else { return }
-        var counted = changesBeingSaved.saved(on: invoiceID)
+        var counted = changesBeingSaved.savedAsThePressBegan(on: invoiceID)
         Task {
             defer { reviewsOpening.remove(invoiceID) }
             for _ in 0..<Self.mostOpenings {
@@ -848,7 +857,7 @@ struct ShellView: View {
                 onScreen?.payingIsOpen = false
                 onScreen?.refusedPayment = nil
             },
-            markCleared: { check in Task { await cleared(check) } },
+            markCleared: { check in markCleared(check, on: held.id) },
             edited: { onScreen?.refusedPayment = nil })
     }
 
@@ -1045,11 +1054,12 @@ struct ShellView: View {
         shell.go(to: destination)
     }
 
-    /// Clears one check, then re-reads the invoice the same way.
-    private func cleared(_ check: PersistentIdentifier) async {
-        let id = onScreen?.id
-        let refusal = await writeCleared?(check)
-        landed(on: id) { $0.refusedClearing = refusal }
+    private func markCleared(_ check: PersistentIdentifier, on invoice: PersistentIdentifier) {
+        changesBeingSaved.save(on: invoice) {
+            let refusal = await writeCleared?(check)
+            landed(on: invoice) { $0.refusedClearing = refusal }
+            return refusal
+        }
     }
 
     /// The same shape again for the tax status: write, then re-read, so the tax
@@ -1430,6 +1440,7 @@ struct ShellView: View {
                     editingDraft: draftControls(for: held),
                     markUnsent: markUnsentControl(for: held),
                     now: now,
+                    leaving: quitting?.leaving,
                     inspection: screenInspection)
                 // THE SCREEN IS THE INVOICE'S, NOT THIS PLACE IN THE WINDOW'S. One
                 // invoice can take another's place without the list between them
