@@ -610,9 +610,8 @@ extension InvoiceHistory {
             return line
         }
 
-        /// The line under each send, by its entry's id, for one reading of the invoice.
-        func lines(for history: InvoiceHistory, in documentsRoot: URL?) -> [String: PDFLine] {
-            history.entries.reduce(into: [:]) { lines, entry in
+        func lines(for entries: [Entry], in documentsRoot: URL?) -> [String: PDFLine] {
+            entries.reduce(into: [:]) { lines, entry in
                 lines[entry.id] = line(for: entry, in: documentsRoot)
             }
         }

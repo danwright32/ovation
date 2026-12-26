@@ -37,6 +37,8 @@ struct ShellView: View {
     /// of the rail. Nil where this launch has no export control, and in hosted tests
     /// written before the shell carried it.
     var exportCommand: YearEndExportCommand?
+    var signIn: SignInToLook?
+    var announce: (String) -> Void = { AccessibilityNotification.Announcement($0).post() }
 
     /// The invoice list, or nil where it could not be read out of the store.
     /// NOT OPTIONAL BECAUSE IT IS OPTIONAL TO PASS: the nil means one thing only,
@@ -113,6 +115,7 @@ struct ShellView: View {
     /// ovation#1018, PRD 11m. Putting on the charges of a correction Gmail accepted
     /// on one invoice, which opening it and Try again do. Nil where nothing can write.
     var applyAccepted: ((PersistentIdentifier) async -> AcceptedApplyOutcome)?
+    var writeWhichSend: ((PersistentIdentifier, UUID) async -> String?)?
 
     /// ovation#568. The Clients screen, derived in the same read as the list, or
     /// nil where that read failed (or in a hosted test written before it existed).
@@ -172,7 +175,10 @@ struct ShellView: View {
         /// was pressed on. The new reading states each line itself, from the verdict
         /// remembered for a file that still looks untouched or from a fresh one.
         var presenter: InvoiceScreenPresenter? {
-            didSet { pdfPresses.readAgain() }
+            didSet {
+                pdfPresses.readAgain()
+                whichSendAsking?.readAgain(presenter)
+            }
         }
         /// ovation#949, PRD 11j. What pressing Open PDF has come to on this invoice's
         /// sends since it was read.
@@ -273,6 +279,7 @@ struct ShellView: View {
         /// about to say when the screen is rebuilt after the write.
         var cancelAsking: CancelInvoiceAsking?
         var correctionAsking: CorrectionAsking?
+        var whichSendAsking: WhichSendAsking?
         /// ovation#1017. The asking panel for deleting this test invoice, or nil
         /// while it is closed. Held here for the reason the cancel panel is.
         var testDeletionAsking: DeleteTestInvoiceAsking?
@@ -285,7 +292,7 @@ struct ShellView: View {
         /// Whether one of the screen's asking panels is open. The screen asks one
         /// thing at a time, so each panel opens only while this is false.
         var isAsking: Bool {
-            cancelAsking != nil || correctionAsking != nil || testDeletionAsking != nil
+            cancelAsking != nil || correctionAsking != nil || testDeletionAsking != nil || whichSendAsking != nil
         }
     }
 
@@ -421,6 +428,9 @@ struct ShellView: View {
             }
             return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."
+        }
+        if onScreen?.whichSendAsking != nil {
+            return "The \(WhichSendAsking.word) panel is open. Close it before starting a new invoice."
         }
         if onScreen?.testDeletionAsking != nil {
             return "The \(InvoiceEditCommand.deleteTestInvoiceTitle) panel is open. "
@@ -773,6 +783,13 @@ struct ShellView: View {
             .padding(.bottom, 4)
             .overlay(alignment: .top) { Divider().overlay(OvationPalette.railStatusBorder) }
             .padding(.horizontal, RailFoot.footInset)
+            .onChange(of: problems.open.map(\.id)) {
+                let still = RailFoot.stillReading(shell.reading, among: problems.open)
+                if let still { shell.read(still) } else { shell.stopReading() }
+            }
+            .onChange(of: signIn?.state) { before, after in
+                if let said = RailFoot.announcement(from: before, to: after, among: problems.open) { announce(said) }
+            }
     }
 
     /// One open thing, with what its Read opens anchored to that Read.
@@ -796,26 +813,18 @@ struct ShellView: View {
                 set: { if !$0 { shell.stopReadingEverything() } })
     }
 
-    /// What "and N more" opens: every open thing, newest first, each with its own
-    /// "I have read this". Named for the same reason `reading(for:)` is.
     func everything() -> FootReadingList {
         FootReadingList(problems: problems, read: { problem in
             problems.acknowledge(problem.id, now: now())
-        })
+        }, signIn: signIn)
     }
 
-    /// What Read opens for one problem, and what "I have read this" does. Named so a
-    /// test can take the popover's content from the same place the popover does,
-    /// since a popover is its own window and no view tree test reaches it.
-    ///
-    /// A LINE SHARED BY SEVERAL (ovation#609) reads every one of them and is read
-    /// as a whole: "I have read this" marks each member read.
     func reading(for problem: Problem, in grouping: RailFoot.Grouping? = nil) -> FootReading {
         let members = (grouping ?? RailFoot.Grouping(problems.open)).members(of: problem)
         return FootReading(sentence: RailFoot.sentence(for: members), done: {
             for member in members { problems.acknowledge(member.id, now: now()) }
             shell.stopReading()
-        })
+        }, signIn: problem.kind == .signedOutOfGmail ? signIn : nil)
     }
 
     // MARK: what you are standing on
@@ -1446,6 +1455,7 @@ struct ShellView: View {
                     correcting: correctionControls(for: held),
                     editingDraft: draftControls(for: held),
                     markUnsent: markUnsentControl(for: held),
+                    whichSend: whichSendControls(for: held),
                     now: now,
                     leaving: quitting?.leaving,
                     inspection: screenInspection)
@@ -1715,21 +1725,19 @@ struct RailFootLine: View {
     }
 }
 
-/// What Read opens: the whole sentence and "I have read this", on the page's paper,
-/// in a popover pointing at Read. It sets its own appearance, because a popover is
-/// its own window and does not inherit the screen's (PRD 43).
 struct FootReading: View {
     let sentence: String
     let done: () -> Void
+    var signIn: SignInToLook?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(sentence)
+            Text(signIn?.state.sentence ?? sentence)
                 .typeFace(.sentence)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            ActionWord(word: RailFoot.readIt, style: .body, press: done)
+            FootEntryWords(signIn: signIn, done: done)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
@@ -1739,13 +1747,10 @@ struct FootReading: View {
     }
 }
 
-/// What "and N more" opens: every open thing, newest first as the foot is, each with
-/// its whole sentence and its own "I have read this". It reads the store as it draws,
-/// so a notice read here leaves the list and a standing problem stays in it, exactly
-/// as in the foot. Scrolls past a height, because the open list has no bound.
 struct FootReadingList: View {
     @Bindable var problems: ProblemsStore
     let read: (Problem) -> Void
+    var signIn: SignInToLook?
 
     var body: some View {
         let grouping = RailFoot.Grouping(problems.open)
@@ -1754,23 +1759,18 @@ struct FootReadingList: View {
                 ForEach(Array(grouping.lines.enumerated()), id: \.element.id) { index, problem in
                     if index > 0 { Divider().overlay(OvationPalette.rule) }
                     let name = grouping.name(of: problem)
-                    // ONE ENTRY PER FOOT LINE (ovation#609): a line shared by several
-                    // reads each of them, and is read as a whole.
                     let members = grouping.members(of: problem)
                     VStack(alignment: .leading, spacing: 6) {
-                        // Headed by the name the foot calls it, as the design record
-                        // draws the list (rules/rail-foot.js, PRD 44f).
                         Text(name)
                             .typeFace(.railName)
                             .foregroundStyle(OvationPalette.ink)
-                        Text(RailFoot.sentence(for: members))
+                        let offered = problem.kind == .signedOutOfGmail ? signIn : nil
+                        Text(offered?.state.sentence ?? RailFoot.sentence(for: members))
                             .typeFace(.sentence)
                             .foregroundStyle(OvationPalette.ink)
                             .fixedSize(horizontal: false, vertical: true)
                             .textSelection(.enabled)
-                        ActionWord(word: RailFoot.readIt, style: .body,
-                                   press: { members.forEach(read) },
-                                   spoken: "\(RailFoot.readIt): \(name)")
+                        FootEntryWords(signIn: offered, name: name, done: { members.forEach(read) })
                     }
                     .padding(.vertical, 10)
                 }
