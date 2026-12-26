@@ -29,8 +29,6 @@ struct ReviewSheetViewTests {
 
     @Test("the way to open the page is on the sheet at rest, above the page")
     func thewayToOpenThePageIsVisibleAtRest() throws {
-        // PRD 52b: the page is taller than the sheet's visible area, so anything
-        // beneath it is below the fold and would not be found at all.
         let sheet = try Self.sheet()
 
         #expect(throws: Never.self) {
@@ -103,7 +101,6 @@ struct ReviewSheetViewTests {
 
     @Test("and an ordinary due date draws no band at all")
     func noBandOnAnOrdinaryInvoice() throws {
-        // A band on every send is a band nobody reads (L36).
         let presenter = try ReviewSampleWorld.presenter(
             dueDate: .stamping(Date(timeIntervalSince1970: 1_789_000_000)),
             now: { Date(timeIntervalSince1970: 1_789_000_000 - 30 * 24 * 60 * 60) })
@@ -119,8 +116,6 @@ struct ReviewSheetViewTests {
 
     @Test("the page carries an accessible name, so it is not an unnamed rectangle")
     func thepageIsNamed() throws {
-        // PRD 52 and ovation#318 B6: the page is the whole point of the screen and a
-        // screen reader is handed a PDF view with nothing to say about it otherwise.
         let sheet = try Self.sheet()
 
         #expect(throws: Never.self) {
@@ -132,14 +127,14 @@ struct ReviewSheetViewTests {
     func theBandsStandTheDesignsRoom(redirected: Bool) async throws {
         let drawn = try await Self.drawn(redirected: redirected, dueToday: !redirected)
         let said = try #require(redirected ? drawn.review.destinationWarning : drawn.review.presenter.dueDateWarning)
-        let across = try #require(try drawn.marks(from: 5, to: 15, by: 5).first, "no band was drawn")
+        let across = try #require(try drawn.marks(in: CGRect(x: 3, y: 40, width: 4, height: 100), by: 5).first, "no band was drawn")
         let ruleAbove: CGFloat = 1
         let ruleBelow: CGFloat = redirected ? 0 : 1
         let band = (across.lowerBound + ruleAbove)...(across.upperBound - ruleBelow)
         let inside = CGRect(x: 20, y: band.lowerBound, width: 380, height: band.upperBound - band.lowerBound)
         let ink = try #require(try drawn.marks(in: inside, by: 40).first { $0.upperBound - $0.lowerBound > 3 },
                                "the band says nothing")
-        let words = try Self.box(of: said, in: redirected ? .action : .small, inkedAt: ink)
+        let words = try Self.box(of: said, in: redirected ? .action : .body, inkedAt: ink)
 
         let designs = try Self.designs(/\.rs-band\.warn \{ padding: (\d+)px 20px;/)
         #expect(abs(words.lowerBound - band.lowerBound - designs) <= 0.6,
@@ -148,22 +143,24 @@ struct ReviewSheetViewTests {
                 "\(band.upperBound - words.upperBound) points below the words, and the design's \(designs)")
     }
 
-    @Test("the recipients start the design's room under the head, and Send ends the design's room above the sheet's foot")
+    @Test("Going to starts the design's room under the head, and Send ends the design's room above the sheet's edge")
     func theRailStandsTheDesignsRoom() async throws {
         let drawn = try await Self.drawn(redirected: false, dueToday: false)
         let rail = try drawn.marks(from: 423, to: 600, by: 40, startingAt: 50)
-        let head = try #require(try drawn.marks(in: CGRect(x: 423, y: 40, width: 177, height: 28), by: 5).first,
+        let head = try #require(try drawn.marks(in: CGRect(x: 423, y: 50, width: 177, height: 28), by: 5).first,
                                 "no rule was drawn under the head")
-        let label = try Self.box(of: "Going to", in: .label, inkedAt: try #require(rail.first))
+        let label = try Self.box(of: "GOING TO", in: .label, inkedAt: try #require(rail.first))
         let above = try Self.designs(/\.rs-rail \{ padding: (\d+)px 20px;/)
+            + Self.designs(/\.rs-field \{ padding: (\d+)px 0/)
         #expect(abs(label.lowerBound - head.upperBound - above) <= 0.6,
                 "\(label.lowerBound - head.upperBound) points above Going to, and the design's \(above)")
 
-        let foot = CGRect(x: 600, y: drawn.size.height - 44, width: 180, height: 44)
+        let floor = drawn.size.height - ReviewSheet.edge
+        let foot = CGRect(x: 600, y: floor - 44, width: 180, height: 44)
         let send = try #require(try drawn.marks(in: foot, by: 5).last, "no Send was drawn")
         let below = try Self.designs(/\.rs-foot \{ [^}]*padding: (\d+)px 24px/)
-        #expect(abs(drawn.size.height - send.upperBound - below) <= 1,
-                "\(drawn.size.height - send.upperBound) points below Send, and the design's \(below)")
+        #expect(abs(floor - send.upperBound - below) <= 1,
+                "\(floor - send.upperBound) points below Send, and the design's \(below)")
     }
 
     @Test("each field's label stands the design's room above what is under it: the recipients, the subject and the message")
@@ -174,12 +171,12 @@ struct ReviewSheetViewTests {
         let underMessage = CGRect(x: 440, y: rail[4].upperBound.rounded(.up) + 1, width: 160, height: 12)
         let box = try #require(try drawn.marks(in: underMessage, by: 5).last, "no message box was drawn")
         let half: CGFloat = 0.5
-        let address = try Self.box(of: "booker@example.com", in: .body, inkedAt: rail[1])
-        let subject = try Self.box(of: drawn.review.subject, in: .body, inkedAt: rail[3])
+        let address = try Self.box(of: "booker@example.com", in: .figureDetail, inkedAt: rail[1])
+        let subject = try Self.box(of: drawn.review.subject, in: .row, inkedAt: rail[3])
         let designs = try Self.designs(/\.rs-lab \{ [^}]*margin-bottom: (\d+)px;/)
         for (words, mark, under) in [("Going to", rail[0], address.lowerBound), ("Subject", rail[2], subject.lowerBound),
                                      ("Message", rail[4], box.lowerBound + half)] {
-            let label = try Self.box(of: words, in: .label, inkedAt: mark)
+            let label = try Self.box(of: words.uppercased(), in: .label, inkedAt: mark)
             #expect(abs(under - label.upperBound - designs) <= 0.6,
                     "\(under - label.upperBound) points under \(words), and the design's \(designs)")
         }

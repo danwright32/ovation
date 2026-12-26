@@ -4,8 +4,8 @@ import Testing
 /// ovation#42. Every way the review sheet closes settles the review exactly once, and
 /// a send in flight cannot be closed away.
 ///
-/// WHY A TRACKER. The sheet closes by its own Close and Done and by the Escape key,
-/// and since it floats (ovation#547) all three call one close, which settles here
+/// WHY A TRACKER. The sheet closes by its own Cancel, Close and Done and by the Escape key,
+/// and since it floats (ovation#547) all of them call one close, which settles here
 /// first, so a second arrival is a no-op rather than a second hand back of a number.
 struct ReviewDismissalTests {
 
