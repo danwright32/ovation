@@ -43,7 +43,7 @@ struct UnconfirmedResendTests {
     private static func recordIssuingSend(_ id: PersistentIdentifier, in container: ModelContainer) throws {
         let context = ModelContext(container)
         let invoice = try Self.invoice(id, in: context)
-        let issuing = SentMessage(kind: .invoice, recipients: [client], sentAt: firstSent,
+        let issuing = SentMessage(kind: .invoice, recipients: [client], copied: [], sentAt: firstSent,
                                   subject: "Invoice 1123, Autumn Evensong", gmailThreadID: "thread-first",
                                   messageID: "<first@messages.example>", gmailMessageID: nil, document: nil, figures: nil)
         context.insert(issuing)
@@ -81,7 +81,7 @@ struct UnconfirmedResendTests {
             render: RenderedInvoice(bytes: page.bytes, sha256: page.sha256, fingerprint: "f",
                                     chargedUnder: charged, figures: page.figures),
             message: "Hello,\n\nA reminder.\n\nThank you,\nDan", settings: settings, footer: .fixed,
-            launch: .beforeAnyFixture, approvedRecipients: [client],
+            launch: .beforeAnyFixture, approvedRecipients: [client], copying: [], approvedCopied: [],
             kindHasPassed: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { at },
             savePending: savePending, saveRecord: saveRecord)
     }

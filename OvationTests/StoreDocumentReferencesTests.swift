@@ -304,7 +304,7 @@ struct StoreDocumentReferencesTests {
             let container = try OvationSchema.container(at: storeURL)
             let context = ModelContext(container)
             for (index, document) in messages.enumerated() {
-                context.insert(SentMessage(kind: .invoice, recipients: [],
+                context.insert(SentMessage(kind: .invoice, recipients: [], copied: [],
                                            sentAt: Date(timeIntervalSinceReferenceDate: TimeInterval(index)),
                                            subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                            document: document, figures: nil))

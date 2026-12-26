@@ -111,7 +111,7 @@ final class CorrectionWorld {
         let context = try #require(invoice.modelContext)
         invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.firstSentAt))
         if recordingFirstSend {
-            let issued = SentMessage(kind: .invoice, recipients: ["booker@client.example"],
+            let issued = SentMessage(kind: .invoice, recipients: ["booker@client.example"], copied: [],
                                      sentAt: Self.firstSentAt, subject: "Invoice 1042, Side by Side concert",
                                      gmailThreadID: "thread-first", messageID: "<first@messages.example>", gmailMessageID: nil,
                                      document: nil, figures: SentFigures(of: invoice))
@@ -140,7 +140,7 @@ final class CorrectionWorld {
         let id = invoice.persistentModelID
         let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
         let settlement = try #require(CorrectionSettlement(of: read))
-        let message = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: moment,
+        let message = SentMessage(kind: .correction, recipients: ["booker@client.example"], copied: [], sentAt: moment,
                                   subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                   document: nil, figures: settlement.figures)
         context.insert(message)

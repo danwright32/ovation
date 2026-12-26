@@ -120,7 +120,7 @@ struct CorrectionInListDesignScoreTests {
         let figures = try #require(CorrectionSettlement(of: invoice)?.figures)
         let handed = today.instant
         correction.recordSendBegan(
-            SendAttempt(destination: ["office@ninthstreet.example"], wasRedirected: false,
+            SendAttempt(destination: ["office@ninthstreet.example"], copied: [], wasRedirected: false,
                         renderSHA256: "abc123", startedAt: handed, document: nil),
             carrying: figures)
         correction.recordSendState(.couldNotDetermine(checkedAt: handed.addingTimeInterval(60)))

@@ -76,7 +76,7 @@ actor CorrectionSender {
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, charging approved: InvoiceCharges,
               correctedOn: BusinessDate,
               message: String, settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String], copying: [String] = [], approvedCopied: [String] = [],
+              approvedRecipients: [String], copying: [String], approvedCopied: [String],
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               saveBegun: SettleSave? = nil,

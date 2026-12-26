@@ -28,7 +28,7 @@ struct AcceptedApplyTests {
         let context = ModelContext(world.container)
         let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
         let correction = try #require(read.correction)
-        let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"],
+        let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], copied: [],
                                    sentAt: CorrectionWorld.now, subject: "Corrected invoice 1042",
                                    gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil,
                                    figures: CorrectionSettlement(of: read)?.figures)

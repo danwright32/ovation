@@ -125,9 +125,7 @@ extension OvationSchemaV22 {
         /// Gmail's own id for the message, not its Message-ID header.
         var gmailMessageID: String?
 
-        /// `gmailMessageID`, `document` and `figures` HAVE NO DEFAULT, so a sender
-        /// cannot forget them and record a message that silently kept nothing.
-        init(kind: SentMessageKind, recipients: [String], copied: [String] = [], sentAt: Date, subject: String?,
+        init(kind: SentMessageKind, recipients: [String], copied: [String], sentAt: Date, subject: String?,
              gmailThreadID: String?, messageID: String?, gmailMessageID: String?,
              document: DocumentReference?, figures: SentFigures?) {
             self.kind = kind
@@ -174,7 +172,7 @@ extension SentMessage {
 
     /// A reminder or a copy about to be handed to Gmail, written before it is
     /// (ovation#1150), naming the PDF it carries. `since` is when the send began.
-    static func awaitingGmail(_ kind: SentMessageKind, to recipients: [String], copied: [String] = [], since: Date,
+    static func awaitingGmail(_ kind: SentMessageKind, to recipients: [String], copied: [String], since: Date,
                               subject: String, threadAskedFor: String?,
                               document: DocumentReference, figures: SentFigures) -> SentMessage {
         let row = SentMessage(kind: kind, recipients: recipients, copied: copied, sentAt: since, subject: subject,

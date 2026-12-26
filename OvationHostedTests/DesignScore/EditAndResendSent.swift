@@ -30,7 +30,7 @@ struct EditAndResendSent {
         let firstPage = try InvoicePDF.render(InvoiceDocument(invoice: invoice, footer: .fixed), resources: resources)
         let sentOn = try #require(BusinessCalendar.day(forKey: "2026-09-12"))
         let issued = SentMessage(
-            kind: .invoice, recipients: [Self.recipient], sentAt: sentOn.instant, subject: "Invoice \(fixture.number)",
+            kind: .invoice, recipients: [Self.recipient], copied: [], sentAt: sentOn.instant, subject: "Invoice \(fixture.number)",
             gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
             document: keeping == .bothOpen ? try documents.keep(firstPage) : nil, figures: SentFigures(of: invoice))
         sending.insert(issued)

@@ -84,7 +84,7 @@ struct FailedSaveTests {
     }
 
     private static let attempt = SentStatus.attempting(SendAttempt(
-        destination: ["office@cedarhill.example"], wasRedirected: false,
+        destination: ["office@cedarhill.example"], copied: [], wasRedirected: false,
         renderSHA256: "abc", startedAt: noon, document: nil))
 
     /// A store holding something for every write here to change.

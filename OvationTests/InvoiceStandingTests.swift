@@ -133,7 +133,7 @@ struct InvoiceStandingTests {
     @Test("every standing an unpriced draft can be in reads it as owed, and open wherever it has not ended")
     func everyStandingOfAnUnpricedDraft() throws {
         let noon = Date(timeIntervalSince1970: 1_794_531_600)
-        let attempt = SendAttempt(destination: ["booker@client.example"],
+        let attempt = SendAttempt(destination: ["booker@client.example"], copied: [],
                                   wasRedirected: false, renderSHA256: "abc", startedAt: noon, document: nil)
         let sends: [SentStatus] = [.notSent, .couldNotDetermine(checkedAt: noon),
                                    .attempting(attempt)]
@@ -389,7 +389,7 @@ struct InvoiceStandingTests {
     @Test("a draft and a sent invoice are open for held money, an unsettled send is not")
     func whichSendStatesHeldMoneyCounts() {
         let noon = Date(timeIntervalSince1970: 1_794_531_600)
-        let attempt = SendAttempt(destination: ["booker@client.example"],
+        let attempt = SendAttempt(destination: ["booker@client.example"], copied: [],
                                   wasRedirected: false, renderSHA256: "abc", startedAt: noon, document: nil)
         let counted: [(SentStatus, Bool)] = [
             (.notSent, true),

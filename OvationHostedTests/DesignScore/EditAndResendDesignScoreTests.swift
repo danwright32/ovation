@@ -172,7 +172,7 @@ struct EditAndResendDesignScoreTests {
         unsettled.autosaveEnabled = false
         let begun = try #require(try unsettled.fetch(FetchDescriptor<Invoice>()).first)
         try #require(begun.correction).recordSendBegan(
-            SendAttempt(destination: [], wasRedirected: false, renderSHA256: "",
+            SendAttempt(destination: [], copied: [], wasRedirected: false, renderSHA256: "",
                         startedAt: CorrectionScreenTests.today.instant, document: nil),
             carrying: try #require(CorrectionSettlement(of: begun)).figures)
         let maybe = InvoiceScreenPresenter(

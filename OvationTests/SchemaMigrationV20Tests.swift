@@ -130,7 +130,7 @@ struct SchemaMigrationV20Tests {
         try await ScratchStore.with("twenty") { url in
             do {
                 let context = ModelContext(try OvationSchema.container(at: url))
-                let row = SentMessage(kind: .invoice, recipients: ["office@calderstreet.example"],
+                let row = SentMessage(kind: .invoice, recipients: ["office@calderstreet.example"], copied: [],
                                       sentAt: Self.sentAt, subject: "Invoice 1123",
                                       gmailThreadID: "thread-9", messageID: nil, gmailMessageID: "18c0ffee",
                                       document: nil, figures: nil)

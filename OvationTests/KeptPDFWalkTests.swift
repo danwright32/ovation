@@ -235,7 +235,8 @@ struct KeptPDFWalkTests {
             _ = await InvoiceSender(modelContainer: container).resend(
                 id, as: kind, render: try render(of: id, "resend", in: container),
                 message: "Hello,\n\nThe invoice again.\n\nDan", settings: settings, footer: .fixed,
-                launch: .beforeAnyFixture, approvedRecipients: recipients, kindHasPassed: true, through: Readiness().route(gmail),
+                launch: .beforeAnyFixture, approvedRecipients: recipients,
+                copying: [], approvedCopied: [], kindHasPassed: true, through: Readiness().route(gmail),
                 keepingIn: documents, clock: { answeredAt })
             guard path == .reminderUnansweredThenFound || path == .copyUnansweredThenFound else { return }
             let recorder = SentFolderRecorder(modelContainer: container)
@@ -265,7 +266,8 @@ struct KeptPDFWalkTests {
         let answeredAt = later
         return await InvoiceSender(modelContainer: container).send(
             id, render: try render(of: id, page, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-            settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _, _ in nil },
+            settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+            copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil },
             through: Readiness().route(gmail), keepingIn: documents, clock: { answeredAt })
     }
 
@@ -282,6 +284,7 @@ struct KeptPDFWalkTests {
             invoice.persistentModelID, render: render, charging: settlement.charges,
             correctedOn: .stamping(later), message: "Hello,\n\nA corrected invoice is attached.\n\nDan",
             settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+            copying: [], approvedCopied: [],
             through: Readiness().route(gmail), keepingIn: documents, clock: { answeredAt })
     }
 

@@ -105,7 +105,8 @@ struct InvoiceSenderTests {
         let shown = approved ?? settings.destination.recipients(forClient: ["booker@client.example"])
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered ?? renderAsStored(id, in: container), message: message, settings: settings, footer: footer,
-            launch: launch, approvedRecipients: shown, foundNotRecorded: { _, _ in nil }, through: readiness.route(gmail),
+            launch: launch, approvedRecipients: shown,
+            copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil }, through: readiness.route(gmail),
             keepingIn: documents, clock: { answeredAt })
     }
 
@@ -480,7 +481,8 @@ struct InvoiceSenderTests {
             return Task {
                 await sender.send(id, render: render, message: "Hello,\n\nThe invoice is attached.",
                                   settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-                                  approvedRecipients: ["booker@client.example"], foundNotRecorded: { _, _ in nil }, through: route,
+                                  approvedRecipients: ["booker@client.example"],
+                                  copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil }, through: route,
                                   keepingIn: Self.sharedDocuments.root, clock: { answeredAt })
             }
         }
@@ -520,7 +522,8 @@ struct InvoiceSenderTests {
             return Task {
                 await sender.send(id, render: render, message: "Hello,\n\nThe invoice is attached.",
                                   settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-                                  approvedRecipients: ["booker@client.example"], foundNotRecorded: { _, _ in nil }, through: route,
+                                  approvedRecipients: ["booker@client.example"],
+                                  copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil }, through: route,
                                   keepingIn: Self.sharedDocuments.root, clock: { answeredAt },
                                   beforeSavingAttempt: { await held.hold() })
             }
@@ -783,7 +786,8 @@ struct InvoiceSenderTests {
         let outcome = await InvoiceSender(modelContainer: container).resend(
             id, as: .reminder, render: reminded, message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
             settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-            approvedRecipients: ["booker@client.example"], kindHasPassed: true, through: Readiness().route(gmail),
+            approvedRecipients: ["booker@client.example"],
+            copying: [], approvedCopied: [], kindHasPassed: true, through: Readiness().route(gmail),
             keepingIn: documents.root, clock: { answeredAt })
         try #require(outcome == .sent(at: answeredAt, to: ["booker@client.example"]), "the reminder did not go: \(outcome)")
         try #require(gmail.sent.count == 2)

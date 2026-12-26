@@ -155,7 +155,7 @@ struct InvoicePaymentPresenterTests {
 
         let unsettled = Self.invoice(context, sent: false)
         unsettled.recordSendState(.attempting(SendAttempt(
-            destination: ["booker@example.com"], wasRedirected: false, renderSHA256: "x",
+            destination: ["booker@example.com"], copied: [], wasRedirected: false, renderSHA256: "x",
             startedAt: Self.noon, document: nil)))
         #expect(Self.present(unsettled).paymentStarts == nil)
     }

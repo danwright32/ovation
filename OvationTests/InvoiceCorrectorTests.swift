@@ -356,7 +356,7 @@ struct InvoiceCorrectorTests {
         try await world.corrector().open(invoice.persistentModelID, on: World.today)
         let correction = try #require(try world.context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
         correction.recordSendState(state == "attempting"
-            ? .attempting(SendAttempt(destination: ["office@cedarhillyo.example"], wasRedirected: false,
+            ? .attempting(SendAttempt(destination: ["office@cedarhillyo.example"], copied: [], wasRedirected: false,
                                       renderSHA256: "abc", startedAt: World.now, document: nil))
             : .couldNotDetermine(checkedAt: World.now))
         try world.save()

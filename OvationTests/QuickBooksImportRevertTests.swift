@@ -168,7 +168,7 @@ struct QuickBooksImportRevertTests {
         try await Fixture.write(Fixture.run([Spec(number: "1041")]), into: container, batch: batch)
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
-        let message = SentMessage(kind: .reminder, recipients: ["office@fictive.example"],
+        let message = SentMessage(kind: .reminder, recipients: ["office@fictive.example"], copied: [],
                                   sentAt: Date(timeIntervalSince1970: 1_794_531_600), subject: nil,
                                   gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         context.insert(message)
@@ -195,7 +195,7 @@ struct QuickBooksImportRevertTests {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
         let kept = DocumentReference(relativePath: "ab/abc.pdf", sha256: "abc", byteCount: 3)
-        UnsentAnswer.record(.correction, clearing: SendAttempt(destination: ["office@fictive.example"],
+        UnsentAnswer.record(.correction, clearing: SendAttempt(destination: ["office@fictive.example"], copied: [],
                                                                wasRedirected: false, renderSHA256: "abc",
                                                                startedAt: Date(timeIntervalSince1970: 1_794_531_600),
                                                                document: kept),

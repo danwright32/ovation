@@ -1604,7 +1604,7 @@ struct WritersReachTheScreenTests {
         draft.invoice.number = 1_123
         draft.invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.noon))
         let kept = try DocumentStore(root: root).store(bytes, extension: "pdf")
-        let message = SentMessage(kind: .invoice, recipients: ["booker@example.com"], sentAt: Self.noon,
+        let message = SentMessage(kind: .invoice, recipients: ["booker@example.com"], copied: [], sentAt: Self.noon,
                                   subject: "Invoice 1123", gmailThreadID: "thread-1",
                                   messageID: "<m1@messages.example>", gmailMessageID: nil, document: kept, figures: nil)
         draft.context.insert(message)

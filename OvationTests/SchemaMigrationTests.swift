@@ -708,7 +708,7 @@ struct SchemaMigrationTests {
             #expect(try context.fetch(FetchDescriptor<SentMessage>()).isEmpty)
 
             // AND THE NEW ENTITY IS WRITABLE AND READ BACK THROUGH THE INVOICE.
-            let reminder = SentMessage(kind: .reminder, recipients: ["office@calder.example"],
+            let reminder = SentMessage(kind: .reminder, recipients: ["office@calder.example"], copied: [],
                                        sentAt: sentAt.addingTimeInterval(86_400),
                                        subject: "Re: Invoice 1131", gmailThreadID: "thread-9", messageID: "<m9@messages.example>", gmailMessageID: nil,
                                        document: nil, figures: nil)

@@ -55,7 +55,7 @@ struct SchemaMigrationV18Tests {
         try await ScratchStore.with("eighteen") { url in
             do {
                 let context = ModelContext(try OvationSchema.container(at: url))
-                let row = SentMessage.awaitingGmail(.reminder, to: ["office@calderstreet.example"], since: since,
+                let row = SentMessage.awaitingGmail(.reminder, to: ["office@calderstreet.example"], copied: [], since: since,
                                                     subject: "Re: Invoice 1123", threadAskedFor: "thread-9",
                                                     document: DocumentReference(relativePath: "a/b.pdf", sha256: "b", byteCount: 1),
                                                     figures: InvoiceSenderTests.pageFigures)

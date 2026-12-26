@@ -180,7 +180,8 @@ struct RefusedSendPDFTests {
         let answeredAt = Self.later
         let outcome = await InvoiceSender(modelContainer: container).send(
             id, render: try Self.render(of: id, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-            settings: Self.settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: Self.recipients, foundNotRecorded: { _, _ in nil },
+            settings: Self.settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: Self.recipients,
+            copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil },
             through: SendingRoute(sender: gmail, ready: { nil }), keepingIn: documents.root,
             clock: { answeredAt })
 
@@ -243,7 +244,7 @@ struct RefusedSendPDFTests {
                                     in container: ModelContainer) throws {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
-        let message = SentMessage(kind: .invoice, recipients: [address], sentAt: later, subject: "Invoice 1123",
+        let message = SentMessage(kind: .invoice, recipients: [address], copied: [], sentAt: later, subject: "Invoice 1123",
                                   gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         context.insert(message)
         message.invoice = invoice
@@ -285,7 +286,8 @@ struct RefusedSendPDFTests {
             let answeredAt = later
             return await InvoiceSender(modelContainer: container).send(
                 id, render: try render(of: id, in: container), message: "Hello,\n\nThe invoice is attached.\n\nDan",
-                settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _, _ in nil },
+                settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+                copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil },
                 through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt })
 
         case .correction:
@@ -306,6 +308,7 @@ struct RefusedSendPDFTests {
                 invoice.persistentModelID, render: sheet.render, charging: sheet.charges,
                 correctedOn: .stamping(later), message: "Hello,\n\nA corrected invoice is attached.\n\nDan",
                 settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+                copying: [], approvedCopied: [],
                 through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt }, saveBegun: begun)
 
         case .reminder, .copy:
@@ -315,7 +318,8 @@ struct RefusedSendPDFTests {
             return await InvoiceSender(modelContainer: container).resend(
                 id, as: asked.kind == .reminder ? .reminder : .copy, render: try render(of: id, in: container),
                 message: "Hello,\n\nA reminder.\n\nDan", settings: settings, footer: .fixed,
-                launch: .beforeAnyFixture, approvedRecipients: recipients, kindHasPassed: true, through: readiness.route(gmail),
+                launch: .beforeAnyFixture, approvedRecipients: recipients,
+                copying: [], approvedCopied: [], kindHasPassed: true, through: readiness.route(gmail),
                 keepingIn: documents, clock: { answeredAt })
         }
     }

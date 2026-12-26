@@ -67,6 +67,7 @@ struct CorrectionSenderTests {
             invoice.persistentModelID, render: sheet.render, charging: sheet.charges, correctedOn: correctedOn,
             message: message,
             settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: approved,
+            copying: [], approvedCopied: [],
             through: readiness.route(gmail), keepingIn: documents, clock: clock ?? { answeredAt },
             saveBegun: begun, saveSettled: save)
     }
@@ -419,7 +420,7 @@ struct CorrectionSenderTests {
     func alaunchSaysACorrectionHasNoInvoice() async throws {
         let world = try CorrectionWorld()
         let context = ModelContext(world.container)
-        let stray = SentMessage(kind: .correction, recipients: Self.recipients, sentAt: CorrectionWorld.now,
+        let stray = SentMessage(kind: .correction, recipients: Self.recipients, copied: [], sentAt: CorrectionWorld.now,
                                 subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                 document: nil, figures: nil)
         stray.establishedBy = .gmailAccepted
@@ -715,12 +716,12 @@ struct CorrectionSenderTests {
             let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
             let correction = try #require(read.correction)
             correction.recordSendBegan(
-                SendAttempt(destination: ["booker@client.example"], wasRedirected: false, renderSHA256: "second",
+                SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false, renderSHA256: "second",
                             startedAt: another, document: nil),
                 carrying: try #require(CorrectionSettlement(of: read)?.figures))
             if waiting == .acceptedNotApplied {
                 correction.recordSendState(.sent(route: .ovationSentIt, at: another))
-                let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: another,
+                let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], copied: [], sentAt: another,
                                            subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: "c2",
                                            document: nil, figures: nil)
                 accepted.establishedBy = .gmailAccepted
@@ -783,11 +784,11 @@ struct CorrectionSenderTests {
             let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
             let correction = try #require(read.correction)
             correction.recordSendBegan(
-                SendAttempt(destination: ["booker@client.example"], wasRedirected: false, renderSHA256: "second",
+                SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false, renderSHA256: "second",
                             startedAt: secondWent, document: nil),
                 carrying: try #require(CorrectionSettlement(of: read)?.figures))
             correction.recordSendState(.sent(route: .ovationSentIt, at: secondWent))
-            let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: secondWent,
+            let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], copied: [], sentAt: secondWent,
                                        subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: "c2",
                                        document: nil, figures: nil)
             accepted.establishedBy = .gmailAccepted
@@ -894,7 +895,7 @@ struct CorrectionSenderTests {
         try await CorrectionSender(modelContainer: world.container).itDidNotGoOut(invoice.persistentModelID)
         let context = ModelContext(world.container)
         let again = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
-        again.recordSendState(.attempting(SendAttempt(destination: Self.recipients, wasRedirected: false,
+        again.recordSendState(.attempting(SendAttempt(destination: Self.recipients, copied: [], wasRedirected: false,
                                                       renderSHA256: "other", startedAt: Self.later.addingTimeInterval(1),
                                                       document: nil)))
         try context.save()

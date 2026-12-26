@@ -103,7 +103,7 @@ struct InvoiceHistoryTests {
     func anunsettledSend() throws {
         let context = try Self.context()
         let invoice = Self.invoice(context)
-        invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"],
+        invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"], copied: [],
                                                      wasRedirected: false, renderSHA256: "x",
                                                      startedAt: Self.noon, document: nil)))
         #expect(Self.said(InvoiceHistory(invoice).entries).last
@@ -243,7 +243,7 @@ struct InvoiceHistoryTests {
                                to recipients: [String] = ["booker@example.com"],
                                document: DocumentReference? = nil, figures: SentFigures? = nil,
                                in context: ModelContext) -> SentMessage {
-        let message = SentMessage(kind: kind, recipients: recipients,
+        let message = SentMessage(kind: kind, recipients: recipients, copied: [],
                                   sentAt: noon.addingTimeInterval(TimeInterval(dayOffset) * 86_400),
                                   subject: "Invoice 1123", gmailThreadID: "thread-1", messageID: "<m1@messages.example>", gmailMessageID: nil,
                                   document: document, figures: figures)
@@ -589,7 +589,7 @@ struct InvoiceHistoryTests {
         let context = try Self.context()
         let invoice = Self.invoice(context)
         let reference = DocumentReference(relativePath: "ab/abc.pdf", sha256: "abc", byteCount: 9)
-        invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"],
+        invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"], copied: [],
                                                      wasRedirected: false, renderSHA256: "abc",
                                                      startedAt: Self.noon, document: reference)))
 

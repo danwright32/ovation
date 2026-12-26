@@ -263,7 +263,7 @@ struct NewInvoiceScreenTests {
         let context = ModelContext(world.container)
         let sending = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
         sending.number = 1_042
-        sending.recordSendState(.attempting(SendAttempt(destination: ["accounts@gallerynine.example"],
+        sending.recordSendState(.attempting(SendAttempt(destination: ["accounts@gallerynine.example"], copied: [],
                                                         wasRedirected: false, renderSHA256: "abc",
                                                         startedAt: Self.noon, document: nil)))
         try context.save()

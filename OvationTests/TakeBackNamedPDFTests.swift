@@ -294,16 +294,16 @@ struct TakeBackNamedPDFTests {
         let context = ModelContext(records)
         switch namer {
         case .sentMessage:
-            context.insert(SentMessage(kind: .copy, recipients: recipients, sentAt: later, subject: "Invoice",
+            context.insert(SentMessage(kind: .copy, recipients: recipients, copied: [], sentAt: later, subject: "Invoice",
                                        gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: reference, figures: nil))
         case .invoiceAttempt:
             let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-            invoice.recordSendState(.attempting(SendAttempt(destination: recipients, wasRedirected: false,
+            invoice.recordSendState(.attempting(SendAttempt(destination: recipients, copied: [], wasRedirected: false,
                                                             renderSHA256: reference.sha256, startedAt: later,
                                                             document: reference)))
         case .unsentAnswer:
             let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-            UnsentAnswer.record(.invoice, clearing: SendAttempt(destination: recipients, wasRedirected: false,
+            UnsentAnswer.record(.invoice, clearing: SendAttempt(destination: recipients, copied: [], wasRedirected: false,
                                                                 renderSHA256: reference.sha256, startedAt: later,
                                                                 document: reference),
                                 on: invoice, in: context)
@@ -314,7 +314,7 @@ struct TakeBackNamedPDFTests {
             let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
             let correction = InvoiceCorrection(openedOn: .stamping(later))
             invoice.correction = correction
-            let attempt = SendAttempt(destination: recipients, wasRedirected: false,
+            let attempt = SendAttempt(destination: recipients, copied: [], wasRedirected: false,
                                       renderSHA256: reference.sha256, startedAt: later, document: reference)
             if namer == .correctionAttempt {
                 correction.recordSendState(.attempting(attempt))
@@ -332,7 +332,7 @@ struct TakeBackNamedPDFTests {
         let answeredAt = later
         return await InvoiceSender(modelContainer: container).resend(
             id, as: kind, render: render, message: "Hello,\n\nThe invoice again.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, copying: [], approvedCopied: [],
             kindHasPassed: true, through: SendingRoute(sender: gmail, ready: { nil }), keepingIn: documents, clock: { answeredAt })
     }
 

@@ -44,7 +44,7 @@ struct CorrectionGateTests {
         let world = try CorrectionWorld()
         let invoice = try world.sentInvoice()
         try await world.correctByRemovingTheRehearsal(invoice)
-        let attempt = SendAttempt(destination: ["booker@client.example"], wasRedirected: false,
+        let attempt = SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false,
                                   renderSHA256: "abc", startedAt: CorrectionWorld.now, document: nil)
 
         #expect(try Self.refusal(invoice, in: world) { _, correction in

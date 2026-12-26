@@ -224,7 +224,7 @@ struct FoundAfterMarkUnsentTests {
 
         let context = ModelContext(container)
         let writing = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
-        let corrected = SentMessage(kind: .correction, recipients: Self.recipients,
+        let corrected = SentMessage(kind: .correction, recipients: Self.recipients, copied: [],
                                     sentAt: Self.foundAt.addingTimeInterval(60), subject: nil, gmailThreadID: nil,
                                     messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         corrected.appliedAt = Self.foundAt.addingTimeInterval(60)
@@ -414,7 +414,8 @@ struct FoundAfterMarkUnsentTests {
         }
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered, message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: foundNotRecorded,
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: recipients,
+            copying: [], approvedCopied: [], foundNotRecorded: foundNotRecorded,
             through: SendingRoute(sender: gmail, ready: {
                 await ready()
                 return nil

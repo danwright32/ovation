@@ -57,7 +57,7 @@ actor InvoiceSender {
     /// Nothing in the app passes it.
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String], copying: [String] = [], approvedCopied: [String] = [],
+              approvedRecipients: [String], copying: [String], approvedCopied: [String],
               foundNotRecorded: @escaping SendFound,
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
@@ -281,7 +281,7 @@ actor InvoiceSender {
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
                 launch: LaunchCutoff,
-                approvedRecipients: [String], copying: [String] = [], approvedCopied: [String] = [],
+                approvedRecipients: [String], copying: [String], approvedCopied: [String],
                 kindHasPassed: Bool,
                 through route: SendingRoute,
                 keepingIn documentsRoot: URL?,

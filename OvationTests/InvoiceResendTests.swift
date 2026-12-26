@@ -88,6 +88,7 @@ struct InvoiceResendTests {
         return await (sender ?? InvoiceSender(modelContainer: container)).resend(
             id, as: kind, render: render(chargedUnder: chargedUnder ?? charged), message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
             settings: settings, footer: footer, launch: launch, approvedRecipients: approved,
+            copying: [], approvedCopied: [],
             kindHasPassed: true, through: readiness.route(gmail), keepingIn: documents, clock: { answeredAt }, saveRecord: saveRecord,
             findTarget: findTarget)
     }
@@ -545,7 +546,7 @@ struct InvoiceResendTests {
                                           subject: String? = asItWent) throws {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
-        let issuing = SentMessage(kind: .invoice, recipients: ["booker@client.example"], sentAt: firstSent,
+        let issuing = SentMessage(kind: .invoice, recipients: ["booker@client.example"], copied: [], sentAt: firstSent,
                                   subject: subject, gmailThreadID: thread, messageID: messageID, gmailMessageID: nil,
                                   document: nil, figures: nil)
         context.insert(issuing)
@@ -639,7 +640,7 @@ struct InvoiceResendTests {
     private static func recordAppliedCorrection(_ id: PersistentIdentifier, in container: ModelContainer) throws {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
-        let corrected = SentMessage(kind: .correction, recipients: ["booker@client.example"],
+        let corrected = SentMessage(kind: .correction, recipients: ["booker@client.example"], copied: [],
                                     sentAt: firstSent.addingTimeInterval(3_600),
                                     subject: correctedAsItWent, gmailThreadID: "thread-corrected",
                                     messageID: "<corrected@messages.example>", gmailMessageID: nil, document: nil, figures: nil)
@@ -845,7 +846,7 @@ struct InvoiceResendTests {
             other.number = invoice.number
             lookForIt = { other.number = 1_124 }
         case .amessageNearbyHasNoID:
-            let nameless = SentMessage(kind: SentMessageKind(kind), recipients: ["booker@client.example"], sentAt: Self.noon,
+            let nameless = SentMessage(kind: SentMessageKind(kind), recipients: ["booker@client.example"], copied: [], sentAt: Self.noon,
                                        subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                        document: nil, figures: nil)
             nameless.establishedBy = .gmailAccepted

@@ -266,7 +266,7 @@ struct LostFirstSendTests {
                                   sleep: { _ in throw CancellationError() }).pass()
         case .aMessageNearbyHasNoID:
             let context = ModelContext(container)
-            let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, sentAt: Fixture.foundAt,
+            let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, copied: [], sentAt: Fixture.foundAt,
                                        subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                        document: nil, figures: nil)
             nameless.establishedBy = .gmailAccepted
@@ -317,7 +317,7 @@ struct LostFirstSendTests {
         await Self.check(container, mailbox: FakeMailbox(ids: [], messages: [:])).pass()
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
-        let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, sentAt: Fixture.foundAt, subject: nil,
+        let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, copied: [], sentAt: Fixture.foundAt, subject: nil,
                                    gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         nameless.establishedBy = .gmailAccepted
         context.insert(nameless)

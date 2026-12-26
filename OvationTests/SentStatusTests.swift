@@ -52,7 +52,7 @@ struct SentStatusTests {
     /// records and the accountant's.
     @Test("an attempt in flight is neither sent nor a draft")
     func anattemptIsItsOwnAnswer() {
-        let attempt = SendAttempt(destination: ["client@example.com"], wasRedirected: false,
+        let attempt = SendAttempt(destination: ["client@example.com"], copied: [], wasRedirected: false,
                                   renderSHA256: "abc", startedAt: Date(timeIntervalSince1970: 1), document: nil)
         let status = SentStatus.attempting(attempt)
 
@@ -68,7 +68,7 @@ struct SentStatusTests {
     /// field carry two and its timestamp mean two things (L11, L53, L55).
     @Test("an attempt is not the mailbox match failing to answer")
     func anattemptIsNotTheMatchFailing() {
-        let attempt = SendAttempt(destination: ["a@example.com"], wasRedirected: false,
+        let attempt = SendAttempt(destination: ["a@example.com"], copied: [], wasRedirected: false,
                                   renderSHA256: "abc", startedAt: Date(timeIntervalSince1970: 1), document: nil)
 
         #expect(SentStatus.attempting(attempt)
@@ -81,7 +81,7 @@ struct SentStatusTests {
     /// (L529, L544).
     @Test("the attempt carries the destination actually used, and whether it was redirected")
     func theattemptCarriesWhereItWent() {
-        let attempt = SendAttempt(destination: ["dan@example.com"], wasRedirected: true,
+        let attempt = SendAttempt(destination: ["dan@example.com"], copied: [], wasRedirected: true,
                                   renderSHA256: "abc", startedAt: Date(timeIntervalSince1970: 1), document: nil)
 
         #expect(attempt.destination == ["dan@example.com"])
