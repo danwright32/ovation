@@ -71,9 +71,21 @@ if [ -f "$LETTERS" ] && grep -qE "$OWN_LINE" "$LETTERS"; then
     fi
 fi
 
+HELD_BACK='treatment:[[:space:]]*\.heldBack'
+sized=0
 found=0
 while IFS= read -r file; do
     [ "$file" = "$OWNER" ] && continue
+    while IFS= read -r line; do
+        [ -z "$line" ] && continue
+        if [ "$sized" -eq 0 ]; then
+            echo "REFUSED: a held back word that picks its own size. The design draws every one at"
+            echo "         11.5 points, and picked by hand they came to three sizes (ovation#969)."
+            echo "         Use ActionWord.heldBack(word, press:notYet:spoken:) instead."
+            sized=1
+        fi
+        echo "    $file:${line%%:*}"
+    done <<< "$(grep -nE "$HELD_BACK" "$file")"
     shape="$UNDERLINE|$OWN_LINE"
     [ "$file" = "$LETTERS" ] && shape="$UNDERLINE"
     lines="$(grep -nE "$shape" "$file")" || continue
@@ -93,5 +105,7 @@ if [ "$found" -eq 1 ]; then
     echo "         Use ActionWord(word:style:press:notYet:) instead."
     exit 1
 fi
+
+[ "$sized" -eq 0 ] || exit 1
 
 echo "OK: one underlined control in the app's Swift, and it is $OWNER."

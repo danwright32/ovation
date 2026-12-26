@@ -149,10 +149,10 @@ struct TypeChooser: View {
                     .fill(OvationPalette.faint)
                     .frame(width: 8, height: 5)
             }
-            .typeFace(.row)
+            .typeStacked(.row)
             .foregroundStyle(OvationPalette.soft)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 1)
+            .padding(.horizontal, 8 + 1)
+            .padding(.vertical, 1 + 1)
             .background(face)
         }
         .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5)))
@@ -188,7 +188,7 @@ struct TypeChooser: View {
             RoundedRectangle(cornerRadius: 5)
                 .fill(OvationPalette.chrome)
                 .overlay(RoundedRectangle(cornerRadius: 5)
-                    .stroke(OvationPalette.rule, lineWidth: 1))
+                    .strokeBorder(OvationPalette.rule, lineWidth: 1))
         } else {
             RoundedRectangle(cornerRadius: 5).fill(OvationPalette.selection)
         }

@@ -79,10 +79,10 @@ struct CorrectionLinePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Change \(line.name)")
-                .typeStyle(.panelTitle)
+                .typeStacked(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 16)
+                .padding(.bottom, 12)
                 .accessibilityAddTraits(.isHeader)
             label("Type")
             TypeChooser(chosen: chosen?.name ?? line.name, listIsOpen: $listIsOpen,
@@ -98,8 +98,7 @@ struct CorrectionLinePanel: View {
                 byTheHour
             } else {
                 label("Amount")
-                field($typedAmount, spoken: "Amount")
-                    .frame(width: 140)
+                PanelBox(text: $typedAmount, spoken: "Amount", submit: commit)
                     .padding(.bottom, 16)
             }
             if let refused {
@@ -131,16 +130,16 @@ struct CorrectionLinePanel: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 0) {
                     label("Hours")
-                    field($typedHours, spoken: "Hours")
+                    PanelBox(text: $typedHours, spoken: "Hours", submit: commit)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     label("Rate")
-                    field($typedRate, spoken: "Rate")
+                    PanelBox(text: $typedRate, spoken: "Rate", submit: commit)
                 }
             }
             .padding(.bottom, 10)
             Text(workedOut)
-                .typeFace(.body)
+                .typeStacked(.sentence)
                 .foregroundStyle(OvationPalette.soft)
                 .padding(.bottom, 16)
         }
@@ -154,19 +153,11 @@ struct CorrectionLinePanel: View {
             ?? "Amount, once the hours are above zero and the rate is a figure"
     }
 
-    private func field(_ text: Binding<String>, spoken: String) -> some View {
-        TextField("", text: text)
-            .textFieldStyle(.roundedBorder)
-            .font(OvationType.figureRow.font)
-            .accessibilityLabel(spoken)
-            .onSubmit(commit)
-    }
-
     private func label(_ words: String) -> some View {
         Text(words)
-            .typeFace(.small)
+            .typeStacked(.small)
             .foregroundStyle(OvationPalette.quiet)
-            .padding(.bottom, 5)
+            .padding(.bottom, 3)
     }
 
     private func commit() {

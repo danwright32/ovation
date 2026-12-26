@@ -448,8 +448,7 @@ struct InvoiceScreenView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 BandWords(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
                 if let kind = correcting.bandSends, let word = correcting.bandWord, let resend {
-                    ActionWord(word: word, style: .body, press: { onceTyped { resend(kind) } },
-                               treatment: .heldBack)
+                    ActionWord.heldBack(word, press: { onceTyped { resend(kind) } })
                         .fixedSize()
                 }
                 CorrectionTryAgain(correcting: correcting, controls: self.correcting)
@@ -815,11 +814,9 @@ struct InvoiceScreenView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Self.spoken(entry, marked: marked, said: pdf?.said))
                 if let pdf, let word = pdf.word {
-                    ActionWord(word: word, style: .note,
-                               press: open.map { open in { open(entry) } },
-                               notYet: Self.nothingOpensAFile,
-                               spoken: InvoiceHistory.spokenOpenPDF(entry, again: pdf != .openPDF),
-                               treatment: .heldBack)
+                    ActionWord.heldBack(word, press: open.map { open in { open(entry) } },
+                                        notYet: Self.nothingOpensAFile,
+                                        spoken: InvoiceHistory.spokenOpenPDF(entry, again: pdf != .openPDF))
                         .frame(minHeight: OvationType.base.pitch)
                         .padding(.top, Self.abovePDFLine)
                 }
@@ -1022,14 +1019,12 @@ struct InvoiceScreenView: View {
             // which shoot comes off.
             if let day = shootDay(of: shoot), day.removal != nil,
                let ask = correcting?.askToRemoveShoot {
-                ActionWord(word: "Remove", style: .small,press: { ask(day) },
-                           spoken: "Remove \(day.name)", treatment: .heldBack)
+                ActionWord.heldBack("Remove", press: { ask(day) }, spoken: "Remove \(day.name)")
                     .fixedSize()
                     .padding(.leading, 6)
             }
             if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
-                ActionWord(word: "Remove", style: .small,press: { ask(shoot.charged, removal) },
-                           spoken: "Remove \(shoot.name)", treatment: .heldBack)
+                ActionWord.heldBack("Remove", press: { ask(shoot.charged, removal) }, spoken: "Remove \(shoot.name)")
                     .fixedSize()
                     .padding(.leading, 6)
             }
@@ -1118,8 +1113,8 @@ struct InvoiceScreenView: View {
     /// Change, beside the date it changes, in the held back treatment the settled
     /// design gives every such word.
     private func changeDay(_ day: InvoiceScreenPresenter.Correcting.ShootDay) -> some View {
-        ActionWord(word: "Change", style: .small,press: { askForADate { shootDayBeingChanged = day } },
-                   spoken: "Change the date of \(day.name)", treatment: .heldBack)
+        ActionWord.heldBack("Change", press: { askForADate { shootDayBeingChanged = day } },
+                            spoken: "Change the date of \(day.name)")
             .fixedSize()
     }
 

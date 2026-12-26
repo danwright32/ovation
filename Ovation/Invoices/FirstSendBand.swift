@@ -70,7 +70,7 @@ struct HeadBand<Content: View>: View {
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(OvationPalette.sunk)
-            .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
+            .standsOnARule(OvationPalette.rule)
             .accessibilityIdentifier(id)
     }
 }
@@ -116,9 +116,9 @@ struct FoundWithoutItsChargesBand: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 BandWords(found.says)
                 if let entry = found.pdf, let pdf, let word = pdf.word {
-                    ActionWord(word: pdf == .openPDF ? Self.word : word, style: .body,
-                               press: open.map { open in { open(entry) } },
-                               notYet: InvoiceScreenView.nothingOpensAFile, treatment: .heldBack)
+                    ActionWord.heldBack(pdf == .openPDF ? Self.word : word,
+                                        press: open.map { open in { open(entry) } },
+                                        notYet: InvoiceScreenView.nothingOpensAFile)
                         .fixedSize()
                 }
             }

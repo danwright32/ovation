@@ -48,8 +48,7 @@ struct InvoiceLineRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .reportsNamePlace(.line)
                     if let changes, let change {
-                        ActionWord(word: "Change", style: .small, press: { change(changes) },
-                                   spoken: "Change \(changes.name)", treatment: .heldBack)
+                        ActionWord.heldBack("Change", press: { change(changes) }, spoken: "Change \(changes.name)")
                             .fixedSize()
                     }
                 }

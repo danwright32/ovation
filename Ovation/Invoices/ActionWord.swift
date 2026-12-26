@@ -87,3 +87,9 @@ struct ActionWord: View {
         }
     }
 }
+
+extension ActionWord {
+    static func heldBack(_ word: String, press: (() -> Void)?, notYet: String? = nil, spoken: String? = nil) -> ActionWord {
+        ActionWord(word: word, style: .note, press: press, notYet: notYet, spoken: spoken, treatment: .heldBack)
+    }
+}

@@ -99,7 +99,7 @@ struct CorrectionTryAgain: View {
 
     var body: some View {
         if correcting.accepted != nil, case .failed? = controls?.applying, let tryAgain = controls?.tryAgain {
-            ActionWord(word: Self.word, style: .body, press: tryAgain, treatment: .heldBack)
+            ActionWord.heldBack(Self.word, press: tryAgain)
                 .fixedSize()
         }
     }

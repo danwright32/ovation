@@ -248,6 +248,7 @@ struct AnotherDatePanel: View {
                         sentence(Self.words(naming: booking), OvationPalette.ink)
                             .designLine(.body)
                             .padding(.top, 10)
+                            .padding(.bottom, 2)
                     }
                 }
                 .frame(width: DateCalendar.width, alignment: .leading)
