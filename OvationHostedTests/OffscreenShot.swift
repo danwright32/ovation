@@ -83,31 +83,32 @@ enum OffscreenShot {
     /// uses nowhere.
     static let substituteMark = (r: CGFloat(1), g: CGFloat(0), b: CGFloat(1))
 
-    /// Hosts a view in an offscreen window and writes what it drew, as a PNG.
+    private final class NeverKey: HostedWindow {
+        override var canBecomeKey: Bool { false }
+        override var canBecomeMain: Bool { false }
+    }
+
+    static func window(_ size: CGSize) -> HostedWindow {
+        NeverKey(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .closable],
+                 backing: .buffered, defer: false)
+    }
+
     @discardableResult
     static func capture(_ view: some View, size: CGSize, scheme: ColorScheme,
                         pixelsToAPoint: CGFloat? = nil, to url: URL) throws -> Capture {
-        // THE SURFACE AT ITS OWN SIZE, over a window sized backdrop, because that is
-        // how it appears. Hosting it as the whole content stretched it to the window
-        // and measured the host rather than the surface (L472).
         let framed = ZStack {
             Color(nsColor: .windowBackgroundColor)
             view
         }
         .frame(width: size.width, height: size.height)
 
-        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size),
-                              styleMask: [.titled, .closable],
-                              backing: .buffered, defer: false)
+        let window = window(size)
         window.pixelsToAPoint = pixelsToAPoint
         window.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
         window.contentView = NSHostingView(rootView: framed)
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
         window.displayIfNeeded()
-        // One pass of the run loop, so a view that lays itself out asynchronously
-        // (PDFKit does) has finished. It is a wait on the run loop rather than on the
-        // clock.
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         defer { window.close() }
 
