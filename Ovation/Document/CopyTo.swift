@@ -43,7 +43,7 @@ struct CopyTo: Equatable {
 
     private static func address(in text: String) -> String? {
         guard let address = ClientAddresses.oneAddress(in: text),
-              SentFolderMatch.addresses(inHeader: address) == [address] else { return nil }
+              Set(SentFolderMatch.addresses(inHeader: text.lowercased())) == [address] else { return nil }
         let ending = address.drop { $0 != "@" }.dropFirst().split(separator: ".", omittingEmptySubsequences: false)
         return ending.count > 1 && !ending.contains(where: \.isEmpty) ? address : nil
     }

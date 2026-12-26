@@ -171,9 +171,6 @@ final class InvoiceReviewer {
                 subject: subject,
                 message: message,
                 destinationWarning: (try? settings?.get())?.destination.warning,
-                // WHO IT GOES TO, from the same settings the send reads (L64, L455): the
-                // test address when redirected, the client's recipients otherwise, and the
-                // client's where no settings can be read, since Send refuses then anyway.
                 goingTo: (try? settings?.get())?.destination.recipients(forClient: presenter.recipients)
                     ?? presenter.recipients,
                 // HELD STRONGLY, deliberately: the reviewer never holds a review, so this

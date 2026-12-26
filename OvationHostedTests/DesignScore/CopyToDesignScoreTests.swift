@@ -109,6 +109,7 @@ struct CopyToDesignScoreTests {
             let id = try #require(frame["id"] as? String)
             let spec = try Self.spec(id)
             #expect(spec.slot == CGRect(x: 591, y: 249, width: 356, height: try #require(heights[id])), "\(id)")
+            #expect(spec.chromeURL.lastPathComponent == "chrome-\(id).png")
             #expect(spec.window == spec.slot.insetBy(dx: -4, dy: 0), "\(id)")
             #expect(frame["width"] as? Int == Int(spec.chromeSize.width), "\(id)")
             #expect(settled["fixture"] as? String == spec.fixtureURL.lastPathComponent, "\(id)")

@@ -262,6 +262,10 @@ struct CopyToRowTests {
         await hosted.settle()
 
         #expect(hosted.pressed.copied.isEmpty, "a held Return sent the email")
+
+        hosted.press(Self.returnKey)
+        #expect(await RealKey.eventually { hosted.pressed.copied == [[Self.first]] },
+                "a fresh Return did not press Send either, so the check above proves nothing")
     }
 
     @Test("leaving the field with a real Tab adds the address, and leaving it empty brings Add someone back")

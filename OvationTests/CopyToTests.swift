@@ -41,7 +41,8 @@ struct CopyToTests {
     }
 
     @Test("an address is read as every other address in Ovation is, its name and capitals set aside",
-          arguments: ["  Treasurer@CedarHillYO.example ", "Ada Marsh <treasurer@cedarhillyo.example>"])
+          arguments: ["  Treasurer@CedarHillYO.example ", "Ada Marsh <treasurer@cedarhillyo.example>",
+                      "Treasurer@cedarhillyo.example <treasurer@cedarhillyo.example>"])
     func itIsReadAsOthersAre(typed: String) {
         #expect(Self.adding(typed).copied == [Self.second])
     }
@@ -69,6 +70,8 @@ struct CopyToTests {
                       "treasurer@.example", "treasurer@cedarhillyo.", "treasurer@cedar..example",
                       "treasurer @cedarhillyo.example", "a@b@cedarhillyo.example",
                       "bookkeeper@cedarhillyo.example, treasurer@cedarhillyo.example",
+                      "Ada Marsh <bookkeeper@cedarhillyo.example>, Bo Lane <treasurer@cedarhillyo.example>",
+                      "bookkeeper@cedarhillyo.example; Bo Lane <treasurer@cedarhillyo.example>",
                       "a,treasurer@cedarhillyo.example", "a;treasurer@cedarhillyo.example",
                       "(a)treasurer@cedarhillyo.example", "\"treasurer@cedarhillyo.example"])
     func whatCannotBeReadStays(typed: String) {

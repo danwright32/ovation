@@ -239,12 +239,6 @@ extension OvationSchemaV22 {
             return mainAddress
         }
 
-        /// EVERY recipient an invoice goes to, which is usually one and is sometimes
-        /// several. Empty where the value cannot be sent to at all, so a caller
-        /// cannot send to a subset of a broken value by accident.
-        ///
-        /// This is what the review screen renders, because what a person approves
-        /// must include who it goes to (L64).
         var recipientsForInvoices: [String] {
             guard let value = emailForInvoices, Client.problem(with: value) == nil else { return [] }
             return Client.addresses(in: value)
