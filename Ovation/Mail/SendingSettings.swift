@@ -150,7 +150,6 @@ enum SendDestination: Equatable, Sendable {
     /// Sends go to the client's own recipients.
     case clients
 
-    /// Who a send to this client actually goes to.
     func recipients(forClient client: [String]) -> [String] {
         switch self {
         case .testAddress(let address): return [address]

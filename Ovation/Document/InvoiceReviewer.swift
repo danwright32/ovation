@@ -432,7 +432,6 @@ final class InvoiceReview: Identifiable {
     var message: String
     /// What the sheet says when the send will not reach the client, or nil.
     let destinationWarning: String?
-    /// Where the message will actually go, which the sheet lists (L64).
     let goingTo: [String]
     var copyTo = CopyTo()
     private(set) var approvedCopied: [String] = []

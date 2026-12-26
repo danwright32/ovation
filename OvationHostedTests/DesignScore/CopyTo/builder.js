@@ -1,4 +1,3 @@
-// ovation#1231, round 2: the row Dan chose in round 1, in each of its states.
 var F = window.DESIGN_FIXTURE;
 function el(tag, cls, text) {
   var e = document.createElement(tag);
