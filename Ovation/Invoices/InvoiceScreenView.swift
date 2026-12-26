@@ -24,6 +24,7 @@
 // rare actions, and recording a payment. Each has
 // its own issue and each arrives as a control when it arrives at all. A word
 // that looks pressable and is not is the defect this screen must not ship.
+import Combine
 import SwiftData
 import SwiftUI
 
@@ -68,9 +69,6 @@ struct InvoiceScreenView: View {
     /// is about to be asked for that it does not answer.
     var forgetRefusal: ((WritableKeyPath<Waiting, PanelAnswer>) -> Void)?
 
-    /// Which empty time fields Dan has asked to fill in. Local to the screen and
-    /// deliberately not stored: it is a state of this viewing, and reopening the
-    /// invoice should show the word again rather than a picker over nothing.
     @State private var revealed: Set<String> = []
 
     /// Why the last write was refused, or nil. Shown in the head, beside the times
@@ -114,19 +112,8 @@ struct InvoiceScreenView: View {
     /// when given nothing. Nil where the caller has nowhere to put it, in which
     /// case the figure is still drawn and the controls are not (L651).
     var setDiscount: ((Discount?) -> Void)?
-    /// How many discount writes have FINISHED, saved or refused, counted by the
-    /// shell. The field is refilled from the store each time it moves, because a
-    /// refused write changes nothing the store's own reseed can see, and the field
-    /// would otherwise keep a value the invoice does not carry (L415, ovation#495).
     var discountSettled = 0
 
-    /// What is in the discount's value field, and which unit it is in.
-    ///
-    /// THE TYPING IS THIS SCREEN'S AND THE VALUE IS THE STORE'S. The field holds
-    /// what is being typed, and every time the store's answer changes it is
-    /// seeded again from that answer, so a committed value comes back in its
-    /// canonical form and nothing typed is silently kept over what was saved
-    /// (L646, L14).
     @State private var discountTyped = ""
     @State private var discountIsPercent = true
     @State private var discountGiven: InvoiceScreenPresenter.DiscountEdit?
@@ -288,6 +275,8 @@ struct InvoiceScreenView: View {
     static let markUnsent = "Mark unsent"
     var markUnsent: (() -> Void)?
     var now: (() -> Date)?
+    var leaving: PassthroughSubject<Void, Never>?
+    private static let nobodyLeaves = PassthroughSubject<Void, Never>()
 
     /// The written line whose panel is open, and the shoot whose date panel is.
     /// The screen's own, since each is this viewing's and writes nothing until Save.
@@ -418,6 +407,7 @@ struct InvoiceScreenView: View {
             if gone { discountGiven = nil }
         }
         .onDisappear(perform: saveWhatIsTyped)
+        .onReceive(leaving ?? Self.nobodyLeaves, perform: saveWhatIsTyped)
         .ovationAppearance()
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
@@ -1408,7 +1398,7 @@ struct InvoiceScreenView: View {
 
     private func saveWhatIsTyped() {
         if offersALine { commitLine() }
-        commitDiscount()
+        if discountShown.holdsReview == nil { commitDiscount() }
     }
 
     private func onceTyped(_ goOn: () -> Void) {
@@ -1781,13 +1771,6 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// THE WORD IS DRAWN QUIET AND UNPRESSABLE WHEN IT CANNOT BE PRESSED, rather
-    /// than pressable with nothing behind it. It is the honest option ovation#450
-    /// names: the foot says what is needed without offering to do it.
-    ///
-    /// AND IT IS `ActionWord`, THE ONE COMPONENT, rather than the copy that used
-    /// to be here. There were two of these, this and the list's action, and a
-    /// second hand rolled one is what ovation#450's own guard now refuses (L613).
     /// ovation#548. The word beside the main action, `Remind` or `Send a copy`, in
     /// the design record's `.actsecond` treatment: a quiet word, not the underlined
     /// one, which is reserved for the action the foot is for (ovation#450).

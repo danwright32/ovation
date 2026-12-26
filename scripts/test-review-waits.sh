@@ -96,7 +96,11 @@ faulted "a wait nothing goes through under the name the check knows" "$RENAMED"
 SHELLLESS="$(stage shellless)"
 rm "$SHELLLESS/Ovation/Roster/ShellView.swift"
 faulted "a tree with no shell in it" "$SHELLLESS"
-faulted "a tree with no app in it" "$WORK/no-such-tree"
+APPLESS="$(stage appless)"
+rm -r "$APPLESS/Ovation"
+OUT="$(scan "$APPLESS")"; ST=$?
+check "a tree with no app in it is a fault that says so, never a pass" \
+    "$ST $(grep -c '^CHECK FAULT: there is no folder Ovation to read' <<< "$OUT")" "4 1"
 
 BARE="$(stage bare)"
 sed 's/changesBeingSaved.save(on: invoice) {/Task {/' "$BARE/Ovation/Roster/ShellView.swift" > "$WORK/bare.swift"

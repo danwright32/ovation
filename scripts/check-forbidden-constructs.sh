@@ -461,7 +461,7 @@ RULES = (
     },
     {
         "name": "a platform tooltip on the invoice screen",
-        "tokens": (".help(", "toolTip"),
+        "tokens": (".help(", "toolTip", "addToolTip", "setToolTip"),
         "under": "Invoices/",
         "because": (
             "ovation#1185: why a word on the invoice screen cannot be pressed is said in "

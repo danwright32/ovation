@@ -6,7 +6,9 @@ import os
 import re
 import sys
 
-ROOT = os.environ.get("OVATION_REPO_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from repo_root import ROOT  # noqa: E402
+
 SCORES = os.path.join(ROOT, "OvationHostedTests", "DesignScore")
 SHARED = os.path.join("ChromePicture", "window-corner.mjs")
 SCRIPT = re.compile(r"\.[cm]js$|^chrome-picture\.")

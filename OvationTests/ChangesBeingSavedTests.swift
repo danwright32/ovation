@@ -1,6 +1,5 @@
 import SwiftData
 import Testing
-@testable import Ovation
 
 @MainActor
 @Suite(.timeLimit(.minutes(1)))
@@ -78,6 +77,37 @@ struct ChangesBeingSavedTests {
         #expect(await changes.refusal(on: first, after: counted) == nil)
         changes.save(on: first) { "the third was refused" }
         #expect(await changes.refusal(on: first, after: counted) == "the third was refused")
+    }
+
+    @Test("a refusal that lands while a press is down is told to that press, once, and one told before it began is not")
+    func aPressReadsWhatWasRefusedSinceItBegan() async {
+        let changes = ChangesBeingSaved()
+        changes.save(on: first) { "refused before" }
+        await changes.allSaved()
+        changes.aPressBegins()
+        #expect(await changes.refusal(on: first, after: changes.savedAsThePressBegan(on: first)) == nil)
+
+        changes.save(on: first) { "refused while it was down" }
+        changes.save(on: second) { "refused on another invoice" }
+        await changes.allSaved()
+
+        #expect(await changes.refusal(on: first, after: changes.savedAsThePressBegan(on: first)) == "refused while it was down")
+        #expect(await changes.refusal(on: first, after: changes.savedAsThePressBegan(on: first)) == nil)
+        #expect(await changes.refusal(on: second, after: changes.savedAsThePressBegan(on: second)) == "refused on another invoice")
+    }
+
+    @Test("nothing is saved onto an invoice once it is deleted, and another invoice is still saved")
+    func nothingIsSavedOntoADeletedInvoice() async {
+        let changes = ChangesBeingSaved()
+        var saved: [String] = []
+        changes.wasDeleted(first)
+        changes.save(on: first) { saved.append("first"); return "there is no such invoice" }
+        changes.save(on: second) { saved.append("second"); return nil }
+        await changes.allSaved()
+
+        #expect(saved == ["second"])
+        #expect(changes.made(on: first) == 0)
+        #expect(!changes.wereRefused(after: [:]))
     }
 
     @Test("a change made while another is waited for is waited for too, and the count of changes made is never set back")

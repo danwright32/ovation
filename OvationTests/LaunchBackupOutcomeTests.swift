@@ -72,16 +72,9 @@ struct LaunchBackupOutcomeTests {
         #expect(moreBytes > base + .seconds(10))
     }
 
-    /// SEVEN YEARS OF RECEIPTS, the size BackupCostTests measures at (4,000
-    /// documents), at a generous 250KB each, must be given at least ten times what
-    /// that measurement took on this Mac, so a slower disk or a busy launch is
-    /// still inside it.
     @Test("seven years of documents is given at least ten times its measured cost")
     func sevenYearsHasHeadroom() {
         let sevenYears = LaunchBackupOutcome.deadline(for: .init(files: 4_000, bytes: 1_000_000_000))
-        // Measured on this Mac: 1,000 files of 300KB copied, hashed and re-read in
-        // 0.75s (2026-09-26), and 4,000 of 40KB backed up in 3.07s (2026-09-08,
-        // BackupCostTests). About 5.5s for this.
         #expect(sevenYears >= .seconds(55))
     }
 
