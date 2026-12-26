@@ -163,7 +163,7 @@ struct ReviewSheetViewTests {
                 "\(floor - send.upperBound) points below Send, and the design's \(below)")
     }
 
-    @Test("each field's label stands the design's room above what is under it: the recipients, the subject and the message")
+    @Test("each field's label stands the design's room above what is under it: the recipients, Add someone, the subject and the message")
     func theLabelsStandTheDesignsRoom() async throws {
         let drawn = try await Self.drawn(redirected: false, dueToday: false)
         let rail = try drawn.marks(from: 423, to: 600, by: 40, startingAt: 60)
@@ -172,9 +172,12 @@ struct ReviewSheetViewTests {
         let box = try #require(try drawn.marks(in: underMessage, by: 5).last, "no message box was drawn")
         let half: CGFloat = 0.5
         let address = try Self.box(of: "booker@example.com", in: .figureDetail, inkedAt: rail[1])
+        let addSomeone = try Self.box(of: "Add someone", in: .detail, inkedAt: rail[3])
         let subject = try Self.box(of: drawn.review.subject, in: .row, inkedAt: rail[5])
         let designs = try Self.designs(/\.rs-lab \{ [^}]*margin-bottom: (\d+)px;/)
-        for (words, mark, under) in [("Going to", rail[0], address.lowerBound), ("Subject", rail[4], subject.lowerBound),
+        for (words, mark, under) in [("Going to", rail[0], address.lowerBound),
+                                     ("Copy to", rail[2], addSomeone.lowerBound - CopyToRow.aboveAddSomeone),
+                                     ("Subject", rail[4], subject.lowerBound),
                                      ("Message", rail[6], box.lowerBound + half)] {
             let label = try Self.box(of: words.uppercased(), in: .label, inkedAt: mark)
             #expect(abs(under - label.upperBound - designs) <= 0.6,

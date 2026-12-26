@@ -102,10 +102,10 @@ enum OffscreenShot {
         window.contentView = NSHostingView(rootView: framed)
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
+        defer { window.close() }
         if let scrollBars { try window.show(scrollBars) }
         window.displayIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        defer { window.close() }
 
         guard let content = window.contentView,
               let bitmap = bitmap(for: content, pixelsToAPoint: pixelsToAPoint) else {

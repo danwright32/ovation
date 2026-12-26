@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CopyToRow: View {
     static let below: CGFloat = 6
+    static let aboveAddSomeone: CGFloat = 3
     static let line: CGFloat = 20
     static let ringWidth: CGFloat = 2
     static let ringOutset: CGFloat = 2
@@ -23,7 +24,7 @@ struct CopyToRow: View {
                         .buttonStyle(WholeTarget(Rectangle()))
                         .typeFace(.detail)
                         .foregroundStyle(OvationPalette.soft)
-                        .padding(.top, 3)
+                        .padding(.top, Self.aboveAddSomeone)
                         .padding(.bottom, 1)
                 } else {
                     field
