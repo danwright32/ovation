@@ -33,6 +33,8 @@ struct ReviewMessage: View {
 }
 
 struct ReviewMessageField: View {
+    static let written = "the written message"
+
     @Bindable var review: InvoiceReview
     @State private var shown: CGFloat = 0
 
@@ -53,6 +55,7 @@ struct ReviewMessageField: View {
                     .padding(.horizontal, ReviewMessage.inset)
                     .padding(.top, 10)
                     .padding(.bottom, 9)
+                    .id(Self.written)
                 ReviewSignaturePlace(review: review)
                     .layoutPriority(1)
             }
@@ -118,10 +121,10 @@ struct ReviewOutcome: View {
                 EverySecond {
                     said("Sending through Gmail, \(review.secondsSending ?? 0)s")
                 }
-            case .sent(let at, let to, let notRecorded):
+            case .sent(let at, let to, let copied, let notRecorded):
                 let time = at.formatted(date: .omitted, time: .shortened)
                 big(review.sentHeading)
-                said(review.sentLine(time: time, to: to))
+                said(review.sentLine(time: time, to: to, copied: copied))
                 if let notRecorded { said(notRecorded) }
                 ways {
                     Button("Done", action: close)

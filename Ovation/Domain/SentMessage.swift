@@ -68,13 +68,14 @@ enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
     case danSaidSo = "dan-said-so"
 }
 
-extension OvationSchemaV21 {
+extension OvationSchemaV22 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
         var kind: SentMessageKind = SentMessageKind.invoice
         /// The addresses the message went to, as it left.
         var recipients: [String] = []
+        var copied: [String] = []
         /// When Gmail accepted it, and the day that was. A message `establishedBy`
         /// `.danSaidSo` holds when its send began instead, because nothing says when
         /// Gmail accepted it.
@@ -127,11 +128,12 @@ extension OvationSchemaV21 {
 
         /// `gmailMessageID`, `document` and `figures` HAVE NO DEFAULT, so a sender
         /// cannot forget them and record a message that silently kept nothing.
-        init(kind: SentMessageKind, recipients: [String], sentAt: Date, subject: String?,
+        init(kind: SentMessageKind, recipients: [String], copied: [String] = [], sentAt: Date, subject: String?,
              gmailThreadID: String?, messageID: String?, gmailMessageID: String?,
              document: DocumentReference?, figures: SentFigures?) {
             self.kind = kind
             self.recipients = recipients
+            self.copied = copied
             self.sentAt = sentAt
             self.sentOn = .stamping(sentAt)
             self.subject = subject
@@ -173,10 +175,10 @@ extension SentMessage {
 
     /// A reminder or a copy about to be handed to Gmail, written before it is
     /// (ovation#1150), naming the PDF it carries. `since` is when the send began.
-    static func awaitingGmail(_ kind: SentMessageKind, to recipients: [String], since: Date,
+    static func awaitingGmail(_ kind: SentMessageKind, to recipients: [String], copied: [String] = [], since: Date,
                               subject: String, threadAskedFor: String?,
                               document: DocumentReference, figures: SentFigures) -> SentMessage {
-        let row = SentMessage(kind: kind, recipients: recipients, sentAt: since, subject: subject,
+        let row = SentMessage(kind: kind, recipients: recipients, copied: copied, sentAt: since, subject: subject,
                               gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                               document: document, figures: figures)
         row.unconfirmedSince = since
@@ -185,6 +187,8 @@ extension SentMessage {
     }
 
     /// Whether this message is known to have gone.
+    var everyoneItWentTo: [String] { recipients + copied }
+
     var isConfirmed: Bool { unconfirmedSince == nil }
 
     var holdsNoIdentity: Bool { gmailMessageID == nil && messageID == nil }
@@ -272,4 +276,4 @@ enum SentMessages {
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV21.SentMessage
+typealias SentMessage = OvationSchemaV22.SentMessage

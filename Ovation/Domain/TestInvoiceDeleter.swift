@@ -159,11 +159,11 @@ extension Invoice {
         let own = whose?.ownAddresses ?? ClientAddresses(fields: [])
         for message in everySentMessageRow {
             if message.recipients.isEmpty { return .sendNamesNoRecipient }
-            if own.areAmong(message.recipients) { return .reachedTheClient }
+            if own.areAmong(message.everyoneItWentTo) { return .reachedTheClient }
         }
         for answer in unsentAnswers {
             if answer.destination.isEmpty { return .unsentSendNamesNoRecipient }
-            if own.areAmong(answer.destination) { return .unsentSendWasToTheClient }
+            if own.areAmong(answer.everyoneItWentTo) { return .unsentSendWasToTheClient }
         }
         switch sentStatus {
         case .notSent, .sent(route: .ovationSentIt, at: _): break

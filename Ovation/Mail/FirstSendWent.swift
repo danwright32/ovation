@@ -35,7 +35,8 @@ extension Invoice {
 
     func answer(clearing attempt: SendAttempt) -> UnsentAnswer? {
         unsentAnswers.first {
-            $0.send == .invoice && $0.startedAt == attempt.startedAt && $0.destination == attempt.destination
+            $0.send == .invoice && $0.startedAt == attempt.startedAt
+                && $0.destination == attempt.destination && $0.copied == attempt.copied
         }
     }
 

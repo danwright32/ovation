@@ -101,10 +101,12 @@ struct SendAttempt: Equatable, Hashable, Codable, Sendable {
     private let relativePath: String?
     private let sha256: String?
     private let byteCount: Int?
+    private let copiedTo: [String]?
 
-    init(destination: [String], wasRedirected: Bool, renderSHA256: String, startedAt: Date,
+    init(destination: [String], copied: [String] = [], wasRedirected: Bool, renderSHA256: String, startedAt: Date,
          document: DocumentReference?) {
         self.destination = destination
+        copiedTo = copied.isEmpty ? nil : copied
         self.wasRedirected = wasRedirected
         self.renderSHA256 = renderSHA256
         self.startedAt = startedAt
@@ -112,6 +114,9 @@ struct SendAttempt: Equatable, Hashable, Codable, Sendable {
         sha256 = document?.sha256
         byteCount = document?.byteCount
     }
+
+    var copied: [String] { copiedTo ?? [] }
+    var everyoneItWentTo: [String] { destination + copied }
 
     /// The PDF kept for this send, nil on an attempt written before schema version
     /// 11 (ovation#949).

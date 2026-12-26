@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct ReviewFoot: View {
@@ -13,9 +14,12 @@ struct ReviewFoot: View {
                 .padding(.leading, Self.inset - QuietButton.side)
             Spacer(minLength: 0)
             if let review {
-                Button("Send") { Task { await review.send() } }
+                Button("Send") {
+                    guard !Self.isAKeyHeldDown(NSApp.currentEvent) else { return }
+                    Task { await review.send() }
+                }
                     .buttonStyle(FilledButton())
-                    .keyboardShortcut(.defaultAction)
+                    .keyboardShortcut(review.copyTo.typed == nil ? KeyboardShortcut.defaultAction : nil)
                     .disabled(review.whySendIsWaiting != nil)
                     .help(review.whySendIsWaiting ?? "")
                     .padding(.trailing, Self.inset)
@@ -23,6 +27,11 @@ struct ReviewFoot: View {
         }
         .padding(.vertical, 12)
         .background(OvationPalette.chrome)
+    }
+
+    private static func isAKeyHeldDown(_ event: NSEvent?) -> Bool {
+        guard let event, event.type == .keyDown else { return false }
+        return event.isARepeat
     }
 }
 

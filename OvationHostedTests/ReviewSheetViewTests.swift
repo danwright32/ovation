@@ -167,15 +167,15 @@ struct ReviewSheetViewTests {
     func theLabelsStandTheDesignsRoom() async throws {
         let drawn = try await Self.drawn(redirected: false, dueToday: false)
         let rail = try drawn.marks(from: 423, to: 600, by: 40, startingAt: 60)
-        try #require(rail.count >= 5, "the rail holds \(rail)")
-        let underMessage = CGRect(x: 440, y: rail[4].upperBound.rounded(.up) + 1, width: 160, height: 12)
+        try #require(rail.count >= 7, "the rail holds \(rail)")
+        let underMessage = CGRect(x: 440, y: rail[6].upperBound.rounded(.up) + 1, width: 160, height: 12)
         let box = try #require(try drawn.marks(in: underMessage, by: 5).last, "no message box was drawn")
         let half: CGFloat = 0.5
         let address = try Self.box(of: "booker@example.com", in: .figureDetail, inkedAt: rail[1])
-        let subject = try Self.box(of: drawn.review.subject, in: .row, inkedAt: rail[3])
+        let subject = try Self.box(of: drawn.review.subject, in: .row, inkedAt: rail[5])
         let designs = try Self.designs(/\.rs-lab \{ [^}]*margin-bottom: (\d+)px;/)
-        for (words, mark, under) in [("Going to", rail[0], address.lowerBound), ("Subject", rail[2], subject.lowerBound),
-                                     ("Message", rail[4], box.lowerBound + half)] {
+        for (words, mark, under) in [("Going to", rail[0], address.lowerBound), ("Subject", rail[4], subject.lowerBound),
+                                     ("Message", rail[6], box.lowerBound + half)] {
             let label = try Self.box(of: words.uppercased(), in: .label, inkedAt: mark)
             #expect(abs(under - label.upperBound - designs) <= 0.6,
                     "\(under - label.upperBound) points under \(words), and the design's \(designs)")
@@ -190,7 +190,8 @@ struct ReviewSheetViewTests {
         let size = CGSize(width: ReviewSheet.size.width, height: ReviewSheet.smallestHeight)
 
         func marks(in region: CGRect, by levels: Int) throws -> [ClosedRange<CGFloat>] {
-            try DesignLineTests.marks(in: region, of: ReviewSheet(presenter: review.presenter, review: review, close: {}),
+            try DesignLineTests.marks(in: region, of: ReviewSheet(presenter: review.presenter, review: review, close: {})
+                                        .background(OvationPalette.background),
                                       size: size, by: levels)
         }
 

@@ -57,7 +57,8 @@ actor InvoiceSender {
     /// Nothing in the app passes it.
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String], foundNotRecorded: @escaping SendFound,
+              approvedRecipients: [String], copying: [String] = [], approvedCopied: [String] = [],
+              foundNotRecorded: @escaping SendFound,
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               beforeSavingAttempt: (@Sendable () async -> Void)? = nil) async -> InvoiceSendOutcome {
@@ -65,6 +66,7 @@ actor InvoiceSender {
         if let underWay { await SendsUnderWay.shared.began(underWay) }
         let outcome = await sendOnce(invoiceID, render: render, message: message, settings: settings, footer: footer,
                                      launch: launch, approvedRecipients: approvedRecipients,
+                                     copying: copying, approvedCopied: approvedCopied,
                                      foundNotRecorded: foundNotRecorded, through: route, keepingIn: documentsRoot,
                                      clock: clock, beforeSavingAttempt: beforeSavingAttempt)
         if let underWay { await SendsUnderWay.shared.ended(underWay) }
@@ -73,7 +75,8 @@ actor InvoiceSender {
 
     private func sendOnce(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, message: String,
               settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String], foundNotRecorded: @escaping SendFound,
+              approvedRecipients: [String], copying: [String], approvedCopied: [String],
+              foundNotRecorded: @escaping SendFound,
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               beforeSavingAttempt: (@Sendable () async -> Void)?) async -> InvoiceSendOutcome {
@@ -124,13 +127,14 @@ actor InvoiceSender {
             }
             guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
                                                   mimeType: "application/pdf", data: render.bytes),
-                  let mail = OutgoingMail(to: recipients,
+                  let mail = OutgoingMail(to: recipients, cc: settings.destination.copied(copying),
                                           subject: InvoiceMail.subject(number: number,
                                                                        shoots: invoice.shootNamesInOrder),
                                           body: message, attachments: [attachment])
             else {
                 return .refused("The message could not be put together, so nothing was sent.")
             }
+            guard mail.cc == approvedCopied else { return .refused(InvoiceMail.recipientsChanged) }
             do {
                 let size = try sender.measure(mail)
                 guard size.fits else {
@@ -164,7 +168,7 @@ actor InvoiceSender {
             // RECORDED THROUGH THE INVOICE, so the attempt also records the tax status
             // the render was taken under (ovation#482, PRD 51j1): what went out is what
             // it says, whatever the client's page later corrects.
-            let attempt = SendAttempt(destination: recipients,
+            let attempt = SendAttempt(destination: recipients, copied: mail.cc,
                                       wasRedirected: settings.destination.isRedirected,
                                       renderSHA256: render.sha256,
                                       startedAt: clock(), document: kept)
@@ -229,7 +233,8 @@ actor InvoiceSender {
 
             let sentAt = clock()
             return await accepted(invoiceID, attempt, at: sentAt, to: recipients,
-                                  recording: Self.message(.invoice, to: recipients, at: sentAt, subject: mail.subject,
+                                  recording: Self.message(.invoice, to: recipients, copied: mail.cc, at: sentAt,
+                                                  subject: mail.subject,
                                                   receipt: receipt, kept: kept, figures: render.figures))
         }
     }
@@ -242,11 +247,11 @@ actor InvoiceSender {
     /// REPORTED THEM (L127): a degraded one is nil, never the empty stand in the
     /// receipt carries, because a thread id of "" would be replied onto. It names the
     /// PDF kept before the call and the figures that page said.
-    static func message(_ kind: SentMessageKind, to recipients: [String], at sentAt: Date,
+    static func message(_ kind: SentMessageKind, to recipients: [String], copied: [String], at sentAt: Date,
                                 subject: String, receipt: SentReceipt,
                                 kept: DocumentReference, figures: SentFigures) -> SentMessage {
         let reported = reported(receipt)
-        return SentMessage(kind: kind, recipients: recipients, sentAt: sentAt, subject: subject,
+        return SentMessage(kind: kind, recipients: recipients, copied: copied, sentAt: sentAt, subject: subject,
                            gmailThreadID: reported.thread, messageID: reported.messageID,
                            gmailMessageID: reported.gmailMessageID, document: kept, figures: figures)
     }
@@ -276,7 +281,8 @@ actor InvoiceSender {
     func resend(_ invoiceID: PersistentIdentifier, as kind: InvoiceMailKind, render: RenderedInvoice,
                 message: String, settings: SendingSettings, footer: InvoiceFooter,
                 launch: LaunchCutoff,
-                approvedRecipients: [String], kindHasPassed: Bool,
+                approvedRecipients: [String], copying: [String] = [], approvedCopied: [String] = [],
+                kindHasPassed: Bool,
                 through route: SendingRoute,
                 keepingIn documentsRoot: URL?,
                 clock: @Sendable () -> Date,
@@ -316,7 +322,7 @@ actor InvoiceSender {
             let thread = Self.threading(kind, onto: invoice.messageOfTheVersionHeld)
             guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
                                                   mimeType: "application/pdf", data: render.bytes),
-                  let mail = OutgoingMail(to: recipients,
+                  let mail = OutgoingMail(to: recipients, cc: settings.destination.copied(copying),
                                           subject: kind.subject(number: number,
                                                                 shoots: invoice.shootNamesInOrder,
                                                                 onto: invoice.messageOfTheVersionHeld),
@@ -326,6 +332,7 @@ actor InvoiceSender {
             else {
                 return .refused("The message could not be put together, so nothing was sent.")
             }
+            guard mail.cc == approvedCopied else { return .refused(InvoiceMail.recipientsChanged) }
             do {
                 let size = try sender.measure(mail)
                 guard size.fits else {
@@ -365,7 +372,8 @@ actor InvoiceSender {
                         guard let written = try Self.invoice(invoiceID, in: context) else {
                             throw RecordNotWritten.removed
                         }
-                        let row = SentMessage.awaitingGmail(SentMessageKind(kind), to: recipients, since: begunAt,
+                        let row = SentMessage.awaitingGmail(SentMessageKind(kind), to: recipients,
+                                                            copied: mail.cc, since: begunAt,
                                                             subject: mail.subject, threadAskedFor: thread?.threadId,
                                                             document: kept, figures: render.figures)
                         context.insert(row)
@@ -424,19 +432,19 @@ actor InvoiceSender {
                     return {}
                 }
             } catch RecordNotWritten.unreadable(let error) {
-                return .sent(at: sentAt, to: recipients,
+                return .sent(at: sentAt, to: recipients, copied: mail.cc,
                              notRecorded: InvoiceMail.notRecordedYet(
                                 kind.noun, "Ovation could not read the invoice back: \(error.localizedDescription)",
                                 isLookedFor: isLookedFor()))
             } catch RecordNotWritten.removed {
-                return .sent(at: sentAt, to: recipients,
+                return .sent(at: sentAt, to: recipients, copied: mail.cc,
                              notRecorded: InvoiceMail.notRecorded(kind.noun, "the invoice was removed while it was going"))
             } catch {
-                return .sent(at: sentAt, to: recipients,
+                return .sent(at: sentAt, to: recipients, copied: mail.cc,
                              notRecorded: InvoiceMail.notRecordedYet(kind.noun, error.localizedDescription,
                                                                      isLookedFor: isLookedFor()))
             }
-            return .sent(at: sentAt, to: recipients)
+            return .sent(at: sentAt, to: recipients, copied: mail.cc)
         }
     }
 
@@ -505,7 +513,7 @@ actor InvoiceSender {
                 message.invoice = invoice
                 return {}
             }
-            return .sent(at: sentAt, to: recipients)
+            return .sent(at: sentAt, to: recipients, copied: attempt.copied)
         } catch {
             return Self.answerNotRecorded(error)
         }
@@ -576,7 +584,7 @@ struct SendingRoute: Sendable {
 enum InvoiceSendOutcome: Equatable, Sendable {
     /// It went. `notRecorded` says why the history does not show it, now or for good,
     /// where a message went and its record could not be saved (ovation#596).
-    case sent(at: Date, to: [String], notRecorded: String? = nil)
+    case sent(at: Date, to: [String], copied: [String] = [], notRecorded: String? = nil)
     /// Nothing was sent, and the invoice is still a draft.
     case refused(String)
     /// It may have gone. The invoice is left attempting.
@@ -631,9 +639,9 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     /// What the sheet says once Gmail accepted. It names no invoice number, which the
     /// first send's line does ("recorded against invoice N"), because a reminder
     /// issues nothing; it is recorded in the invoice's history instead (ovation#596).
-    func sentLine(time: String, to recipients: [String]) -> String {
+    func sentLine(time: String, to recipients: [String], copied: [String] = []) -> String {
         let heading = self == .reminder ? "Reminder" : "Copy"
-        return "\(heading) sent at \(time) to \(recipients.joined(separator: ", "))."
+        return "\(heading) sent at \(time) \(InvoiceMail.whoItWentTo(recipients, copied: copied))."
     }
 
     /// What the sheet's outcome is headed once Gmail accepted.
@@ -703,8 +711,13 @@ enum InvoiceMail {
 
     /// What the sheet says once Gmail accepted. Built as a String, because a SwiftUI
     /// Text interpolating an integer groups it, and "invoice 1,123" names nothing issued.
-    static func sentLine(time: String, to recipients: [String], number: Int64) -> String {
-        "Sent at \(time) to \(recipients.joined(separator: ", ")), and recorded against invoice \(String(number))."
+    static func whoItWentTo(_ recipients: [String], copied: [String]) -> String {
+        [("to", recipients), ("copied to", copied)].filter { !$0.1.isEmpty }
+            .map { "\($0) \($1.joined(separator: ", "))" }.joined(separator: ", ")
+    }
+
+    static func sentLine(time: String, to recipients: [String], copied: [String] = [], number: Int64) -> String {
+        "Sent at \(time) \(whoItWentTo(recipients, copied: copied)), and recorded against invoice \(String(number))."
     }
 
     static let cannotLookYet = "Ovation cannot look for it in Gmail's Sent folder yet. Check Gmail's Sent folder yourself."

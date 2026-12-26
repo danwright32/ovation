@@ -150,15 +150,15 @@ struct ReviewSheetDesignTests {
         #expect(try Self.near(OvationPalette.background, drawn.at(410, 200)), "the fields")
     }
 
-    @Test("a rule stands under Going to and under Subject, across the fields' own width, and none under Message")
+    @Test("a rule stands under Going to, under Copy to and under Subject, across the fields' own width, and none under Message")
     func rulesStandBetweenTheFields() async throws {
         let drawn = try Picture(Self.sheet(try await Self.review()), size: Self.smallest)
         let rule = try Picture.of(OvationPalette.ruleSoft)
         func rules(at x: CGFloat) throws -> [CGFloat] {
-            try stride(from: CGFloat(62), to: 215, by: 0.5).filter { Self.near(try drawn.at(x, $0), rule) }
+            try stride(from: CGFloat(62), to: 282, by: 0.5).filter { Self.near(try drawn.at(x, $0), rule) }
         }
         let left = try rules(at: 424)
-        #expect(left.count == 4, "the rules run at \(left), and two one point rules are four half points")
+        #expect(left.count == 6, "the rules run at \(left), and three one point rules are six half points")
         #expect(try rules(at: 777) == left)
         #expect(try rules(at: 420).isEmpty, "a rule runs past the fields")
     }
@@ -223,9 +223,15 @@ struct ReviewSheetDesignTests {
                 "the message is \(fields.message.whole) tall in a box showing \(fields.message.shown), and nothing says more is below")
     }
 
-    @Test("a line typed at the end of a long message is in view, above the foot, under both bands")
-    func typingALongMessageStaysInView() async throws {
+    @Test("a line typed at the end of a long message is in view, above the foot, under both bands, however many are copied",
+          arguments: [0, 2, 12])
+    func typingALongMessageStaysInView(copied: Int) async throws {
         let review = try await Self.review(redirected: true, dueToday: true)
+        for person in 0..<copied {
+            review.copyTo.addSomeone()
+            review.copyTo.type("person\(person)@example.com")
+            review.finishCopyingTo()
+        }
         review.message += String(repeating: "\nOne more line", count: 30)
         let typed = try Self.scrolled(review) { message in
             message.window?.makeFirstResponder(message)

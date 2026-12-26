@@ -373,23 +373,26 @@ final class InvoiceReviewer {
             outcome = await CorrectionSender(modelContainer: container).send(
                 review.invoiceID, render: render, charging: correcting.charges,
                 correctedOn: correcting.correctedOn, message: review.message, settings: settings,
-                footer: footer, launch: launch, approvedRecipients: review.goingTo, through: route,
+                footer: footer, launch: launch, approvedRecipients: review.goingTo,
+                copying: review.copyTo.copied, approvedCopied: review.approvedCopied, through: route,
                 keepingIn: documentsRoot, clock: clock, saveSettled: saveCorrection)
         } else if let kind = review.kind {
             outcome = await sender.resend(
                 review.invoiceID, as: kind, render: render, message: review.message, settings: settings,
                 footer: footer, launch: launch, approvedRecipients: review.goingTo,
+                copying: review.copyTo.copied, approvedCopied: review.approvedCopied,
                 kindHasPassed: sentMatch.hasPassed(kind.lookedForAs), through: route,
                 keepingIn: documentsRoot, clock: clock, saveRecord: saveRecord)
         } else {
             outcome = await sender.send(
                 review.invoiceID, render: render, message: review.message, settings: settings,
                 footer: footer, launch: launch, approvedRecipients: review.goingTo,
+                copying: review.copyTo.copied, approvedCopied: review.approvedCopied,
                 foundNotRecorded: foundNotRecorded, through: route, keepingIn: documentsRoot, clock: clock)
         }
         switch outcome {
-        case .sent(let at, let to, let notRecorded):
-            review.state = .sent(at: at, to: to, notRecorded: notRecorded)
+        case .sent(let at, let to, let copied, let notRecorded):
+            review.state = .sent(at: at, to: to, copied: copied, notRecorded: notRecorded)
         case .refused(let sentence): review.state = .refused(sentence)
         case .couldNotTell(let sentence): review.state = .couldNotTell(sentence)
         }
@@ -431,6 +434,8 @@ final class InvoiceReview: Identifiable {
     let destinationWarning: String?
     /// Where the message will actually go, which the sheet lists (L64).
     let goingTo: [String]
+    var copyTo = CopyTo()
+    private(set) var approvedCopied: [String] = []
     var state: ReviewSendState = .ready
     /// The signature every email carries under its message (PRD 52i), and where the
     /// asking of Gmail for it has got to.
@@ -490,12 +495,19 @@ final class InvoiceReview: Identifiable {
     /// The one thing Send is waiting on, or nil when it may be pressed.
     var whySendIsWaiting: String? {
         if let whyMessageIsWaiting { return whyMessageIsWaiting }
+        if copyTo.isWaiting { return CopyTo.notAnAddress }
         switch signature {
         case .loading: return InvoiceMail.waitingOnSignature
         case .didNotLoad: return InvoiceMail.signatureDidNotLoad
         case .loaded: return nil
         }
     }
+
+    var whyNobodyCopiedGetsIt: String? {
+        destinationWarning == nil || copyTo.copied.isEmpty ? nil : InvoiceMail.nobodyCopiedOnATest
+    }
+
+    func finishCopyingTo() { copyTo.finish(goingTo: goingTo) }
 
     /// What the sheet says under the signature's bars once the asking has gone on
     /// long enough to look stalled, or nil (PRD 52j).
@@ -511,6 +523,9 @@ final class InvoiceReview: Identifiable {
         // SEND WAITS ON THE SIGNATURE (PRD 52j), one press at a time: a second
         // press arriving during the wait is the first one again, never a second send.
         guard !waitingToSend else { return }
+        finishCopyingTo()
+        guard !copyTo.isWaiting else { return }
+        approvedCopied = destinationWarning == nil ? copyTo.copied : []
         waitingToSend = true
         await signatureSettled()
         waitingToSend = false
@@ -588,12 +603,12 @@ final class InvoiceReview: Identifiable {
 
     /// What the sheet says beneath that heading. A reminder or a copy names no
     /// invoice number, because it issues nothing (ovation#548).
-    func sentLine(time: String, to recipients: [String]) -> String {
+    func sentLine(time: String, to recipients: [String], copied: [String] = []) -> String {
         if correcting != nil {
-            return InvoiceMail.correctionSentLine(time: time, to: recipients, number: number)
+            return InvoiceMail.correctionSentLine(time: time, to: recipients, copied: copied, number: number)
         }
-        return kind.map { $0.sentLine(time: time, to: recipients) }
-            ?? InvoiceMail.sentLine(time: time, to: recipients, number: number)
+        return kind.map { $0.sentLine(time: time, to: recipients, copied: copied) }
+            ?? InvoiceMail.sentLine(time: time, to: recipients, copied: copied, number: number)
     }
 
     func markNotSent() async {
@@ -628,7 +643,7 @@ enum ReviewSendState: Equatable {
     case ready
     case working(since: Date)
     /// `notRecorded` is why the history will not show a reminder or a copy that went.
-    case sent(at: Date, to: [String], notRecorded: String? = nil)
+    case sent(at: Date, to: [String], copied: [String] = [], notRecorded: String? = nil)
     case refused(String)
     case couldNotTell(String)
 }
@@ -664,6 +679,8 @@ struct SenderUnavailable: Error, Equatable {
 }
 
 extension InvoiceMail {
+    static let nobodyCopiedOnATest = "Nobody copied here gets this email while sends go to your test address."
+
     static func message(on page: InvoiceDocument, paidInFull: Bool, shoots: [String],
                         signedBy: String?) -> String {
         let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }

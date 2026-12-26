@@ -39,6 +39,25 @@ struct TestInvoiceDeleterTests {
         #expect(!invoice.isATestInvoice)
     }
 
+    @Test("a send that copied the client makes it a real invoice, and so does one Dan marked unsent that did")
+    func copyingTheClientMakesItReal() throws {
+        let context = ModelContext(try OvationSchema.container(inMemory: true))
+        let copied = Self.invoice(in: context, number: 1_123, sentTo: [[Self.dansOwn]])
+        copied.everySentMessageRow.first?.copied = ["Booker@client.example"]
+        let unsent = Self.invoice(in: context, number: 1_124, sentTo: [[Self.dansOwn]])
+        UnsentAnswer.record(.invoice, clearing: SendAttempt(
+            destination: [Self.dansOwn], copied: ["booker@client.example"], wasRedirected: false, renderSHA256: "0f",
+            startedAt: Self.noon, document: nil), on: unsent, in: context)
+        let elsewhere = Self.invoice(in: context, number: 1_125, sentTo: [[Self.dansOwn]])
+        elsewhere.everySentMessageRow.first?.copied = ["bookkeeper@elsewhere.example"]
+
+        #expect(copied.whyItIsNotATestInvoice == .reachedTheClient)
+        #expect(unsent.whyItIsNotATestInvoice == .unsentSendWasToTheClient)
+        #expect(elsewhere.isATestInvoice)
+        #expect(elsewhere.client?.addressesItsSendsWentToElsewhere(skipping: [Self.dansOwn]) == [],
+                "somebody copied was learned as one of the client's own addresses")
+    }
+
     @Test("one send that included the client, among recipients and sends that did not, makes it real")
     func mixedRecipientsMakeItReal() throws {
         let context = ModelContext(try OvationSchema.container(inMemory: true))

@@ -152,6 +152,7 @@ seen from a still, which is why the file behaves rather than only draws.
 | The recipients | The address and nothing else, unless it is not the person who booked the shoot, and then it names who was passed over. Silent on 30 of 31. |
 | The sending states | The sheet becomes the outcome. The document and the recipients are replaced by one statement and one way onward. Working carries the elapsed seconds. |
 | The warnings | A band across the sheet. The due date being past is information and carries no control; a shared address is a question and carries `That is right`, which stays answered. |
+| Copying somebody | A row under Going to, on every email the sheet sends. Add someone becomes a field in the row, each address added is a line with Remove beside it, and one that cannot be read stays in its field with the reason under it while the Send is grayed. Settled over two rounds on 2026-12-25 as `settled/copy-to.html` (PRD 52l to 52o, ovation#1231). |
 | The message | Editable in place, and an EMPTY one refuses the send: the reason is said under the message, the Send is greyed, and the greyed control carries what it is waiting for. |
 
 ### The preview is the attachment, and that is a requirement rather than a rendering detail
