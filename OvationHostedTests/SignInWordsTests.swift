@@ -178,6 +178,33 @@ struct SignInWordsTests {
         await stage.leave()
     }
 
+    @Test("the list of everything open closes once nothing is past the two lines, and stays closed when a third comes back")
+    func theListClosesWithItsWord() async throws {
+        let problems = Self.signedOutStore()
+        func raise(_ kind: ProblemKind) {
+            _ = problems.raise(kind: kind, subject: nil, sentence: kind.rawValue,
+                               now: Date(timeIntervalSinceReferenceDate: 2), ifOpenAndRead: .showAgain)
+        }
+        raise(.backupsAreStale)
+        raise(.gmailNotReached)
+        let presenter = ShellPresenter(selected: .invoices, rosterHasWork: { false })
+        let view = ShellView(shell: presenter, roster: RosterPresenter(clients: [], write: { _, _ in }),
+                             problems: problems, now: Date.init, signIn: SignInStage().signIn)
+        let window = RealClick.host(view, size: CGSize(width: OvationWindow.minimumWidth,
+                                                       height: OvationWindow.minimumHeight))
+        func listIsUp() -> Bool { NSApp.windows.contains { $0.isVisible && $0.parent === window } }
+        presenter.readEverything()
+        #expect(await RealKey.eventually { listIsUp() }, "the list never opened, so nothing below was measured")
+
+        _ = problems.resolve(ProblemKind.gmailNotReached.rawValue, because: "read",
+                             now: Date(timeIntervalSinceReferenceDate: 3))
+        #expect(await RealKey.eventually { !presenter.readingEverything }, "the list is still asked for with nothing to open it from")
+        raise(.gmailNotReached)
+        #expect(await RealKey.eventually { problems.open.count == 3 && !listIsUp() })
+        #expect(!presenter.readingEverything)
+        withExtendedLifetime(window) {}
+    }
+
     @Test("an open panel follows its entry to Gmail not reached, and each change is said to VoiceOver")
     func thePanelFollowsAndEachChangeIsSaid() async throws {
         @MainActor final class Heard { var said: [String] = [] }

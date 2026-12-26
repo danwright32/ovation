@@ -30,7 +30,8 @@ struct SignedOutOfGmailTests {
 
         init(signedInReads mailbox: any GmailMailboxReading = FakeMailbox(ids: [], messages: [:]),
              access: SentFolderMailbox = .notSignedIn, waiting: Bool = true,
-             recorder: (any SentFolderRecording)? = nil, connection: HeldConnection = HeldConnection()) throws {
+             recorder: (any SentFolderRecording)? = nil, connection: HeldConnection = HeldConnection(),
+             launchedAt: Date? = nil) throws {
             container = try OvationSchema.container(inMemory: true)
             if waiting { _ = try Fixture.add(SignedOutOfGmailTests.lost, to: container) }
             self.access = access
@@ -40,7 +41,7 @@ struct SignedOutOfGmailTests {
                                     mailbox: { [weak self] in self?.access ?? .doesNotReachGmail },
                                     problems: problems, now: { [weak self] in self?.moment ?? Fixture.anHourOn },
                                     hasPassed: { [weak self] in self?.passed.contains($0) == true },
-                                    signingInWith: { connection }, sleep: { _ in throw CancellationError() })
+                                    launchedAt: launchedAt, signingInWith: { connection }, sleep: { _ in throw CancellationError() })
         }
 
         var entry: Problem? { problems.open.first { $0.kind == .signedOutOfGmail } }
@@ -92,6 +93,19 @@ struct SignedOutOfGmailTests {
 
         await world.check.pass()
         #expect(world.problems.open.isEmpty)
+    }
+
+    @Test("signed out while a send is still under way says nothing until a look would search for it",
+          arguments: SentMatchKind.allCases)
+    func aSendUnderWayIsNotWaiting(kind: SentMatchKind) async throws {
+        let world = try World(waiting: false, recorder: OneWaiting(kind), launchedAt: Fixture.begun.addingTimeInterval(-60))
+        world.moment = Fixture.begun.addingTimeInterval(599)
+        await world.check.pass()
+        #expect(world.problems.open.isEmpty)
+
+        world.moment = Fixture.begun.addingTimeInterval(600)
+        await world.check.pass()
+        #expect(world.problems.open.map(\.kind) == [.signedOutOfGmail])
     }
 
     @Test("signed out after Gmail answered a look with an error, only being signed out is said")
