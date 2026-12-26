@@ -35,7 +35,7 @@ struct GmailMessageIdentityTests {
         for (answered, expected) in [("18c0ffee", "18c0ffee" as String?), ("  ", nil)] {
             let receipt = SentReceipt(threadId: "thread-1", messageID: "<first@messages.example>",
                                       gmailMessageID: answered)
-            let row = InvoiceSender.message(.invoice, to: [Self.client], at: Self.noon, subject: "Invoice 1123",
+            let row = InvoiceSender.message(.invoice, to: [Self.client], copied: [], at: Self.noon, subject: "Invoice 1123",
                                             receipt: receipt, kept: kept, figures: InvoiceSenderTests.pageFigures)
             #expect(row.gmailMessageID == expected)
             #expect(row.messageID == "<first@messages.example>", "Gmail's id was written over the Message-ID")

@@ -169,6 +169,68 @@ struct ReviewSheetShotTests {
         print("REVIEW SEND SHOTS: wrote \(written) file(s) to \(directory.path)")
     }
 
+    private struct CopyToShot {
+        let name: String
+        var redirected = false
+        var copied = 0
+        var typed: String?
+        var state = ReviewSendState.ready
+    }
+
+    private static let copyToShots: [CopyToShot] = {
+        let sent = ReviewSendState.sent(at: Date(timeIntervalSince1970: 1_790_000_000), to: ["booker@example.com"],
+                                        copied: ["person1@example.com", "person2@example.com"])
+        return [
+            CopyToShot(name: "nobody"), CopyToShot(name: "typing", copied: 1, typed: "treasurer@cedarhillyo.example"),
+            CopyToShot(name: "two", copied: 2), CopyToShot(name: "unreadable", typed: "treasurer@cedarhillyo"),
+            CopyToShot(name: "many", copied: 12), CopyToShot(name: "test-address", redirected: true, copied: 2),
+            CopyToShot(name: "sent", copied: 2, state: sent),
+        ]
+    }()
+
+    private static func copying(_ shot: CopyToShot) async throws -> InvoiceReview {
+        let review = try await review(redirected: shot.redirected, dueToday: false,
+                                      day: Date(timeIntervalSince1970: 1_790_000_000))
+        for person in 0..<shot.copied {
+            review.copyTo.addSomeone()
+            review.copyTo.type("person\(person + 1)@example.com")
+            review.finishCopyingTo()
+        }
+        if let typed = shot.typed {
+            review.copyTo.addSomeone()
+            review.copyTo.type(typed)
+        }
+        if shot.name == "unreadable" { review.finishCopyingTo() }
+        review.state = shot.state
+        return review
+    }
+
+    @Test("each state of the Copy to row is captured at two window sizes in both appearances, or it says it captured nothing")
+    func captureTheCopyToRow() async throws {
+        guard let directory = Self.outputDirectory else {
+            print("COPY TO SHOTS: no TEST_RUNNER_OVATION_SHOT_DIR, so nothing was captured.")
+            return
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let smallest = CGSize(width: OvationWindow.minimumWidth, height: OvationWindow.minimumHeight)
+        for shot in Self.copyToShots {
+            for size in [smallest, CGSize(width: 1180, height: 820)] {
+                for scheme in [ColorScheme.light, .dark] {
+                    let review = try await Self.copying(shot)
+                    let page = InvoicePage()
+                    try review.presenter.show(on: page)
+                    let floating = FloatingSheet(below: ShellView.titleBarHeight, dim: .deep, reach: .container,
+                                                 place: .centered, lift: .sheet) {
+                        ReviewSheet(presenter: review.presenter, review: review, page: page, close: {})
+                    }
+                    let name = "21-copy-to-\(shot.name)-\(Int(size.width))x\(Int(size.height))-\(scheme == .light ? "light" : "dark").png"
+                    try OffscreenShot.capture(floating, size: size, scheme: scheme, to: directory.appending(path: name))
+                }
+            }
+        }
+        print("COPY TO SHOTS: wrote \(Self.copyToShots.count * 4) file(s) to \(directory.path)")
+    }
+
     @MainActor
     private struct SendShot {
         let fileName: String

@@ -178,6 +178,26 @@ struct InvoiceListViewTests {
         #expect(opened == [wanted.invoiceID])
     }
 
+    @Test("every action word fits the action column as it is drawn")
+    func everyActionWordFitsItsColumn() throws {
+        let context = try Self.store()
+        let id = Self.aDraftReadyToSend(context).persistentModelID
+        for word in InvoiceListPresenter.Action.all {
+            for fromScratch in [false, true] {
+                let row = InvoiceListPresenter.Row(
+                    invoiceID: id, client: "", shoot: "", otherShoots: 0, shootDate: "", number: "", amount: "",
+                    action: word, age: nil, isADraftFromScratch: fromScratch)
+                let line = InvoiceListLine(row: row, idle: false, shootUnderneath: false, selected: .constant(nil),
+                                           open: { _ in }, review: { _ in }, remind: { _ in })
+                let wide = NSHostingController(rootView: line.end(row))
+                    .sizeThatFits(in: CGSize(width: CGFloat.infinity, height: .infinity)).width
+                #expect(wide > 0)
+                #expect(wide <= InvoiceListView.Column.action,
+                        "\(word) is \(wide) wide, in \(InvoiceListView.Column.action)")
+            }
+        }
+    }
+
     @Test("pressing Did it go? opens the invoice its row is about")
     func pressingDidItGoOpensThatInvoice() throws {
         let context = try Self.store()

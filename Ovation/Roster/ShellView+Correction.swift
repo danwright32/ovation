@@ -156,7 +156,7 @@ extension ShellView {
 
     private func askAboutTheCorrection(_ asking: CorrectionAsking) {
         guard let held = onScreen, held.id == asking.invoice,
-              held.cancelAsking == nil, held.testDeletionAsking == nil else { return }
+              held.cancelAsking == nil, held.testDeletionAsking == nil, held.whichSendAsking == nil else { return }
         onScreen?.correctionAsking = asking
     }
 

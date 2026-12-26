@@ -1,0 +1,6 @@
+.signedoutfoot { display: contents; }
+.popacts { display: flex; align-items: baseline; gap: 18px; }
+.railack.secondword { color: var(--quiet); font-weight: 400; }
+.railwait { font-size: 13px; line-height: 1.45; color: var(--quiet); font-variant-numeric: tabular-nums; }
+.app { height: 620px; }
+.app .main { overflow: hidden; }

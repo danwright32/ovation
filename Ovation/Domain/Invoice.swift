@@ -199,7 +199,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV21 {
+extension OvationSchemaV22 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -843,6 +843,6 @@ extension OvationSchemaV21 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV21.Invoice
+typealias Invoice = OvationSchemaV22.Invoice
 
-extension OvationSchemaV21.Invoice: SentTaxStamping {}
+extension OvationSchemaV22.Invoice: SentTaxStamping {}

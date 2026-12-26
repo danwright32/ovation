@@ -3,6 +3,7 @@ import SwiftUI
 enum InvoicePanelDesign: CaseIterable {
     case newType
     case asking
+    case sends
     case date
     case deleting
     case deletingWithMoney
@@ -13,14 +14,14 @@ enum InvoicePanelDesign: CaseIterable {
         case .newType: 344
         case .asking, .deleting: 380
         case .deletingWithMoney: 420
-        case .date: 520
+        case .date, .sends: 520
         case .payment: 360
         }
     }
 
     var top: CGFloat? {
         switch self {
-        case .newType, .asking: 210
+        case .newType, .asking, .sends: 210
         case .date: 56
         case .deleting, .deletingWithMoney: 64
         case .payment: nil

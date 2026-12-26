@@ -29,13 +29,13 @@ enum ClearedSend: String, Codable, Hashable, Sendable, CaseIterable {
     case correction
 }
 
-extension OvationSchemaV21 {
+extension OvationSchemaV22 {
     @Model
     final class UnsentAnswer {
         var id: UUID = UUID()
         var send: ClearedSend = ClearedSend.invoice
-        /// Every address the cleared send was addressed to.
         var destination: [String] = []
+        var copied: [String] = []
         /// When the cleared send began, which is before Gmail was called.
         var startedAt: Date = Date.distantPast
         var invoice: Invoice?
@@ -48,6 +48,7 @@ extension OvationSchemaV21 {
         init(_ send: ClearedSend, clearing attempt: SendAttempt) {
             self.send = send
             destination = attempt.destination
+            copied = attempt.copied
             startedAt = attempt.startedAt
             document = attempt.document
         }
@@ -55,6 +56,8 @@ extension OvationSchemaV21 {
 }
 
 extension UnsentAnswer {
+    var everyoneItWentTo: [String] { destination + copied }
+
     /// Records Dan's answer clearing `attempt` on `invoice`, in `context`, for the
     /// caller to save.
     static func record(_ send: ClearedSend, clearing attempt: SendAttempt, on invoice: Invoice,
@@ -68,4 +71,4 @@ extension UnsentAnswer {
     }
 }
 
-typealias UnsentAnswer = OvationSchemaV21.UnsentAnswer
+typealias UnsentAnswer = OvationSchemaV22.UnsentAnswer
