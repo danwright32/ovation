@@ -52,6 +52,7 @@ struct Digits<Value: DigitsValue>: Equatable {
         var moves: DigitsMove<Part>?
         var took = false
         var droppedDigits = false
+        var emptiedDigits = false
     }
 
     private struct Typing: Equatable {
@@ -67,6 +68,8 @@ struct Digits<Value: DigitsValue>: Equatable {
         if let typing, typing.part == part { return typing.digits }
         return value.written(part)
     }
+
+    var isTyping: Bool { typing != nil }
 
     func isUnsettled(holding value: Value) -> Bool {
         guard let typing, let held = value.number(in: typing.part) else { return false }
@@ -113,7 +116,7 @@ struct Digits<Value: DigitsValue>: Equatable {
             typed.digits.removeLast()
             if typed.digits.isEmpty {
                 typing = nil
-                return Outcome(value: typed.before)
+                return Outcome(value: typed.before, emptiedDigits: true)
             }
             typing = typed
             return Outcome(value: value)

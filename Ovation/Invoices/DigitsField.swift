@@ -190,6 +190,11 @@ struct DigitsKeys: NSViewRepresentable {
     let press: (DigitsKey) -> Bool
     let handOver: (() -> Void)?
 
+    static func leaveTheFieldBeingTypedIn() {
+        guard let view = KeyView.beingTypedIn, view.window?.firstResponder === view else { return }
+        view.window?.makeFirstResponder(nil)
+    }
+
     func makeNSView(context: Context) -> KeyView {
         let view = KeyView()
         view.setAccessibilityElement(false)
@@ -230,6 +235,8 @@ struct DigitsKeys: NSViewRepresentable {
         var press: ((DigitsKey) -> Bool)?
         var handOver: (() -> Void)?
 
+        fileprivate static weak var beingTypedIn: KeyView?
+
         private var clicks: Any?
 
         override var acceptsFirstResponder: Bool { true }
@@ -238,6 +245,7 @@ struct DigitsKeys: NSViewRepresentable {
 
         override func becomeFirstResponder() -> Bool {
             took?(window?.keyViewSelectionDirection ?? .directSelection)
+            if handOver != nil { Self.beingTypedIn = self }
             if handOver != nil, clicks == nil {
                 clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
                     self?.leaveOnAClickElsewhere(event)

@@ -13,6 +13,7 @@ import SwiftUI
 // forward rather than opening another.
 @main
 struct OvationApp: App {
+    @NSApplicationDelegateAdaptor private var quitting: QuittingOvation
     @State private var store: ProblemsStore
     @State private var presenter: LaunchPresenter
     /// ovation#162. The control behind the staleness notice. It is held here
@@ -958,6 +959,7 @@ struct OvationApp: App {
                      // ovation#949, PRD 11j. Open PDF in an invoice's history hands
                      // its verified copy to whatever opens PDFs on this Mac.
                      openFile: { copy in await Self.openWithTheMac(copy) },
+                     quitting: quitting.saves,
                      progress: progress)
                 // THE WINDOW IS UP BEFORE ANY OF THIS RUNS (ovation#246). The
                 // order inside the launch is unchanged; what changed is that

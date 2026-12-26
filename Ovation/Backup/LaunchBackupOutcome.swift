@@ -26,9 +26,6 @@ enum LaunchBackupOutcome {
     /// today's data folder (19 files, 372KB, measured 2026-09-26).
     static let deadlineFloor: Duration = BlockingWork.defaultDeadline
 
-    /// What each file adds. MEASURED: 4,000 documents of 40KB were backed up and
-    /// verified in 3.07s on this Mac (BackupCostTests, 2026-09-08), about 0.75ms a
-    /// document. Ten milliseconds is thirteen times that.
     static let allowancePerFile: Duration = .milliseconds(10)
 
     /// What each byte adds, as a rate the backup is allowed to be as slow as.

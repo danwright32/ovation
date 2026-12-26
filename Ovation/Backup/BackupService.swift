@@ -240,14 +240,18 @@ final class BackupService {
 
     private let fileManager: FileManager
 
+    private let contents: @Sendable (URL) throws -> Data
+
     init(dataDirectory: URL, backupsDirectory: URL, dailyKeep: Int,
          referencedDocuments: @escaping @Sendable (URL) throws -> [ReferencedDocument],
-         fileManager: FileManager = .default) {
+         fileManager: FileManager = .default,
+         contents: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) }) {
         self.dataDirectory = dataDirectory
         self.backupsDirectory = backupsDirectory
         self.dailyKeep = dailyKeep
         self.referencedDocuments = referencedDocuments
         self.fileManager = fileManager
+        self.contents = contents
     }
 
     // MARK: an archive is checked again, long after it was written (ovation#233)
@@ -769,7 +773,7 @@ final class BackupService {
         let manifest: BackupManifest
         do {
             manifest = try JSONDecoder().decode(BackupManifest.self,
-                                                from: try Data(contentsOf: manifestURL))
+                                                from: try contents(manifestURL))
         } catch {
             throw BackupError.couldNotRead(manifestURL.path)
         }
@@ -823,7 +827,7 @@ final class BackupService {
                 recorded.append(.init(path: record.path, verdict: .absent))
                 continue
             }
-            guard let data = try? Data(contentsOf: url) else {
+            guard let data = try? contents(url) else {
                 recorded.append(.init(path: record.path, verdict: .unreadable))
                 continue
             }
@@ -867,7 +871,7 @@ final class BackupService {
             let inArchive = "documents/" + reference.relativePath
             referencedPaths.insert(reference.relativePath)
             let url = archive.appendingPathComponent(inArchive)
-            guard let data = try? Data(contentsOf: url) else {
+            guard let data = try? contents(url) else {
                 failures.append(.init(path: reference.relativePath,
                                       verdict: .referencedDocumentAbsent))
                 continue
@@ -897,7 +901,7 @@ final class BackupService {
         if !secrets.isEmpty {
             secretsChecked = secrets.count
             for path in try walk(archive) {
-                guard let data = try? Data(contentsOf: archive.appendingPathComponent(path)) else {
+                guard let data = try? contents(archive.appendingPathComponent(path)) else {
                     continue
                 }
                 if secrets.contains(DocumentStore.hash(of: data)) {
@@ -1129,7 +1133,7 @@ final class BackupService {
             throw BackupError.noManifest(archive.path)
         }
         do {
-            return try JSONDecoder().decode(BackupManifest.self, from: try Data(contentsOf: url))
+            return try JSONDecoder().decode(BackupManifest.self, from: try contents(url))
         } catch {
             throw BackupError.couldNotRead(url.path)
         }
@@ -1425,7 +1429,7 @@ final class BackupService {
 
     private func readFile(_ url: URL) throws -> Data {
         do {
-            return try Data(contentsOf: url)
+            return try contents(url)
         } catch {
             throw BackupError.couldNotRead(url.path)
         }

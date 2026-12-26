@@ -71,6 +71,9 @@ enum OvationPalette {
     static let redirectBand = Color(hex: 0x7A1E1E)
     static let onRedirectBand = Color.white
 
+    static let tip = Color(hex: 0x2A211B)
+    static let onTip = Color(hex: 0xF6F3F0)
+
     // The espresso rail (PRD 44).
     static let rail = Color(hex: 0x3B2B21)
     static let railItem = Color(hex: 0xBCB7B4)
@@ -109,10 +112,8 @@ extension View {
     ///
     /// EVERY COLOUR IN THIS PRODUCT COMES FROM `OvationPalette`, which has no dark
     /// half by decision, so a screen was the same in both appearances for as long
-    /// as nothing on it painted its OWN background. A native control does: the
-    /// `DatePicker` added for the shoot's times renders black with white text in
-    /// dark while the page around it stays cream, and on the Mac Dan actually uses
-    /// that is the one control he has to type into (L231, L607).
+    /// as nothing on it painted its OWN background, which a native control does
+    /// (L231, L607).
     ///
     /// SO IT IS SET, NOT ASSUMED, and it is set on the SCREEN rather than on the
     /// control, because the next native control will be somewhere else and the

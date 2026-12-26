@@ -118,6 +118,7 @@ struct RootView: View {
     /// answering with a sentence where it could not. Passed through to the history's
     /// Open PDF. Nil where nothing may be opened, and then the words cannot be pressed.
     var openFile: ((URL) async -> String?)?
+    var quitting: SavesBeforeQuitting?
 
     /// ovation#246. What the launch is doing, while it is doing it. Nil in every
     /// hosted test written before there was one, and in that case the window is
@@ -172,7 +173,7 @@ struct RootView: View {
                       writeDeposit: writeDeposit, writeDraftAgain: writeDraftAgain,
                       edits: edits, reviewer: reviewer,
                       writeFromScratch: writeFromScratch, newInvoice: newInvoice,
-                      openFile: openFile)
+                      openFile: openFile, quitting: quitting)
         } else {
             problemsWindow
         }
