@@ -94,8 +94,6 @@ struct CopyToRowTests {
         }
     }
 
-    // MARK: what it shows
-
     @Test("Copy to stands between Going to and Subject and opens with Add someone alone")
     func itStandsBetweenGoingToAndSubject() async throws {
         let said = try Self.said(by: Self.sheet(try await Self.review()))
@@ -179,8 +177,6 @@ struct CopyToRowTests {
                 .find(ViewType.ScrollView.self).find(text: "person39@cedarhillyo.example")
         }
     }
-
-    // MARK: real keys and real clicks
 
     @Test("a real click on Add someone opens a field with the keyboard in it, and one on Remove takes the address off")
     func realClicksOpenAndRemove() async throws {
