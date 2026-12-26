@@ -1,5 +1,6 @@
 import AppKit
 import Testing
+@testable import Ovation
 
 @MainActor
 enum LightAndDark {
