@@ -109,11 +109,11 @@ HEAVY_WORK_LEAVES_THE_MAIN_ACTOR = re.compile(
 HEAVY_CLOSURES = ("takeBackup", "reverifyAnArchive")
 
 
-def closure_bodies(code, label):
-    """Every closure body given for `label`, from its opening brace to the
-    brace that closes it. Braces inside string literals are not counted."""
+def insides(code, opening, opens, closes):
+    """What each match of `opening` holds, to the mark that closes it. Marks
+    inside string literals are not counted."""
     bodies = []
-    for found in re.finditer(r"\b%s\s*[:=]\s*\{" % re.escape(label), code):
+    for found in re.finditer(opening, code):
         start = found.end()
         depth, i, in_string = 1, start, False
         while i < len(code) and depth:
@@ -125,13 +125,23 @@ def closure_bodies(code, label):
                     in_string = False
             elif c == '"':
                 in_string = True
-            elif c == "{":
+            elif c == opens:
                 depth += 1
-            elif c == "}":
+            elif c == closes:
                 depth -= 1
             i += 1
         bodies.append(code[start:i - 1] if depth == 0 else code[start:])
     return bodies
+
+
+def closure_bodies(code, label):
+    return insides(code, r"\b%s\s*[:=]\s*\{" % re.escape(label), "{", "}")
+
+
+def window_calls(code):
+    return insides(code, r"\bRootView\s*\(", "(", ")")
+
+
 # ovation#231, ovation#247. BOTH SHIPPED WITH TESTS AND NOTHING PRESENTED EITHER.
 # BackupSettingsPresenter had seven passing cases and no window, so a backup
 # folder could not be chosen and no backup had ever been taken; RestorePresenter
@@ -249,9 +259,11 @@ def main():
                 "directly, so they pass while the app never reads Gmail again at all "
                 "(ovation#45)." % ENTRY)
 
-    kept = {keeper for name in built
-            for keeper in re.findall(r"\b(\w+)\s*=\s*%s\b(?!\s*[.(?])" % re.escape(name), code)}
-    if not kept & set(HANDS_ON_THE_SIGN_IN.findall(code)):
+    kept = set(built) | {
+        keeper for name in built
+        for keeper in re.findall(r"\b(\w+)\s*=\s*%s\b(?!\s*[.(?])" % re.escape(name), code)}
+    handed = {name for call in window_calls(code) for name in HANDS_ON_THE_SIGN_IN.findall(call)}
+    if not kept & handed:
         fail(9, "%s never hands the window the sent folder check's sign in, so Gmail "
                 "signed out is said with no way to sign in beside it, and every view "
                 "test still passes because each hands one over itself (ovation#1224)." % ENTRY)
