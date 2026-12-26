@@ -344,6 +344,23 @@ struct ReviewSheetDesignTests {
         #expect(abs(height() - 306.6) <= 1.5, "a refused send is \(height()) tall")
     }
 
+    @Test("the due date warning stands while the review is ready and goes once the send has started or ended, and the test address warning stays")
+    func theDueDateWarningGoesWithTheReview() async throws {
+        let review = try await Self.review(redirected: true, dueToday: true)
+        let due = try #require(review.presenter.dueDateWarning)
+        let redirected = try #require(review.destinationWarning)
+        func says(_ words: String) throws -> Bool {
+            (try? Self.sheet(review).inspect().find(text: words)) != nil
+        }
+        #expect(try says(due) && says(redirected))
+        for state in [ReviewSendState.working(since: Self.day), .sent(at: Self.day, to: ["booker@example.com"]),
+                      .refused("Gmail refused it."), .couldNotTell("Gmail did not answer.")] {
+            review.state = state
+            #expect(try !says(due), "\(state) still warns about the due date")
+            #expect(try says(redirected), "\(state) no longer says where the email goes")
+        }
+    }
+
     private static func outcomeWords(_ review: InvoiceReview) throws -> (place: NSRect, whole: CGFloat) {
         let view = NSHostingView(rootView: sheet(review).frame(width: smallest.width, height: smallest.height))
         let window = HostedWindow(contentRect: NSRect(origin: .zero, size: smallest), styleMask: [.titled],

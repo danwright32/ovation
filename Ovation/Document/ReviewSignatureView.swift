@@ -22,11 +22,8 @@ struct ReviewSignaturePlace: View {
 
     static let smallest = 72 + stillLoadingLine
 
-    /// How much of a scrolled signature's foot fades while lines wait below.
     static let fade: CGFloat = 22
 
-    /// Whether lines wait below what a scrolled signature shows. Within a point
-    /// counts as the end: a scroll comes to rest a fraction short of it.
     static func continuesBelow(top: CGFloat, shown: CGFloat, whole: CGFloat) -> Bool {
         top + shown < whole - 1
     }
@@ -110,9 +107,6 @@ struct NoTallerThan: Layout {
     }
 }
 
-/// A signature longer than its place, scrolled inside it. Its foot fades while
-/// lines wait below, because a place that ends on a whole line reads as the whole
-/// signature, and the fade goes once the last line is shown.
 struct SignatureScroll<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var moreBelow = true

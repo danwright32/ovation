@@ -15,8 +15,9 @@ import ViewInspector
 /// A LIST THAT GROWS FOR EVER HAS NO TALLEST STATE, and Dan settled what that means on
 /// 2026-09-30: the surface fits its FIXED part without scrolling, in its tallest state
 /// with every warning drawn, and the list scrolls inside its own box once long, with no
-/// minimum row count. So each surface is asked for its fixed part, which is the whole
-/// surface with the list left out, and a second case proves the list is in a box of its
+/// minimum row count. So each surface is asked for its fixed part, which leaves out
+/// whatever scrolls: the list, and on the review sheet the page and every field between
+/// the head and the foot. A second case proves the list is in a box of its
 /// own that scrolls, because a fixed part that fits says nothing if the list still
 /// pushes it off the bottom.
 ///
