@@ -123,6 +123,24 @@ struct CopyToRowTests {
         #expect(review.copyTo.copied == [Self.second])
     }
 
+    @Test("a copied address wider than its row is shown whole, on as many lines as it needs")
+    func aLongAddressIsShownWhole() async throws {
+        func height(copying address: String) async throws -> CGFloat {
+            let review = try await Self.review()
+            Self.copy([address], on: review)
+            #expect(review.copyTo.copied == [address])
+            return NSHostingController(rootView: CopyToRow(review: review).frame(width: ReviewSheet.fieldWidth))
+                .sizeThatFits(in: CGSize(width: ReviewSheet.fieldWidth, height: 2_000)).height
+        }
+        let long = "accounts.payable.and.receivable.for.the.whole.season@" + String(repeating: "cedarhillyouthorchestra.", count: 3) + "example"
+        let font = try #require(OvationType.figureDetail.resolved())
+        let lines = ((long as NSString).size(withAttributes: [.font: font]).width / ReviewSheet.fieldWidth).rounded(.up)
+        #expect(lines >= 3)
+        let grown = try await height(copying: long) - height(copying: Self.first)
+        #expect(grown >= (lines - 1) * OvationType.figureDetail.line - 4,
+                "the row grew \(grown) points for an address of at least \(lines) lines")
+    }
+
     @Test("an open field takes the place of Add someone and is named Copy to")
     func theFieldTakesThePlaceOfAddSomeone() async throws {
         let review = try await Self.review()

@@ -43,6 +43,7 @@ struct CopyToRow: View {
             Text(address)
                 .typeFace(.figureDetail)
                 .foregroundStyle(OvationPalette.ink)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
             Button("Remove") { review.copyTo.remove(address) }
                 .buttonStyle(WholeTarget(Rectangle()))
@@ -50,7 +51,7 @@ struct CopyToRow: View {
                 .foregroundStyle(OvationPalette.faint)
                 .accessibilityLabel("Remove \(address)")
         }
-        .frame(height: Self.line, alignment: .top)
+        .frame(minHeight: Self.line, alignment: .top)
     }
 
     private var field: some View {

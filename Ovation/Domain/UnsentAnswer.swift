@@ -34,7 +34,6 @@ extension OvationSchemaV22 {
     final class UnsentAnswer {
         var id: UUID = UUID()
         var send: ClearedSend = ClearedSend.invoice
-        /// Every address the cleared send was addressed to.
         var destination: [String] = []
         var copied: [String] = []
         /// When the cleared send began, which is before Gmail was called.

@@ -83,8 +83,6 @@ enum SentStatus: Equatable, Hashable, Codable, Sendable {
 /// same bytes to the page and the attachment (ovation#167); this is how a later
 /// reader knows WHICH render a client received.
 struct SendAttempt: Equatable, Hashable, Codable, Sendable {
-    /// Every address the message was addressed to, as resolved at the moment of
-    /// sending rather than as the client stands now.
     let destination: [String]
     /// Whether that destination was a redirect rather than the client's own.
     let wasRedirected: Bool

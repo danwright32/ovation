@@ -73,7 +73,6 @@ extension OvationSchemaV22 {
     final class SentMessage {
         var id: UUID = UUID()
         var kind: SentMessageKind = SentMessageKind.invoice
-        /// The addresses the message went to, as it left.
         var recipients: [String] = []
         var copied: [String] = []
         /// When Gmail accepted it, and the day that was. A message `establishedBy`
