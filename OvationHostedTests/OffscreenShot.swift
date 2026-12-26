@@ -32,6 +32,7 @@
 import AppKit
 import PDFKit
 import SwiftUI
+import Testing
 @testable import Ovation
 
 /// ON THE MAIN ACTOR, because it drives AppKit. It used to inherit that from the
@@ -95,7 +96,8 @@ enum OffscreenShot {
 
     @discardableResult
     static func capture(_ view: some View, size: CGSize, scheme: ColorScheme,
-                        pixelsToAPoint: CGFloat? = nil, to url: URL) throws -> Capture {
+                        pixelsToAPoint: CGFloat? = nil, scrollBars: NSScroller.Style? = nil,
+                        to url: URL) throws -> Capture {
         let framed = ZStack {
             Color(nsColor: .windowBackgroundColor)
             view
@@ -108,9 +110,10 @@ enum OffscreenShot {
         window.contentView = NSHostingView(rootView: framed)
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
+        defer { window.close() }
+        if let scrollBars { try window.show(scrollBars) }
         window.displayIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
-        defer { window.close() }
 
         guard let content = window.contentView,
               let bitmap = bitmap(for: content, pixelsToAPoint: pixelsToAPoint) else {
@@ -227,5 +230,22 @@ enum OffscreenShot {
     private static func pdfViews(in view: NSView) -> [PDFView] {
         if let pdf = view as? PDFView { return [pdf] }
         return view.subviews.flatMap(pdfViews(in:))
+    }
+}
+
+extension NSScroller.Style {
+    @MainActor var room: CGFloat { self == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: self) : 0 }
+}
+
+extension NSWindow {
+    func show(_ scrollBars: NSScroller.Style) throws {
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+        let found = contentView.map(scrollViews) ?? []
+        try #require(!found.isEmpty, "nothing here scrolls, so no scroll bar was set")
+        for scroll in found { scroll.scrollerStyle = scrollBars }
+        layoutIfNeeded()
+        #expect(found.allSatisfy { $0.scrollerStyle == scrollBars }, "a scroll view did not keep the scroll bar it was given")
     }
 }
