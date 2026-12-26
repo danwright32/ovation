@@ -240,6 +240,8 @@ struct CopyToRowTests {
         try await hosted.type(typed)
 
         hosted.press(Self.returnKey)
+        #expect(await RealKey.eventually { hosted.review.copyTo.isWaiting || hosted.review.copyTo.typed == nil },
+                "Return never reached the field, so the checks below prove nothing")
         await hosted.settle()
 
         #expect(hosted.pressed.copied.isEmpty)
