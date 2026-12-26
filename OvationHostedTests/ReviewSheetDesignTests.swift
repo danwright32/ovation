@@ -349,10 +349,24 @@ struct ReviewSheetDesignTests {
           arguments: [CGFloat(400), 100])
     func fieldsThatRunOnFadeOut(tall: CGFloat) throws {
         let size = CGSize(width: 100, height: 100)
-        let drawn = try Picture(FillsOrScrolls { Color.black.frame(height: tall) }, size: size)
-        #expect(try Self.near(drawn.at(50, 40), [0, 0, 0]), "the fields are not drawn, so nothing below was measured")
-        let edge = try drawn.at(50, 98)
-        #expect(Self.near(edge, [0, 0, 0]) == (tall <= size.height), "the last points of the fields are \(edge)")
+        let host = NSHostingView(rootView: FillsOrScrolls { Color.black.frame(height: tall) }
+            .frame(width: size.width, height: size.height).background(OvationPalette.background))
+        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+        window.contentView = host
+        HostedWindows.offscreen(window)
+        defer { window.close() }
+        func isBlack(at y: CGFloat) throws -> Bool {
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsWide) / size.width
+            let color = try #require(bitmap.colorAt(x: Int(50 * scale), y: Int(y * scale)))
+            return max(color.redComponent, color.greenComponent, color.blueComponent) < 0.01
+        }
+        let fitsWhole = tall <= size.height
+        try Self.layOut { try isBlack(at: 40) && isBlack(at: 98) == fitsWhole }
+        #expect(try isBlack(at: 40), "the fields are not drawn, so nothing below was measured")
+        #expect(try isBlack(at: 98) == fitsWhole, "the fields' last points are \(fitsWhole ? "faded" : "not faded")")
     }
 
     // MARK: what the sheet becomes
