@@ -181,6 +181,18 @@ struct ReviewSheetDesignTests {
 
     // MARK: what scrolls
 
+    private static let longestLayout: Duration = .seconds(5)
+
+    private static func layOut(until holds: () throws -> Bool) rethrows {
+        let turnsItHoldsFor = 5
+        let started = ContinuousClock.now
+        var held = 0
+        while held < turnsItHoldsFor, ContinuousClock.now - started < longestLayout {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.02))
+            held = try holds() ? held + 1 : 0
+        }
+    }
+
     private struct Scrolled {
         let shown: CGFloat
         let whole: CGFloat
@@ -188,16 +200,18 @@ struct ReviewSheetDesignTests {
         let lastLine: ClosedRange<CGFloat>
     }
 
-    private static func scrolled(_ review: InvoiceReview,
-                                 doing act: (NSTextView) throws -> Void = { _ in }) throws -> Scrolled {
+    private static func scrolled(_ review: InvoiceReview, beside scrollBars: NSScroller.Style,
+                                 doing act: (NSTextView) throws -> Void = { _ in },
+                                 until settled: (Scrolled) -> Bool) throws -> Scrolled {
         let host = NSHostingView(rootView: sheet(review).frame(width: smallest.width, height: smallest.height))
         let window = HostedWindow(contentRect: NSRect(origin: .zero, size: smallest), styleMask: [.titled],
                                   backing: .buffered, defer: false)
         window.contentView = host
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        try window.show(scrollBars)
         defer { window.close() }
+        layOut { host.fittingSize.height > 0 }
         func scrolls(_ view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
         }
@@ -210,16 +224,22 @@ struct ReviewSheetDesignTests {
         let message = try #require(texts(whole).first { $0.isEditable }, "the message is nowhere among the fields")
         let box = try #require(message.enclosingScrollView)
         try act(message)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
-        let end = message.convert(NSRect(x: 0, y: message.bounds.maxY - 20, width: 1, height: 20), to: fields.contentView)
-        return Scrolled(shown: fields.contentSize.height, whole: whole.frame.height,
-                        message: (box.contentSize.height, message.frame.height),
-                        lastLine: end.minY - fields.contentView.bounds.minY...end.maxY - fields.contentView.bounds.minY)
+        func reading() -> Scrolled {
+            let end = message.convert(NSRect(x: 0, y: message.bounds.maxY - 20, width: 1, height: 20), to: fields.contentView)
+            return Scrolled(shown: fields.contentSize.height, whole: whole.frame.height,
+                            message: (box.contentSize.height, message.frame.height),
+                            lastLine: end.minY - fields.contentView.bounds.minY...end.maxY - fields.contentView.bounds.minY)
+        }
+        layOut { settled(reading()) }
+        return reading()
     }
 
-    @Test("an ordinary message is shown whole in its box at the smallest window, sign off included")
-    func anOrdinaryMessageIsNotCutShort() async throws {
-        let fields = try Self.scrolled(try await Self.review())
+    @Test("an ordinary message is shown whole in its box at the smallest window, sign off included",
+          arguments: [NSScroller.Style.overlay, .legacy])
+    func anOrdinaryMessageIsNotCutShort(beside scrollBars: NSScroller.Style) async throws {
+        let fields = try Self.scrolled(try await Self.review(), beside: scrollBars) {
+            $0.shown > 300 && $0.message.whole > 100 && $0.message.whole <= $0.message.shown + 0.5
+        }
         #expect(fields.shown > 300, "the fields were given \(fields.shown) points")
         #expect(fields.message.whole > 100, "the message is \(fields.message.whole) tall, so nothing was measured")
         #expect(fields.message.whole <= fields.message.shown + 0.5,
@@ -227,8 +247,8 @@ struct ReviewSheetDesignTests {
     }
 
     @Test("a line typed at the end of a long message is in view, above the foot, under both bands, however many are copied",
-          arguments: [0, 2, 12])
-    func typingALongMessageStaysInView(copied: Int) async throws {
+          arguments: [0, 2, 12], [NSScroller.Style.overlay, .legacy])
+    func typingALongMessageStaysInView(copied: Int, beside scrollBars: NSScroller.Style) async throws {
         let review = try await Self.review(redirected: true, dueToday: true)
         for person in 0..<copied {
             review.copyTo.addSomeone()
@@ -236,11 +256,13 @@ struct ReviewSheetDesignTests {
             review.finishCopyingTo()
         }
         review.message += String(repeating: "\nOne more line", count: 30)
-        let typed = try Self.scrolled(review) { message in
+        let typed = try Self.scrolled(review, beside: scrollBars, doing: { message in
             message.window?.makeFirstResponder(message)
             message.setSelectedRange(NSRange(location: (message.string as NSString).length, length: 0))
             message.insertText("s", replacementRange: message.selectedRange())
-        }
+        }, until: {
+            $0.message.whole > $0.message.shown && $0.lastLine.lowerBound >= 0 && $0.lastLine.upperBound <= $0.shown
+        })
         #expect(review.message.hasSuffix("lines"))
         #expect(typed.message.whole > typed.message.shown)
         #expect(typed.lastLine.lowerBound >= 0 && typed.lastLine.upperBound <= typed.shown,
@@ -255,12 +277,16 @@ struct ReviewSheetDesignTests {
         HostedWindows.offscreen(window)
         defer { window.close() }
         window.layoutIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         func texts(_ view: NSView) -> [NSTextView] {
             (view as? NSTextView).map { [$0] } ?? view.subviews.flatMap(texts)
         }
+        layOut { texts(field).contains { $0.isEditable } }
         let message = try #require(texts(field).first { $0.isEditable })
-        return (message.frame.height, try #require(message.enclosingScrollView).contentSize.height)
+        let box = try #require(message.enclosingScrollView)
+        layOut {
+            message.frame.height > ReviewMessage.smallestMessage && message.frame.height <= box.contentSize.height + 0.5
+        }
+        return (message.frame.height, box.contentSize.height)
     }
 
     @Test("a message is shown to its last line however narrow a scroll bar beside the fields leaves it",
@@ -279,7 +305,8 @@ struct ReviewSheetDesignTests {
         override func scrollWheel(with event: NSEvent) { turns += 1 }
     }
 
-    private static func turnsPassedOn(over review: InvoiceReview) throws -> Int {
+    private static func turnsPassedOn(over review: InvoiceReview, fits: Bool,
+                                      beside scrollBars: NSScroller.Style) throws -> Int {
         let field = NSHostingView(rootView: ReviewMessageField(review: review))
         field.frame = NSRect(x: 0, y: 0, width: 356, height: 300)
         let around = Around(frame: field.frame)
@@ -291,33 +318,63 @@ struct ReviewSheetDesignTests {
         HostedWindows.offscreen(window)
         defer { window.close() }
         window.layoutIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        try window.show(scrollBars)
         func texts(_ view: NSView) -> [NSTextView] {
             (view as? NSTextView).map { [$0] } ?? view.subviews.flatMap(texts)
         }
+        layOut { texts(field).contains { $0.isEditable } }
         let message = try #require(texts(field).first { $0.isEditable })
+        let box = try #require(message.enclosingScrollView)
+        layOut { message.frame.height > 0 && (message.frame.height <= box.contentSize.height + 0.5) == fits }
         let turn = try #require(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                         wheel1: -20, wheel2: 0, wheel3: 0))
         message.scrollWheel(with: try #require(NSEvent(cgEvent: turn)))
-        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
         return around.turns
     }
 
     @Test("a scroll over a message that fits its box goes to the fields around it, and one over a longer message is the message's own",
-          arguments: [0, 30])
-    func aScrollOverTheMessage(added: Int) async throws {
+          arguments: [0, 30], [NSScroller.Style.overlay, .legacy])
+    func aScrollOverTheMessage(added: Int, beside scrollBars: NSScroller.Style) async throws {
         let review = try await Self.review()
         review.message += String(repeating: "\nOne more line", count: added)
-        let passedOn = try Self.turnsPassedOn(over: review)
+        let passedOn = try Self.turnsPassedOn(over: review, fits: added == 0, beside: scrollBars)
         #expect(passedOn == (added == 0 ? 1 : 0), "the fields heard \(passedOn) turns")
     }
 
-    @Test("both bands, an empty message and a long signature scroll the fields under a foot that stays, never squeezing the message")
-    func aCrowdedReviewScrollsItsFields() async throws {
+    @Test("both bands, an empty message and a long signature scroll the fields under a foot that stays, never squeezing the message",
+          arguments: [NSScroller.Style.overlay, .legacy])
+    func aCrowdedReviewScrollsItsFields(beside scrollBars: NSScroller.Style) async throws {
         let review = try await Self.review(redirected: true, dueToday: true, signature: HostedSignatures.loadsALongOne)
         review.message = ""
-        let fields = try Self.scrolled(review)
+        let fields = try Self.scrolled(review, beside: scrollBars) { $0.whole > $0.shown }
         #expect(fields.whole > fields.shown, "the fields are \(fields.whole) tall in \(fields.shown), so something was squeezed")
+        let roundItsText = OvationType.body.line - OvationType.body.ownLine
+        #expect(fields.message.shown + roundItsText >= ReviewMessage.smallestMessage - 1,
+                "the message's box is \(fields.message.shown + roundItsText) tall")
+    }
+
+    @Test("fields that run on under the foot fade out at its edge, and fields that all fit do not",
+          arguments: [CGFloat(400), 100])
+    func fieldsThatRunOnFadeOut(tall: CGFloat) throws {
+        let size = CGSize(width: 100, height: 100)
+        let host = NSHostingView(rootView: FillsOrScrolls { Color.black.frame(height: tall) }
+            .frame(width: size.width, height: size.height).background(OvationPalette.background))
+        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+        window.contentView = host
+        HostedWindows.offscreen(window)
+        defer { window.close() }
+        func isBlack(at y: CGFloat) throws -> Bool {
+            let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let scale = CGFloat(bitmap.pixelsWide) / size.width
+            let color = try #require(bitmap.colorAt(x: Int(50 * scale), y: Int(y * scale)))
+            return max(color.redComponent, color.greenComponent, color.blueComponent) < 0.01
+        }
+        let fitsWhole = tall <= size.height
+        try Self.layOut { try isBlack(at: 40) && isBlack(at: 98) == fitsWhole }
+        #expect(try isBlack(at: 40), "the fields are not drawn, so nothing below was measured")
+        #expect(try isBlack(at: 98) == fitsWhole, "the fields' last points are \(fitsWhole ? "faded" : "not faded")")
     }
 
     // MARK: what the sheet becomes
@@ -333,7 +390,7 @@ struct ReviewSheetDesignTests {
         ] {
             review.state = state
             let words = try Self.buttons(in: Self.sheet(review))
-            #expect(words.filter { $0 != "Cancel" } == ways, "\(state) offers \(words)")
+            #expect(words == ways, "\(state) offers \(words)")
             #expect(throws: (any Error).self, "\(state) still draws the foot") {
                 try Self.sheet(review).inspect().find(ReviewFoot.self)
             }
@@ -378,12 +435,14 @@ struct ReviewSheetDesignTests {
         HostedWindows.offscreen(window)
         defer { window.close() }
         window.layoutIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         func scrolls(_ view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
         }
+        layOut { !scrolls(view).isEmpty }
         let words = try #require(scrolls(view).first, "the words do not scroll")
-        return (words.convert(words.bounds, to: view), try #require(words.documentView).frame.height)
+        let page = try #require(words.documentView)
+        layOut { page.frame.height > words.bounds.height }
+        return (words.convert(words.bounds, to: view), page.frame.height)
     }
 
     private static let longAnswer = "Gmail refused it. "

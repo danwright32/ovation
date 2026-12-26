@@ -223,11 +223,6 @@ struct FloatingSheetTests {
     }
 
     #if DEBUG
-    /// The Debug menu's review sheet samples float the review sheet with an escape
-    /// of their own, so a real Escape closes a sample as its Close does.
-    /// The sample's sheet takes Escape only once it is drawn, and nothing here can
-    /// see it drawn, so the press is made again until it lands: a sample that never
-    /// takes Escape still fails, after the wait.
     @Test("a real Escape closes a review sheet sample")
     func aRealEscapeClosesAReviewSample() async throws {
         let command = ReviewSamplesCommand()

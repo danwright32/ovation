@@ -10,7 +10,7 @@ struct ReviewMessage: View {
     static func height(of message: String, acrossEditor editor: CGFloat) -> CGFloat {
         let editorsOwnInset: CGFloat = 5
         let width = editor - 2 * editorsOwnInset
-        guard let font = OvationType.body.resolved() else { return smallestMessage }
+        let font = OvationType.body.drawnFont
         func tall(_ words: String) -> CGFloat {
             (words as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
                                              options: [.usesLineFragmentOrigin, .usesFontLeading],

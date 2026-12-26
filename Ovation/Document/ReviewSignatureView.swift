@@ -109,10 +109,21 @@ struct NoTallerThan: Layout {
 
 struct SignatureScroll<Content: View>: View {
     @ViewBuilder var content: Content
-    @State private var moreBelow = true
 
     var body: some View {
-        ScrollView { content }
+        ScrollView { content }.fadesWhereItRunsOn()
+    }
+}
+
+extension View {
+    func fadesWhereItRunsOn() -> some View { modifier(FadesWhereItRunsOn()) }
+}
+
+private struct FadesWhereItRunsOn: ViewModifier {
+    @State private var moreBelow = true
+
+    func body(content: Content) -> some View {
+        content
             .onScrollGeometryChange(for: Bool.self) { geometry in
                 ReviewSignaturePlace.continuesBelow(
                     top: geometry.contentOffset.y,
