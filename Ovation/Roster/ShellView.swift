@@ -243,8 +243,6 @@ struct ShellView: View {
         /// Why the last line added, discount or referral credit was not written, or
         /// nil. A written line's and a new type's refusals are their panels'.
         var refusedLine: String?
-        /// Discount writes finished, saved or refused, handed to the screen so it can
-        /// refill its field from the store after each (ovation#495).
         var discountSettled = 0
         /// Why the last Review could not be opened, or nil. Said, never swallowed: a
         /// control that silently does nothing leaves pressing it again as the only
