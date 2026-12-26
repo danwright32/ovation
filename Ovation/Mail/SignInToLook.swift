@@ -39,7 +39,7 @@ enum SigningIn: Equatable, Sendable {
         }
     }
 
-    func wait(at moment: Date) -> String? {
+    func waitWords(at moment: Date) -> String? {
         switch self {
         case .idle, .didNotFinish: return nil
         case .waitingOnGoogle(let since): return "\(Self.waitingWords), \(Self.seconds(since: since, at: moment))"
@@ -103,7 +103,7 @@ final class SignInToLook {
     static let notInThisBuild = "This build of Ovation does not reach Gmail."
 
     private(set) var state = SigningIn.idle
-    var wait: String? { state.wait(at: now()) }
+    var wait: String? { state.waitWords(at: now()) }
     private let connection: Connection
     private let now: () -> Date
     private let look: @MainActor () async -> Void

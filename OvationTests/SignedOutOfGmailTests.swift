@@ -545,10 +545,10 @@ struct SignedOutOfGmailTests {
     @Test("only a wait and a look count, from the moment each began, and never below nothing")
     func whatEachStateCounts() {
         let at = Self.start.addingTimeInterval(12.9)
-        #expect(Self.states.map { $0.wait(at: at) } == [
+        #expect(Self.states.map { $0.waitWords(at: at) } == [
             nil, "Waiting on Google in your browser, 12s", "Looking, 12s", nil,
         ])
-        #expect(SigningIn.looking(since: Self.start).wait(at: Self.start.addingTimeInterval(-3)) == "Looking, 0s")
+        #expect(SigningIn.looking(since: Self.start).waitWords(at: Self.start.addingTimeInterval(-3)) == "Looking, 0s")
     }
 
     private static let reasons: [(any Error, String)] = [
