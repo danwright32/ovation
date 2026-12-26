@@ -173,7 +173,9 @@ struct WhichSendWentScreenTests {
                     == "The Say which one went panel is open. Close it before starting a new invoice.")
 
             try await Self.press("Cancel", in: shown.shell)
-            #expect(try await Self.wait(in: shown.shell) { $0.panel == nil }.panel == nil)
+            let left = try await Self.wait(in: shown.shell) { $0.panel == nil && $0.buttons.contains(Self.word) }
+            #expect(left.panel == nil)
+            #expect(left.buttons.contains(Self.word), "the invoice itself was closed, not only its panel")
             #expect(shown.told.sends.isEmpty)
             #expect(try shown.two.stored().sentStatus == .notSent)
         }
@@ -359,7 +361,9 @@ struct WhichSendWentScreenTests {
             }
             try #require(opened, "no click at the right of the foot opened the panel")
             #expect(RealKey.escape(in: clicked) != .notSent)
-            #expect(try await Self.wait(in: shown.shell) { $0.panel == nil }.panel == nil)
+            let left = try await Self.wait(in: shown.shell) { $0.panel == nil && $0.buttons.contains(Self.word) }
+            #expect(left.panel == nil)
+            #expect(left.buttons.contains(Self.word), "the invoice itself was closed, not only its panel")
             #expect(shown.told.sends.isEmpty)
         }
     }
