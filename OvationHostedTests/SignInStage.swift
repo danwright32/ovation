@@ -1,4 +1,5 @@
 import Foundation
+import Testing
 @testable import Ovation
 
 @MainActor
@@ -28,7 +29,11 @@ final class SignInStage: GmailSignIn {
     func signalAuthExpired() throws { isConnected = false }
 
     private func until(_ done: () -> Bool) async {
-        for _ in 0..<1_000 where !done() { try? await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<1_000 {
+            if done() { return }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        Issue.record("the sign in never got as far as this step waits for")
     }
 
     func googleIsOpen() async { await until { google != nil } }

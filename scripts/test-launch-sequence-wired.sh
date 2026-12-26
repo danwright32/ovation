@@ -2,7 +2,7 @@
 # Tests for check-launch-sequence-wired.sh (ovation#88).
 #
 # EVERY OUTCOME ITS OWN CONTRACT ENUMERATES IS PRODUCED HERE, not merely passed
-# over (L151). The guard declares four exit codes and there is a case for each,
+# over (L151). There is a case for each exit code the guard declares,
 # including the two that are easy to leave untested: the entry point that is not
 # there, and the one that builds the sequence and never runs it.
 #

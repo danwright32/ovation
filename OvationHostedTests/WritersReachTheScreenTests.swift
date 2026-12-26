@@ -276,15 +276,6 @@ struct WritersReachTheScreenTests {
 
     private static let clientPageSheetWriters: Set<String> = ["writeDeposit"]
 
-    /// ovation#47. The write reached through the asking panel on a SENT invoice, which
-    /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
-    /// the panel from the menu's action and presses it, from RootView down, and the
-    /// case above counts it.
-    ///
-    /// ovation#1017. And the write reached through the asking panel on a TEST
-    /// invoice, one whose sends all missed its client, which this suite's draft is
-    /// not either. `DeleteTestInvoicePanelTests` opens that panel the same way and
-    /// presses Delete it, from RootView down.
     private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion", "writeWhichSend"]
 
     @Test("the Clients screen is given the tax status, payment terms, shared address, past address removal and Draft again writes")

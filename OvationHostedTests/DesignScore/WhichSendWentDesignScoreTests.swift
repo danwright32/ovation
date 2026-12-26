@@ -277,6 +277,7 @@ struct WhichSendWentDesignScoreTests {
         try await Self.withDocuments { documents in
             let presenter = try Self.screen(try TwoSendsMarkedUnsent(fixture, documents: documents), documents: documents)
             var undrawn: [String] = []
+            var unread: [String] = []
             try DesignScoreCapture.capture(
                 folder: folder, build: "InvoiceScreenView where Gmail shows one of two sends went",
                 view: { id in
@@ -288,11 +289,17 @@ struct WhichSendWentDesignScoreTests {
                     }
                 },
                 checks: { id in
-                    let met = (try? Self.checks(panels[id] ?? "", on: presenter, fixture, settled: settled)) ?? []
+                    var met: [DesignScoreCheck] = []
+                    do {
+                        met = try Self.checks(panels[id] ?? "", on: presenter, fixture, settled: settled)
+                    } catch {
+                        unread.append("\(id): \(error)")
+                    }
                     return met + (settled.decisions[id] ?? []).filter { wanted in !met.contains { $0.id == wanted } }
                         .map { DesignScoreCheck($0, ok: false, detail: "not read by this suite") }
                 })
             #expect(undrawn.isEmpty, "a frame could not be drawn: \(undrawn)")
+            #expect(unread.isEmpty, "a frame could not be read: \(unread)")
         }
     }
 }
