@@ -856,9 +856,6 @@ struct OvationApp: App {
                                                              problems: store, now: Date())
                          }
                      },
-                     // ovation#568. The Clients screen, from the same read as the
-                     // list, and the two facts its pages record besides the tax
-                     // status, each through the actor that owns the write (PRD 51l).
                      writeWhichSend: opened.map { container in
                          { invoice, send in
                              await WhichSendSettler(
@@ -869,6 +866,9 @@ struct OvationApp: App {
                                  .clientHas(send, on: invoice)
                          }
                      },
+                     // ovation#568. The Clients screen, from the same read as the
+                     // list, and the two facts its pages record besides the tax
+                     // status, each through the actor that owns the write (PRD 51l).
                      clients: invoiceList?.clients,
                      writePaymentTerm: opened.map { container in
                          { client, term in
