@@ -57,6 +57,7 @@ try {
     console.log(`${frame.id}: slot ${JSON.stringify(measured.exact)} read ${JSON.stringify(measured.read)}`);
     await page.close();
   }
+  const windowRadius = windowCorner(first.corner);
   writeFileSync(join(here, "foot-chrome.png"), first.picture);
   const built = {
     chrome: {
@@ -64,7 +65,7 @@ try {
       from: `every frame of ${settled}, drawn by chrome-picture.mjs at ${first.width} wide with the first line and its panel hidden, and the same picture in each; the line's box measured ${JSON.stringify(first.exact)}, rounded to whole pixels`,
       slot: first.slot,
       window: first.window,
-      windowRadius: windowCorner(first.corner),
+      windowRadius,
       read,
       width: first.width,
     },
