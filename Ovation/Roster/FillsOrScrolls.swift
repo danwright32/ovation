@@ -9,6 +9,7 @@ struct FillsOrScrolls<Content: View>: View {
                 NoShorterThan(room: room.size.height) { content }
             }
             .scrollBounceBehavior(.basedOnSize)
+            .fadesWhereItRunsOn()
         }
     }
 }

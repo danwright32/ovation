@@ -188,7 +188,7 @@ struct ReviewSheetDesignTests {
         let lastLine: ClosedRange<CGFloat>
     }
 
-    private static func scrolled(_ review: InvoiceReview,
+    private static func scrolled(_ review: InvoiceReview, beside scrollBars: NSScroller.Style? = nil,
                                  doing act: (NSTextView) throws -> Void = { _ in }) throws -> Scrolled {
         let host = NSHostingView(rootView: sheet(review).frame(width: smallest.width, height: smallest.height))
         let window = HostedWindow(contentRect: NSRect(origin: .zero, size: smallest), styleMask: [.titled],
@@ -196,6 +196,7 @@ struct ReviewSheetDesignTests {
         window.contentView = host
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
+        if let scrollBars { try window.show(scrollBars) }
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         defer { window.close() }
         func scrolls(_ view: NSView) -> [NSScrollView] {
@@ -217,20 +218,22 @@ struct ReviewSheetDesignTests {
                         lastLine: end.minY - fields.contentView.bounds.minY...end.maxY - fields.contentView.bounds.minY)
     }
 
-    @Test("an ordinary message is shown whole in its box at the smallest window, sign off included")
-    func anOrdinaryMessageIsNotCutShort() async throws {
-        let fields = try Self.scrolled(try await Self.review())
+    @Test("an ordinary message is shown whole in its box at the smallest window, sign off included",
+          arguments: [NSScroller.Style.overlay, .legacy])
+    func anOrdinaryMessageIsNotCutShort(beside scrollBars: NSScroller.Style) async throws {
+        let fields = try Self.scrolled(try await Self.review(), beside: scrollBars)
         #expect(fields.shown > 300, "the fields were given \(fields.shown) points")
         #expect(fields.message.whole > 100, "the message is \(fields.message.whole) tall, so nothing was measured")
         #expect(fields.message.whole <= fields.message.shown + 0.5,
                 "the message is \(fields.message.whole) tall in a box showing \(fields.message.shown), and nothing says more is below")
     }
 
-    @Test("a line typed at the end of a long message is in view, above the foot, under both bands")
-    func typingALongMessageStaysInView() async throws {
+    @Test("a line typed at the end of a long message is in view, above the foot, under both bands",
+          arguments: [NSScroller.Style.overlay, .legacy])
+    func typingALongMessageStaysInView(beside scrollBars: NSScroller.Style) async throws {
         let review = try await Self.review(redirected: true, dueToday: true)
         review.message += String(repeating: "\nOne more line", count: 30)
-        let typed = try Self.scrolled(review) { message in
+        let typed = try Self.scrolled(review, beside: scrollBars) { message in
             message.window?.makeFirstResponder(message)
             message.setSelectedRange(NSRange(location: (message.string as NSString).length, length: 0))
             message.insertText("s", replacementRange: message.selectedRange())
@@ -314,6 +317,16 @@ struct ReviewSheetDesignTests {
         #expect(fields.whole > fields.shown, "the fields are \(fields.whole) tall in \(fields.shown), so something was squeezed")
     }
 
+    @Test("fields that run on under the foot fade out at its edge, and fields that all fit do not",
+          arguments: [CGFloat(400), 100])
+    func fieldsThatRunOnFadeOut(tall: CGFloat) throws {
+        let size = CGSize(width: 100, height: 100)
+        let drawn = try Picture(FillsOrScrolls { Color.black.frame(height: tall) }, size: size)
+        #expect(try Self.near(drawn.at(50, 40), [0, 0, 0]), "the fields are not drawn, so nothing below was measured")
+        let edge = try drawn.at(50, 98)
+        #expect(Self.near(edge, [0, 0, 0]) == (tall <= size.height), "the last points of the fields are \(edge)")
+    }
+
     // MARK: what the sheet becomes
 
     @Test("a send's outcome takes the sheet over: no foot, no Cancel, and only the way onward its state always had")
@@ -327,7 +340,7 @@ struct ReviewSheetDesignTests {
         ] {
             review.state = state
             let words = try Self.buttons(in: Self.sheet(review))
-            #expect(words.filter { $0 != "Cancel" } == ways, "\(state) offers \(words)")
+            #expect(words == ways, "\(state) offers \(words)")
             #expect(throws: (any Error).self, "\(state) still draws the foot") {
                 try Self.sheet(review).inspect().find(ReviewFoot.self)
             }

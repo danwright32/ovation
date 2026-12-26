@@ -195,12 +195,11 @@ enum OvationType: CaseIterable {
 
     var ownLine: CGFloat { faceLine.tall }
 
-    var faceLine: FaceLine { FaceLine(resolved() ?? NSFont.systemFont(ofSize: size)) }
+    var drawnFont: NSFont { resolved() ?? NSFont.systemFont(ofSize: size) }
 
-    var spaceWidth: CGFloat {
-        let font = resolved() ?? NSFont.systemFont(ofSize: size)
-        return (" " as NSString).size(withAttributes: [.font: font]).width
-    }
+    var faceLine: FaceLine { FaceLine(drawnFont) }
+
+    var spaceWidth: CGFloat { (" " as NSString).size(withAttributes: [.font: drawnFont]).width }
 
     /// The style's font, or nil where its face is not registered in this process.
     func resolved() -> NSFont? {
