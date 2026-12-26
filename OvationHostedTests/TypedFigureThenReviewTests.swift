@@ -374,6 +374,40 @@ struct TypedFigureThenReviewTests {
                 "the figure typed was lost and nothing said so")
     }
 
+    @Test("deleting a draft with a figure still in its field saves nothing onto it",
+          arguments: [true, false])
+    func deletingOverATypedFigure(_ isTheDiscount: Bool) async throws {
+        let world = try await World(sent: false, discount: isTheDiscount ? Self.nothingOff : nil)
+        world.times.held = nil
+        if !isTheDiscount { try await Self.startALine(in: world) }
+        try await Self.type(isTheDiscount ? "10" : "150", in: world)
+
+        try #require(try await world.screen()?.deletion).delete(nil)
+
+        #expect(try await RealKey.eventually { try await world.screen() == nil })
+        for _ in 0..<30 { try await Task.sleep(nanoseconds: 10_000_000) }
+        #expect(world.times.asked == 1, "the figure was saved onto a draft already deleted")
+    }
+
+    @Test("a review asked for on an invoice left before its figure is saved never opens over what is showing then")
+    func aReviewOnceLeft() async throws {
+        let world = try await World(sent: false, discount: Self.nothingOff)
+        try await Self.type("10", in: world)
+        try world.clickTheFootsLastWord()
+        let held = try #require(world.times.held)
+        await held.arrived()
+
+        try await world.goBackToTheList()
+        #expect(try await RealKey.eventually { try await world.screen() == nil })
+        held.answer()
+        world.times.held = nil
+
+        try await Self.opensNothing(world)
+        try await world.reviewFromTheList()
+        let review = try #require(try await world.reviewOpens(), "the invoice's review could not be opened from the list after")
+        #expect(try Times.total(of: review) == Self.tenPercentOffAndTax)
+    }
+
     @Test("quitting with a figure still in its field saves it first, then quits", arguments: [true, false])
     func quittingSavesTheFigure(_ isTheDiscount: Bool) async throws {
         let world = try await World(sent: false, discount: isTheDiscount ? Self.nothingOff : nil)

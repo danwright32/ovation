@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import SwiftData
 import SwiftUI
@@ -233,7 +234,8 @@ struct EditAndResendDesignScoreTests {
             editingDraft: presenter.correction != nil || !presenter.mayEdit ? nil : .init(
                 change: { _ in }, askToRemoveShoot: { _, _ in }),
             markUnsent: {},
-            now: { .distantPast })
+            now: { .distantPast },
+            leaving: PassthroughSubject<Void, Never>())
     }
 
     private static let leftOut: Set<String> = ["refused", "refusedTax", "refusedLine", "refusedReview", "refusedResend", "asking"]

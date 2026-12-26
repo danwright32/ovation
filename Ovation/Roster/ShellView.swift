@@ -455,8 +455,12 @@ struct ShellView: View {
     }
 
     private func sayWhatWasRefusedOnceLeft(_ invoice: PersistentIdentifier, _ refusal: String) {
-        guard onScreen?.id != invoice || shell.selected != .invoices else { return }
+        guard !isShowing(invoice) else { return }
         sayWhereItLanded(refusal)
+    }
+
+    private func isShowing(_ invoice: PersistentIdentifier) -> Bool {
+        onScreen?.id == invoice && shell.selected == .invoices
     }
 
     // MARK: the invoice on screen
@@ -581,6 +585,7 @@ struct ShellView: View {
         DigitsKeys.leaveTheFieldBeingTypedIn()
         guard reviewsOpening.insert(invoiceID).inserted else { return }
         var counted = changesBeingSaved.savedAsThePressBegan(on: invoiceID)
+        let wasShowing = isShowing(invoiceID)
         Task {
             defer { reviewsOpening.remove(invoiceID) }
             for _ in 0..<Self.mostOpenings {
@@ -593,7 +598,9 @@ struct ShellView: View {
                 let isUpToDate = changesBeingSaved.made(on: invoiceID) == counted
                 switch opened {
                 case .success(let review) where isUpToDate:
-                    guard openReview == nil else { return await reviewer.close(review) }
+                    guard openReview == nil, !wasShowing || isShowing(invoiceID) else {
+                        return await reviewer.close(review)
+                    }
                     reviewOnScreen.opened(review)
                     openReview = review
                     return readAgain()
@@ -1000,6 +1007,7 @@ struct ShellView: View {
     /// answers, and the invoice stays open under it.
     private func deleted(_ money: CancelledInvoiceMoney?, on invoice: PersistentIdentifier) async -> String? {
         let refusal = await writeDeletion?(invoice, money)
+        if refusal == nil { changesBeingSaved.wasDeleted(invoice) }
         // The draft can be left while the delete is in flight, and what the write
         // said is then about an invoice that is no longer on screen.
         guard onScreen?.id == invoice else { return refusal }
@@ -1319,6 +1327,7 @@ struct ShellView: View {
     private func deletedTheTest(_ invoice: PersistentIdentifier) async -> String? {
         guard let write = writeTestInvoiceDeletion else { return nil }
         let outcome = await write(invoice)
+        if case .deleted = outcome { changesBeingSaved.wasDeleted(invoice) }
         guard var asking = onScreen?.testDeletionAsking, asking.invoice == invoice else {
             // The panel is gone, so a refusal has nowhere to be said. A delete that
             // landed is still said, once the invoice is no longer what is showing.

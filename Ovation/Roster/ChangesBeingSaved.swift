@@ -13,6 +13,7 @@ final class ChangesBeingSaved {
 
     private var kept: [PersistentIdentifier: Changes] = [:]
     private var savedAsAPressBegan: [PersistentIdentifier: Int] = [:]
+    private var deleted: Set<PersistentIdentifier> = []
     private var presses: Any?
 
     var refused: ((PersistentIdentifier, String) -> Void)?
@@ -26,6 +27,7 @@ final class ChangesBeingSaved {
     var areBeingSaved: Bool { kept.values.contains { $0.last != nil } }
 
     func save(on invoice: PersistentIdentifier, _ write: @escaping @MainActor () async -> String?) {
+        guard !deleted.contains(invoice) else { return }
         var changes = kept[invoice] ?? Changes()
         let before = changes.last
         changes.made += 1
@@ -60,6 +62,8 @@ final class ChangesBeingSaved {
             changes.refusals.contains { $0.change > saved[invoice] ?? 0 }
         }
     }
+
+    func wasDeleted(_ invoice: PersistentIdentifier) { deleted.insert(invoice) }
 
     func aPressBegins() { savedAsAPressBegan = savedOnEach }
 

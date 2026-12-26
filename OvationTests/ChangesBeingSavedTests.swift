@@ -96,6 +96,20 @@ struct ChangesBeingSavedTests {
         #expect(await changes.refusal(on: second, after: changes.savedAsThePressBegan(on: second)) == "refused on another invoice")
     }
 
+    @Test("nothing is saved onto an invoice once it is deleted, and another invoice is still saved")
+    func nothingIsSavedOntoADeletedInvoice() async {
+        let changes = ChangesBeingSaved()
+        var saved: [String] = []
+        changes.wasDeleted(first)
+        changes.save(on: first) { saved.append("first"); return "there is no such invoice" }
+        changes.save(on: second) { saved.append("second"); return nil }
+        await changes.allSaved()
+
+        #expect(saved == ["second"])
+        #expect(changes.made(on: first) == 0)
+        #expect(!changes.wereRefused(after: [:]))
+    }
+
     @Test("a change made while another is waited for is waited for too, and the count of changes made is never set back")
     func aChangeDuringTheWait() async {
         let changes = ChangesBeingSaved()
