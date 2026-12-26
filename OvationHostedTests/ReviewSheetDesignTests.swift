@@ -343,6 +343,9 @@ struct ReviewSheetDesignTests {
         review.message = ""
         let fields = try Self.scrolled(review, beside: scrollBars) { $0.whole > $0.shown }
         #expect(fields.whole > fields.shown, "the fields are \(fields.whole) tall in \(fields.shown), so something was squeezed")
+        let roundItsText = OvationType.body.line - OvationType.body.ownLine
+        #expect(fields.message.shown + roundItsText >= ReviewMessage.smallestMessage - 1,
+                "the message's box is \(fields.message.shown + roundItsText) tall")
     }
 
     @Test("fields that run on under the foot fade out at its edge, and fields that all fit do not",
