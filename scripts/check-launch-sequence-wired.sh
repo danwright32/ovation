@@ -42,6 +42,7 @@ Exit codes, one per outcome (L11):
     7  it offers no Settings scene, or one without the backups pane
     8  it never builds the sent folder check, or builds it and never starts it
     9  it never hands the window the sent folder check's sign in
+   10  a sign in from the review sheet starts no look in the Sent folder
 """
 import os
 import re
@@ -110,8 +111,6 @@ HEAVY_CLOSURES = ("takeBackup", "reverifyAnArchive")
 
 
 def insides(code, opening, opens, closes):
-    """What each match of `opening` holds, to the mark that closes it. Marks
-    inside string literals are not counted."""
     bodies = []
     for found in re.finditer(opening, code):
         start = found.end()
@@ -268,10 +267,17 @@ def main():
                 "signed out is said with no way to sign in beside it, and every view "
                 "test still passes because each hands one over itself (ovation#1224)." % ENTRY)
 
+    if not any(re.search(r"\b%s\??\.lookIfSignedInSince\s*\(\s*\)" % re.escape(name), body)
+               for name in kept for body in closure_bodies(code, "loadSignature")):
+        fail(10, "%s starts no look when the review sheet signs in to Gmail, so an "
+                 "email waiting to be found waits up to an hour longer, and Gmail "
+                 "signed out stands beside a sign in that worked (ovation#1224)." % ENTRY)
+
     print("OK: the entry point builds the launch sequence, runs it once from a task, "
           "keeps the heavy work off the main actor, stands aside for a second "
           "running copy, takes the store it opened, offers the backups pane, "
-          "starts the sent folder check, and hands the window its sign in.")
+          "starts the sent folder check, hands the window its sign in, and looks "
+          "again when the review sheet signs in.")
 
 
 main()
