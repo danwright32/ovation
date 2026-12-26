@@ -8,6 +8,7 @@ actor StandInGmail: GmailMailboxReading {
         var labels: [String]? = ["SENT"]
         var at: Date?
         var to: [String]?
+        var cc: [String]?
         var subject: String?
         var messageID: String?
         var pdf: String?
@@ -18,7 +19,7 @@ actor StandInGmail: GmailMailboxReading {
             fields["threadId"] = thread
             fields["labelIds"] = labels
             fields["internalDate"] = at.map { String(Int64(($0.timeIntervalSince1970 * 1_000).rounded())) }
-            let headers = [("To", to?.joined(separator: ", ")), ("Subject", subject), ("Message-ID", messageID)]
+            let headers = [("To", to?.joined(separator: ", ")), ("Cc", cc?.joined(separator: ", ")), ("Subject", subject), ("Message-ID", messageID)]
                 .compactMap { name, value in value.map { ["name": name, "value": $0] } }
             if !headers.isEmpty { fields["payload"] = ["headers": headers] }
             return (try? JSONSerialization.data(withJSONObject: fields, options: .sortedKeys)) ?? Data()

@@ -276,16 +276,7 @@ struct WritersReachTheScreenTests {
 
     private static let clientPageSheetWriters: Set<String> = ["writeDeposit"]
 
-    /// ovation#47. The write reached through the asking panel on a SENT invoice, which
-    /// one press on this suite's draft cannot reach. `CancelInvoicePanelTests` opens
-    /// the panel from the menu's action and presses it, from RootView down, and the
-    /// case above counts it.
-    ///
-    /// ovation#1017. And the write reached through the asking panel on a TEST
-    /// invoice, one whose sends all missed its client, which this suite's draft is
-    /// not either. `DeleteTestInvoicePanelTests` opens that panel the same way and
-    /// presses Delete it, from RootView down.
-    private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion"]
+    private static let askingPanelWriters: Set<String> = ["writeCancellation", "writeTestInvoiceDeletion", "writeWhichSend"]
 
     @Test("the Clients screen is given the tax status, payment terms, shared address, past address removal and Draft again writes")
     func theclientsScreenIsGivenItsWrites() async throws {
@@ -1124,10 +1115,10 @@ struct WritersReachTheScreenTests {
     }
 
     /// ovation#547, PRD 48a. Review opens the sheet FLOATING over the window, and a
-    /// real Escape closes it through the reviewer, as Close does, so the number the
+    /// real Escape closes it through the reviewer, as Cancel does, so the number the
     /// review took is handed back. Escape is PRESSED AS A KEY, never by calling the
     /// sheet's exit command, which runs whether or not a real Escape would reach it.
-    @Test("a real Escape on a ready review sheet closes it and gives the number back, as Close does")
+    @Test("a real Escape on a ready review sheet closes it and gives the number back, as Cancel does")
     func escapeKeyClosesAReadyReview() async throws {
         let draft = try Self.draft()
         let noon = Self.noon
@@ -1152,7 +1143,7 @@ struct WritersReachTheScreenTests {
         #expect(try Self.storedNumber(of: draft) == nil, "a real Escape did not hand back the number the review took")
     }
 
-    /// While a send waits on Gmail, Close is disabled and Escape does nothing; once
+    /// While a send waits on Gmail, the sheet offers no button and Escape does nothing; once
     /// Gmail has answered, the same press closes the sheet, which is what shows the
     /// first press was really delivered and refused rather than lost.
     @Test("a real Escape while a send holds the review sheet open does nothing")

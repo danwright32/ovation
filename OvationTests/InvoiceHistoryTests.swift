@@ -751,7 +751,7 @@ struct InvoiceHistoryTests {
         _ = Self.pay(invoice, Money(dollars: 100), by: .zelle, on: Self.day(0), in: context)
         let history = InvoiceHistory(invoice)
 
-        let lines = InvoiceHistory.KeptPDFVerdicts().lines(for: history, in: documents.root)
+        let lines = InvoiceHistory.KeptPDFVerdicts().lines(for: history.entries, in: documents.root)
 
         let carrying = history.entries.filter { lines[$0.id] != nil }.map(\.what)
         #expect(carrying == ["Sent", "Reminder sent", "Copy sent", "Corrected invoice sent"])

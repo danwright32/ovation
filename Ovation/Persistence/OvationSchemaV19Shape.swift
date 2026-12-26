@@ -21,8 +21,8 @@
 // `SentMessage.gmailMessageID` (ovation#1165).
 //
 // THE VALUE TYPES ARE NOT FROZEN WITH IT, the same stated limitation every older
-// copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`, `SentStatus`,
-// `SentFigures`, `SendAttempt`, `SendEvidence`, `DocumentReference`,
+// copy carries: `Money`, `BusinessDate`, `ClockTime`, `TaxStatus`,
+// `SentFigures`, `SendEvidence`, `DocumentReference`,
 // `SentMessageKind`, `ClearedSend` and the vocabularies are shared by every version, so a change
 // to one of THEM changes what this file describes, and the fingerprint pin is what
 // would say so.

@@ -13,7 +13,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV21 {
+extension OvationSchemaV22 {
     @Model
     final class LineItem {
         var id: UUID = UUID()
@@ -150,7 +150,7 @@ enum ServiceRole: String, CaseIterable, Codable, Hashable, Sendable {
     case ordinary = "ordinary"
 }
 
-extension OvationSchemaV21 {
+extension OvationSchemaV22 {
     @Model
     final class ServiceType {
         var id: UUID = UUID()
@@ -183,5 +183,5 @@ extension OvationSchemaV21 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias LineItem = OvationSchemaV21.LineItem
-typealias ServiceType = OvationSchemaV21.ServiceType
+typealias LineItem = OvationSchemaV22.LineItem
+typealias ServiceType = OvationSchemaV22.ServiceType

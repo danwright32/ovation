@@ -52,11 +52,11 @@ struct SentFolderCheckTests {
         let check = Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]),
                                recorder: RecorderThatCannotSave(container), problems: problems)
         await check.pass()
-        #expect(problems.open.foundNotRecorded(.invoice, for: invoice) == Fixture.foundAt)
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice)?.at == Fixture.foundAt)
 
         _ = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
         await check.pass()
-        #expect(problems.open.foundNotRecorded(.invoice, for: invoice) == Fixture.foundAt)
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice)?.at == Fixture.foundAt)
 
         try Fixture.cancel(id, in: container)
         await check.pass()
@@ -488,9 +488,12 @@ struct SentFolderMailboxTests {
         #expect(connection.connects == 0)
     }
 
-    @Test("a build that does not reach Gmail gives no mailbox and no failure")
+    @Test("a build that does not reach Gmail is its own answer, never a missing sign in")
     func nosignInIsNoMailbox() {
-        #expect(OvationGmail.mailbox(connection: { nil }).isNotSignedIn)
+        guard case .doesNotReachGmail = OvationGmail.mailbox(connection: { nil }) else {
+            Issue.record("a build that does not reach Gmail was read as something else")
+            return
+        }
     }
 
     @Test("a sign in that cannot be set up is a failure naming why, never the same as no sign in")

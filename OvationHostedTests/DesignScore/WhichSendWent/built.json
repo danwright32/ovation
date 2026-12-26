@@ -1,0 +1,21 @@
+{
+  "chrome": {
+    "captured": "invoice-chrome.png",
+    "from": "the lost first send design's own picture, OvationHostedTests/DesignScore/LostFirstSend/invoice-chrome.png: this design's invoice-chrome.html is that design's, byte for byte, and what #mainslot holds is hidden in it",
+    "slot": [
+      232,
+      62,
+      856,
+      522
+    ],
+    "window": [
+      24,
+      24,
+      1064,
+      560
+    ],
+    "windowRadius": 10,
+    "width": 1112
+  },
+  "fixture": "fixture.json"
+}

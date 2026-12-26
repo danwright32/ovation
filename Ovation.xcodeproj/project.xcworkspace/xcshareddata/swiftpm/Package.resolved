@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/danwright32/backstage",
       "state" : {
-        "revision" : "50cc2ce71a25a6840b28768770722d0208de2138",
-        "version" : "0.7.0"
+        "revision" : "ea44e2e12af67979a6fa8c8c5a6de66624ba77a3",
+        "version" : "0.8.0"
       }
     },
     {

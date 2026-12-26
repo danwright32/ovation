@@ -24,9 +24,9 @@ struct SchemaMigrationV13Tests {
     @Test("a real version 12 store opens under version 13 with its correction, and nothing says one was sent")
     func therealStoreMigratesFromVersionTwelve() async throws {
         let reference = DocumentReference(relativePath: "ab/abc123.pdf", sha256: "abc123", byteCount: 4_096)
+        let begunAt = Date(timeIntervalSince1970: 1_796_000_000)
         let attempt = SendAttempt(destination: ["office@calder.example"], wasRedirected: false,
-                                  renderSHA256: "def456", startedAt: Date(timeIntervalSince1970: 1_796_000_000),
-                                  document: reference)
+                                  renderSHA256: "def456", startedAt: begunAt, document: reference)
         try await ScratchStore.with("real-12") { url in
             try await EarlierVersionStore.write(OvationSchemaV12.self, at: url) { context in
                 let client = OvationSchemaV12.Client()
@@ -48,7 +48,9 @@ struct SchemaMigrationV13Tests {
                 correction.taxRate = TaxRate(thousandthsOfAPercent: 8_875)
                 correction.taxStatus = .notExempt
                 correction.discount = Discount(percentBasisPoints: 1_000)
-                correction.sentStatus = .attempting(attempt)
+                correction.sentStatus = .attempting(SendAttemptBeforeCopied(
+                    destination: ["office@calder.example"], wasRedirected: false, renderSHA256: "def456",
+                    startedAt: begunAt, document: reference))
                 correction.invoice = sent
                 let line = OvationSchemaV12.CorrectionLine()
                 line.summary = "Gallery prints"

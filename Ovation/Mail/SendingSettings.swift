@@ -46,7 +46,7 @@ struct SendingSettings: Equatable, Sendable {
 
         guard let fromName = field("fromName") else { return .failure(.missing(field: "fromName")) }
         guard let fromEmail = field("fromEmail") else { return .failure(.missing(field: "fromEmail")) }
-        guard isOneAddress(fromEmail) else { return .failure(.notAnAddress(field: "fromEmail")) }
+        guard ClientAddresses.isOneAddress(fromEmail) else { return .failure(.notAnAddress(field: "fromEmail")) }
         guard let destination = field("destination") else {
             return .failure(.missing(field: "destination"))
         }
@@ -59,7 +59,7 @@ struct SendingSettings: Equatable, Sendable {
             guard let address = field("testAddress") else {
                 return .failure(.missing(field: "testAddress"))
             }
-            guard isOneAddress(address) else { return .failure(.notAnAddress(field: "testAddress")) }
+            guard ClientAddresses.isOneAddress(address) else { return .failure(.notAnAddress(field: "testAddress")) }
             return .success(SendingSettings(fromName: fromName, fromEmail: fromEmail,
                                             destination: .testAddress(address)))
         default:
@@ -87,16 +87,12 @@ struct SendingSettings: Equatable, Sendable {
         case .success(let read): object = read
         case .failure(let refusal): return .failure(refusal)
         }
-        func address(_ value: String) -> String? {
-            let normalized = ClientAddresses.normalized(value)
-            return isOneAddress(normalized) ? normalized : nil
-        }
 
         guard let fromEmail = field("fromEmail", in: object) else { return .failure(.missing(field: "fromEmail")) }
-        guard let from = address(fromEmail) else { return .failure(.notAnAddress(field: "fromEmail")) }
+        guard let from = ClientAddresses.oneAddress(in: fromEmail) else { return .failure(.notAnAddress(field: "fromEmail")) }
         var addresses: Set<String> = [from]
         if object["testAddress"] != nil {
-            guard let test = field("testAddress", in: object).flatMap(address) else {
+            guard let test = field("testAddress", in: object).flatMap(ClientAddresses.oneAddress(in:)) else {
                 return .failure(.notAnAddress(field: "testAddress"))
             }
             addresses.insert(test)
@@ -106,7 +102,7 @@ struct SendingSettings: Equatable, Sendable {
                 return .failure(.notAnAddress(field: "pastTestAddresses"))
             }
             for value in values {
-                guard let past = address(value) else { return .failure(.notAnAddress(field: "pastTestAddresses")) }
+                guard let past = ClientAddresses.oneAddress(in: value) else { return .failure(.notAnAddress(field: "pastTestAddresses")) }
                 addresses.insert(past)
             }
         }
@@ -135,12 +131,6 @@ struct SendingSettings: Equatable, Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
         return value
     }
-
-    /// One address the send path can take: exactly one `@` and no whitespace, the same
-    /// rule the client's own addresses are held to.
-    private static func isOneAddress(_ value: String) -> Bool {
-        value.filter { $0 == "@" }.count == 1 && !value.contains(where: { $0.isWhitespace })
-    }
 }
 
 /// The addresses the sending settings say are Dan's, normalized as client addresses
@@ -160,11 +150,17 @@ enum SendDestination: Equatable, Sendable {
     /// Sends go to the client's own recipients.
     case clients
 
-    /// Who a send to this client actually goes to.
     func recipients(forClient client: [String]) -> [String] {
         switch self {
         case .testAddress(let address): return [address]
         case .clients: return client
+        }
+    }
+
+    func copied(_ asked: [String]) -> [String] {
+        switch self {
+        case .testAddress: return []
+        case .clients: return asked
         }
     }
 

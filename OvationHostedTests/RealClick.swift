@@ -676,14 +676,8 @@ enum RealKey {
     /// One press and release of the key `keyCode`, which types `characters`.
     @discardableResult
     static func press(keyCode: UInt16, characters: String, in window: NSWindow) -> Outcome {
-        func event(_ type: NSEvent.EventType) -> NSEvent? {
-            NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
-                             timestamp: ProcessInfo.processInfo.systemUptime,
-                             windowNumber: window.windowNumber, context: nil,
-                             characters: characters, charactersIgnoringModifiers: characters,
-                             isARepeat: false, keyCode: keyCode)
-        }
-        guard let down = event(.keyDown), let up = event(.keyUp) else {
+        guard let down = event(.keyDown, keyCode, characters, in: window),
+              let up = event(.keyUp, keyCode, characters, in: window) else {
             Issue.record("AppKit made no key event for key \(keyCode), so nothing was pressed")
             return .notSent
         }
@@ -698,5 +692,34 @@ enum RealKey {
         }
         window.sendEvent(up)
         return outcome
+    }
+
+    static func type(_ text: String, in window: NSWindow) throws {
+        for character in text.map(String.init) {
+            window.sendEvent(try #require(event(.keyDown, 0, character, in: window)))
+            window.sendEvent(try #require(event(.keyUp, 0, character, in: window)))
+        }
+    }
+
+    static func hold(keyCode: UInt16, characters: String, times: Int, in window: NSWindow) throws {
+        for _ in 0..<times {
+            let made = try #require(event(.keyDown, keyCode, characters, isARepeat: true, in: window))
+            NSApp.postEvent(made, atStart: true)
+            let down = try #require(NSApp.nextEvent(matching: .keyDown, until: nil, inMode: .default, dequeue: true))
+            try #require(down.isARepeat && NSApp.currentEvent === down)
+            if !window.performKeyEquivalent(with: down) { window.sendEvent(down) }
+        }
+        let up = try #require(event(.keyUp, keyCode, characters, in: window))
+        NSApp.postEvent(up, atStart: true)
+        window.sendEvent(try #require(NSApp.nextEvent(matching: .keyUp, until: nil, inMode: .default, dequeue: true)))
+    }
+
+    private static func event(_ type: NSEvent.EventType, _ keyCode: UInt16, _ characters: String,
+                              isARepeat: Bool = false, in window: NSWindow) -> NSEvent? {
+        NSEvent.keyEvent(with: type, location: .zero, modifierFlags: [],
+                         timestamp: ProcessInfo.processInfo.systemUptime,
+                         windowNumber: window.windowNumber, context: nil,
+                         characters: characters, charactersIgnoringModifiers: characters,
+                         isARepeat: isARepeat, keyCode: keyCode)
     }
 }

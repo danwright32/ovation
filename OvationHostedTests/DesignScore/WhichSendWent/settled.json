@@ -1,0 +1,135 @@
+{
+ "title": "Ovation, saying which of two sends went",
+ "intro": "For Dan, when he marked two sends of one invoice unsent, they charged different totals, and Gmail's Sent folder shows one of them went (ovation#41): what the invoice says, the panel where he says which one the client has, and the question it asks before anything is recorded. Settled in rendered rounds on 2026-12-25. Drawn on Cedar Hill Youth Orchestra's invoice 1042.",
+ "requirements": [
+  {
+   "number": "10j",
+   "text": "A send Ovation finds in Gmail's Sent folder and cannot record is raised as Send not recorded. Where the email could be either of two or more sends that were marked unsent and charged differently, Ovation says so and Dan says which one went: the band reads \"Gmail's Sent folder shows invoice N went out on <day>. You marked two sends of it unsent, and Ovation cannot tell which one went. The PDF on the email in Gmail shows which total the client has.\", the foot offers Say which one went, and the panel it opens lists each send with Open PDF and The client has this one, which asks first (Dan, 2026-12-25). The invoice then becomes Sent with that send's charges, PDF and message details, and what was changed since waits as a correction (10i)."
+  }
+ ],
+ "chrome": {
+  "captured": "invoice-chrome.html",
+  "from": "docs/design/invoice.html at 9391a89, paid with nothing held, drawn headless at 1180 wide on 2026-12-14; the main area emptied. It is the lost first send design's own capture, OvationHostedTests/DesignScore/LostFirstSend/invoice-chrome.html.",
+  "slot": "#mainslot",
+  "width": 1112
+ },
+ "builder": "builder.js",
+ "styles": "screen.css",
+ "fixture": "fixture.json",
+ "howFar": {
+  "none": "It is one small panel, whose shape Dan chose from rendered rounds on 2026-12-25; none of them asked how far to go."
+ },
+ "frames": [
+  {
+   "id": "f1",
+   "title": "The invoice when Gmail shows one of two sends went",
+   "width": 1112,
+   "variant": {
+    "panel": "none"
+   }
+  },
+  {
+   "id": "f2",
+   "title": "Say which one went, pressed: the panel lists both sends",
+   "width": 1112,
+   "variant": {
+    "panel": "choosing"
+   }
+  },
+  {
+   "id": "f3",
+   "title": "The client has this one, pressed on the 7:02 PM send: it asks first",
+   "width": 1112,
+   "variant": {
+    "panel": "askingFirst"
+   }
+  }
+ ],
+ "decisions": [
+  {
+   "id": "D1",
+   "decision": "The band says Gmail shows the invoice went out, that two sends of it were marked unsent, that Ovation cannot tell which one went, and what tells them apart",
+   "why": "Dan, 2026-12-25 (ovation#41): the band's wording as he settled it. The two sends charged different totals, so the PDF on the email answers it.",
+   "requirement": "10j",
+   "frames": [
+    "f1",
+    "f2",
+    "f3"
+   ],
+   "check": "The band reads: Gmail's Sent folder shows invoice 1042 went out on 30 Aug. You marked two sends of it unsent, and Ovation cannot tell which one went. The PDF on the email in Gmail shows which total the client has."
+  },
+  {
+   "id": "D2",
+   "decision": "The foot offers one quiet word, Say which one went, and nothing else",
+   "why": "Dan, 2026-12-25 (ovation#41): the answer belongs to one panel, and nothing else can be done to the invoice until it is given.",
+   "requirement": "10j",
+   "frames": [
+    "f1"
+   ],
+   "check": "The foot reads Dated 29 Aug 2026, due 12 Sep 2026, then Say which one went as its only action, drawn quiet."
+  },
+  {
+   "id": "D3",
+   "decision": "The panel asks Which one does the client have? and gives each send a row: its time and total, Open PDF, and The client has this one, then Cancel",
+   "why": "Dan, 2026-12-25 (ovation#41): a panel, with the sends one to a row, so the two totals sit under each other.",
+   "requirement": "10j",
+   "frames": [
+    "f2"
+   ],
+   "check": "A panel over the invoice is titled Which one does the client have?, its rows read The 7:02 PM send, for 609.70 and The 7:09 PM send, for 691.36, each with Open PDF then The client has this one, and it ends with Cancel."
+  },
+  {
+   "id": "D4",
+   "decision": "The panel says nothing under its heading",
+   "why": "Dan, 2026-12-25 (ovation#41): Only the two versions. What an answer does is said when it is asked about (D5).",
+   "requirement": "10j",
+   "frames": [
+    "f2"
+   ],
+   "check": "The panel's only sentences are its heading and its two rows."
+  },
+  {
+   "id": "D5",
+   "decision": "The client has this one asks first, in the asking panel Mark unsent asks in, naming the send and what becomes of the invoice",
+   "why": "Dan, 2026-12-25 (ovation#41): Ask first. A wrong answer cannot be taken back in Ovation: only a correction emailed to the client changes it.",
+   "requirement": "10j",
+   "frames": [
+    "f3"
+   ],
+   "check": "A panel over the invoice is titled The client has the 7:02 PM send?, reads Invoice 1042 becomes sent, for 609.70. If that is the wrong one, only a correction sent to the client can change it., and offers Cancel then The client has this one."
+  },
+  {
+   "id": "D6",
+   "decision": "Nothing is recorded until The client has this one is pressed the second time, and Cancel on the question goes back to the sends",
+   "why": "Dan, 2026-12-25 (ovation#41): Ask first.",
+   "requirement": "10j",
+   "verify": "elsewhere",
+   "provenBy": "A test that the first press only opens the question, that Cancel there returns to the sends with nothing recorded, and that the second press alone settles the invoice"
+  },
+  {
+   "id": "D7",
+   "decision": "The answer makes the invoice Sent with that send's charges, PDF and message details, and what was changed since waits as a correction",
+   "why": "Dan, 2026-12-25 (ovation#41), after PRD 10i, which does the same where Ovation can tell which send went.",
+   "requirement": "10j",
+   "verify": "elsewhere",
+   "provenBy": "A test that answers with each of two sends and reads the invoice's charges, its sent message and the correction left waiting"
+  },
+  {
+   "id": "D8",
+   "decision": "The problems list's Read says to open the invoice and say which one went, in place of It tries again every hour",
+   "why": "Dan, 2026-12-25 (ovation#41): another look in Gmail cannot settle it, so promising one is no remedy.",
+   "requirement": "10j",
+   "verify": "elsewhere",
+   "provenBy": "A test that reads the sentence raised for an email that could be either of two sends that charged differently"
+  },
+  {
+   "id": "D9",
+   "decision": "No frame of the look in Gmail",
+   "why": "The email's own details are read from Gmail when the answer is given, so the panel says it is looking, or why it recorded nothing. Those sentences were written while building and are listed for Dan in the pull request; no round drew them.",
+   "requirement": "10j",
+   "verify": "elsewhere",
+   "provenBy": "A test that an answer given signed out, offline, or where Gmail does not answer within a minute records nothing and says why"
+  }
+ ],
+ "exceptions": []
+}

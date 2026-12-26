@@ -100,6 +100,19 @@ struct ActionWordTests {
         #expect(pressed == 1)
     }
 
+    @Test("a second word is the regular weight in the quiet ink, and a control like any other")
+    func aSecondWordIsQuiet() throws {
+        var pressed = 0
+        let second = ActionWord(word: "I have read this", style: .body, press: { pressed += 1 }, treatment: .second)
+
+        #expect(second.drawn == .body)
+        #expect(second.drawn.weight == 400)
+        #expect(second.ink == OvationPalette.quiet)
+        #expect(try Self.buttons(in: second) == ["I have read this"])
+        try second.inspect().find(ViewType.Button.self).tap()
+        #expect(pressed == 1)
+    }
+
     @Test("a held back word is still a control, and with nowhere to go it is quiet like any other")
     func aheldBackWordIsStillAControl() throws {
         var pressed = 0

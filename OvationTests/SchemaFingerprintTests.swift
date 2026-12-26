@@ -183,6 +183,7 @@ struct SchemaFingerprintTests {
 
     static let whatVersionTwentyProducesToday = "IKeryYfMZ/x3AvBpQcV2EglK9LhO3D1PA7WOrt63jdo="
     static let whatVersionTwentyOneProducesToday = "UCvslYDzBgc3zqS4IsfABMu7fgBI/YTWpw21f/5VtPQ="
+    static let whatVersionTwentyTwoProducesToday = "t2lixqArSgQyXt1yENFKtmFf1/6TQfEDAr6n/fWT4fs="
 
     /// SPELLED OUT BECAUSE COCOA DOES NOT EXPORT IT TO SWIFT. `NSPersistentStore`
     /// declares this key in Objective-C only, so a Swift caller has to name the
@@ -347,11 +348,17 @@ struct SchemaFingerprintTests {
         #expect(measured == Self.whatVersionTwentyOneProducesToday)
     }
 
+    @Test("version twenty two still has the shape it was pinned with")
+    func versiontwentytwoIsUnmoved() throws {
+        let measured = try Self.fingerprint(of: OvationSchemaV22.self)
+        #expect(measured == Self.whatVersionTwentyTwoProducesToday)
+    }
+
     /// THEY ARE ACTUALLY DIFFERENT, which is what makes a stage between them mean
     /// anything. Identical values would satisfy every case above while describing
     /// one shape under several names.
-    @Test("the twenty one versions describe twenty one different shapes")
-    func thetwentyoneDiffer() throws {
+    @Test("the twenty two versions describe twenty two different shapes")
+    func thetwentytwoDiffer() throws {
         let all = [Self.whatVersionOneReallyWrote,
                    Self.whatVersionTwoProducesToday,
                    Self.whatVersionThreeProducesToday,
@@ -372,7 +379,8 @@ struct SchemaFingerprintTests {
                    Self.whatVersionEighteenProducesToday,
                    Self.whatVersionNineteenProducesToday,
                    Self.whatVersionTwentyProducesToday,
-                   Self.whatVersionTwentyOneProducesToday]
+                   Self.whatVersionTwentyOneProducesToday,
+                   Self.whatVersionTwentyTwoProducesToday]
 
         #expect(Set(all).count == all.count)
     }
@@ -397,7 +405,7 @@ struct SchemaFingerprintTests {
     /// teach everybody to ignore it (L713, L339).
     @Test("the same version written twice fingerprints the same")
     func thesameVersionIsStable() throws {
-        #expect(try Self.fingerprint(of: OvationSchemaV21.self)
-                == (try Self.fingerprint(of: OvationSchemaV21.self)))
+        #expect(try Self.fingerprint(of: OvationSchemaV22.self)
+                == (try Self.fingerprint(of: OvationSchemaV22.self)))
     }
 }
