@@ -83,13 +83,10 @@ enum OffscreenShot {
     /// uses nowhere.
     static let substituteMark = (r: CGFloat(1), g: CGFloat(0), b: CGFloat(1))
 
-    /// Hosts a view in an offscreen window and writes what it drew, as a PNG.
     @discardableResult
     static func capture(_ view: some View, size: CGSize, scheme: ColorScheme,
-                        pixelsToAPoint: CGFloat? = nil, to url: URL) throws -> Capture {
-        // THE SURFACE AT ITS OWN SIZE, over a window sized backdrop, because that is
-        // how it appears. Hosting it as the whole content stretched it to the window
-        // and measured the host rather than the surface (L472).
+                        pixelsToAPoint: CGFloat? = nil, scrollBars: NSScroller.Style? = nil,
+                        to url: URL) throws -> Capture {
         let framed = ZStack {
             Color(nsColor: .windowBackgroundColor)
             view
@@ -104,10 +101,11 @@ enum OffscreenShot {
         window.contentView = NSHostingView(rootView: framed)
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
+        if let scrollBars {
+            for scroll in scrollViews(in: window.contentView) { scroll.scrollerStyle = scrollBars }
+            window.layoutIfNeeded()
+        }
         window.displayIfNeeded()
-        // One pass of the run loop, so a view that lays itself out asynchronously
-        // (PDFKit does) has finished. It is a wait on the run loop rather than on the
-        // clock.
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         defer { window.close() }
 
@@ -122,6 +120,11 @@ enum OffscreenShot {
         }
         try data.write(to: url)
         return Capture(substitutedPages: pages)
+    }
+
+    private static func scrollViews(in view: NSView?) -> [NSScrollView] {
+        guard let view else { return [] }
+        return ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
     }
 
     static let measuring: CGFloat = 2
