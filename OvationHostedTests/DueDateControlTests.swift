@@ -55,12 +55,14 @@ struct DueDateControlTests {
         let draft = DueDateControl(issued: "12 Nov 2026", due: "26 Nov 2026",
                                    choices: try Self.choices(), save: { _ in })
         let sent = DueDateControl(issued: "12 Nov 2026", due: "26 Nov 2026", choices: try Self.choices())
-        func boxes(_ view: DueDateControl) throws -> Int {
-            try view.inspect().findAll(ViewType.Shape.self).count
+        func isBoxed(_ view: DueDateControl) throws -> Bool {
+            let date = try view.inspect().find(text: "26 Nov 2026")
+            return (try? date.background().find(ViewType.Shape.self)) != nil
         }
 
-        #expect(try boxes(draft) > 0)
-        #expect(try boxes(sent) == 0)
+        #expect(try isBoxed(draft))
+        #expect(try !isBoxed(sent))
+        #expect(try sent.inspect().findAll(ViewType.Button.self).isEmpty)
         #expect(try draft.inspect().findAll(ActionWord.self).isEmpty, "the date still reads as an underlined word")
         #expect(DueDateControl.dateStyle == .figureDetail)
     }
