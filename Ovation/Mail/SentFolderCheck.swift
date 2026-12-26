@@ -132,8 +132,8 @@ final class SentFolderCheck {
 
         @MainActor
         func holdsAnEmail(ofAKindThat hasPassed: @MainActor (SentMatchKind) -> Bool) -> Bool {
-            (hasPassed(.firstSend) && firstSends?.isEmpty == false) || (hasPassed(.correction) && !corrections.isEmpty)
-                || resends.contains { hasPassed($0.mail.kind) }
+            let mails = (firstSends ?? []).map(\.mail) + corrections.map(\.mail) + resends.map(\.mail)
+            return mails.contains { hasPassed($0.kind) && !$0.unidentifiedNearby }
         }
     }
 
@@ -348,6 +348,7 @@ final class SentFolderCheck {
             say(.gmailNotReached, nil, resolvedBecause: "the Gmail sign in could not be set up")
         case .notSignedIn:
             say(.gmailNotReached, nil, resolvedBecause: "Ovation is no longer signed in to Gmail")
+            say(.gmailCouldNotBeRead, nil, resolvedBecause: "Ovation is no longer signed in to Gmail")
             guard waiting.holdsAnEmail(ofAKindThat: hasPassed) else { return }
             if !saysItIsSignedOut { signIn.entryWasRaisedAfresh() }
             say(.signedOutOfGmail, Self.signedOutSentence, resolvedBecause: "")

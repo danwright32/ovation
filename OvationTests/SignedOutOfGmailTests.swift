@@ -78,6 +78,35 @@ struct SignedOutOfGmailTests {
         #expect((world.entry != nil) == passed)
     }
 
+    @Test("signed out with only an email no look can run for says nothing, and an entry about it goes",
+          arguments: SentMatchKind.allCases)
+    func anEmailNoLookCanRunForIsNotWaiting(kind: SentMatchKind) async throws {
+        let recorder = try OneWaiting(kind)
+        let world = try World(waiting: false, recorder: recorder)
+        await world.check.pass()
+        try #require(world.entry != nil)
+
+        await recorder.leaveOnlyWhatCannotBeToldApart()
+        await world.check.pass()
+        #expect(world.problems.open.isEmpty)
+
+        await world.check.pass()
+        #expect(world.problems.open.isEmpty)
+    }
+
+    @Test("signed out after Gmail answered a look with an error, only being signed out is said")
+    func signedOutTakesTheErrorsPlace() async throws {
+        let failing = FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 500))
+        let world = try World(access: .readable(failing))
+        await world.check.pass()
+        try #require(world.problems.open.map(\.kind) == [.gmailCouldNotBeRead])
+
+        world.access = .notSignedIn
+        await world.check.pass()
+
+        #expect(world.problems.open.map(\.kind) == [.signedOutOfGmail])
+    }
+
     @Test("signed out with no email waiting says nothing")
     func nothingWaitingSaysNothing() async throws {
         let world = try World(waiting: false)
@@ -652,6 +681,9 @@ private struct AccessRevoked: GmailMailboxReading {
 private actor OneWaiting: SentFolderRecording {
     private let kind: SentMatchKind
     private let container: ModelContainer
+    private var cannotBeToldApart = false
+
+    func leaveOnlyWhatCannotBeToldApart() { cannotBeToldApart = true }
 
     init(_ kind: SentMatchKind) throws {
         self.kind = kind
@@ -670,13 +702,16 @@ private actor OneWaiting: SentFolderRecording {
     private func mail(_ send: LostSendToCheck) -> SentMailToFind {
         SentMailToFind(kind: kind, send: send.mail.send, number: send.mail.number, subject: send.mail.subject,
                        recipients: send.mail.recipients, begunAt: send.mail.begunAt, threadAskedFor: nil,
-                       messageIDsRecorded: [], unidentifiedNearby: false, recordedGmailIDs: .none)
+                       messageIDsRecorded: [], unidentifiedNearby: cannotBeToldApart, recordedGmailIDs: .none)
     }
 
     func everySendWaiting() async throws -> Set<WaitingSend> { [] }
 
     func lostSendsToCheck() async throws -> [LostSendToCheck] {
-        kind == .firstSend ? try await Self.lost(in: container) : []
+        guard kind == .firstSend else { return [] }
+        return try await Self.lost(in: container).map {
+            LostSendToCheck(invoice: $0.invoice, invoiceID: $0.invoiceID, client: $0.client, send: $0.send, mail: mail($0))
+        }
     }
 
     func correctionsToCheck() async throws -> [CorrectionToCheck] {
