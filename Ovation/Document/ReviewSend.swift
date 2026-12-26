@@ -7,9 +7,9 @@ struct ReviewMessage: View {
     static let tallestMessage = 7.5 * OvationType.body.line
     static let inset: CGFloat = 7
 
-    static func height(of message: String) -> CGFloat {
+    static func height(of message: String, acrossEditor editor: CGFloat) -> CGFloat {
         let editorsOwnInset: CGFloat = 5
-        let width = ReviewSheet.fieldWidth - 2 * (inset + editorsOwnInset)
+        let width = editor - 2 * editorsOwnInset
         guard let font = OvationType.body.resolved() else { return smallestMessage }
         func tall(_ words: String) -> CGFloat {
             (words as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
@@ -34,9 +34,9 @@ struct ReviewMessage: View {
 
 struct ReviewMessageField: View {
     @Bindable var review: InvoiceReview
-    @State private var shown: CGFloat = 0
+    @State private var editor = CGSize(width: ReviewSheet.fieldWidth - 2 * ReviewMessage.inset, height: 0)
 
-    private var written: CGFloat { ReviewMessage.height(of: review.message) }
+    private var written: CGFloat { ReviewMessage.height(of: review.message, acrossEditor: editor.width) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -46,9 +46,9 @@ struct ReviewMessageField: View {
                     .typeFace(.body)
                     .foregroundStyle(OvationPalette.soft)
                     .scrollContentBackground(.hidden)
-                    .scrollDisabled(written <= shown + 0.5)
+                    .scrollDisabled(written <= editor.height + 0.5)
                     .accessibilityLabel("Message")
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { editor = $0 }
                     .frame(minHeight: min(max(written, ReviewMessage.smallestMessage), ReviewMessage.tallestMessage))
                     .padding(.horizontal, ReviewMessage.inset)
                     .padding(.top, 10)
@@ -103,13 +103,14 @@ struct ReviewFieldLabel: View {
 
 struct ReviewOutcome: View {
     static let sentenceWidth: CGFloat = 356
+    static let apart: CGFloat = 10
 
     let review: InvoiceReview
     let close: () -> Void
     @State private var askingToSettle = false
 
     var body: some View {
-        VStack(alignment: .center, spacing: 10) {
+        VStack(alignment: .center, spacing: Self.apart) {
             switch review.state {
             case .ready:
                 EmptyView()
@@ -121,8 +122,7 @@ struct ReviewOutcome: View {
             case .sent(let at, let to, let notRecorded):
                 let time = at.formatted(date: .omitted, time: .shortened)
                 big(review.sentHeading)
-                said(review.sentLine(time: time, to: to))
-                if let notRecorded { said(notRecorded) }
+                said(review.sentLine(time: time, to: to), notRecorded)
                 ways {
                     Button("Done", action: close)
                         .buttonStyle(QuietButton())
@@ -170,7 +170,18 @@ struct ReviewOutcome: View {
             .foregroundStyle(color)
     }
 
-    private func said(_ text: String) -> some View {
+    private func said(_ first: String, _ second: String? = nil) -> some View {
+        let sentences = VStack(alignment: .center, spacing: Self.apart) {
+            sentence(first)
+            if let second { sentence(second) }
+        }
+        return ViewThatFits(in: .vertical) {
+            sentences
+            SignatureScroll { sentences.frame(maxWidth: .infinity) }
+        }
+    }
+
+    private func sentence(_ text: String) -> some View {
         Text(text)
             .typeFace(.outcomeSentence)
             .foregroundStyle(OvationPalette.soft)

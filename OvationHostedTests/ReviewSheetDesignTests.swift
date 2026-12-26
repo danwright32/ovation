@@ -238,6 +238,32 @@ struct ReviewSheetDesignTests {
                 "the line being typed is at \(typed.lastLine) in \(typed.shown)")
     }
 
+    private static func messageBox(of review: InvoiceReview, width: CGFloat) throws -> (whole: CGFloat, shown: CGFloat) {
+        let field = NSHostingView(rootView: FillsOrScrolls { ReviewMessageField(review: review) })
+        field.frame = NSRect(x: 0, y: 0, width: width, height: 60)
+        let window = HostedWindow(contentRect: field.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = field
+        HostedWindows.offscreen(window)
+        defer { window.close() }
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        func texts(_ view: NSView) -> [NSTextView] {
+            (view as? NSTextView).map { [$0] } ?? view.subviews.flatMap(texts)
+        }
+        let message = try #require(texts(field).first { $0.isEditable })
+        return (message.frame.height, try #require(message.enclosingScrollView).contentSize.height)
+    }
+
+    @Test("a message is shown to its last line however narrow a scroll bar beside the fields leaves it",
+          arguments: [356, 341, 300])
+    func aMessageIsMeasuredAtItsOwnWidth(width: CGFloat) async throws {
+        let review = try await Self.review()
+        review.message = String(repeating: "Thank you for having me at the hall. ", count: 7)
+        let message = try Self.messageBox(of: review, width: width)
+        #expect(message.whole > ReviewMessage.smallestMessage, "the message is too short to be cut")
+        #expect(message.whole <= message.shown + 0.5, "the message is \(message.whole) tall in a box showing \(message.shown)")
+    }
+
     private final class Around: NSScrollView {
         final class Page: NSView { override var isFlipped: Bool { true } }
         var turns = 0
@@ -316,6 +342,45 @@ struct ReviewSheetDesignTests {
         #expect(abs(height() - 237.4) <= 1.5, "a send in progress is \(height()) tall")
         review.state = .refused("Gmail refused it after 3 seconds. Nothing was sent, and this is still a draft.")
         #expect(abs(height() - 306.6) <= 1.5, "a refused send is \(height()) tall")
+    }
+
+    private static func outcomeWords(_ review: InvoiceReview) throws -> (place: NSRect, whole: CGFloat) {
+        let view = NSHostingView(rootView: sheet(review).frame(width: smallest.width, height: smallest.height))
+        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: smallest), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+        window.contentView = view
+        HostedWindows.offscreen(window)
+        defer { window.close() }
+        window.layoutIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.2))
+        func scrolls(_ view: NSView) -> [NSScrollView] {
+            (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
+        }
+        let words = try #require(scrolls(view).first, "the words do not scroll")
+        return (words.convert(words.bounds, to: view), try #require(words.documentView).frame.height)
+    }
+
+    private static let longAnswer = "Gmail refused it. "
+        + (1...60).map { "\n  \"line \($0)\": \"an answer from Google that runs on\"" }.joined()
+
+    @Test("an outcome longer than the window scrolls its words under a heading and buttons that stay",
+          arguments: ["refused", "could not tell", "sent and not recorded"])
+    func aLongOutcomeKeepsItsButtons(outcome: String) async throws {
+        let review = try await Self.review()
+        review.state = switch outcome {
+        case "refused": .refused(Self.longAnswer)
+        case "could not tell": .couldNotTell(Self.longAnswer)
+        default: .sent(at: Self.day, to: ["booker@example.com"], notRecorded: Self.longAnswer)
+        }
+        let host = NSHostingController(rootView: Self.sheet(review))
+        #expect(host.sizeThatFits(in: Self.smallest).height <= Self.smallest.height)
+        #expect(host.sizeThatFits(in: CGSize(width: 900, height: 2_000)).height <= ReviewSheet.size.height,
+                "a tall window lets the sheet grow past the height it is drawn for")
+
+        let words = try Self.outcomeWords(review)
+        #expect(words.whole > words.place.height)
+        #expect(words.place.minY >= 54 + 30 && words.place.maxY <= Self.smallest.height - 54 - 30,
+                "the words stand at \(words.place), over the heading or the buttons")
     }
 
     @Test("a send that did not go is headed in the design's red, and one that went in its ink")

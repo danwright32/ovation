@@ -30,6 +30,12 @@ struct ReviewSheet: View {
     }
 
     var body: some View {
+        NoTallerThan(least: 0, most: Self.size.height) { sheet }
+            .ovationAppearance()
+            .onAppear(perform: showPage)
+    }
+
+    private var sheet: some View {
         VStack(alignment: .leading, spacing: 0) {
             top
             if let review, review.state != .ready {
@@ -49,9 +55,6 @@ struct ReviewSheet: View {
                 .strokeBorder(OvationPalette.rule, lineWidth: Self.edge)
         }
         .frame(width: Self.size.width)
-        .frame(maxHeight: isReady ? Self.size.height : nil)
-        .ovationAppearance()
-        .onAppear(perform: showPage)
     }
 
     private var isReady: Bool { review.map { $0.state == .ready } ?? true }
