@@ -1,13 +1,5 @@
 #!/usr/bin/env bash
 # Tests for check-launch-sequence-wired.sh (ovation#88).
-#
-# EVERY OUTCOME ITS OWN CONTRACT ENUMERATES IS PRODUCED HERE, not merely passed
-# over (L151). There is a case for each exit code the guard declares,
-# including the two that are easy to leave untested: the entry point that is not
-# there, and the one that builds the sequence and never runs it.
-#
-# A guard is only real once it has been seen to fail (L1), so the first thing
-# each case does is construct the defect.
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -507,6 +499,11 @@ sed 's/await sentFolderCheck?.lookIfSignedInSince()/await other?.lookIfSignedInS
     > "${WORK}/review-sign-in-asks-another.swift"
 check "another object's look does not answer for it" 10 \
     "$(run_on "${WORK}/review-sign-in-asks-another.swift")"
+sed -e 's/await sentFolderCheck?.lookIfSignedInSince()/nil/' \
+    -e 's/^\( *\)check.start()$/\1check.start(); await sentFolderCheck?.lookIfSignedInSince()/' \
+    "${WORK}/task-guarded.swift" > "${WORK}/look-asked-somewhere-else.swift"
+check "the kept check's look asked for outside the review's sign in does not answer for it" 10 \
+    "$(run_on "${WORK}/look-asked-somewhere-else.swift")"
 
 echo "launch sequence wiring tests: ${PASSED} passed, ${FAILED} failed"
 [[ "${FAILED}" -eq 0 ]]
