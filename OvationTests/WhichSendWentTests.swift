@@ -206,13 +206,11 @@ struct WhichSendWentTests {
         #expect(try two.nothingWasRecorded())
     }
 
-    @Test("an answer given while signed out has the foot say so at once, with its Sign in, and no other refusal does")
+    @Test("an answer given while signed out has the foot say so at once, with its Sign in")
     func signedOutIsSaidAtOnce() async throws {
         let two = try await TwoSends()
         let told = try #require(try two.which().sends.first).id
         var said = 0
-        _ = await two.settler(.couldNotSetUp(reason: "no keys"), signedOut: { said += 1 }).clientHas(told, on: two.world.id)
-        #expect(said == 0)
         _ = await two.settler(.notSignedIn, signedOut: { said += 1 }).clientHas(told, on: two.world.id)
         #expect(said == 1)
     }
@@ -233,28 +231,35 @@ struct WhichSendWentTests {
         #expect(try two.nothingWasRecorded())
     }
 
-    @Test("an answer Gmail cannot bear out records nothing, and says why", arguments: Stopped.allCases)
+    @Test("an answer Gmail cannot bear out records nothing and says why, and only signed out has the foot say so",
+          arguments: Stopped.allCases)
     func aRefusalSaysWhy(stopped: Stopped) async throws {
         let two = try await TwoSends()
         let told = try #require(try two.which().sends.first).id
+        var said = 0
+        let count: @MainActor () -> Void = { said += 1 }
         let settler: WhichSendSettler
         switch stopped {
-        case .signedOut: settler = two.settler(.notSignedIn)
-        case .notSetUp: settler = two.settler(.couldNotSetUp(reason: "no keys"))
-        case .neverReachesGmail: settler = two.settler(.doesNotReachGmail)
-        case .offline: settler = two.settler(.readable(FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable)))
+        case .signedOut: settler = two.settler(.notSignedIn, signedOut: count)
+        case .notSetUp: settler = two.settler(.couldNotSetUp(reason: "no keys"), signedOut: count)
+        case .neverReachesGmail: settler = two.settler(.doesNotReachGmail, signedOut: count)
+        case .offline: settler = two.settler(.readable(FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable)),
+                                            signedOut: count)
         case .anError:
-            settler = two.settler(.readable(FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 503))))
-        case .tookTooLong: settler = two.settler(.readable(NeverAnswers()), sleep: { _ in })
-        case .gone: settler = two.settler(.readable(StandInGmail([])))
-        case .notPassed: settler = two.settler(lookedFor: false)
+            settler = two.settler(.readable(FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 503))),
+                                  signedOut: count)
+        case .tookTooLong: settler = two.settler(.readable(NeverAnswers()), signedOut: count, sleep: { _ in })
+        case .gone: settler = two.settler(.readable(StandInGmail([])), signedOut: count)
+        case .notPassed: settler = two.settler(lookedFor: false, signedOut: count)
         case .sharedNumber:
             _ = try LostSendFixture.add(.notSent, to: two.world.container)
-            settler = two.settler()
-        case .twoLooksRead: settler = two.settler(.readable(FakeMailbox(ids: [], hasMore: true, messages: [:])))
+            settler = two.settler(signedOut: count)
+        case .twoLooksRead: settler = two.settler(.readable(FakeMailbox(ids: [], hasMore: true, messages: [:])),
+                                                 signedOut: count)
         }
 
         #expect(await settler.clientHas(told, on: two.world.id) == stopped.says)
+        #expect(said == (stopped == .signedOut ? 1 : 0), "the foot was told signed out \(said) times")
         #expect(try two.nothingWasRecorded())
     }
 
@@ -263,7 +268,7 @@ struct WhichSendWentTests {
         let two = try await TwoSends(sentAgainAfter: 15)
         let sends = try two.which().sends
         let other = StandInGmail([Self.email(subject: "Invoice 1123, Somebody else's concert")])
-        #expect(await two.settler(.readable(other)).clientHas(sends[1].id, on: two.world.id)?.contains("nothing was recorded") == true)
+        #expect(await two.settler(.readable(other)).clientHas(sends[1].id, on: two.world.id) == Stopped.gone.says)
         let tooEarly = StandInGmail([Self.email(at: Self.begun.addingTimeInterval(5))])
         #expect(await two.settler(.readable(tooEarly)).clientHas(sends[1].id, on: two.world.id) == Stopped.gone.says)
         #expect(try two.nothingWasRecorded())
