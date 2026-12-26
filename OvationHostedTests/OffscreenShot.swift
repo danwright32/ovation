@@ -101,10 +101,7 @@ enum OffscreenShot {
         window.contentView = NSHostingView(rootView: framed)
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
-        if let scrollBars {
-            for scroll in scrollViews(in: window.contentView) { scroll.scrollerStyle = scrollBars }
-            window.layoutIfNeeded()
-        }
+        if let scrollBars { window.show(scrollBars) }
         window.displayIfNeeded()
         RunLoop.current.run(until: Date().addingTimeInterval(0.2))
         defer { window.close() }
@@ -120,11 +117,6 @@ enum OffscreenShot {
         }
         try data.write(to: url)
         return Capture(substitutedPages: pages)
-    }
-
-    private static func scrollViews(in view: NSView?) -> [NSScrollView] {
-        guard let view else { return [] }
-        return ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
     }
 
     static let measuring: CGFloat = 2
@@ -229,5 +221,19 @@ enum OffscreenShot {
     private static func pdfViews(in view: NSView) -> [PDFView] {
         if let pdf = view as? PDFView { return [pdf] }
         return view.subviews.flatMap(pdfViews(in:))
+    }
+}
+
+extension NSScroller.Style {
+    @MainActor var room: CGFloat { self == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: self) : 0 }
+}
+
+extension NSWindow {
+    func show(_ scrollBars: NSScroller.Style) {
+        func scrollViews(in view: NSView) -> [NSScrollView] {
+            ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+        for scroll in contentView.map(scrollViews) ?? [] { scroll.scrollerStyle = scrollBars }
+        layoutIfNeeded()
     }
 }

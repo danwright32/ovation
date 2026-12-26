@@ -196,9 +196,11 @@ struct CopyToRowTests {
         }
     }
 
-    @Test("a real click on Add someone opens a field with the keyboard in it, and one on Remove takes the address off")
-    func realClicksOpenAndRemove() async throws {
+    @Test("a real click on Add someone opens a field with the keyboard in it, and one on Remove takes the address off",
+          arguments: [NSScroller.Style.overlay, .legacy])
+    func realClicksOpenAndRemove(beside scrollBars: NSScroller.Style) async throws {
         let hosted = try await Self.hosted()
+        hosted.window.show(scrollBars)
         hosted.review.copyTo.addSomeone()
         let box = try await hosted.box()
         hosted.review.copyTo.finish(goingTo: [])
@@ -210,8 +212,8 @@ struct CopyToRowTests {
         hosted.review.copyTo.type(Self.first)
         hosted.review.copyTo.finish(goingTo: [])
         await hosted.settle()
-        try RealClick.click(at: NSPoint(x: ReviewSheet.size.width - 1 - ReviewSheet.railInset - 12, y: box.maxY - 6),
-                            in: hosted.window)
+        let removeEnds = ReviewSheet.size.width - 1 - ReviewSheet.railInset - scrollBars.room
+        try RealClick.click(at: NSPoint(x: removeEnds - 12, y: box.maxY - 6), in: hosted.window)
         #expect(await RealKey.eventually { hosted.review.copyTo.copied.isEmpty }, "\(RealClick.said)")
         #expect(hosted.pressed.copied.isEmpty)
     }

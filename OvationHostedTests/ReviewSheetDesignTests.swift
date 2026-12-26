@@ -155,14 +155,13 @@ struct ReviewSheetDesignTests {
           arguments: [NSScroller.Style.overlay, .legacy])
     func rulesStandBetweenTheFields(beside scrollBars: NSScroller.Style) async throws {
         let drawn = try Picture(Self.sheet(try await Self.review()), size: Self.smallest, scrollBars: scrollBars)
-        let bar = scrollBars == .legacy ? NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy) : 0
         let rule = try Picture.of(OvationPalette.ruleSoft)
         func rules(at x: CGFloat) throws -> [CGFloat] {
             try stride(from: CGFloat(62), to: 282, by: 0.5).filter { Self.near(try drawn.at(x, $0), rule) }
         }
         let left = try rules(at: 424)
         #expect(left.count == 6, "the rules run at \(left), and three one point rules are six half points")
-        #expect(try rules(at: 777 - bar) == left)
+        #expect(try rules(at: 777 - scrollBars.room) == left)
         #expect(try rules(at: 420).isEmpty, "a rule runs past the fields")
     }
 
