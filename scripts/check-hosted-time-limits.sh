@@ -55,8 +55,9 @@ import os
 import re
 import sys
 
-REPO_ROOT = os.environ.get("OVATION_REPO_ROOT") or os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from repo_root import ROOT as REPO_ROOT  # noqa: E402
+
 HOSTED = "OvationHostedTests"
 CEILING_MINUTES = 1
 ADVICE = "@Suite(.timeLimit(.minutes(%d)))" % CEILING_MINUTES

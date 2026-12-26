@@ -6,7 +6,9 @@ import os
 import re
 import sys
 
-ROOT = os.environ.get("OVATION_REPO_ROOT") or os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from repo_root import ROOT  # noqa: E402
+
 APP = os.path.join(ROOT, "Ovation")
 SCREEN = os.path.join("Ovation", "Invoices") + os.sep
 LISTING = os.path.join("scripts", "outside-the-review-wait.tsv")

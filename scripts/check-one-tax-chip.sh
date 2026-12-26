@@ -57,8 +57,9 @@ import os
 import re
 import sys
 
-REPO = os.environ.get("OVATION_REPO_ROOT") or os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from repo_root import ROOT as REPO  # noqa: E402
+
 OWNER = "Ovation/Invoices/TaxAnswerChips.swift"
 DESIGN_OWNER = "docs/design/invoice.html"
 
