@@ -1543,9 +1543,6 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// ovation#548. The word beside the main action, `Remind` or `Send a copy`, in
-    /// the design record's `.actsecond` treatment: a quiet word, not the underlined
-    /// one, which is reserved for the action the foot is for (ovation#450).
     @ViewBuilder
     private var secondWord: some View {
         if let kind = presenter.footSecond {
