@@ -1009,7 +1009,7 @@ struct InvoiceScreenView: View {
             // A name too long for the line wraps, so it is never cut short.
             Text(shoot.name)
                 .typeFace(.detail)
-                .foregroundStyle(OvationPalette.quiet)
+                .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             // With more than one shoot the head names only the first,
             // so each is redated in its own row, beside its date.
