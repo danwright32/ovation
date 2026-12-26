@@ -1329,10 +1329,16 @@ struct WritersReachTheScreenTests {
         addLine(draft.type.persistentModelID, Money(dollars: 150))
         let setDiscount = try #require(screen.setDiscount)
         setDiscount(InvoiceEditCommand.whatItAdds)
+        try #require(try await Self.eventually(in: shell) {
+            $0?.refusedTax != nil && $0?.refusedLine == "refused by writeDiscount"
+        }, "the refusals under the lines and beside the tax never arrived")
+        try await shell.inspection.inspect { try $0.actualView().changesBeingSaved.aPressBegins() }
         let review = try #require(screen.review)
         review()
+        try #require(try await Self.eventually(in: shell) { $0?.refusedReview != nil }, "Review was never refused")
         let resend = try #require(screen.resend)
         resend(.reminder)
+        try #require(try await Self.eventually(in: shell) { $0?.refusedResend != nil }, "Remind was never refused")
         let payment = try #require(screen.payment)
         payment.record(PaymentEntry(amount: Money(dollars: 100), method: .zelle,
                                     received: today, press: UUID()))
@@ -1434,7 +1440,7 @@ struct WritersReachTheScreenTests {
                 "state the shell is known to keep was not read off it, so nothing was judged")
         #expect(Set(kept) == ["onScreen",
                               "selectedClient", "selectedInvoice", "openReview",
-                              "reviewOnScreen", "saidOnTheList",
+                              "reviewOnScreen", "reviewsOpening", "saidOnTheList", "changesBeingSaved",
                               "doneOnTheClientsPage", "clientPageScroll", "clientDeposit"],
                 "the shell keeps \(kept.sorted())")
     }

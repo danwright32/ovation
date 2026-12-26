@@ -460,6 +460,16 @@ RULES = (
         ),
     },
     {
+        "name": "a platform tooltip on the invoice screen",
+        "tokens": (".help(", "toolTip", "addToolTip", "setToolTip"),
+        "under": "Invoices/",
+        "because": (
+            "ovation#1185: why a word on the invoice screen cannot be pressed is said in "
+            "the settled design's own tip, which the pointer, the keyboard and a screen "
+            "reader all reach. Draw the word with FootWaitingWord."
+        ),
+    },
+    {
         "name": "a context made by hand",
         "tokens": ("ModelContext(",),
         "because": (
@@ -1133,8 +1143,6 @@ DEFAULT_ALLOWLIST = (
     "it fails",
     # THE TWO PLACES A CONTEXT IS MADE, which are the rule rather than exceptions
     # to it: every other read and write takes its context from one of them.
-    "Invoices/InvoiceScreenView.swift : a platform date control # the shoot's start and end "
-    "times, until TimeDigitsField takes their place there (ovation#1079)",
     "Persistence/UndoingSave.swift : a context made by hand # the undoing save makes the "
     "context each write is made in, and drops it when the write fails",
     "Persistence/StoreReads.swift : a context made by hand # the read helper makes the "
@@ -1591,6 +1599,8 @@ def parse_allowlist(entries, root, problems, test_roots=()):
 def main(argv):
     if "--list" in argv:
         for rule in RULES:
+            if "under" in rule:
+                continue
             for token in rule["tokens"]:
                 print(token)
         return 0
@@ -1727,7 +1737,8 @@ def main(argv):
             # EVERY rule was not scanned at all, and is not counted as scanned, so
             # an allowlist that has grown to cover everything still reads as
             # nothing checked rather than as a clean tree (L98).
-            applying = [rule for rule in RULES if (relative, rule["name"]) not in allowed]
+            applying = [rule for rule in RULES if (relative, rule["name"]) not in allowed
+                        and relative.replace(os.sep, "/").startswith(rule.get("under", ""))]
             drawing_applies = (relative, DRAWING_RULE["name"]) not in allowed
             view_store_applies = (relative, VIEW_STORE_RULE["name"]) not in allowed
             charged_sum_applies = (relative, CHARGED_SUM_RULE["name"]) not in allowed

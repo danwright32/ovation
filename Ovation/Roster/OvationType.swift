@@ -51,6 +51,7 @@ enum OvationType: CaseIterable {
     case step
     case largeWord
     case dateRefusal
+    case tip
     case lineBeneath
     case pdfRefusal
     case closeNote
@@ -130,7 +131,7 @@ enum OvationType: CaseIterable {
         case .label: 10.5
         case .tiny, .groupLabel: 11
         case .note, .closeNote, .figureNote: 11.5
-        case .small, .dateRefusal, .meta, .figureSmall, .figureSmallStrong: 12
+        case .small, .dateRefusal, .tip, .meta, .figureSmall, .figureSmallStrong: 12
         case .detail, .lineBeneath, .pdfRefusal, .signature, .signatureName, .action, .faultName, .figureDetail,
              .figureDetailStrong: 12.5
         case .body, .bodyMedium, .bodyStrong, .railName, .sentence, .sentenceStrong, .emptyChoices, .figure,
@@ -164,7 +165,7 @@ enum OvationType: CaseIterable {
         case .lineBeneath: 1.3
         case .dateRefusal: 1.35
         case .pdfRefusal, .closeNote, .emptyChoices: 1.4
-        case .sentence, .sentenceStrong: 1.45
+        case .sentence, .sentenceStrong, .tip: 1.45
         case .signature, .signatureName, .outcomeSentence: 1.5
         default: 1.55
         }

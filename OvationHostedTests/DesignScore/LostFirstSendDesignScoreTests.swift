@@ -289,7 +289,7 @@ struct LostFirstSendDesignScoreTests {
             presenter: presenter, close: {}, setTime: { _, _, _ in }, setDueDate: { _ in }, addLine: { _, _ in },
             createType: { _, _ in }, setDiscount: { _ in },
             payment: .init(isOpen: false, open: {}, record: { _ in }, close: {}, markCleared: { _ in }),
-            resend: { _ in }, history: .init(isOpen: false, marked: [], toggle: {}, openPDF: { _ in }),
+            review: {}, resend: { _ in }, history: .init(isOpen: false, marked: [], toggle: {}, openPDF: { _ in }),
             asking: asking ? .init(panel: question(now), press: { _ in }, escape: nil) : nil,
             correcting: corrects ? .init(change: { _ in }, askToDiscard: {}, review: {}, askWentOut: {},
                                          askDidNotGoOut: {}, askToRemoveShoot: { _ in }) : nil,
@@ -342,7 +342,7 @@ struct LostFirstSendDesignScoreTests {
             texts = drawn.findAll(ViewType.Text.self).compactMap { try? $0.string() }
             buttons = drawn.findAll(ViewType.Button.self).compactMap { try? $0.labelView().text().string() }
             fields = drawn.findAll(ViewType.TextField.self).count
-            times = drawn.findAll(ViewType.DatePicker.self).count + buttons.filter { $0 == "Not given" }.count
+            times = drawn.findAll(TimeDigitsField.self).count + buttons.filter { $0 == "Not given" }.count
         }
 
         func follows(_ label: String, _ value: String) -> Bool {
@@ -535,6 +535,7 @@ struct LostFirstSendDesignScoreTests {
             #expect(d4(lost)?.ok == true)
             #expect(d4(draft)?.ok == false)
             #expect(draft.times == 2)
+            #expect(draft.buttons.contains("Review"), "a Review the foot offers is not read as a button, so D20 could not see it")
             #expect(draft.buttons.contains("Add a line"))
             #expect(draft.buttons.contains(specs.fixture.due))
             #expect(lost.texts.contains { $0.contains(specs.fixture.due) })

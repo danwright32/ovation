@@ -24,6 +24,7 @@
 // rare actions, and recording a payment. Each has
 // its own issue and each arrives as a control when it arrives at all. A word
 // that looks pressable and is not is the defect this screen must not ship.
+import Combine
 import SwiftData
 import SwiftUI
 
@@ -68,9 +69,6 @@ struct InvoiceScreenView: View {
     /// is about to be asked for that it does not answer.
     var forgetRefusal: ((WritableKeyPath<Waiting, PanelAnswer>) -> Void)?
 
-    /// Which empty time fields Dan has asked to fill in. Local to the screen and
-    /// deliberately not stored: it is a state of this viewing, and reopening the
-    /// invoice should show the word again rather than a picker over nothing.
     @State private var revealed: Set<String> = []
 
     /// Why the last write was refused, or nil. Shown in the head, beside the times
@@ -114,21 +112,13 @@ struct InvoiceScreenView: View {
     /// when given nothing. Nil where the caller has nowhere to put it, in which
     /// case the figure is still drawn and the controls are not (L651).
     var setDiscount: ((Discount?) -> Void)?
-    /// How many discount writes have FINISHED, saved or refused, counted by the
-    /// shell. The field is refilled from the store each time it moves, because a
-    /// refused write changes nothing the store's own reseed can see, and the field
-    /// would otherwise keep a value the invoice does not carry (L415, ovation#495).
     var discountSettled = 0
 
-    /// What is in the discount's value field, and which unit it is in.
-    ///
-    /// THE TYPING IS THIS SCREEN'S AND THE VALUE IS THE STORE'S. The field holds
-    /// what is being typed, and every time the store's answer changes it is
-    /// seeded again from that answer, so a committed value comes back in its
-    /// canonical form and nothing typed is silently kept over what was saved
-    /// (L646, L14).
     @State private var discountTyped = ""
     @State private var discountIsPercent = true
+    @State private var discountGiven: InvoiceScreenPresenter.DiscountEdit?
+    @State private var lineHeldReview: String?
+    @State private var discountHeldReview: String?
 
     /// The line being added, or nil where none is. Local to this viewing, like
     /// the revealed times above it: a row half built is a state of looking at the
@@ -227,6 +217,7 @@ struct InvoiceScreenView: View {
     /// NIL DRAWS THE WORD QUIET RATHER THAN HIDING IT, so the foot does not change
     /// shape depending on what is wired (L678).
     var review: (() -> Void)?
+    var reviewOnceSaved: (() -> Void)?
     var refusedReview: String?
 
     /// ovation#548. Sending this sent invoice again, as a reminder or a copy, through
@@ -284,6 +275,8 @@ struct InvoiceScreenView: View {
     static let markUnsent = "Mark unsent"
     var markUnsent: (() -> Void)?
     var now: (() -> Date)?
+    var leaving: PassthroughSubject<Void, Never>?
+    private static let nobodyLeaves = PassthroughSubject<Void, Never>()
 
     /// The written line whose panel is open, and the shoot whose date panel is.
     /// The screen's own, since each is this viewing's and writes nothing until Save.
@@ -408,6 +401,13 @@ struct InvoiceScreenView: View {
                 shootDayBeingChanged = nil
             }
         }
+        .onChange(of: lineBeingAdded) { _, _ in lineHeldReview = nil }
+        .onChange(of: discountShown) { _, _ in discountHeldReview = nil }
+        .onChange(of: presenter.discountBeingEdited == nil) { _, gone in
+            if gone { discountGiven = nil }
+        }
+        .onDisappear(perform: saveWhatIsTyped)
+        .onReceive(leaving ?? Self.nobodyLeaves, perform: saveWhatIsTyped)
         .ovationAppearance()
         .onReceive(inspection.notice) { inspection.visit(self, $0) }
     }
@@ -446,7 +446,8 @@ struct InvoiceScreenView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 BandWords(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
                 if let kind = correcting.bandSends, let word = correcting.bandWord, let resend {
-                    ActionWord(word: word, style: .body, press: { resend(kind) }, treatment: .heldBack)
+                    ActionWord(word: word, style: .body, press: { onceTyped { resend(kind) } },
+                               treatment: .heldBack)
                         .fixedSize()
                 }
                 CorrectionTryAgain(correcting: correcting, controls: self.correcting)
@@ -894,6 +895,8 @@ struct InvoiceScreenView: View {
             }
             if let refused { refusedInTheHead(refused) }
             if let refusedDateAtRest { refusedInTheHead(refusedDateAtRest) }
+            if let lineHeldReview { refusedInTheHead(lineHeldReview) }
+            if let discountHeldReview { refusedInTheHead(discountHeldReview) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Column.sideMargin)
@@ -937,6 +940,7 @@ struct InvoiceScreenView: View {
                             .typeFace(.body)
                             .foregroundStyle(OvationPalette.quiet)
                             .lineLimit(1)
+                            .reportsNamePlace(.head)
                         // THE ONE SHOOT OF A CORRECTION OR A DRAFT IS REDATED BESIDE
                         // ITS DATE (D8, D35).
                         if let day = soleShootDay { changeDay(day) }
@@ -971,7 +975,10 @@ struct InvoiceScreenView: View {
                     .accessibilityValue(history.isOpen ? "expanded" : "collapsed")
                     .fixedSize()
             }
-            Button("Back to the list", action: close)
+            Button("Back to the list") {
+                saveWhatIsTyped()
+                close()
+            }
                 .buttonStyle(WholeTarget())
                 .typeFace(.body)
                 .foregroundStyle(OvationPalette.quiet)
@@ -1094,36 +1101,10 @@ struct InvoiceScreenView: View {
             .fixedSize()
     }
 
-    /// ONE TIME, AS THE PLATFORM'S OWN CONTROL. The design record says so in as many
-    /// words: "In the real app this is a SwiftUI DatePicker in its field style,
-    /// which is exactly this: a compact field of segments with a stepper. So this
-    /// rendering approximates the PLATFORM control rather than inventing one."
-    ///
-    /// IN THE BUSINESS ZONE, NOT THE MAC'S. A `DatePicker` renders its `Date` in the
-    /// environment's time zone, so on a Mac set to anything but New York the hour
-    /// drawn would not be the hour stored. `BusinessCalendar.timeZone` is the one
-    /// zone every date in this app goes through (plan 1.5, L39), and it is put into
-    /// the environment rather than read from `Calendar.current`, which the
-    /// forbidden constructs scanner refuses for exactly this reason.
     @ViewBuilder
     private func timeField(_ shoot: InvoiceScreenPresenter.TimedShoot, _ edge: Edge,
                            _ time: ClockTime?, label: String) -> some View {
         if presenter.mayEdit, let setTime = timeSetter {
-            // A TIME THAT IS NOT GIVEN IS NOT DRAWN AS A TIME, and this is the one
-            // place the platform control cannot do what the design record's own can.
-            // `DatePicker` has no empty state: handed a placeholder it renders it as
-            // a real time, and a draft with no end time drew "Ran 7:00 PM to
-            // 12:00 AM", which is a plausible shoot ending at midnight. A
-            // placeholder for a missing required value is a detection, not a label
-            // (L67), and the design record has `.tempty` for exactly this.
-            //
-            // SO IT IS REVEALED RATHER THAN PRE-FILLED. Until Dan asks for the
-            // field, the word says there is no time. Asking for it shows the picker
-            // seeded at the shoot's start, and NOTHING IS WRITTEN until he moves it,
-            // so the seed is a starting point he can see rather than a value that
-            // arrived on its own. PRD 3c rejected pre-filling an hour for the same
-            // reason: a figure nobody typed is indistinguishable from one somebody
-            // did, on exactly the shoots where the mistake matters.
             if time == nil && !revealed.contains(Self.key(shoot, edge)) {
                 Button("Not given") { revealed.insert(Self.key(shoot, edge)) }
                     .buttonStyle(.bordered)
@@ -1132,57 +1113,15 @@ struct InvoiceScreenView: View {
                     .foregroundStyle(OvationPalette.faint)
                     .accessibilityLabel("\(label) for \(shoot.name), not given")
             } else {
-                DatePicker(
-                    label,
-                    selection: Binding(
-                        get: { Self.date(of: time ?? shoot.start) },
-                        set: { setTime(shoot, edge, Self.clockTime(of: $0)) }),
-                    displayedComponents: .hourAndMinute)
-                    .datePickerStyle(.field)
-                    .labelsHidden()
-                    .environment(\.timeZone, BusinessCalendar.timeZone)
-                    .accessibilityLabel("\(label) for \(shoot.name)")
-                    .fixedSize()
+                TimeDigitsField(spoken: "\(label) for \(shoot.name)", time: time,
+                                startsFrom: shoot.start ?? .midnight, reading: presenter,
+                                change: { setTime(shoot, edge, $0) })
             }
         } else {
-            // NOT OFFERED RATHER THAN OFFERED AND REFUSED. A sent invoice's times
-            // priced a document a client holds, and a control that opens onto a
-            // refusal is a dead control (L651, L109).
             Text(time.map(Self.written) ?? "not given")
                 .typeFace(.figure)
                 .foregroundStyle(time == nil ? OvationPalette.faint : OvationPalette.ink)
         }
-    }
-
-    /// The gregorian calendar pinned to the one zone every date in this app goes
-    /// through (plan 1.5, L39). `Calendar.current` is refused by the forbidden
-    /// constructs scanner, and this is why: an hour drawn in the Mac's zone and
-    /// stored in New York's are different hours the day Dan travels.
-    private static var businessCalendar: Calendar {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = BusinessCalendar.timeZone
-        return calendar
-    }
-
-    /// A clock time as a `Date` the picker can show, on an arbitrary day.
-    ///
-    /// BUILT FROM COMPONENTS, NOT BY ADDING SECONDS TO A REFERENCE DATE. The
-    /// reference date is midnight UTC, which is 19:00 the previous day in New York,
-    /// so adding the minutes to it drew an hour five off the one stored.
-    static func date(of time: ClockTime?) -> Date {
-        let minutes = time?.minutesSinceMidnight ?? 0
-        var parts = DateComponents()
-        parts.year = 2000; parts.month = 1; parts.day = 1
-        parts.hour = minutes / 60
-        parts.minute = minutes % 60
-        return businessCalendar.date(from: parts) ?? Date(timeIntervalSinceReferenceDate: 0)
-    }
-
-    /// And back again, through the same zone the picker drew it in.
-    static func clockTime(of date: Date) -> ClockTime? {
-        let parts = businessCalendar.dateComponents([.hour, .minute], from: date)
-        guard let hour = parts.hour, let minute = parts.minute else { return nil }
-        return ClockTime(hour: hour, minute: minute)
     }
 
     /// One field's identity, so revealing the end of one shoot does not reveal the
@@ -1224,7 +1163,8 @@ struct InvoiceScreenView: View {
                     Text(row.describes)
                         .typeFace(.line)
                         .foregroundStyle(OvationPalette.ink)
-                        .lineLimit(1)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .reportsNamePlace(.line)
                     // A WRITTEN LINE OF A CORRECTION OR A DRAFT CARRIES CHANGE BESIDE
                     // ITS NAME (D6, D27).
                     if let changes = row.changes, changeTheLines != nil {
@@ -1456,6 +1396,19 @@ struct InvoiceScreenView: View {
         lineBeingAdded = nil
     }
 
+    private func saveWhatIsTyped() {
+        if offersALine { commitLine() }
+        if discountShown.holdsReview == nil { commitDiscount() }
+    }
+
+    private func onceTyped(_ goOn: () -> Void) {
+        lineHeldReview = offersALine ? lineBeingAdded?.holdsReview : nil
+        discountHeldReview = discountIsTyped ? discountShown.holdsReview : nil
+        if lineHeldReview == nil, offersALine { commitLine() }
+        if discountHeldReview == nil { commitDiscount() }
+        if lineHeldReview == nil, discountHeldReview == nil { goOn() }
+    }
+
     /// Asks for the type, leaving the panel open until the answer: it closes once
     /// the type is written and says a refusal where the name was typed.
     ///
@@ -1611,7 +1564,10 @@ struct InvoiceScreenView: View {
                          commitDiscount()
                      },
                      commit: commitDiscount,
-                     remove: { setDiscount?(nil) })
+                     remove: {
+                         discountGiven = discountShown
+                         setDiscount?(nil)
+                     })
             // NO SIDE MARGIN OF ITS OWN: it is inside the money block, which
             // already carries it, and a second one would put this line's right
             // edge off the one every figure above it shares (L553).
@@ -1620,27 +1576,40 @@ struct InvoiceScreenView: View {
             // that discount rather than an empty field, which no later change
             // would ever fix.
             .onChange(of: presenter.discountBeingEdited, initial: true) { _, _ in
-                discountTyped = editing.typed
-                discountIsPercent = editing.isPercent
+                if !discountIsTyped { showTheDiscount(editing) }
             }
             // AND AGAIN WHEN A WRITE FINISHES, which is the case the line above
             // cannot see: a refused write leaves the stored discount where it was,
             // after `commitDiscount` has already put the would be value in the
             // field.
             .onChange(of: discountSettled) { _, _ in
-                discountTyped = editing.typed
-                discountIsPercent = editing.isPercent
+                if !discountIsTyped { showTheDiscount(editing) }
             }
+    }
+
+    private var discountShown: InvoiceScreenPresenter.DiscountEdit {
+        .init(isPercent: discountIsPercent, typed: discountTyped)
+    }
+
+    private var discountIsTyped: Bool {
+        presenter.discountBeingEdited != nil && setDiscount != nil
+            && discountGiven != nil && discountGiven != discountShown
+    }
+
+    private func showTheDiscount(_ edit: InvoiceScreenPresenter.DiscountEdit) {
+        discountTyped = edit.typed
+        discountIsPercent = edit.isPercent
+        discountGiven = edit
     }
 
     /// Reads what was typed and saves it, or leaves the discount as it is where
     /// the value is one the discount refuses. The field then shows what was
     /// saved, for the reason `InvoiceScreenPresenter.discountCommitted` gives.
     private func commitDiscount() {
-        guard let commit = InvoiceScreenPresenter.discountCommitted(
+        guard discountIsTyped, let commit = InvoiceScreenPresenter.discountCommitted(
             typed: discountTyped, isPercent: discountIsPercent) else { return }
         setDiscount?(commit.discount)
-        discountTyped = commit.fieldShows
+        showTheDiscount(.init(isPercent: discountIsPercent, typed: commit.fieldShows))
     }
 
     // MARK: the tax status question
@@ -1703,8 +1672,8 @@ struct InvoiceScreenView: View {
         .padding(.horizontal, Column.sideMargin)
         .padding(.top, FootBand.rule + FootBand.above)
         .padding(.bottom, FootBand.below)
+        .background(alignment: .top) { Divider().overlay(OvationPalette.rule) }
         .background(OvationPalette.sunk)
-        .overlay(alignment: .top) { Divider().overlay(OvationPalette.rule) }
         .reportsFootPlace(.band)
     }
 
@@ -1791,7 +1760,8 @@ struct InvoiceScreenView: View {
             case .correction:
                 // Nothing is drawn where nothing can write the correction.
                 if let correcting {
-                    CorrectionFootWords(foot: presenter.correction?.foot, controls: correcting)
+                    CorrectionFootWords(foot: presenter.correction?.foot, controls: correcting,
+                                        onceTyped: onceTyped)
                 }
             case .markUnsent:
                 QuietFootWord(word: Self.markUnsent, press: markUnsent)
@@ -1801,26 +1771,33 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// THE WORD IS DRAWN QUIET AND UNPRESSABLE WHEN IT CANNOT BE PRESSED, rather
-    /// than pressable with nothing behind it. It is the honest option ovation#450
-    /// names: the foot says what is needed without offering to do it.
-    ///
-    /// AND IT IS `ActionWord`, THE ONE COMPONENT, rather than the copy that used
-    /// to be here. There were two of these, this and the list's action, and a
-    /// second hand rolled one is what ovation#450's own guard now refuses (L613).
     /// ovation#548. The word beside the main action, `Remind` or `Send a copy`, in
     /// the design record's `.actsecond` treatment: a quiet word, not the underlined
     /// one, which is reserved for the action the foot is for (ovation#450).
     @ViewBuilder
     private var secondWord: some View {
         if let kind = presenter.footSecond {
-            QuietFootWord(word: kind.footWord, press: resend.map { resend in { resend(kind) } })
+            QuietFootWord(word: kind.footWord, press: resend.map { resend in { onceTyped { resend(kind) } } })
         }
     }
 
+    private func reviewOnceTyped() {
+        guard let reviewOnceSaved else { return }
+        onceTyped(reviewOnceSaved)
+    }
+
+    @ViewBuilder
     private var reviewWord: some View {
-        ActionWord(word: "Review", style: .item,
-                   press: presenter.mayReview ? review : nil,
-                   notYet: presenter.refusal)
+        if let refusal = presenter.refusal {
+            if presenter.refusalAtTheFoot == nil {
+                FootWaitingWord(word: "Review", waitsOn: refusal, pressed: reviewOnceTyped)
+            } else {
+                ActionWord(word: "Review", style: .item, press: nil, notYet: refusal)
+                    .overlay { MouseDown(pressed: reviewOnceTyped) }
+            }
+        } else {
+            ActionWord(word: "Review", style: .item,
+                       press: review.map { review in { onceTyped(review) } }, notYet: nil)
+        }
     }
 }

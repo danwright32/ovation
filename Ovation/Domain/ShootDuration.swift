@@ -42,6 +42,8 @@ struct ClockTime: Equatable, Hashable, Comparable, Codable, Sendable {
     /// 0 through 1,439.
     let minutesSinceMidnight: Int
 
+    static let midnight = ClockTime(hour: 0, minute: 0)!
+
     /// `h:mm` or `hh:mm`, and nothing else. A missing colon, an hour past 23 or a
     /// minute past 59 is not a time, and each is refused rather than clamped.
     init?(_ text: String) {

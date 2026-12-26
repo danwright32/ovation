@@ -104,7 +104,7 @@ DOORTHROUGH="$([ -x "./$TARGET" ] && "./$TARGET" --list-sent-message-door-allowe
 DOORTHROUGH_COUNT="$(printf '%s\n' "$DOORTHROUGH" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
-    $((45 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
+    $((54 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
@@ -1774,10 +1774,36 @@ check "a platform date picker planted in a screen is refused, naming the file an
     "$(run_on "$(dirname "$PICKED")" | grep -c -F -x '  Invoices/Row.swift:3: DatePicker (a platform date control)')" "1"
 check "and names the fields to use in its place" \
     "$(run_on "$(dirname "$PICKED")" | grep -c '^a platform date control: .*DateDigitsField.*TimeDigitsField')" "1"
-check "the real sources hold one platform date control, the times on the invoice screen, with nothing exempted" \
+check "the real sources hold no platform date control, with nothing exempted" \
     "$(OVATION_CONSTRUCT_SCAN_ROOT=Ovation OVATION_CONSTRUCT_ALLOWLIST="" "./$TARGET" 2>&1 \
-        | grep -F '(a platform date control)' | sed 's/:[0-9]*:/:/')" \
-    "  Invoices/InvoiceScreenView.swift: DatePicker (a platform date control)"
+        | grep -F '(a platform date control)')" ""
+check "and the scanner exempts no file from that rule" \
+    "$(grep -c ' : a platform date control #' "$TARGET")" "0"
+
+TIPPED="$WORK/tipped"
+mkdir -p "$TIPPED/Invoices" "$TIPPED/Document"
+printf 'struct Word: View {\n    var body: some View {\n        Text("Review")\n            .help("Waiting on the tax status.")\n    }\n}\n' \
+    | tee "$TIPPED/Invoices/Word.swift" > "$TIPPED/Document/Word.swift"
+printf 'final class Word: NSView {\n    func says(_ why: String) { toolTip = why }\n}\n' > "$TIPPED/Invoices/Drawn.swift"
+printf 'final class Word: NSView {\n    func says(_ why: String) {\n        addToolTip(bounds, owner: why, userData: nil)\n        matrix.setToolTip(why, for: cell)\n    }\n}\n' > "$TIPPED/Invoices/Added.swift"
+TIPPED_SAYS="$(run_on "$TIPPED")"
+check "the platform's own tooltip planted on the invoice screen is refused, naming the file and the line" \
+    "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F -x '  Invoices/Word.swift:4: .help( (a platform tooltip on the invoice screen)')" "1"
+check "and so is one set on a view of its own" \
+    "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F -x '  Invoices/Drawn.swift:2: toolTip (a platform tooltip on the invoice screen)')" "1"
+check "and so is one added to a rectangle of a view" \
+    "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F -x '  Invoices/Added.swift:3: addToolTip (a platform tooltip on the invoice screen)')" "1"
+check "and so is one set on a cell" \
+    "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F -x '  Invoices/Added.swift:4: setToolTip (a platform tooltip on the invoice screen)')" "1"
+check "and names what to draw in its place" \
+    "$(printf '%s\n' "$TIPPED_SAYS" | grep -c '^a platform tooltip on the invoice screen: .*FootWaitingWord')" "1"
+check "a file outside the invoice screen's folder is not under that rule" \
+    "$(printf '%s\n' "$TIPPED_SAYS" | grep -c -F 'Document/Word.swift')" "0"
+check "the real sources hold no platform tooltip on the invoice screen, with nothing exempted" \
+    "$(OVATION_CONSTRUCT_SCAN_ROOT=Ovation OVATION_CONSTRUCT_ALLOWLIST="" "./$TARGET" 2>&1 \
+        | grep -F '(a platform tooltip on the invoice screen)')" ""
+check "and that rule can be named by an exemption" \
+    "$("./$TARGET" --list-rules 2>/dev/null | grep -c -x 'a platform tooltip on the invoice screen')" "1"
 
 # ---------------------------------------------------------------------------
 # The real roots, once, so the seam is not the only thing ever measured (L246).

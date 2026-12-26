@@ -418,24 +418,6 @@ struct InvoiceScreenPresenterTests {
         #expect(Self.present(invoice).mayEdit == !sent)
     }
 
-    /// THE PICKER SHOWS A `Date` AND THE STORE HOLDS A CLOCK TIME, so the two
-    /// conversions have to be each other's inverse or an hour typed is not the hour
-    /// saved. It is asserted across the WHOLE day, because the failure it exists to
-    /// catch is a zone offset, which shifts some hours past a boundary and leaves
-    /// others alone.
-    ///
-    /// THE FIRST VERSION WAS WRONG THIS WAY. It added the minutes to
-    /// `Date(timeIntervalSinceReferenceDate: 0)`, which is midnight UTC and 19:00
-    /// the previous day in New York, so every hour drew five off.
-    @Test("every minute of the day survives the trip to the picker and back")
-    func everyMinuteSurvivesTheRoundTrip() throws {
-        for minutes in stride(from: 0, to: 24 * 60, by: 1) {
-            let time = try #require(ClockTime(hour: minutes / 60, minute: minutes % 60))
-            let back = InvoiceScreenView.clockTime(of: InvoiceScreenView.date(of: time))
-            #expect(back == time, "\(minutes) minutes past midnight came back as \(String(describing: back))")
-        }
-    }
-
     // MARK: the money
 
     /// THE SAME ARITHMETIC THE PAGE IS DRAWN FROM, never a second reading of it.

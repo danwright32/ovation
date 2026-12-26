@@ -49,16 +49,15 @@ Exit codes, one per outcome (L11):
     0  one chip, in the app and in the design record
     1  a second treatment, a drifted copy, or an owner that no longer carries
        the shape, which leaves every other file exempt by accident
-
-Seam: OVATION_REPO_ROOT, so the suite drives this over staged trees (L1, L2).
 """
 import glob
 import os
 import re
 import sys
 
-REPO = os.environ.get("OVATION_REPO_ROOT") or os.path.dirname(
-    os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib"))
+from repo_root import ROOT as REPO  # noqa: E402
+
 OWNER = "Ovation/Invoices/TaxAnswerChips.swift"
 DESIGN_OWNER = "docs/design/invoice.html"
 

@@ -947,8 +947,13 @@ invoice screen's own money formatter is `screenMoney`, no longer sharing the PDF
 
 ## What is still open
 
-Nothing is waiting on Dan. Every open design question was settled on 2026-09-29, and the decisions
-are recorded as the latest comments on the issues below, which stay open for the building.
+Four questions wait on Dan, each asked on its issue:
+
+- **How a long past address and its count fit on a client's page** (`ovation#1143`).
+- **Whether a sent invoice's row in the list says how long ago it was sent** (`ovation#1203`).
+- **Whether the check of a settled design's requirements passes over the PRD's leading heading and
+  source** (`ovation#965`).
+- **Whether screens with interlocking state should use a reducer** (`ovation#745`).
 
 Every open issue carrying the `design-decision` label is named here, and
 `scripts/check-design-record-open.sh` refuses the record when one is not. The label goes on an
@@ -1637,7 +1642,7 @@ rounds REJECTED, which nothing drew any more.
 | The hours | Derived from the shoot's real start and end times, which sit beside the shoot. Never typed directly. |
 | Rounding | To the nearest quarter hour, with the one hour minimum, and always spelled out: `1h 32m, billed as 1.50 hours, rounded to the nearest quarter`. |
 | Unpriced | `Needs hours` where the amount goes. Never `$0.00`, which is a legitimate comped invoice. |
-| Refusals | One at a time, in order: the times first, then the tax status. The Send greys out with a tip naming what it waits on. |
+| Refusals | One at a time, in order: the times first, then the tax status. A greyed Review shows a tip naming what it waits on only where the line above the foot does not already say it (Dan, 2026-12-24, ovation#1185). |
 | Tax | No figure and no total until the status is answered. Exempt draws the line at `0.00` and names the reason. |
 | Discount | Reached from the Edit menu, never on the screen until there is one. Below the subtotal, dollars or percent. |
 | Referral credit | Its own block above the subtotal, out of the line items. Contradicts PRD 5.8, deliberately (ovation#126). |
@@ -1647,8 +1652,8 @@ rounds REJECTED, which nothing drew any more.
 
 **The time control is not the browser's.** It is segmented, hour, minute and meridiem, because the
 macOS control is and because a single typed field has to resolve "7:30", which is ambiguous. In the
-real app this is a SwiftUI `DatePicker` limited to `hourAndMinute` in its field style, both confirmed
-present on macOS in the 26.5 SDK. What that LOOKS like has not been checked, only that it exists.
+real app this is Ovation's own `TimeDigitsField` (ovation#1079), drawn with the same field the due
+date uses, and `scripts/check-forbidden-constructs.sh` refuses a platform date control anywhere.
 
 **Every rule behind this screen is executable, and the screen RUNS the rules rather than resembling
 them.** `rules/` holds them as functions with their cases, run by `scripts/test-design-rules.sh` as
