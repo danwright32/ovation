@@ -352,6 +352,19 @@ struct SignedOutOfGmailTests {
         #expect(world.problems.open.map(\.kind) == [.gmailCouldNotBeSetUp])
     }
 
+    @Test("a sign in that cannot be set up takes the place of the error Gmail last answered with")
+    func couldNotSetUpTakesTheErrorsPlace() async throws {
+        let failing = FakeMailbox(ids: [], messages: [:], searchFailure: .answered(status: 500))
+        let world = try World(access: .readable(failing))
+        await world.check.pass()
+        try #require(world.problems.open.map(\.kind) == [.gmailCouldNotBeRead])
+
+        world.access = .couldNotSetUp(reason: "the client file is unusable")
+        await world.check.pass()
+
+        #expect(world.problems.open.map(\.kind) == [.gmailCouldNotBeSetUp])
+    }
+
     @Test("reads that fail neither raise the entry nor clear it, since what is waiting is not known",
           arguments: [true, false])
     func afailedReadDecidesNothing(open: Bool) async throws {

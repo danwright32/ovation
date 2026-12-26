@@ -114,7 +114,6 @@ final class ShellPresenter {
 
     func read(_ id: Problem.ID) { reading = id }
 
-    /// The popover closed, by "I have read this" or by clicking away.
     func stopReading() { reading = nil }
 
     /// Whether the list of every open thing is open beside "and N more" (Dan,
