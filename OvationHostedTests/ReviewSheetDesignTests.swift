@@ -32,10 +32,11 @@ struct ReviewSheetDesignTests {
         let bitmap: NSBitmapImageRep
         let scale: CGFloat
 
-        init(_ view: some View, size: CGSize) throws {
+        init(_ view: some View, size: CGSize, scrollBars: NSScroller.Style? = nil) throws {
             let file = FileManager.default.temporaryDirectory.appending(path: "ovation-review-design-\(UUID().uuidString).png")
             defer { try? FileManager.default.removeItem(at: file) }
-            try OffscreenShot.capture(view.background(OvationPalette.background), size: size, scheme: .light, pixelsToAPoint: OffscreenShot.measuring, to: file)
+            try OffscreenShot.capture(view.background(OvationPalette.background), size: size, scheme: .light, pixelsToAPoint: OffscreenShot.measuring,
+                                      scrollBars: scrollBars, to: file)
             bitmap = try #require(NSBitmapImageRep(data: Data(contentsOf: file)))
             scale = CGFloat(bitmap.pixelsWide) / size.width
         }
@@ -150,16 +151,18 @@ struct ReviewSheetDesignTests {
         #expect(try Self.near(OvationPalette.background, drawn.at(410, 200)), "the fields")
     }
 
-    @Test("a rule stands under Going to and under Subject, across the fields' own width, and none under Message")
-    func rulesStandBetweenTheFields() async throws {
-        let drawn = try Picture(Self.sheet(try await Self.review()), size: Self.smallest)
+    @Test("a rule stands under Going to and under Subject, across the fields' own width, and none under Message",
+          arguments: [NSScroller.Style.overlay, .legacy])
+    func rulesStandBetweenTheFields(beside scrollBars: NSScroller.Style) async throws {
+        let drawn = try Picture(Self.sheet(try await Self.review()), size: Self.smallest, scrollBars: scrollBars)
         let rule = try Picture.of(OvationPalette.ruleSoft)
         func rules(at x: CGFloat) throws -> [CGFloat] {
             try stride(from: CGFloat(62), to: 215, by: 0.5).filter { Self.near(try drawn.at(x, $0), rule) }
         }
         let left = try rules(at: 424)
         #expect(left.count == 4, "the rules run at \(left), and two one point rules are four half points")
-        #expect(try rules(at: 777) == left)
+        #expect(try rules(at: 777 - scrollBars.room) == left)
+        #expect(try rules(at: 777).isEmpty == (scrollBars == .legacy), "the scroll bar takes no room, or the rules run under it")
         #expect(try rules(at: 420).isEmpty, "a rule runs past the fields")
     }
 
