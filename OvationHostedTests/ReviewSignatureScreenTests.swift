@@ -91,9 +91,12 @@ struct ReviewSignatureScreenTests {
         try view.inspect().find(SignatureDrawing.self).findAll(ViewType.Text.self).map { try $0.string() }
     }
 
-    /// What hovering over Send says.
-    private static func sendSays(_ message: ReviewMessage) throws -> String {
-        try message.inspect().find(button: "Send").help().string()
+    private static func send(_ review: InvoiceReview) throws -> InspectableView<ViewType.Button> {
+        try ReviewFoot(review: review, cancel: {}).inspect().find(button: "Send")
+    }
+
+    private static func sendSays(_ review: InvoiceReview) throws -> String {
+        try send(review).help().string()
     }
 
     private static func bars(in view: some View) throws -> [CGFloat] {
@@ -107,8 +110,8 @@ struct ReviewSignatureScreenTests {
 
         #expect(try Self.signatureLines(in: message) == ["Ada Marsh", "Marsh Studio", "marsh.example"])
         #expect(try Self.bars(in: message).isEmpty)
-        #expect(try Self.sendSays(message).isEmpty)
-        #expect(try message.inspect().find(button: "Send").isDisabled() == false)
+        #expect(try Self.sendSays(review).isEmpty)
+        #expect(try Self.send(review).isDisabled() == false)
         #expect(review.whySendIsWaiting == nil)
         // Read only: the one thing in the box that takes typing is the message.
         #expect(try message.inspect().findAll(ViewType.TextEditor.self).count == 1)
@@ -132,8 +135,8 @@ struct ReviewSignatureScreenTests {
         #expect(review.signature == .loading)
         #expect(try Self.bars(in: ReviewSignaturePlace(review: review)) == [70, 110, 150, 170])
         #expect(try Self.texts(in: ReviewSignaturePlace(review: review)).isEmpty)
-        #expect(try message.inspect().find(button: "Send").isDisabled())
-        #expect(try Self.sendSays(message) == "Waiting on your signature.")
+        #expect(try Self.send(review).isDisabled())
+        #expect(try Self.sendSays(review) == "Waiting on your signature.")
         // The bars are the whole of it: no sentence about waiting is drawn as well.
         #expect(try !Self.texts(in: message).contains("Waiting on your signature."))
     }
@@ -145,10 +148,10 @@ struct ReviewSignatureScreenTests {
 
         #expect(try Self.texts(in: ReviewSignaturePlace(review: review))
             == ["Your signature didn't load from Gmail.", "Try again"])
-        #expect(try Self.sendSays(message) == "Your signature didn't load from Gmail.")
+        #expect(try Self.sendSays(review) == "Your signature didn't load from Gmail.")
         #expect(try Self.texts(in: message).filter { $0 == "Your signature didn't load from Gmail." }.count == 1)
         #expect(try Self.bars(in: message).isEmpty)
-        #expect(try message.inspect().find(button: "Send").isDisabled())
+        #expect(try Self.send(review).isDisabled())
         #expect(try message.inspect().find(button: "Try again").isDisabled() == false)
         let again = try ReviewSignaturePlace(review: review).inspect().find(ActionWord.self).actualView()
         #expect(again.word == "Try again")
@@ -170,7 +173,7 @@ struct ReviewSignatureScreenTests {
         #expect(asks.mayAskToSignIn == [false, true])
         #expect(try Self.signatureLines(in: ReviewSignaturePlace(review: review))
             == ["Ada Marsh", "Marsh Studio", "marsh.example"])
-        #expect(try ReviewMessage(review: review).inspect().find(button: "Send").isDisabled() == false)
+        #expect(try Self.send(review).isDisabled() == false)
     }
 
     @Test("an empty message still says its own sentence under the box, whatever the signature is doing")
@@ -213,11 +216,11 @@ struct ReviewSignatureScreenTests {
         #expect(try Self.texts(in: ReviewSignaturePlace(review: review)) == ["Still loading your signature, 3s"])
         #expect(try Self.bars(in: ReviewSignaturePlace(review: review)) == [70, 110, 150, 170])
         let message = ReviewMessage(review: review)
-        #expect(try message.inspect().find(button: "Send").isDisabled())
-        #expect(try Self.sendSays(message) == "Waiting on your signature.")
+        #expect(try Self.send(review).isDisabled())
+        #expect(try Self.sendSays(review) == "Waiting on your signature.")
     }
 
-    @Test("where the sheet measures what has to fit, a signature counts for the room the bars and their still loading line take, so that line never pushes Send off the sheet")
+    @Test("a signature given no room keeps the room the bars and their still loading line take, so a crowded sheet scrolls its fields before it squeezes a signature")
     func theSmallestPlaceIsTheBarsAndTheirLine() async throws {
         let long = try await Self.review(HostedSignatures.loadsALongOne)
         let hand = SecondHand(from: Self.day)
@@ -225,7 +228,8 @@ struct ReviewSignatureScreenTests {
         let loading = try await Self.review(HostedSignatures.neverAnswers, awaitingSignature: false, hand: hand)
         defer { loading.stopLoadingSignature() }
         func height(_ review: InvoiceReview) -> CGFloat {
-            FixedSurfaceHeightTests.height(of: ReviewSignaturePlace(review: review, atItsSmallest: true), width: 358)
+            NSHostingController(rootView: ReviewSignaturePlace(review: review))
+                .sizeThatFits(in: CGSize(width: 356, height: 1)).height
         }
 
         let bars = height(loading)

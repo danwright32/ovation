@@ -859,10 +859,8 @@ draws it with the same class. It is drawn in `review-send.html`'s `.rs-foot`, wi
 beside the rule, and `check-design-control-inset.sh` now holds the two ends equal, its exemption
 line gone (`asserted by check-design-control-inset.sh`).
 
-**The app has no such foot yet.** The shipping `ReviewSheet` puts `Send` under the message in its
-right column, 20 points in like the rest of that column, and has `Close` in its head rather than
-`Cancel` in a foot, so there was nothing there to move without first building the foot this file
-draws, which is ovation#695.
+**The app has the same foot** (ovation#695). `ReviewFoot` holds `Cancel` and `Send`, and both ends
+read the one `ReviewFoot.inset`.
 
 ## Two decisions of 2026-09-29, and where each is drawn
 
