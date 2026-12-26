@@ -215,7 +215,6 @@ struct ReviewSignatureScreenTests {
         try await hand.pass(seconds: 2)
         #expect(try Self.texts(in: ReviewSignaturePlace(review: review)) == ["Still loading your signature, 3s"])
         #expect(try Self.bars(in: ReviewSignaturePlace(review: review)) == [70, 110, 150, 170])
-        let message = ReviewMessage(review: review)
         #expect(try Self.send(review).isDisabled())
         #expect(try Self.sendSays(review) == "Waiting on your signature.")
     }
