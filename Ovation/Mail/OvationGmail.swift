@@ -19,11 +19,6 @@
 // touch with, which nothing else can see (ovation#45). `gmail.modify` waits
 // for ovation#75's receipts route.
 //
-// ADDING A SCOPE ASKS DAN TO SIGN IN AGAIN. A stored grant is judged against
-// every scope a manager wants, so a token granted only `gmail.send` reads as not
-// connected, the next Send opens Google's consent page once, and until then the
-// mailbox match reads nothing (`mailbox(connection:)`).
-//
 // THE PACKAGE SUPPLIES NO DEFAULT, which is the whole reason it was extracted
 // (backstage#3): a consumer that names no scopes does not compile, and an empty
 // list is refused at runtime. Ovation names its own here, once.

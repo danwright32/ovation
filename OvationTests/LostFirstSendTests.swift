@@ -241,11 +241,14 @@ struct LostFirstSendTests {
     }
 
     enum StillUnread: String, CaseIterable, CustomTestStringConvertible {
-        case theInvoicesCouldNotBeRead, everySendIsUnderWay, aMessageNearbyHasNoID, gmailNotSignedIn
+        case theInvoicesCouldNotBeRead, everySendIsUnderWay, aMessageNearbyHasNoID, gmailNotSignedIn, notSignedInAndNoID
         var testDescription: String { rawValue }
+        var noLookCanRun: Bool { self == .aMessageNearbyHasNoID || self == .notSignedInAndNoID }
+        var stands: String { self == .gmailNotSignedIn ? "Gmail signed out" : "Gmail not read" }
     }
 
-    @Test("Gmail not read stays while a pass gets no answer from Gmail and something is left to look for", arguments: StillUnread.allCases)
+    @Test("Gmail not read stays while a pass gets no answer from Gmail and something is left to look for, or gives way to Gmail signed out",
+          arguments: StillUnread.allCases)
     func gmailNotReadWaitsForAnAnswer(still: StillUnread) async throws {
         let container = try OvationSchema.container(inMemory: true)
         _ = try Fixture.add(.attempting(Fixture.attempt()), to: container)
@@ -265,7 +268,7 @@ struct LostFirstSendTests {
                                   now: { Fixture.begun.addingTimeInterval(60) }, hasPassed: { _ in true },
                                   launchedAt: Fixture.begun.addingTimeInterval(-60),
                                   sleep: { _ in throw CancellationError() }).pass()
-        case .aMessageNearbyHasNoID:
+        case .aMessageNearbyHasNoID, .notSignedInAndNoID:
             let context = ModelContext(container)
             let nameless = SentMessage(kind: .invoice, recipients: Fixture.recipients, sentAt: Fixture.foundAt,
                                        subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
@@ -274,15 +277,15 @@ struct LostFirstSendTests {
             context.insert(nameless)
             nameless.invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
             try context.save()
-            await Self.check(container, mailbox: answering, problems: problems).pass()
+            await Self.check(container, mailbox: still == .notSignedInAndNoID ? nil : answering, problems: problems).pass()
         case .gmailNotSignedIn:
             await Self.check(container, mailbox: nil, problems: problems).pass()
         }
 
         #expect(await answering.queries.isEmpty)
-        #expect(problems.open.contains { $0.shortName == "Gmail not read" })
+        #expect(problems.open.map(\.shortName).filter { $0.hasPrefix("Gmail") } == [still.stands])
 
-        guard still != .aMessageNearbyHasNoID else { return }
+        guard !still.noLookCanRun else { return }
         await Self.check(container, mailbox: answering, problems: problems).pass()
         #expect(!problems.open.contains { $0.shortName == "Gmail not read" })
     }

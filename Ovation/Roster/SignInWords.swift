@@ -48,8 +48,9 @@ struct FootEntryWords: View {
         }
         .onChange(of: isCounting) { _, counting in
             guard signInWasFocused else { return }
-            focus = counting ? .wait : .signIn
-            spokenFocus = focus
+            let place = counting ? Place.wait : .signIn
+            focus = place
+            spokenFocus = place
         }
     }
 
