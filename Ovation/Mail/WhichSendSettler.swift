@@ -126,7 +126,9 @@ struct WhichSendSettler {
         case .notInSent: throw Refusal.notThere
         case .cannotTell(let doubt): throw doubt.cameFromReadingGmail ? Refusal.couldNotTell : Refusal.cannotLookYet
         case .gmailCouldNotBeRead(let status): throw Refusal.answeredWithAnError(status)
-        case .mailboxUnreachable: throw Refusal.unreachable
+        case .mailboxUnreachable:
+            _ = try readable()
+            throw Refusal.unreachable
         }
     }
 

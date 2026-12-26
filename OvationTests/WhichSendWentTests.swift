@@ -217,6 +217,22 @@ struct WhichSendWentTests {
         #expect(said == 1)
     }
 
+    @Test("a sign in that runs out while Ovation looks is said as signed out, never as this Mac being offline")
+    func theSignInRunsOutDuringTheLook() async throws {
+        let two = try await TwoSends()
+        let told = try #require(try two.which().sends.first).id
+        var readings: [SentFolderMailbox] = [.readable(FakeMailbox(ids: [], messages: [:], searchFailure: .unreachable))]
+        var said = 0
+        let settler = WhichSendSettler(container: two.world.container,
+                                       mailbox: { readings.isEmpty ? .notSignedIn : readings.removeFirst() },
+                                       saySignedOut: { said += 1 }, firstSendsAreLookedFor: { true },
+                                       now: { Self.pressedAt })
+
+        #expect(await settler.clientHas(told, on: two.world.id) == Stopped.signedOut.says)
+        #expect(said == 1)
+        #expect(try two.nothingWasRecorded())
+    }
+
     @Test("an answer Gmail cannot bear out records nothing, and says why", arguments: Stopped.allCases)
     func aRefusalSaysWhy(stopped: Stopped) async throws {
         let two = try await TwoSends()

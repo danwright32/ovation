@@ -18,7 +18,7 @@ the case where a scan is the only instrument there is, and its absence is what
 let the first omission last (L621: a behaviour each call site must opt into
 cannot be enforced by asking politely).
 
-WHAT IT CHECKS, and deliberately no more. That the entry point CONSTRUCTS the
+WHAT IT CHECKS is the exit codes below, starting with whether the entry point CONSTRUCTS the
 sequence and CALLS it. It cannot check that the order inside the sequence is
 right, because that is `StoreLaunchSequenceTests`, and a scan that claimed to
 verify the ordering would be claiming more than it measured (L11).
