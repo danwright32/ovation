@@ -173,7 +173,7 @@ struct CopyToRowTests {
         let forty = field(copying: 40)
         #expect(none > 0)
         #expect(one > none)
-        #expect(forty <= one + ReviewAddresses<EmptyView>.room(apart: CopyToRow.below), "forty addresses made the row \(forty) tall")
+        #expect(forty <= one + ReviewAddresses<EmptyView>.room(line: CopyToRow.line, apart: CopyToRow.below), "forty addresses made the row \(forty) tall")
         #expect(throws: Never.self) {
             try CopyToRow(review: review).inspect().find(ViewType.ViewThatFits.self)
                 .find(ViewType.ScrollView.self).find(text: "person39@cedarhillyo.example")

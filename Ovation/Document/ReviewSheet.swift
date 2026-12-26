@@ -172,7 +172,7 @@ struct ReviewSheet: View {
                 .foregroundStyle(OvationPalette.ink)
         } else {
             VStack(alignment: .leading, spacing: Self.recipientsApart) {
-                ReviewAddresses(apart: Self.recipientsApart) {
+                ReviewAddresses(line: OvationType.figureDetail.line, apart: Self.recipientsApart) {
                     ForEach(review?.goingTo ?? presenter.recipients, id: \.self) { address in
                         Text(address)
                             .typeFace(.figureDetail)

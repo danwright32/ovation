@@ -8,7 +8,14 @@
       356,
       119
     ],
-    "width": 1180
+    "width": 1180,
+    "window": [
+      587,
+      249,
+      364,
+      119
+    ],
+    "windowRadius": 0
   },
   "fixture": "fixture.json"
 }

@@ -26,7 +26,7 @@ struct CopyToDesignScoreTests {
         let review = try await ReviewSheetShotTests.review(redirected: false, dueToday: false,
                                                            day: Date(timeIntervalSince1970: 1_790_000_000))
         let copied = switch frame {
-        case "f2": [fixture.first]
+        case "f2", "f4": [fixture.first]
         case "f3": [fixture.first, fixture.second]
         default: [String]()
         }
@@ -62,7 +62,7 @@ struct CopyToDesignScoreTests {
             var words: [String] = []
             for said in row.findAll(ViewType.Text.self).compactMap({ try? $0.string() })
             where said == "Remove" || !words.contains(said) { words.append(said) }
-            self.row = words.filter { $0 != "Copy to" && $0 != "Remove" }
+            self.row = words.filter { !["", "Copy to", "Remove"].contains($0) }
             removes = Set(row.findAll(ViewType.Button.self).compactMap { try? $0.accessibilityLabel().string() })
             field = try? row.find(ViewType.TextField.self).input()
             sendIsOff = try ReviewFoot(review: review, cancel: {}).inspect().find(button: "Send").isDisabled()
@@ -93,7 +93,7 @@ struct CopyToDesignScoreTests {
                 detail: drawn.said)
         default:
             return DesignScoreCheck(
-                "D4", ok: drawn.row == [fixture.said] && drawn.field == fixture.bad && drawn.sendIsOff,
+                "D4", ok: drawn.row == [fixture.first, fixture.said] && drawn.field == fixture.bad && drawn.sendIsOff,
                 detail: drawn.said)
         }
     }
@@ -109,6 +109,7 @@ struct CopyToDesignScoreTests {
             let id = try #require(frame["id"] as? String)
             let spec = try Self.spec(id)
             #expect(spec.slot == CGRect(x: 591, y: 249, width: 356, height: try #require(heights[id])), "\(id)")
+            #expect(spec.window == spec.slot.insetBy(dx: -4, dy: 0), "\(id)")
             #expect(frame["width"] as? Int == Int(spec.chromeSize.width), "\(id)")
             #expect(settled["fixture"] as? String == spec.fixtureURL.lastPathComponent, "\(id)")
         }

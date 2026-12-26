@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..", "..");
+const ringReach = 4;
 const file = "docs/design/settled/copy-to.html";
 const tools = process.env.DESIGN_SCORE_TOOLS || join(homedir(), ".claude", "skills", "design-rounds", "score");
 const web = await import(pathToFileURL(join(tools, "capture-web.mjs")).href);
@@ -34,9 +35,10 @@ try {
     await web.settle(page, width);
     const captured = `chrome-${id}.png`;
     writeFileSync(join(here, captured), await page.screenshot({ fullPage: true, animations: "disabled", caret: "hide" }));
+    const window = [slot[0] - ringReach, slot[1], slot[2] + 2 * ringReach, slot[3]];
     const from = `frame ${id} of ${file}, drawn by chrome-picture.mjs at ${width} wide with ${settled.chrome.slot} hidden`;
     writeFileSync(join(here, `built-${id}.json`),
-      JSON.stringify({ chrome: { captured, from, slot, width }, fixture: settled.fixture }, null, 2) + "\n");
+      JSON.stringify({ chrome: { captured, from, slot, width, window, windowRadius: 0 }, fixture: settled.fixture }, null, 2) + "\n");
     console.log(`${captured} written, its slot ${JSON.stringify(slot)}`);
     await page.close();
   }

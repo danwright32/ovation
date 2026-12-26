@@ -2,6 +2,7 @@ import SwiftUI
 
 struct CopyToRow: View {
     static let below: CGFloat = 6
+    static let line: CGFloat = 20
     static let ringWidth: CGFloat = 2
     static let ringOutset: CGFloat = 2
 
@@ -12,7 +13,7 @@ struct CopyToRow: View {
         ReviewField(label: "Copy to") {
             VStack(alignment: .leading, spacing: 0) {
                 if !review.copyTo.copied.isEmpty {
-                    ReviewAddresses(apart: Self.below) {
+                    ReviewAddresses(line: Self.line, apart: Self.below) {
                         ForEach(review.copyTo.copied, id: \.self, content: listed)
                     }
                     .padding(.bottom, Self.below)
@@ -49,6 +50,7 @@ struct CopyToRow: View {
                 .foregroundStyle(OvationPalette.faint)
                 .accessibilityLabel("Remove \(address)")
         }
+        .frame(height: Self.line, alignment: .top)
     }
 
     private var field: some View {
@@ -56,7 +58,7 @@ struct CopyToRow: View {
             .textFieldStyle(.plain)
             .typeFace(.figureDetail)
             .foregroundStyle(OvationPalette.ink)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 9)
             .frame(height: 29)
             .background(RoundedRectangle(cornerRadius: 5).fill(OvationPalette.sunk))
             .overlay(RoundedRectangle(cornerRadius: 5)
@@ -86,15 +88,14 @@ struct CopyToRow: View {
 }
 
 struct ReviewAddresses<Lines: View>: View {
-    static func room(apart: CGFloat) -> CGFloat {
-        4 * (OvationType.figureDetail.line + apart) + OvationType.figureDetail.line / 2
-    }
+    static func room(line: CGFloat, apart: CGFloat) -> CGFloat { 4 * (line + apart) + line / 2 }
 
+    let line: CGFloat
     let apart: CGFloat
     @ViewBuilder let lines: Lines
 
     var body: some View {
-        NoTallerThan(least: Self.room(apart: apart), most: Self.room(apart: apart)) {
+        NoTallerThan(least: Self.room(line: line, apart: apart), most: Self.room(line: line, apart: apart)) {
             ScrollsWhenLong {
                 VStack(alignment: .leading, spacing: apart) { lines }
             }
