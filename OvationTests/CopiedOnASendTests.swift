@@ -272,6 +272,23 @@ struct CopiedOnASendTests {
         #expect(try desk.recorded().copied == [Self.first, Self.second])
     }
 
+    @Test("a send Dan says is the one the client has is recorded with who was copied")
+    func theSendDanNamesKeepsWhoWasCopied() async throws {
+        let (desk, sent) = try await Self.lost(.firstSend)
+        try await SendSettler(modelContainer: desk.container).markNotSent(desk.invoice)
+        let answer = try #require(try desk.reread().unsentAnswers.first)
+        let settler = WhichSendSettler(
+            container: desk.container, mailbox: { .readable(StandInGmail([sent])) }, saySignedOut: {},
+            firstSendsAreLookedFor: { true }, now: { desk.now.addingTimeInterval(7_200) },
+            sleep: { try await Task.sleep(for: $0) })
+
+        #expect(await settler.clientHas(answer.id, on: desk.invoice) == nil)
+
+        let recorded = try desk.recorded()
+        #expect(recorded.gmailMessageID == "lost")
+        #expect(recorded.copied == [Self.first, Self.second])
+    }
+
     @Test("a correction Dan says went out is recorded with who was copied")
     func acorrectionOnDansWordKeepsWhoWasCopied() async throws {
         let (desk, _) = try await Self.lost(.correction)

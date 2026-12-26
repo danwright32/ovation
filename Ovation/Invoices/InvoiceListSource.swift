@@ -253,7 +253,7 @@ final class InvoiceListSource {
         // leaves no old list to read it from (L14).
         let made = InvoiceListPresenter(invoices: store.invoices, heldMoney: held,
                                         today: .stamping(moment), sendsUnderWay: sendsUnderWay.invoices,
-                                        foundNotRecorded: Set(foundWhenLastRead.filter { $0.email == .invoice }.map(\.id)))
+                                        foundNotRecorded: foundWhenLastRead)
         made.query = query
         made.queryChanged = { [weak self] words in self?.query = words }
         list = made
@@ -318,8 +318,8 @@ final class InvoiceListSource {
                 invoice = found
                 firstSend = InvoiceScreenPresenter.FirstSendFacts(
                     numbersShared: read.numbersSharedByOpenInvoices, underWay: sendsUnderWay.invoices,
-                    foundNotRecordedAt: problems.open.foundNotRecorded(.invoice, for: found.id),
-                    correctionFoundNotRecordedAt: problems.open.foundNotRecorded(.correction, for: found.id),
+                    foundNotRecorded: problems.open.foundNotRecorded(.invoice, for: found.id),
+                    correctionFoundNotRecorded: problems.open.foundNotRecorded(.correction, for: found.id),
                     firstSendsAreLookedFor: sentMatch.passed.contains(.firstSend))
             } catch {
                 _ = problems.raise(

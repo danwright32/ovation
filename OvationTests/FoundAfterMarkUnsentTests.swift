@@ -326,7 +326,7 @@ struct FoundAfterMarkUnsentTests {
 
         let outcome = await Self.send(id, in: container, at: Self.begun.addingTimeInterval(7_200), foundNotRecorded: { _, _ in
             asks.count += 1
-            return asks.count > asksBeforeItIsFound ? Self.foundAt : nil
+            return asks.count > asksBeforeItIsFound ? FoundSend(at: Self.foundAt) : nil
         }, gmail: gmail)
 
         #expect(outcome == .refused(FoundNotRecorded.band(number: 1_123, foundAt: Self.foundAt,

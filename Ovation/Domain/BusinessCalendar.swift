@@ -88,18 +88,24 @@ enum BusinessCalendar {
         return String(format: "%02d.%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
-    private static let timeOfDayFormatter: DateFormatter = {
+    private static let timeOfDayFormatter = timeFormatter("h:mm a")
+    private static let timeOfDayToTheSecondFormatter = timeFormatter("h:mm:ss a")
+
+    private static func timeFormatter(_ format: String) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.timeZone = timeZone
-        formatter.dateFormat = "h:mm a"
+        formatter.dateFormat = format
         return formatter
-    }()
+    }
 
-    /// The business clock time of an instant as a person reads it, "3:42 PM".
     static func timeOfDay(for instant: Date) -> String {
         timeOfDayFormatter.string(from: instant)
+    }
+
+    static func timeOfDayToTheSecond(for instant: Date) -> String {
+        timeOfDayToTheSecondFormatter.string(from: instant)
     }
 
     /// One business day, from the key that names it, or nil where the key is not

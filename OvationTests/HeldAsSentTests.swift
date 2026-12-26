@@ -11,7 +11,7 @@ struct HeldAsSentTests {
     static let day = BusinessDate.stamping(begun)
     private static let concertBooking = "0F6D9B0A-7F0E-4F63-9B1B-3D7F0A9C5E21"
     private static let band = FoundNotRecorded.band(number: 1_123, foundAt: foundAt, readOn: day)
-    private static let found: SendFound = { email, _ in email == .invoice ? foundAt : nil }
+    private static let found: SendFound = { email, _ in email == .invoice ? FoundSend(at: foundAt) : nil }
 
     private struct NoAnswer: Error {}
 
@@ -190,14 +190,14 @@ struct HeldAsSentTests {
         let gmail = InvoiceSenderTests.FakeGmail()
 
         let outcome = await world.send(own, gmail: gmail, found: { email, id in
-            email == .invoice && id == gone ? Self.foundAt : nil
+            email == .invoice && id == gone ? FoundSend(at: Self.foundAt) : nil
         })
 
-        let went = InvoiceMail.shootAlreadyWent("Side by Side matinee", on: 1_123, foundAt: Self.foundAt, readOn: Self.day)
+        let went = InvoiceMail.shootAlreadyWent("Side by Side matinee", on: 1_123, found: FoundSend(at: Self.foundAt), readOn: Self.day)
         #expect(outcome == .refused(went))
         #expect(gmail.sent.isEmpty)
         let review = await world.reviewer(found: { email, id in
-            email == .invoice && id == gone ? Self.foundAt : nil
+            email == .invoice && id == gone ? FoundSend(at: Self.foundAt) : nil
         }).open(own)
         #expect(review.map(\.number) == .failure(.foundInGmail(went)))
         #expect(await world.reviewer(found: { _, _ in nil }).open(own).map(\.number) == .success(1_124))
@@ -237,15 +237,16 @@ struct HeldAsSentTests {
             return
         }
         #expect(said == [
-            "Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, went out on 12 Nov, but Ovation could "
-                + "not record it as sent (two sends of it began within ten minutes of each other, so Ovation cannot "
-                + "tell which one this was). It tries again every hour.",
+            "Gmail's Sent folder shows invoice 1123, Cedar Hill Youth Orchestra, went out on 12 Nov. You marked two "
+                + "sends of it unsent, and Ovation cannot tell which one went. Open the invoice and say which one went.",
         ])
         #expect(try world.reading() == before)
         #expect(invoice.everySentMessageRow.isEmpty)
-        #expect(try await world.press(.cancelAndRedraft, found: problems.sendFound) == Self.band)
+        let which = "Gmail's Sent folder shows invoice 1123 went out on 12 Nov. You marked two sends of it unsent, and "
+            + "Ovation cannot tell which one went. The PDF on the email in Gmail shows which total the client has."
+        #expect(try await world.press(.cancelAndRedraft, found: problems.sendFound) == which)
         let gmail = InvoiceSenderTests.FakeGmail()
-        #expect(await world.send(world.id, gmail: gmail, found: problems.sendFound) == .refused(Self.band))
+        #expect(await world.send(world.id, gmail: gmail, found: problems.sendFound) == .refused(which))
         #expect(gmail.sent.isEmpty)
     }
 
@@ -299,7 +300,7 @@ struct HeldAsSentTests {
         func screen(foundAt: Date?) throws -> InvoiceScreenPresenter {
             InvoiceScreenPresenter(invoice: try invoice(), footer: .fixed, launch: .beforeAnyFixture,
                                    today: HeldAsSentTests.day, documentsRoot: nil,
-                                   firstSendFacts: .init(numbersShared: [], foundNotRecordedAt: foundAt, firstSendsAreLookedFor: false))
+                                   firstSendFacts: .init(numbersShared: [], foundNotRecorded: foundAt.map { FoundSend(at: $0) }, firstSendsAreLookedFor: false))
         }
 
         func takeOff(_ answer: BookedShootAnswer) async throws {
@@ -456,11 +457,15 @@ struct HeldAsSentTests {
                                                  now: HeldAsSentTests.foundAt)
         }
 
-        func look(_ problems: ProblemsStore) async {
-            let gmail = StandInGmail([.init(
+        static func gmail() -> StandInGmail {
+            StandInGmail([.init(
                 id: "m1", thread: "thread-1", at: HeldAsSentTests.foundAt, to: ["booker@client.example"],
                 subject: "Invoice 1123, Side by Side concert and Side by Side matinee", messageID: "<m1@messages.example>",
                 pdf: InvoiceMail.filename(number: 1_123))])
+        }
+
+        func look(_ problems: ProblemsStore) async {
+            let gmail = Self.gmail()
             let looked = HeldAsSentTests.begun.addingTimeInterval(7_200)
             await SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container), mailbox: { .readable(gmail) },
                                   problems: problems, now: { looked }, hasPassed: { _ in true }, launchedAt: looked,
@@ -483,7 +488,11 @@ struct HeldAsSentTests {
 
         func send(_ id: PersistentIdentifier, gmail: InvoiceSenderTests.FakeGmail,
                   found: @escaping SendFound, at begun: Date = HeldAsSentTests.begun) async -> InvoiceSendOutcome {
-            guard let page = try? RenderedInvoice.standIn(for: id, in: container) else { return .refused("no page") }
+            guard let invoice = try? invoices().first(where: { $0.persistentModelID == id }),
+                  let figures = SentFigures(of: invoice),
+                  let page = try? RenderedInvoice.standIn(for: id, in: container, figures: figures) else {
+                return .refused("no page")
+            }
             return await InvoiceSender(modelContainer: container).send(
                 id, render: page, message: "Hello,\n\nThe invoice is attached.\n\nDan",
                 settings: SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example", destination: .clients),

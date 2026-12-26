@@ -701,12 +701,13 @@ enum InvoiceMail {
 
     static let invoiceChanged = "This invoice changed after this was opened, so nothing was sent. Close it and review it again."
 
-    static func shootAlreadyWent(_ shoot: String, on invoice: Int64?, foundAt: Date,
+    static func shootAlreadyWent(_ shoot: String, on invoice: Int64?, found: FoundSend,
                                  readOn today: BusinessDate) -> String {
-        let day = BusinessCalendar.dayInASentence(foundAt, readOn: today).map { " on \($0)" } ?? ""
+        let day = BusinessCalendar.dayInASentence(found.at, readOn: today).map { " on \($0)" } ?? ""
+        let whatHoldsIt = found.couldBe.isEmpty ? "Ovation could not record that send and tries again every hour."
+            : WhichSend.open(invoice.map { "invoice \($0)" } ?? "that invoice")
         return "This draft's shoot \(shoot) was billed on \(invoice.map { "invoice \($0)" } ?? "another invoice"), which "
-            + "Gmail's Sent folder shows went out\(day), so this draft can't be sent yet. Ovation could not record that "
-            + "send and tries again every hour."
+            + "Gmail's Sent folder shows went out\(day), so this draft can't be sent yet. " + whatHoldsIt
     }
 
     static func whoItWentTo(_ recipients: [String], copied: [String]) -> String {
