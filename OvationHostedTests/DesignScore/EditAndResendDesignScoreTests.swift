@@ -230,7 +230,9 @@ struct EditAndResendDesignScoreTests {
                 change: { _ in }, askToDiscard: {}, review: {},
                 askWentOut: {}, askDidNotGoOut: {}, askToRemoveShoot: { _ in }),
             editingDraft: presenter.correction != nil || !presenter.mayEdit ? nil : .init(
-                change: { _ in }, askToRemoveShoot: { _, _ in }))
+                change: { _ in }, askToRemoveShoot: { _, _ in }),
+            markUnsent: {},
+            now: { .distantPast })
     }
 
     private static let leftOut: Set<String> = ["refused", "refusedTax", "refusedLine", "refusedReview", "refusedResend", "asking"]

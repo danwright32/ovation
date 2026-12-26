@@ -322,6 +322,7 @@ targets:
     platform: macOS
     sources:
       - path: OvationTests
+      - path: OvationTestSupport
       - path: Ovation
         excludes:
           - "App/OvationApp.swift"
@@ -382,6 +383,7 @@ targets:
       # SHARED THE SAME WAY (ovation#1012): the clock and tick a test moves by
       # hand, so both suites count a second identically and neither waits one.
       - path: OvationTests/SecondHand.swift
+      - path: OvationTestSupport
       # THE DESIGN SCORE'S SWIFTUI ADAPTER, claude-config's file verbatim
       # (ovation#760). It lives outside OvationHostedTests because every file in
       # there imports the app module (test-project-configuration.sh), and adding
@@ -395,6 +397,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.danwright.ovation.hostedtests
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) HOSTED_TESTS"
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Ovation.app/Contents/MacOS/Ovation"
         BUNDLE_LOADER: "$(TEST_HOST)"
 schemes:

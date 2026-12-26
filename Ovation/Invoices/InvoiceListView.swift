@@ -46,10 +46,6 @@ struct InvoiceListView: View {
     /// ovation#450's question and are still unpressable; this is the row itself.
     var open: ((PersistentIdentifier) -> Void)?
 
-    /// ovation#471. Asking to mark an unsettled send as not sent, which the caller
-    /// confirms before anything changes. Nil where nothing can write.
-    var settle: ((PersistentIdentifier) -> Void)?
-
     /// ovation#517. Opening the review sheet over a draft, over the list, so
     /// closing it leaves Dan here. Nil where nothing can review.
     var review: ((PersistentIdentifier) -> Void)?
@@ -232,7 +228,7 @@ struct InvoiceListView: View {
                     ForEach(band.rows) { row in
                         InvoiceListLine(row: row, idle: Self.isIdle(band.band),
                                         shootUnderneath: shootUnderneath, selected: $selected,
-                                        open: open, settle: settle, review: review, remind: remind)
+                                        open: open, review: review, remind: remind)
                             .id(row.invoiceID)
                     }
                     // THE WAITING BAND HAS TO END. It sits at the TOP, so without
@@ -318,7 +314,6 @@ struct InvoiceListLine: View {
     let shootUnderneath: Bool
     @Binding var selected: PersistentIdentifier?
     var open: ((PersistentIdentifier) -> Void)?
-    var settle: ((PersistentIdentifier) -> Void)?
     var review: ((PersistentIdentifier) -> Void)?
     var remind: ((PersistentIdentifier) -> Void)?
 
@@ -467,7 +462,7 @@ struct InvoiceListLine: View {
                 // treatment withdraws is the OFFER that the word itself will do
                 // what it says.
                 ActionWord(word: action, style: .detail,
-                           press: Self.press(action, on: row, open: open, settle: settle, review: review,
+                           press: Self.press(action, on: row, open: open, review: review,
                                              remind: remind),
                            notYet: Self.notYet(action, on: row))
                     // ON ONE LINE, WHATEVER THE WORD. A word wider than its column
@@ -487,7 +482,6 @@ struct InvoiceListLine: View {
     /// two that can disagree (L70).
     private static func press(_ action: String, on row: InvoiceListPresenter.Row,
                               open: ((PersistentIdentifier) -> Void)?,
-                              settle: ((PersistentIdentifier) -> Void)?,
                               review: ((PersistentIdentifier) -> Void)?,
                               remind: ((PersistentIdentifier) -> Void)?)
         -> (() -> Void)? {
@@ -495,9 +489,6 @@ struct InvoiceListLine: View {
         case .theInvoiceScreen:
             guard let open else { return nil }
             return { open(row.invoiceID) }
-        case .settleTheSend:
-            guard let settle else { return nil }
-            return { settle(row.invoiceID) }
         case .theReviewSheet:
             guard let review else { return nil }
             return { review(row.invoiceID) }

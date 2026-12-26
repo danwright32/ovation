@@ -49,9 +49,9 @@ struct OvationApp: App {
     /// open invoice, run when the store opens and after every write to it. Held
     /// for the life of the window, because the listening lives as long as it does.
     @State private var heldMoneyPass: HeldMoneyPass?
+    @State private var sentMatch = SentMatchPasses(SentMatchProbePass(defaults: .standard))
     @State private var sentFolderCheck: SentFolderCheck?
-    /// ovation#1003. Raises a correction whose send stays unconfirmed for an hour.
-    @State private var unconfirmedCorrections: UnconfirmedCorrections?
+    @State private var unconfirmedSends: UnconfirmedSends?
     #if DEBUG
     /// ovation#318 B5. Which review sheet sample is on screen, in the Debug build
     /// only. Real invoices reach the sheet with ovation#42.
@@ -432,7 +432,7 @@ struct OvationApp: App {
         var list: InvoiceListSource?
         var placing: HeldMoneyPass?
         var checking: SentFolderCheck?
-        var unconfirmed: UnconfirmedCorrections?
+        var unconfirmed: UnconfirmedSends?
         if let container = openedStore.container {
             // ovation#362. Before any screen has the store, so no review is open yet.
             await AbandonedReviewNumbers.giveBack(over: container, problems: store, now: Date())
@@ -474,12 +474,12 @@ struct OvationApp: App {
             // client's address used before that is his own says so. Read through
             // the launch pass's reading, so sending settings that cannot be read
             // are the one problem the pass's reading raised.
-            list = InvoiceListSource(over: container, problems: store, now: Date.init,
+            list = InvoiceListSource(over: container, problems: store, sendsUnderWay: .shared,
+                                     sentMatch: sentMatch, now: Date.init,
                                      sendingAddress: { yourAddresses?.sendingAddress() })
             placing = HeldMoneyPass(over: container, problems: store, now: Date.init)
-            checking = SentFolderCheck(over: container, problems: store, now: Date.init,
-                                           probePass: SentMatchProbePass(defaults: .standard))
-            unconfirmed = UnconfirmedCorrections(over: container, problems: store, now: Date.init)
+            checking = SentFolderCheck(over: container, problems: store, now: Date.init, sentMatch: sentMatch)
+            unconfirmed = UnconfirmedSends(over: container, problems: store, sentMatch: sentMatch, now: Date.init)
         }
         opened = openedStore.container
         roster = rosterPair?.roster
@@ -487,7 +487,7 @@ struct OvationApp: App {
         invoiceList = list
         heldMoneyPass = placing
         sentFolderCheck = checking
-        unconfirmedCorrections = unconfirmed
+        unconfirmedSends = unconfirmed
         presenter.refresh()
         checking?.start()
     }
@@ -607,10 +607,16 @@ struct OvationApp: App {
                              let writer = ShootTimesWriter(modelContainer: container)
                              do {
                                  switch edge {
-                                 case .start: try await writer.setStart(time, on: shoot, on: .stamping(Date()))
-                                 case .end: try await writer.setEnd(time, on: shoot, on: .stamping(Date()))
+                                 case .start:
+                                     try await writer.setStart(time, on: shoot, on: .stamping(Date()),
+                                                               foundNotRecorded: store.sendFound)
+                                 case .end:
+                                     try await writer.setEnd(time, on: shoot, on: .stamping(Date()),
+                                                             foundNotRecorded: store.sendFound)
                                  }
                                  return nil
+                             } catch let went as GmailShowsItWent {
+                                 return went.sentence
                              } catch let refusal as ShootTimesRefusal {
                                  return refusal.sentence
                              } catch {
@@ -624,8 +630,11 @@ struct OvationApp: App {
                          { invoice, due in
                              let writer = InvoiceDueDateWriter(modelContainer: container)
                              do {
-                                 try await writer.setDueDate(due, on: invoice)
+                                 try await writer.setDueDate(due, on: invoice, on: .stamping(Date()),
+                                                             foundNotRecorded: store.sendFound)
                                  return nil
+                             } catch let went as GmailShowsItWent {
+                                 return went.sentence
                              } catch let refusal as InvoiceDueDateRefusal {
                                  return refusal.sentence
                              } catch {
@@ -657,8 +666,11 @@ struct OvationApp: App {
                              let writer = InvoiceLineWriter(modelContainer: container)
                              do {
                                  try await writer.addLine(ofType: type, amount: amount,
-                                                          to: invoice, on: .stamping(Date()))
+                                                          to: invoice, on: .stamping(Date()),
+                                                          foundNotRecorded: store.sendFound)
                                  return nil
+                             } catch let went as GmailShowsItWent {
+                                 return went.sentence
                              } catch let refusal as InvoiceLineRefusal {
                                  return refusal.sentence
                              } catch {
@@ -685,8 +697,11 @@ struct OvationApp: App {
                          { invoice, discount in
                              let writer = InvoiceDiscountWriter(modelContainer: container)
                              do {
-                                 try await writer.setDiscount(discount, on: invoice)
+                                 try await writer.setDiscount(discount, on: invoice, on: .stamping(Date()),
+                                                              foundNotRecorded: store.sendFound)
                                  return nil
+                             } catch let went as GmailShowsItWent {
+                                 return went.sentence
                              } catch let refusal as InvoiceDiscountRefusal {
                                  return refusal.sentence
                              } catch {
@@ -708,11 +723,15 @@ struct OvationApp: App {
                              do {
                                  switch change {
                                  case .apply:
-                                     try await writer.applyReferralCredit(on: invoice, on: today)
+                                     try await writer.applyReferralCredit(on: invoice, on: today,
+                                                                          foundNotRecorded: store.sendFound)
                                  case .remove:
-                                     try await writer.removeReferralCredit(on: invoice, on: today)
+                                     try await writer.removeReferralCredit(on: invoice, on: today,
+                                                                           foundNotRecorded: store.sendFound)
                                  }
                                  return nil
+                             } catch let went as GmailShowsItWent {
+                                 return went.sentence
                              } catch let refusal as InvoiceReferralCreditRefusal {
                                  return refusal.sentence
                              } catch {
@@ -782,7 +801,7 @@ struct OvationApp: App {
                              await DraftDeletion.sentence {
                                  try await InvoiceCloser(modelContainer: container)
                                      .delete(invoice, reason: "", money: money,
-                                             on: .stamping(Date()))
+                                             on: .stamping(Date()), foundNotRecorded: store.sendFound)
                              }
                          }
                      },
@@ -793,7 +812,8 @@ struct OvationApp: App {
                      writeCancellation: opened.map { container in
                          { invoice, choice in
                              await CancelInvoice.run(choice, on: invoice,
-                                                     container: container, now: Date())
+                                                     container: container, now: Date(),
+                                                     foundNotRecorded: store.sendFound)
                          }
                      },
                      // ovation#1017, PRD 1f. Deleting a test invoice outright, with
@@ -822,7 +842,8 @@ struct OvationApp: App {
                      writeDraft: opened.map { container in
                          { invoice, change in
                              await DraftChargesWriter.run(change, on: invoice,
-                                                          container: container, now: Date())
+                                                          container: container, now: Date(),
+                                                          foundNotRecorded: store.sendFound)
                          }
                      },
                      // ovation#1018, PRD 11m. Putting on an accepted correction's
@@ -898,6 +919,8 @@ struct OvationApp: App {
                          InvoiceReviewer(container: container,
                                          footer: { InvoiceFooterSetting(defaults: .standard).footer },
                                          launch: { [launchCutoff] in launchCutoff.cutoff },
+                                         foundNotRecorded: store.sendFound,
+                                         sentMatch: sentMatch,
                                          settingsFile: StoreLocation.liveSendingSettingsFile(),
                                          makeSender: { settings, signature in
                                              Self.gmailSender(for: settings, signature: signature)
@@ -919,8 +942,11 @@ struct OvationApp: App {
                          { invoice, change in
                              do {
                                  try await FromScratchDrafter(modelContainer: container)
-                                     .apply(change, to: invoice)
+                                     .apply(change, to: invoice, on: .stamping(Date()),
+                                            foundNotRecorded: store.sendFound)
                                  return nil
+                             } catch let went as GmailShowsItWent {
+                                 return went.sentence
                              } catch let refusal as FromScratchChangeRefusal {
                                  return refusal.sentence
                              } catch {

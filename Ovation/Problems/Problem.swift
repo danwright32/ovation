@@ -220,8 +220,10 @@ extension ProblemKind {
         .reviewNumbersNotReleased: "Numbers still held",
         .acceptedCorrectionNotApplied: "Correction pending",
         .acceptedCorrectionsNotChecked: "Charges unchecked",
-        .correctionSendUnconfirmed: "Send unconfirmed",
-        .correctionsUnchecked: "Corrections unread",
+        .sendUnconfirmed: "Send unconfirmed",
+        .unconfirmedSendsUnchecked: "Sends unchecked",
+        .foundSendNotRecorded: "Send not recorded",
+        .lookNotRecorded: "Look not saved",
         .blankDraftsNotDiscarded: "Blank draft kept",
         .pastAddressesNotSaved: "Addresses unsaved",
         .yourAddressesUnread: "Bad send settings",
@@ -241,6 +243,7 @@ extension ProblemKind {
         .exportPDFsLeftOut: "Export PDFs left out",
         .sendCouldNotBeDetermined: "Unsure if sent",
         .gmailCouldNotBeSetUp: "Gmail not set up",
+        .gmailCouldNotBeRead: "Gmail not read",
         .sendCheckCouldNotReadInvoices: "Sent check failed",
         .sentPDFsMissing: "Sent PDF missing",
         .sentPDFsUnchecked: "PDFs unchecked",
@@ -291,7 +294,7 @@ extension ProblemKind {
     static let sharingOneLine: Set<ProblemKind> = [
         .archiveNoLongerVerifies, .bookingRecordUnreadable, .bookingDraftAlsoBilledInQuickBooks,
         .sendCouldNotBeDetermined, .sendWaitingOnGmailCheck,
-        .correctionSendUnconfirmed,
+        .sendUnconfirmed, .foundSendNotRecorded,
     ]
 
     /// "21:00", the time in a broken backup's archive name, which is what tells two

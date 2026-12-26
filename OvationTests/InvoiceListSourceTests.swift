@@ -115,7 +115,8 @@ struct InvoiceListSourceTests {
         let source = InvoiceListSource(
             read: { (invoices: try context.fetch(FetchDescriptor<Invoice>()),
                      clients: try context.fetch(FetchDescriptor<Client>())) },
-            problems: Self.problems(), now: { Self.noon }, sendingAddress: { sending })
+            problems: Self.problems(), sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { Self.noon },
+            sendingAddress: { sending })
         #expect(try #require(source.clients?.pages[client.id]).usedBefore.map(\.said) == ["No invoices"])
 
         sending = "dan@danwrightphoto.example"
@@ -475,6 +476,108 @@ struct InvoiceListSourceTests {
         #expect(screen.mayAddLine(canMakeAType: true), "an empty list still offers making a type (ovation#490)")
     }
 
+    @Test("a row stops offering anything the moment Gmail shows its first send went out and it could not be recorded, and offers it again once that clears, with nothing written")
+    func arowFollowsAFoundSendNotRecorded() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let setUp = ModelContext(container)
+        let invoice = Self.invoice(setUp, for: Self.client(setUp))
+        try setUp.save()
+        let problems = Self.problems()
+        let source = InvoiceListSource(over: container, problems: problems, now: { Self.noon })
+        defer { source.stop() }
+        func action() -> String? { source.list?.bands.flatMap(\.rows).first?.action }
+        func until(_ holds: () -> Bool) async throws {
+            for _ in 0..<2_000 where !holds() { try await Task.sleep(for: .milliseconds(5)) }
+        }
+        let offered = try #require(action())
+        let found = FoundNotRecorded(email: .invoice, id: invoice.id, number: 1_123, client: nil, foundAt: Self.noon)
+
+        let raised = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
+                                    now: Self.noon, ifOpenAndRead: .updateQuietly)
+        try await until { action() == nil }
+        #expect(action() == nil)
+        #expect(source.list?.bands.flatMap(\.rows).count == 1)
+
+        _ = problems.resolve(raised.id, because: "the email is recorded", now: Self.noon)
+        try await until { action() == offered }
+        #expect(action() == offered)
+    }
+
+    @Test("a row whose first send is under way asks nothing, asks Did it go? once that send ends, and follows only the sends its own source was given")
+    func arowFollowsTheSendsItWasGiven() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try LostSendFixture.add(.attempting(LostSendFixture.attempt()), to: container)
+        let invoice = try LostSendFixture.reread(id, in: container).id
+        let (given, elsewhere) = (SendsUnderWay(), SendsUnderWay())
+        given.began(invoice)
+        elsewhere.began(invoice)
+        func following(_ sends: SendsUnderWay) -> InvoiceListSource {
+            let source = InvoiceListSource(over: container, problems: Self.problems(), sendsUnderWay: sends,
+                                           sentMatch: .allPassed, now: { LostSendFixture.begun })
+            source.followTheSends()
+            return source
+        }
+        func action(_ source: InvoiceListSource) -> String? { source.list?.bands.flatMap(\.rows).first?.action }
+        let (source, other) = (following(given), following(elsewhere))
+        defer {
+            source.stop()
+            other.stop()
+        }
+        #expect(action(source) == nil)
+
+        given.ended(invoice)
+        for _ in 0..<2_000 where action(source) == nil { try await Task.sleep(for: .milliseconds(5)) }
+
+        #expect(action(source) == "Did it go?")
+        #expect(action(other) == nil)
+    }
+
+    @Test("an open invoice whose first send may have gone out reads again by itself when a pass from the probe arrives, and says Ovation looks")
+    func anopenInvoiceFollowsThePass() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try LostSendFixture.add(.attempting(LostSendFixture.attempt()), to: container)
+        let throwaway = try ThrowawayDefaults()
+        let probePass = SentMatchProbePass(defaults: throwaway.defaults)
+        let sentMatch = SentMatchPasses(probePass)
+        let source = InvoiceListSource(over: container, problems: Self.problems(), sendsUnderWay: SendsUnderWay(),
+                                       sentMatch: sentMatch, now: { LostSendFixture.anHourOn })
+        defer { source.stop() }
+        func band() -> String? {
+            source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil)?
+                .firstSend?.band(at: LostSendFixture.anHourOn)
+        }
+        #expect(band()?.contains(" Ovation cannot look for it in Gmail's Sent folder yet. ") == true)
+
+        let before = try #require(source.list)
+        probePass.record(.firstSend, met: SentMatchKind.firstSend.requiredMarks, at: LostSendFixture.anHourOn)
+        #expect(sentMatch.hasPassed(.firstSend))
+        for _ in 0..<2_000 where source.list === before { try await Task.sleep(for: .milliseconds(5)) }
+
+        #expect(source.list !== before, "nothing redraws the open invoice when the pass arrives")
+        #expect(band()?.contains(" It has not looked in Gmail's Sent folder yet. ") == true)
+    }
+
+    @Test("a store that cannot be read is read once for a found send, however many notices that raises")
+    func afailedReadDoesNotReadWithoutEnd() async throws {
+        let problems = Self.problems()
+        var reads = 0
+        let source = InvoiceListSource(read: {
+            reads += 1
+            throw CocoaError(.fileReadUnknown)
+        }, problems: problems, now: { Self.noon })
+        source.followTheSends()
+        defer { source.stop() }
+        let atRest = reads
+
+        let found = FoundNotRecorded(email: .correction, id: UUID(), number: 1_123, client: nil, foundAt: Self.noon)
+        _ = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
+                           now: Self.noon, ifOpenAndRead: .updateQuietly)
+        for _ in 0..<2_000 where reads == atRest { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<200 { await Task.yield() }
+
+        #expect(reads == atRest + 1)
+    }
+
     // MARK: a screen's reads that fail (ovation#936)
 
     /// A source over this store whose screen reads fail where asked, which a real
@@ -488,7 +591,7 @@ struct InvoiceListSourceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, now: { Self.noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { Self.noon },
             readingFrom: container,
             readInvoices: { reader in
                 if invoicesFail() { throw CocoaError(.fileReadUnknown) }

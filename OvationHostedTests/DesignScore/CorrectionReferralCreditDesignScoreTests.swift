@@ -139,7 +139,7 @@ struct CorrectionReferralCreditDesignScoreTests {
             .write(to: settings)
         let moment = now
         let reviewer = InvoiceReviewer(container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                                       settingsFile: settings,
+                                       foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: settings,
                                        makeSender: { _, _ in .failure(SenderUnavailable(sentence: "not in a picture")) },
                                        loadSignature: HostedSignatures.loads,
                                        documentsRoot: nil, clock: { moment })

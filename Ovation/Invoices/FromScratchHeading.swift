@@ -46,7 +46,7 @@ struct FromScratchHeading: View {
                 // NO WORD WHERE THE CLIENTS COULD NOT BE READ. A word that opens a
                 // list with nothing in it reads as a store holding no client, so
                 // the screen's head says what happened in its place.
-                if let clients = head.clients {
+                if let clients = head.clients, !head.clientIsFixed {
                     ActionWord(word: head.clientIsChosen
                                    ? "Change" : InvoiceListPresenter.Action.chooseAClient,
                                style: .body,

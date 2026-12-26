@@ -50,7 +50,7 @@ struct ReturningToTheListTests {
     }
 
     private static func present(_ invoices: [Invoice]) -> InvoiceListPresenter {
-        InvoiceListPresenter(invoices: invoices, heldMoney: [:], today: today)
+        InvoiceListPresenter(invoices: invoices, heldMoney: [:], today: today, sendsUnderWay: [], foundNotRecorded: [])
     }
 
     // MARK: where you were

@@ -24,7 +24,7 @@ struct CorrectionReviewTests {
     private static func reviewer(_ world: CorrectionWorld, gmail: FakeGmail = .init(),
                                  at moment: Date = CorrectionWorld.now) throws -> InvoiceReviewer {
         InvoiceReviewer(container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-                        settingsFile: try settingsFile(),
+                        foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: try settingsFile(),
                         makeSender: { _, _ in .success(SendingRoute(sender: gmail, ready: { nil })) },
                         loadSignature: SignatureFixtures.loads,
                         documentsRoot: InvoiceSenderTests.sharedDocuments.root,
@@ -362,6 +362,12 @@ struct CorrectionReviewTests {
             + "reach Gmail to see. Until it can, the client has either the version sent 20 May, for 881.89, "
             + "or this one.")
         #expect(correcting.foot == .unsettled(wentOutConsequence: consequence))
+        let nextYear = InvoiceScreenPresenter(
+            invoice: try world.reread(invoice), footer: .fixed, launch: .beforeAnyFixture,
+            today: try #require(BusinessCalendar.day(forKey: "2027-01-01")), documentsRoot: nil)
+        #expect(nextYear.correction?.band == "Correction to invoice 1042 may have gone out on 28 May 2026; Ovation could "
+            + "not reach Gmail to see. Until it can, the client has either the version sent 20 May 2026, for 881.89, "
+            + "or this one.")
         #expect(correcting.wentOutQuestion == "Count the correction to invoice 1042?")
         #expect(correcting.bandSends == nil)
         #expect(!correcting.mayChange)

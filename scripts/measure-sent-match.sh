@@ -8,10 +8,6 @@
 # in docs/SENT-MATCH-PROBE.md and are fixed before any run. It is given invoices Ovation sent and
 # numbers that never went, separated by commas, or "" for none.
 #
-# IT RUNS THE APP'S OWN MATCH. The Swift package in scripts/measure-sent-match/ compiles the app's
-# match files through symlinks, never copies, so a mark met here is met by the code the hourly
-# check runs. A copy would go on passing while the app's file moved on.
-#
 # IT READS GMAIL ONLY. It asks Google for gmail.readonly alone, through the sign in the app
 # already holds, and never opens a browser or writes to Ovation's store or to Gmail. With no sign in that
 # can read mail, which is every grant made before ovation#45 approved that scope, it says so and
@@ -25,10 +21,6 @@
 # IT PRINTS IDS AND BOOLEANS, never a subject, address or snippet (docs/PRIVACY-FLOOR.md), and
 # scripts/test-output-privacy.sh holds it to that.
 #
-# IT DOES NOT JUDGE WHO A FIRST SEND WAS ADDRESSED TO, OR WHEN. The app also ignores a sent message
-# that did not go to an address the lost send went to (ovation#1017), or that went more than ten
-# minutes after it began. The probe is given numbers and reads no store, so it knows neither.
-#
 # BUILT ON EVERY RUN, into a cache outside the repository, at the backstage revision the
 # committed Package.resolved pins and no other (--force-resolved-versions), so a moved tag cannot
 # change what a run measured. After the first build an unchanged probe rebuilds in seconds.
@@ -38,7 +30,7 @@
 #   0  every mark met
 #   1  a mark missed, which wins over a short case count
 #   2  UNMEASURED: every mark that could be judged was met, but a case count or the draft
-#      control is short, or a reminder or copy could not be judged. Not a pass
+#      control is short, or an email of any kind could not be judged. Not a pass
 #   3  could not run: Gmail could not be read, there is no sign in, or the probe did not build,
 #      so nothing was judged
 #   4  used wrongly: an argument is missing or malformed, or a run over a stand in names no
@@ -92,7 +84,7 @@ fi
 # A RECORDED RESULT NAMES THE COMMIT IT RAN FROM (the doc), so a run from a tree whose probe or
 # matching code differs from that commit says it names none.
 COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
-CHANGED="$(git -C "${REPO_ROOT}" status --porcelain -- Ovation/Mail/SentFolderMatch.swift Ovation/Mail/SentMatchProbePass.swift Ovation/Mail/UnconfirmedResendMatch.swift \
+CHANGED="$(git -C "${REPO_ROOT}" status --porcelain -- Ovation/Mail/SentFolderMatch.swift Ovation/Mail/SentMatchProbePass.swift \
     Ovation/Domain/ClientAddresses.swift \
     Ovation/App/StoreLocation.swift Ovation/App/AppEnvironment.swift \
     scripts/measure-sent-match scripts/measure-sent-match.sh 2>/dev/null)"

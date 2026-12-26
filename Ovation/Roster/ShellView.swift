@@ -265,9 +265,6 @@ struct ShellView: View {
         /// is closed. A panel kept inside the screen would lose the outcome it was
         /// about to say when the screen is rebuilt after the write.
         var cancelAsking: CancelInvoiceAsking?
-        /// ovation#951. The asking panel for the correction waiting on this invoice,
-        /// or nil while it is closed: the question it is being asked, or why that
-        /// was refused. Held here for the reason the cancel panel is.
         var correctionAsking: CorrectionAsking?
         /// ovation#1017. The asking panel for deleting this test invoice, or nil
         /// while it is closed. Held here for the reason the cancel panel is.
@@ -300,9 +297,6 @@ struct ShellView: View {
     /// The review open over the invoice, or nil (ovation#42).
     @State private var openReview: InvoiceReview?
     @State private var reviewOnScreen = ReviewOnScreen<InvoiceReview>()
-    /// ovation#471. The unsettled send Dan asked to mark as not sent, awaiting his
-    /// confirmation, with the sentence naming what it does to that invoice.
-    @State private var settling: Settling?
     @State private var saidOnTheList: String?
     @State private var doneOnTheClientsPage: (client: UUID?, said: String)?
     @State private var clientDeposit: ClientDeposit?
@@ -372,6 +366,7 @@ struct ShellView: View {
         // stored value rather than the list's address, which the next list can be
         // handed once this one is freed (ovation#685, L1019).
         .onChange(of: invoices?.reading) { _, _ in readAgain() }
+        .onChange(of: problems.open.filter { $0.kind == .foundSendNotRecorded }.map(\.id)) { _, _ in readAgain() }
         // ovation#914. EVERY PRESS OF NEW INVOICE MAKES A NEW DRAFT, so every press
         // changes what is asked for and the shell opens it.
         .onChange(of: newInvoice?.asked) { _, asked in
@@ -405,7 +400,10 @@ struct ShellView: View {
             return "The \(InvoiceEditCommand.cancelInvoiceTitle) panel is open. "
                  + "Close it before starting a new invoice."
         }
-        if onScreen?.correctionAsking != nil {
+        if let asking = onScreen?.correctionAsking {
+            if let panel = asking.nameWithNoCorrection {
+                return "The \(panel) panel is open. Close it before starting a new invoice."
+            }
             return "A question about this invoice's correction is open. "
                  + "Close it before starting a new invoice."
         }
@@ -553,33 +551,6 @@ struct ShellView: View {
             // The invoice screen's own refusals read it again as they are noted.
             case .failure(let refusal): refused(refusal.sentence)
             }
-        }
-    }
-
-    /// One invoice Dan asked to mark as not sent, and what doing so means for it.
-    struct Settling: Identifiable {
-        let invoiceID: PersistentIdentifier
-        let consequence: String
-        var id: PersistentIdentifier { invoiceID }
-    }
-
-    private var settlingIsAsked: Binding<Bool> {
-        Binding(get: { settling != nil }, set: { if !$0 { settling = nil } })
-    }
-
-    /// Asks before anything changes, naming the invoice's own number (L180, L608).
-    private func askToSettle(_ invoiceID: PersistentIdentifier) {
-        guard let consequence = reviewer?.confirmation(forSettling: invoiceID) else {
-            saidOnTheList = SendSettleRefusal.noSuchInvoice.sentence
-            return
-        }
-        settling = Settling(invoiceID: invoiceID, consequence: consequence)
-    }
-
-    private func settle(_ invoiceID: PersistentIdentifier) {
-        settling = nil
-        actOnTheList {
-            Task { if let refusal = await reviewer?.markNotSent(invoiceID) { saidOnTheList = refusal } }
         }
     }
 
@@ -1385,6 +1356,8 @@ struct ShellView: View {
                     asking: askingControls(for: held),
                     correcting: correctionControls(for: held),
                     editingDraft: draftControls(for: held),
+                    markUnsent: markUnsentControl(for: held),
+                    now: now,
                     inspection: screenInspection)
                 // THE SCREEN IS THE INVOICE'S, NOT THIS PLACE IN THE WINDOW'S. One
                 // invoice can take another's place without the list between them
@@ -1398,20 +1371,12 @@ struct ShellView: View {
                 InvoiceListView(presenter: invoices, heldMoney: heldMoney,
                                 selected: $selectedInvoice,
                                 open: openInvoice == nil ? nil : { id in actOnTheList { show((id, .list)) } },
-                                settle: reviewer == nil ? nil : { id in actOnTheList { askToSettle(id) } },
                                 review: reviewer == nil ? nil : { id in
                                     actOnTheList { startReviewFromTheList(id) }
                                 },
                                 remind: reviewer == nil ? nil : { id in
                                     actOnTheList { startReviewFromTheList(id, as: .reminder) }
                                 })
-                    .confirmationDialog("Mark unsent?", isPresented: settlingIsAsked,
-                                        presenting: settling) { asked in
-                        Button("Mark unsent", role: .destructive) { settle(asked.invoiceID) }
-                        Button("Cancel", role: .cancel) {}
-                    } message: { asked in
-                        Text(asked.consequence)
-                    }
                     // RESERVED AT THE FOOT, never laid over the rows, so a refusal
                     // cannot cover the last one at the real count (L189).
                     .safeAreaInset(edge: .bottom, spacing: 0) {

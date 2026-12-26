@@ -35,9 +35,12 @@ enum OvationSchema {
         CorrectionShoot.self,
         CorrectionLine.self,
         UnsentAnswer.self,
+        SendCharges.self,
+        SendChargesShoot.self,
+        SendChargesLine.self,
     ]
 
-    static var schema: Schema { Schema(models, version: OvationSchemaV20.versionIdentifier) }
+    static var schema: Schema { Schema(models, version: OvationSchemaV21.versionIdentifier) }
 
     /// Today's shape, with a NAME (ovation#105).
     ///
@@ -51,7 +54,7 @@ enum OvationSchema {
     ///
     /// It delegates to `models` rather than repeating the list, so the two
     /// cannot drift into disagreement about what the store holds (L41).
-    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV20.self }
+    static var versionedSchema: any VersionedSchema.Type { OvationSchemaV21.self }
 
     /// A container over a store file, or an in memory one for tests.
     ///
@@ -853,32 +856,9 @@ enum OvationSchemaV19: VersionedSchema {
     ] }
 }
 
-/// Version 20: version 19 plus Gmail's own id for each sent message (ovation#1165),
-/// the `id` Gmail gives a message, which is not its Message-ID header.
-///
-/// ONE ADDED OPTIONAL FIELD ON A SENT MESSAGE, so the stage below is lightweight,
-/// measured in `SchemaMigrationV20Tests`. EVERY MESSAGE A VERSION 19 STORE HELD
-/// ARRIVES WITH IT NIL, and nothing fills it (Dan, 2026-12-21, "Leave them").
-///
-/// ITS TYPES ARE THE APP'S OWN, in `Ovation/Domain`, declared in extensions of
-/// THIS version with a `typealias` in each file pointing the bare name here. That
-/// is what makes "the shape in force" and "version 20" one thing rather than two
-/// that can drift.
-///
-/// WHAT THE NEXT VERSION COSTS, said here so it is not rediscovered. Version 21
-/// means taking a frozen copy of these classes the way each older version's shape
-/// file holds that version's, because a version cannot reuse another's types for
-/// anything it is related to. That is measured rather than assumed; the
-/// measurement and its error message are on `OvationSchemaV1.models`.
 enum OvationSchemaV20: VersionedSchema {
     static var versionIdentifier: Schema.Version { Schema.Version(20, 0, 0) }
 
-    /// What version 20 holds, said by version 20.
-    ///
-    /// NOT `OvationSchema.models`, for the reason version 1's list records. This
-    /// one and the app's list DO agree today, because version 20 is the shape in
-    /// force, and `check-schema-registered.sh` holds the NEWEST version to the app
-    /// for exactly that reason.
     static var models: [any PersistentModel.Type] { [
         Client.self,
         Invoice.self,
@@ -895,6 +875,31 @@ enum OvationSchemaV20: VersionedSchema {
         CorrectionShoot.self,
         CorrectionLine.self,
         UnsentAnswer.self,
+    ] }
+}
+
+enum OvationSchemaV21: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(21, 0, 0) }
+
+    static var models: [any PersistentModel.Type] { [
+        Client.self,
+        Invoice.self,
+        Shoot.self,
+        LineItem.self,
+        ServiceType.self,
+        Payment.self,
+        PaymentAllocation.self,
+        Refund.self,
+        Expense.self,
+        ReferralLedgerEntry.self,
+        SentMessage.self,
+        InvoiceCorrection.self,
+        CorrectionShoot.self,
+        CorrectionLine.self,
+        UnsentAnswer.self,
+        SendCharges.self,
+        SendChargesShoot.self,
+        SendChargesLine.self,
     ] }
 }
 
@@ -927,7 +932,8 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
          OvationSchemaV9.self, OvationSchemaV10.self, OvationSchemaV11.self,
          OvationSchemaV12.self, OvationSchemaV13.self, OvationSchemaV14.self,
          OvationSchemaV15.self, OvationSchemaV16.self, OvationSchemaV17.self,
-         OvationSchemaV18.self, OvationSchemaV19.self, OvationSchemaV20.self]
+         OvationSchemaV18.self, OvationSchemaV19.self, OvationSchemaV20.self,
+         OvationSchemaV21.self]
     }
 
     /// THE FIRST FOUR ARE LIGHTWEIGHT, AND THAT IS A MEASUREMENT RATHER THAN A HOPE.
@@ -1020,6 +1026,7 @@ enum OvationMigrationPlan: SchemaMigrationPlan {
             // lightweight, and nothing is filled: see `OvationSchemaV20`.
             // `SchemaMigrationV20Tests` carries real version 18 and 19 stores across.
             .lightweight(fromVersion: OvationSchemaV19.self, toVersion: OvationSchemaV20.self),
+            .lightweight(fromVersion: OvationSchemaV20.self, toVersion: OvationSchemaV21.self),
         ]
     }
 }

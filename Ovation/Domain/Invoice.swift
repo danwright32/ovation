@@ -199,7 +199,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV20 {
+extension OvationSchemaV21 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -468,12 +468,14 @@ extension OvationSchemaV20 {
         @Relationship(deleteRule: .cascade, inverse: \InvoiceCorrection.invoice)
         var correction: InvoiceCorrection?
 
-        /// Every send of this invoice or its correction that Dan said did not go,
-        /// with the PDF each kept (ovation#955, schema version 19). CASCADE, because
-        /// an answer about a send of no invoice keeps a page nobody can be sent again.
-        /// Written only through `UnsentAnswer.record`.
         @Relationship(deleteRule: .cascade, inverse: \UnsentAnswer.invoice)
         var unsentAnswers: [UnsentAnswer] = []
+
+        @Relationship(deleteRule: .cascade, inverse: \SendCharges.invoice)
+        var chargesOfTheSend: SendCharges?
+
+        private(set) var lastLookedForTheSendAt: Date?
+        private(set) var lastLookCouldNotTell: Bool = false
 
         var issuingMessage: SentMessage? {
             orderedSentMessages.last { $0.kind.issuesTheInvoice }
@@ -513,6 +515,8 @@ extension OvationSchemaV20 {
         var orderedLineItems: [LineItem] { lineItems.sorted { $0.sortIndex < $1.sortIndex } }
 
         var orderedShoots: [Shoot] { shoots.sorted { $0.sortIndex < $1.sortIndex } }
+
+        var shootNamesInOrder: [String] { orderedShoots.map(\.name) }
 
         /// Whether nothing stands behind this invoice: no booking, no import and no
         /// shoot. Its client, kind and date of the work are then Dan's to set, where
@@ -653,6 +657,8 @@ extension OvationSchemaV20 {
             // Compared first, because assigning a stored value its own value still
             // marks the invoice changed.
             if notSentIsDansAnswer { notSentIsDansAnswer = false }
+            if lastLookedForTheSendAt != nil { lastLookedForTheSendAt = nil }
+            if lastLookCouldNotTell { lastLookCouldNotTell = false }
             if status == .notSent {
                 taxStatusWhenSent = nil
             } else {
@@ -660,7 +666,11 @@ extension OvationSchemaV20 {
             }
         }
 
-        /// Dan's Mark unsent: the send in question did not go. Called only by `SendSettler`.
+        func recordLookForTheSend(at moment: Date, couldNotTell: Bool) {
+            lastLookedForTheSendAt = moment
+            lastLookCouldNotTell = couldNotTell
+        }
+
         func recordDansAnswerNotSent() {
             recordSendState(.notSent)
             notSentIsDansAnswer = true
@@ -833,6 +843,6 @@ extension OvationSchemaV20 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV20.Invoice
+typealias Invoice = OvationSchemaV21.Invoice
 
-extension OvationSchemaV20.Invoice: SentTaxStamping {}
+extension OvationSchemaV21.Invoice: SentTaxStamping {}

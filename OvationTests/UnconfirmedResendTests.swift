@@ -82,7 +82,7 @@ struct UnconfirmedResendTests {
                                     chargedUnder: charged, figures: page.figures),
             message: "Hello,\n\nA reminder.\n\nThank you,\nDan", settings: settings, footer: .fixed,
             launch: .beforeAnyFixture, approvedRecipients: [client],
-            through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { at },
+            kindHasPassed: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { at },
             savePending: savePending, saveRecord: saveRecord)
     }
 
@@ -299,9 +299,7 @@ struct UnconfirmedResendTests {
             return SentFolderSearchPage(messageIDs: precise, hasMore: false)
         }
 
-        func message(_ id: String) async throws -> Data { try await messageForAResend(id) }
-
-        func messageForAResend(_ id: String) async throws -> Data {
+        func message(_ id: String) async throws -> Data {
             guard let json = messages[id] else { throw GmailReadFailure.answered(status: 404) }
             return Data(json.utf8)
         }
@@ -363,8 +361,7 @@ struct UnconfirmedResendTests {
         #expect(found.messageID == "<found@messages.example>")
         #expect(found.gmailThreadID == (threaded ? "thread-first" : "thread-own"))
         let query = try #require(await mailbox.queries.first)
-        #expect(query.hasPrefix(#"in:sent subject:""#))
-        #expect(query.contains(#"filename:"Invoice 1123.pdf""#))
+        #expect(query.hasPrefix(#"in:sent filename:"Invoice 1123.pdf" "#))
     }
 
     @Test("two messages that could each be it leave the row unconfirmed and its PDF named")
@@ -419,7 +416,7 @@ struct UnconfirmedResendTests {
         case "other recipients":
             json = Self.message("m1", at: inWindow, to: "someone@else.example", subject: subject, thread: "thread-first")
         case "after the window":
-            json = Self.message("m1", at: Self.begun.addingTimeInterval(UnconfirmedResends.window + 1),
+            json = Self.message("m1", at: Self.begun.addingTimeInterval(SentFolderMatch.sendUnderWayAtMost + 1),
                                 subject: subject, thread: "thread-first")
         case "before the send began":
             json = Self.message("m1", at: Self.begun.addingTimeInterval(-1), subject: subject, thread: "thread-first")
@@ -457,34 +454,6 @@ struct UnconfirmedResendTests {
         #expect(invoice.orderedSentMessages.map(\.messageID) == ["<first@messages.example>", "<second@messages.example>"])
     }
 
-    @Test("a reminder's ten minutes open with the whole second it began in, and close ten minutes after it began",
-          arguments: [(-1, false), (0, true), (600_750, true), (600_751, false)])
-    func theTenMinutesOpenOnTheWholeSecond(milliseconds: Int, isInside: Bool) {
-        let resend = ResendToCheck(kind: .reminder, row: UUID(), number: 1_123, recipients: [Self.client],
-                                   subject: "Re: Invoice 1123", since: Self.noon.addingTimeInterval(0.75),
-                                   threadAskedFor: nil, recorded: [], unidentifiedNearby: false, recordedGmailIDs: .none)
-        let candidate = UnconfirmedResends.Candidate(
-            gmailMessageID: "m1", sent: true, at: Self.noon.addingTimeInterval(Double(milliseconds) / 1_000),
-            sameRecipients: true, sameSubject: true, threadID: nil, messageID: nil)
-
-        #expect(UnconfirmedResends.isThisOne(candidate, resend) == isInside)
-    }
-
-    @Test("a second unanswered reminder could be the message over the same ten minutes",
-          arguments: [(-1, false), (0, true), (600_750, true), (600_751, false)])
-    func aSecondReminderIsWeighedOverTheSameTenMinutes(milliseconds: Int, isInside: Bool) {
-        func reminder() -> SentMessage {
-            SentMessage(kind: .reminder, recipients: [Self.client], sentAt: Self.noon, subject: "Re: Invoice 1123",
-                        gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
-        }
-        let other = reminder()
-        other.unconfirmedSince = Self.noon.addingTimeInterval(0.75)
-
-        #expect(UnconfirmedResends.couldAlsoBe(other, reminder(),
-                                               at: Self.noon.addingTimeInterval(Double(milliseconds) / 1_000),
-                                               thread: nil) == isInside)
-    }
-
     @Test("a lost reminder or copy whose number another open invoice carries is neither listed nor confirmed",
           arguments: [InvoiceMailKind.reminder, .copy])
     func asharedNumberConfirmsNoResend(kind: InvoiceMailKind) async throws {
@@ -492,13 +461,12 @@ struct UnconfirmedResendTests {
         let recorder = SentFolderRecorder(modelContainer: container)
         let lost = try #require(try await recorder.resendsToCheck().first)
         let sharing = try LostSendFixture.add(.notSent, to: container)
-        let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: nil, messageID: nil,
-                                        gmailMessageID: "m1")
+        let found = lost.mail.asGmailHoldsIt(at: Self.begun.addingTimeInterval(20))
 
         #expect(try await recorder.resendsToCheck().isEmpty)
-        #expect(try await recorder.settleResend(lost, as: found) == .nothingToSettle)
+        #expect(try await recorder.settleResend(lost, as: found, weighedAgainst: []) == .nothingToSettle)
         try LostSendFixture.cancel(sharing, in: container)
-        #expect(try await recorder.settleResend(lost, as: found) == .confirmed)
+        #expect(try await recorder.settleResend(lost, as: found, weighedAgainst: []) == .confirmed)
     }
 
     @Test("a lost reminder on a canceled invoice is still looked for")
@@ -530,38 +498,23 @@ struct UnconfirmedResendTests {
     @Test("a Message-ID another row of the invoice already holds is never confirmed onto a second row")
     func amessageIDIsTakenOnce() async throws {
         let (container, id, _, documents) = try await Self.waiting(.reminder)
-        _ = await Self.resend(.copy, id, in: container, gmail: Self.unanswered(), documents: documents.root)
+        _ = await Self.resend(.reminder, id, in: container, gmail: Self.unanswered(), documents: documents.root)
         let recorder = SentFolderRecorder(modelContainer: container)
         let resends = try await recorder.resendsToCheck()
         #expect(resends.count == 2)
-        let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
-                                        messageID: "<one@messages.example>", gmailMessageID: nil)
+        let both = Set(resends.map(\.mail.send))
+        func asFound(_ gmailMessageID: String) -> SentMailFound {
+            resends[0].mail.asGmailHoldsIt(gmailMessageID, at: Self.begun.addingTimeInterval(20), thread: "thread-own",
+                                           messageID: "<one@messages.example>")
+        }
 
-        let first = try await recorder.settleResend(resends[0], as: found)
-        let second = try await recorder.settleResend(resends[1], as: found)
+        let first = try await recorder.settleResend(resends[0], as: asFound("gm-one"), weighedAgainst: both)
+        let second = try await recorder.settleResend(resends[1], as: asFound("gm-two"), weighedAgainst: both)
 
         #expect(first == .confirmed)
         #expect(second == .nothingToSettle)
         let invoice = try Self.reread(id, in: container)
         #expect(invoice.orderedSentMessages.filter { $0.messageID == "<one@messages.example>" }.count == 1)
-        #expect(try Self.waitingRows(container).count == 1)
-    }
-
-    @Test("a message with no Message-ID, once confirmed onto one row, is not confirmed onto another row of the invoice")
-    func amessageWithoutAnIDIsTakenOnce() async throws {
-        let (container, id, _, documents) = try await Self.waiting(.reminder)
-        _ = await Self.resend(.copy, id, in: container, gmail: Self.unanswered(), documents: documents.root)
-        let recorder = SentFolderRecorder(modelContainer: container)
-        let resends = try await recorder.resendsToCheck()
-        #expect(resends.count == 2)
-        let found = ResendVerdict.found(at: Self.begun.addingTimeInterval(20), gmailThreadID: "thread-own",
-                                        messageID: nil, gmailMessageID: nil)
-
-        let first = try await recorder.settleResend(resends[0], as: found)
-        let second = try await recorder.settleResend(resends[1], as: found)
-
-        #expect(first == .confirmed)
-        #expect(second == .nothingToSettle)
         #expect(try Self.waitingRows(container).count == 1)
     }
 

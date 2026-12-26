@@ -1,0 +1,27 @@
+{
+  "chrome": {
+    "captured": "foot-chrome.png",
+    "from": "frame f2 of docs/design/settled/lost-first-send.html, drawn by chrome-picture.mjs at 1120 wide with what .lostsendfoot .fault holds hidden; its box measured [49,917.84375,165,19.375], rounded to whole pixels",
+    "slot": [
+      49,
+      918,
+      165,
+      19
+    ],
+    "window": [
+      28,
+      47,
+      1064,
+      1008
+    ],
+    "windowRadius": 10,
+    "read": [
+      246,
+      761,
+      300,
+      207
+    ],
+    "width": 1120
+  },
+  "fixture": "fixture.json"
+}

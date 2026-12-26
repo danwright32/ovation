@@ -19,7 +19,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV20 {
+extension OvationSchemaV21 {
 
     @Model
     final class InvoiceCorrection {
@@ -51,10 +51,8 @@ extension OvationSchemaV20 {
         private(set) var figuresSent: SentFigures?
 
         /// The attempt its own send began with: who it was addressed to, the PDF
-        /// kept and when. Kept beside `sentStatus` because a status that moves on
-        /// to could not determine carries only a time, and settling the send still
-        /// needs what went. Nil until a send begins, and again once it is back to
-        /// not sent (schema version 13).
+        /// kept and when. Nil until a send begins, and again once it is back to not
+        /// sent (schema version 13).
         private(set) var attemptBegun: SendAttempt?
 
         @Relationship(deleteRule: .cascade, inverse: \CorrectionShoot.correction)
@@ -113,16 +111,8 @@ extension OvationSchemaV20 {
                 kind: kind, invoiceDate: invoiceDate, dueDate: dueDate, hourlyRate: hourlyRate,
                 taxRate: taxRate, taxStatus: taxStatus, discount: discount,
                 referralCredit: referralCredit,
-                shoots: shoots.sorted { $0.sortIndex < $1.sortIndex }.map {
-                    InvoiceCharges.Shoot(id: $0.id, name: $0.name, when: $0.when, venue: $0.venue,
-                                         bookingKey: $0.bookingKey, shotFrom: $0.shotFrom,
-                                         shotUntil: $0.shotUntil)
-                },
-                lines: lines.sorted { $0.sortIndex < $1.sortIndex }.map {
-                    InvoiceCharges.Line(id: $0.id, summary: $0.summary, hours: $0.hours,
-                                        unitAmount: $0.unitAmount, serviceTypeID: $0.serviceTypeID,
-                                        shootID: $0.shootID)
-                })
+                shoots: shoots.sorted { $0.sortIndex < $1.sortIndex }.map(\.charged),
+                lines: lines.sorted { $0.sortIndex < $1.sortIndex }.map(\.charged))
         }
 
         /// Puts `charges` on this correction, in place, for the caller to save: a row
@@ -136,14 +126,6 @@ extension OvationSchemaV20 {
             try put(charges, in: context, asAChange: true)
         }
 
-        /// Puts what the invoice was sent charging on this correction, as it was
-        /// sent, for the caller to save.
-        ///
-        /// THE RULES FOR A CHANGE ARE NOT ASKED OF WHAT WAS SENT. An imported
-        /// invoice's due date is whatever its file gave, which can be before the
-        /// invoice date, and refusing the copy for that would leave the invoice
-        /// with no way to be corrected, under a sentence about a change nobody
-        /// made. Every change after the copy goes through `hold`.
         func holdAsSent(_ charges: InvoiceCharges, in context: ModelContext) throws {
             try put(charges, in: context, asAChange: false)
         }
@@ -177,13 +159,7 @@ extension OvationSchemaV20 {
                     shoots.append(made)
                     return made
                 }()
-                row.name = shoot.name
-                row.when = shoot.when
-                row.venue = shoot.venue
-                row.bookingKey = shoot.bookingKey
-                row.shotFrom = shoot.shotFrom
-                row.shotUntil = shoot.shotUntil
-                row.sortIndex = position
+                row.take(shoot, at: position)
             }
             for row in shoots where !carried.contains(row.id) {
                 shoots.removeAll { $0.id == row.id }
@@ -198,12 +174,7 @@ extension OvationSchemaV20 {
                     lines.append(made)
                     return made
                 }()
-                row.summary = line.summary
-                row.hours = line.hours
-                row.unitAmount = line.unitAmount
-                row.serviceTypeID = line.serviceTypeID
-                row.shootID = line.shootID
-                row.sortIndex = position
+                row.take(line, at: position)
             }
             for row in lines where !kept.contains(row.id) {
                 lines.removeAll { $0.id == row.id }
@@ -252,9 +223,9 @@ extension OvationSchemaV20 {
     }
 }
 
-typealias InvoiceCorrection = OvationSchemaV20.InvoiceCorrection
-typealias CorrectionShoot = OvationSchemaV20.CorrectionShoot
-typealias CorrectionLine = OvationSchemaV20.CorrectionLine
+typealias InvoiceCorrection = OvationSchemaV21.InvoiceCorrection
+typealias CorrectionShoot = OvationSchemaV21.CorrectionShoot
+typealias CorrectionLine = OvationSchemaV21.CorrectionLine
 
 extension InvoiceCorrection {
 

@@ -115,7 +115,7 @@ final class ReviewSession {
 
     /// Every string on the page, in the order it is laid out, with separators that cannot
     /// occur in any of them, so moving text between fields changes the fingerprint (L555).
-    static func fingerprint(of document: InvoiceDocument) -> String {
+    nonisolated static func fingerprint(of document: InvoiceDocument) -> String {
         let unit = "\u{1F}", record = "\u{1E}", group = "\u{1D}"
         func rows(_ rows: [[String]]) -> String { rows.map { $0.joined(separator: unit) }.joined(separator: record) }
         let parts = [

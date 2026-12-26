@@ -431,7 +431,8 @@ color: var(--faint); }
       matinee and an evening on one date show that one date.</p></div>
     <div><h3>The actions</h3>
       <p><b>Words, not buttons.</b> Eight filled buttons beside five filled bands made structure and
-      action look identical. A button also says what it does: Mark cleared, Mark unsent.</p>
+      action look identical. A button also says what it does: Mark cleared. The one question is Did it
+      go?, where Ovation lost touch with Gmail while sending, and it opens the invoice.</p>
       <p>Downbeat already ships a three tier button system whose plain tier is a word with padding and
       no border, so this builds natively with nothing invented.</p></div>
     <div><h3>The counts</h3>
@@ -643,7 +644,7 @@ function groupsFor() { return [
        shoot, so the cell under the client is empty and the date is the invoice's. */
     { c: "No client", s: "", d: "7 Sep 2026", n: "draft", a: "450.00", act: "Choose" }]},
   { sum: "1,320.00", rows: [
-    { c: "Alder Street Opera", s: "La Boheme, act three", d: "24 Aug 2026", n: "1037", a: "1,320.00", act: "Mark unsent" }]}
+    { c: "Alder Street Opera", s: "La Boheme, act three", d: "24 Aug 2026", n: "1037", a: "1,320.00", act: "Did it go?", card: "To confirm" }]}
 ]; }
 /* The invoices that client's money could settle, NAMED so the group moves them
    rather than holding a second copy of them, and the balance itself, which is the
@@ -659,9 +660,10 @@ function isWaiting(r) { return WAITING.indexOf(r.c + " / " + r.s) !== -1; }
 var HELD_ON_CLIENT = "500.00";
 
 /* THE CARD IS A ROLLUP, AND ITS FIGURES ARE COUNTED RATHER THAN TYPED (PRD 46a,
-   ovation#198). Each line names the row ACTIONS it rolls up. The figure comes
-   from counting the rows with those actions, and every row is STAMPED with the
-   line it belongs to as it is built, so the card's number and the rows under it
+   ovation#198). Each line names the row ACTIONS it rolls up, and a row whose
+   action is on no line names its line itself in `card`, as the first send that
+   may have gone out does for To confirm. The figure comes from counting the rows
+   of each line, named either way, and every row is STAMPED with the line it belongs to as it is built, so the card's number and the rows under it
    are one derivation read twice rather than two numbers a person keeps in step.
 
    THAT IS THE FAULT DAN FOUND ON 2026-09-10, in this file: a band saying 2 above
@@ -684,7 +686,7 @@ var HELD_ON_CLIENT = "500.00";
 var CARD_LINES = [
   { label: "To send",          acts: ["Send"] },
   { label: "To chase",         acts: ["Remind"] },
-  { label: "To confirm",       acts: ["Mark cleared", "Mark unsent"] },
+  { label: "To confirm",       acts: ["Mark cleared"] },
   { label: "To place",         acts: ["Use it here"] },
   { label: "Receipts to file", acts: [], fixed: "20" }
 ];
@@ -702,11 +704,13 @@ function cardLineFor(act) {
   return null;
 }
 
+function cardLineOf(r) { return r.card || cardLineFor(actOf(r)); }
+
 function cardFigure(line) {
   if (!line.acts.length) { return line.fixed; }
   var n = 0;
   groupsFor().forEach(function (g) {
-    g.rows.forEach(function (r) { if (line.acts.indexOf(actOf(r)) !== -1) { n++; } });
+    g.rows.forEach(function (r) { if (cardLineOf(r) === line.label) { n++; } });
   });
   return String(n);
 }
@@ -757,7 +761,7 @@ function rowEl(r, first) {
   n.append(who, el("div", "when", when), el("div", "num", r.n), amt, end);
   /* THE STAMP IS WHAT MAKES THE ROLLUP CHECKABLE. Without it the card's figure
      and the rows it claims to count can only be compared by a person. */
-  var line = cardLineFor(r.act);
+  var line = r.card || cardLineFor(r.act);
   if (line) { n.setAttribute("data-cardline", line); }
   return n;
 }

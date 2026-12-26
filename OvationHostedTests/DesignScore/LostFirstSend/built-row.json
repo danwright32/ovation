@@ -1,0 +1,21 @@
+{
+  "chrome": {
+    "captured": "row-chrome.png",
+    "from": "frame f3 of docs/design/settled/lost-first-send.html, drawn by chrome-picture.mjs at 1120 wide with what .row:has(#actslot) holds hidden; its box measured [236,717.5625,856,40.25], rounded to whole pixels",
+    "slot": [
+      236,
+      718,
+      856,
+      40
+    ],
+    "window": [
+      28,
+      47,
+      1064,
+      1008
+    ],
+    "windowRadius": 10,
+    "width": 1120
+  },
+  "fixture": "fixture.json"
+}

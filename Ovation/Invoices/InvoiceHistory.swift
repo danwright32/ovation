@@ -283,7 +283,6 @@ struct InvoiceHistory: Equatable {
             found.append(Sortable(day: .stamping(attempt.startedAt), rank: 1, id: "sent",
                                   what: "Send started", more: "Gmail has not said whether it went",
                                   pdf: KeptPDF(document: attempt.document)))
-        // THE MAILBOX MATCH LOOKING IS NOT A SEND, and a draft has nothing to say.
         case .notSent, .couldNotDetermine:
             break
         }

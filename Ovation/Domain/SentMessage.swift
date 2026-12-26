@@ -22,11 +22,7 @@
 // GMAIL'S OWN ID FOR THE MESSAGE IS KEPT TOO (ovation#1165, schema version 20),
 // `gmailMessageID`: the `id` Gmail's send answers with, or the one the Sent folder
 // search returned for a message found there. It is what a message found in the
-// Sent folder is matched to a row by first (`RecordedGmailIDs`), so one message is
-// never taken for two sends and two sends close in time are never told apart by
-// timing alone. Nil on every message from before version 20, as nothing fills it
-// (Dan, 2026-12-21), on a send whose acceptance carried no id, and on a correction
-// Dan said went out. A row with neither id keeps the timing rules.
+// Sent folder is matched to a row by first (`RecordedGmailIDs`).
 //
 // WHO IT WENT TO IS WHO IT WENT TO, the addresses on the message as it left, which
 // can differ from the client's addresses today (L443). They are not re-derived
@@ -72,7 +68,7 @@ enum SendEvidence: String, Codable, Hashable, Sendable, CaseIterable {
     case danSaidSo = "dan-said-so"
 }
 
-extension OvationSchemaV20 {
+extension OvationSchemaV21 {
     @Model
     final class SentMessage {
         var id: UUID = UUID()
@@ -126,9 +122,7 @@ extension OvationSchemaV20 {
         /// a thread of its own, and once the message is confirmed.
         var threadAskedFor: String?
 
-        /// Gmail's own id for the message, not its Message-ID header, or nil on a
-        /// message from before version 20, one still waiting on Gmail, and one
-        /// whose acceptance carried none (schema version 20).
+        /// Gmail's own id for the message, not its Message-ID header.
         var gmailMessageID: String?
 
         /// `gmailMessageID`, `document` and `figures` HAVE NO DEFAULT, so a sender
@@ -193,8 +187,6 @@ extension SentMessage {
     /// Whether this message is known to have gone.
     var isConfirmed: Bool { unconfirmedSince == nil }
 
-    /// A row only the timing rules can match: one from before version 20, a send
-    /// whose acceptance carried no id, or a correction Dan said went out.
     var holdsNoIdentity: Bool { gmailMessageID == nil && messageID == nil }
 
     /// Records that this message went, at `sentAt`, under the identifiers Gmail
@@ -218,6 +210,7 @@ extension SentMessage {
         messageID = messageID ?? answer.messageID
         document = document ?? answer.document
         figures = figures ?? answer.figures
+        gmailMessageID = gmailMessageID ?? answer.gmailMessageID
     }
 }
 
@@ -279,4 +272,4 @@ enum SentMessages {
 
 // The typealias pointing the bare name at the version in force, as every domain
 // file carries.
-typealias SentMessage = OvationSchemaV20.SentMessage
+typealias SentMessage = OvationSchemaV21.SentMessage

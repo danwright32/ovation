@@ -162,7 +162,7 @@ struct NewInvoiceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, now: { noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { noon },
             readingFrom: container,
             readClients: { _ in throw CocoaError(.fileReadUnknown) })
     }
@@ -197,7 +197,7 @@ struct NewInvoiceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, now: { Self.noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { Self.noon },
             readingFrom: container,
             readClients: { reader in
                 if clientsFail { throw CocoaError(.fileReadUnknown) }
@@ -229,7 +229,7 @@ struct NewInvoiceTests {
                 return (invoices: try reader.fetch(FetchDescriptor<Invoice>()),
                         clients: try reader.fetch(FetchDescriptor<Client>()))
             },
-            problems: problems, now: { Self.noon },
+            problems: problems, sendsUnderWay: SendsUnderWay(), sentMatch: .allPassed, now: { Self.noon },
             readingFrom: container,
             readClients: { _ in throw CocoaError(.fileReadUnknown) })
         defer { source.stop() }
@@ -567,6 +567,60 @@ struct NewInvoiceTests {
         #expect(FromScratchChangeRefusal.carriesTheClientsMoney.sentence
                 == "This invoice has the current client's money or credit on it. Take "
                 + "that off before choosing another client.")
+    }
+
+    @Test("a draft whose first send may have gone out keeps its client, before Mark unsent and after, and still takes a kind")
+    func adraftThatMayHaveGoneKeepsItsClient() async throws {
+        let (container, clients) = try Self.store(clients: ["Gallery Nine", "Larkspur Strings"])
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let drafter = FromScratchDrafter(modelContainer: container)
+        try await drafter.apply(.client(clients[0]), to: id)
+        try await drafter.apply(.client(clients[1]), to: id)
+        try await drafter.apply(.client(clients[0]), to: id)
+        let context = ModelContext(container)
+        let sending = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        sending.number = 1_042
+        sending.recordSendState(.attempting(SendAttempt(destination: ["office@gallerynine.example"], wasRedirected: false,
+                                                        renderSHA256: "abc", startedAt: Self.noon, document: nil)))
+        try context.save()
+        await #expect(throws: FromScratchChangeRefusal.alreadySent) {
+            try await drafter.apply(.client(clients[1]), to: id)
+        }
+
+        try await SendSettler(modelContainer: container).markNotSent(id)
+        await #expect(throws: FromScratchChangeRefusal.mayHaveGoneToTheClient) {
+            try await drafter.apply(.client(clients[1]), to: id)
+        }
+        #expect(FromScratchChangeRefusal.mayHaveGoneToTheClient.sentence
+                == "This invoice may already have gone out to its client, so it cannot be put under another one.")
+
+        try await drafter.apply(.client(clients[0]), to: id)
+        try await drafter.apply(.kind(.licensing), to: id)
+        let kept = try #require(try Self.invoice(id, in: container))
+        #expect(kept.client?.name == "Gallery Nine")
+        #expect(kept.kind == .licensing)
+    }
+
+    @Test("while Gmail shows a draft made from scratch went out, its kind, its date and its client are not changed, and the refusal says why")
+    func afoundDraftKeepsItsHeading() async throws {
+        let (container, clients) = try Self.store()
+        let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())
+        let drafter = FromScratchDrafter(modelContainer: container)
+        try await drafter.apply(.client(clients[0]), to: id)
+        try await drafter.apply(.kind(.printSale), to: id)
+        let before = try #require(try Self.invoice(id, in: container)).charges
+        let today = BusinessDate.stamping(Self.noon)
+        let went = GmailShowsItWent(sentence: FoundNotRecorded.band(number: nil, foundAt: Self.noon, readOn: today))
+
+        for change in [FromScratchChange.kind(.licensing), .workDay(try Self.day("2026-11-10")), .client(clients[0])] {
+            await #expect(throws: went) {
+                try await drafter.apply(change, to: id, on: today, foundNotRecorded: { _, _ in Self.noon })
+            }
+        }
+        #expect(try #require(try Self.invoice(id, in: container)).charges == before)
+
+        try await drafter.apply(.kind(.licensing), to: id, on: today, foundNotRecorded: { _, _ in nil })
+        #expect(try #require(try Self.invoice(id, in: container)).kind == .licensing)
     }
 
     // MARK: what the list shows for one

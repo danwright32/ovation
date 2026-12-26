@@ -1,0 +1,21 @@
+{
+  "chrome": {
+    "captured": "invoice-chrome.png",
+    "from": "frame f1 of docs/design/settled/lost-first-send.html, drawn by chrome-picture.mjs at 1112 wide with what #mainslot holds hidden; its box measured [232,62,856,522], rounded to whole pixels",
+    "slot": [
+      232,
+      62,
+      856,
+      522
+    ],
+    "window": [
+      24,
+      24,
+      1064,
+      560
+    ],
+    "windowRadius": 10,
+    "width": 1112
+  },
+  "fixture": "fixture.json"
+}

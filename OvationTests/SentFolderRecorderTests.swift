@@ -9,7 +9,7 @@ struct SentFolderRecorderTests {
 
     private static func settle(_ lost: LostSendToCheck, foundAt: Date = Fixture.foundAt, as id: String = "m1",
                                in container: ModelContainer) async throws -> InvoiceSender.FoundOutcome {
-        try await SentFolderRecorder(modelContainer: container).settleSend(lost, foundAt: foundAt, gmailMessageID: id)
+        try await SentFolderRecorder(modelContainer: container).settleSend(lost, foundAt: foundAt, gmailMessageID: id, now: foundAt)
     }
 
     private static func onlyLostSend(in container: ModelContainer) async throws -> LostSendToCheck {
@@ -39,9 +39,13 @@ struct SentFolderRecorderTests {
         _ = try Fixture.add(.attempting(Fixture.attempt()), number: 1_124, to: container, canceled: true)
         _ = try Fixture.add(.attempting(Fixture.attempt()), number: nil, to: container)
 
+        let invoiceID = try Fixture.reread(lost, in: container).id
         #expect(try await SentFolderRecorder(modelContainer: container).lostSendsToCheck()
-            == [LostSendToCheck(invoice: lost, number: 1_121, send: .neverAnswered(Fixture.attempt()),
-                                recordedGmailIDs: .none)])
+            == [LostSendToCheck(
+                invoice: lost, invoiceID: invoiceID, client: "Cedar Hill Youth Orchestra", send: .neverAnswered(Fixture.attempt()),
+                mail: SentMailToFind(kind: .firstSend, send: invoiceID, number: 1_121, subject: .notKept(shootsNow: []),
+                                     recipients: Set(Fixture.recipients), begunAt: Fixture.begun, threadAskedFor: nil,
+                                     messageIDsRecorded: [], unidentifiedNearby: false, recordedGmailIDs: .none))])
     }
 
     @Test("a send Dan marked unsent is still looked for, the latest first where he marked two")
@@ -113,7 +117,8 @@ struct SentFolderRecorderTests {
 
         await #expect(throws: Full.self) {
             _ = try await InvoiceSender(modelContainer: container)
-                .settleFoundInTheMailbox(lost, foundAt: Fixture.foundAt, gmailMessageID: "m1", save: { _ in throw Full() })
+                .settleFoundInTheMailbox(lost, as: lost.mail.asGmailHoldsIt(at: Fixture.foundAt), weighedAgainst: [],
+                                         now: Fixture.foundAt, save: { _ in throw Full() })
         }
 
         let invoice = try Fixture.reread(id, in: container)
@@ -200,16 +205,18 @@ struct SentFolderRecorderTests {
         return (id, try await SentFolderRecorder(modelContainer: container).lostSendsToCheck())
     }
 
-    @Test("where two sends to the same addresses could both be a message, it is the later send's")
-    func theLaterSendHoldsAMessageBothCouldBe() async throws {
+    @Test("where a message could be either of two sends of one invoice that kept nothing of what they charged, the invoice is sent once")
+    func aMessageBothCouldBeSettlesTheInvoiceOnce() async throws {
         let container = try OvationSchema.container(inMemory: true)
         let again = ["Accounts <ACCOUNTS@client.example>", "booker@client.example"]
         let (id, listed) = try await Self.twoLostSends(secondTo: again, in: container)
         let both = Fixture.begun.addingTimeInterval(90)
 
-        #expect(try await Self.settle(try #require(listed.last), foundAt: both, in: container) == .nothingToSettle)
-        #expect(try await Self.settle(try #require(listed.first), foundAt: both, in: container) == .recorded)
-        #expect(try Fixture.reread(id, in: container).orderedSentMessages.map(\.recipients) == [again])
+        #expect(try await Self.settle(try #require(listed.last), foundAt: both, in: container) == .recorded)
+        #expect(try await Self.settle(try #require(listed.first), foundAt: both, in: container) == .nothingToSettle)
+        let invoice = try Fixture.reread(id, in: container)
+        #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: both))
+        #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
     }
 
     @Test("a send's message is still its own where a later send to other addresses began before it arrived")

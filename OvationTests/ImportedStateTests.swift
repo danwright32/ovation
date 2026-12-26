@@ -76,6 +76,9 @@ struct ImportedStateTests {
             "replacedBy": "set only on an invoice already closed, by a cancellation (`InvoiceCloser.redraft`) or by Draft again on a deleted draft (`DraftAgain.draftAgain`), which the stamped closure already shows",
             "replaces": "set only on a draft Ovation made, through its inverse (`InvoiceCloser.redraft`, `DraftAgain.draftAgain`), which no import stamps",
             "notSentIsDansAnswer": "false as imported, true only while sentStatus is the not sent Mark unsent wrote (`Invoice.recordDansAnswerNotSent`), which no stamped sentStatus is, and ended by any later send state (`Invoice.recordSendState`), so the stamp no longer matches while the answer stands, whichever writer moved it (the second case below)",
+            "chargesOfTheSend": "a record of its own, kept only while Ovation sends the invoice for the first time, which moves the stamped sentStatus and which an imported invoice, already sent, never does",
+            "lastLookedForTheSendAt": "nil as imported, dated only by the hourly look for a first send that is lost (`Invoice.recordLookForTheSend`), which no imported invoice is, and cleared by any later send state (`Invoice.recordSendState`)",
+            "lastLookCouldNotTell": "false as imported, written only with the time above, by the same look (`Invoice.recordLookForTheSend`), and cleared by any later send state (`Invoice.recordSendState`)",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
         "Shoot": [
@@ -121,8 +124,8 @@ struct ImportedStateTests {
     /// backticks, `File.function`, and the scan reads them from there, so the
     /// reason and what the scan allows are one text.
     private static let writtenOnlyByTheirWriters: Set<String> = [
-        "Invoice.replacedBy", "Invoice.replaces", "Invoice.notSentIsDansAnswer",
-        "Shoot.bookedStartsAt", "Shoot.bookedEndsAt",
+        "Invoice.replacedBy", "Invoice.replaces", "Invoice.notSentIsDansAnswer", "Invoice.lastLookedForTheSendAt",
+        "Invoice.lastLookCouldNotTell", "Shoot.bookedStartsAt", "Shoot.bookedEndsAt",
     ]
 
     /// Each reason that names writers, as a claim. A relationship's claim covers
@@ -172,13 +175,17 @@ struct ImportedStateTests {
         }
         extension Invoice {
             func plantAnswer() { notSentIsDansAnswer = true }
+            func plantLook() { lastLookedForTheSendAt = .now }
+            func plantDoubt() { lastLookCouldNotTell = true }
         }
         """
         let sources = try FieldWriterScan.appSources() + [(name: "Import/PlantedWriter.swift", text: planted)]
         let problems = FieldWriterScan.problems(with: try Self.writerClaims(), in: sources)
         // `replacedBy` and `replaces` are one relationship, so each planted end
         // fails both claims.
-        let expected = ["Invoice.notSentIsDansAnswer": [8], "Invoice.replacedBy": [2, 3], "Invoice.replaces": [2, 3],
+        let expected = ["Invoice.notSentIsDansAnswer": [8], "Invoice.lastLookedForTheSendAt": [9],
+                        "Invoice.lastLookCouldNotTell": [10],
+                        "Invoice.replacedBy": [2, 3], "Invoice.replaces": [2, 3],
                         "Shoot.bookedEndsAt": [5], "Shoot.bookedStartsAt": [4]]
         for (claim, lines) in expected {
             let named = problems.filter { $0.hasPrefix(claim + ":") }
@@ -187,7 +194,7 @@ struct ImportedStateTests {
                 #expect(named.contains { $0.contains("Import/PlantedWriter.swift:\(line) ") }, "\(claim): \(named)")
             }
         }
-        #expect(problems.count == 7, "\(problems.joined(separator: "\n"))")
+        #expect(problems.count == 9, "\(problems.joined(separator: "\n"))")
     }
 
     @Test("a scan that finds no writer for a field fails rather than passing")
@@ -246,6 +253,9 @@ struct ImportedStateTests {
         let after = try Self.theInvoice(in: container)
         #expect(after.sentStatus == stamped)
         #expect(!after.notSentIsDansAnswer)
+        #expect(after.chargesOfTheSend == nil)
+        #expect(after.lastLookedForTheSendAt == nil)
+        #expect(!after.lastLookCouldNotTell)
         #expect(ImportedState.matches(after.importedFingerprint, after))
 
         let outcome = try await InvoiceNumberAllocator(modelContainer: container)

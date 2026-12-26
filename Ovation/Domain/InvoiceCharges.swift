@@ -611,12 +611,14 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
 
 extension Invoice {
 
-    /// THE ONE READING OF WHETHER AN INVOICE'S CHARGES MAY STILL CHANGE: only
-    /// before any send. Once sent they are what the client was told, and while a
-    /// send is in flight or unsettled the render a change would alter may already
-    /// be in a client's inbox. Each writer throws its own refusal, so its sentence
-    /// names what it was asked to change.
-    func refuseUnlessUnsent(sent: any Error, unsettled: any Error) throws {
+    func refuseUnlessUnsent(sent: any Error, unsettled: any Error, readOn today: BusinessDate,
+                            foundNotRecorded: SendFound,
+                            isolation: isolated (any Actor)? = #isolation) async throws {
+        try refuseOnceASendBegan(sent: sent, unsettled: unsettled)
+        try await refuseWhileGmailShowsItWent(foundNotRecorded, readOn: today)
+    }
+
+    private func refuseOnceASendBegan(sent: any Error, unsettled: any Error) throws {
         switch sentStatus {
         case .notSent: return
         case .sent: throw sent
@@ -646,8 +648,8 @@ extension Invoice {
     /// another service type takes it from `serviceTypes`, by its id.
     func write(_ charges: InvoiceCharges, in context: ModelContext, on day: BusinessDate,
                serviceTypes: [UUID: ServiceType] = [:]) throws {
-        try refuseUnlessUnsent(sent: InvoiceLineRefusal.invoiceWasSent,
-                               unsettled: InvoiceLineRefusal.sendIsUnsettled)
+        try refuseOnceASendBegan(sent: InvoiceLineRefusal.invoiceWasSent,
+                                 unsettled: InvoiceLineRefusal.sendIsUnsettled)
         if InvoiceCharges.isDue(charges.dueDate, before: charges.invoiceDate) {
             throw InvoiceDueDateRefusal.beforeTheInvoiceDate
         }

@@ -1,7 +1,3 @@
-// Correcting a sent invoice from the invoice screen (ovation#951, ovation#952): the
-// changes to a waiting correction, its asking panel, Review, and Dan's two answers
-// about a send Gmail never answered. A draft's lines and shoots are changed through
-// the same controls and panel (ovation#1053).
 import SwiftData
 import SwiftUI
 
@@ -86,14 +82,16 @@ extension ShellView {
                 askAboutTheCorrection(.wentOut(invoice, question: facts.wentOutQuestion,
                                                consequence: consequence))
             }
-            controls.askDidNotGoOut = { askAboutTheCorrection(.didNotGoOut(invoice)) }
+            if facts.mayStillBeUnsent { controls.askDidNotGoOut = { askAboutTheCorrection(.didNotGoOut(invoice)) } }
         }
         return controls
     }
 
-    /// What the screen does with the lines and shoots of the draft it shows, or nil
-    /// where a correction waits, the invoice was sent, or this launch cannot write
-    /// one (ovation#1053, PRD 11r).
+    func markUnsentControl(for held: OnScreen) -> (() -> Void)? {
+        guard reviewer != nil, case .lost(let lost)? = held.presenter?.firstSend else { return nil }
+        return { askAboutTheCorrection(.markUnsent(held.id, number: lost.number)) }
+    }
+
     func draftControls(for held: OnScreen) -> InvoiceScreenView.DraftControls? {
         guard writeDraft != nil, let screen = held.presenter, screen.correction == nil, screen.mayEdit
         else { return nil }
@@ -151,9 +149,6 @@ extension ShellView {
         }
     }
 
-    /// Opens a correction's panel over the invoice it is about. The screen asks one
-    /// thing at a time, so nothing opens over the cancel panel, the delete test
-    /// invoice panel or another invoice.
     private func askAboutTheCorrection(_ asking: CorrectionAsking) {
         guard let held = onScreen, held.id == asking.invoice,
               held.cancelAsking == nil, held.testDeletionAsking == nil else { return }
@@ -168,7 +163,7 @@ extension ShellView {
             onScreen?.correctionAsking = asking
         case .close:
             onScreen?.correctionAsking = nil
-        case .discard, .wentOut, .didNotGoOut, .removeShoot, .bookedShoot:
+        case .discard, .wentOut, .didNotGoOut, .markUnsent, .removeShoot, .bookedShoot:
             onScreen?.correctionAsking = asking
             Task { await answeredTheCorrectionPanel(of: asking, effect) }
         }
@@ -188,6 +183,9 @@ extension ShellView {
         case .didNotGoOut:
             guard let reviewer else { return }
             refusal = await reviewer.correctionDidNotGoOut(invoice)
+        case .markUnsent:
+            guard let reviewer else { return }
+            refusal = await reviewer.markNotSent(invoice)
         case .discard:
             guard let write = writeCorrection else { return }
             refusal = await write(invoice, .discard)

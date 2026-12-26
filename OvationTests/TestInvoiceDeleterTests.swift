@@ -199,7 +199,7 @@ struct TestInvoiceDeleterTests {
                 + "so it is not deleted. Cancel it instead. Nothing has been changed.")
     }
 
-    @Test("an invoice whose own send is under way, could not be determined, or was established outside Ovation is not a test invoice, each by name")
+    @Test("an invoice whose own send is under way, could not be determined, was found in Gmail, or was billed in QuickBooks is not a test invoice, each by name")
     func itsOwnSendMayHaveReachedTheClient() throws {
         let states: [(SentStatus, TestInvoiceRefusal)] = [
             (.attempting(Self.attempt), .ownSendUnderWay),

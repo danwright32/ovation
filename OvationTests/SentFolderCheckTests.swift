@@ -24,6 +24,95 @@ struct SentFolderCheckTests {
     private static let found = SentStatus.sent(route: .foundInTheMailbox, at: Fixture.foundAt)
     private static let lost = SentStatus.attempting(Fixture.attempt())
 
+    @Test("a send Gmail shows went out, which one pass could not save and the next had nothing to settle, stays Send not recorded")
+    func nothingSettledClearsNothing() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        _ = try Fixture.add(Self.lost, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let recorder = RecorderThatCannotSave(container)
+        let check = Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]), recorder: recorder,
+                               problems: problems)
+        await check.pass()
+        let said = problems.open.map(\.sentence)
+        #expect(problems.open.map(\.kind) == [.foundSendNotRecorded])
+
+        await recorder.settleNothing()
+        await check.pass()
+
+        #expect(problems.open.map(\.sentence) == said)
+    }
+
+    @Test("a send Gmail shows went out stays Send not recorded once another invoice carries its number, so a draft marked unsent is not sent again")
+    func aSharedNumberKeepsTheProblem() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(Self.lost, to: container)
+        try await Fixture.markUnsent(id, in: container)
+        let invoice = try Fixture.reread(id, in: container).id
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let check = Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]),
+                               recorder: RecorderThatCannotSave(container), problems: problems)
+        await check.pass()
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice) == Fixture.foundAt)
+
+        _ = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
+        await check.pass()
+        #expect(problems.open.foundNotRecorded(.invoice, for: invoice) == Fixture.foundAt)
+
+        try Fixture.cancel(id, in: container)
+        await check.pass()
+        #expect(problems.open.isEmpty)
+    }
+
+    enum NoLongerLooking: CaseIterable, Sendable { case found, canceled, numberShared, markedUnsent }
+
+    @Test("Look not saved clears once no lost send is left to look for, and never says a look was saved", arguments: NoLongerLooking.allCases)
+    func aLookNotSavedClears(once: NoLongerLooking) async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        let id = try Fixture.add(Self.lost, to: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let recorder = RecorderThatCannotSave(container)
+        await Self.check(container, mailbox: Fixture.mailbox([:]), recorder: recorder, problems: problems).pass()
+        let raised = try #require(problems.open.first { $0.kind == .lookNotRecorded })
+
+        switch once {
+        case .found:
+            await recorder.mend()
+            await Self.check(container, mailbox: Fixture.mailbox(["m1": Fixture.message()]), recorder: recorder,
+                             problems: problems).pass()
+        case .canceled: try Fixture.cancel(id, in: container)
+        case .numberShared: _ = try Fixture.add(.sent(route: .ovationSentIt, at: Fixture.begun), to: container)
+        case .markedUnsent: try await Fixture.markUnsent(id, in: container)
+        }
+        await Self.check(container, mailbox: Fixture.mailbox([:]), recorder: recorder, problems: problems).pass()
+
+        #expect(problems.open.isEmpty)
+        #expect(problems.all.first { $0.id == raised.id }?.resolutionReason == "no lost send is left to look for")
+    }
+
+    @Test("a look for a draft marked unsent saves no time, so it does not clear Look not saved for a send still lost")
+    func aLookThatSavesNothingClearsNothing() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        _ = try Fixture.add(Self.lost, to: container)
+        let unsent = try Fixture.add(Self.lost, number: 1_124, to: container)
+        try await Fixture.markUnsent(unsent, in: container)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let mailbox = Fixture.mailbox([:])
+        let recorder = RecorderThatCannotSave(container)
+        let check = Self.check(container, mailbox: mailbox, recorder: recorder, problems: problems, perPass: 1)
+
+        await check.pass()
+        #expect(problems.open.map(\.kind) == [.lookNotRecorded])
+        await recorder.mend()
+        await check.pass()
+
+        #expect(await mailbox.queries == [Self.query(for: 1_123), Self.query(for: 1_124)])
+        #expect(problems.open.map(\.kind) == [.lookNotRecorded])
+    }
+
+    private static func query(for number: Int64) -> String {
+        #"in:sent filename:"Invoice \#(number).pdf" after:1794531000 before:1794532800"#
+    }
+
     @Test("a lost first send Gmail shows as sent becomes sent, with its message, on the next pass")
     func aLostSendIsSettled() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -32,20 +121,21 @@ struct SentFolderCheckTests {
 
         await Self.check(container, mailbox: mailbox).pass()
 
-        #expect(await mailbox.queries == [SentFolderMatch.query(for: 1_123)])
+        #expect(await mailbox.queries == [Self.query(for: 1_123)])
         let invoice = try Fixture.reread(id, in: container)
         #expect(invoice.sentStatus == Self.found)
         #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
     }
 
     enum NotIt: CaseIterable, Sendable {
-        case nothing, draft, toSomebodyElse, toTheClientsAddressNow, before, afterTenMinutes
+        case nothing, draft, toSomebodyElse, toOnlyOneOfThem, toTheClientsAddressNow, before, afterTenMinutes
 
         @MainActor var messages: [String: String] {
             switch self {
             case .nothing: return [:]
             case .draft: return ["m1": Fixture.message(label: "DRAFT")]
             case .toSomebodyElse: return ["m1": Fixture.message(to: "dan.own@icloud.example")]
+            case .toOnlyOneOfThem: return ["m1": Fixture.message(to: Fixture.recipients[0])]
             case .toTheClientsAddressNow: return ["m1": Fixture.message(to: "current@client.example")]
             case .before: return ["m1": Fixture.message(at: Fixture.begun.addingTimeInterval(-1))]
             case .afterTenMinutes: return ["m1": Fixture.message(at: Fixture.begun.addingTimeInterval(601))]
@@ -200,7 +290,7 @@ struct SentFolderCheckTests {
         #expect(await mailbox.queries.count == 2)
         await check.pass()
 
-        #expect(Set(await mailbox.queries) == Set(numbers.map { SentFolderMatch.query(for: $0) }))
+        #expect(Set(await mailbox.queries) == Set(numbers.map(Self.query(for:))))
     }
 
     @Test("a notice from before the check stopped judging ordinary invoices resolves itself, whether or not the probe has passed",
@@ -268,8 +358,9 @@ struct SentFolderCheckTests {
         await check.pass()
         await check.pass()
 
-        #expect(problems.open.map(\.sentence) == ["Ovation could not read its invoices for the hourly Gmail "
-            + "check (the store is locked), so the check settled nothing. It tries again every hour."])
+        #expect(problems.open.map(\.sentence) == ["Ovation could not read which \(read.emails) it lost touch with "
+            + "Gmail while sending (the store is locked), so the hourly check did not look for those. It tries again "
+            + "every hour."])
         #expect(problems.open.map(\.occurrences) == [2])
         #expect(try Fixture.reread(id, in: container).sentStatus == (passed && read != .firstSends ? Self.found : Self.lost))
 
@@ -310,12 +401,22 @@ struct SentFolderCheckTests {
         check.stop()
         keptOpen.finish()
 
-        #expect(await mailbox.queries == [SentFolderMatch.query(for: 1_123)])
+        #expect(await mailbox.queries == [Self.query(for: 1_123)])
     }
 }
 
 actor ReadsThatFail: SentFolderRecording {
-    enum Read: CaseIterable, Sendable { case firstSends, corrections, resends }
+    enum Read: CaseIterable, Sendable {
+        case firstSends, corrections, resends
+
+        var emails: String {
+            switch self {
+            case .firstSends: return "invoices"
+            case .corrections: return "corrections"
+            case .resends: return "reminders and copies"
+            }
+        }
+    }
     struct Unreadable: LocalizedError {
         var errorDescription: String? { "the store is locked" }
     }
@@ -332,14 +433,19 @@ actor ReadsThatFail: SentFolderRecording {
 
     private func refuse(_ read: Read) throws { if failing.contains(read) { throw Unreadable() } }
 
+    func everySendWaiting() async throws -> Set<WaitingSend> { try await real.everySendWaiting() }
     func lostSendsToCheck() async throws -> [LostSendToCheck] {
         try refuse(.firstSends)
         return try await real.lostSendsToCheck()
     }
 
-    func settleSend(_ lost: LostSendToCheck, foundAt: Date, gmailMessageID: String) async throws
-        -> InvoiceSender.FoundOutcome {
-        try await real.settleSend(lost, foundAt: foundAt, gmailMessageID: gmailMessageID)
+    func recordLooks(foundNothing: [LostSendToCheck], couldNotTell: [LostSendToCheck], at moment: Date) async throws {
+        try await real.recordLooks(foundNothing: foundNothing, couldNotTell: couldNotTell, at: moment)
+    }
+
+    func settleSend(_ lost: LostSendToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                    now: Date) async throws -> InvoiceSender.FoundOutcome {
+        try await real.settleSend(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func correctionsToCheck() async throws -> [CorrectionToCheck] {
@@ -347,9 +453,9 @@ actor ReadsThatFail: SentFolderRecording {
         return try await real.correctionsToCheck()
     }
 
-    func settleCorrection(_ lost: CorrectionToCheck, foundAt: Date, gmailMessageID: String?, now: Date) async throws
-        -> CorrectionSender.FoundOutcome {
-        try await real.settleCorrection(lost, foundAt: foundAt, gmailMessageID: gmailMessageID, now: now)
+    func settleCorrection(_ lost: CorrectionToCheck, as found: SentMailFound, weighedAgainst: Set<UUID>,
+                          now: Date) async throws -> CorrectionSender.FoundOutcome {
+        try await real.settleCorrection(lost, as: found, weighedAgainst: weighedAgainst, now: now)
     }
 
     func resendsToCheck() async throws -> [ResendToCheck] {
@@ -357,9 +463,9 @@ actor ReadsThatFail: SentFolderRecording {
         return try await real.resendsToCheck()
     }
 
-    func settleResend(_ resend: ResendToCheck, as verdict: ResendVerdict) async throws
-        -> InvoiceSender.ResendSettled {
-        try await real.settleResend(resend, as: verdict)
+    func settleResend(_ resend: ResendToCheck, as found: SentMailFound,
+                      weighedAgainst: Set<UUID>) async throws -> InvoiceSender.ResendSettled {
+        try await real.settleResend(resend, as: found, weighedAgainst: weighedAgainst)
     }
 }
 

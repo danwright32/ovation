@@ -72,14 +72,14 @@ enum ShootTimesRefusal: Error, Equatable {
 actor ShootTimesWriter {
 
     func setStart(_ time: ClockTime?, on shootID: PersistentIdentifier,
-                  on day: BusinessDate) async throws {
-        try await write(shootID, on: day) { charges, id in try charges.settingStart(time, ofShoot: id) }
+                  on day: BusinessDate, foundNotRecorded: @escaping SendFound) async throws {
+        try await write(shootID, on: day, foundNotRecorded: foundNotRecorded) { charges, id in try charges.settingStart(time, ofShoot: id) }
     }
 
     /// Records when the shoot ended, or clears it.
     func setEnd(_ time: ClockTime?, on shootID: PersistentIdentifier,
-                on day: BusinessDate) async throws {
-        try await write(shootID, on: day) { charges, id in try charges.settingEnd(time, ofShoot: id) }
+                on day: BusinessDate, foundNotRecorded: @escaping SendFound) async throws {
+        try await write(shootID, on: day, foundNotRecorded: foundNotRecorded) { charges, id in try charges.settingEnd(time, ofShoot: id) }
     }
 
     /// Moves the shoot to `day`, and the invoice's dates with it (ovation#950).
@@ -89,19 +89,20 @@ actor ShootTimesWriter {
     /// days, so the printed terms stay. This refuses what may not change, asks it, and
     /// writes the answer back in one save.
     func moveShoot(_ shootID: PersistentIdentifier, to day: BusinessDate,
-                   on today: BusinessDate) async throws {
+                   on today: BusinessDate, foundNotRecorded: @escaping SendFound) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             guard let shoot = try context.fetch(FetchDescriptor<Shoot>())
                 .first(where: { $0.persistentModelID == shootID }),
                 let invoice = shoot.invoice
             else { throw ShootDateRefusal.noSuchShoot }
 
-            try invoice.refuseUnlessUnsent(sent: ShootDateRefusal.invoiceWasSent,
-                                           unsettled: ShootDateRefusal.sendIsUnsettled)
+            try await invoice.refuseUnlessUnsent(sent: ShootDateRefusal.invoiceWasSent,
+                                                 unsettled: ShootDateRefusal.sendIsUnsettled,
+                                                 readOn: today, foundNotRecorded: foundNotRecorded)
             try invoice.write(invoice.charges.movingShoot(shoot.id, to: day), in: context, on: today)
             return {}
         }
@@ -112,13 +113,13 @@ actor ShootTimesWriter {
     ///
     /// IT TAKES THE MONEY GATE: a time changes what the shoot's line charges, so
     /// it moves the invoice's total and can return referral credit to the bank.
-    private func write(_ shootID: PersistentIdentifier, on day: BusinessDate,
+    private func write(_ shootID: PersistentIdentifier, on day: BusinessDate, foundNotRecorded: @escaping SendFound,
                        _ edit: (InvoiceCharges, UUID) throws -> InvoiceCharges) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
         defer { gate.unlock() }
 
-        try modelContainer.saveUndoingOnFailure { context in
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             // FETCHED AND MATCHED, NEVER SUBSCRIPTED. `ModelContext`'s subscript traps
             // on a row deleted since the caller read it, and the screen is a photograph
             // taken at the last write, so the shoot Dan is typing into can be gone.
@@ -134,8 +135,9 @@ actor ShootTimesWriter {
             // AN UNSETTLED SEND IS REFUSED TOO, for ovation#460's reason: the message
             // may already be with the client, so the render it would change is not
             // Ovation's to rewrite until the send is resolved.
-            try invoice.refuseUnlessUnsent(sent: ShootTimesRefusal.invoiceWasSent,
-                                           unsettled: ShootTimesRefusal.sendIsUnsettled)
+            try await invoice.refuseUnlessUnsent(sent: ShootTimesRefusal.invoiceWasSent,
+                                                 unsettled: ShootTimesRefusal.sendIsUnsettled,
+                                                 readOn: day, foundNotRecorded: foundNotRecorded)
 
             var changed = try edit(invoice.charges, shoot.id)
 

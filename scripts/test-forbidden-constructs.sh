@@ -104,7 +104,7 @@ DOORTHROUGH="$([ -x "./$TARGET" ] && "./$TARGET" --list-sent-message-door-allowe
 DOORTHROUGH_COUNT="$(printf '%s\n' "$DOORTHROUGH" | grep -c .)"
 
 harness_begin "forbidden construct tests" \
-    $((44 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
+    $((45 + FORBIDDEN_COUNT + 16 + 2 * DRAWING_COUNT + 7 + 3 * VIEWSTORE_COUNT + 6 + CHARGED_COUNT + 6 + 5 * RAWOWED_COUNT
        + 5 + PICKS_COUNT + ORDERED_COUNT
        + 27 + STOREOPENS_COUNT + STOREDELETES_COUNT
        + 20 + 2 * POOLED_COUNT + UNPOOLED_COUNT
@@ -122,6 +122,10 @@ run_on() {
 status_on() {
     OVATION_CONSTRUCT_SCAN_ROOT="$1" OVATION_CONSTRUCT_ALLOWLIST="${2-}" "./$TARGET"
 }
+check "the folders of tests it reads by default are every one project.yml compiles into a test target" \
+    "$("./$TARGET" --list-test-roots 2>/dev/null | sort)" \
+    "$(sed -n 's/^ *- path: \(Ovation[A-Za-z]*\)$/\1/p' project.yml | grep -v -x 'Ovation' | sort -u)"
+
 # The test sources are a second seam, one folder per line, beside a clean app root.
 tests_run_on() {
     OVATION_CONSTRUCT_SCAN_ROOT="$STORE_APP" OVATION_CONSTRUCT_TEST_ROOTS="$1" \

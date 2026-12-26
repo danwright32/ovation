@@ -319,7 +319,8 @@ struct DraftAgainTests {
     @Test("a deleted draft that held no booking is not listed, and neither is on the invoice list")
     func onlyBookingsAreListed() async throws {
         let world = try await Self.world()
-        #expect(InvoiceListPresenter(invoices: try world.invoices(), heldMoney: [:], today: Self.today)
+        #expect(InvoiceListPresenter(invoices: try world.invoices(), heldMoney: [:], today: Self.today,
+                                     sendsUnderWay: [], foundNotRecorded: [])
             .bands.flatMap(\.rows).isEmpty)
 
         try Self.edit(world.deleted, in: world) { $0.shoots.first?.bookingKey = nil }

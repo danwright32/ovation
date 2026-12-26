@@ -52,7 +52,11 @@ struct InvoiceReviewerTests {
                                  footer: @escaping () -> InvoiceFooter = { .fixed },
                                  launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture },
                                  signature: @escaping SignatureLoad = SignatureFixtures.loads,
-                                 hand: SecondHand? = nil) -> InvoiceReviewer {
+                                 hand: SecondHand? = nil,
+                                 foundNotRecorded: @escaping SendFound = { _, _ in nil },
+                                 whyItCannotGo: @escaping InvoiceReviewer.WhyItCannotGo = {
+                                     try await $0.whyItCannotGo(in: $1, readOn: $2, foundNotRecorded: $3)
+                                 }) -> InvoiceReviewer {
         let noon = Self.noon
         var everySecond = InvoiceReview.everyRealSecond
         var clock: @Sendable () -> Date = { noon }
@@ -60,7 +64,8 @@ struct InvoiceReviewerTests {
             everySecond = { try await hand.tick() }
             clock = hand.now
         }
-        return InvoiceReviewer(container: container, footer: footer, launch: launch, settingsFile: settings,
+        return InvoiceReviewer(container: container, footer: footer, launch: launch, foundNotRecorded: foundNotRecorded,
+                               sentMatch: .allPassed, settingsFile: settings,
                                makeSender: { _, signature in
                                    senderCalls.count += 1
                                    senderCalls.signatures.append(signature)
@@ -72,7 +77,7 @@ struct InvoiceReviewerTests {
                                loadSignature: signature,
                                everySecond: everySecond,
                                documentsRoot: InvoiceSenderTests.sharedDocuments.root,
-                               clock: clock)
+                               clock: clock, whyItCannotGo: whyItCannotGo)
     }
 
     final class SenderCalls: @unchecked Sendable {
@@ -214,7 +219,7 @@ struct InvoiceReviewerTests {
         let recorder = SentFolderRecorder(modelContainer: container)
         let lost = try #require(try await recorder.lostSendsToCheck().first)
         let foundAt = begun.addingTimeInterval(30)
-        #expect(try await recorder.settleSend(lost, foundAt: foundAt, gmailMessageID: "m1") == .recorded)
+        #expect(try await recorder.settleSend(lost, foundAt: foundAt, gmailMessageID: "m1", now: foundAt) == .recorded)
 
         await review.send()
 
@@ -224,6 +229,42 @@ struct InvoiceReviewerTests {
         let invoice = try Self.invoice(id, in: container)
         #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: foundAt))
         #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
+    }
+
+    @Test("the review of a draft Gmail shows went out does not open, and the draft keeps its number, until that is recorded")
+    func areviewOfAFoundDraftDoesNotOpen() async throws {
+        let (container, id) = try Self.draft(numbered: 1_123)
+        let problems = ProblemsStore(journal: InMemoryProblemsJournal())
+        let reviewer = try Self.reviewer(container, settings: Self.settingsFile(Self.clients),
+                                         foundNotRecorded: problems.sendFound)
+        let found = FoundNotRecorded(email: .invoice, id: try Self.invoice(id, in: container).id, number: 1_123,
+                                     client: nil, foundAt: Self.noon)
+        let raised = problems.raise(kind: .foundSendNotRecorded, subject: found.subject, sentence: found.sentence,
+                                    now: Self.noon, ifOpenAndRead: .updateQuietly)
+        _ = problems.acknowledge(raised.id, now: Self.noon)
+
+        let refused = await reviewer.open(id)
+
+        #expect(refused.map(\.number) == .failure(.foundInGmail(FoundNotRecorded.band(number: 1_123, foundAt: Self.noon,
+                                                                                      readOn: .stamping(Self.noon)))))
+        #expect(try Self.invoice(id, in: container).number == 1_123)
+
+        _ = problems.resolve(raised.id, because: "the email is recorded", now: Self.noon)
+        #expect(await reviewer.open(id).map(\.number) == .success(1_123))
+    }
+
+    @Test("a review that could not read the invoices says so with the error, and gives the draft no number")
+    func areviewThatCannotReadTheInvoicesSaysSo() async throws {
+        struct Locked: LocalizedError { var errorDescription: String? { "the store is locked" } }
+        let (container, id) = try Self.draft()
+
+        let refused = await (try Self.reviewer(container, settings: Self.settingsFile(Self.clients),
+                                               whyItCannotGo: { _, _, _, _ in throw Locked() })).open(id)
+
+        guard case .failure(let refusal) = refused else { Issue.record("the review opened"); return }
+        #expect(refusal.sentence
+                    == "Ovation could not read its invoices (the store is locked), so there is nothing to review.")
+        #expect(try Self.invoice(id, in: container).number == nil)
     }
 
     @Test("with no sending settings, Send refuses by name and never asks for Gmail")
@@ -355,6 +396,46 @@ struct InvoiceReviewerTests {
         #expect(review.message.contains("$272.19"))
         #expect(review.message.contains("November 8, 2026"))
         #expect(review.message.hasSuffix("Dan"))
+    }
+
+    @Test("the first email, a reminder and a copy name the shoots in the order the invoice lists them, on the sheet and as sent")
+    func theShootsAreNamedInTheInvoicesOrder() async throws {
+        let (container, id) = try Self.draft()
+        let context = container.mainContext
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
+            .first { $0.persistentModelID == id })
+        let first = try #require(invoice.shoots.first)
+        first.name = "Sixth"
+        first.sortIndex = 5
+        for (index, name) in ["First", "Second", "Third", "Fourth", "Fifth"].enumerated().reversed() {
+            let shoot = Shoot(name: name, when: first.when, venue: nil)
+            shoot.shotFrom = ClockTime("19:00")
+            shoot.shotUntil = ClockTime("20:00")
+            invoice.add(shoot)
+            shoot.sortIndex = index
+        }
+        try context.save()
+
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail)
+        let inOrder = "First and Second and Third and Fourth and Fifth and Sixth"
+        func sendAndCheck(_ kind: InvoiceMailKind?) async throws {
+            let review = try await reviewer.open(id, as: kind).get()
+            #expect(review.message.contains(inOrder), "the message reads: \(review.message)")
+            #expect(review.subject.hasSuffix(", \(inOrder)"), "the sheet's subject reads: \(review.subject)")
+            await review.send()
+            #expect(gmail.sent.last?.subject == review.subject)
+        }
+        try await sendAndCheck(nil)
+        try await sendAndCheck(.reminder)
+        try await sendAndCheck(.copy)
+
+        for message in try context.fetch(FetchDescriptor<SentMessage>()) { message.subject = nil }
+        try context.save()
+        try await sendAndCheck(.reminder)
+
+        #expect(gmail.sent.count == 4)
+        #expect(gmail.sent.last?.subject.hasPrefix("Reminder: ") == true)
     }
 
     @Test("the message on a draft a deposit was taken on says what is left of it, or that it was paid",
@@ -498,8 +579,8 @@ struct InvoiceReviewerTests {
         #expect(after.number == number, "a close mid-settle handed the number back")
     }
 
-    @Test("marking as not sent from the list settles the send and keeps the number")
-    func markingFromTheListSettles() async throws {
+    @Test("marking as not sent settles the send and keeps the number")
+    func markingAsNotSentSettles() async throws {
         let (container, id) = try Self.draft(numbered: 1_123)
         let context = ModelContext(container)
         try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
@@ -507,7 +588,6 @@ struct InvoiceReviewerTests {
         try context.save()
         let reviewer = Self.reviewer(container, settings: nil)
 
-        #expect(reviewer.confirmation(forSettling: id) == SendSettler.confirmation(number: 1_123))
         let refusal = await reviewer.markNotSent(id)
 
         #expect(refusal == nil)
@@ -719,7 +799,7 @@ struct InvoiceReviewerTests {
         let noon = Self.noon
         let reviewer = InvoiceReviewer(
             container: container, footer: { .fixed }, launch: { .beforeAnyFixture },
-            settingsFile: try Self.settingsFile(Self.clients),
+            foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: try Self.settingsFile(Self.clients),
             makeSender: { settings, signature in
                 OvationGmail.sender(
                     for: settings, signature: signature, connection: { connection },

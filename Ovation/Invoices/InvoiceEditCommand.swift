@@ -51,6 +51,7 @@ final class InvoiceEditCommand {
         /// Why this is not a draft that can be deleted, in the writer's own answer,
         /// or nil where it is one.
         let whyNotADraftToDelete: DraftDeletionRefusal?
+        let gmailShowsItWent: String?
         /// Whether it has been cancelled or deleted, which is not a state of being
         /// sent: a cancelled invoice was sent and stays so.
         let isClosed: Bool
@@ -61,7 +62,7 @@ final class InvoiceEditCommand {
         /// the answer the writer itself deletes on (ovation#1017).
         let isATestInvoice: Bool
 
-        init(_ invoice: Invoice) {
+        init(_ invoice: Invoice, gmailShowsItWentAt found: Date?, readOn today: BusinessDate) {
             isATestInvoice = invoice.isATestInvoice
             id = invoice.persistentModelID
             isClosed = invoice.closure != nil
@@ -71,7 +72,8 @@ final class InvoiceEditCommand {
             hasReferralCredit = invoice.referralCredit != nil
             clientHasCreditBanked = invoice.clientHasReferralCreditBanked
             isChargingSomething = invoice.pricing.charged > .zero
-            whyNotADraftToDelete = invoice.whyItIsNotADraftToDelete
+            whyNotADraftToDelete = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: found, readOn: today)
+            gmailShowsItWent = invoice.whyItIsHeldAsSent(foundAt: found, readOn: today)
         }
     }
 
@@ -139,7 +141,7 @@ final class InvoiceEditCommand {
         case .attempting, .couldNotDetermine:
             return InvoiceDiscountRefusal.sendIsUnsettled.sentence
         }
-        return nil
+        return open.gmailShowsItWent
     }
 
     /// Whether the entry is drawn at all. ovation#495.
@@ -198,6 +200,7 @@ final class InvoiceEditCommand {
         case .attempting, .couldNotDetermine:
             return InvoiceReferralCreditRefusal.sendIsUnsettled.sentence
         }
+        if let went = open.gmailShowsItWent { return went }
         if open.hasReferralCredit { return nil }
         if !open.clientHasCreditBanked {
             return InvoiceReferralCreditRefusal.noCreditToSpend.sentence
@@ -245,8 +248,7 @@ final class InvoiceEditCommand {
     /// ovation#47.
     ///
     /// AN UNNUMBERED DRAFT IS DELETED, NOT CANCELLED, and the design record's menu
-    /// draws one entry or the other by that state. A send Ovation has not settled is
-    /// neither, until Mark unsent makes it a draft. An invoice already cancelled has nothing
+    /// draws one entry or the other by that state. An invoice already cancelled has nothing
     /// left to cancel, so offering the word there would name something the rules
     /// never permit.
     ///

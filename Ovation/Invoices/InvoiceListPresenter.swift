@@ -46,9 +46,6 @@ final class InvoiceListPresenter {
         /// The shoot's date, a span across a combined invoice's shoots, or the
         /// words for having no date at all.
         let shootDate: String
-        /// The number, or `draft`. PRD 46g: an invoice that took a number and was
-        /// never sent says `draft` too, because this column means the client has
-        /// this number, not that one was reserved.
         let number: String
         /// What it comes to, and on a part paid invoice what is left of it.
         let amount: String
@@ -64,10 +61,10 @@ final class InvoiceListPresenter {
         /// client are set on the invoice screen, so `Add date` and `Choose` on it
         /// open that screen.
         var isADraftFromScratch = false
+        var asksWhetherItWent = false
 
-        /// Whether the card counts this row, which is decided by the ACTION and
-        /// therefore cannot disagree with what the row offers.
-        var isCountedOnCard: Bool { InvoiceListPresenter.cardLine(for: action) != nil }
+        var cardLine: String? { asksWhetherItWent ? "To confirm" : InvoiceListPresenter.cardLine(for: action) }
+        var isCountedOnCard: Bool { cardLine != nil }
     }
 
     /// One band and the rows in it. A band holding nothing is not here at all:
@@ -198,7 +195,8 @@ final class InvoiceListPresenter {
     ///   - heldMoney: what Ovation is holding for each client, which PRD 46d needs
     ///     and no single invoice can answer about itself.
     ///   - today: the day the list is being read on, injected.
-    init(invoices: [Invoice], heldMoney: [Client: Money], today: BusinessDate) {
+    init(invoices: [Invoice], heldMoney: [Client: Money], today: BusinessDate, sendsUnderWay: Set<UUID>,
+         foundNotRecorded: Set<UUID>) {
         // TWO PASSES, AND THE FIRST ONE CANNOT BE SKIPPED. Whether an invoice
         // belongs in the held money band is a fact about its client's WHOLE set of
         // open invoices, so every invoice has to be read before any of them can be
@@ -238,7 +236,8 @@ final class InvoiceListPresenter {
             guard let band = InvoiceBand.allCases.first(where: { $0.claims(standing) }) else {
                 continue
             }
-            let row = Self.row(for: invoice, standing: standing, band: band, today: today)
+            let row = Self.row(for: invoice, standing: standing, band: band, today: today,
+                               sendsUnderWay: sendsUnderWay, foundNotRecorded: foundNotRecorded)
             // SORTED ON THE SAME NUMBER THE BAND WAS DECIDED FROM, so a row cannot
             // sit in a band on one reading of its date and be ordered by another
             // (L545). A dateless draft is banded as long ago and sorts that way.
@@ -281,7 +280,7 @@ final class InvoiceListPresenter {
         switch action {
         case Action.send: return "To send"
         case Action.remind: return "To chase"
-        case Action.markCleared, Action.markUnsent: return "To confirm"
+        case Action.markCleared: return "To confirm"
         case Action.useItHere: return "To place"
         default: return nil
         }
@@ -295,7 +294,7 @@ final class InvoiceListPresenter {
     private static func card(over bands: [BandRows]) -> [CardLine] {
         var counts: [String: Int] = [:]
         for row in bands.flatMap(\.rows) {
-            guard let line = cardLine(for: row.action) else { continue }
+            guard let line = row.cardLine else { continue }
             counts[line, default: 0] += 1
         }
         return ["To place", "To send", "To chase", "To confirm"]
@@ -350,9 +349,6 @@ final class InvoiceListPresenter {
         static let send = "Send"
         static let remind = "Remind"
         static let markCleared = "Mark cleared"
-        /// ovation#471. What Dan may do about a send Ovation could not settle: say it
-        /// did not go. Never "Mark sent", which is the one thing he may not assert.
-        static let markUnsent = "Mark unsent"
         static let useItHere = "Use it here"
         static let addDate = "Add date"
         static let addHours = "Add hours"
@@ -370,70 +366,17 @@ final class InvoiceListPresenter {
         /// ovation#1003, PRD 11p. A sent invoice whose correction is not sent: the
         /// invoice foot's own word for sending it, so the two cannot drift apart.
         static let review = CorrectionFootWords.review
-        /// ovation#1003, PRD 11p. A sent invoice whose correction's send Ovation
-        /// cannot confirm, which only Dan's answer on the invoice settles.
         static let didItGo = "Did it go?"
 
         /// Every word, in one list, so what follows cannot be asked about a word
         /// nobody added to it (L41, L113).
-        static let all = [send, remind, markCleared, markUnsent, useItHere,
+        static let all = [send, remind, markCleared, useItHere,
                           addDate, addHours, addTaxStatus, addALine, chooseAClient, review, didItGo]
 
-        /// Where pressing this word takes you, or nil where nothing does what the
-        /// word says yet (ovation#450).
-        ///
-        /// THE WORD IS NOT CHANGED BY THIS, only how it is drawn and what
-        /// pressing it does. PRD 46a counts the list's rows BY their action, and
-        /// the sidebar card's five counts come off exactly these strings, so a
-        /// word softened into "Add hours when you can" would silently move a
-        /// count (L683).
-        ///
-        /// TOTAL, AND EACH ANSWER IS A DECISION. A word added later has to be
-        /// answered here rather than taking a default that reads as considered
-        /// (L113, L129). Each word's answer, as measured, with LIVE on the ones
-        /// that have somewhere to go:
-        ///
-        ///   `Add hours`        the invoice screen, which the list already opens
-        ///                      and which is where the shoot's times are typed
-        ///                      (ovation#467). LIVE.
-        ///   `Send`             the review sheet over that invoice, opened over
-        ///                      the list (ovation#517). LIVE.
-        ///   `Add date`         setting the invoice's own date. ON A DRAFT MADE
-        ///                      FROM SCRATCH, the invoice screen, whose head
-        ///                      offers the date of the work (ovation#914). LIVE.
-        ///                      On any other invoice no screen offers it: there
-        ///                      the invoice screen types the SHOOT's times and
-        ///                      nothing else. Its answer depends on the row it
-        ///                      is on.
-        ///   `Use it here`      applying a client's held money to this invoice,
-        ///                      PRD 14, which no screen offers.
-        ///   `Mark cleared`     ovation#48.
-        ///   `Mark unsent` settles the send in place, after Dan
-        ///                      confirms (ovation#471). LIVE.
-        ///   `Remind`           the review sheet on a reminder, over the list,
-        ///                      the invoice screen's own Remind (ovation#548). LIVE.
-        ///   `Add tax status`   the roster pass, which IS built and IS in the
-        ///                      rail, and the list cannot navigate to another
-        ///                      pane. Named here rather than left out, because
-        ///                      this is the one whose destination exists and is
-        ///                      still out of reach.
-        ///   `Add a line`       the invoice screen, where a line is added to any
-        ///                      draft, booked or made from scratch (ovation#914).
-        ///                      LIVE.
-        ///   `Choose`           ON A DRAFT MADE FROM SCRATCH, the invoice screen,
-        ///                      whose head chooses the client (ovation#914). LIVE.
-        ///                      On any other invoice no screen offers it: a booked
-        ///                      invoice's client is its booking's. Like `Add date`,
-        ///                      its answer depends on the row it is on.
-        ///   `Review`           the invoice screen, whose foot sends the
-        ///                      correction (ovation#1003). LIVE.
-        ///   `Did it go?`       the invoice screen, whose foot holds Dan's two
-        ///                      answers about the send (ovation#1003). LIVE.
         static func destination(of action: String, onADraftFromScratch: Bool) -> Destination? {
             switch action {
             case addHours, addALine, review, didItGo: return .theInvoiceScreen
             case addDate, chooseAClient: return onADraftFromScratch ? .theInvoiceScreen : nil
-            case markUnsent: return .settleTheSend
             case send: return .theReviewSheet
             case remind: return .theReminderSheet
             default: return nil
@@ -443,8 +386,6 @@ final class InvoiceListPresenter {
         /// Somewhere a press can go.
         enum Destination: Equatable {
             case theInvoiceScreen
-            /// Marking the send as not sent, in place, once Dan has confirmed.
-            case settleTheSend
             /// The review sheet over that invoice, opened over the list (ovation#517).
             case theReviewSheet
             /// The same sheet on a reminder about that invoice (ovation#548).
@@ -464,11 +405,14 @@ final class InvoiceListPresenter {
     }
 
     private static func row(for invoice: Invoice, standing: InvoiceStanding,
-                            band: InvoiceBand, today: BusinessDate) -> Row {
+                            band: InvoiceBand, today: BusinessDate,
+                            sendsUnderWay: Set<UUID>, foundNotRecorded: Set<UUID>) -> Row {
         let shoots = invoice.orderedShoots
         // Bound first rather than read as `invoice.client?.member`: that form trips a
         // compiler fault that depends on how files are batched (ovation#497).
         let client = invoice.client
+        let isUnderWay = sendsUnderWay.contains(invoice.id)
+        let wentUnrecorded = !invoice.sentStatus.wasSent && foundNotRecorded.contains(invoice.id)
         return Row(
             invoiceID: invoice.persistentModelID,
             // A draft kept with no client says so, in the screen's own words. An
@@ -478,15 +422,15 @@ final class InvoiceListPresenter {
             otherShoots: max(shoots.count - 1, 0),
             shootDate: span(of: shoots)
                 ?? invoice.invoiceDate.flatMap(BusinessCalendar.shortDate) ?? "no date",
-            // PRD 46g: `draft` whether or not a number is being held.
-            number: invoice.sentStatus.wasSent
-                ? invoice.number.map(String.init) ?? "draft"
-                : "draft",
+            number: invoice.sentStatus == .notSent && !wentUnrecorded
+                ? "draft" : invoice.number.map(String.init) ?? "draft",
             amount: amount(invoice),
-            action: correctionWord(for: invoice) ?? action(for: invoice, band: band),
+            action: wentUnrecorded ? nil
+                : correctionWord(for: invoice) ?? action(for: invoice, band: band, isUnderWay: isUnderWay),
             age: correctionWord(for: invoice) == nil ? age(of: standing, in: band) : nil,
             shootNames: shoots.map(\.name),
-            isADraftFromScratch: invoice.isADraftFromScratch)
+            isADraftFromScratch: invoice.isADraftFromScratch,
+            asksWhetherItWent: band == .sayWhetherItWasSent && !isUnderWay && !wentUnrecorded)
     }
 
     /// The dates a combined invoice covers, as one span, and nil where there is
@@ -551,14 +495,14 @@ final class InvoiceListPresenter {
     /// `Open client` was drawn beside it and rejected: naming the destination makes
     /// one row read as a different kind of row when for the reader it is the same
     /// situation three times.
-    private static func action(for invoice: Invoice, band: InvoiceBand) -> String? {
+    private static func action(for invoice: Invoice, band: InvoiceBand, isUnderWay: Bool) -> String? {
         switch band {
         case .toPlace: return Action.useItHere
         case .overdue: return Action.remind
         // THE SAME WORD AS ANY OTHER CHECK, so the card still counts it under To
         // confirm and nothing on the row marks it (ovation#546).
         case .checkNotCleared, .checkNotClearedAfterSevenDays: return Action.markCleared
-        case .sayWhetherItWasSent: return Action.markUnsent
+        case .sayWhetherItWasSent: return isUnderWay ? nil : Action.didItGo
         case .draftShootToday, .draftNeedsSending:
             return blocker(of: invoice) ?? Action.send
         // NOTHING TO DO YET, and that is the band's whole meaning. An ahead draft

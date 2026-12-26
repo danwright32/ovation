@@ -115,23 +115,20 @@ struct InvoiceListViewTests {
     private static func view(_ context: ModelContext)
         -> (view: InvoiceListView, presenter: InvoiceListPresenter) {
         let (invoices, held) = theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today)
+        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         return (InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                 selected: .constant(nil)), presenter)
     }
 
     // MARK: which action words are offered as controls (ovation#450)
 
-    /// EVERY ROW ENDED IN A WORD DRAWN AS A CONTROL AND NONE OF THEM DID WHAT
-    /// THE WORD SAID. This is the list at its real population, so it is the
-    /// surface where that shows: the only words offered as controls are the ones
-    /// with somewhere to go, and every other word is still THERE, because PRD
-    /// 46a counts the rows by their action.
     @Test("only the words with somewhere to go are drawn as controls, at the real count")
     func onlyliveWordsAreControls() throws {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         var opened: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(nil), open: { opened.append($0) })
@@ -152,12 +149,12 @@ struct InvoiceListViewTests {
         // value come from the same lookup can only prove that lookup is
         // self-consistent (L70): written that way first, this passed with every
         // word made live, which is the whole defect.
-        #expect(Set(pressable) == ["Add hours"],
+        #expect(Set(pressable) == ["Add hours", "Did it go?"],
                 "pressable is \(Set(pressable))")
-        #expect(words.contains("Add hours"),
+        #expect(words.contains("Add hours") && words.contains("Did it go?"),
                 "no row in the real population carries a live word, so this proves nothing")
-        #expect(words.contains { $0 != "Add hours" },
-                "every word in the population is the live one, so the other half proves nothing")
+        #expect(words.contains { $0 != "Add hours" && $0 != "Did it go?" },
+                "every word in the population is a live one, so the other half proves nothing")
     }
 
     /// AND PRESSING A LIVE WORD OPENS THAT ROW'S INVOICE, addressed by the row it
@@ -166,7 +163,8 @@ struct InvoiceListViewTests {
     func pressingALiveWordOpensThatRow() throws {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         var opened: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(nil), open: { opened.append($0) })
@@ -180,27 +178,22 @@ struct InvoiceListViewTests {
         #expect(opened == [wanted.invoiceID])
     }
 
-    /// ovation#471. MARK UNSENT ASKS TO SETTLE THE ROW IT IS ON, and never opens
-    /// the invoice: settling happens in place, after Dan confirms, so the press
-    /// goes to the settle route with that row's invoice (L166).
-    @Test("pressing Mark unsent asks to settle the row it is on, and opens nothing")
-    func pressingMarkUnsentAsksToSettleThatRow() throws {
+    @Test("pressing Did it go? opens the invoice its row is about")
+    func pressingDidItGoOpensThatInvoice() throws {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         var opened: [PersistentIdentifier] = []
-        var settled: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
-                                   selected: .constant(nil), open: { opened.append($0) },
-                                   settle: { settled.append($0) })
+                                   selected: .constant(nil), open: { opened.append($0) })
         let wanted = try #require(presenter.bands.flatMap { $0.rows }.first {
-            $0.action == InvoiceListPresenter.Action.markUnsent
+            $0.action == InvoiceListPresenter.Action.didItGo
         }, "the real population has no unsettled send, so this proves nothing")
 
-        try view.inspect().find(button: InvoiceListPresenter.Action.markUnsent).tap()
+        try view.inspect().find(button: InvoiceListPresenter.Action.didItGo).tap()
 
-        #expect(settled == [wanted.invoiceID])
-        #expect(opened.isEmpty)
+        #expect(opened == [wanted.invoiceID])
     }
 
     /// ovation#517. SEND OPENS THE REVIEW OF THE ROW IT IS ON, and never the
@@ -212,7 +205,7 @@ struct InvoiceListViewTests {
         let (invoices, held) = Self.theRealList(context)
         let ready = Self.aDraftReadyToSend(context)
         let presenter = InvoiceListPresenter(invoices: invoices + [ready], heldMoney: held,
-                                             today: Self.today)
+                                             today: Self.today, sendsUnderWay: [], foundNotRecorded: [])
         var opened: [PersistentIdentifier] = []
         var reviewed: [PersistentIdentifier] = []
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
@@ -233,7 +226,7 @@ struct InvoiceListViewTests {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
         let presenter = InvoiceListPresenter(invoices: invoices + [Self.aDraftReadyToSend(context)],
-                                             heldMoney: held, today: Self.today)
+                                             heldMoney: held, today: Self.today, sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(nil), open: { _ in })
         // A SEND ROW MUST BE THERE, or "not pressable" holds for a word never drawn.
@@ -265,21 +258,6 @@ struct InvoiceListViewTests {
         return ready
     }
 
-    /// AND WITH NOTHING THAT CAN SETTLE A SEND, MARK UNSENT IS NOT A CONTROL.
-    @Test("with nothing to settle a send, Mark unsent is drawn quiet")
-    func nothingToSettleLeavesMarkUnsentQuiet() throws {
-        let context = try Self.store()
-        let (invoices, held) = Self.theRealList(context)
-        let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held, today: Self.today)
-        let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
-                                   selected: .constant(nil), open: { _ in })
-
-        let pressable = try view.inspect().findAll(ViewType.Button.self)
-            .compactMap { try? $0.labelView().text().string() }
-
-        #expect(!pressable.contains(InvoiceListPresenter.Action.markUnsent))
-    }
-
     /// AND WITH NO WAY TO OPEN AN INVOICE, NO WORD IS A CONTROL. The caller
     /// supplying nothing is the throwaway case, and a word offered with nowhere
     /// for the press to go is the defect this issue is about (L109).
@@ -305,7 +283,7 @@ struct InvoiceListViewTests {
         let (invoices, held) = Self.theRealList(context)
         let absent = invoices[0]
         let presenter = InvoiceListPresenter(invoices: Array(invoices.dropFirst()),
-                                             heldMoney: held, today: Self.today)
+                                             heldMoney: held, today: Self.today, sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(absent.persistentModelID))
 
@@ -324,7 +302,7 @@ struct InvoiceListViewTests {
         let context = try Self.store()
         let (invoices, held) = Self.theRealList(context)
         let presenter = InvoiceListPresenter(invoices: invoices, heldMoney: held,
-                                             today: Self.today)
+                                             today: Self.today, sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: "500.00",
                                    selected: .constant(invoices[0].persistentModelID))
 
@@ -432,7 +410,8 @@ struct InvoiceListViewTests {
     func anemptyListSaysSo() throws {
         // L610: a positive statement on the healthy day. Nothing drawn at all
         // reads as a screen that failed to load (L10).
-        let presenter = InvoiceListPresenter(invoices: [], heldMoney: [:], today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: [], heldMoney: [:], today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: nil,
                                    selected: .constant(nil))
         let drawn = try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
@@ -445,7 +424,8 @@ struct InvoiceListViewTests {
         let context = try Self.store()
         let canceled = Self.aDraftReadyToSend(context)
         canceled.closure = .cancelled(on: Self.day(-1), reason: "the shoot was called off")
-        let presenter = InvoiceListPresenter(invoices: [canceled], heldMoney: [:], today: Self.today)
+        let presenter = InvoiceListPresenter(invoices: [canceled], heldMoney: [:], today: Self.today,
+                                             sendsUnderWay: [], foundNotRecorded: [])
         let view = InvoiceListView(presenter: presenter, heldMoney: nil, selected: .constant(nil))
 
         let drawn = try view.inspect().findAll(ViewType.Text.self).map { try $0.string() }
@@ -461,7 +441,8 @@ struct InvoiceListViewTests {
         let (view, _) = Self.view(context)
         #expect(try view.inspect().findAll(InvoiceSearchField.self).count == 1)
 
-        let none = InvoiceListPresenter(invoices: [], heldMoney: [:], today: Self.today)
+        let none = InvoiceListPresenter(invoices: [], heldMoney: [:], today: Self.today,
+                                        sendsUnderWay: [], foundNotRecorded: [])
         let empty = InvoiceListView(presenter: none, heldMoney: nil, selected: .constant(nil))
         #expect(try empty.inspect().findAll(InvoiceSearchField.self).isEmpty)
     }

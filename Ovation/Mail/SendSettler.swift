@@ -17,8 +17,12 @@ import SwiftData
 actor SendSettler {
 
     /// Puts an unsettled send back to a draft, keeping its number.
-    func markNotSent(_ invoiceID: PersistentIdentifier) throws {
-        try modelContainer.saveUndoingOnFailure { context in
+    func markNotSent(_ invoiceID: PersistentIdentifier, on day: BusinessDate,
+                     foundNotRecorded: @escaping SendFound) async throws {
+        let gate = MoneyWriteGates.gate(for: modelContainer)
+        await gate.lock()
+        defer { gate.unlock() }
+        try await modelContainer.saveUndoingOnFailureAcrossAwaits { context in
             // FETCHED AND MATCHED, NEVER SUBSCRIPTED: the row may be gone since the
             // screen read it.
             guard let invoice = try context.fetch(FetchDescriptor<Invoice>())
@@ -34,6 +38,7 @@ actor SendSettler {
             }
 
             guard invoice.correction == nil else { throw SendSettleRefusal.correctionIsWaiting }
+            try await invoice.refuseWhileGmailShowsItWent(foundNotRecorded, readOn: day)
             if case .attempting(let attempt) = invoice.sentStatus {
                 UnsentAnswer.record(.invoice, clearing: attempt, on: invoice, in: context)
             }
@@ -44,8 +49,10 @@ actor SendSettler {
 
     /// What Dan is asked before it happens, derived from the invoice it acts on
     /// (L180): what changes, and the risk he is taking.
-    nonisolated static func confirmation(number: Int64) -> String {
-        "Invoice \(String(number)) goes back to being a draft and keeps its number. If it did reach the client, sending it again sends the same invoice twice."
+    nonisolated static func confirmation(number: Int64?) -> String {
+        (number.map { "Invoice \($0) goes back to being a draft and keeps its number." }
+            ?? "This invoice goes back to being a draft.")
+            + " If it did reach the client, sending it again sends the same invoice twice."
     }
 }
 

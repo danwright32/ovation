@@ -1,0 +1,62 @@
+{
+ "from": "The edit and resend design's own invoice (OvationHostedTests/DesignScore/EditAndResend/fixture.json): Cedar Hill Youth Orchestra, invoice 1042, as a first send that never heard back from Gmail, with no payment on it. The problems list frames use docs/design/invoice-list.html's own row for Alder Street Opera, invoice 1037, the list's first send that never heard back.",
+ "number": "1042",
+ "client": "Cedar Hill Youth Orchestra",
+ "shootName": "Side by Side concert",
+ "shootDate": "29 Aug 2026",
+ "venue": "Cedar Hill Arts Center",
+ "ran": "Ran 7:00 PM to 9:00 PM",
+ "start": ["7", "00", "PM"],
+ "dated": "29 Aug 2026",
+ "due": "12 Sep 2026",
+ "rate": "250.00",
+ "taxLabel": "Sales tax, 8.875%",
+ "figures": {
+  "endHour": "9",
+  "endMin": "00",
+  "duration": "2h",
+  "hours": "2",
+  "amount": "500.00",
+  "subtotal": "560.00",
+  "tax": "49.70",
+  "total": "609.70"
+ },
+ "extra": { "name": "Gallery prints", "amount": "60.00" },
+ "attemptOn": "30 Aug",
+ "history": [
+  { "when": "24 Aug", "what": "Draft created", "more": "from a Downbeat booking", "pdf": "none" },
+  { "when": "30 Aug", "what": "Send started", "more": "Gmail has not said whether it went", "pdf": "kept" }
+ ],
+ "looks": {
+  "notFound": { "kind": "notFound", "when": "3:10 PM today" },
+  "notYet": { "kind": "notYet" },
+  "numberShared": { "kind": "numberShared" },
+  "notFoundLongAgo": { "kind": "notFoundLongAgo", "when": "2 Sep" },
+  "notFoundInTheList": { "kind": "notFound", "when": "10:40 PM today" },
+  "notFoundLongAgoInTheList": { "kind": "notFoundLongAgo", "when": "2 Sep" }
+ },
+ "found": {
+  "sentOn": "30 Aug",
+  "sentTotal": "609.70",
+  "extra": { "name": "Gallery prints", "amount": "135.00" },
+  "figures": {
+   "endHour": "9",
+   "endMin": "00",
+   "duration": "2h",
+   "hours": "2",
+   "amount": "500.00",
+   "subtotal": "635.00",
+   "tax": "56.36",
+   "total": "691.36"
+  },
+  "history": [
+   { "when": "24 Aug", "what": "Draft created", "more": "from a Downbeat booking", "pdf": "none" },
+   { "when": "30 Aug", "what": "Sent", "more": "to office@cedarhillyo.example", "pdf": "kept" }
+  ]
+ },
+ "inTheList": {
+  "number": "1037",
+  "client": "Alder Street Opera",
+  "foundOn": "6 Sep"
+ }
+}

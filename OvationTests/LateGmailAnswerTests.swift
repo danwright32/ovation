@@ -32,6 +32,34 @@ struct LateGmailAnswerTests {
         }
     }
 
+    @Test("while Gmail holds a first send it is under way, not lost, whatever is pressed meanwhile; once it is unanswered it is lost")
+    func asendStillWithGmailIsNotLost() async throws {
+        let (container, id) = try Self.draft()
+        @Sendable func lost() async throws -> LostFirstSend? {
+            try await MainActor.run {
+                LostFirstSend(try Self.reread(id, in: container), numbersShared: [],
+                              underWay: SendsUnderWay.shared.invoices, firstSendsAreLookedFor: true)
+            }
+        }
+        struct Unanswered: Error {}
+        let gmail = GmailAnsweringLate(.failure(Unanswered())) {
+            let before = try await lost()
+            #expect(before == nil)
+            let again = await Self.send(id, in: container, gmail: GmailAnsweringLate(.failure(Unanswered())) {})
+            guard case .refused = again else {
+                Issue.record("a second press was not refused: \(again)")
+                return
+            }
+            let after = try await lost()
+            #expect(after == nil)
+        }
+
+        _ = await Self.send(id, in: container, gmail: gmail)
+
+        #expect(gmail.failure == nil)
+        #expect(try await lost()?.look == .notYet)
+    }
+
     @Test("a late acceptance of a send already found in Gmail's Sent folder adds no second message",
           arguments: ["m1", nil])
     func alateAcceptanceAddsNoSecondMessage(gmailMessageID: String?) async throws {
@@ -135,7 +163,7 @@ struct LateGmailAnswerTests {
         try context.save()
     }
 
-    private static func draft() throws -> (ModelContainer, PersistentIdentifier) {
+    static func draft() throws -> (ModelContainer, PersistentIdentifier) {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
@@ -153,17 +181,15 @@ struct LateGmailAnswerTests {
         try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
     }
 
-    private static func send(_ id: PersistentIdentifier, in container: ModelContainer,
-                             gmail: GmailAnsweringLate) async -> InvoiceSendOutcome {
-        let charged = (try? reread(id, in: container))?.taxStatusCharged
-        let bytes = Data("%PDF-1.7 the one render".utf8)
+    static func send(_ id: PersistentIdentifier, in container: ModelContainer,
+                     gmail: GmailAnsweringLate) async -> InvoiceSendOutcome {
+        guard let page = try? RenderedInvoice.standIn(for: id, in: container) else { return .refused("no page") }
         let answeredAt = begun
         return await InvoiceSender(modelContainer: container).send(
             id,
-            render: RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
-                                    chargedUnder: charged, figures: InvoiceSenderTests.pageFigures),
+            render: page,
             message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings, footer: .fixed,
-            launch: .beforeAnyFixture, approvedRecipients: recipients,
+            launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _, _ in nil },
             through: SendingRoute(sender: gmail, ready: { nil }),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { answeredAt })
     }
