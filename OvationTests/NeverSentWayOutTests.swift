@@ -68,7 +68,7 @@ struct NeverSentWayOutTests {
         #expect(effect1 == .nothing)
         let effect2 = asking.press(.say, at: HeldAsSentTests.begun)
         #expect(effect2 == .settle(told))
-        let settler = WhichSendSettler(container: world.container, mailbox: { .readable(HeldAsSentTests.World.gmail()) },
+        let settler = WhichSendSettler(container: world.container, mailbox: { .readable(HeldAsSentTests.World.gmail()) }, saySignedOut: {},
                                        firstSendsAreLookedFor: { true }, now: { HeldAsSentTests.begun })
         #expect(await settler.clientHas(told, on: world.id) == nil)
 

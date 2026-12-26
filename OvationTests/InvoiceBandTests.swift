@@ -53,7 +53,6 @@ struct InvoiceBandTests {
         InvoiceBand.today - InvoiceBand.checkIsLateAfterDays + 1, Int.min,
     ]
 
-    /// Every combination of the eight facts a band is allowed to read.
     private static var everyStanding: [InvoiceStanding] {
         var all: [InvoiceStanding] = []
         for ending in endings {

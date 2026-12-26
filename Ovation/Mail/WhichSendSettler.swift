@@ -7,6 +7,7 @@ struct WhichSendSettler {
 
     let container: ModelContainer
     let mailbox: SentFolderCheck.Mailbox
+    let saySignedOut: @MainActor () -> Void
     let firstSendsAreLookedFor: @MainActor () -> Bool
     let now: () -> Date
     var sleep: SentFolderCheck.Sleep = { try await Task.sleep(for: $0) }
@@ -21,6 +22,8 @@ struct WhichSendSettler {
         case answeredWithAnError(Int?)
         case tookTooLong
         case notThere
+        case noLongerWaiting
+        case foundButNotThatSend
         case couldNotTell
         case alreadySent(Int64?)
         case notRecorded(String)
@@ -50,6 +53,10 @@ struct WhichSendSettler {
                 return "Gmail did not answer within a minute, \(Self.nothingRecorded) Try again."
             case .notThere:
                 return "Gmail's Sent folder shows no email that send could be, \(Self.nothingRecorded)"
+            case .noLongerWaiting:
+                return "Ovation is no longer waiting to hear about that send, \(Self.nothingRecorded)"
+            case .foundButNotThatSend:
+                return "Gmail shows the email, but Ovation can no longer tell that it is that send, \(Self.nothingRecorded)"
             case .couldNotTell:
                 return "Ovation looked in Gmail's Sent folder and could not tell whether the email is there, "
                     + "\(Self.nothingRecorded) Check Gmail's Sent folder yourself."
@@ -74,13 +81,13 @@ struct WhichSendSettler {
 
     private func settle(_ told: UUID, on invoice: PersistentIdentifier) async throws {
         let sends = try sendsStillWaiting(on: invoice)
-        guard sends.contains(where: { $0.mail.send == told }) else { throw Refusal.notThere }
+        guard sends.contains(where: { $0.mail.send == told }) else { throw Refusal.noLongerWaiting }
         guard firstSendsAreLookedFor() else { throw Refusal.cannotLookYet }
         let mail = try await email(of: told, among: sends.map(\.mail), in: try readable())
         switch try await InvoiceSender(modelContainer: container).settle(told, on: invoice, as: mail, now: now()) {
         case .recorded: return
         case .alreadySent: throw Refusal.alreadySent(sends.first?.mail.number)
-        case .notThatSend: throw Refusal.notThere
+        case .notThatSend: throw Refusal.foundButNotThatSend
         }
     }
 
@@ -101,7 +108,9 @@ struct WhichSendSettler {
     private func readable() throws -> any GmailMailboxReading {
         switch mailbox() {
         case .readable(let mailbox): return mailbox
-        case .notSignedIn: throw Refusal.notSignedIn
+        case .notSignedIn:
+            saySignedOut()
+            throw Refusal.notSignedIn
         case .doesNotReachGmail: throw Refusal.doesNotReachGmail
         case .couldNotSetUp(let reason): throw Refusal.couldNotSetUp(reason)
         }

@@ -864,6 +864,7 @@ struct OvationApp: App {
                              await WhichSendSettler(
                                  container: container,
                                  mailbox: { OvationGmail.mailbox(connection: { try OvationGmail.authManager() }) },
+                                 saySignedOut: { [sentFolderCheck] in Task { await sentFolderCheck?.pass() } },
                                  firstSendsAreLookedFor: { sentMatch.hasPassed(.firstSend) }, now: Date.init)
                                  .clientHas(send, on: invoice)
                          }

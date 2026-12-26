@@ -45,8 +45,10 @@ struct WhichSendWentTests {
         }
 
         func settler(_ mailbox: SentFolderMailbox = .readable(StandInGmail([email()])), lookedFor: Bool = true,
+                     signedOut: @escaping @MainActor () -> Void = {},
                      sleep: @escaping SentFolderCheck.Sleep = { try await Task.sleep(for: $0) }) -> WhichSendSettler {
-            WhichSendSettler(container: world.container, mailbox: { mailbox }, firstSendsAreLookedFor: { lookedFor },
+            WhichSendSettler(container: world.container, mailbox: { mailbox }, saySignedOut: signedOut,
+                             firstSendsAreLookedFor: { lookedFor },
                              now: { WhichSendWentTests.pressedAt }, sleep: sleep)
         }
 
@@ -175,6 +177,46 @@ struct WhichSendWentTests {
         func message(_ id: String) async throws -> Data { Data() }
     }
 
+    private struct AnswersThen: GmailMailboxReading {
+        let gmail: StandInGmail
+        let then: @Sendable () throws -> Void
+        func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {
+            try await gmail.search(query, maxResults: maxResults)
+        }
+        func message(_ id: String) async throws -> Data {
+            let read = try await gmail.message(id)
+            try then()
+            return read
+        }
+    }
+
+    @Test("an email Gmail shows that can no longer be tied to the send named records nothing, and says so")
+    func theSendStoppedWaitingMeanwhile() async throws {
+        let two = try await TwoSends()
+        let told = try #require(try two.which().sends.first).id
+        let container = two.world.container
+        let mailbox = AnswersThen(gmail: StandInGmail([Self.email()])) {
+            let context = ModelContext(container)
+            for answer in try context.fetch(FetchDescriptor<UnsentAnswer>()) where answer.id == told { context.delete(answer) }
+            try context.save()
+        }
+
+        #expect(await two.settler(.readable(mailbox)).clientHas(told, on: two.world.id)
+                == "Gmail shows the email, but Ovation can no longer tell that it is that send, so nothing was recorded.")
+        #expect(try two.nothingWasRecorded())
+    }
+
+    @Test("an answer given while signed out has the foot say so at once, with its Sign in, and no other refusal does")
+    func signedOutIsSaidAtOnce() async throws {
+        let two = try await TwoSends()
+        let told = try #require(try two.which().sends.first).id
+        var said = 0
+        _ = await two.settler(.couldNotSetUp(reason: "no keys"), signedOut: { said += 1 }).clientHas(told, on: two.world.id)
+        #expect(said == 0)
+        _ = await two.settler(.notSignedIn, signedOut: { said += 1 }).clientHas(told, on: two.world.id)
+        #expect(said == 1)
+    }
+
     @Test("an answer Gmail cannot bear out records nothing, and says why", arguments: Stopped.allCases)
     func aRefusalSaysWhy(stopped: Stopped) async throws {
         let two = try await TwoSends()
@@ -214,7 +256,8 @@ struct WhichSendWentTests {
     @Test("a send that is not one of this invoice's records nothing")
     func aSendItNeverMade() async throws {
         let two = try await TwoSends()
-        #expect(await two.settler().clientHas(UUID(), on: two.world.id) == Stopped.gone.says)
+        #expect(await two.settler().clientHas(UUID(), on: two.world.id)
+                == "Ovation is no longer waiting to hear about that send, so nothing was recorded.")
         #expect(try two.nothingWasRecorded())
     }
 
