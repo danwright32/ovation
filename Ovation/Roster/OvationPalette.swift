@@ -71,6 +71,10 @@ enum OvationPalette {
     static let redirectBand = Color(hex: 0x7A1E1E)
     static let onRedirectBand = Color.white
 
+    static let warningBand = Color(hex: 0xFBF3E6)
+    static let warningBandRule = Color(hex: 0xE0CBA6)
+    static let onWarningBand = Color(hex: 0x4A3A22)
+
     // The espresso rail (PRD 44).
     static let rail = Color(hex: 0x3B2B21)
     static let railItem = Color(hex: 0xBCB7B4)

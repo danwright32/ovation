@@ -19,7 +19,7 @@
 // link, and the design's own drawing of the mark as its picture, so the field draws
 // it through the same reading every real signature goes through.
 //
-// SEND IS READ OFF THE SHEET'S OWN `ReviewMessage`, never off the chrome picture,
+// SEND IS READ OFF THE SHEET'S OWN `ReviewFoot`, never off the chrome picture,
 // which is the design's Send on both sides.
 //
 // TEXT DOES NOT MATCH ACROSS ENGINES (ovation#760 measured one line at 96.9%), so
@@ -133,7 +133,7 @@ struct ReviewSignatureDesignScoreTests {
             self.place = place.findAll(ViewType.Text.self).compactMap { try? $0.string() }
             pressable = place.findAll(ViewType.Button.self).compactMap { try? $0.labelView().text().string() }
             bars = place.findAll(ViewType.Shape.self).compactMap { try? $0.fixedWidth() }
-            sendIsOff = try ReviewMessage(review: review).inspect().find(button: "Send").isDisabled()
+            sendIsOff = try ReviewFoot(review: review, cancel: {}).inspect().find(button: "Send").isDisabled()
         }
     }
 

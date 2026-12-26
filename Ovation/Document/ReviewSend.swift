@@ -1,84 +1,88 @@
-// ovation#42. The half of the review sheet that sends: the subject, the message, the
-// Send, and what the sheet becomes once Send is pressed.
-//
-// DRAWN FROM THE SETTLED RECORD, `docs/design/review-send.html`: the subject is
-// "Invoice N, shoot", the message is editable in place and an empty one greys Send with
-// the one sentence it is waiting on (Dan, 2026-09-09), and on Send the sheet BECOMES the
-// outcome. Working, sent and not sent are visibly different, and working counts the
-// seconds so it can never look stalled (PRD 33). There is no spinner anywhere.
-//
-// IT DECIDES NOTHING. Every sentence comes from `InvoiceReview` and the sender behind it.
 import SwiftUI
 
 struct ReviewMessage: View {
     @Bindable var review: InvoiceReview
-    /// True where the sheet is measuring the part of itself that has to fit its
-    /// size: a signature is then drawn no taller than the least room it is ever
-    /// given, because past that it scrolls in its own place (ovation#393).
-    var signatureAtItsSmallest = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            VStack(alignment: .leading, spacing: ReviewFieldLabel.below) {
-                ReviewFieldLabel(text: "Subject")
-                Text(review.subject).typeFace(.body)
-            }
-
-            ReviewMessageField(review: review, signatureAtItsSmallest: signatureAtItsSmallest)
-
-            if let waiting = review.whyMessageIsWaiting {
-                Text(waiting)
-                    .typeFace(.small)
-                    .foregroundStyle(OvationPalette.soft)
-            }
-
-            HStack {
-                Spacer()
-                // GREYED, NEVER ABSENT, with its reason on the sheet (L109): the empty
-                // message's above, the signature's in the signature's own place. The
-                // same reason is what hovering over it says.
-                Button("Send") { Task { await review.send() } }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(review.whySendIsWaiting != nil)
-                    .help(review.whySendIsWaiting ?? "")
-            }
-        }
-        .padding(.top, 12)
-    }
 
     static let smallestMessage: CGFloat = 86
-}
+    static let tallestMessage = 7.5 * OvationType.body.line
+    static let inset: CGFloat = 7
 
-/// The Message field: its label, and the one box that holds the message and the
-/// signature under it. It is the part the signature's settled design draws, so it
-/// stands alone where that design is scored.
-struct ReviewMessageField: View {
-    @Bindable var review: InvoiceReview
-    var signatureAtItsSmallest = false
+    static func height(of message: String) -> CGFloat {
+        let editorsOwnInset: CGFloat = 5
+        let width = ReviewSheet.fieldWidth - 2 * (inset + editorsOwnInset)
+        guard let font = OvationType.body.resolved() else { return smallestMessage }
+        func tall(_ words: String) -> CGFloat {
+            (words as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+                                             options: [.usesLineFragmentOrigin, .usesFontLeading],
+                                             attributes: [.font: font]).height
+        }
+        return (tall(message + " ") / tall(" ")).rounded() * OvationType.body.pitch
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: ReviewFieldLabel.below) {
+        VStack(alignment: .leading, spacing: 0) {
+            ReviewField(label: "Subject") {
+                Text(review.subject)
+                    .typeFace(.row)
+                    .foregroundStyle(OvationPalette.ink)
+            }
+            ReviewMessageField(review: review)
+                .padding(.vertical, ReviewField<EmptyView>.room)
+        }
+    }
+}
+
+struct ReviewMessageField: View {
+    @Bindable var review: InvoiceReview
+    @State private var shown: CGFloat = 0
+
+    private var written: CGFloat { ReviewMessage.height(of: review.message) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
             ReviewFieldLabel(text: "Message")
-            // THE DESIGN SYSTEM'S OWN EDITING CONTROL, the same bordered box the
-            // Settings pane uses, never the platform's bare default (L607). ONE BOX
-            // HOLDS THE MESSAGE AND THE SIGNATURE UNDER IT (PRD 52i), because that is
-            // the order the client reads them in; only the message is edited.
             VStack(alignment: .leading, spacing: 0) {
                 TextEditor(text: $review.message)
                     .typeFace(.body)
-                    .frame(minHeight: ReviewMessage.smallestMessage)
-                    .padding(6)
+                    .foregroundStyle(OvationPalette.soft)
                     .scrollContentBackground(.hidden)
+                    .scrollDisabled(written <= shown + 0.5)
                     .accessibilityLabel("Message")
-                // THE SIGNATURE TAKES ITS ROOM FIRST, and the message everything
-                // else, never less than its smallest: offered second, a signature
-                // would be squeezed into a scroll while the message stood half empty.
-                ReviewSignaturePlace(review: review, atItsSmallest: signatureAtItsSmallest)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { shown = $0 }
+                    .frame(minHeight: min(max(written, ReviewMessage.smallestMessage), ReviewMessage.tallestMessage))
+                    .padding(.horizontal, ReviewMessage.inset)
+                    .padding(.top, 10)
+                    .padding(.bottom, 9)
+                ReviewSignaturePlace(review: review)
                     .layoutPriority(1)
             }
-            .background(RoundedRectangle(cornerRadius: 6).fill(OvationPalette.background))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(OvationPalette.rule))
+            .background(RoundedRectangle(cornerRadius: 5).fill(OvationPalette.background))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(OvationPalette.rule))
+            if let waiting = review.whyMessageIsWaiting {
+                Text(waiting)
+                    .typeFace(.detail)
+                    .foregroundStyle(OvationPalette.refusal)
+                    .padding(.top, 8)
+            }
         }
+    }
+}
+
+struct ReviewField<Content: View>: View {
+    static var room: CGFloat { 11 }
+
+    let label: String
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ReviewFieldLabel(text: label)
+            content
+        }
+        .padding(.vertical, Self.room)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 1)
+        .overlay(alignment: .bottom) { SheetRule(color: OvationPalette.ruleSoft) }
     }
 }
 
@@ -90,63 +94,60 @@ struct ReviewFieldLabel: View {
     var body: some View {
         Text(text)
             .typeFace(.label)
-            .foregroundStyle(.secondary)
-            .padding(.top, 4)
+            .textCase(.uppercase)
+            .kerning(1.26)
+            .foregroundStyle(OvationPalette.faint)
+            .padding(.bottom, Self.below)
     }
 }
 
-/// What the sheet becomes once Send is pressed.
 struct ReviewOutcome: View {
+    static let sentenceWidth: CGFloat = 356
+
     let review: InvoiceReview
     let close: () -> Void
     @State private var askingToSettle = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .center, spacing: 10) {
             switch review.state {
             case .ready:
                 EmptyView()
             case .working:
                 big("Sending")
-                // THE SECONDS COUNT, so a send in progress can never be mistaken for one
-                // that stalled (PRD 33).
                 EverySecond {
-                    Text("Sending through Gmail, \(review.secondsSending ?? 0)s")
-                        .typeFace(.body)
-                        .foregroundStyle(OvationPalette.soft)
+                    said("Sending through Gmail, \(review.secondsSending ?? 0)s")
                 }
             case .sent(let at, let to, let notRecorded):
-                // A REMINDER OR A COPY NAMES NO INVOICE NUMBER, because it issues
-                // nothing (ovation#548); it is kept in the invoice's history instead
-                // (ovation#596), and where that record failed, this says so.
                 let time = at.formatted(date: .omitted, time: .shortened)
                 big(review.sentHeading)
-                Text(review.sentLine(time: time, to: to))
-                    .typeFace(.body)
-                if let notRecorded {
-                    Text(notRecorded)
-                        .typeFace(.body)
-                        .foregroundStyle(OvationPalette.soft)
-                }
-                Button("Done", action: close).keyboardShortcut(.defaultAction)
-            case .refused(let sentence):
-                big("Not sent")
-                Text(sentence).typeFace(.body)
-                HStack(spacing: 12) {
-                    Button("Try again") { review.tryAgain() }
+                said(review.sentLine(time: time, to: to))
+                if let notRecorded { said(notRecorded) }
+                ways {
+                    Button("Done", action: close)
+                        .buttonStyle(QuietButton())
                         .keyboardShortcut(.defaultAction)
+                }
+            case .refused(let sentence):
+                big("Not sent", OvationPalette.refusal)
+                said(sentence)
+                ways {
                     Button("Close", action: close)
+                        .buttonStyle(QuietButton())
+                    Button("Try again") { review.tryAgain() }
+                        .buttonStyle(FilledButton())
+                        .keyboardShortcut(.defaultAction)
                 }
             case .couldNotTell(let sentence):
-                big("Could not tell whether it went")
-                Text(sentence).typeFace(.body)
-                // ovation#471. The one thing Dan may say about it: that it did not go.
-                // Only about the FIRST send, which issued the invoice (ovation#548).
-                HStack(spacing: 12) {
+                big("Could not tell whether it went", OvationPalette.refusal)
+                said(sentence)
+                ways {
                     if review.offersMarkUnsent {
                         Button("Mark unsent") { askingToSettle = true }
+                            .buttonStyle(QuietButton())
                     }
                     Button("Close", action: close)
+                        .buttonStyle(QuietButton())
                 }
                 .confirmationDialog("Mark unsent?", isPresented: $askingToSettle) {
                     Button("Mark unsent", role: .destructive) {
@@ -157,14 +158,29 @@ struct ReviewOutcome: View {
                     Text(SendSettler.confirmation(number: review.number))
                 }
             }
-            Spacer(minLength: 0)
         }
-        .padding(28)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.vertical, 54)
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity)
     }
 
-    private func big(_ text: String) -> some View {
-        Text(text).typeStyle(.outcome)
-            .foregroundStyle(OvationPalette.ink)
+    private func big(_ text: String, _ color: Color = OvationPalette.ink) -> some View {
+        Text(text)
+            .typeStyle(.outcome)
+            .foregroundStyle(color)
+    }
+
+    private func said(_ text: String) -> some View {
+        Text(text)
+            .typeFace(.outcomeSentence)
+            .foregroundStyle(OvationPalette.soft)
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: Self.sentenceWidth)
+    }
+
+    private func ways(@ViewBuilder _ buttons: () -> some View) -> some View {
+        HStack(spacing: 12) { buttons() }
+            .padding(.top, 8)
     }
 }

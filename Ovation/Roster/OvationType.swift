@@ -16,6 +16,7 @@ enum OvationType: CaseIterable {
     case panelTitle
     /// The one large sentence saying how a send ended: `.rs-obig`.
     case outcome
+    case outcomeSentence
 
     /// A small capital label over a column or a section: `.dhead`, `.lhd`, `.mlabel`.
     case label
@@ -134,7 +135,7 @@ enum OvationType: CaseIterable {
              .figureDetailStrong: 12.5
         case .body, .bodyMedium, .bodyStrong, .railName, .sentence, .sentenceStrong, .emptyChoices, .figure,
              .figureStrong: 13
-        case .row, .rowStrong, .figureRow, .figureRowStrong: 13.5
+        case .row, .rowStrong, .outcomeSentence, .figureRow, .figureRowStrong: 13.5
         case .item, .itemStrong: 14
         case .line, .prominentAction: 14.5
         case .base, .baseStrong: 15
@@ -164,7 +165,7 @@ enum OvationType: CaseIterable {
         case .dateRefusal: 1.35
         case .pdfRefusal, .closeNote, .emptyChoices: 1.4
         case .sentence, .sentenceStrong: 1.45
-        case .signature, .signatureName: 1.5
+        case .signature, .signatureName, .outcomeSentence: 1.5
         default: 1.55
         }
     }

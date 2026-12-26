@@ -12,14 +12,10 @@ import SwiftUI
 
 struct ReviewSignaturePlace: View {
     let review: InvoiceReview
-    /// True where the sheet is measuring the part of itself that has to fit.
-    var atItsSmallest = false
 
     /// The widths of the bars drawn while the signature is asked for (PRD 52j).
     static let barWidths: [CGFloat] = [70, 110, 150, 170]
 
-    /// How tall a signature is drawn before it scrolls in its own box. A signature
-    /// is as long as Gmail holds it, and the sheet's Send must stay on the sheet.
     static let tallest: CGFloat = 132
 
     static let stillLoadingLine = OvationType.small.line
@@ -50,7 +46,7 @@ struct ReviewSignaturePlace: View {
     }
 
     private func drawn(_ signature: ReviewSignature) -> some View {
-        NoTallerThan(most: atItsSmallest ? Self.smallest : Self.tallest) {
+        NoTallerThan(least: Self.smallest, most: Self.tallest) {
             ViewThatFits(in: .vertical) {
                 SignatureDrawing(signature: signature)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,15 +96,12 @@ struct ReviewSignaturePlace: View {
     }
 }
 
-/// Offers what it holds no more than `most` in height, and is exactly as tall as
-/// that then is. A frame with a greatest height is not this: it takes all the
-/// height it is offered up to its greatest, so a short signature would stand in
-/// the middle of room it does not need.
-private struct NoTallerThan: Layout {
+struct NoTallerThan: Layout {
+    let least: CGFloat
     let most: CGFloat
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let offered = ProposedViewSize(width: proposal.width, height: min(proposal.height ?? most, most))
+        let offered = ProposedViewSize(width: proposal.width, height: max(least, min(proposal.height ?? most, most)))
         return subviews.first?.sizeThatFits(offered) ?? .zero
     }
 
