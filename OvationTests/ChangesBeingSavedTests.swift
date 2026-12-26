@@ -96,7 +96,7 @@ struct ChangesBeingSavedTests {
         #expect(await changes.refusal(on: second, after: changes.savedAsThePressBegan(on: second)) == "refused on another invoice")
     }
 
-    @Test("a change made while another is waited for is waited for too,and the count of changes made is never set back")
+    @Test("a change made while another is waited for is waited for too, and the count of changes made is never set back")
     func aChangeDuringTheWait() async {
         let changes = ChangesBeingSaved()
         let log = Log()
