@@ -40,6 +40,7 @@ struct AskingPanelContent: Equatable {
     var says: String?
     /// The words in the foot, left to right.
     var actions: [Action]
+    var underTitle: CGFloat = 12
 }
 
 struct AskingPanel: View {
@@ -52,10 +53,10 @@ struct AskingPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let title = content.title { Heading(words: title) }
+            if let title = content.title { Heading(words: title, below: content.underTitle) }
             if let says = content.says {
                 Text(says)
-                    .typeStyle(.sentence)
+                    .typeStacked(.sentence)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
@@ -66,11 +67,11 @@ struct AskingPanel: View {
 
     struct Heading: View {
         let words: String
-        var below: CGFloat = 16
+        let below: CGFloat
 
         var body: some View {
             Text(words)
-                .typeStyle(.panelTitle)
+                .typeStacked(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, below)

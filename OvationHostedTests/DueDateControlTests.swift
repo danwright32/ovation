@@ -50,17 +50,21 @@ struct DueDateControlTests {
         #expect(drawn.contains("26 Nov 2026"))
     }
 
-    @Test("the due date is drawn in the figures' face, as the designs' due button is, beside the date it follows")
-    func theDueDateIsAFigure() throws {
-        let view = DueDateControl(issued: "12 Nov 2026", due: "26 Nov 2026",
-                                  choices: try Self.choices(), save: { _ in })
+    @Test("the due date is boxed where it can be changed, in the figures' face, and plain text once the invoice is sent")
+    func theDueDateIsBoxedOnlyWhereItCanBeChanged() throws {
+        let draft = DueDateControl(issued: "12 Nov 2026", due: "26 Nov 2026",
+                                   choices: try Self.choices(), save: { _ in })
+        let sent = DueDateControl(issued: "12 Nov 2026", due: "26 Nov 2026", choices: try Self.choices())
+        func isBoxed(_ view: DueDateControl) throws -> Bool {
+            let date = try view.inspect().find(text: "26 Nov 2026")
+            return (try? date.background().find(ViewType.Shape.self)) != nil
+        }
 
-        let word = try #require(try view.inspect().findAll(ActionWord.self).map { try $0.actualView() }.first)
-
-        #expect(word.word == "26 Nov 2026")
-        #expect(word.style == .figureDetail)
-        #expect(word.drawn == .figureDetailStrong)
-        #expect(word.drawn.face == OvationType.figureDetail.face)
+        #expect(try isBoxed(draft))
+        #expect(try !isBoxed(sent))
+        #expect(try sent.inspect().findAll(ViewType.Button.self).isEmpty)
+        #expect(try draft.inspect().findAll(ActionWord.self).isEmpty, "the date still reads as an underlined word")
+        #expect(DueDateControl.dateStyle == .figureDetail)
     }
 
     /// THE DATE IS A CONTROL when the invoice may be edited, which is what makes

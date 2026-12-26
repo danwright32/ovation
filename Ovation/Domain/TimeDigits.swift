@@ -46,6 +46,8 @@ extension ClockTime: DigitsValue {
         }
     }
 
+    var said: String { "\(written(.hour)):\(written(.minute)) \(written(.half))" }
+
     func allowed(in part: Part) -> ClosedRange<Int> {
         switch part {
         case .hour: return 1...12

@@ -52,7 +52,7 @@
   },
   {
    "number": "11r",
-   "text": "On a draft with several shoots each shoot's row carries Remove and each written line carries Change, as on a correction, including the hours panel for a line billed by the hour; a draft shows no band, no payment and no owed line (ovation#1053)."
+   "text": "On a draft with several shoots each shoot's row carries Remove and each written line carries Change, as on a correction, including the hours panel for a line billed by the hour; a draft shows no band (ovation#1053), and a payment recorded on it reads as 14p says."
   },
   {
    "number": "11s",
@@ -326,13 +326,13 @@
   {
    "id": "D8",
    "decision": "The shoot's date stays text with Change beside it, which opens the date panel When the shoot was",
-   "why": "Round 3, 2026-12-14: Change beside it, the same word the lines use.",
+   "why": "Round 3, 2026-12-14: Change beside it, the same word the lines use. The panel is the one the date panel design settled on 2026-12-18, with its calendar: Dan, 2026-12-26 (ovation#1175), \"Redraw it to match\".",
    "requirement": "11c",
    "frames": [
     "f1",
     "f3"
    ],
-   "check": "The shoot line reads Side by Side concert, 29 Aug 2026 with a Change button; on f3 a panel headed When the shoot was holds a Shoot date field, Cancel and Save."
+   "check": "The shoot line reads Side by Side concert, 29 Aug 2026 with a Change button; on f3 a panel headed When the shoot was holds a Shoot date field with the calendar for August 2026 beside it, Cancel and Save."
   },
   {
    "id": "D9",
@@ -527,8 +527,8 @@
   },
   {
    "id": "D28",
-   "decision": "A draft's money block ends at Total, with no band above the client's name",
-   "why": "Nothing has been sent or paid on a draft, so there is no sent version to name and nothing owed yet.",
+   "decision": "The money block of a draft holding no payment ends at Total, with no band above the client's name",
+   "why": "Nothing has been sent or paid on this draft, so there is no sent version to name and nothing owed yet.",
    "requirement": "11r",
    "frames": [
     "f16"

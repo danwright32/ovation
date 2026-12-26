@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one action word tests" 23
+harness_begin "one action word tests" 25
 
 TARGET="scripts/check-one-action-word.sh"
 require_target "$TARGET"
@@ -121,6 +121,17 @@ printf 'let kind = MyTextRendererKind.plain\n' > "$ROOT/Ovation/Invoices/Invoice
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a longer name holding TextRenderer is not refused" "$STATUS $(says "$OUT" "InvoiceListView.swift")" "0 no"
+
+ROOT="$(stage heldback)"
+printf 'ActionWord(word: "Change", style: .body, press: change,\n           treatment: .heldBack)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a held back word that picks its own size is refused, by its line, naming what to use" \
+    "$STATUS $(says "$OUT" "InvoiceLines.swift:2") $(says "$OUT" "ActionWord.heldBack(")" "1 yes yes"
+printf 'let held: Set<Entry> = [.heldBack]\nActionWord.heldBack("Change", press: change)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "and one that takes the shared size is not" "$STATUS" "0"
 
 # ---------------------------------------------------------------------------
 # 5. AND A TREE WITH NO COMPONENT AT ALL IS REFUSED, rather than passing because

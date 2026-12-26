@@ -97,7 +97,7 @@ struct DepositShotTests {
                 let dark = directory.appending(path: "\(name)-\(Int(width))-dark.png")
                 try OffscreenShot.capture(view, size: size, scheme: .light, to: light)
                 try OffscreenShot.capture(view, size: size, scheme: .dark, to: dark)
-                #expect(try Data(contentsOf: light) == Data(contentsOf: dark), "\(name) takes a color from the system")
+                try LightAndDark.expectSame(light, dark, called: "\(name) \(Int(width))")
             }
         }
         print("DEPOSIT SHOTS: wrote \(views.count * 4) pictures into \(directory.path)")

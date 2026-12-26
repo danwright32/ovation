@@ -14,19 +14,20 @@ struct ActionWord: View {
         case action
         case heldBack
         case remedy
+        case main
         case second
     }
 
     var drawn: OvationType {
         switch treatment {
         case .action, .remedy: return style.strong
-        case .heldBack, .second: return style
+        case .heldBack, .main, .second: return style
         }
     }
 
     var ink: Color {
         switch (treatment, ground) {
-        case (.heldBack, .page), (.remedy, .page): return OvationPalette.accent
+        case (.heldBack, .page), (.remedy, .page), (.main, _): return OvationPalette.accent
         case (.second, .page): return OvationPalette.quiet
         case (.action, _), (.heldBack, .rail), (.remedy, .rail), (.second, .rail): return ground.ink
         }
@@ -70,6 +71,7 @@ struct ActionWord: View {
         switch treatment {
         case .action, .remedy, .second: Text(word).underline()
         case .heldBack: Text(word).textRenderer(LineBelowTheWord())
+        case .main: Text(word)
         }
     }
 
@@ -85,5 +87,11 @@ struct ActionWord: View {
                 .foregroundStyle(OvationPalette.faint)
                 .accessibilityLabel(notYet.map { "\(word), not yet: \($0)" } ?? word)
         }
+    }
+}
+
+extension ActionWord {
+    static func heldBack(_ word: String, press: (() -> Void)?, notYet: String? = nil, spoken: String? = nil) -> ActionWord {
+        ActionWord(word: word, style: .note, press: press, notYet: notYet, spoken: spoken, treatment: .heldBack)
     }
 }

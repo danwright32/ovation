@@ -305,6 +305,8 @@ struct InvoiceScreenView: View {
         static let amount: CGFloat = 96
         static let gap: CGFloat = 14
         static let sideMargin: CGFloat = 24
+        static let rule: CGFloat = 1
+        static let totals: CGFloat = 318
     }
 
     var body: some View {
@@ -451,8 +453,7 @@ struct InvoiceScreenView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 BandWords(correcting.accepted?.band(self.correcting?.applying) ?? correcting.band)
                 if let kind = correcting.bandSends, let word = correcting.bandWord, let resend {
-                    ActionWord(word: word, style: .body, press: { onceTyped { resend(kind) } },
-                               treatment: .heldBack)
+                    ActionWord.heldBack(word, press: { onceTyped { resend(kind) } })
                         .fixedSize()
                 }
                 CorrectionTryAgain(correcting: correcting, controls: self.correcting)
@@ -522,8 +523,12 @@ struct InvoiceScreenView: View {
             if let band = presenter.cancelledBand { cancelledBand(band) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    columnHeader
-                    ForEach(presenter.lines) { line(for: $0) }
+                    InvoiceLinesHead()
+                    ForEach(presenter.lines) { row in
+                        InvoiceLineRow(row: row, change: changeTheLines == nil ? nil : { changes in
+                            ask(\.line) { lineBeingChanged = changes }
+                        })
+                    }
                     if lineBeingAdded != nil {
                         addingRow
                         cancelWord
@@ -531,7 +536,11 @@ struct InvoiceScreenView: View {
                         addWord
                     }
                     if let refusedBeneathTheLines { refusal(refusedBeneathTheLines) }
-                    money
+                    InvoiceTotals(rows: presenter.money, payment: payment, heldMoney: heldMoney) {
+                        if let editing = presenter.discountBeingEdited, setDiscount != nil {
+                            discountControls(editing)
+                        }
+                    }
                     if let question = presenter.taxQuestion { taxQuestion(question) }
                 }
             }
@@ -708,9 +717,6 @@ struct InvoiceScreenView: View {
 
     // MARK: the history (ovation#556)
 
-    /// THE WIDTH IS 300, DAN'S (PRD 51d), and the CONTENT is held at that width while
-    /// the pane's own width slides, so the text does not squash and re-wrap on every
-    /// frame of the slide, which is the design record's `.hpane > *` rule.
     private func historyPane(_ history: HistoryControls, covering: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("History")
@@ -722,7 +728,7 @@ struct InvoiceScreenView: View {
                 .padding(.top, 13)
                 .padding(.bottom, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
+                .standsOnARule(OvationPalette.rule)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     let entries = presenter.history.entries
@@ -734,8 +740,6 @@ struct InvoiceScreenView: View {
                                    marked: history.marked.contains(entry.id),
                                    last: index == entries.count - 1)
                     }
-                    // WHAT WAS NEVER RECORDED IS SAID, quietly, beneath what was,
-                    // rather than guessed at (L192).
                     ForEach(presenter.history.unrecorded, id: \.self) { missing in
                         Text(missing)
                             .typeFace(.note)
@@ -749,6 +753,7 @@ struct InvoiceScreenView: View {
             }
         }
         .frame(width: Self.historyWidth, alignment: .topLeading)
+        .padding(.leading, Column.rule)
         .frame(maxHeight: .infinity, alignment: .top)
         .frame(width: history.isOpen ? Self.historyWidth : 0, alignment: .leading)
         .clipped()
@@ -756,16 +761,9 @@ struct InvoiceScreenView: View {
         .overlay(alignment: .leading) {
             if history.isOpen { Rectangle().fill(OvationPalette.rule).frame(width: 1) }
         }
-        // LYING OVER THE INVOICE IT CASTS A SHADOW, the round's own (ovation#597), so it
-        // reads as a pane above the page rather than the page ending there. Pushing,
-        // it sits beside the invoice and casts none. COMPOSITED FIRST, so the shadow
-        // is the pane's outline: without it every row with a background of its own,
-        // the payment just recorded among them, cast one of its own inside the pane.
         .compositingGroup()
         .shadow(color: covering && history.isOpen ? OvationPalette.coverShadow : .clear,
                 radius: 13, x: -10, y: 0)
-        // CLOSED IS GONE for a screen reader too, not a list read out from behind
-        // a pane nobody can see.
         .accessibilityHidden(!history.isOpen)
         .accessibilityIdentifier(Self.historyPaneID)
     }
@@ -791,17 +789,6 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// One entry: when, in the figures face, and what was done with the detail
-    /// beneath it (the design record's `.hev`).
-    ///
-    /// A SEND CARRIES ONE MORE LINE (ovation#949, PRD 11j): Open PDF under who it
-    /// went to, or the sentence that stands in its place. A press that opened
-    /// nothing says why and keeps a control under the sentence, Try again, so the
-    /// way back is where the fault is said.
-    ///
-    /// THE ENTRY IS ONE ELEMENT TO A SCREEN READER AND OPEN PDF IS ANOTHER. An
-    /// element said as one sentence swallows any button inside it, so the control
-    /// sits outside the words it belongs to.
     private func historyRow(_ entry: InvoiceHistory.Entry, pdf: InvoiceHistory.PDFLine?,
                             open: ((InvoiceHistory.Entry) -> Void)?,
                             marked: Bool, last: Bool) -> some View {
@@ -811,13 +798,13 @@ struct InvoiceScreenView: View {
                 .monospacedDigit()
                 .foregroundStyle(OvationPalette.faint)
                 .frame(width: 74, alignment: .leading)
-                // Said with the entry's own sentence, below.
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(entry.what)
                         .typeFace(.body)
                         .foregroundStyle(OvationPalette.ink)
+                        .frame(minHeight: OvationType.base.pitch)
                     ForEach([entry.more, entry.was].compactMap { $0 }, id: \.self) { quiet in
                         Text(quiet)
                             .typeFace(.note)
@@ -826,33 +813,29 @@ struct InvoiceScreenView: View {
                     }
                     if let pdf, let said = pdf.said {
                         pdfSaid(said, isAFault: pdf.isARefusal)
-                            .padding(.top, 2)
+                            .padding(.top, Self.abovePDFLine)
                     }
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Self.spoken(entry, marked: marked, said: pdf?.said))
                 if let pdf, let word = pdf.word {
-                    ActionWord(word: word, style: .note,
-                               press: open.map { open in { open(entry) } },
-                               notYet: Self.nothingOpensAFile,
-                               spoken: InvoiceHistory.spokenOpenPDF(entry, again: pdf != .openPDF),
-                               treatment: .heldBack)
+                    ActionWord.heldBack(word, press: open.map { open in { open(entry) } },
+                                        notYet: Self.nothingOpensAFile,
+                                        spoken: InvoiceHistory.spokenOpenPDF(entry, again: pdf != .openPDF))
+                        .frame(minHeight: OvationType.base.pitch)
+                        .padding(.top, Self.abovePDFLine)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 9)
+        .standsOnARule(unless: last)
         .background(marked ? OvationPalette.selection : Color.clear)
-        .overlay(alignment: .bottom) {
-            if !last { Divider().overlay(OvationPalette.ruleSoft) }
-        }
     }
 
-    /// What stands where Open PDF would be. That no PDF was kept, and that one is
-    /// being opened, are the entry's quiet detail (the design's `.hmore`); a kept
-    /// PDF that cannot be opened is said in the face a refusal is said in
-    /// everywhere on this screen (`.hpdfsaid`).
+    private static let abovePDFLine: CGFloat = 3
+
     private func pdfSaid(_ sentence: String, isAFault: Bool) -> some View {
         Text(sentence)
             .typeFace(isAFault ? .pdfRefusal : .note)
@@ -906,7 +889,7 @@ struct InvoiceScreenView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Column.sideMargin)
         .padding(.top, 14)
-        .padding(.bottom, 12)
+        .padding(.bottom, 12 + Column.rule)
         .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
     }
 
@@ -921,7 +904,7 @@ struct InvoiceScreenView: View {
     }
 
     private var headingRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 16) {
+        HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
             if let head = presenter.fromScratch, let change = changeFromScratch {
                 // ovation#914. NOT COMBINED INTO ONE ELEMENT, as the heading below
                 // is, because each word here is a control of its own and combining
@@ -1026,7 +1009,7 @@ struct InvoiceScreenView: View {
             // A name too long for the line wraps, so it is never cut short.
             Text(shoot.name)
                 .typeFace(.detail)
-                .foregroundStyle(OvationPalette.quiet)
+                .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
             // With more than one shoot the head names only the first,
             // so each is redated in its own row, beside its date.
@@ -1041,34 +1024,68 @@ struct InvoiceScreenView: View {
             // which shoot comes off.
             if let day = shootDay(of: shoot), day.removal != nil,
                let ask = correcting?.askToRemoveShoot {
-                ActionWord(word: "Remove", style: .small,press: { ask(day) },
-                           spoken: "Remove \(day.name)", treatment: .heldBack)
+                ActionWord.heldBack("Remove", press: { ask(day) }, spoken: "Remove \(day.name)")
                     .fixedSize()
                     .padding(.leading, 6)
             }
             if let removal = draftRemoval(of: shoot), let ask = editingDraft?.askToRemoveShoot {
-                ActionWord(word: "Remove", style: .small,press: { ask(shoot.charged, removal) },
-                           spoken: "Remove \(shoot.name)", treatment: .heldBack)
+                ActionWord.heldBack("Remove", press: { ask(shoot.charged, removal) }, spoken: "Remove \(shoot.name)")
                     .fixedSize()
                     .padding(.leading, 6)
             }
         }
     }
 
-    /// A shoot's times: Ran, when it started, to, when it ended, then what is billed.
     private func timesLine(_ shoot: InvoiceScreenPresenter.TimedShoot) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text("Ran").typeFace(.detail)
-                .foregroundStyle(OvationPalette.quiet)
-            timeField(shoot, .start, shoot.start, label: "Start time")
-            Text("to").typeFace(.detail)
-                .foregroundStyle(OvationPalette.quiet)
-            timeField(shoot, .end, shoot.end, label: "End time")
+            if presenter.mayEdit, let setTime = timeSetter {
+                timesWord("Ran")
+                timeField(shoot, .start, shoot.start, label: "Start time", setTime)
+                timesWord("to")
+                timeField(shoot, .end, shoot.end, label: "End time", setTime)
+            } else {
+                timesWord("Ran \(shoot.start?.said ?? "not given") to \(shoot.end?.said ?? "not given")")
+            }
             if !shoot.derived.isEmpty {
-                Text(shoot.derived)
+                Text(billed(shoot.billing))
                     .typeFace(.detail)
                     .foregroundStyle(OvationPalette.quiet)
             }
+        }
+    }
+
+    private func timesWord(_ word: String) -> some View {
+        Text(word)
+            .typeFace(.detail)
+            .foregroundStyle(OvationPalette.quiet)
+    }
+
+    private func billed(_ billing: InvoiceScreenPresenter.Billing) -> AttributedString {
+        guard presenter.shoots.count == 1 else { return AttributedString(billing.saidInARow) }
+        var said = AttributedString(billing.said)
+        if let hours = said.range(of: "billed as \(billing.hours)"),
+           let figure = said[hours].range(of: billing.hours) {
+            said[figure].font = OvationType.action.font
+            said[figure].foregroundColor = OvationPalette.soft
+        }
+        return said
+    }
+
+    @ViewBuilder
+    private func timeField(_ shoot: InvoiceScreenPresenter.TimedShoot, _ edge: Edge,
+                           _ time: ClockTime?, label: String,
+                           _ setTime: @escaping (InvoiceScreenPresenter.TimedShoot, Edge, ClockTime?) -> Void) -> some View {
+        if time == nil && !revealed.contains(Self.key(shoot, edge)) {
+            Button("Not given") { revealed.insert(Self.key(shoot, edge)) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .typeFace(.detail)
+                .foregroundStyle(OvationPalette.faint)
+                .accessibilityLabel("\(label) for \(shoot.name), not given")
+        } else {
+            TimeDigitsField(spoken: "\(label) for \(shoot.name)", time: time,
+                            startsFrom: shoot.start ?? .midnight, reading: presenter,
+                            change: { setTime(shoot, edge, $0) })
         }
     }
 
@@ -1101,141 +1118,13 @@ struct InvoiceScreenView: View {
     /// Change, beside the date it changes, in the held back treatment the settled
     /// design gives every such word.
     private func changeDay(_ day: InvoiceScreenPresenter.Correcting.ShootDay) -> some View {
-        ActionWord(word: "Change", style: .small,press: { askForADate { shootDayBeingChanged = day } },
-                   spoken: "Change the date of \(day.name)", treatment: .heldBack)
+        ActionWord.heldBack("Change", press: { askForADate { shootDayBeingChanged = day } },
+                            spoken: "Change the date of \(day.name)")
             .fixedSize()
     }
 
-    @ViewBuilder
-    private func timeField(_ shoot: InvoiceScreenPresenter.TimedShoot, _ edge: Edge,
-                           _ time: ClockTime?, label: String) -> some View {
-        if presenter.mayEdit, let setTime = timeSetter {
-            if time == nil && !revealed.contains(Self.key(shoot, edge)) {
-                Button("Not given") { revealed.insert(Self.key(shoot, edge)) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .typeFace(.detail)
-                    .foregroundStyle(OvationPalette.faint)
-                    .accessibilityLabel("\(label) for \(shoot.name), not given")
-            } else {
-                TimeDigitsField(spoken: "\(label) for \(shoot.name)", time: time,
-                                startsFrom: shoot.start ?? .midnight, reading: presenter,
-                                change: { setTime(shoot, edge, $0) })
-            }
-        } else {
-            Text(time.map(Self.written) ?? "not given")
-                .typeFace(.figure)
-                .foregroundStyle(time == nil ? OvationPalette.faint : OvationPalette.ink)
-        }
-    }
-
-    /// One field's identity, so revealing the end of one shoot does not reveal the
-    /// end of another (L166).
     static func key(_ shoot: InvoiceScreenPresenter.TimedShoot, _ edge: Edge) -> String {
         "\(shoot.id)-\(edge == .start ? "start" : "end")"
-    }
-
-    /// `19:00`, the way the duration rule reads and writes one.
-    static func written(_ time: ClockTime) -> String {
-        let hour = time.minutesSinceMidnight / 60, minute = time.minutesSinceMidnight % 60
-        return String(format: "%02d:%02d", hour, minute)
-    }
-
-    // MARK: the lines
-
-    private var columnHeader: some View {
-        HStack(spacing: Column.gap) {
-            Text(InvoiceScreenPresenter.columns[0]).frame(maxWidth: .infinity, alignment: .leading)
-            Text(InvoiceScreenPresenter.columns[1]).frame(width: Column.hours, alignment: .trailing)
-            Text(InvoiceScreenPresenter.columns[2]).frame(width: Column.rate, alignment: .trailing)
-            Text(InvoiceScreenPresenter.columns[3]).frame(width: Column.amount, alignment: .trailing)
-        }
-        .typeFace(.label)
-        .tracking(1.26)
-        .textCase(.uppercase)
-        .foregroundStyle(OvationPalette.faint)
-        .padding(.horizontal, Column.sideMargin)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-        .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.ruleSoft) }
-        .accessibilityHidden(true)
-    }
-
-    private func line(for row: InvoiceScreenPresenter.Line) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: Column.gap) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(row.describes)
-                        .typeFace(.line)
-                        .foregroundStyle(OvationPalette.ink)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .reportsNamePlace(.line)
-                    // A WRITTEN LINE OF A CORRECTION OR A DRAFT CARRIES CHANGE BESIDE
-                    // ITS NAME (D6, D27).
-                    if let changes = row.changes, changeTheLines != nil {
-                        ActionWord(word: "Change", style: .small,press: { ask(\.line) { lineBeingChanged = changes } },
-                                   spoken: "Change \(changes.name)", treatment: .heldBack)
-                            .fixedSize()
-                    }
-                }
-                if !row.beneath.isEmpty {
-                    Text(row.beneath)
-                        .typeFace(.lineBeneath)
-                        .foregroundStyle(OvationPalette.quiet)
-                        .lineLimit(1)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            figure(row.hours, width: Column.hours)
-            figure(row.rate, width: Column.rate)
-            // A WORD WHERE THE AMOUNT WOULD BE (round 3), drawn in the reading
-            // face rather than the figures face, because it is not a figure. Never
-            // red: an unpriced draft is work waiting, not something gone wrong
-            // (PRD 5.45).
-            if row.amountIsAWord {
-                // IT DOES NOT WRAP, which is the design record's own `white-space:
-                // nowrap` on this word. At the amount column's 96px "Needs the end
-                // time" breaks over two lines and the row grows taller than every
-                // other, so the word takes the width it needs and runs leftward
-                // into the space the figures are not using.
-                Text(row.amount)
-                    .typeFace(.detail)
-                    .foregroundStyle(OvationPalette.quiet)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .frame(minWidth: Column.amount, alignment: .trailing)
-            } else {
-                figure(row.amount, width: Column.amount)
-            }
-        }
-        .padding(.horizontal, Column.sideMargin)
-        .padding(.vertical, 8)
-        .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.ruleSoft) }
-        // ONE ELEMENT READ AS ONE LINE, in the order the line reads, which is what
-        // the list already does for its rows. A line carrying Change keeps its
-        // children, or the word would be swallowed into the line's own label.
-        .accessibilityElement(
-            children: row.changes != nil && changeTheLines != nil ? .contain : .combine)
-        .accessibilityLabel(Self.spoken(row))
-    }
-
-    /// A figure, in tabular monospaced digits so the columns line up down the page.
-    private func figure(_ text: String, width: CGFloat) -> some View {
-        Text(text)
-            .typeFace(.figureRow)
-            .monospacedDigit()
-            .foregroundStyle(OvationPalette.ink)
-            .frame(width: width, alignment: .trailing)
-    }
-
-    /// What a screen reader says for one line. A blank column is left out rather
-    /// than read as an empty pause, because a flat charge genuinely has no hours
-    /// and saying nothing is what the column draws.
-    static func spoken(_ row: InvoiceScreenPresenter.Line) -> String {
-        var parts = [row.describes]
-        if !row.beneath.isEmpty { parts.append(row.beneath) }
-        if !row.hours.isEmpty { parts.append("\(row.hours) hours at \(row.rate)") }
-        parts.append(row.amount)
-        return parts.joined(separator: ", ")
     }
 
     // MARK: adding a line
@@ -1429,128 +1318,6 @@ struct InvoiceScreenView: View {
         createType?(typedName, Money.read(typedUsual))
     }
 
-    // MARK: the money
-
-    private var money: some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            ForEach(presenter.money, id: \.id) { row in
-                if row.isSentence {
-                    heldSentence(row.label)
-                } else if let offer = row.offersHeld {
-                    heldOffer(row, offer)
-                } else {
-                    moneyRow(row)
-                }
-            }
-            if let refused = heldMoney?.refused {
-                heldSentence(refused)
-            }
-        }
-        .padding(.horizontal, Column.sideMargin)
-        .padding(.top, 10)
-    }
-
-    /// The width of the totals block, the design record's own 318px, which every
-    /// held money line is laid out against so each shares the one right edge.
-    private static let totalsWidth: CGFloat = 318
-
-    /// What stays held, or why nothing was put on this invoice (PRD 14j, 14k):
-    /// quiet, under the figures, the design record's `.heldwhy`.
-    private func heldSentence(_ words: String) -> some View {
-        Text(words)
-            .typeFace(.small)
-            .foregroundStyle(OvationPalette.quiet)
-            .frame(width: Self.totalsWidth, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.top, 2)
-    }
-
-    /// The client's holding and the word that puts it here (PRD 14i and 14j), the
-    /// design record's `.heldoffer`: the words, the figure in the mono face, and
-    /// the word at the right edge.
-    private func heldOffer(_ row: InvoiceScreenPresenter.MoneyRow,
-                           _ offer: InvoiceScreenPresenter.HeldOffer) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(row.label)
-                    .typeFace(.body)
-                    .foregroundStyle(OvationPalette.soft)
-                Text(row.value)
-                    .typeFace(.figure)
-                    .monospacedDigit()
-                    .foregroundStyle(OvationPalette.ink)
-            }
-            Spacer(minLength: 0)
-            if let heldMoney {
-                Button { heldMoney.apply(offer.invoice) } label: {
-                    Text(offer.word)
-                        .typeFace(.action)
-                        .foregroundStyle(OvationPalette.accent)
-                        .padding(.horizontal, 11)
-                        .padding(.vertical, 3)
-                        .background(
-                            RoundedRectangle(cornerRadius: 4)
-                                .fill(OvationPalette.background)
-                                .overlay(RoundedRectangle(cornerRadius: 4)
-                                    .stroke(OvationPalette.accent, lineWidth: 1))
-                        )
-                }
-                .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 4)))
-            }
-        }
-        .frame(width: Self.totalsWidth)
-        .padding(.top, 9)
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func moneyRow(_ row: InvoiceScreenPresenter.MoneyRow) -> some View {
-        VStack(alignment: .trailing, spacing: 0) {
-            HStack(spacing: Column.gap) {
-                Spacer(minLength: 0)
-                Text(row.label)
-                    .typeFace(row.isTotal ? .rowStrong : (row.isQuiet ? .detail : .body))
-                    .foregroundStyle(row.isTotal ? OvationPalette.ink : OvationPalette.quiet)
-                // BESIDE THE WORDS IT ACTS ON, the way held money carries
-                // Remove (PRD 51n, rounds 2 and 5). Only a check that has not
-                // cleared carries one, and only where something can clear it.
-                // ActionWord, the one underlined control (ovation#450).
-                if let check = row.clears, let payment {
-                    ActionWord(word: "Mark cleared", style: .detail,
-                               press: { payment.markCleared(check) }, notYet: nil)
-                }
-                // PRD 14i: Remove sits on the held money line, beside the
-                // words it acts on, and is the same word the discount uses.
-                if let invoice = row.takesOffHeld, let heldMoney {
-                    ActionWord(word: "Remove", style: .detail,
-                               press: { heldMoney.remove(invoice) }, notYet: nil)
-                }
-                Text(row.value)
-                    .typeFace(row.isTotal ? .figureTotal : .figureRow)
-                    .monospacedDigit()
-                    // The held money figure is the design's softer ink
-                    // (`.heldline .fig`): money moved, not money charged.
-                    .foregroundStyle(row.takesOffHeld == nil ? OvationPalette.ink
-                                                             : OvationPalette.soft)
-                    .frame(width: Column.amount, alignment: .trailing)
-            }
-            .padding(.vertical, row.isTotal ? 8 : 4)
-            .overlay(alignment: .top) {
-                if row.isTotal { Divider().overlay(OvationPalette.rule) }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(row.label), \(row.value)")
-            // BENEATH THE ROW IT BELONGS TO, above the tax and the total,
-            // which is where the design record puts it. It was beneath the
-            // whole block until the picture was looked at, which put it
-            // four rows from the figure it changes.
-            if row.isDiscount, let editing = presenter.discountBeingEdited,
-               setDiscount != nil {
-                discountControls(editing)
-            }
-        }
-    }
-
     // MARK: the discount
 
     /// The discount's own line, seeded from the store and handing back what was
@@ -1563,7 +1330,7 @@ struct InvoiceScreenView: View {
     private func discountControls(_ editing: InvoiceScreenPresenter.DiscountEdit) -> some View {
         DiscountLine(isPercent: discountIsPercent,
                      value: $discountTyped,
-                     width: 318,
+                     width: Column.totals,
                      setUnit: { wantsPercent in
                          discountIsPercent = wantsPercent
                          commitDiscount()
@@ -1756,7 +1523,7 @@ struct InvoiceScreenView: View {
             case .recordPayment:
                 secondWord
                     .reportsFootPlace(.second)
-                ActionWord(word: "Record a payment", style: .item, press: payment?.open, notYet: nil)
+                ActionWord(word: "Record a payment", style: .prominentAction, press: payment?.open, treatment: .main)
             case .paidInFull:
                 Text("Paid in full")
                     .typeFace(.detail)
@@ -1778,9 +1545,6 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// ovation#548. The word beside the main action, `Remind` or `Send a copy`, in
-    /// the design record's `.actsecond` treatment: a quiet word, not the underlined
-    /// one, which is reserved for the action the foot is for (ovation#450).
     @ViewBuilder
     private var secondWord: some View {
         if let kind = presenter.footSecond {
@@ -1799,12 +1563,12 @@ struct InvoiceScreenView: View {
             if presenter.refusalAtTheFoot == nil {
                 FootWaitingWord(word: "Review", waitsOn: refusal, pressed: reviewOnceTyped)
             } else {
-                ActionWord(word: "Review", style: .item, press: nil, notYet: refusal)
+                ActionWord(word: "Review", style: .prominentAction, press: nil, notYet: refusal, treatment: .main)
                     .overlay { MouseDown(pressed: reviewOnceTyped) }
             }
         } else {
-            ActionWord(word: "Review", style: .item,
-                       press: review.map { review in { onceTyped(review) } }, notYet: nil)
+            ActionWord(word: "Review", style: .prominentAction,
+                       press: review.map { review in { onceTyped(review) } }, treatment: .main)
         }
     }
 }

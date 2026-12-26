@@ -1,0 +1,21 @@
+{
+  "chrome": {
+    "captured": "list-chrome.png",
+    "from": "frame f8 of docs/design/settled/deposits.html, drawn by chrome-picture.mjs at 1112 wide with what #rowslot holds hidden; its box measured [232,539.03125,856,80.765625], rounded to whole pixels",
+    "slot": [
+      232,
+      539,
+      856,
+      81
+    ],
+    "window": [
+      24,
+      46,
+      1064,
+      620
+    ],
+    "windowRadius": 10,
+    "width": 1112
+  },
+  "fixture": "fixture.json"
+}

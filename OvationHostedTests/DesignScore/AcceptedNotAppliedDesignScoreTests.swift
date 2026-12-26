@@ -33,10 +33,12 @@ struct AcceptedNotAppliedFixture: Decodable {
     let history: [HistoryEntry]
     let again: Again
 
-    /// One entry of the history pane as the design draws it.
     struct HistoryEntry: Decodable {
+        let when: String
+        let what: String
         let more: String?
         let was: String?
+        let pdf: String
     }
 
     /// The invoice once a second correction is on it.
@@ -85,24 +87,26 @@ struct AcceptedNotAppliedDesignScoreTests {
         }
     }
 
-    /// The fixture's invoice with its accepted correction not applied, the same
-    /// invoice once a try put the charges on, and once a second correction is on.
-    private struct Screens {
+    struct Screens {
         let waiting: InvoiceScreenPresenter
         let applied: InvoiceScreenPresenter
         let again: InvoiceScreenPresenter
+        let documents: InvoiceFootAndHistoryViewTests.Documents
     }
 
-    private static func screens() async throws -> Screens {
-        let venue = try DesignScoreSpec(specPath).fixture(AcceptedNotAppliedFixture.self).venue
-        let world = try CorrectionScreenTests.world(year: 2026, venue: venue)
-        _ = try await CorrectionScreenTests.acceptedNotApplied(world)
+    static func screens() async throws -> Screens {
+        let fixture = try DesignScoreSpec(specPath).fixture(AcceptedNotAppliedFixture.self)
+        let world = try CorrectionScreenTests.world(year: 2026, venue: fixture.venue)
+        let documents = InvoiceFootAndHistoryViewTests.Documents()
+        _ = try EditAndResendSent.sendFromABooking(world, number: fixture.number, keptIn: documents)
+        _ = try await CorrectionScreenTests.acceptedNotApplied(
+            world, document: try documents.keep("the first correction"))
         func read() throws -> InvoiceScreenPresenter {
             let reader = ModelContext(world.container)
             return InvoiceScreenPresenter(
                 invoice: try #require(try reader.fetch(FetchDescriptor<Invoice>()).first), footer: .fixed,
                 launch: .beforeAnyFixture, today: CorrectionScreenTests.today,
-                serviceTypes: try reader.fetch(FetchDescriptor<ServiceType>()), documentsRoot: nil)
+                serviceTypes: try reader.fetch(FetchDescriptor<ServiceType>()), documentsRoot: documents.root)
         }
         let waiting = try read()
         let outcome = await CorrectionSender(modelContainer: world.container)
@@ -114,10 +118,11 @@ struct AcceptedNotAppliedDesignScoreTests {
         try await world.make(.open)
         let prints = try #require(try world.corrections().first?.charges.lines.first { $0.summary == "Gallery prints" })
         try await world.make(.line(prints.id, type: nil, amount: Money(dollars: 120)))
-        _ = try CorrectionScreenTests.accepted(world, at: later)
+        _ = try CorrectionScreenTests.accepted(
+            world, at: later, document: try documents.keep("the second correction"))
         let second = await CorrectionSender(modelContainer: world.container).applyAccepted(on: world.id, at: later)
         try #require(second == .applied)
-        return Screens(waiting: waiting, applied: applied, again: try read())
+        return Screens(waiting: waiting, applied: applied, again: try read(), documents: documents)
     }
 
     /// 3:42 PM on the day the correction went out, which f1 says it last tried.
@@ -136,14 +141,13 @@ struct AcceptedNotAppliedDesignScoreTests {
                                historyIsOpen: Bool = false) -> InvoiceScreenView {
         InvoiceScreenView(
             presenter: presenter, close: {}, resend: { _ in },
-            history: .init(isOpen: historyIsOpen, marked: [], toggle: {}),
+            history: .init(isOpen: historyIsOpen, marked: [], toggle: {}, openPDF: { _ in }),
             correcting: .init(change: { _ in }, askToDiscard: {}, review: {},
                               askWentOut: {}, askDidNotGoOut: {}, askToRemoveShoot: { _ in },
                               applying: applying, tryAgain: {}))
     }
 
-    /// One frame as built, or nothing where the round names a state this does not draw.
-    private static func built(_ draws: String, now: Screens) throws -> InvoiceScreenView? {
+    static func built(_ draws: String, now: Screens) throws -> InvoiceScreenView? {
         switch draws {
         case "failed": return screen(now.waiting, applying: .failed(.noRoomOnDisk, at: try lastTried()))
         case "trying": return screen(now.waiting, applying: .trying)

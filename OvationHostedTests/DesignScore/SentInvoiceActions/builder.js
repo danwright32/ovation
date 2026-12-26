@@ -9,7 +9,8 @@ function buildScreen(variant) {
   model.state = "Draft";
   model.sums.rows = model.sums.rows.slice(0, 3);
   model.history.entries = model.history.entries.slice(0, 1);
-  model.foot = { dated: model.foot.dated, due: model.foot.due, primary: "Review" };
+  model.foot = { dated: model.foot.dated, due: model.foot.due, dueBox: true,
+                 actions: ["Record a payment"], primary: "Review" };
   model.warning = LAUNCH_DAY;
   return InvoiceDrawing.screen(model);
 }

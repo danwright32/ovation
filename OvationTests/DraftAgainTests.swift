@@ -305,6 +305,32 @@ struct DraftAgainTests {
         #expect(row.amount == "deleted" && row.status.isEmpty && !row.isSent)
     }
 
+    @Test("a deleted booking's row, its place and its spoken label go by the day it was booked for, not a date typed on it",
+          arguments: ["2026-08-20", "2026-11-02"])
+    func theRowSaysTheBookedDay(typed: String) async throws {
+        let world = try await Self.world(movedTo: typed)
+        let booked = try #require(BusinessCalendar.day(forKey: world.record.booking.startDate))
+        let said = try #require(BusinessCalendar.shortDate(booked))
+        let context = ModelContext(world.container)
+        let client = try #require(try context.fetch(FetchDescriptor<Client>()).first)
+        for (number, day) in [(1_131, 1), (1_119, -1)] {
+            let kept = Invoice(client: client, kind: .photography, invoiceDate: BusinessCalendar.day(day, after: booked),
+                               hourlyRate: Self.rate, taxRate: .newYorkCity, createdOn: nil)
+            context.insert(kept)
+            kept.number = Int64(number)
+            kept.recordSendState(.sent(route: .ovationSentIt, at: Self.noon))
+        }
+        try context.save()
+
+        let rows = try world.page().invoices
+        #expect(rows.map(\.number) == ["1131", "draft", "1119"])
+        #expect(rows.first { $0.number == "draft" }?.date == said)
+        #expect(rows.first { $0.number == "draft" }?.draftAgainLabel.hasSuffix(", \(said)") == true)
+
+        _ = try await world.again()
+        #expect(try world.page().invoices.first { $0.deletedBooking == .draftedAgain }?.date == said)
+    }
+
     @Test("once drafted again, the deleted row says so and the new draft is an ordinary row")
     func theRowSaysItWasDraftedAgain() async throws {
         let world = try await Self.world()

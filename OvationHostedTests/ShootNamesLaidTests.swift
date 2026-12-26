@@ -2,6 +2,7 @@ import AppKit
 import SwiftData
 import SwiftUI
 import Testing
+import ViewInspector
 @testable import Ovation
 
 @MainActor
@@ -72,5 +73,17 @@ struct ShootNamesLaidTests {
         let oneLine = try #require(wide.head)
         #expect(head.height == oneLine.height, "the head's summary took a second line")
         #expect(head.maxX <= Self.smallestInvoice, "the head's summary runs past the screen")
+    }
+
+    @Test("with two shoots, each one's name over its times is in the ink the design writes it in")
+    func theNamesAreInInk() throws {
+        let presenter = try Self.twoShoots()
+        let screen = InvoiceScreenView(presenter: presenter, close: {}, setTime: { _, _, _ in })
+        let names = try screen.inspect().findAll(ViewType.Text.self)
+            .filter { (try? $0.string()) == "Autumn Evensong" }
+            .map { try $0.foregroundStyleShapeStyle(Color.self) }
+
+        #expect(names.count == 2, "the name is written \(names.count) times, not over its times and in the table")
+        #expect(names.allSatisfy { $0 == OvationPalette.ink }, "the names are drawn in \(names)")
     }
 }

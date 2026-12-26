@@ -22,20 +22,8 @@ struct EditAndResendSent {
         let resources = try InvoicePDFResources.bundled()
         let world = try CorrectionScreenTests.world(venue: fixture.venue)
         let today = CorrectionScreenTests.today
-
-        let sending = ModelContext(world.container)
-        let invoice = try #require(try sending.fetch(FetchDescriptor<Invoice>()).first)
-        invoice.createdOn = try #require(BusinessCalendar.day(forKey: "2026-08-24"))
-        try #require(invoice.orderedShoots.first).bookingKey = UUID().uuidString
-        let firstPage = try InvoicePDF.render(InvoiceDocument(invoice: invoice, footer: .fixed), resources: resources)
-        let sentOn = try #require(BusinessCalendar.day(forKey: "2026-09-12"))
-        let issued = SentMessage(
-            kind: .invoice, recipients: [Self.recipient], copied: [], sentAt: sentOn.instant, subject: "Invoice \(fixture.number)",
-            gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
-            document: keeping == .bothOpen ? try documents.keep(firstPage) : nil, figures: SentFigures(of: invoice))
-        sending.insert(issued)
-        issued.invoice = invoice
-        try sending.save()
+        let firstPage = try Self.sendFromABooking(
+            world, number: fixture.number, keptIn: keeping == .bothOpen ? documents : nil)
 
         try await world.make(.open)
         let shoot = try #require(try world.corrections().first?.charges.shoots.first)
@@ -62,6 +50,25 @@ struct EditAndResendSent {
     }
 
     private static let recipient = "office@cedarhillyo.example"
+
+    static func sendFromABooking(_ world: CorrectionScreenTests.World, number: String,
+                                 keptIn documents: InvoiceFootAndHistoryViewTests.Documents?) throws -> Data {
+        let sending = ModelContext(world.container)
+        let invoice = try #require(try sending.fetch(FetchDescriptor<Invoice>()).first)
+        invoice.createdOn = try #require(BusinessCalendar.day(forKey: "2026-08-24"))
+        try #require(invoice.orderedShoots.first).bookingKey = UUID().uuidString
+        let page = try InvoicePDF.render(InvoiceDocument(invoice: invoice, footer: .fixed),
+                                         resources: try InvoicePDFResources.bundled())
+        let sentOn = try #require(BusinessCalendar.day(forKey: "2026-09-12"))
+        let issued = SentMessage(
+            kind: .invoice, recipients: [recipient], copied: [], sentAt: sentOn.instant, subject: "Invoice \(number)",
+            gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
+            document: try documents?.keep(page), figures: SentFigures(of: invoice))
+        sending.insert(issued)
+        issued.invoice = invoice
+        try sending.save()
+        return page
+    }
 
     static func readsAsAnySentInvoice(_ view: InvoiceScreenView, _ fixture: EditAndResendFixture,
                                       width: CGFloat) throws -> DesignScoreCheck {

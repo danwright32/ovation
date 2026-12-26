@@ -94,7 +94,10 @@ struct AddingLineRow: View {
         .padding(Self.inset)
         .background(OvationPalette.sunk)
         .padding(.horizontal, columns.side - Self.inset)
-        .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.ruleSoft) }
+        .padding(.bottom, InvoiceScreenView.Column.rule)
+        .overlay(alignment: .bottom) {
+            Divider().overlay(OvationPalette.ruleSoft).padding(.horizontal, columns.side - Self.inset)
+        }
         // ESCAPE NEEDS SOMETHING IN THE ROW TO HOLD FOCUS, and the chooser is a
         // plain button, which a click does not focus on a Mac. So the field is
         // focused when the row appears and again when the list closes, which is
@@ -146,10 +149,10 @@ struct TypeChooser: View {
                     .fill(OvationPalette.faint)
                     .frame(width: 8, height: 5)
             }
-            .typeFace(.row)
+            .typeStacked(.row)
             .foregroundStyle(OvationPalette.soft)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 1)
+            .padding(.horizontal, 8 + 1)
+            .padding(.vertical, 1 + 1)
             .background(face)
         }
         .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: 5)))
@@ -185,7 +188,7 @@ struct TypeChooser: View {
             RoundedRectangle(cornerRadius: 5)
                 .fill(OvationPalette.chrome)
                 .overlay(RoundedRectangle(cornerRadius: 5)
-                    .stroke(OvationPalette.rule, lineWidth: 1))
+                    .strokeBorder(OvationPalette.rule, lineWidth: 1))
         } else {
             RoundedRectangle(cornerRadius: 5).fill(OvationPalette.selection)
         }

@@ -182,8 +182,8 @@ struct InvoiceFootAndHistoryViewTests {
         let date = try #require(laid.date, "the foot reported no date, so nothing was measured")
         let oneLine = Self.unwrapped(DueDateControl(issued: presenter.issued, due: presenter.due,
                                                     choices: presenter.dueChoices))
-        #expect(date.height <= Self.dateLine + 0.5,
-                "the date is \(date.height) points tall where one line of its type is \(Self.dateLine)")
+        #expect(date.height <= oneLine.height + 0.5,
+                "the date is \(date.height) points tall where one line of it is \(oneLine.height)")
         #expect(date.width >= oneLine.width - 0.5,
                 "the date was given \(date.width) points and needs \(oneLine.width)")
         let band = try #require(laid.band, "the foot reported no band")
@@ -742,10 +742,11 @@ struct InvoiceFootAndHistoryViewTests {
         let presenter = Self.present(invoice)
         try #require(presenter.lines.filter { !$0.beneath.isEmpty }.count == 3)
         let size = CGSize(width: 856, height: 700)
-        let rules = try DesignLineTests.marks(in: CGRect(x: 2, y: 150, width: 18, height: 340),
+        let betweenTheWordsAndTheHours = CGRect(x: 538, y: 100, width: 10, height: 390)
+        let rules = try DesignLineTests.marks(in: betweenTheWordsAndTheHours,
                                               of: InvoiceScreenView(presenter: presenter, close: {}), size: size, by: 3)
         let rows = zip(rules.dropFirst(), rules).map { $0.upperBound - $1.upperBound }
-        let designs = OvationType.line.line + 1 + OvationType.lineBeneath.line + 16
+        let designs = OvationType.line.pitch + 1 + OvationType.lineBeneath.pitch + 16 + InvoiceScreenView.Column.rule
         #expect(rows.filter { abs($0 - designs) <= 0.5 }.count == 3,
                 "the rules stand \(rows) apart, and three lines of the design's \(designs) were drawn")
     }

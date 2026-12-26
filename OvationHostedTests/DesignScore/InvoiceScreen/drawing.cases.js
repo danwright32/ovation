@@ -106,7 +106,7 @@ function cases(Drawing) {
 
   const scratch = Drawing.screen({
     client: "No client", scratch: { choose: "Choose", words: ["Choose a kind", "Set the date of the work"] },
-    state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", primary: "Review" },
+    state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", dueBox: true, primary: "Review" },
   });
   same("a draft from scratch has no History and still has Back to the list",
     all(scratch, "hdright")[0].children.map(words), ["Draft", "Back to the list"]);
@@ -134,7 +134,30 @@ function cases(Drawing) {
     footWords(withHistoryOpen(Drawing.of(CORRECTED, "maybe"))), ["It did not go out", "It went out"]);
   const draftBeside = withHistoryOpen(Drawing.of(TIMED, "draft"));
   same("a draft's foot has neither, nor the narrow gap, with the history open",
-    [footWords(draftBeside), footIsNarrow(draftBeside)], [["Review"], false]);
+    [footWords(draftBeside), footIsNarrow(draftBeside)], [["Record a payment", "Review"], false]);
+  same("a draft's Record a payment is drawn quiet, beside Review, and so it is on a draft waiting on its times",
+    [draftBeside, waiting].map((drawn) => [all(drawn, "actsecond").map(words), all(drawn, "invact").map(words)]),
+    [[["Record a payment"], ["Review"]], [["Record a payment"], ["Review"]]]);
+  same("a draft whose deposit covers all of it offers no Record a payment",
+    footWords(Drawing.screen(Drawing.of(Object.assign({}, TIMED, {
+      paid: { on: "28 Sep", method: "Zelle", amount: "544.38" }, owedOnceSent: "0.00",
+    }), "draft"))), ["Review"]);
+  const holding = Drawing.screen(Drawing.of(Object.assign({}, TIMED, {
+    paid: { on: "28 Sep", method: "Zelle", amount: "300.00" }, owedOnceSent: "244.38",
+  }), "draft"));
+  same("a draft holding a deposit reads the payment under the Total and Outstanding beneath it",
+    all(holding, "sline").slice(-3).map((row) => words(row)),
+    ["Total544.38", "Paid 28 Sep by Zelle-300.00", "Outstanding244.38"]);
+  same("the due date has a box only where it can be changed: a draft and a correction being written",
+    ["draft", "waiting", "sent", "maybe", "unanswered"].map((kind) =>
+      [kind, all(Drawing.screen(Drawing.of(CORRECTED, kind)), "duebtn").map(words)]),
+    [["draft", ["12 Sep 2026"]], ["waiting", ["12 Sep 2026"]], ["sent", []], ["maybe", []], ["unanswered", []]]);
+  same("and where it has none the foot still says it, as plain text",
+    ["sent", "maybe", "unanswered"].map((kind) => words(all(Drawing.screen(Drawing.of(CORRECTED, kind)), "invwhen")[0])),
+    ["Dated 29 Aug 2026, due 12 Sep 2026", "Dated 29 Aug 2026, due 12 Sep 2026", "Dated 29 Aug 2026, due 12 Sep 2026"]);
+  same("a time field reads its hour, a colon, its minutes and its half of the day",
+    all(draftBeside, "tsegs").map((field) => field.children.map(words)),
+    [["7", ":", "00", "PM"], ["9", ":", "00", "PM"]]);
 
   const byTheHour = Drawing.screen(Drawing.of(Object.assign({}, CORRECTED, {
     extra: { name: "Gallery prints", amount: "60.00" },
@@ -164,6 +187,23 @@ function cases(Drawing) {
   same("nor does it say anything is outstanding, which the same invoice does once it is sent",
     [moneyRows(Drawing.screen(Drawing.of(OWED, "unanswered"))), moneyRows(Drawing.screen(Drawing.of(OWED, "sent")))],
     [["Subtotal", "Sales tax, 8.875%", "Total"], ["Subtotal", "Sales tax, 8.875%", "Total", "Outstanding"]]);
+
+  const dated = Drawing.datePanel("When the shoot was", "Shoot date", { year: 2026, month: 8, day: 29 });
+  same("a date panel is titled, names its field, and holds the date in parts",
+    [words(all(dated, "calleft")[0].children[0]), words(all(dated, "calleft")[0].children[1]), all(dated, "tseg").map(words)],
+    ["When the shoot was", "Shoot date", ["08", "29", "2026"]]);
+  same("its calendar is headed by the month and picks the day the field holds, and no other",
+    [words(all(dated, "calmonth")[0]), all(dated, "pick").map(words)], ["August 2026", ["29"]]);
+  same("its calendar runs the month's own days in whole weeks, filled from the months either side",
+    [all(dated, "calday").length % 7, all(dated, "calday").filter((day) => !day.className.includes("out")).length,
+     all(dated, "out").map(words)],
+    [0, 31, ["26", "27", "28", "29", "30", "31", "1", "2", "3", "4", "5"]]);
+  const february = Drawing.datePanel("When the shoot was", "Shoot date", { year: 2026, month: 2, day: 1 });
+  same("a month that fills its weeks has no days from either side",
+    [words(all(february, "calmonth")[0]), all(february, "calday").length, all(february, "out").length],
+    ["February 2026", 28, 0]);
+  same("its words are Cancel and Save, under both halves",
+    all(dated, "panelacts").map((acts) => acts.children.map(words)), [["Cancel", "Save"]]);
 
   return { ran, failures };
 }

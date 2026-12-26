@@ -9,30 +9,23 @@ struct NewServiceTypePanel: View {
     let cancel: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 0) {
             Text("A new service type")
-                .typeStyle(.panelTitle)
+                .typeStacked(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
-            Text("Name")
-                .typeFace(.small)
-                .foregroundStyle(OvationPalette.quiet)
-            TextField("", text: $name)
-                .textFieldStyle(.roundedBorder)
-                .font(OvationType.row.font)
-                .accessibilityLabel("Name")
-            Text("What it usually charges, if it has a usual amount")
-                .typeFace(.small)
-                .foregroundStyle(OvationPalette.quiet)
-            TextField("", text: $usual)
-                .textFieldStyle(.roundedBorder)
-                .font(OvationType.figureRow.font)
-                .accessibilityLabel("What it usually charges")
-                .onSubmit(create)
+                .padding(.bottom, 12)
+            label("Name")
+            PanelBox(text: $name, spoken: "Name")
+                .padding(.bottom, 12)
+            label("What it usually charges, if it has a usual amount")
+            PanelBox(text: $usual, spoken: "What it usually charges", submit: create)
+                .padding(.bottom, 12)
             if let refused {
                 Text(refused)
                     .typeFace(.small)
                     .foregroundStyle(OvationPalette.quiet)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.bottom, 12)
             }
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
@@ -40,5 +33,12 @@ struct NewServiceTypePanel: View {
                 PanelButton("Create", .accent, isOff: !InvoiceScreenView.canCreate(name), press: create)
             }
         }
+    }
+
+    private func label(_ words: String) -> some View {
+        Text(words)
+            .typeStacked(.small)
+            .foregroundStyle(OvationPalette.quiet)
+            .padding(.bottom, 3)
     }
 }

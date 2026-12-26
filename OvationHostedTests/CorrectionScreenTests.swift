@@ -1518,13 +1518,11 @@ struct CorrectionScreenTests {
 
     // MARK: a correction Gmail accepted whose charges are not on (ovation#1018)
 
-    /// Invoice 1042 with its shoot corrected to end at nine, the correction accepted
-    /// by Gmail at noon and its apply never saved, and the total the apply gives it.
-    static func acceptedNotApplied(_ world: World) async throws -> Money {
+    static func acceptedNotApplied(_ world: World, document: DocumentReference? = nil) async throws -> Money {
         try await world.make(.open)
         let shoot = try #require(try world.corrections().first?.charges.shoots.first)
         try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
-        return try accepted(world, at: noon)
+        return try accepted(world, at: noon, document: document)
     }
 
     static func accepted(_ world: World, at moment: Date, document: DocumentReference? = nil) throws -> Money {

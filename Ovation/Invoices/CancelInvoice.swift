@@ -157,7 +157,7 @@ struct CancelInvoiceAsking: Equatable {
                     .init(id: Press.keep.rawValue, word: "Keep it", look: .quiet),
                     .init(id: Press.cancel.rawValue, word: "Cancel it", look: .destructive),
                     .init(id: Press.redraft.rawValue, word: "Cancel and redraft", look: .accent),
-                ])
+                ], underTitle: 16)
         case .said(let sentence):
             return AskingPanelContent(
                 title: opensOnARefusalUnderTheQuestion ? CancelInvoice.question(number: number) : nil,

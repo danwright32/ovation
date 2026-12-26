@@ -79,7 +79,8 @@ struct InvoicePanelTests {
                     title: "Delete test invoice 1042?",
                     says: "It and its sent email record are removed for good.",
                     actions: [.init(id: "keep", word: "Keep it", look: .quiet),
-                              .init(id: "delete", word: "Delete it", look: .destructive)]),
+                              .init(id: "delete", word: "Delete it", look: .destructive)],
+                    underTitle: 16),
                 press: { _ in }, escape: close)))
         case .sends:
             let fixture = try WhichSendWentDesignScoreTests.fixture()

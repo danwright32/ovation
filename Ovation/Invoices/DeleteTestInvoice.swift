@@ -132,7 +132,7 @@ struct DeleteTestInvoiceAsking: Equatable {
                 actions: [
                     .init(id: Press.keep.rawValue, word: "Keep it", look: .quiet),
                     .init(id: Press.delete.rawValue, word: "Delete it", look: .destructive),
-                ])
+                ], underTitle: 16)
         case .said(let sentence):
             return AskingPanelContent(
                 title: nil, says: sentence,
