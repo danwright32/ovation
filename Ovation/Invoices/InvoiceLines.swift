@@ -100,8 +100,8 @@ struct InvoiceLineRow: View {
 }
 
 extension View {
-    func standsOnARule() -> some View {
-        padding(.bottom, InvoiceScreenView.Column.rule)
-            .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.ruleSoft) }
+    func standsOnARule(_ ink: Color = OvationPalette.ruleSoft, unless isLast: Bool = false) -> some View {
+        padding(.bottom, isLast ? 0 : InvoiceScreenView.Column.rule)
+            .overlay(alignment: .bottom) { if !isLast { Divider().overlay(ink) } }
     }
 }

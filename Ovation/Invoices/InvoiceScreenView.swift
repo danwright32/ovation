@@ -713,9 +713,6 @@ struct InvoiceScreenView: View {
 
     // MARK: the history (ovation#556)
 
-    /// THE WIDTH IS 300, DAN'S (PRD 51d), and the CONTENT is held at that width while
-    /// the pane's own width slides, so the text does not squash and re-wrap on every
-    /// frame of the slide, which is the design record's `.hpane > *` rule.
     private func historyPane(_ history: HistoryControls, covering: Bool) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("History")
@@ -727,7 +724,7 @@ struct InvoiceScreenView: View {
                 .padding(.top, 13)
                 .padding(.bottom, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
+                .standsOnARule(OvationPalette.rule)
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     let entries = presenter.history.entries
@@ -739,8 +736,6 @@ struct InvoiceScreenView: View {
                                    marked: history.marked.contains(entry.id),
                                    last: index == entries.count - 1)
                     }
-                    // WHAT WAS NEVER RECORDED IS SAID, quietly, beneath what was,
-                    // rather than guessed at (L192).
                     ForEach(presenter.history.unrecorded, id: \.self) { missing in
                         Text(missing)
                             .typeFace(.note)
@@ -754,6 +749,7 @@ struct InvoiceScreenView: View {
             }
         }
         .frame(width: Self.historyWidth, alignment: .topLeading)
+        .padding(.leading, Column.rule)
         .frame(maxHeight: .infinity, alignment: .top)
         .frame(width: history.isOpen ? Self.historyWidth : 0, alignment: .leading)
         .clipped()
@@ -761,16 +757,9 @@ struct InvoiceScreenView: View {
         .overlay(alignment: .leading) {
             if history.isOpen { Rectangle().fill(OvationPalette.rule).frame(width: 1) }
         }
-        // LYING OVER THE INVOICE IT CASTS A SHADOW, the round's own (ovation#597), so it
-        // reads as a pane above the page rather than the page ending there. Pushing,
-        // it sits beside the invoice and casts none. COMPOSITED FIRST, so the shadow
-        // is the pane's outline: without it every row with a background of its own,
-        // the payment just recorded among them, cast one of its own inside the pane.
         .compositingGroup()
         .shadow(color: covering && history.isOpen ? OvationPalette.coverShadow : .clear,
                 radius: 13, x: -10, y: 0)
-        // CLOSED IS GONE for a screen reader too, not a list read out from behind
-        // a pane nobody can see.
         .accessibilityHidden(!history.isOpen)
         .accessibilityIdentifier(Self.historyPaneID)
     }
@@ -796,17 +785,6 @@ struct InvoiceScreenView: View {
         }
     }
 
-    /// One entry: when, in the figures face, and what was done with the detail
-    /// beneath it (the design record's `.hev`).
-    ///
-    /// A SEND CARRIES ONE MORE LINE (ovation#949, PRD 11j): Open PDF under who it
-    /// went to, or the sentence that stands in its place. A press that opened
-    /// nothing says why and keeps a control under the sentence, Try again, so the
-    /// way back is where the fault is said.
-    ///
-    /// THE ENTRY IS ONE ELEMENT TO A SCREEN READER AND OPEN PDF IS ANOTHER. An
-    /// element said as one sentence swallows any button inside it, so the control
-    /// sits outside the words it belongs to.
     private func historyRow(_ entry: InvoiceHistory.Entry, pdf: InvoiceHistory.PDFLine?,
                             open: ((InvoiceHistory.Entry) -> Void)?,
                             marked: Bool, last: Bool) -> some View {
@@ -816,13 +794,13 @@ struct InvoiceScreenView: View {
                 .monospacedDigit()
                 .foregroundStyle(OvationPalette.faint)
                 .frame(width: 74, alignment: .leading)
-                // Said with the entry's own sentence, below.
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 3) {
-                VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
                     Text(entry.what)
                         .typeFace(.body)
                         .foregroundStyle(OvationPalette.ink)
+                        .frame(minHeight: OvationType.base.pitch)
                     ForEach([entry.more, entry.was].compactMap { $0 }, id: \.self) { quiet in
                         Text(quiet)
                             .typeFace(.note)
@@ -831,7 +809,7 @@ struct InvoiceScreenView: View {
                     }
                     if let pdf, let said = pdf.said {
                         pdfSaid(said, isAFault: pdf.isARefusal)
-                            .padding(.top, 2)
+                            .padding(.top, Self.abovePDFLine)
                     }
                 }
                 .accessibilityElement(children: .combine)
@@ -842,22 +820,20 @@ struct InvoiceScreenView: View {
                                notYet: Self.nothingOpensAFile,
                                spoken: InvoiceHistory.spokenOpenPDF(entry, again: pdf != .openPDF),
                                treatment: .heldBack)
+                        .frame(minHeight: OvationType.base.pitch)
+                        .padding(.top, Self.abovePDFLine)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 9)
+        .standsOnARule(unless: last)
         .background(marked ? OvationPalette.selection : Color.clear)
-        .overlay(alignment: .bottom) {
-            if !last { Divider().overlay(OvationPalette.ruleSoft) }
-        }
     }
 
-    /// What stands where Open PDF would be. That no PDF was kept, and that one is
-    /// being opened, are the entry's quiet detail (the design's `.hmore`); a kept
-    /// PDF that cannot be opened is said in the face a refusal is said in
-    /// everywhere on this screen (`.hpdfsaid`).
+    private static let abovePDFLine: CGFloat = 3
+
     private func pdfSaid(_ sentence: String, isAFault: Bool) -> some View {
         Text(sentence)
             .typeFace(isAFault ? .pdfRefusal : .note)
