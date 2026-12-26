@@ -90,16 +90,7 @@ private struct ReviewSamplesPresentation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // FLOATING, as every sheet does (PRD 48a, ovation#547).
-            .overlay {
-                if let sample = command.showing {
-                    FloatingSheet(below: ShellView.titleBarHeight, dim: .deep, reach: .container,
-                                  place: .centered, lift: .sheet, escape: { command.close() }) {
-                        sheet(for: sample)
-                    }
-                    .ignoresSafeArea(.container, edges: .top)
-                }
-            }
+            .overlay { if let sample = command.showing { sheet(for: sample) } }
             .alert("Review is not offered for this one",
                    isPresented: Binding(get: { command.refused != nil },
                                         set: { if !$0 { command.close() } })) {
@@ -111,17 +102,19 @@ private struct ReviewSamplesPresentation: ViewModifier {
 
     @ViewBuilder
     private func sheet(for sample: ReviewSample) -> some View {
-        // A SAMPLE THAT CANNOT BE BUILT SAYS SO. It is Debug only, and a blank
-        // sheet would read as a sheet still loading (L10).
         if let presenter = try? ReviewSampleWorld.presenter(for: sample) {
-            ReviewSheet(presenter: presenter, close: { command.close() })
+            ReviewOverWindow(presenter: presenter, close: { command.close() })
         } else {
-            VStack(spacing: 12) {
-                Text("This sample could not be built, so there is nothing to show.")
-                Button("Close") { command.close() }
+            FloatingSheet(below: ShellView.titleBarHeight, dim: .deep, reach: .container,
+                          place: .centered, lift: .sheet, escape: { command.close() }) {
+                VStack(spacing: 12) {
+                    Text("This sample could not be built, so there is nothing to show.")
+                    Button("Close") { command.close() }
+                }
+                .padding(24)
+                .frame(width: 420)
             }
-            .padding(24)
-            .frame(width: 420)
+            .ignoresSafeArea(.container, edges: .top)
         }
     }
 }

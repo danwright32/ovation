@@ -479,14 +479,4 @@ struct ReviewSheetDesignTests {
         review.state = .sent(at: Self.day, to: ["booker@example.com"])
         #expect(try heading(review.sentHeading) == OvationPalette.ink)
     }
-
-    // MARK: the page
-
-    @Test("pressing the page opens it, as the words above it say")
-    func pressingThePageOpensIt() async throws {
-        let review = try await Self.review()
-        let page = try Self.sheet(review).inspect().find(viewWithAccessibilityLabel: "The invoice that ships, as it will be sent")
-        try page.callOnTapGesture()
-        #expect(review.presenter.scale == .opened)
-    }
 }

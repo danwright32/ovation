@@ -19,7 +19,7 @@ struct ReviewFoot: View {
                     Task { await review.send() }
                 }
                     .buttonStyle(FilledButton())
-                    .keyboardShortcut(review.copyTo.typed == nil ? KeyboardShortcut.defaultAction : nil)
+                    .keyboardShortcut(review.returnSends ? KeyboardShortcut.defaultAction : nil)
                     .disabled(review.whySendIsWaiting != nil)
                     .help(review.whySendIsWaiting ?? "")
                     .padding(.trailing, Self.inset)

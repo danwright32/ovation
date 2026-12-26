@@ -61,17 +61,8 @@ struct ReviewSheetShotTests {
         var written: [String] = []
         for shot in Shot.all {
             let presenter = try ReviewSampleWorld.presenter(for: shot.sample)
-            // THE PAGE IS DRAWN BEFORE THE PICTURE IS TAKEN. The sheet loads it when
-            // it appears, and a window that is never ordered front does not appear,
-            // so relying on that produced eight pictures of an empty page area
-            // (measured 2026-09-16). The state is reached the way a person reaches
-            // it, through the presenter, rather than by setting a field.
             let page = InvoicePage()
-            if shot.opened {
-                try presenter.open(on: page)
-            } else {
-                try presenter.show(on: page)
-            }
+            try presenter.show(on: page)
             let sheet = ReviewSheet(presenter: presenter, page: page, close: {})
                 .environment(\.colorScheme, shot.scheme)
             let url = directory.appending(path: shot.fileName)
@@ -128,6 +119,29 @@ struct ReviewSheetShotTests {
         }
         #expect(written == 4)
         print("REVIEW FLOATING SHOTS: wrote \(written) file(s) to \(directory.path)")
+    }
+
+    @Test("the opened page is captured over the whole window at three sizes, or it says it captured nothing")
+    func captureTheOpenedPage() throws {
+        guard let directory = Self.outputDirectory else {
+            print("OPENED PAGE SHOTS: no TEST_RUNNER_OVATION_SHOT_DIR, so nothing was captured.")
+            return
+        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        for size in [CGSize(width: 868, height: 620), CGSize(width: 1064, height: 621), CGSize(width: 1180, height: 820)] {
+            let presenter = try ReviewSampleWorld.presenter(for: .ordinary)
+            let page = InvoicePage()
+            try presenter.show(on: page)
+            try presenter.openPage()
+            let shell = ShellView(shell: ShellPresenter(selected: .invoices, rosterHasWork: { false }),
+                                  roster: RosterPresenter(clients: [], write: { _, _ in }),
+                                  problems: ProblemsStore(journal: InMemoryProblemsJournal()),
+                                  now: { Date(timeIntervalSince1970: 1_790_000_000) })
+                .overlay { ReviewOverWindow(presenter: presenter, page: page, close: {}) }
+            try OffscreenShot.capture(shell, size: size, scheme: .light, onlyTheFrontPage: true,
+                                      to: directory.appending(path: "opened-\(Int(size.width)).png"))
+        }
+        print("OPENED PAGE SHOTS: wrote 3 file(s) to \(directory.path)")
     }
 
     // MARK: the send (ovation#42)
@@ -336,7 +350,6 @@ struct ReviewSheetShotTests {
     private struct Shot {
         let sample: ReviewSample
         let scheme: ColorScheme
-        let opened: Bool
         let size: CGSize
         let fileName: String
 
@@ -344,17 +357,15 @@ struct ReviewSheetShotTests {
         /// (L606). The window sizes are Dan's smallest (1352 by 878) and a wide one.
         /// One theme, for the reason in the header.
         static let all: [Shot] = [
-            Shot(sample: .ordinary, scheme: .light, opened: false,
+            Shot(sample: .ordinary, scheme: .light,
                  size: CGSize(width: 1352, height: 878), fileName: "01-ordinary-light.png"),
-            Shot(sample: .ordinary, scheme: .light, opened: true,
-                 size: CGSize(width: 1680, height: 1050), fileName: "03-page-opened-light.png"),
-            Shot(sample: .pastDue, scheme: .light, opened: false,
+            Shot(sample: .pastDue, scheme: .light,
                  size: CGSize(width: 1352, height: 878), fileName: "04-past-due-light.png"),
-            Shot(sample: .dueSoon, scheme: .light, opened: false,
+            Shot(sample: .dueSoon, scheme: .light,
                  size: CGSize(width: 1352, height: 878), fileName: "05-due-soon-light.png"),
-            Shot(sample: .genuineOverride, scheme: .light, opened: false,
+            Shot(sample: .genuineOverride, scheme: .light,
                  size: CGSize(width: 1352, height: 878), fileName: "07-override-light.png"),
-            Shot(sample: .nowhereToSend, scheme: .light, opened: false,
+            Shot(sample: .nowhereToSend, scheme: .light,
                  size: CGSize(width: 1352, height: 878), fileName: "08-nowhere-to-send-light.png"),
         ]
     }

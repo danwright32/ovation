@@ -17,27 +17,24 @@
 import CoreGraphics
 import Foundation
 
-/// The two sizes the review sheet shows the page at (PRD 52): fitted beside the recipients,
-/// and opened to read.
 enum InvoicePageScale: Equatable, Sendable {
-    /// 47% of the page's width, 380 points of 612.
     case fitted
-    /// 81%, opened to read.
     case opened
 
-    /// The factor the page's points are drawn at.
     var factor: CGFloat {
         switch self {
         case .fitted: return 0.621
         case .opened: return 1.08
         }
     }
+
+    var width: CGFloat { (612 * factor).rounded() }
+    var height: CGFloat { width * 1.294 }
 }
 
-/// Anything that shows the rendered page. It is handed bytes and never renders anything.
 @MainActor
 protocol InvoicePageSink: AnyObject {
-    func display(_ bytes: Data, at scale: InvoicePageScale)
+    func display(_ bytes: Data)
 }
 
 /// The one render: its bytes, their hash, and a fingerprint of what the page says.
@@ -67,7 +64,6 @@ final class ReviewSession {
     private let document: InvoiceDocument
     private let resources: InvoicePDFResources
     private var outcome: Result<RenderedInvoice, Error>?
-    private var scale: InvoicePageScale = .fitted
 
     /// How many times this session has rendered. At most one, by construction; read by the
     /// tests that hold it to that.
@@ -92,15 +88,8 @@ final class ReviewSession {
         return try made.get()
     }
 
-    /// Hands the page to `page` at the current scale.
     func show(on page: InvoicePageSink) throws {
-        page.display(try rendered().bytes, at: scale)
-    }
-
-    /// Changes the scale and shows the page again, from the same render.
-    func zoom(to newScale: InvoicePageScale, on page: InvoicePageSink) throws {
-        scale = newScale
-        try show(on: page)
+        page.display(try rendered().bytes)
     }
 
     /// The bytes the send attaches: the same object every page view was handed.

@@ -87,7 +87,7 @@ enum OffscreenShot {
     @discardableResult
     static func capture(_ view: some View, size: CGSize, scheme: ColorScheme,
                         pixelsToAPoint: CGFloat? = nil, scrollBars: NSScroller.Style? = nil,
-                        to url: URL) throws -> Capture {
+                        onlyTheFrontPage: Bool = false, to url: URL) throws -> Capture {
         let framed = ZStack {
             Color(nsColor: .windowBackgroundColor)
             view
@@ -112,7 +112,7 @@ enum OffscreenShot {
             throw Failure.nothingToDraw
         }
         content.cacheDisplay(in: content.bounds, to: bitmap)
-        let pages = substitutePages(in: content, on: bitmap)
+        let pages = substitutePages(in: content, onlyTheFront: onlyTheFrontPage, on: bitmap)
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             throw Failure.couldNotEncode
         }
@@ -150,8 +150,9 @@ enum OffscreenShot {
     /// MARKED, because a substitute that looks like the real thing is the camera
     /// lying (L472): a magenta border round the area and a magenta band across its
     /// foot, in a colour the app uses nowhere, carrying the sentence above.
-    private static func substitutePages(in content: NSView, on bitmap: NSBitmapImageRep) -> [CGRect] {
-        let views = pdfViews(in: content)
+    private static func substitutePages(in content: NSView, onlyTheFront: Bool, on bitmap: NSBitmapImageRep) -> [CGRect] {
+        let every = pdfViews(in: content)
+        let views = onlyTheFront ? every.suffix(1) : every[...]
         guard !views.isEmpty, content.bounds.width > 0,
               let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return [] }
         let scale = CGFloat(bitmap.pixelsWide) / content.bounds.width

@@ -213,9 +213,10 @@ struct HostedWindowsTests {
                     for (index, sample) in samples.enumerated() {
                         let presenter = try ReviewSampleWorld.presenter(for: sample)
                         let page = InvoicePage()
-                        if index == 1 { try presenter.open(on: page) } else { try presenter.show(on: page) }
+                        try presenter.show(on: page)
+                        if index == 1 { try presenter.openPage() }
                         let shot = try OffscreenShot.capture(
-                            ReviewSheet(presenter: presenter, page: page, close: {}),
+                            ReviewOverWindow(presenter: presenter, page: page, close: {}),
                             size: index == 1 ? CGSize(width: 1680, height: 1050) : CGSize(width: 1352, height: 878),
                             scheme: .light, to: picture)
                         try #require(!shot.substitutedPages.isEmpty || sample == .nowhereToSend,

@@ -1,17 +1,5 @@
-import CoreGraphics
 import Foundation
 
-/// What the review sheet says, decided here rather than in a view (ovation#318).
-///
-/// PRD 52a to 52c. The sheet is the only place Dan sees what ships before it ships
-/// (L64), so every choice on it is a value a test can read: which recipients are
-/// drawn, whether anybody was passed over, how large the page is. A decision made
-/// inside a view body can only be checked by rendering it, and the states that
-/// matter here are the ones no ordinary fixture produces.
-///
-/// IT RENDERS NOTHING AND DECIDES NOTHING ABOUT THE PAGE'S CONTENT. The one render
-/// belongs to `ReviewSession`, which is what makes the preview the attachment (PRD
-/// 10c); this asks it for the bytes and asks for them again at another scale.
 @MainActor
 @Observable
 final class ReviewSheetPresenter {
@@ -30,9 +18,7 @@ final class ReviewSheetPresenter {
     /// in front of the invoice's number.
     private let isCorrection: Bool
 
-    /// How large the page is drawn. It starts fitted: the page is taller than the
-    /// sheet's visible area, and 47% is what fits (PRD 52b).
-    private(set) var scale: InvoicePageScale = .fitted
+    private(set) var openedPage: Data?
 
     init(session: ReviewSession, document: InvoiceDocument, client: Client,
          dueDate: BusinessDate?, isCorrection: Bool = false, now: @escaping () -> Date) {
@@ -57,19 +43,6 @@ final class ReviewSheetPresenter {
 
     // MARK: the page
 
-    /// The width the page is drawn at, in points, DERIVED from the page's own size
-    /// rather than written down beside it: a review screen may not re-typeset the
-    /// page to fit a column, so the only thing that changes is how large it is
-    /// (PRD 52b, 10c).
-    /// CGFloat, NOT Double, and that is the app's rule rather than a preference:
-    /// floating point is forbidden on the money path and CGFloat is deliberately
-    /// exempt as a LAYOUT quantity (scripts/check-forbidden-constructs.sh). A page
-    /// width is layout.
-    var pageWidth: CGFloat { (Self.pagePoints * CGFloat(scale.factor)).rounded() }
-
-    /// A US Letter page, which is what InvoicePDF draws.
-    private static let pagePoints: CGFloat = 612
-
     /// How many times the session has rendered, for the tests that hold this to one
     /// render however many times the page is shown (PRD 10c).
     var renderCount: Int { session.renderCount }
@@ -86,16 +59,9 @@ final class ReviewSheetPresenter {
         try session.show(on: page)
     }
 
-    /// PRD 52b: the way to open the page is visible at rest and sits above it.
-    func open(on page: InvoicePageSink) throws {
-        scale = .opened
-        try session.zoom(to: .opened, on: page)
-    }
+    func openPage() throws { openedPage = try session.rendered().bytes }
 
-    func close(on page: InvoicePageSink) throws {
-        scale = .fitted
-        try session.zoom(to: .fitted, on: page)
-    }
+    func closePage() { openedPage = nil }
 
     // MARK: the band about the due date (PRD 7, 52e, 52h)
 

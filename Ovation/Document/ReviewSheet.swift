@@ -113,8 +113,8 @@ struct ReviewSheet: View {
 
     private var stage: some View {
         VStack(alignment: .center, spacing: 10) {
-            Button(action: togglePage) {
-                Text(openLabel)
+            Button(action: openPage) {
+                Text("Press the page to read it at full size")
                     .typeFace(.note)
                     .foregroundStyle(OvationPalette.quiet)
             }
@@ -128,14 +128,8 @@ struct ReviewSheet: View {
                     .padding(.horizontal, 24)
             } else {
                 ScrollView {
-                    InvoicePageView(page: page)
-                        .frame(width: presenter.pageWidth, height: presenter.pageWidth * 1.294)
-                        .overlay { Color.clear.contentShape(Rectangle()) }
-                        .onTapGesture(perform: togglePage)
-                        .pointerStyle(presenter.scale == .fitted ? .zoomIn : .zoomOut)
-                        .accessibilityLabel("The invoice that ships, as it will be sent")
-                        .background { PageShadow() }
-                        .overlay { Rectangle().strokeBorder(OvationPalette.rule, lineWidth: 1).allowsHitTesting(false) }
+                    InvoicePaper(bytes: page.bytes, scale: .fitted, press: openPage)
+                        .pointerStyle(.zoomIn)
                         .frame(maxWidth: .infinity)
                         .padding(.bottom, 18)
                 }
@@ -147,12 +141,6 @@ struct ReviewSheet: View {
         .background(OvationPalette.sunk)
         .padding(.trailing, 1)
         .background(OvationPalette.rule)
-    }
-
-    private var openLabel: String {
-        presenter.scale == .fitted
-            ? "Press the page to read it at full size"
-            : "Press the page to read it at the size it fits"
     }
 
     private var rail: some View {
@@ -200,13 +188,9 @@ struct ReviewSheet: View {
         }
     }
 
-    private func togglePage() {
+    private func openPage() {
         do {
-            if presenter.scale == .fitted {
-                try presenter.open(on: page)
-            } else {
-                try presenter.close(on: page)
-            }
+            try presenter.openPage()
             failure = nil
         } catch {
             failure = "This invoice could not be drawn, so there is nothing to review yet."
@@ -233,6 +217,30 @@ private struct SheetBand: ViewModifier {
     }
 }
 
+struct InvoicePaper: View {
+    let bytes: Data?
+    let scale: InvoicePageScale
+    var press: (() -> Void)?
+
+    var body: some View {
+        InvoicePageView(bytes: bytes, scale: scale)
+            .allowsHitTesting(false)
+            .frame(width: scale.width, height: scale.height)
+            .overlay {
+                if let press {
+                    Button(action: press) { Color.clear }
+                        .buttonStyle(WholeTarget())
+                        .accessibilityHidden(true)
+                } else {
+                    Color.clear.contentShape(Rectangle())
+                }
+            }
+            .accessibilityLabel("The invoice that ships, as it will be sent")
+            .background { PageShadow() }
+            .overlay { Rectangle().strokeBorder(OvationPalette.rule, lineWidth: 1).allowsHitTesting(false) }
+    }
+}
+
 private struct PageShadow: View {
     var body: some View {
         Rectangle().fill(.white)
@@ -241,37 +249,31 @@ private struct PageShadow: View {
     }
 }
 
-/// What the sheet hands the render to. It holds bytes and a scale and nothing else,
-/// so the view above it can be driven by a test without a window (L52).
 @MainActor
 @Observable
 final class InvoicePage: InvoicePageSink {
     private(set) var bytes: Data?
-    private(set) var scale: InvoicePageScale = .fitted
 
-    func display(_ bytes: Data, at scale: InvoicePageScale) {
-        self.bytes = bytes
-        self.scale = scale
-    }
+    func display(_ bytes: Data) { self.bytes = bytes }
 }
 
-/// PDFKit shows the page. It is handed the bytes and a scale and reads neither the
-/// invoice nor the store.
 private struct InvoicePageView: NSViewRepresentable {
-    let page: InvoicePage
+    let bytes: Data?
+    let scale: InvoicePageScale
 
     func makeNSView(context: Context) -> PDFView {
         let view = PDFView()
         view.autoScales = false
         view.displayMode = .singlePageContinuous
+        view.displaysPageBreaks = false
         view.backgroundColor = .clear
         return view
     }
 
     func updateNSView(_ view: PDFView, context: Context) {
-        if let bytes = page.bytes, view.document?.dataRepresentation() != bytes {
+        if let bytes, view.document?.dataRepresentation() != bytes {
             view.document = PDFDocument(data: bytes)
         }
-        view.scaleFactor = page.scale.factor
+        view.scaleFactor = scale.factor
     }
 }
