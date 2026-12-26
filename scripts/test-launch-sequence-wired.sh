@@ -173,7 +173,8 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { SettingsView(backups: BackupSettingsPresenter()) }
         Window("x", id: "x") {
-            RootView(signIn: sentFolderCheck?.signIn)
+            RootView(signIn: sentFolderCheck?.signIn,
+                     loadSignature: { _ in await sentFolderCheck?.lookIfSignedInSince() })
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -235,7 +236,8 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { SettingsView(backups: BackupSettingsPresenter()) }
         Window("x", id: "x") {
-            RootView(signIn: sentFolderCheck?.signIn)
+            RootView(signIn: sentFolderCheck?.signIn,
+                     loadSignature: { _ in await sentFolderCheck?.lookIfSignedInSince() })
                 .task {
                     if let storeURL = StoreLocation.liveStoreURL() {
                         var sequence = StoreLaunchSequence(storeURL: storeURL, problems: store)
@@ -262,7 +264,8 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { SettingsView(backups: BackupSettingsPresenter()) }
         Window("x", id: "x") {
-            RootView(signIn: sentFolderCheck?.signIn)
+            RootView(signIn: sentFolderCheck?.signIn,
+                     loadSignature: { _ in await sentFolderCheck?.lookIfSignedInSince() })
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -301,7 +304,8 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { SettingsView(backups: BackupSettingsPresenter()) }
         Window("x", id: "x") {
-            RootView(signIn: sentFolderCheck?.signIn)
+            RootView(signIn: sentFolderCheck?.signIn,
+                     loadSignature: { _ in await sentFolderCheck?.lookIfSignedInSince() })
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -400,7 +404,8 @@ struct OvationApp: App {
     }
     var body: some Scene {
         Window("x", id: "x") {
-            RootView(signIn: sentFolderCheck?.signIn)
+            RootView(signIn: sentFolderCheck?.signIn,
+                     loadSignature: { _ in await sentFolderCheck?.lookIfSignedInSince() })
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -437,7 +442,8 @@ struct OvationApp: App {
     var body: some Scene {
         Settings { Text("nothing here") }
         Window("x", id: "x") {
-            RootView(signIn: sentFolderCheck?.signIn)
+            RootView(signIn: sentFolderCheck?.signIn,
+                     loadSignature: { _ in await sentFolderCheck?.lookIfSignedInSince() })
                 .task {
                     guard !hasLaunched else { return }
                     hasLaunched = true
@@ -475,11 +481,11 @@ sed 's/^\( *\)check.start()$/\1\/\/ check.start() runs from somewhere else/' "${
     > "${WORK}/started-in-a-comment.swift"
 check "a start written only in a comment does not count" 8 \
     "$(run_on "${WORK}/started-in-a-comment.swift")"
-sed 's/RootView(signIn: sentFolderCheck?.signIn)/RootView(signIn: nil)/' "${WORK}/task-guarded.swift" \
+sed 's/RootView(signIn: sentFolderCheck?.signIn/RootView(signIn: nil/' "${WORK}/task-guarded.swift" \
     > "${WORK}/window-given-no-sign-in.swift"
 check "an entry point that hands the window no sign in is refused" 9 \
     "$(run_on "${WORK}/window-given-no-sign-in.swift")"
-sed 's/RootView(signIn: sentFolderCheck?.signIn)/RootView(signIn: other?.signIn)/' "${WORK}/task-guarded.swift" \
+sed 's/RootView(signIn: sentFolderCheck?.signIn/RootView(signIn: other?.signIn/' "${WORK}/task-guarded.swift" \
     > "${WORK}/window-given-another-sign-in.swift"
 check "another object's sign in does not answer for it" 9 \
     "$(run_on "${WORK}/window-given-another-sign-in.swift")"
@@ -490,10 +496,17 @@ sed -e 's/let check = SentFolderCheck(/sentFolderCheck = SentFolderCheck(/' -e '
     -e 's/^\( *\)check.start()$/\1sentFolderCheck?.start()/' "${WORK}/task-guarded.swift" > "${WORK}/kept-as-it-is-built.swift"
 check "a check kept under its own name as it is built hands on its sign in" 0 \
     "$(run_on "${WORK}/kept-as-it-is-built.swift")"
-sed 's/RootView(signIn: sentFolderCheck?.signIn)/Footer(signIn: sentFolderCheck?.signIn); RootView(signIn: nil)/' \
+sed 's/RootView(signIn: sentFolderCheck?.signIn/Footer(signIn: sentFolderCheck?.signIn); RootView(signIn: nil/' \
     "${WORK}/task-guarded.swift" > "${WORK}/another-view-given-the-sign-in.swift"
 check "the sign in handed to another view does not answer for the window" 9 \
     "$(run_on "${WORK}/another-view-given-the-sign-in.swift")"
+sed 's/await sentFolderCheck?.lookIfSignedInSince()/nil/' "${WORK}/task-guarded.swift" > "${WORK}/review-sign-in-starts-no-look.swift"
+check "a sign in from the review sheet that starts no look is refused" 10 \
+    "$(run_on "${WORK}/review-sign-in-starts-no-look.swift")"
+sed 's/await sentFolderCheck?.lookIfSignedInSince()/await other?.lookIfSignedInSince()/' "${WORK}/task-guarded.swift" \
+    > "${WORK}/review-sign-in-asks-another.swift"
+check "another object's look does not answer for it" 10 \
+    "$(run_on "${WORK}/review-sign-in-asks-another.swift")"
 
 echo "launch sequence wiring tests: ${PASSED} passed, ${FAILED} failed"
 [[ "${FAILED}" -eq 0 ]]
