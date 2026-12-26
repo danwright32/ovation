@@ -479,6 +479,13 @@ sed 's/RootView(signIn: sentFolderCheck?.signIn)/RootView(signIn: nil)/' "${WORK
     > "${WORK}/window-given-no-sign-in.swift"
 check "an entry point that hands the window no sign in is refused" 9 \
     "$(run_on "${WORK}/window-given-no-sign-in.swift")"
+sed 's/RootView(signIn: sentFolderCheck?.signIn)/RootView(signIn: other?.signIn)/' "${WORK}/task-guarded.swift" \
+    > "${WORK}/window-given-another-sign-in.swift"
+check "another object's sign in does not answer for it" 9 \
+    "$(run_on "${WORK}/window-given-another-sign-in.swift")"
+sed '/^ *sentFolderCheck = check$/d' "${WORK}/task-guarded.swift" > "${WORK}/sent-folder-check-not-kept.swift"
+check "a sign in read from where the built check was never kept is refused" 9 \
+    "$(run_on "${WORK}/sent-folder-check-not-kept.swift")"
 
 echo "launch sequence wiring tests: ${PASSED} passed, ${FAILED} failed"
 [[ "${FAILED}" -eq 0 ]]

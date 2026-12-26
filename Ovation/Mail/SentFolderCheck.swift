@@ -135,11 +135,6 @@ final class SentFolderCheck {
             let mails = (firstSends ?? []).map(\.mail) + corrections.map(\.mail) + resends.map(\.mail)
             return mails.filter { hasPassed($0.kind) }
         }
-
-        @MainActor
-        func holdsAnEmailALookCanRunFor(ofAKindThat hasPassed: @MainActor (SentMatchKind) -> Bool) -> Bool {
-            emails(ofAKindThat: hasPassed).contains { !$0.unidentifiedNearby }
-        }
     }
 
     private func readWhatWaits() async -> Waiting {
@@ -162,7 +157,13 @@ final class SentFolderCheck {
     }
 
     private func noLookCanRun(for waiting: Waiting) -> Bool {
-        waiting.unread.isEmpty && !waiting.holdsAnEmailALookCanRunFor(ofAKindThat: hasPassed)
+        waiting.unread.isEmpty && !aLookCanRun(for: waiting)
+    }
+
+    private func aLookCanRun(for waiting: Waiting) -> Bool {
+        waiting.emails(ofAKindThat: hasPassed).contains {
+            !$0.unidentifiedNearby && Self.hasEnded(begunAt: $0.begunAt, now: now(), launchedAt: launchedAt)
+        }
     }
 
     private func lookOnce() async {
@@ -358,7 +359,7 @@ final class SentFolderCheck {
             say(.gmailCouldNotBeRead, nil, resolvedBecause: "the Gmail sign in could not be set up")
         case .notSignedIn:
             say(.gmailNotReached, nil, resolvedBecause: "Ovation is no longer signed in to Gmail")
-            guard waiting.holdsAnEmailALookCanRunFor(ofAKindThat: hasPassed) else { return }
+            guard aLookCanRun(for: waiting) else { return }
             say(.gmailCouldNotBeRead, nil, resolvedBecause: "Ovation is no longer signed in to Gmail")
             if !saysItIsSignedOut { signIn.entryWasRaisedAfresh() }
             say(.signedOutOfGmail, Self.signedOutSentence, resolvedBecause: "")

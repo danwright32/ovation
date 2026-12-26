@@ -144,7 +144,7 @@ def closure_bodies(code, label):
 # in the one file no test compiles. The object built must be the one started:
 # another object's `.start()` does not answer for it.
 BUILDS_THE_SENT_FOLDER_CHECK = re.compile(r"\b(\w+)\s*=\s*SentFolderCheck\s*\(")
-HANDS_ON_THE_SIGN_IN = re.compile(r"\bsignIn:\s*\w+\??\.signIn\b")
+HANDS_ON_THE_SIGN_IN = re.compile(r"\bsignIn:\s*(\w+)\??\.signIn\b")
 OFFERS_SETTINGS = re.compile(r"\bSettings\s*\{")
 OFFERS_THE_BACKUP_PANE = re.compile(r"\bBackupSettingsPresenter\s*\(")
 
@@ -249,7 +249,9 @@ def main():
                 "directly, so they pass while the app never reads Gmail again at all "
                 "(ovation#45)." % ENTRY)
 
-    if not HANDS_ON_THE_SIGN_IN.search(code):
+    kept = {keeper for name in built
+            for keeper in re.findall(r"\b(\w+)\s*=\s*%s\b(?!\s*[.(?])" % re.escape(name), code)}
+    if not kept & set(HANDS_ON_THE_SIGN_IN.findall(code)):
         fail(9, "%s never hands the window the sent folder check's sign in, so Gmail "
                 "signed out is said with no way to sign in beside it, and every view "
                 "test still passes because each hands one over itself (ovation#1224)." % ENTRY)
