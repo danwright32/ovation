@@ -12,12 +12,24 @@ var InvoiceDrawing = (function () {
   function hours(h) { return h === "" || h == null ? "" : hoursFigure(Number(h)); }
 
   function timeField(label, time) {
-    var f = el("div", "tfield");
-    var segs = el("div", "tsegs");
     var empty = time ? "" : " tempty";
     var shown = time || ["--", "--", "--"];
-    segs.append(el("span", "tseg thour" + empty, shown[0]), el("span", "tsep", ":"), el("span", "tseg" + empty, shown[1]),
-                el("span", "tseg tmer" + empty, shown[2]));
+    return steppedField("tfield", label, [el("span", "tseg thour" + empty, shown[0]), el("span", "tsep", ":"),
+                                          el("span", "tseg" + empty, shown[1]), el("span", "tseg tmer" + empty, shown[2])]);
+  }
+
+  function twoDigits(n) { return (n < 10 ? "0" : "") + n; }
+
+  function dateField(label, date) {
+    return steppedField("tfield datefield", label, [
+      el("span", "tseg", twoDigits(date.month)), el("span", "tsep", "/"), el("span", "tseg", twoDigits(date.day)),
+      el("span", "tsep", "/"), el("span", "tseg", String(date.year))]);
+  }
+
+  function steppedField(cls, label, parts) {
+    var f = el("div", cls);
+    var segs = el("div", "tsegs");
+    parts.forEach(function (p) { segs.append(p); });
     var step = el("div", "tstep");
     var up = el("span", "up"); up.append(el("i"));
     var dn = el("span", "dn"); dn.append(el("i"));
@@ -246,6 +258,47 @@ var InvoiceDrawing = (function () {
     return holder;
   }
 
+  var MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                "November", "December"];
+
+  function calendar(date) {
+    var cal = el("div", "cal");
+    var head = el("div", "calhead");
+    head.append(button("\u2039", "calnav"), el("span", "calmonth", MONTHS[date.month - 1] + " " + date.year),
+                button("\u203A", "calnav"));
+    var grid = el("div", "calgrid");
+    ["S", "M", "T", "W", "T", "F", "S"].forEach(function (d) { grid.append(el("span", "calwd", d)); });
+    var leading = new Date(Date.UTC(date.year, date.month - 1, 1)).getUTCDay();
+    var length = new Date(Date.UTC(date.year, date.month, 0)).getUTCDate();
+    var cells = Math.ceil((leading + length) / 7) * 7;
+    for (var cell = 1; cell <= cells; cell++) {
+      var day = cell - leading, inMonth = day >= 1 && day <= length;
+      grid.append(el("span", "calday" + (!inMonth ? " out" : day === date.day ? " pick" : ""),
+                     String(new Date(Date.UTC(date.year, date.month - 1, day)).getUTCDate())));
+    }
+    cal.append(head, grid);
+    return cal;
+  }
+
+  function datePanel(title, label, date) {
+    var holder = el("div");
+    holder.append(el("div", "newveil"));
+    var panel = el("div", "newpanel duepanel calpanel");
+    var line = el("div", "calfieldline");
+    line.append(dateField(label, date));
+    var left = el("div", "calleft");
+    left.append(el("h6", null, title), el("label", null, label), line);
+    var right = el("div", "calright");
+    right.append(calendar(date));
+    var cols = el("div", "calcols");
+    cols.append(left, right);
+    var acts = el("div", "panelacts");
+    acts.append(button("Cancel"), button("Save", "go"));
+    panel.append(cols, acts);
+    holder.append(panel);
+    return holder;
+  }
+
   function historyOf(F) {
     return (F.history || []).map(function (h) {
       return { when: h.when, what: h.what, more: [h.more, h.was].filter(Boolean), pdf: h.pdf === "kept" ? "open" : null };
@@ -316,5 +369,5 @@ var InvoiceDrawing = (function () {
     return m;
   }
 
-  return { screen: screen, asking: asking, of: of, hours: hours };
+  return { screen: screen, asking: asking, datePanel: datePanel, of: of, hours: hours };
 }());

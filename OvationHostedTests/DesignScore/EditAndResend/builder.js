@@ -51,17 +51,6 @@ function hourPanel(F) {
   return holder;
 }
 
-function datePanel(F) {
-  var holder = el("div");
-  holder.append(el("div", "newveil"));
-  var panel = el("div", "newpanel duepanel");
-  var input = el("input"); input.type = "text"; input.value = F.shootDate;
-  var acts = el("div", "panelacts");
-  acts.append(button("Cancel"), button("Save", "go"));
-  panel.append(el("h6", null, "When the shoot was"), el("label", null, "Shoot date"), input, acts);
-  holder.append(panel);
-  return holder;
-}
 var PAD = '<div class="head"><div class="ident"><div class="logo"></div></div><div class="due"><div class="lbl">Amount due</div><div class="big">$136.10</div><div class="muted">by September 12, 2026</div></div></div><div class="strip"><div><div class="lbl">Bill to</div><div>Cedar Hill Youth Orchestra</div></div><div><div class="lbl">Invoice</div><div>1042</div></div><div><div class="lbl">Issued</div><div>August 29, 2026</div></div></div><div class="doctitle">Invoice</div>@NOTE@<div style="height: 18px;"></div><table class="items"><colgroup><col><col class="qty"><col class="rate"><col class="amt"></colgroup><thead><tr><th>Description</th><th class="r">Hours</th><th class="r">Rate</th><th class="r">Amount</th></tr></thead><tbody><tr><td><span class="desc">Side by Side concert</span><span class="sub2">Cedar Hill Arts Center, August 29, 2026</span></td><td class="r">2.0 hrs</td><td class="r">$250.00</td><td class="r">$500.00</td></tr><tr><td><span class="desc">Gallery prints</span></td><td class="r"></td><td class="r"></td><td class="r">$60.00</td></tr><tr><td><span class="desc">Album design</span></td><td class="r"></td><td class="r"></td><td class="r">$75.00</td></tr></tbody></table><div style="height: 20px;"></div><div class="money" data-one-edge=".num, .amt"><div class="row"><span>Subtotal</span><span class="num">$635.00</span></div><div class="row"><span>Sales tax (8.875%)</span><span class="num">$56.36</span></div><div class="row"><span>Total</span><span class="num">$691.36</span></div><div class="row"><span>Payments received</span><span class="num">-$555.26</span></div><div class="row total"><span>Balance due</span><span class="amt">$136.10</span></div></div><div style="height: 30px;"></div><div class="foot"><div><div class="lbl">Payment</div><p>Payment instructions available upon request.</p><p>Payment due within 14 days of the invoice date.</p></div><div><div class="lbl">Note</div><p>Thank you for having me at your performance. Galleries are delivered within two weeks after the shoot.</p></div><div><div class="lbl">Contact</div><p>dan@danwrightphotography.com</p></div></div>';
 
 function correctedPDF(F) {
@@ -133,7 +122,7 @@ function buildScreen(variant) {
   switch (variant.frame) {
     case "waiting": model = InvoiceDrawing.of(F, "waiting"); break;
     case "linepanel": model = InvoiceDrawing.of(F, "waiting"); model.overlay = linePanel(F); break;
-    case "datepanel": model = InvoiceDrawing.of(F, "waiting"); model.overlay = datePanel(F); break;
+    case "datepanel": model = InvoiceDrawing.of(F, "waiting"); model.overlay = InvoiceDrawing.datePanel("When the shoot was", "Shoot date", { year: 2026, month: 8, day: 29 }); break;
     case "discard":
       model = InvoiceDrawing.of(F, "waiting");
       model.overlay = InvoiceDrawing.asking("Discard the correction to invoice " + N + "?",

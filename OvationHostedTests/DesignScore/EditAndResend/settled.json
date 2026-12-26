@@ -326,13 +326,13 @@
   {
    "id": "D8",
    "decision": "The shoot's date stays text with Change beside it, which opens the date panel When the shoot was",
-   "why": "Round 3, 2026-12-14: Change beside it, the same word the lines use.",
+   "why": "Round 3, 2026-12-14: Change beside it, the same word the lines use. The panel is the one the date panel design settled on 2026-12-18, with its calendar: Dan, 2026-12-26 (ovation#1175), \"Redraw it to match\".",
    "requirement": "11c",
    "frames": [
     "f1",
     "f3"
    ],
-   "check": "The shoot line reads Side by Side concert, 29 Aug 2026 with a Change button; on f3 a panel headed When the shoot was holds a Shoot date field, Cancel and Save."
+   "check": "The shoot line reads Side by Side concert, 29 Aug 2026 with a Change button; on f3 a panel headed When the shoot was holds a Shoot date field with the calendar for August 2026 beside it, Cancel and Save."
   },
   {
    "id": "D9",
