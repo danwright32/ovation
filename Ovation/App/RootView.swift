@@ -29,6 +29,7 @@ struct RootView: View {
     /// refused to open one, and every hosted test written before this existed.
     var roster: RosterPresenter?
     var shell: ShellPresenter?
+    var signIn: SignInToLook?
 
     /// ovation#49. The invoice list, which is the screen the window opens on once
     /// the roster has nothing to ask. Nil where the read failed, which the shell
@@ -153,7 +154,7 @@ struct RootView: View {
             StartingView(progress: progress)
         } else if shellOwnsTheWindow, let shell, let roster {
             ShellView(shell: shell, roster: roster, problems: store, now: now,
-                      exportCommand: exportCommand,
+                      exportCommand: exportCommand, signIn: signIn,
                       invoices: invoices, heldMoney: heldMoney,
                       openInvoice: openInvoice, writeTime: writeTime,
                       writeDueDate: writeDueDate, writeTaxStatus: writeTaxStatus,

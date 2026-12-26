@@ -1,0 +1,19 @@
+{
+  "waitedSeconds": 12,
+  "lookedSeconds": 2,
+  "whyItDidNotFinish": "Timed out waiting for Google. Close any old browser tabs and try again.",
+  "othersOpen": [
+    {
+      "name": "2026 export written",
+      "says": "The 2026 export is written: income.csv, expenses.csv, manifest.json in ~/Library/Application Support/Ovation/exports. Every row was read back off the disk and reconciled against a second reading of the store before this was said."
+    },
+    {
+      "name": "Backup 3 days behind",
+      "says": "Your work on 2026-09-23 is in no backup: the newest was taken on 2026-09-20."
+    },
+    {
+      "name": "Bookings drafted",
+      "says": "2 booking(s) from the queue are now drafts, waiting on the shoot times before they can be sent."
+    }
+  ]
+}

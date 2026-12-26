@@ -434,6 +434,44 @@ struct RailFootTests {
         #expect(!ProblemKind.clientImportNeedsAnAnswer.closesOnceRead)
     }
 
+    private func gmailEntry(_ kind: ProblemKind) -> [Problem] {
+        let store = ProblemsStore(journal: InMemoryProblemsJournal())
+        _ = store.raise(kind: kind, subject: nil, sentence: "what \(kind.rawValue) says", now: at(1),
+                        ifOpenAndRead: .updateQuietly)
+        return store.open
+    }
+
+    @Test("an open panel follows signed out to Gmail not reached, and closes with any entry that is gone")
+    func whatIsStillBeingRead() {
+        let signedOut = gmailEntry(.signedOutOfGmail)
+        let notReached = gmailEntry(.gmailNotReached)
+        let behind = gmailEntry(.backupsAreStale)
+
+        #expect(RailFoot.stillReading(nil, among: signedOut) == nil)
+        #expect(RailFoot.stillReading(signedOut[0].id, among: behind + signedOut) == signedOut[0].id)
+        #expect(RailFoot.stillReading(signedOut[0].id, among: behind + notReached) == notReached[0].id)
+        #expect(RailFoot.stillReading(signedOut[0].id, among: behind) == nil)
+        #expect(RailFoot.stillReading(behind[0].id, among: notReached) == nil)
+    }
+
+    @Test("each step of a sign in is said once, and its end only where Gmail was not reached")
+    func whatIsAnnounced() {
+        let moment = at(1)
+        let failed = SigningIn.didNotFinish(why: "Google said no.")
+        func said(_ old: SigningIn, _ new: SigningIn, _ open: [Problem] = []) -> String? {
+            RailFoot.announcement(from: old, to: new, among: open)
+        }
+
+        #expect(said(.idle, .waitingOnGoogle(since: moment)) == "Waiting on Google in your browser")
+        #expect(said(.waitingOnGoogle(since: moment), .looking(since: moment))
+            == SigningIn.looking(since: moment).sentence)
+        #expect(said(.waitingOnGoogle(since: moment), failed) == failed.sentence)
+        #expect(said(.looking(since: moment), .idle) == nil)
+        #expect(said(.looking(since: moment), .idle, gmailEntry(.gmailNotReached))
+            == "what invoice-sent.gmail-not-reached says")
+        #expect(said(failed, .idle, gmailEntry(.gmailNotReached)) == nil)
+    }
+
     private func at(_ second: Int) -> Date {
         Date(timeIntervalSinceReferenceDate: TimeInterval(second))
     }
