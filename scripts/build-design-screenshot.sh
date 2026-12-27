@@ -78,7 +78,7 @@ SIDECAR = "invoice-list.png.layout"
 # names this constant as the remedy. Anything that adds rows to the list will
 # spend this headroom again, and CANNOT MEASURE is the sign it has run out.
 SCALE = 2
-WINDOW = (1440, 2100)
+WINDOW = (1440, 2600)
 
 PROBE = r"""
 <script>
