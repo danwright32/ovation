@@ -83,6 +83,32 @@ struct WhichSendWentTests {
         #expect(try offer() == "Use it")
     }
 
+    @Test("held money already on the invoice follows the total the answer leaves, and the client keeps the rest",
+          arguments: [0, 1])
+    func heldMoneyFollowsTheAnswer(place: Int) async throws {
+        let two = try await TwoSends()
+        let context = ModelContext(two.world.container)
+        let client = try #require(try context.fetch(FetchDescriptor<Client>())
+            .first { client in client.invoices.contains { $0.persistentModelID == two.world.id } })
+        let received = Money(dollars: 5_000)
+        context.insert(Payment(client: client, amount: received, method: .zelle, receivedOn: Self.day))
+        try context.save()
+        let allocator = PaymentAllocator(modelContainer: two.world.container)
+        try await allocator.placeHeldMoney(on: Self.day)
+        let sends = try two.which().sends
+        let latest = try #require(sends[1].total)
+        #expect(try two.world.invoice().client?.moneyHeld == received - latest)
+
+        #expect(await two.settler().clientHas(sends[place].id, on: two.world.id) == nil)
+        try await allocator.placeHeldMoney(on: Self.day)
+
+        let invoice = try two.world.invoice()
+        let answered = try #require(sends[place].total)
+        #expect(invoice.sentStatus.wasSent)
+        #expect(invoice.amountPaid == answered)
+        #expect(invoice.client?.moneyHeld == received - answered)
+    }
+
     @Test("the problem names the sends the email could be, and says so again after a relaunch")
     func theProblemNamesTheSends() async throws {
         let journal = InMemoryProblemsJournal()
