@@ -67,7 +67,7 @@ struct InvoicePanelDesignTests {
         #expect(tall(16) - tall(12) == 4)
     }
 
-    @Test("an amount's box is the panel's whole width, 29 points tall, in the ordinary face")
+    @Test("an amount's box reaches the panel's far edge")
     func theAmountsBox() throws {
         let panel = Self.linePanel()
         let atItsFarEnd = try Self.starts(of: panel, across: 300...342, tall: 165)

@@ -1640,7 +1640,7 @@ rounds REJECTED, which nothing drew any more.
 | Shape | The invoice takes the whole content area. The list gives way and the title bar carries the way back. |
 | Arriving | A push: the list stands aside to the left by 18% while the invoice comes in from the right, 280ms. |
 | The hours | Derived from the shoot's real start and end times, which sit beside the shoot. Never typed directly. |
-| Rounding | To the nearest quarter hour, with the one hour minimum, and always spelled out: `1h 32m, billed as 1.50 hours, rounded to the nearest quarter`. |
+| Rounding | To the nearest quarter hour, with the one hour minimum, and spelled out: `1h 32m, billed as 1.50 hours, rounded to the nearest quarter`. An invoice with several shoots says each one's without the reason. |
 | Unpriced | `Needs hours` where the amount goes. Never `$0.00`, which is a legitimate comped invoice. |
 | Refusals | One at a time, in order: the times first, then the tax status. A greyed Review shows a tip naming what it waits on only where the line above the foot does not already say it (Dan, 2026-12-24, ovation#1185). |
 | Tax | No figure and no total until the status is answered. Exempt draws the line at `0.00` and names the reason. |
