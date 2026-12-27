@@ -614,7 +614,7 @@ struct NewInvoiceTests {
 
         for change in [FromScratchChange.kind(.licensing), .workDay(try Self.day("2026-11-10")), .client(clients[0])] {
             await #expect(throws: went) {
-                try await drafter.apply(change, to: id, on: today, foundNotRecorded: { _, _ in Self.noon })
+                try await drafter.apply(change, to: id, on: today, foundNotRecorded: { _, _ in FoundSend(at: Self.noon) })
             }
         }
         #expect(try #require(try Self.invoice(id, in: container)).charges == before)

@@ -150,6 +150,7 @@ final class InvoiceScreenPresenter {
         /// a correction can be sent (ovation#952).
         case correction
         case markUnsent
+        case sayWhichSend
     }
 
     struct PaymentStart: Equatable {
@@ -639,7 +640,7 @@ final class InvoiceScreenPresenter {
          serviceTypes: [ServiceType]? = [], clients: [Client]? = [], documentsRoot: URL?,
          keptPDFs: InvoiceHistory.KeptPDFVerdicts? = nil,
          firstSendFacts: FirstSendFacts) {
-        let firstSend = FirstSend(invoice, knowing: firstSendFacts)
+        let firstSend = FirstSend(invoice, knowing: firstSendFacts, readOn: today)
         self.firstSend = firstSend
         serviceTypesCouldNotBeRead = serviceTypes == nil
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
@@ -692,21 +693,21 @@ final class InvoiceScreenPresenter {
             // nobody has established asserts something the screen cannot support.
             let totalHasAFigure = charged.contains { $0.label == "Total" && !$0.value.isEmpty }
             money = charged
-                + (totalHasAFigure ? Self.heldRows(invoice, today: today) : [])
+                + (totalHasAFigure ? Self.heldRows(invoice, today: today, isOffered: firstSend?.which == nil) : [])
                 + Self.paymentRows(invoice)
             footAction = standing
         }
         switch footAction {
         case .recordPayment: footSecond = .reminder
         case .paidInFull: footSecond = .copy
-        case .review, .none, .correction, .markUnsent: footSecond = nil
+        case .review, .none, .correction, .markUnsent, .sayWhichSend: footSecond = nil
         }
         history = InvoiceHistory(invoice)
         foundWithoutItsCharges = FoundWithoutItsCharges(invoice, history: history, readOn: today)
         self.documentsRoot = documentsRoot
         let keptPDFs = keptPDFs ?? InvoiceHistory.KeptPDFVerdicts()
         self.keptPDFs = keptPDFs
-        pdfLines = keptPDFs.lines(for: history, in: documentsRoot)
+        pdfLines = keptPDFs.lines(for: history.entries + (firstSend?.which?.sends.map(\.pdf) ?? []), in: documentsRoot)
         paymentStarts = Self.paymentStarts(on: invoice, foot: footAction, today: today)
         heldAtTheFoot = footAction == .review ? Self.heldWhileNothingIsOwed(on: invoice) : nil
         due = drawn.charges.dueDate.flatMap(BusinessCalendar.shortDate) ?? ""
@@ -727,7 +728,7 @@ final class InvoiceScreenPresenter {
         // dead control (L651).
         discountBeingEdited = isADraft
             ? Self.discountEdit(invoice.discount) : nil
-        editMenuFacts = InvoiceEditCommand.Open(invoice, gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt,
+        editMenuFacts = InvoiceEditCommand.Open(invoice, gmailShowsItWent: firstSendFacts.foundNotRecorded,
                                                 readOn: today)
         // THE MENU'S OWN RULE, ASKED OF THE SAME FACTS, so each word is drawn exactly
         // where its menu entry is offered. A SENT INVOICE ONLY: what a draft's foot
@@ -743,7 +744,7 @@ final class InvoiceScreenPresenter {
                 InvoiceEditCommand.offers($0, menuFacts) && !heldBack.contains($0)
             }
             : []
-        deletion = invoice.whyItIsNotADraftToDelete(gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt,
+        deletion = invoice.whyItIsNotADraftToDelete(gmailShowsItWent: firstSendFacts.foundNotRecorded,
                                                     readOn: today) == nil
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today) : nil
         let asking = Self.taxQuestion(for: invoice)
@@ -762,7 +763,7 @@ final class InvoiceScreenPresenter {
         mayEdit = waiting == nil ? isADraft : mayChange
         correction = waiting.map {
             Self.correcting($0, on: invoice, drawn: drawn, sends: standing, today: today,
-                            foundAt: firstSendFacts.correctionFoundNotRecordedAt)
+                            foundAt: firstSendFacts.correctionFoundNotRecorded?.at)
         }
         draftRemovals = draftMayChange
             ? drawn.charges.shoots.reduce(into: [:]) { found, shoot in
@@ -793,7 +794,7 @@ final class InvoiceScreenPresenter {
         // THE SAME TEST THE EDIT MENU DRAWS ITS ENTRY ON, asked of the same facts,
         // so an entry that is drawn always has something to open.
         let whyNotCancelled = CancellationRefusal.refusing(invoice, now: today.instant,
-                                                           gmailShowsItWentAt: firstSendFacts.foundNotRecordedAt)
+                                                           gmailShowsItWent: firstSendFacts.foundNotRecorded)
         let depositToCancel = whyNotCancelled == nil && !invoice.sentStatus.wasSent
             ? DraftDeletion(invoice, client: client, shoot: shoot, today: today,
                             closing: .cancel(number: invoice.number))
@@ -981,7 +982,7 @@ final class InvoiceScreenPresenter {
             switch sends {
             case .recordPayment: bandSends = .reminder
             case .paidInFull: bandSends = .copy
-            case .review, .none, .correction, .markUnsent: bandSends = nil
+            case .review, .none, .correction, .markUnsent, .sayWhichSend: bandSends = nil
             }
             foot = .review
         case .unconfirmed:
@@ -1381,7 +1382,7 @@ final class InvoiceScreenPresenter {
             heading = "Record a payment on invoice \(invoice.number.map(String.init) ?? "")"
         case .review where PaymentAllocator.takesADeposit(invoice):
             heading = "Record a payment on this draft"
-        case .review, .paidInFull, .none, .correction, .markUnsent:
+        case .review, .paidInFull, .none, .correction, .markUnsent, .sayWhichSend:
             return nil
         }
         let owed = invoice.amountDue
@@ -1503,7 +1504,7 @@ final class InvoiceScreenPresenter {
     /// `InvoiceStanding.invoicesOpenForHeldMoney`, so the sentence saying how many
     /// are open and the pass that declined to choose between them cannot disagree
     /// (L16).
-    private static func heldRows(_ invoice: Invoice, today: BusinessDate) -> [MoneyRow] {
+    private static func heldRows(_ invoice: Invoice, today: BusinessDate, isOffered: Bool) -> [MoneyRow] {
         guard let client = invoice.client else { return [] }
         let held = client.moneyHeld
         let on = heldMoneyOn(invoice)
@@ -1526,7 +1527,7 @@ final class InvoiceScreenPresenter {
             return rows
         }
 
-        guard held > .zero else { return [] }
+        guard held > .zero, isOffered else { return [] }
         let open = InvoiceStanding.invoicesOpenForHeldMoney(of: client, on: today)
         guard open.contains(where: { $0.id == invoice.id }) else { return [] }
         let manyOpen = open.count > 1

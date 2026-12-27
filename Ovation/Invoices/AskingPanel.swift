@@ -52,14 +52,7 @@ struct AskingPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let title = content.title {
-                Text(title)
-                    .typeStyle(.panelTitle)
-                    .foregroundStyle(OvationPalette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 16)
-                    .accessibilityAddTraits(.isHeader)
-            }
+            if let title = content.title { Heading(words: title) }
             if let says = content.says {
                 Text(says)
                     .typeStyle(.sentence)
@@ -67,9 +60,32 @@ struct AskingPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
             }
+            Words(actions: content.actions, press: press)
+        }
+    }
+
+    struct Heading: View {
+        let words: String
+        var below: CGFloat = 16
+
+        var body: some View {
+            Text(words)
+                .typeStyle(.panelTitle)
+                .foregroundStyle(OvationPalette.ink)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, below)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+
+    struct Words: View {
+        let actions: [AskingPanelContent.Action]
+        let press: (AskingPanelContent.Action) -> Void
+
+        var body: some View {
             HStack(spacing: 14) {
                 Spacer(minLength: 0)
-                ForEach(content.actions) { action in
+                ForEach(actions) { action in
                     PanelButton(action.word, action.look) { press(action) }
                 }
             }

@@ -23,7 +23,7 @@ struct InvoiceEditCommandTests {
     func afoundDraftOffersNeither(credited: Bool) throws {
         let invoice = try Self.invoice(credited: credited, banked: Hours(whole: 2))
         invoice.number = 1_123
-        let open = InvoiceEditCommand.Open(invoice, gmailShowsItWentAt: Self.noon, readOn: .stamping(Self.noon))
+        let open = InvoiceEditCommand.Open(invoice, gmailShowsItWent: FoundSend(at: Self.noon), readOn: .stamping(Self.noon))
 
         let band = FoundNotRecorded.band(number: 1_123, foundAt: Self.noon, readOn: .stamping(Self.noon))
         #expect(InvoiceEditCommand.whyADiscountCannotBeAdded(open) == band)

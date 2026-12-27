@@ -5,8 +5,8 @@ extension InvoiceScreenPresenter {
     struct FirstSendFacts {
         var numbersShared: Set<Int64>
         var underWay: Set<UUID> = []
-        var foundNotRecordedAt: Date?
-        var correctionFoundNotRecordedAt: Date?
+        var foundNotRecorded: FoundSend?
+        var correctionFoundNotRecorded: FoundSend?
         var firstSendsAreLookedFor: Bool
     }
 
@@ -14,13 +14,15 @@ extension InvoiceScreenPresenter {
         case underWay
         case lost(LostFirstSend)
         case foundNotRecorded(number: Int64?, at: Date)
+        case couldBeOneOf(WhichSend)
 
-        init?(_ invoice: Invoice, knowing facts: FirstSendFacts) {
+        init?(_ invoice: Invoice, knowing facts: FirstSendFacts, readOn today: BusinessDate) {
             guard invoice.closure == nil, !invoice.sentStatus.wasSent else { return nil }
             if case .attempting = invoice.sentStatus, facts.underWay.contains(invoice.id) {
                 self = .underWay
-            } else if let at = facts.foundNotRecordedAt {
-                self = .foundNotRecorded(number: invoice.number, at: at)
+            } else if let found = facts.foundNotRecorded {
+                self = WhichSend(invoice, found: found, readOn: today).map(Self.couldBeOneOf)
+                    ?? .foundNotRecorded(number: invoice.number, at: found.at)
             } else if let lost = LostFirstSend(invoice, numbersShared: facts.numbersShared,
                                                  firstSendsAreLookedFor: facts.firstSendsAreLookedFor) {
                 self = .lost(lost)
@@ -35,12 +37,21 @@ extension InvoiceScreenPresenter {
             case .lost(let lost): return lost.band(at: now)
             case .foundNotRecorded(let number, let at):
                 return FoundNotRecorded.band(number: number, foundAt: at, readOn: .stamping(now))
+            case .couldBeOneOf(let which): return which.band(readOn: .stamping(now))
             }
         }
 
         var footAction: FootAction {
-            guard case .lost = self else { return .none }
-            return .markUnsent
+            switch self {
+            case .lost: return .markUnsent
+            case .couldBeOneOf: return .sayWhichSend
+            case .underWay, .foundNotRecorded: return .none
+            }
+        }
+
+        var which: WhichSend? {
+            guard case .couldBeOneOf(let which) = self else { return nil }
+            return which
         }
     }
 

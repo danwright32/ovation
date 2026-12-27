@@ -856,6 +856,16 @@ struct OvationApp: App {
                                                              problems: store, now: Date())
                          }
                      },
+                     writeWhichSend: opened.map { container in
+                         { invoice, send in
+                             await WhichSendSettler(
+                                 container: container,
+                                 mailbox: { OvationGmail.mailbox(connection: { try OvationGmail.authManager() }) },
+                                 saySignedOut: { [sentFolderCheck] in Task { await sentFolderCheck?.pass() } },
+                                 firstSendsAreLookedFor: { sentMatch.hasPassed(.firstSend) }, now: Date.init)
+                                 .clientHas(send, on: invoice)
+                         }
+                     },
                      // ovation#568. The Clients screen, from the same read as the
                      // list, and the two facts its pages record besides the tax
                      // status, each through the actor that owns the write (PRD 51l).
