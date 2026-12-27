@@ -100,7 +100,7 @@ struct TakeBackNamedPDFTests {
         let copied = await copyOutcome.value
 
         guard case .refused = reminderOutcome else { Issue.record("the reminder ended as \(reminderOutcome)"); return }
-        guard case .sent(_, _, nil) = copied else { Issue.record("the copy ended as \(copied)"); return }
+        guard case .sent(_, _, _, nil) = copied else { Issue.record("the copy ended as \(copied)"); return }
         let message = try #require(try ModelContext(container).fetch(FetchDescriptor<SentMessage>())
             .first { $0.kind == .copy })
         let named = try #require(message.document, "the copy's message names no PDF")

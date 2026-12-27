@@ -14,6 +14,7 @@ struct WhichSendSettler {
 
     enum Refusal: Error, Equatable {
         case cannotLookYet
+        case recordedNearbyWithoutItsIDs
         case numberShared(Int64)
         case notSignedIn
         case couldNotSetUp(String)
@@ -34,6 +35,9 @@ struct WhichSendSettler {
             switch self {
             case .cannotLookYet:
                 return InvoiceMail.cannotLookYet + " Nothing was recorded."
+            case .recordedNearbyWithoutItsIDs:
+                return "Ovation already recorded an email of this invoice from around then, without the details that "
+                    + "would tell it apart from that send, \(Self.nothingRecorded) Check Gmail's Sent folder yourself."
             case .numberShared(let number):
                 return "Another invoice also carries the number \(number), so Ovation cannot "
                     + "tell from Gmail which of them the email was for. Nothing was recorded. Cancel the other invoice first."
@@ -44,7 +48,7 @@ struct WhichSendSettler {
             case .doesNotReachGmail:
                 return "This build of Ovation does not reach Gmail, \(Self.nothingRecorded)"
             case .unreachable:
-                return "Ovation could not reach Gmail, \(Self.nothingRecorded) Try again once this Mac is online."
+                return "Ovation could not reach Gmail, \(Self.nothingRecorded) Check that this Mac is online, then try again."
             case .answeredWithAnError(let status):
                 return (status.map { "Gmail answered Ovation's look in its Sent folder with an error (\($0))" }
                     ?? "Ovation could not read Gmail's answer to its look in the Sent folder")
@@ -124,7 +128,7 @@ struct WhichSendSettler {
         switch verdict {
         case .found(let mail, _), .sharedWithAnotherSend(let mail): return mail
         case .notInSent: throw Refusal.notThere
-        case .cannotTell(let doubt): throw doubt.cameFromReadingGmail ? Refusal.couldNotTell : Refusal.cannotLookYet
+        case .cannotTell(let doubt): throw doubt.cameFromReadingGmail ? Refusal.couldNotTell : Refusal.recordedNearbyWithoutItsIDs
         case .gmailCouldNotBeRead(let status): throw Refusal.answeredWithAnError(status)
         case .mailboxUnreachable:
             _ = try readable()

@@ -52,6 +52,7 @@ enum OvationPalette {
     /// A sentence saying something Ovation needed did not arrive, `.sigheld` in
     /// `docs/design/settled/review-signature.html`. About 9:1 on the page.
     static let refusal = Color(hex: 0x7A2E20)
+    static let refusalRule = Color(hex: 0xC08A7E)
 
     // Ink, in the four weights the design uses.
     static let ink = Color(hex: 0x1F1812)

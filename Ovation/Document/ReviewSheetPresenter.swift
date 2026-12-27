@@ -129,9 +129,6 @@ final class ReviewSheetPresenter {
 
     // MARK: who it goes to (PRD 52c)
 
-    /// Every address this invoice goes to, which is usually one and is sometimes
-    /// several. The model decides it, because the same question is asked by the send
-    /// (L613).
     var recipients: [String] { client.recipientsForInvoices }
 
     /// Who was passed over, and nil in the ordinary case.

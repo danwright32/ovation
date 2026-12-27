@@ -28,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 101
+harness_begin "settled design check tests" 103
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -341,8 +341,14 @@ check "the committed settled designs are each drawn by a suite, and the check sa
     "$ST $(grep -c 'no score suite' <<< "$OUT") $(grep -c '^OK: ' <<< "$OUT")" "0 0 1"
 [ "$ST" -eq 0 ] || grep '^REFUSED: \|^CHECK FAULT: ' <<< "$OUT" | cut -c1-160 | sed 's/^/      /'
 MADE="$(sed -n 's/.*; \([0-9][0-9]*\) of them made from the invoice drawing.*/\1/p' <<< "$OUT")"
-check "the nine committed designs that show the invoice screen are still made from the drawing (${MADE:-none} are)" \
-    "$([ "${MADE:-0}" -ge 9 ] && echo yes || echo no)" "yes"
+DRAWS="$(grep -l 'InvoiceDrawing\.' OvationHostedTests/DesignScore/*/builder.js | wc -l | tr -d ' ')"
+check "some builders draw the invoice screen, so the counts below are of something" \
+    "$([ "$DRAWS" -gt 0 ] && echo yes || echo no)" "yes"
+check "the check counts as many designs made from the drawing as there are builders that draw it" "${MADE:-none}" "$DRAWS"
+BUILDERS="$(grep -l 'InvoiceDrawing\.' OvationHostedTests/DesignScore/*/builder.js | sed 's|/builder.js$||; s|.*/||' \
+    | perl -pe 's/(?<=.)([A-Z])/-$1/g; $_ = lc' | sort | tr '\n' ' ')"
+PAGES="$(grep -l 'InvoiceDrawingMadeFrom' docs/design/settled/*.html | sed 's|.*/||; s|\.html$||' | sort | tr '\n' ' ')"
+check "and they are the same designs, by name" "$PAGES" "$BUILDERS"
 
 frame_page() {
     python3 - "$1" "$2" "$3" "$WORK/page.html" "${4:-$STYLES}" <<'PY'
@@ -440,8 +446,8 @@ REAL_STYLES="OvationHostedTests/DesignScore/InvoiceScreen/drawing.css"
 sed '$d' "$REAL_STYLES" > "$WORK/real-less-its-last-rule.css"
 OUT="$(OVATION_DESIGN_ROUNDS="$NO_SKILL" OVATION_INVOICE_DRAWING_STYLES="$WORK/real-less-its-last-rule.css" "./$TARGET" 2>&1)"; ST=$?
 OLDER="$(grep -c '^REFUSED: .*: it was made from an older invoice drawing' <<< "$OUT")"
-check "with the last rule of the real drawing.css taken out, each committed design made from it is refused ($OLDER are)" \
-    "$(cmp -s "$REAL_STYLES" "$WORK/real-less-its-last-rule.css"; echo $?) $ST $([ "$OLDER" -ge 9 ] && echo yes || echo no)" "1 1 yes"
+check "with the last rule of the real drawing.css taken out, each committed design made from it is refused" \
+    "$(cmp -s "$REAL_STYLES" "$WORK/real-less-its-last-rule.css"; echo $?) $ST $OLDER" "1 1 $DRAWS"
 
 cat "$RULE" "$DRAWING" "$WORK/own.js" > "$WORK/unrecorded.js"
 UNRECORDED="$WORK/unrecorded"

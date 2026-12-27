@@ -191,14 +191,14 @@ struct OneSentMatchRuleTests {
               messageID: "<lost@messages.example>", pdf: mail.attachments.first?.filename)
     }
 
-    private static func look(_ container: ModelContainer, _ gmail: StandInGmail, at moment: Date = looked) async {
+    static func look(_ container: ModelContainer, _ gmail: StandInGmail, at moment: Date = looked) async {
         await SentFolderCheck(recorder: SentFolderRecorder(modelContainer: container), mailbox: { .readable(gmail) },
                               problems: ProblemsStore(journal: InMemoryProblemsJournal()), now: { moment },
                               hasPassed: { _ in true }, launchedAt: moment,
                               sleep: { _ in throw CancellationError() }).pass()
     }
 
-    private static func unanswered() -> InvoiceSenderTests.FakeGmail {
+    static func unanswered() -> InvoiceSenderTests.FakeGmail {
         let gmail = InvoiceSenderTests.FakeGmail()
         gmail.answer = .neverAnswers(URLError(.timedOut))
         return gmail
@@ -211,7 +211,7 @@ struct OneSentMatchRuleTests {
         return (container, id)
     }
 
-    private static func draft() throws -> (ModelContainer, PersistentIdentifier) {
+    static func draft() throws -> (ModelContainer, PersistentIdentifier) {
         let container = try OvationSchema.container(inMemory: true)
         let context = ModelContext(container)
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)

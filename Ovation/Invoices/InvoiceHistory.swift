@@ -416,11 +416,10 @@ struct InvoiceHistory: Equatable {
         return Sortable(day: day, rank: 4, id: id, what: "Moved to held money", more: figure)
     }
 
-    /// "to a@b.example, c@d.example", then how the send is known where Gmail was not
-    /// seen to accept it, or nil where neither has anything to say.
     private static func goneTo(_ message: SentMessage) -> String? {
-        let to = message.recipients.isEmpty ? nil : "to " + message.recipients.joined(separator: ", ")
-        let parts = [to, howKnown(message.establishedBy)].compactMap { $0 }
+        let who = message.everyoneItWentTo.isEmpty ? nil
+            : InvoiceMail.whoItWentTo(message.recipients, copied: message.copied)
+        let parts = [who, howKnown(message.establishedBy)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: ", ")
     }
 

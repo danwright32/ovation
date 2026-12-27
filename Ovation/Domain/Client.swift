@@ -29,7 +29,7 @@
 import Foundation
 import SwiftData
 
-extension OvationSchemaV21 {
+extension OvationSchemaV22 {
     @Model
     final class Client {
         var id: UUID = UUID()
@@ -239,25 +239,12 @@ extension OvationSchemaV21 {
             return mainAddress
         }
 
-        /// EVERY recipient an invoice goes to, which is usually one and is sometimes
-        /// several. Empty where the value cannot be sent to at all, so a caller
-        /// cannot send to a subset of a broken value by accident.
-        ///
-        /// This is what the review screen renders, because what a person approves
-        /// must include who it goes to (L64).
         var recipientsForInvoices: [String] {
             guard let value = emailForInvoices, Client.problem(with: value) == nil else { return [] }
             return Client.addresses(in: value)
         }
 
         // MARK: what is genuinely wrong with the contact details
-
-        /// One address the send path can consume: exactly one `@` and no whitespace.
-        /// Validated against what the sender can take, never against a list of things
-        /// it must not be (L150, L257).
-        private static func isOneAddress(_ value: String) -> Bool {
-            value.filter { $0 == "@" }.count == 1 && !value.contains(where: { $0.isWhitespace })
-        }
 
         /// SEVERAL ADDRESSES IN ONE FIELD IS A VALUE, NOT A FAULT (Dan, 2026-09-07,
         /// overruling PRD 38 as first written): "there's nothing stopping me from
@@ -410,7 +397,7 @@ extension OvationSchemaV21 {
         private static func problem(with value: String) -> ClientContactProblem? {
             let parts = addresses(in: value)
             guard !parts.isEmpty else { return .addressIsNotAnAddress }
-            return parts.allSatisfy(isOneAddress) ? nil : .addressIsNotAnAddress
+            return parts.allSatisfy(ClientAddresses.isOneAddress) ? nil : .addressIsNotAnAddress
         }
 
         /// The distinct things wrong here, each named for WHAT it is rather than for
@@ -478,4 +465,4 @@ extension OvationSchemaV21 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Client = OvationSchemaV21.Client
+typealias Client = OvationSchemaV22.Client

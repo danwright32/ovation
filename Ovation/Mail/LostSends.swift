@@ -3,19 +3,28 @@ import SwiftData
 
 enum LostSend: Equatable, Sendable {
     case neverAnswered(SendAttempt)
-    case markedUnsent(answer: UUID, destination: [String], startedAt: Date)
+    case markedUnsent(answer: UUID, destination: [String], copied: [String], startedAt: Date)
 
     var destination: [String] {
         switch self {
         case .neverAnswered(let attempt): return attempt.destination
-        case .markedUnsent(_, let destination, _): return destination
+        case .markedUnsent(_, let destination, _, _): return destination
         }
     }
+
+    var copied: [String] {
+        switch self {
+        case .neverAnswered(let attempt): return attempt.copied
+        case .markedUnsent(_, _, let copied, _): return copied
+        }
+    }
+
+    var everyoneItWentTo: [String] { destination + copied }
 
     var startedAt: Date {
         switch self {
         case .neverAnswered(let attempt): return attempt.startedAt
-        case .markedUnsent(_, _, let startedAt): return startedAt
+        case .markedUnsent(_, _, _, let startedAt): return startedAt
         }
     }
 }
@@ -36,7 +45,9 @@ extension Invoice {
         case .notSent, .couldNotDetermine:
             return unsentAnswers.filter { $0.send == .invoice }
                 .sorted { ($0.startedAt, $0.id.uuidString) > ($1.startedAt, $1.id.uuidString) }
-                .map { .markedUnsent(answer: $0.id, destination: $0.destination, startedAt: $0.startedAt) }
+                .map {
+                    .markedUnsent(answer: $0.id, destination: $0.destination, copied: $0.copied, startedAt: $0.startedAt)
+                }
         }
     }
 
@@ -77,7 +88,7 @@ extension Invoice {
 
     fileprivate func record(_ send: LostSend, as mail: SentMailFound, now: Date, in context: ModelContext) throws {
         let answer = answer(marking: send)
-        let found = SentMessage(kind: .invoice, recipients: send.destination, sentAt: mail.at,
+        let found = SentMessage(kind: .invoice, recipients: send.destination, copied: send.copied, sentAt: mail.at,
                                 subject: mail.subject, gmailThreadID: mail.threadID, messageID: mail.messageID,
                                 gmailMessageID: mail.gmailMessageID, document: pdfKept(for: send),
                                 figures: chargesKept(for: send)?.figures)
@@ -93,7 +104,7 @@ extension Invoice {
     }
 
     fileprivate func answer(marking send: LostSend) -> UnsentAnswer? {
-        guard case .markedUnsent(let answer, _, _) = send else { return nil }
+        guard case .markedUnsent(let answer, _, _, _) = send else { return nil }
         return unsentAnswers.first { $0.id == answer }
     }
 

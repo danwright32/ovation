@@ -200,7 +200,8 @@ struct WhichSendWentTests {
             case .notSetUp: return "Ovation could not set up its Gmail sign in (no keys), so nothing was recorded."
             case .neverReachesGmail: return "This build of Ovation does not reach Gmail, so nothing was recorded."
             case .offline:
-                return "Ovation could not reach Gmail, so nothing was recorded. Try again once this Mac is online."
+                return "Ovation could not reach Gmail, so nothing was recorded. Check that this Mac is online, then try "
+                    + "again."
             case .anError:
                 return "Gmail answered Ovation's look in its Sent folder with an error (503), so nothing was recorded. "
                     + "Try again in a few minutes."
@@ -322,6 +323,25 @@ struct WhichSendWentTests {
         let tooEarly = StandInGmail([Self.email(at: Self.begun.addingTimeInterval(5))])
         #expect(await two.settler(.readable(tooEarly)).clientHas(sends[1].id, on: two.world.id) == Stopped.gone.says)
         #expect(try two.nothingWasRecorded())
+    }
+
+    @Test("a message recorded nearby without its ids is said as that, never as a look Ovation cannot make yet")
+    func aMessageNearbyWithNoIDs() async throws {
+        let two = try await TwoSends()
+        let told = try #require(try two.which().sends.first).id
+        let context = ModelContext(two.world.container)
+        let nameless = SentMessage(kind: .invoice, recipients: ["booker@client.example"], sentAt: Self.foundAt, subject: nil,
+                                   gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
+        nameless.establishedBy = .gmailAccepted
+        context.insert(nameless)
+        nameless.invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+        try context.save()
+
+        #expect(await two.settler().clientHas(told, on: two.world.id)
+                == "Ovation already recorded an email of this invoice from around then, without the details that would tell "
+                    + "it apart from that send, so nothing was recorded. Check Gmail's Sent folder yourself.")
+        #expect(try two.world.invoice().sentStatus == .notSent)
+        #expect(try two.world.invoice().everySentMessageRow.count == 1)
     }
 
     @Test("a send that is not one of this invoice's records nothing")

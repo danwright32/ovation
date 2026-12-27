@@ -1,0 +1,21 @@
+{
+  "chrome": {
+    "captured": "chrome-f1.png",
+    "from": "frame f1 of docs/design/settled/copy-to.html, drawn by chrome-picture.mjs at 1180 wide with #copyslot hidden",
+    "slot": [
+      591,
+      249,
+      356,
+      67
+    ],
+    "width": 1180,
+    "window": [
+      587,
+      249,
+      364,
+      67
+    ],
+    "windowRadius": 0
+  },
+  "fixture": "fixture.json"
+}

@@ -102,7 +102,7 @@ struct SendsWaitingOnGmail {
                 LostSendToCheck(
                     invoice: invoice.persistentModelID, invoiceID: invoice.id, client: client?.name, send: send,
                     mail: invoice.mail(.firstSend, as: invoice.identity(of: send), number: number,
-                                       subject: invoice.subject(of: send), to: send.destination,
+                                       subject: invoice.subject(of: send), to: send.everyoneItWentTo,
                                        begunAt: send.startedAt, recorded: recorded))
             }
         }
@@ -125,7 +125,7 @@ struct SendsWaitingOnGmail {
             return CorrectionToCheck(
                 invoice: invoice.persistentModelID, invoiceID: invoice.id, client: client?.name,
                 mail: invoice.mail(.correction, as: correction.id, number: number,
-                                   subject: .asSent(correction.subject(number: number)), to: attempt.destination,
+                                   subject: .asSent(correction.subject(number: number)), to: attempt.everyoneItWentTo,
                                    begunAt: attempt.startedAt, recorded: recorded))
         }
         .sorted { $0.mail.number < $1.mail.number }
@@ -142,8 +142,8 @@ struct SendsWaitingOnGmail {
             let client = invoice.client
             return ResendToCheck(
                 client: client?.name,
-                mail: invoice.mail(kind, as: row.id, number: number, subject: .asSent(subject), to: row.recipients,
-                                   begunAt: begunAt, into: row.threadAskedFor, recorded: recorded))
+                mail: invoice.mail(kind, as: row.id, number: number, subject: .asSent(subject),
+                                   to: row.everyoneItWentTo, begunAt: begunAt, into: row.threadAskedFor, recorded: recorded))
         }
         .sorted {
             ($0.mail.number, $0.mail.begunAt, $0.mail.send.uuidString)
@@ -194,7 +194,7 @@ private extension Invoice {
     func identity(of send: LostSend) -> UUID {
         switch send {
         case .neverAnswered: return id
-        case .markedUnsent(let answer, _, _): return answer
+        case .markedUnsent(let answer, _, _, _): return answer
         }
     }
 

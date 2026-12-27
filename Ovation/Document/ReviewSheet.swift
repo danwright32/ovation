@@ -23,7 +23,7 @@ struct ReviewSheet: View {
     static let pageColumn: CGFloat = 402
     static let railInset: CGFloat = 20
     static let fieldWidth = size.width - 2 * edge - pageColumn - 2 * railInset
-    static let recipientsRoom = 4 * (OvationType.figureDetail.line + 4) + OvationType.figureDetail.line / 2
+    static let recipientsApart: CGFloat = 4
 
     static var smallestHeight: CGFloat {
         min(size.height, OvationWindow.minimumHeight - ShellView.titleBarHeight - 2 * FloatingSheet<EmptyView>.margin)
@@ -43,7 +43,10 @@ struct ReviewSheet: View {
             } else {
                 HStack(alignment: .top, spacing: 0) {
                     stage
-                    FillsOrScrolls { rail }
+                    ScrollViewReader { fields in
+                        FillsOrScrolls { rail }
+                            .onChange(of: review?.message) { fields.scrollTo(ReviewMessageField.written) }
+                    }
                 }
                 .frame(maxHeight: .infinity)
                 bottom
@@ -156,6 +159,7 @@ struct ReviewSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             ReviewField(label: "Going to") { recipients }
             if let review {
+                CopyToRow(review: review)
                 ReviewMessage(review: review)
             }
         }
@@ -170,16 +174,12 @@ struct ReviewSheet: View {
                 .typeFace(.body)
                 .foregroundStyle(OvationPalette.ink)
         } else {
-            VStack(alignment: .leading, spacing: 4) {
-                NoTallerThan(least: Self.recipientsRoom, most: Self.recipientsRoom) {
-                    ScrollsWhenLong {
-                        VStack(alignment: .leading, spacing: 4) {
-                            ForEach(review?.goingTo ?? presenter.recipients, id: \.self) { address in
-                                Text(address)
-                                    .typeFace(.figureDetail)
-                                    .foregroundStyle(OvationPalette.ink)
-                            }
-                        }
+            VStack(alignment: .leading, spacing: Self.recipientsApart) {
+                ReviewAddresses(line: OvationType.figureDetail.line, apart: Self.recipientsApart) {
+                    ForEach(review?.goingTo ?? presenter.recipients, id: \.self) { address in
+                        Text(address)
+                            .typeFace(.figureDetail)
+                            .foregroundStyle(OvationPalette.ink)
                     }
                 }
                 if let passedOver = presenter.passedOver, review?.destinationWarning == nil {
