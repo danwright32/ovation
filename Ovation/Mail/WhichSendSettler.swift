@@ -26,6 +26,7 @@ struct WhichSendSettler {
         case noLongerWaiting
         case foundButNotThatSend
         case couldNotTell
+        case severalCouldBeIt
         case alreadySent(Int64?)
         case notRecorded(String)
 
@@ -64,6 +65,9 @@ struct WhichSendSettler {
             case .couldNotTell:
                 return "Ovation looked in Gmail's Sent folder and could not tell whether the email is there, "
                     + "\(Self.nothingRecorded) Check Gmail's Sent folder yourself."
+            case .severalCouldBeIt:
+                return "Gmail's Sent folder shows more than one email that send could be, \(Self.nothingRecorded) "
+                    + "Check Gmail's Sent folder yourself."
             case .alreadySent(let number):
                 return "\(number.map { "Invoice \($0)" } ?? "This invoice") was already recorded as sent, so nothing was changed."
             case .notRecorded(let reason):
@@ -128,6 +132,7 @@ struct WhichSendSettler {
         switch verdict {
         case .found(let mail, _), .sharedWithAnotherSend(let mail): return mail
         case .notInSent: throw Refusal.notThere
+        case .cannotTell(.severalCouldBeIt): throw Refusal.severalCouldBeIt
         case .cannotTell(let doubt): throw doubt.cameFromReadingGmail ? Refusal.couldNotTell : Refusal.recordedNearbyWithoutItsIDs
         case .gmailCouldNotBeRead(let status): throw Refusal.answeredWithAnError(status)
         case .mailboxUnreachable:

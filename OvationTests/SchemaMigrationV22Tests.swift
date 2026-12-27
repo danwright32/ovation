@@ -54,6 +54,7 @@ struct SchemaMigrationV22Tests {
             let correction = try #require(invoice.correction)
             #expect(correction.sendAttempt == Self.attempt())
             #expect(correction.sendAttempt?.copied == [])
+            #expect(correction.attemptBegun == Self.attempt())
         }
     }
 
@@ -72,7 +73,7 @@ struct SchemaMigrationV22Tests {
                 message.invoice = invoice
                 let correction = InvoiceCorrection(openedOn: .stamping(Self.startedAt), chargedUnder: .notExempt)
                 context.insert(correction)
-                correction.recordSendState(.attempting(Self.attempt(copied: Self.copied)))
+                correction.recordSendBegan(Self.attempt(copied: Self.copied), carrying: try #require(SentFigures(of: invoice)))
                 invoice.correction = correction
                 return {}
             }
@@ -83,6 +84,7 @@ struct SchemaMigrationV22Tests {
             #expect(invoice.everySentMessageRow.first?.copied == Self.copied)
             #expect(invoice.unsentAnswers.first?.copied == Self.copied)
             #expect(invoice.correction?.sentStatus == .attempting(Self.attempt(copied: Self.copied)))
+            #expect(invoice.correction?.attemptBegun?.copied == Self.copied)
         }
     }
 }

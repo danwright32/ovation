@@ -1,5 +1,6 @@
 #!/bin/bash
-# Refuse a second hand rolled copy of the product's word-that-is-a-control.
+# Refuse a second hand rolled copy of the product's word-that-is-a-control, and a
+# held back word that picks its own size instead of taking ActionWord.heldBack's.
 #
 #     check-one-action-word.sh
 #
