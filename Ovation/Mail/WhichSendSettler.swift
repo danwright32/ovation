@@ -14,6 +14,7 @@ struct WhichSendSettler {
 
     enum Refusal: Error, Equatable {
         case cannotLookYet
+        case recordedNearbyWithoutItsIDs
         case numberShared(Int64)
         case notSignedIn
         case couldNotSetUp(String)
@@ -34,6 +35,9 @@ struct WhichSendSettler {
             switch self {
             case .cannotLookYet:
                 return InvoiceMail.cannotLookYet + " Nothing was recorded."
+            case .recordedNearbyWithoutItsIDs:
+                return "Ovation already recorded an email of this invoice from around then, without the details that "
+                    + "would tell it apart from that send, \(Self.nothingRecorded) Check Gmail's Sent folder yourself."
             case .numberShared(let number):
                 return "Another invoice also carries the number \(number), so Ovation cannot "
                     + "tell from Gmail which of them the email was for. Nothing was recorded. Cancel the other invoice first."
@@ -124,7 +128,7 @@ struct WhichSendSettler {
         switch verdict {
         case .found(let mail, _), .sharedWithAnotherSend(let mail): return mail
         case .notInSent: throw Refusal.notThere
-        case .cannotTell(let doubt): throw doubt.cameFromReadingGmail ? Refusal.couldNotTell : Refusal.cannotLookYet
+        case .cannotTell(let doubt): throw doubt.cameFromReadingGmail ? Refusal.couldNotTell : Refusal.recordedNearbyWithoutItsIDs
         case .gmailCouldNotBeRead(let status): throw Refusal.answeredWithAnError(status)
         case .mailboxUnreachable:
             _ = try readable()
