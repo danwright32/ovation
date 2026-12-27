@@ -95,6 +95,8 @@ struct DueDateControlTests {
 
         #expect(pressable.isEmpty)
         #expect(try Self.text(in: view).contains("26 Nov 2026"))
+        #expect(try view.inspect().find(text: "26 Nov 2026").accessibilityLabel().string() == "26 Nov 2026")
+        #expect(try view.inspect().find(text: "26 Nov 2026").foregroundStyleShapeStyle(Color.self) == OvationPalette.quiet)
     }
 
     /// AND AN INVOICE WITH NO DATE OF ITS OWN OFFERS NO CONTROL EITHER, because

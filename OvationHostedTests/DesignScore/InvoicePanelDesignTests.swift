@@ -98,6 +98,70 @@ struct InvoicePanelDesignTests {
         #expect(Self.stand(Array(drawn.prefix(5)), at: [7, 49, 66, 111, 128]), "the panel's rows start at \(drawn)")
     }
 
+    @Test("Return on what a new service type charges creates it once, and a refusal stands 12 points off the words under it")
+    func aNewServiceTypesPanelCreatesAndRefuses() throws {
+        var created = 0
+        func panel(_ refused: String?) -> NewServiceTypePanel {
+            NewServiceTypePanel(name: .constant("Headshots"), usual: .constant("150.00"), refused: refused,
+                                create: { created += 1 }, cancel: {})
+        }
+        let boxes = try panel(nil).inspect().findAll(ViewType.TextField.self)
+        #expect(try boxes.map { try $0.accessibilityLabel().string() } == ["Name", "What it usually charges"])
+        try boxes[1].callOnSubmit()
+        #expect(created == 1)
+
+        let refusal = "There is already a Headshots."
+        let taller = Self.size(panel(refusal), across: Self.panelContent).height
+            - Self.size(panel(nil), across: Self.panelContent).height
+        let words = Self.size(Text(refusal).typeFace(.small), across: Self.panelContent).height
+        #expect(abs(taller - words - 12) <= 0.5, "a refusal \(words) tall made the panel \(taller) taller")
+    }
+
+    private final class TakesTheFirstPress: NSHostingView<AnyView> {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    }
+
+    @Test("a click on the edge of a panel's box puts the keyboard in it, and the box wears a ring only then")
+    func aPanelsBoxIsClickedAnywhere() async throws {
+        let size = CGSize(width: 200, height: 70)
+        let window = HostedWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled],
+                                  backing: .buffered, defer: false)
+        window.contentView = TakesTheFirstPress(rootView: AnyView(
+            PanelBox(text: .constant("60.00"), spoken: "Amount").frame(width: 160).padding(20)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                .background(OvationPalette.background)))
+        HostedWindows.offscreen(window)
+        defer { window.close() }
+        window.layoutIfNeeded()
+        func click(_ point: NSPoint) throws {
+            let press = try #require(RealClick.mouseEvent(.leftMouseDown, at: point, in: window))
+            NSApp.postEvent(try #require(RealClick.mouseEvent(.leftMouseUp, at: point, in: window)), atStart: false)
+            window.sendEvent(press)
+            if let release = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) {
+                window.sendEvent(release)
+            }
+        }
+        func isDark(_ point: NSPoint) throws -> Bool {
+            let view = try #require(window.contentView)
+            let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: picture)
+            let scale = CGFloat(picture.pixelsWide) / view.bounds.width
+            let color = try #require(picture.colorAt(x: Int(point.x * scale), y: Int((view.bounds.height - point.y) * scale)))
+            return color.redComponent < 0.6
+        }
+        let inThePadding = NSPoint(x: 23, y: size.height - 34)
+        let onTheRing = NSPoint(x: 100, y: size.height - 18)
+        window.makeFirstResponder(nil)
+        #expect(try await RealKey.eventually { try !isDark(onTheRing) }, "a ring is drawn with no keyboard in the box")
+
+        #expect(try await RealKey.eventually {
+            if window.firstResponder is NSTextView { return true }
+            try click(inThePadding)
+            return false
+        }, "a click on the box's padding did not put the keyboard in it")
+        #expect(try await RealKey.eventually { try isDark(onTheRing) }, "the box wears no ring with the keyboard in it")
+    }
+
     @Test("a chosen type is as big as the design's, and keeps the room its border took before it was chosen")
     func theChooserDoesNotMove() {
         func chooser(_ chosen: String?) -> CGSize {

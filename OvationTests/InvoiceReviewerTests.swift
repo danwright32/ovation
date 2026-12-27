@@ -714,6 +714,32 @@ struct InvoiceReviewerTests {
         #expect(calls.signatures == [try SignatureFixtures.signature.message])
     }
 
+    @Test("somebody copied after Send was pressed, while the signature is still being asked for, sends nothing")
+    func whoIsCopiedIsFixedWhenSendIsPressed() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let gate = SignatureGate()
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail,
+                                     signature: gate.holding(SignatureFixtures.loads))
+        let review = try await reviewer.open(id).get()
+        func copy(_ address: String) {
+            review.copyTo.addSomeone()
+            review.copyTo.type(address)
+            review.finishCopyingTo()
+        }
+        copy("bookkeeper@client.example")
+
+        let sending = Task { await review.send() }
+        await gate.reached()
+        for _ in 0..<20 { await Task.yield() }
+        copy("treasurer@client.example")
+        gate.open()
+        await sending.value
+
+        #expect(gmail.sent.isEmpty)
+        #expect(review.state == .refused(InvoiceMail.recipientsChanged))
+    }
+
     @Test("closing a review stops an ask still in flight, and its late answer changes nothing")
     func closingStopsTheAsk() async throws {
         let (container, id) = try Self.draft()

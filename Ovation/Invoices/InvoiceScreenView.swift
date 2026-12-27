@@ -1047,7 +1047,7 @@ struct InvoiceScreenView: View {
                 timesWord("Ran \(shoot.start?.said ?? "not given") to \(shoot.end?.said ?? "not given")")
             }
             if !shoot.derived.isEmpty {
-                Text(billed(shoot.billing))
+                Text(Self.billed(shoot.billing, isTheOnlyShoot: presenter.shoots.count == 1))
                     .typeFace(.detail)
                     .foregroundStyle(OvationPalette.quiet)
             }
@@ -1060,8 +1060,8 @@ struct InvoiceScreenView: View {
             .foregroundStyle(OvationPalette.quiet)
     }
 
-    private func billed(_ billing: InvoiceScreenPresenter.Billing) -> AttributedString {
-        guard presenter.shoots.count == 1 else { return AttributedString(billing.saidInARow) }
+    static func billed(_ billing: InvoiceScreenPresenter.Billing, isTheOnlyShoot: Bool) -> AttributedString {
+        guard isTheOnlyShoot else { return AttributedString(billing.saidInARow) }
         var said = AttributedString(billing.said)
         if let hours = said.range(of: "billed as \(billing.hours)"),
            let figure = said[hours].range(of: billing.hours) {

@@ -162,6 +162,24 @@ struct FootTipTests {
         #expect(said == "Review, not yet: \(try #require(presenter.refusal))")
     }
 
+    @Test("Review is the foot's main word whether it can be pressed, waits, or is refused above the foot, and so are a correction's own")
+    func theMainWordOfEveryFoot() throws {
+        func isMain(_ word: String, in view: some View) throws -> Bool {
+            let drawn = try #require(try view.inspect().findAll(ActionWord.self).map { try $0.actualView() }
+                .first { $0.word == word }, "\(word) is not drawn")
+            return drawn.treatment == .main && drawn.drawn == .prominentAction
+        }
+        for presenter in [try Self.draft(tax: .notExempt), try Self.draft(tax: .neverRecorded),
+                          try Self.draft(tax: .notExempt, end: nil)] {
+            #expect(try isMain("Review", in: Self.screen(presenter)), "waiting on \(presenter.refusal ?? "nothing")")
+        }
+        let controls = InvoiceScreenView.CorrectionControls(change: { _ in }, askToDiscard: {}, review: {},
+                                                            askWentOut: {}, askDidNotGoOut: {})
+        #expect(try isMain("Review", in: CorrectionFootWords(foot: .review, controls: controls, onceTyped: { $0() })))
+        #expect(try isMain("It went out", in: CorrectionFootWords(foot: .unsettled(wentOutConsequence: nil),
+                                                                  controls: controls, onceTyped: { $0() })))
+    }
+
     @Test("where the line above the foot says why, Review draws no tip of the same words, and a Review that can be pressed has none")
     func noTipWhereTheReasonIsSaid() throws {
         let said = try Self.draft(tax: .notExempt, end: nil)

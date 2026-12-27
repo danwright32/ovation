@@ -127,6 +127,19 @@ struct HeldBackWordLineTests {
         }
     }
 
+    @Test("the foot's main word is drawn as the bare word, with no line under it")
+    func theMainWordHasNoLine() throws {
+        let room = CGSize(width: 120, height: 50)
+        let bare = try Picture(Self.bare("HEH", .prominentAction), size: room)
+        func drawn(_ treatment: ActionWord.Treatment) throws -> Picture {
+            try Picture(ActionWord(word: "HEH", style: .prominentAction, press: {}, treatment: treatment), size: room)
+        }
+        let main = try drawn(.main)
+        #expect(main.inked == bare.inked)
+        #expect(main.rows.indices.allSatisfy { main.isDrawnLike(bare, in: $0) })
+        #expect(try drawn(.action).inked != bare.inked, "an underlined word draws no line either, so nothing was judged")
+    }
+
     @Test("a held back word that wraps has a line under each of its lines, each as thick as one word's")
     func eachLineOfAWrappedWordIsUnderlined() throws {
         let word = "Send a copy of it"
