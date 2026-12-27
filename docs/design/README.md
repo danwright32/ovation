@@ -84,7 +84,7 @@ can say how often money was actually left over.
 The two are one option rather than two because PRD 46a says acting on a card line takes you to the
 groups it rolls up, so a count with nowhere to go was never a candidate. `To place` counts
 INVOICES, not clients, which is what keeps every line in that card counting one unit. The card is
-chrome, so the line is on all four screens that draw it, and `check-design-sidebar-card.sh` is what
+chrome, so the line is on every screen that draws it, and `check-design-sidebar-card.sh` is what
 holds them together.
 
 **Two faults reached Dan in the round itself, and both are recorded because the fix is the
@@ -416,7 +416,7 @@ recorded because a row in no line looks exactly like a row somebody forgot to ma
 
 ## The settled day is drawn on every screen that draws the rail (ovation#193)
 
-**All four files that draw the rail now carry a switch for a settled day**, and
+**Every file that draws the rail carries a switch for a settled day**, and
 `scripts/check-design-sidebar-card.sh` presses it in each one and compares the rails in both states.
 Until 2026-09-13 only `clients.html` could draw a settled day, so on three of the four screens it had
 never been drawn at all, and the comparison ran only in the state each file opens in. The rail is
@@ -1897,7 +1897,7 @@ rule it appeared to break is a rule about the COMPOSITION rather than about eith
 **PRD 46c carries the decision**, which matters more than usual here: what was settled is that no
 screen may suppress the line for what is on the page under it, and a rule of that shape is only
 enforceable if it is written down. `scripts/check-design-sidebar-card.sh` already asserts it, by
-requiring the four rails to agree, and until now that agreement was a fact about nobody having
+requiring every rail to agree, and until now that agreement was a fact about nobody having
 tried rather than a requirement.
 
 **The round was run against a harness lifted out of this file, and the lift was proved rather than

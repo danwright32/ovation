@@ -325,6 +325,19 @@ struct WhichSendWentTests {
         #expect(try two.nothingWasRecorded())
     }
 
+    @Test("two emails that could each be the send named record nothing, and the panel says there is more than one")
+    func twoEmailsCouldBeIt() async throws {
+        let two = try await TwoSends(sentAgainAfter: 15)
+        let told = try #require(try two.which().sends.first).id
+        let both = StandInGmail([Self.email(at: Self.begun.addingTimeInterval(5)),
+                                 Self.email("m2", at: Self.begun.addingTimeInterval(6))])
+
+        #expect(await two.settler(.readable(both)).clientHas(told, on: two.world.id)
+                == "Gmail's Sent folder shows more than one email that send could be, so nothing was recorded. Check "
+                    + "Gmail's Sent folder yourself.")
+        #expect(try two.nothingWasRecorded())
+    }
+
     @Test("a message recorded nearby without its ids is said as that, never as a look Ovation cannot make yet")
     func aMessageNearbyWithNoIDs() async throws {
         let two = try await TwoSends()

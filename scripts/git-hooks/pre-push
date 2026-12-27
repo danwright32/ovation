@@ -344,7 +344,7 @@ gate_check check-waiting-sentences-agree.sh "a refusal the app says has drifted 
 # the site in front of whoever built it and leaves the rest is not consolidation
 # (L613), and the receipts queue, the review screen and the Clients screen all
 # still want this word. Fast: one grep per Swift file under Ovation/.
-gate_check check-one-action-word.sh "a second hand rolled copy of the product's word-that-is-a-control."
+gate_check check-one-action-word.sh "a second hand rolled copy of the product's word-that-is-a-control, or a held back word that picks its own size."
 
 gate_check check-type-styles.sh "a font or a line height set by hand outside the list of text styles, or a window whose root sets no default text style."
 
