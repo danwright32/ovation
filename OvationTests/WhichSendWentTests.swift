@@ -200,7 +200,8 @@ struct WhichSendWentTests {
             case .notSetUp: return "Ovation could not set up its Gmail sign in (no keys), so nothing was recorded."
             case .neverReachesGmail: return "This build of Ovation does not reach Gmail, so nothing was recorded."
             case .offline:
-                return "Ovation could not reach Gmail, so nothing was recorded. Try again once this Mac is online."
+                return "Ovation could not reach Gmail, so nothing was recorded. Check that this Mac is online, then try "
+                    + "again."
             case .anError:
                 return "Gmail answered Ovation's look in its Sent folder with an error (503), so nothing was recorded. "
                     + "Try again in a few minutes."
