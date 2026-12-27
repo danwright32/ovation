@@ -4,10 +4,8 @@
 #
 #     check-one-action-word.sh
 #
-# ovation#450. A control in this product is a WORD carrying an underline at rest,
-# but for the one a foot is for, which is accented and not underlined (PRD 13d).
-# The underline is the design record's own idiom and is deliberate: a control must look
-# like a control before anybody points at it (L49). `ActionWord` is that word,
+# ovation#450. A control in this product is a WORD that looks like a control
+# before anybody points at it (L49). `ActionWord` is that word,
 # and it also owns the other half of the pair, the quiet unpressable treatment a
 # word gets when nothing does what it says yet.
 #
@@ -41,6 +39,7 @@ OWNER="Ovation/Invoices/ActionWord.swift"
 LETTERS="Ovation/Roster/DesignLine.swift"
 UNDERLINE='\.underline\('
 OWN_LINE='(^|[^[:alnum:]_])TextRenderer([^[:alnum:]_]|$)|\.textRenderer\('
+HELD_BACK='treatment:[[:space:]]*\.heldBack'
 
 cd "$REPO_ROOT" || exit 1
 
@@ -55,6 +54,7 @@ fi
 lost=""
 grep -qE "$UNDERLINE" "$OWNER" || lost="an underline"
 grep -qE "$OWN_LINE" "$OWNER" || lost="${lost:+$lost or }a held back word's line"
+grep -qE "$HELD_BACK" "$OWNER" || lost="${lost:+$lost or }the held back word's one size"
 if [ -n "$lost" ]; then
     echo "REFUSED: $OWNER no longer draws $lost, so the shape this guard"
     echo "         recognises is not there and every other file is now exempt by"
@@ -73,7 +73,6 @@ if [ -f "$LETTERS" ] && grep -qE "$OWN_LINE" "$LETTERS"; then
     fi
 fi
 
-HELD_BACK='treatment:[[:space:]]*\.heldBack'
 sized=""
 found=""
 while IFS= read -r file; do

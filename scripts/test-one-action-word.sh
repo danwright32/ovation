@@ -8,13 +8,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one action word tests" 26
+harness_begin "one action word tests" 27
 
 TARGET="scripts/check-one-action-word.sh"
 require_target "$TARGET"
 harness_temp_dir WORK
 
-OWNER_BODY='struct ActionWord: View { var body: some View { Text("x").underline(plain).textRenderer(Line()) } }'
+OWNER_BODY='struct ActionWord: View { static func heldBack(_ word: String) -> ActionWord { ActionWord(word: word, treatment: .heldBack) } var body: some View { Text("x").underline(plain).textRenderer(Line()) } }'
 
 # A STAGED TREE SHAPED LIKE THE REAL ONE: the component where the check expects
 # it, plus whatever a case adds.
@@ -100,6 +100,14 @@ half() {
 }
 half 'Text("x").underline(plain)' "a held back word's line" "an underline"
 half 'Text("x").textRenderer(Line())' "an underline" "a held back word's line"
+
+ROOT="$(stage renamed)"
+printf '%s\n' "${OWNER_BODY/treatment: .heldBack/look: .quiet}" > "$ROOT/Ovation/Invoices/ActionWord.swift"
+printf 'ActionWord(word: "Change", look: .quiet)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "an owner whose held back word is spelled another way is refused, naming only that" \
+    "$STATUS $(says "$OUT" "no longer draws the held back word's one size, so")" "1 yes"
 
 letters() {
     local root out
