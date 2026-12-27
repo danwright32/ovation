@@ -702,7 +702,7 @@ struct InvoiceScreenView: View {
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(OvationPalette.chrome)
-            .overlay(alignment: .bottom) { Divider().overlay(OvationPalette.rule) }
+            .standsOnARule(OvationPalette.rule)
             .accessibilityIdentifier(Self.cancelledBandID)
     }
 
@@ -1150,14 +1150,6 @@ struct InvoiceScreenView: View {
     /// screen gating a write is not the write being guarded (L196).
     private var offersALine: Bool { presenter.mayAddLine(canMakeAType: createType != nil) && lineAdder != nil }
 
-    /// THE WORD IS QUIET AND IT IS A BUTTON, which is the design record's own
-    /// `.laddbtn`: a word with padding, no border and no underline. It is not
-    /// `ActionWord`, whose underline is the treatment reserved for the one action
-    /// a surface is for, and `check-one-action-word.sh` refuses a second
-    /// underline anywhere in the app's Swift.
-    ///
-    /// THE WORD IS THE LIST'S, read from the one place it is written, because the
-    /// list's row says it to bring Dan here and the two must stay one word.
     private var addWord: some View {
         quietWord(InvoiceListPresenter.Action.addALine) { lineBeingAdded = LineBeingAdded() }
     }

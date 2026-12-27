@@ -279,7 +279,7 @@ struct DraftAgainTests {
         #expect(DraftAgainRefusal.billedInQuickBooks(shootOn: "2026-08-30").sentence.contains("30 Aug 2026"))
     }
 
-    @Test("a deleted draft's booking is one row of its client's invoices, by its date, and offers Draft again")
+    @Test("a deleted draft's booking is one row of its client's invoices, by the day it was booked for, and offers Draft again")
     func theDeletedBookingIsListed() async throws {
         let world = try await Self.world()
         let deleted = try world.invoice(world.deleted)

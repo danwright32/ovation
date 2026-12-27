@@ -336,6 +336,7 @@ gate_check check-invoice-footer-source.sh "the invoice page is built from the sh
 gate_check check-waiting-sentences-agree.sh "a refusal the app says has drifted from the wording settled in the design record."
 
 # ovation#450. A control in this product is a WORD carrying an underline at rest,
+# but for the one a foot is for, which is accented and not underlined (PRD 13d),
 # and `ActionWord` owns both halves of that pair: the pressable treatment and the
 # quiet one a word gets when nothing does what it says yet. There were two hand
 # rolled copies when it was written and they had already drifted, one saying why

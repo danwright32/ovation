@@ -178,14 +178,12 @@ struct WhichSendRow: View {
                     .frame(minWidth: Self.nameWidth, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                 if let line, let word = line.word {
-                    ActionWord(word: word, style: .note, press: open,
-                               notYet: InvoiceScreenView.nothingOpensAFile,
-                               spoken: InvoiceHistory.spokenOpenPDF(send.pdf, again: line != .openPDF),
-                               treatment: .heldBack)
+                    ActionWord.heldBack(word, press: open, notYet: InvoiceScreenView.nothingOpensAFile,
+                                        spoken: InvoiceHistory.spokenOpenPDF(send.pdf, again: line != .openPDF))
                         .fixedSize()
                 }
-                ActionWord(word: WhichSendAsking.answer, style: .note, press: choose,
-                           spoken: "\(WhichSendAsking.answer), \(send.says)", treatment: .heldBack)
+                ActionWord.heldBack(WhichSendAsking.answer, press: choose,
+                                    spoken: "\(WhichSendAsking.answer), \(send.says)")
                     .fixedSize()
             }
             if let line, line != .notKept, let said = line.said {

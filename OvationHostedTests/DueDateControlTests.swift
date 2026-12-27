@@ -64,7 +64,9 @@ struct DueDateControlTests {
         #expect(try !isBoxed(sent))
         #expect(try sent.inspect().findAll(ViewType.Button.self).isEmpty)
         #expect(try draft.inspect().findAll(ActionWord.self).isEmpty, "the date still reads as an underlined word")
-        #expect(DueDateControl.dateStyle == .figureDetail)
+        for view in [draft, sent] {
+            #expect(try view.inspect().find(text: "26 Nov 2026").attributes().font() == OvationType.figureDetail.font)
+        }
     }
 
     /// THE DATE IS A CONTROL when the invoice may be edited, which is what makes
