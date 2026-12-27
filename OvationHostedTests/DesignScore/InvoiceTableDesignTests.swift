@@ -66,6 +66,40 @@ struct InvoiceTableDesignTests {
         #expect(!said.contains { $0.contains("hrs") }, "the unit is written on a row headed Hours: \(said)")
     }
 
+    @Test("only the hours in what a shoot was billed as are bold and darker, and beside another shoot nothing is")
+    func onlyTheBilledHoursAreBold() throws {
+        let billing = InvoiceScreenPresenter.Billing(ran: "2h", hours: "2.0", why: "rounded to the nearest quarter")
+        let alone = InvoiceScreenView.billed(billing, isTheOnlyShoot: true)
+        let marked = alone.runs.filter { $0.font != nil || $0.foregroundColor != nil }
+
+        #expect(String(alone.characters) == "2h, billed as 2.0 hours, rounded to the nearest quarter")
+        #expect(marked.map { String(alone[$0.range].characters) } == ["2.0"])
+        #expect(marked.first?.font == OvationType.action.font)
+        #expect(marked.first?.foregroundColor == OvationPalette.soft)
+        #expect(InvoiceScreenView.billed(billing, isTheOnlyShoot: false) == AttributedString("2h, billed as 2.0 hours"))
+    }
+
+    @Test("a shoot with no end time says so where its times are read and not typed")
+    func aMissingTimeIsSaid() throws {
+        let screen = InvoiceScreenView(presenter: try FootTipTests.draft(tax: .notExempt, end: nil), close: {})
+        let said = try screen.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+        #expect(said.contains("Ran 7:00 PM to not given"), "the head reads \(said)")
+    }
+
+    @Test("a total's label is in the rows' face and soft ink, the last total's stronger, a quiet row's smaller and quieter")
+    func theTotalsLabels() throws {
+        let totals = InvoiceTotals(rows: [.init(label: "Subtotal", value: "500.00", isTotal: false),
+                                          .init(label: "Total", value: "544.38", isTotal: true),
+                                          .init(label: "Paid", value: "0.00", isTotal: false, isQuiet: true)],
+                                   payment: nil, heldMoney: nil) { EmptyView() }
+        for (label, style, ink) in [("Subtotal", OvationType.row, OvationPalette.soft),
+                                    ("Total", .rowStrong, OvationPalette.ink), ("Paid", .detail, OvationPalette.quiet)] {
+            let drawn = try totals.inspect().find(text: label)
+            #expect(try drawn.attributes().font() == style.font, "\(label) is in another face")
+            #expect(try drawn.foregroundStyleShapeStyle(Color.self) == ink, "\(label) is in another ink")
+        }
+    }
+
     @Test("the foot's own action is heavier than the words beside it, in the accent, with no line under it")
     func theFootsActionStandsOut() throws {
         let main = try #require(try Self.sent().inspect().findAll(ActionWord.self).map { try $0.actualView() }

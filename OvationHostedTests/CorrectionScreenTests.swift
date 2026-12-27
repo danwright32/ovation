@@ -1212,6 +1212,25 @@ struct CorrectionScreenTests {
         #expect(asked.removed == 0)
     }
 
+    @Test("Return in any of the line panel's boxes saves the line once", arguments: ["Gallery prints", "Editing"])
+    func returnSavesTheLine(name: String) async throws {
+        let world = try Self.world(editing: true)
+        let asked = Asked()
+        let panel = try await Self.linePanel(world, asked, on: name)
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+
+        try await panel.inspection.inspect { view in
+            let boxes = view.findAll(ViewType.TextField.self)
+            #expect(boxes.count == (name == "Editing" ? 2 : 1))
+            for (index, box) in boxes.enumerated() {
+                try box.callOnSubmit()
+                #expect(asked.saved.count == index + 1, "Return in box \(index + 1) saved \(asked.saved.count - index) times")
+            }
+        }
+        #expect(asked.closed == 0 && asked.removed == 0)
+    }
+
     @Test("an amount the panel cannot read leaves Save off, and Return saves nothing")
     func anUnreadableAmountSavesNothing() async throws {
         let world = try Self.world()
