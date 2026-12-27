@@ -331,6 +331,52 @@ struct DraftAgainTests {
         #expect(try world.page().invoices.first { $0.deletedBooking == .draftedAgain }?.date == said)
     }
 
+    @Test("a deleted draft of two bookings is dated by the earliest one still waiting to be drafted again")
+    func twoBookingsAreDatedByTheEarliestWaiting() async throws {
+        let world = try await Self.world()
+        let later = try #require(BusinessCalendar.day(forKey: world.record.booking.startDate))
+        let earlier = try #require(BusinessCalendar.day(-3, after: later))
+        let earlierBooking = UUID().uuidString
+        try Self.edit(world.deleted, in: world) { invoice in
+            let shoot = Shoot(name: "Dress rehearsal", when: .dayOnly(earlier), venue: nil)
+            shoot.bookingKey = earlierBooking
+            invoice.add(shoot)
+        }
+        func date() throws -> String? {
+            try world.page().invoices.first { $0.invoiceID == world.deleted }?.date
+        }
+        #expect(try world.invoice(world.deleted).orderedShoots.map(\.dayItWasBookedFor) == [later, earlier])
+        #expect(try date() == BusinessCalendar.shortDate(earlier))
+
+        let context = ModelContext(world.container)
+        let other = Invoice.draft(for: try context.fetch(FetchDescriptor<Client>()).first, kind: .photography,
+                                  workDay: Self.today, at: Self.rate, createdOn: Self.today)
+        context.insert(other)
+        let taken = Shoot(name: "Dress rehearsal", when: .dayOnly(earlier), venue: nil)
+        taken.bookingKey = earlierBooking
+        other.add(taken)
+        try context.save()
+
+        #expect(try date() == BusinessCalendar.shortDate(later))
+    }
+
+    @Test("a deleted booking whose shoot has no day is dated by its invoice, never left blank")
+    func aBookingWithNoDayIsDatedByItsInvoice() async throws {
+        let world = try await Self.world()
+        try Self.edit(world.deleted, in: world) { invoice in
+            for shoot in invoice.shoots {
+                shoot.bookedStartsAt = nil
+                shoot.bookedEndsAt = nil
+                shoot.when = nil
+            }
+        }
+        let dated = try #require(try world.invoice(world.deleted).invoiceDate)
+
+        let row = try #require(try world.page().invoices.first { $0.invoiceID == world.deleted })
+        #expect(row.deletedBooking == .mayBeDraftedAgain)
+        #expect(row.date == BusinessCalendar.shortDate(dated))
+    }
+
     @Test("once drafted again, the deleted row says so and the new draft is an ordinary row")
     func theRowSaysItWasDraftedAgain() async throws {
         let world = try await Self.world()
