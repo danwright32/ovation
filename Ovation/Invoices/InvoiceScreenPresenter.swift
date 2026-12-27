@@ -693,7 +693,7 @@ final class InvoiceScreenPresenter {
             // nobody has established asserts something the screen cannot support.
             let totalHasAFigure = charged.contains { $0.label == "Total" && !$0.value.isEmpty }
             money = charged
-                + (totalHasAFigure ? Self.heldRows(invoice, today: today) : [])
+                + (totalHasAFigure ? Self.heldRows(invoice, today: today, isOffered: firstSend?.which == nil) : [])
                 + Self.paymentRows(invoice)
             footAction = standing
         }
@@ -1504,7 +1504,7 @@ final class InvoiceScreenPresenter {
     /// `InvoiceStanding.invoicesOpenForHeldMoney`, so the sentence saying how many
     /// are open and the pass that declined to choose between them cannot disagree
     /// (L16).
-    private static func heldRows(_ invoice: Invoice, today: BusinessDate) -> [MoneyRow] {
+    private static func heldRows(_ invoice: Invoice, today: BusinessDate, isOffered: Bool) -> [MoneyRow] {
         guard let client = invoice.client else { return [] }
         let held = client.moneyHeld
         let on = heldMoneyOn(invoice)
@@ -1527,7 +1527,7 @@ final class InvoiceScreenPresenter {
             return rows
         }
 
-        guard held > .zero else { return [] }
+        guard held > .zero, isOffered else { return [] }
         let open = InvoiceStanding.invoicesOpenForHeldMoney(of: client, on: today)
         guard open.contains(where: { $0.id == invoice.id }) else { return [] }
         let manyOpen = open.count > 1
