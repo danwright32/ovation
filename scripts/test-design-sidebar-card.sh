@@ -245,7 +245,7 @@ check_exit "and a browser that is not there answers cannot measure" \
 
 # ---------------------------------------------------------------------------
 # THE CARD IS A ROLLUP AND ITS FIGURES ARE COUNTED (ovation#198, PRD 46a). The
-# check above proves the four files draw the SAME card; nothing proved any of
+# check above proves the files draw the SAME card; nothing proved any of
 # those figures agreed with the screen it sits on. That is the fault Dan found on
 # 2026-09-10 in this very file: a band saying 2 above a list that did not hold 2.
 #

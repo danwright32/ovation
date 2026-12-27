@@ -36,13 +36,13 @@ WHAT IT ASSERTS, and each is one thing the drift actually did:
 SEVEN AND EIGHT ARE THE OTHER STATE. Until ovation#193 only clients.html could
 draw a settled day, so on three of the four screens it had never been drawn,
 and one to five compared the rails only in the state each file opens in. The
-rule is judged BEFORE the comparison, because four files that agree on a held
+rule is judged BEFORE the comparison, because files that agree on a held
 line drawn at zero agree perfectly. A file with no switch reaching a settled day
 is a refusal naming it, never a rail passed over. Every control that changes the
 day names the day it moves to in `data-day`, which is what the probe presses.
 
 SIX IS THE ROLLUP, AND IT IS A DIFFERENT CLAIM FROM ONE TO FIVE. Those prove the
-four files draw the SAME card; nothing proved any of those figures agreed with
+files draw the SAME card; nothing proved any of those figures agreed with
 the screen it sits on, and the only thing keeping them in step was that a person
 wrote both. That is exactly the fault Dan found on 2026-09-10 in the invoice
 list: a band saying 2 above a list that did not hold 2.
@@ -426,7 +426,7 @@ def main():
         return 1
 
     # ovation#193. THE SETTLED DAY, judged by its RULE first and then compared.
-    # The rule comes first because four files agreeing on a held line drawn at
+    # The rule comes first because files agreeing on a held line drawn at
     # zero agree perfectly, and a comparison alone would pass them (L98).
     quiet_faults = [(name, why) for name, rail in sorted(settled.items())
                     for why in settled_faults(rail)]

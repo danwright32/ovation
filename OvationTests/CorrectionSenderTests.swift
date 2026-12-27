@@ -870,14 +870,14 @@ struct CorrectionSenderTests {
         }
         let gmail = FakeGmail()
         if when == .whileItWent { gmail.whileSending = remove }
-        let failing = FailingSave(failures: 1)
+        let failing = FailingSave(failures: when == .betweenTheTwoSaves ? 1 : 0)
         let removingFirst: CorrectionSender.SettleSave = { context in
-            if failing.autosaveSeen.isEmpty { remove() }
+            if when == .betweenTheTwoSaves, failing.autosaveSeen.isEmpty { remove() }
             try failing.save(context)
         }
 
         let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet, copying: Self.bookkeeper,
-                                          save: when == .betweenTheTwoSaves ? removingFirst : nil)
+                                          save: removingFirst)
 
         #expect(outcome == .sent(
             at: Self.later, to: Self.recipients, copied: Self.bookkeeper,
