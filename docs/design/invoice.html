@@ -3491,7 +3491,7 @@ function buildInvoiceScreen() {
   if (QUIET) {
     card.append(el("div", "quiet", "Nothing waiting"));
   } else {
-    [["To send", 3], ["To chase", 2], ["To confirm", 2], ["To place", 3],
+    [["To send", 3], ["To chase", 2], ["To confirm", 3], ["To place", 3],
      ["Receipts to file", 20]].forEach(function (pr) {
       var ln = el("div", "ln");
       ln.append(el("span", null, pr[0]), el("b", null, String(pr[1])));
