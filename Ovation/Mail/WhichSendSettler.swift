@@ -48,7 +48,7 @@ struct WhichSendSettler {
             case .doesNotReachGmail:
                 return "This build of Ovation does not reach Gmail, \(Self.nothingRecorded)"
             case .unreachable:
-                return "Ovation could not reach Gmail, \(Self.nothingRecorded) Try again once this Mac is online."
+                return "Ovation could not reach Gmail, \(Self.nothingRecorded) Check that this Mac is online, then try again."
             case .answeredWithAnError(let status):
                 return (status.map { "Gmail answered Ovation's look in its Sent folder with an error (\($0))" }
                     ?? "Ovation could not read Gmail's answer to its look in the Sent folder")
