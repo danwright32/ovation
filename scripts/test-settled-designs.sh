@@ -28,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 102
+harness_begin "settled design check tests" 103
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -344,7 +344,11 @@ MADE="$(sed -n 's/.*; \([0-9][0-9]*\) of them made from the invoice drawing.*/\1
 DRAWS="$(grep -l 'InvoiceDrawing\.' OvationHostedTests/DesignScore/*/builder.js | wc -l | tr -d ' ')"
 check "some builders draw the invoice screen, so the counts below are of something" \
     "$([ "$DRAWS" -gt 0 ] && echo yes || echo no)" "yes"
-check "every committed design whose builder draws the invoice screen is made from the drawing" "${MADE:-none}" "$DRAWS"
+check "the check counts as many designs made from the drawing as there are builders that draw it" "${MADE:-none}" "$DRAWS"
+BUILDERS="$(grep -l 'InvoiceDrawing\.' OvationHostedTests/DesignScore/*/builder.js | sed 's|/builder.js$||; s|.*/||' \
+    | perl -pe 's/(?<=.)([A-Z])/-$1/g; $_ = lc' | sort | tr '\n' ' ')"
+PAGES="$(grep -l 'InvoiceDrawingMadeFrom' docs/design/settled/*.html | sed 's|.*/||; s|\.html$||' | sort | tr '\n' ' ')"
+check "and they are the same designs, by name" "$PAGES" "$BUILDERS"
 
 frame_page() {
     python3 - "$1" "$2" "$3" "$WORK/page.html" "${4:-$STYLES}" <<'PY'
