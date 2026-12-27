@@ -4,7 +4,8 @@
 #     check-one-action-word.sh
 #
 # ovation#450. A control in this product is a WORD carrying an underline at rest,
-# which is the design record's own idiom and is deliberate: a control must look
+# but for the one a foot is for, which is accented and not underlined (PRD 13d).
+# The underline is the design record's own idiom and is deliberate: a control must look
 # like a control before anybody points at it (L49). `ActionWord` is that word,
 # and it also owns the other half of the pair, the quiet unpressable treatment a
 # word gets when nothing does what it says yet.
@@ -72,40 +73,35 @@ if [ -f "$LETTERS" ] && grep -qE "$OWN_LINE" "$LETTERS"; then
 fi
 
 HELD_BACK='treatment:[[:space:]]*\.heldBack'
-sized=0
-found=0
+sized=""
+found=""
 while IFS= read -r file; do
     [ "$file" = "$OWNER" ] && continue
     while IFS= read -r line; do
         [ -z "$line" ] && continue
-        if [ "$sized" -eq 0 ]; then
-            echo "REFUSED: a held back word that picks its own size. The design draws every one at"
-            echo "         11.5 points, and picked by hand they came to three sizes (ovation#969)."
-            echo "         Use ActionWord.heldBack(word, press:notYet:spoken:) instead."
-            sized=1
-        fi
-        echo "    $file:${line%%:*}"
+        sized="$sized    $file:${line%%:*}"$'\n'
     done <<< "$(grep -nE "$HELD_BACK" "$file")"
     shape="$UNDERLINE|$OWN_LINE"
     [ "$file" = "$LETTERS" ] && shape="$UNDERLINE"
-    lines="$(grep -nE "$shape" "$file")" || continue
-    [ -z "$lines" ] && continue
-    if [ "$found" -eq 0 ]; then
-        echo "REFUSED: a second hand rolled copy of the product's word-that-is-a-control."
-        echo "         An underlined control is ActionWord and nothing else, so that the"
-        echo "         pressable and the quiet treatments cannot drift apart (ovation#450)."
-        found=1
-    fi
     while IFS= read -r line; do
-        echo "    $file:${line%%:*}"
-    done <<< "$lines"
+        [ -z "$line" ] && continue
+        found="$found    $file:${line%%:*}"$'\n'
+    done <<< "$(grep -nE "$shape" "$file")"
 done < <(find Ovation -name '*.swift' -type f | sort)
 
-if [ "$found" -eq 1 ]; then
-    echo "         Use ActionWord(word:style:press:notYet:) instead."
-    exit 1
+if [ -n "$sized" ]; then
+    echo "REFUSED: a held back word that picks its own size. The design draws every one at"
+    echo "         11.5 points, and picked by hand they came to three sizes (ovation#969)."
+    printf '%s' "$sized"
+    echo "         Use ActionWord.heldBack(word, press:notYet:spoken:) instead."
 fi
-
-[ "$sized" -eq 0 ] || exit 1
+if [ -n "$found" ]; then
+    echo "REFUSED: a second hand rolled copy of the product's word-that-is-a-control."
+    echo "         An underlined control is ActionWord and nothing else, so that the"
+    echo "         pressable and the quiet treatments cannot drift apart (ovation#450)."
+    printf '%s' "$found"
+    echo "         Use ActionWord(word:style:press:notYet:) instead."
+fi
+[ -z "$sized$found" ] || exit 1
 
 echo "OK: one underlined control in the app's Swift, and it is $OWNER."

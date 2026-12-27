@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one action word tests" 25
+harness_begin "one action word tests" 26
 
 TARGET="scripts/check-one-action-word.sh"
 require_target "$TARGET"
@@ -128,6 +128,12 @@ OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a held back word that picks its own size is refused, by its line, naming what to use" \
     "$STATUS $(says "$OUT" "InvoiceLines.swift:2") $(says "$OUT" "ActionWord.heldBack(")" "1 yes yes"
+printf 'Text(action).underline()\n' > "$ROOT/Ovation/Invoices/InvoiceHead.swift"
+OUT="$(run_check "$ROOT")"
+rm "$ROOT/Ovation/Invoices/InvoiceHead.swift"
+check "with both faults there, each file is listed under its own" \
+    "$(grep -o 'REFUSED: a [a-z]*\|Invoice[A-Za-z]*\.swift:[0-9]*' <<< "$OUT" | tr '\n' ' ')" \
+    "REFUSED: a held InvoiceLines.swift:2 REFUSED: a second InvoiceHead.swift:1 "
 printf 'let held: Set<Entry> = [.heldBack]\nActionWord.heldBack("Change", press: change)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
 OUT="$(run_check "$ROOT")"
 STATUS=$?

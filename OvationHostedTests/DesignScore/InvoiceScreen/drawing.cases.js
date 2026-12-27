@@ -106,7 +106,7 @@ function cases(Drawing) {
 
   const scratch = Drawing.screen({
     client: "No client", scratch: { choose: "Choose", words: ["Choose a kind", "Set the date of the work"] },
-    state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", dueBox: true, primary: "Review" },
+    state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", primary: "Review" },
   });
   same("a draft from scratch has no History and still has Back to the list",
     all(scratch, "hdright")[0].children.map(words), ["Draft", "Back to the list"]);
