@@ -57,7 +57,7 @@ struct WhichSend: Equatable {
 
     func band(readOn today: BusinessDate) -> String {
         let shows = FoundNotRecorded.shows(number.map { "invoice \($0)" } ?? "this invoice", on: foundAt, readOn: today)
-        let totalsDiffer = Set(sends.map(\.total)).count == sends.count
+        let totalsDiffer = Set(sends.compactMap(\.total)).count == sends.count
         return "\(shows). \(Self.markedUnsent(sends.count)) The PDF on the email in Gmail shows "
             + (totalsDiffer ? "which total the client has." : "what the client was charged.")
     }
