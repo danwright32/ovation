@@ -584,7 +584,7 @@ struct SendingRoute: Sendable {
 enum InvoiceSendOutcome: Equatable, Sendable {
     /// It went. `notRecorded` says why the history does not show it, now or for good,
     /// where a message went and its record could not be saved (ovation#596).
-    case sent(at: Date, to: [String], copied: [String] = [], notRecorded: String? = nil)
+    case sent(at: Date, to: [String], copied: [String], notRecorded: String? = nil)
     /// Nothing was sent, and the invoice is still a draft.
     case refused(String)
     /// It may have gone. The invoice is left attempting.
@@ -639,7 +639,7 @@ enum InvoiceMailKind: Equatable, Hashable, Sendable, CaseIterable {
     /// What the sheet says once Gmail accepted. It names no invoice number, which the
     /// first send's line does ("recorded against invoice N"), because a reminder
     /// issues nothing; it is recorded in the invoice's history instead (ovation#596).
-    func sentLine(time: String, to recipients: [String], copied: [String] = []) -> String {
+    func sentLine(time: String, to recipients: [String], copied: [String]) -> String {
         let heading = self == .reminder ? "Reminder" : "Copy"
         return "\(heading) sent at \(time) \(InvoiceMail.whoItWentTo(recipients, copied: copied))."
     }
@@ -715,7 +715,7 @@ enum InvoiceMail {
             .map { "\($0) \($1.joined(separator: ", "))" }.joined(separator: ", ")
     }
 
-    static func sentLine(time: String, to recipients: [String], copied: [String] = [], number: Int64) -> String {
+    static func sentLine(time: String, to recipients: [String], copied: [String], number: Int64) -> String {
         "Sent at \(time) \(whoItWentTo(recipients, copied: copied)), and recorded against invoice \(String(number))."
     }
 

@@ -51,7 +51,7 @@ struct ReviewDismissalTests {
     @Test("only a send in flight holds the sheet open", arguments: [
         (ReviewSendState.working(since: Date(timeIntervalSince1970: 0)), true),
         (.ready, false),
-        (.sent(at: Date(timeIntervalSince1970: 0), to: ["a@example.com"]), false),
+        (.sent(at: Date(timeIntervalSince1970: 0), to: ["a@example.com"], copied: []), false),
         (.refused("no"), false),
         (.couldNotTell("unknown"), false),
     ])

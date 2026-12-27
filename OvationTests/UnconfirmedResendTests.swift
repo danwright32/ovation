@@ -164,7 +164,7 @@ struct UnconfirmedResendTests {
 
         let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail, documents: documents.root)
 
-        #expect(outcome == .sent(at: Self.begun, to: [Self.client]))
+        #expect(outcome == .sent(at: Self.begun, to: [Self.client], copied: []))
         let invoice = try Self.reread(id, in: container)
         #expect(invoice.everySentMessageRow.count == 2, "the reminder wrote a second row")
         let reminder = try #require(invoice.orderedSentMessages.last)
@@ -245,7 +245,7 @@ struct UnconfirmedResendTests {
 
         let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail, documents: documents.root)
 
-        #expect(outcome == .sent(at: Self.begun, to: [Self.client]))
+        #expect(outcome == .sent(at: Self.begun, to: [Self.client], copied: []))
         let mail = try #require(gmail.sent.first)
         #expect(mail.threadId == "thread-first")
         #expect(mail.inReplyTo == "<first@messages.example>")

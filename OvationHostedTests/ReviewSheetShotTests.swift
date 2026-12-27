@@ -266,7 +266,7 @@ struct ReviewSheetShotTests {
             SendShot(fileName: "11-sending-light.png", redirected: false,
                      state: { .working(since: $0.addingTimeInterval(-3)) }),
             SendShot(fileName: "12-sent-light.png", redirected: false,
-                     state: { .sent(at: $0, to: ["booker@example.com"]) }),
+                     state: { .sent(at: $0, to: ["booker@example.com"], copied: []) }),
             SendShot(fileName: "13-not-sent-light.png", redirected: false,
                      state: { _ in .refused("Gmail refused it: invalid recipient. Nothing was sent, and this is still a draft.") }),
             SendShot(fileName: "14-could-not-tell-light.png", redirected: false,

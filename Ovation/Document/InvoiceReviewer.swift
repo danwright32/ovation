@@ -603,7 +603,7 @@ final class InvoiceReview: Identifiable {
 
     /// What the sheet says beneath that heading. A reminder or a copy names no
     /// invoice number, because it issues nothing (ovation#548).
-    func sentLine(time: String, to recipients: [String], copied: [String] = []) -> String {
+    func sentLine(time: String, to recipients: [String], copied: [String]) -> String {
         if correcting != nil {
             return InvoiceMail.correctionSentLine(time: time, to: recipients, copied: copied, number: number)
         }
@@ -643,7 +643,7 @@ enum ReviewSendState: Equatable {
     case ready
     case working(since: Date)
     /// `notRecorded` is why the history will not show a reminder or a copy that went.
-    case sent(at: Date, to: [String], copied: [String] = [], notRecorded: String? = nil)
+    case sent(at: Date, to: [String], copied: [String], notRecorded: String? = nil)
     case refused(String)
     case couldNotTell(String)
 }

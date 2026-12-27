@@ -71,7 +71,7 @@ struct LateGmailAnswerTests {
         let outcome = await Self.send(id, in: container, gmail: gmail)
 
         #expect(gmail.failure == nil)
-        #expect(outcome == .sent(at: Self.begun, to: Self.recipients))
+        #expect(outcome == .sent(at: Self.begun, to: Self.recipients, copied: []))
         let invoice = try Self.reread(id, in: container)
         #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: Self.foundAt))
         #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])

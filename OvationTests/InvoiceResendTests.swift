@@ -102,7 +102,7 @@ struct InvoiceResendTests {
 
         let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail)
 
-        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]))
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: []))
         let mail = try #require(gmail.sent.first)
         #expect(mail.subject.hasPrefix("Reminder: Invoice 1123"))
         #expect(mail.attachments.first?.filename == "Invoice 1123.pdf")
@@ -116,7 +116,7 @@ struct InvoiceResendTests {
 
         let outcome = await Self.resend(.copy, id, in: container, gmail: gmail)
 
-        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]))
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: []))
         #expect(gmail.sent.first?.subject.hasPrefix("Copy: Invoice 1123") == true)
     }
 
@@ -132,7 +132,7 @@ struct InvoiceResendTests {
 
             let outcome = await Self.resend(kind, id, in: container, gmail: gmail, launch: launch)
 
-            #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]), "\(kind) under \(launch)")
+            #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: []), "\(kind) under \(launch)")
         }
     }
 
@@ -426,7 +426,7 @@ struct InvoiceResendTests {
         await review.send()
         await reviewer.close(review)
 
-        #expect(review.state == .sent(at: Self.noon, to: ["booker@client.example"]))
+        #expect(review.state == .sent(at: Self.noon, to: ["booker@client.example"], copied: []))
         #expect(gmail.sent.first?.body == review.message)
         let after = try Self.invoice(id, in: container)
         #expect(after.number == 1_123)
@@ -698,7 +698,7 @@ struct InvoiceResendTests {
 
         let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail)
 
-        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]))
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: []))
         let mail = try #require(gmail.sent.first)
         #expect(mail.threadId == nil)
         #expect(mail.inReplyTo == nil)
@@ -720,7 +720,7 @@ struct InvoiceResendTests {
 
         let outcome = await Self.resend(kind, id, in: container, gmail: gmail, saveRecord: Self.failingSave)
 
-        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"],
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: [],
                                  notRecorded: InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: true)))
         #expect(gmail.sent.count == 1, "it went, whatever happened to its record")
         #expect(try Self.messages(id, in: container).isEmpty)
@@ -746,7 +746,7 @@ struct InvoiceResendTests {
 
         let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail)
 
-        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"],
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: [],
                                  notRecorded: InvoiceMail.notRecorded("reminder", "the invoice was removed while it was going")))
         #expect(try ModelContext(container).fetch(FetchDescriptor<SentMessage>()).isEmpty,
                 "a record was saved against an invoice that is gone")
@@ -762,7 +762,7 @@ struct InvoiceResendTests {
         let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail,
                                         findTarget: { _, _ in throw DiskFull() })
 
-        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"],
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: [],
                                  notRecorded: InvoiceMail.notRecordedYet(
                                     "reminder", "Ovation could not read the invoice back: the disk is full", isLookedFor: true)))
         #expect(try Self.invoice(id, in: container).orderedSentMessages.isEmpty)
@@ -782,7 +782,7 @@ struct InvoiceResendTests {
         gmail.receipt = SentReceipt(threadId: "thread-2", messageID: "<second@messages.example>")
         let second = await Self.resend(.reminder, id, in: container, gmail: gmail, sender: sender)
 
-        #expect(second == .sent(at: Self.later, to: ["booker@client.example"]))
+        #expect(second == .sent(at: Self.later, to: ["booker@client.example"], copied: []))
         let recorded = try Self.messages(id, in: container)
         #expect(recorded.map(\.messageID) == ["<second@messages.example>"])
     }
@@ -796,7 +796,7 @@ struct InvoiceResendTests {
 
         await review.send()
 
-        #expect(review.state == .sent(at: Self.noon, to: ["booker@client.example"],
+        #expect(review.state == .sent(at: Self.noon, to: ["booker@client.example"], copied: [],
                                       notRecorded: InvoiceMail.notRecordedYet("reminder", "the disk is full", isLookedFor: true)))
     }
 
@@ -817,12 +817,12 @@ struct InvoiceResendTests {
             return review.state
         }
 
-        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
+        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], copied: [], notRecorded:
             "Ovation could not add this \(kind.noun) to the invoice's history yet (the disk is full). Ovation cannot look "
                 + "for it in Gmail's Sent folder yet. Check Gmail's Sent folder yourself."))
 
         probePass.record(kind.lookedForAs, met: kind.lookedForAs.requiredMarks, at: Self.noon)
-        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
+        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], copied: [], notRecorded:
             InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: true)))
     }
 
@@ -863,12 +863,12 @@ struct InvoiceResendTests {
             return review.state
         }
 
-        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
+        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], copied: [], notRecorded:
             InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: false)))
 
         lookForIt()
         try context.save()
-        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], notRecorded:
+        #expect(try await said() == .sent(at: Self.noon, to: ["booker@client.example"], copied: [], notRecorded:
             InvoiceMail.notRecordedYet(kind.noun, "the disk is full", isLookedFor: true)))
     }
 
@@ -888,9 +888,9 @@ struct InvoiceResendTests {
 
     @Test("the reminder and the copy say what was sent, never that it was recorded against the invoice")
     func theoutcomeLines() {
-        #expect(InvoiceMailKind.reminder.sentLine(time: "3:04 PM", to: ["a@b.example"])
+        #expect(InvoiceMailKind.reminder.sentLine(time: "3:04 PM", to: ["a@b.example"], copied: [])
                     == "Reminder sent at 3:04 PM to a@b.example.")
-        #expect(InvoiceMailKind.copy.sentLine(time: "3:04 PM", to: ["a@b.example"])
+        #expect(InvoiceMailKind.copy.sentLine(time: "3:04 PM", to: ["a@b.example"], copied: [])
                     == "Copy sent at 3:04 PM to a@b.example.")
     }
 

@@ -151,9 +151,9 @@ struct CorrectionReviewTests {
 
         await review.send()
 
-        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"]))
+        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"], copied: []))
         #expect(review.sentHeading == "Corrected invoice sent")
-        #expect(review.sentLine(time: "3:04 PM", to: ["booker@client.example"])
+        #expect(review.sentLine(time: "3:04 PM", to: ["booker@client.example"], copied: [])
                 == "Corrected invoice 1042 sent at 3:04 PM to booker@client.example.")
         #expect(gmail.sent.first?.subject == "Corrected invoice 1042, Side by Side concert")
         #expect(gmail.sent.first?.attachments.first?.data == (try review.presenter.rendered().bytes))
@@ -293,7 +293,7 @@ struct CorrectionReviewTests {
         let review = try await Self.reviewer(world, gmail: gmail).openCorrection(invoice.persistentModelID).get()
 
         await review.send()
-        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"]))
+        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"], copied: []))
         await review.send()
 
         #expect(gmail.sent.count == 1)
