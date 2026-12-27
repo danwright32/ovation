@@ -431,7 +431,7 @@ in `invoice.html`, and a row of the sheet's switches in `review-send.html`. Only
 the invoice list, the invoice and the sheet look like on a day with nothing waiting was never
 designed, and a switch is not the place to design it.
 
-**The rule is judged before the rails are compared**, because four files agreeing on a held line
+**The rule is judged before the rails are compared**, because files agreeing on a held line
 drawn at zero agree perfectly. A settled card that says nothing at all is refused too, since a card
 drawing nothing reads as one that failed to draw. A file whose switch cannot reach a settled day is
 refused by name rather than passed over.
@@ -742,7 +742,7 @@ history pane, the same markup, the same stylesheet, the same embedded faces and 
 property identical measured 37.95px in one mode and 41.06px in the other.
 
 **It matters because these files are compared with each other and with themselves.** The rail is
-compared across four of them, the committed picture is compared with the layout its file draws, and
+compared across every one that draws it, the committed picture is compared with the layout its file draws, and
 a design round lifts a screen out of a file and has to prove the lift still draws the same screen.
 Every one of those was measuring the document mode as well as the design.
 
