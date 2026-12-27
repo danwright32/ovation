@@ -336,6 +336,44 @@ struct CopiedOnASendTests {
         #expect(desk.gmail.sent.isEmpty)
     }
 
+    @Test("an address the email already goes to is not copied as well, and the email still goes", arguments: Email.allCases)
+    func anAddressUnderGoingToIsNotCopied(email: Email) async throws {
+        let desk = try await Self.desk(email)
+        let review = try await desk.open()
+        let already = try #require(review.goingTo.first)
+
+        Self.type(already.uppercased(), on: review)
+        review.finishCopyingTo()
+        #expect(review.copyTo.copied.isEmpty)
+        #expect(review.copyTo.typed == nil)
+
+        Self.type(already, on: review)
+        await review.send()
+
+        #expect(review.state == .sent(at: desk.now, to: review.goingTo, copied: []))
+        #expect(desk.gmail.sent.map(\.cc) == [[]])
+    }
+
+    @Test("of two sends begun at the same moment, the answer found is the one that copied the same people",
+          arguments: [[first], [second]])
+    func ananswerIsTheOneThatCopiedTheSamePeople(copied: [String]) throws {
+        let (container, id) = try OneSentMatchRuleTests.draft()
+        let context = ModelContext(container)
+        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
+        func attempt(copying: [String]) -> SendAttempt {
+            SendAttempt(destination: ["booker@client.example"], copied: copying, wasRedirected: false,
+                        renderSHA256: "r", startedAt: LostSendFixture.begun, document: nil)
+        }
+        for people in [[Self.first], [Self.second]] {
+            UnsentAnswer.record(.invoice, clearing: attempt(copying: people), on: invoice, in: context)
+        }
+        try context.save()
+
+        #expect(invoice.unsentAnswers.count == 2)
+        #expect(invoice.answer(clearing: attempt(copying: copied))?.copied == copied)
+        #expect(invoice.answer(clearing: attempt(copying: [])) == nil)
+    }
+
     @Test("the row says a copied person gets nothing while sends go to the test address, and only then")
     func therowSaysATestReachesNobodyCopied() async throws {
         let redirected = try await Self.desk(.firstSend, destination: Self.toTest()).open()
