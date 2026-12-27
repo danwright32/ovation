@@ -209,8 +209,8 @@ struct ReviewSheetDesignTests {
         window.contentView = host
         HostedWindows.offscreen(window)
         window.layoutIfNeeded()
-        try window.show(scrollBars)
         defer { window.close() }
+        try window.show(scrollBars)
         layOut { host.fittingSize.height > 0 }
         func scrolls(_ view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
