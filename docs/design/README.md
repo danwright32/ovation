@@ -894,8 +894,8 @@ place among the checks and leads the invoices that need him, under the waiting g
 of its own, so position is the whole callout. A fourth, an age word before `Mark cleared` the way
 `34d` sits before `Remind`, was drawn and left out because it does not fit: the action column is
 84px, `Mark cleared` alone takes 80, and `9d` beside it ran into the amount, measured 2026-09-29.
-The round's second check, recorded 3 days before, is not in the file, because a third invoice to
-confirm would make this rail's card disagree with the three other files that draw it.
+The round's second check, recorded 3 days before, is not in the file, because one more invoice to
+confirm would move the figure in all five files that draw this rail.
 
 ## Seven decisions of 2026-09-26, and where each is drawn
 
