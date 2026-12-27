@@ -180,8 +180,10 @@ struct HeldAsSentTests {
         #expect(try world.holders(of: DraftChargesWriterTests.matineeBooking) == [1_123])
     }
 
-    @Test("the draft a shoot moved to is not sent, and its review does not open, while Gmail shows the invoice that billed the shoot went out")
-    func thedraftAShootMovedToWaits() async throws {
+    @Test("the draft a shoot moved to is not sent, and its review does not open, while Gmail shows the invoice that billed the shoot went out, and it says what settles that",
+          arguments: [0, 2])
+    func thedraftAShootMovedToWaits(sendsItCouldBe: Int) async throws {
+        let found = FoundSend(at: Self.foundAt, couldBe: (0..<sendsItCouldBe).map { _ in UUID() })
         let world = try await World()
         try await world.takeOff(.billOnItsOwn)
         let own = try #require(try world.invoices().first { $0.persistentModelID != world.id }).persistentModelID
@@ -190,14 +192,17 @@ struct HeldAsSentTests {
         let gmail = InvoiceSenderTests.FakeGmail()
 
         let outcome = await world.send(own, gmail: gmail, found: { email, id in
-            email == .invoice && id == gone ? FoundSend(at: Self.foundAt) : nil
+            email == .invoice && id == gone ? found : nil
         })
 
-        let went = InvoiceMail.shootAlreadyWent("Side by Side matinee", on: 1_123, found: FoundSend(at: Self.foundAt), readOn: Self.day)
+        let went = "This draft's shoot Side by Side matinee was billed on invoice 1123, which Gmail's Sent folder shows "
+            + "went out on 12 Nov, so this draft can't be sent yet. "
+            + (sendsItCouldBe == 0 ? "Ovation could not record that send and tries again every hour."
+                : "Open invoice 1123 and say which one went.")
         #expect(outcome == .refused(went))
         #expect(gmail.sent.isEmpty)
         let review = await world.reviewer(found: { email, id in
-            email == .invoice && id == gone ? FoundSend(at: Self.foundAt) : nil
+            email == .invoice && id == gone ? found : nil
         }).open(own)
         #expect(review.map(\.number) == .failure(.foundInGmail(went)))
         #expect(await world.reviewer(found: { _, _ in nil }).open(own).map(\.number) == .success(1_124))

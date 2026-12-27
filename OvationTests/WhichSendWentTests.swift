@@ -59,6 +59,30 @@ struct WhichSendWentTests {
         }
     }
 
+    @Test("the invoice offers the client's held money only once Dan has said which send went")
+    func heldMoneyWaitsForTheAnswer() async throws {
+        let two = try await TwoSends()
+        let context = ModelContext(two.world.container)
+        let client = try #require(try context.fetch(FetchDescriptor<Client>())
+            .first { client in client.invoices.contains { $0.persistentModelID == two.world.id } })
+        context.insert(Payment(client: client, amount: Money(dollars: 50), method: .zelle, receivedOn: Self.day))
+        try context.save()
+        func offer() throws -> String? {
+            let invoice = try two.world.invoice()
+            let found = two.problems.open.foundNotRecorded(.invoice, for: invoice.id)
+            return InvoiceScreenPresenter(
+                invoice: invoice, footer: .fixed, launch: .beforeAnyFixture, today: Self.day, documentsRoot: nil,
+                firstSendFacts: .init(numbersShared: [], foundNotRecorded: found, firstSendsAreLookedFor: true))
+                .money.first { $0.offersHeld != nil }?.offersHeld?.word
+        }
+
+        #expect(try offer() == nil)
+
+        #expect(await two.settler().clientHas(try two.which().sends[1].id, on: two.world.id) == nil)
+        await two.world.look(two.problems)
+        #expect(try offer() == "Use it")
+    }
+
     @Test("the problem names the sends the email could be, and says so again after a relaunch")
     func theProblemNamesTheSends() async throws {
         let journal = InMemoryProblemsJournal()
@@ -442,6 +466,9 @@ struct WhichSendWordsTests {
             + "one went. The PDF on the email in Gmail shows which total the client has.")
         #expect(try band([600, 600]) == shows + "You marked two sends of it unsent, and Ovation cannot tell which one "
             + "went. The PDF on the email in Gmail shows what the client was charged.")
+        #expect(try band([600, nil]) == band([600, 600]))
+        #expect(try band([600, 700, nil]) == shows + "You marked three sends of it unsent, and Ovation cannot tell which "
+            + "one went. The PDF on the email in Gmail shows what the client was charged.")
     }
 
     @Test("choosing a send asks first, Cancel there goes back to the sends, and only the second press settles")
