@@ -57,6 +57,21 @@ struct CopyToRowTests {
             try RealClick.click(at: NSPoint(x: CopyToRowTests.size.width - 48, y: 28), in: window)
         }
 
+        func isDrawn(_ color: Color, leftOf field: NSRect) throws -> Bool {
+            let view = try #require(window.contentView)
+            let picture = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: picture)
+            let scale = CGFloat(picture.pixelsWide) / view.bounds.width
+            let wanted = try #require(NSColor(color).usingColorSpace(.sRGB))
+            let row = Int((view.bounds.height - field.midY) * scale)
+            return stride(from: Int((field.minX - 20) * scale), to: Int((field.minX - 2) * scale), by: 1).contains { x in
+                guard let drawn = picture.colorAt(x: x, y: row) else { return false }
+                return abs(drawn.redComponent - wanted.redComponent) < 0.04
+                    && abs(drawn.greenComponent - wanted.greenComponent) < 0.04
+                    && abs(drawn.blueComponent - wanted.blueComponent) < 0.04
+            }
+        }
+
         func settle() async { for _ in 0..<30 { try? await Task.sleep(nanoseconds: 10_000_000) } }
     }
 
@@ -166,6 +181,33 @@ struct CopyToRowTests {
         review.copyTo.type("")
         #expect(try !Self.said(by: Self.sheet(review)).contains(CopyTo.notAnAddress))
         #expect(try !Self.sheet(review).inspect().find(button: "Send").isDisabled())
+    }
+
+    @Test("the sheet that takes over once an email has gone names who was copied, recorded or not",
+          arguments: [nil, "The disk is full."])
+    func theSentSheetNamesWhoWasCopied(notRecorded: String?) async throws {
+        let review = try await Self.review()
+        review.state = .sent(at: Date(timeIntervalSince1970: 1_790_000_000), to: review.goingTo,
+                             copied: [Self.first, Self.second], notRecorded: notRecorded)
+        let said = try Self.said(by: Self.sheet(review))
+        #expect(said.contains { $0.contains("copied to \(Self.first), \(Self.second)") }, "the sheet says \(said)")
+        #expect(notRecorded.map(said.contains) ?? true)
+    }
+
+    @Test("the open field wears a ring while the keyboard is in it, and a red edge once its address cannot be read")
+    func theFieldShowsItsStates() async throws {
+        let hosted = try await Self.hosted()
+        try await hosted.type(Self.unreadable)
+        let field = try await hosted.box()
+        #expect(try hosted.isDrawn(OvationPalette.accent, leftOf: field), "no ring is drawn with the keyboard in the field")
+        #expect(try !hosted.isDrawn(OvationPalette.refusalRule, leftOf: field), "the edge is red before anything was refused")
+
+        hosted.press(Self.tabKey)
+        #expect(await RealKey.eventually { hosted.review.copyTo.isWaiting })
+        await hosted.settle()
+
+        #expect(try !hosted.isDrawn(OvationPalette.accent, leftOf: field), "the ring stayed once the keyboard had left")
+        #expect(try hosted.isDrawn(OvationPalette.refusalRule, leftOf: field), "the edge of a refused address is not red")
     }
 
     @Test("a test send says under the list that nobody copied gets it")

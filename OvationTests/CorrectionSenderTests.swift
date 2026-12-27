@@ -18,6 +18,7 @@ struct CorrectionSenderTests {
     private static let settings = SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example",
                                                   destination: .clients)
     static let recipients = ["booker@client.example"]
+    private static let bookkeeper = ["bookkeeper@client.example"]
 
     /// A save that fails its first `failures` calls, which an in memory store
     /// never does by itself. It also records, for every context it is handed,
@@ -54,7 +55,7 @@ struct CorrectionSenderTests {
     static func send(_ invoice: Invoice, in world: CorrectionWorld, gmail: any MailSender,
                      reviewed given: (render: RenderedInvoice, charges: InvoiceCharges)? = nil,
                      message: String = "Hello,\n\nA corrected invoice is attached.\n\nDan",
-                     approved: [String] = recipients, readiness: Readiness = .init(),
+                     approved: [String] = recipients, copying: [String] = [], readiness: Readiness = .init(),
                      correctedOn: BusinessDate = .stamping(later),
                      documents: URL? = InvoiceSenderTests.sharedDocuments.root,
                      clock: (@Sendable () -> Date)? = nil,
@@ -67,7 +68,8 @@ struct CorrectionSenderTests {
             invoice.persistentModelID, render: sheet.render, charging: sheet.charges, correctedOn: correctedOn,
             message: message,
             settings: settings, footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: approved,
-            through: readiness.route(gmail), keepingIn: documents, clock: clock ?? { answeredAt },
+            copying: copying, approvedCopied: copying, through: readiness.route(gmail), keepingIn: documents,
+            clock: clock ?? { answeredAt },
             saveBegun: begun, saveSettled: save)
     }
 
@@ -346,10 +348,10 @@ struct CorrectionSenderTests {
         let before = try world.reread(invoice).charges
         let gmail = FakeGmail()
 
-        let outcome = try await Self.send(invoice, in: world, gmail: gmail,
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail, copying: Self.bookkeeper,
                                           save: FailingSave(failures: 1).save)
 
-        guard case .sent(at: Self.later, to: Self.recipients, copied: [], notRecorded: let why?) = outcome else {
+        guard case .sent(at: Self.later, to: Self.recipients, copied: Self.bookkeeper, notRecorded: let why?) = outcome else {
             Issue.record("expected sent with a note, got \(outcome)")
             return
         }
@@ -838,10 +840,10 @@ struct CorrectionSenderTests {
             }
         }
 
-        let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet,
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet, copying: Self.bookkeeper,
                                           save: FailingSave(failures: failures).save)
 
-        guard case .sent(_, _, _, let notRecorded?) = outcome else {
+        guard case .sent(_, _, copied: Self.bookkeeper, let notRecorded?) = outcome else {
             Issue.record("nothing said it was not recorded: \(outcome)")
             return
         }
@@ -849,6 +851,39 @@ struct CorrectionSenderTests {
         #expect(try Self.corrections(on: invoice, in: world).isEmpty)
         _ = try await CorrectionSender(modelContainer: container).applyAccepted(at: Self.later)
         #expect(try world.reread(invoice).charges == before)
+    }
+
+    enum Removed: CaseIterable, Sendable { case whileItWent, betweenTheTwoSaves }
+
+    @Test("a correction whose invoice was removed while it went says so, and names who was copied",
+          arguments: Removed.allCases)
+    func aremovedInvoiceIsSaid(when: Removed) async throws {
+        let world = try CorrectionWorld()
+        let invoice = try world.sentInvoice()
+        try await world.correctByRemovingTheRehearsal(invoice)
+        let sheet = try Self.reviewed(invoice, in: world)
+        let container = world.container
+        let remove: @Sendable () -> Void = {
+            let context = ModelContext(container)
+            try? context.fetch(FetchDescriptor<Invoice>()).forEach { context.delete($0) }
+            try? context.save()
+        }
+        let gmail = FakeGmail()
+        if when == .whileItWent { gmail.whileSending = remove }
+        let failing = FailingSave(failures: 1)
+        let removingFirst: CorrectionSender.SettleSave = { context in
+            if failing.autosaveSeen.isEmpty { remove() }
+            try failing.save(context)
+        }
+
+        let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet, copying: Self.bookkeeper,
+                                          save: when == .betweenTheTwoSaves ? removingFirst : nil)
+
+        #expect(outcome == .sent(
+            at: Self.later, to: Self.recipients, copied: Self.bookkeeper,
+            notRecorded: InvoiceMail.notRecorded("correction", "the invoice or its correction was removed while it was going")))
+        #expect(failing.autosaveSeen.count == (when == .whileItWent ? 0 : 1))
+        #expect(gmail.sent.map(\.cc) == [Self.bookkeeper])
     }
 
     @Test("a correction Dan said went out stays recorded as his answer, and a later find records nothing")
