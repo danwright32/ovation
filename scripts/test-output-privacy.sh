@@ -1182,25 +1182,18 @@ check "the invoice footer source check prints no identity from the file it refus
 check "and it really did refuse, so the case reached the lines that name a file" \
     "$(printf '%s' "$FOOTER_OUT" | grep -c 'REFUSED')" "1"
 
-# ---------------------------------------------------------------------------
-# THE ONE ACTION WORD CHECK (ovation#450). It reads every Swift file under the
-# app and prints the PATHS and LINE NUMBERS of the ones drawing an underlined
-# control. It must never print a LINE of any of them: the files it refuses are
-# the ones that draw invoices and rows, so the lines around a match are exactly
-# where a real client's name would sit if one were ever written into a preview,
-# a fixture or a comment.
-# ---------------------------------------------------------------------------
 WORD_TREE="$WORK/action-word-tree"
 mkdir -p "$WORD_TREE/Ovation/Invoices"
-printf 'struct ActionWord: View { var body: some View { Text("x").underline().textRenderer(Line()) } }\n' \
+printf 'struct ActionWord: View { static let quiet = ActionWord(treatment: .heldBack); var body: some View { Text("x").underline().textRenderer(Line()) } }\n' \
     > "$WORD_TREE/Ovation/Invoices/ActionWord.swift"
-printf '// the row for %s at %s\nText(action).underline()\n' \
+printf '// the row for %s at %s\nText(action).underline()\nActionWord(word: "Change", treatment: .heldBack)\n' \
     "$CLIENT" "$VENUE" > "$WORD_TREE/Ovation/Invoices/InvoiceListView.swift"
 WORD_OUT="$(OVATION_REPO_ROOT="$WORD_TREE" ./scripts/check-one-action-word.sh 2>&1)"
 check "the one action word check prints no identity from the file it refuses" \
     "$(leaks_in "$WORD_OUT")" "clean"
-check "and it really did refuse, so the case reached the lines that name a file" \
-    "$(printf '%s' "$WORD_OUT" | grep -c 'REFUSED')" "1"
+check "and it really did refuse both faults, naming the file and each line and nothing of either" \
+    "$(printf '%s' "$WORD_OUT" | grep -c 'REFUSED'):$(printf '%s\n' "$WORD_OUT" | grep 'InvoiceListView' | tr -d ' ' | tr '\n' ' ')" \
+    "2:Ovation/Invoices/InvoiceListView.swift:3 Ovation/Invoices/InvoiceListView.swift:2 "
 
 TYPE_TREE="$WORK/type-style-tree"
 mkdir -p "$TYPE_TREE/Ovation/Roster" "$TYPE_TREE/Ovation/Document" "$TYPE_TREE/Ovation/Invoices"
