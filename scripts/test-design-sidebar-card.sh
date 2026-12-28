@@ -2,7 +2,7 @@
 # The suite for scripts/check-design-sidebar-card.sh.
 #
 # ovation#188. The sidebar rail is chrome, the same panel on every screen, and
-# four files each build their own copy of it in their own script. On 2026-09-10
+# each design file builds its own copy of it in its own script. On 2026-09-10
 # two of them drew five lines and two drew four, and had done for three days,
 # with every check in the repository green: the shell stylesheet was identical in
 # all four the whole time, because what disagreed was MARKUP.
