@@ -220,7 +220,7 @@
   },
   {
    "id": "D9",
-   "decision": "A deleted booking is on no other screen",
+   "decision": "A deleted booking is listed on no other screen",
    "why": "Round 5, 2026-12-23 (ovation#692): of three places drawn he chose the client's page alone.",
    "requirement": "14r",
    "verify": "elsewhere",
