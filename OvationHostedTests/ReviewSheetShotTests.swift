@@ -20,12 +20,6 @@ import Testing
 /// (L115). So the sheet is hosted in an NSWindow that is never ordered front, laid
 /// out, and captured from its own layer.
 ///
-/// THE PAGE IN EACH PICTURE IS THE CAMERA'S DRAWING (ovation#374). PDFKit does not
-/// draw into that capture either, so `OffscreenShot` draws the page the sheet's PDF
-/// view holds into the area it occupies and marks it, in magenta, as not the live
-/// view. `OffscreenShotPageTests` below reads the ink and the mark back out of the
-/// picture.
-///
 /// IT RUNS ON EVERY RUN (ovation#383): scripts/run-tests.sh always names a folder,
 /// and CI keeps the pictures as an artifact. Run some other way, it still SAYS WHEN IT
 /// DID NOTHING. With no directory named it writes

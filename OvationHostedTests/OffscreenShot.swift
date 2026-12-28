@@ -9,13 +9,6 @@
 // NEVER ORDERED FRONT. A capture that stole the front window would interrupt
 // whatever Dan is doing, and these run inside an ordinary test run.
 //
-// ON SCREEN, AND NOWHERE ANYBODY CAN SEE IT. A window that was never ordered in
-// does not draw its layer backed subviews, which is why the PDF page came out
-// empty (ovation#374); ordering it BACK at a position far outside every display
-// makes it draw without taking the front window. It stays out there only because
-// it is a `HostedWindow`: AppKit pulled a plain one back to the display's corner
-// (ovation#1051).
-//
 // THE THEME IS THE WINDOW'S, not only the SwiftUI environment's. Materials and the
 // standard control colours come from the window's appearance, so asking for light
 // while the Mac is dark produced dark chrome under light text (measured
