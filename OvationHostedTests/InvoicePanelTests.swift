@@ -25,7 +25,7 @@ struct InvoicePanelTests {
             case .asking: Drawing(from: ".newpanel.askpanel", top: 210, width: 380)
             case .sends: Drawing(from: ".newpanel.askpanel.corrask.whichask", top: 210, width: 520)
             case .line: Drawing(from: ".newpanel.askpanel.corrlinepanel", top: 210, width: 380)
-            case .date: Drawing(from: ".newpanel.calpanel.cal-beside", top: 56, width: 520)
+            case .date: Drawing(from: ".newpanel.duepanel.calpanel", top: 56, width: 520)
             case .newType: Drawing(from: ".newpanel", top: 210, width: 344)
             case .payment: Drawing(from: ".sheetdim .sheet", top: nil, width: 360, veil: 0.18, isOutlined: false,
                                    right: 20, bottom: 16)
