@@ -39,7 +39,11 @@ struct CopyToRowTests {
         func opened() async throws -> NSTextField {
             #expect(await RealKey.eventually { field.map { $0.currentEditor() != nil } == true },
                     "the field did not open with the keyboard in it")
-            return try #require(field)
+            let shown = try #require(field)
+            let box = shown.convert(shown.bounds, to: nil)
+            #expect(try await RealKey.eventually { try isDrawn(OvationPalette.accent, leftOf: box) },
+                    "the row never drew the keyboard as in its field, so a Tab sent now can leave it open")
+            return shown
         }
 
         func type(_ text: String) async throws {
