@@ -31,8 +31,6 @@ concurrency:
   group: pr-description-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
-# pull-requests: read is for the commit messages, which the check asks GitHub
-# for (ovation#683). The job writes nothing.
 permissions:
   contents: read
   pull-requests: read
