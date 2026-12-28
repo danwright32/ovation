@@ -52,7 +52,7 @@
   },
   {
    "number": "11r",
-   "text": "On a draft with several shoots each shoot's row carries Remove and each written line carries Change, as on a correction, including the hours panel for a line billed by the hour; a draft shows no band, no payment and no owed line (ovation#1053)."
+   "text": "On a draft with several shoots each shoot's row carries Remove and each written line carries Change, as on a correction, including the hours panel for a line billed by the hour; a draft shows no band except the one in 10j (ovation#1053), and a payment recorded on it reads as 14p says."
   },
   {
    "number": "11s",
@@ -527,8 +527,8 @@
   },
   {
    "id": "D28",
-   "decision": "A draft's money block ends at Total, with no band above the client's name",
-   "why": "Nothing has been sent or paid on a draft, so there is no sent version to name and nothing owed yet.",
+   "decision": "The money block of a draft holding no payment ends at Total, with no band above the client's name",
+   "why": "Nothing has been sent or paid on this draft, so there is no sent version to name and nothing owed yet.",
    "requirement": "11r",
    "frames": [
     "f16"

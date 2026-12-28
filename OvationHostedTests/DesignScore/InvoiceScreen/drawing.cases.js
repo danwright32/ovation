@@ -106,7 +106,7 @@ function cases(Drawing) {
 
   const scratch = Drawing.screen({
     client: "No client", scratch: { choose: "Choose", words: ["Choose a kind", "Set the date of the work"] },
-    state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", primary: "Review" },
+    state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", dueBox: true, primary: "Review" },
   });
   same("a draft from scratch has no History and still has Back to the list",
     all(scratch, "hdright")[0].children.map(words), ["Draft", "Back to the list"]);
@@ -134,7 +134,30 @@ function cases(Drawing) {
     footWords(withHistoryOpen(Drawing.of(CORRECTED, "maybe"))), ["It did not go out", "It went out"]);
   const draftBeside = withHistoryOpen(Drawing.of(TIMED, "draft"));
   same("a draft's foot has neither, nor the narrow gap, with the history open",
-    [footWords(draftBeside), footIsNarrow(draftBeside)], [["Review"], false]);
+    [footWords(draftBeside), footIsNarrow(draftBeside)], [["Record a payment", "Review"], false]);
+  same("a draft's Record a payment is drawn quiet, beside Review, and so it is on a draft waiting on its times",
+    [draftBeside, waiting].map((drawn) => [all(drawn, "actsecond").map(words), all(drawn, "invact").map(words)]),
+    [[["Record a payment"], ["Review"]], [["Record a payment"], ["Review"]]]);
+  same("a draft whose deposit covers all of it offers no Record a payment",
+    footWords(Drawing.screen(Drawing.of(Object.assign({}, TIMED, {
+      paid: { on: "28 Sep", method: "Zelle", amount: "544.38" }, owedOnceSent: "0.00",
+    }), "draft"))), ["Review"]);
+  const holding = Drawing.screen(Drawing.of(Object.assign({}, TIMED, {
+    paid: { on: "28 Sep", method: "Zelle", amount: "300.00" }, owedOnceSent: "244.38",
+  }), "draft"));
+  same("a draft holding a deposit reads the payment under the Total and Outstanding beneath it",
+    all(holding, "sline").slice(-3).map((row) => words(row)),
+    ["Total544.38", "Paid 28 Sep by Zelle-300.00", "Outstanding244.38"]);
+  same("the due date has a box only where it can be changed: a draft and a correction being written",
+    ["draft", "waiting", "sent", "maybe", "unanswered"].map((kind) =>
+      [kind, all(Drawing.screen(Drawing.of(CORRECTED, kind)), "duebtn").map(words)]),
+    [["draft", ["12 Sep 2026"]], ["waiting", ["12 Sep 2026"]], ["sent", []], ["maybe", []], ["unanswered", []]]);
+  same("and where it has none the foot still says it, as plain text",
+    ["sent", "maybe", "unanswered"].map((kind) => words(all(Drawing.screen(Drawing.of(CORRECTED, kind)), "invwhen")[0])),
+    ["Dated 29 Aug 2026, due 12 Sep 2026", "Dated 29 Aug 2026, due 12 Sep 2026", "Dated 29 Aug 2026, due 12 Sep 2026"]);
+  same("a time field reads its hour, a colon, its minutes and its half of the day",
+    all(draftBeside, "tsegs").map((field) => field.children.map(words)),
+    [["7", ":", "00", "PM"], ["9", ":", "00", "PM"]]);
 
   const byTheHour = Drawing.screen(Drawing.of(Object.assign({}, CORRECTED, {
     extra: { name: "Gallery prints", amount: "60.00" },

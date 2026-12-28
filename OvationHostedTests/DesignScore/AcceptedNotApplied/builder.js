@@ -1,7 +1,7 @@
 function accepted(F, says, words) {
   var model = InvoiceDrawing.of(F, "sent");
   model.band = { says: says, words: words };
-  model.foot = { dated: model.foot.dated, due: model.foot.due, dueFixed: true };
+  model.foot = { dated: model.foot.dated, due: model.foot.due };
   return model;
 }
 

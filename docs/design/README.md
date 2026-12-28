@@ -1427,7 +1427,7 @@ starts from the money and the sheet shows where it will go.
 
 - **On a client's page, Record a payment sits beside the client's name**, the same place on every
   client (PRD 14q).
-- **A deleted draft's booking is a row among that client's invoices, by its date**, reading `draft`,
+- **A deleted draft's booking is a row among that client's invoices, by the day it was booked for**, reading `draft`,
   the shoot, the date, `deleted` and Draft again (PRD 14r). It has no chevron because it does not
   open, and its columns stay in line with the rows that do. Once drafted again it reads
   `Drafted again` with nothing to press.
@@ -1436,9 +1436,8 @@ starts from the money and the sheet shows where it will go.
   the weight.
 - **The invoice list does not change.** A part paid row keeps `560.00 owed of 960.00`.
 
-Both ways in open the payment sheet a sent invoice already has (PRD 51m). `invoice.html` does not
-draw the draft's foot yet, and no settled design file draws any of this: those follow
-`ovation#1178`.
+Both ways in open the payment sheet a sent invoice already has (PRD 51m). The settled design is
+`settled/deposits.html`; `invoice.html` does not draw the draft's foot yet.
 
 Drawn: `clients.html` shows `.dname .act` reading `Record a payment`.
 

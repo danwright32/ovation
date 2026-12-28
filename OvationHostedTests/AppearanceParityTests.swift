@@ -85,15 +85,9 @@ struct AppearanceParityTests {
         try await capture(screen, size: size, scheme: .light, to: light)
         try await capture(screen, size: size, scheme: .dark, to: dark)
 
-        let lightBytes = try Data(contentsOf: light)
-        let darkBytes = try Data(contentsOf: dark)
-
-        #expect(lightBytes == darkBytes,
-                "\(screen.rawValue) draws differently in dark, so something on it takes a colour from the system rather than from OvationPalette, whose header records that there is no dark half")
-        // THE PICTURE IS OF SOMETHING. Two identical blank captures would satisfy
-        // the line above for ever, which is the one way this could pass while
-        // measuring nothing (L98).
-        #expect(lightBytes.count > 5_000, "\(screen.rawValue) captured \(lightBytes.count) bytes, which is not a screen")
+        try LightAndDark.expectSame(light, dark, called: screen.rawValue)
+        let written = try Data(contentsOf: light).count
+        #expect(written > 5_000, "\(screen.rawValue) captured \(written) bytes, which is not a screen")
     }
 
     /// The review, for the one screen that needs it. It is opened the way the app

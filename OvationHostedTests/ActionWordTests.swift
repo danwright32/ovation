@@ -136,7 +136,7 @@ struct ActionWordTests {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
         let size = CGSize(width: 120, height: 40)
-        func picture(_ treatment: ActionWord.Treatment, _ scheme: ColorScheme, _ name: String) throws -> Data {
+        func picture(_ treatment: ActionWord.Treatment, _ scheme: ColorScheme, _ name: String) throws -> URL {
             let file = folder.appending(path: name)
             try OffscreenShot.capture(
                 ZStack {
@@ -145,14 +145,15 @@ struct ActionWordTests {
                 }
                 .frame(width: size.width, height: size.height),
                 size: size, scheme: scheme, to: file)
-            return try Data(contentsOf: file)
+            return file
         }
 
         let held = try picture(.heldBack, .light, "held.png")
         let heldInDark = try picture(.heldBack, .dark, "held-dark.png")
         let action = try picture(.action, .light, "action.png")
 
-        #expect(held != action, "the held back word is drawn exactly as an action word is")
-        #expect(held == heldInDark, "the held back word takes a color from the system")
+        #expect(try Data(contentsOf: held) != Data(contentsOf: action),
+                "the held back word is drawn exactly as an action word is")
+        try LightAndDark.expectSame(held, heldInDark, called: "the held back word")
     }
 }

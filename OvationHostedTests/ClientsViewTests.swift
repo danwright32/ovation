@@ -458,10 +458,8 @@ struct ClientsShotTests {
         try OffscreenShot.capture(view, size: Self.full, scheme: .light, to: file)
         let darkFile = directory.appending(path: "dark-check-clients.png")
         try OffscreenShot.capture(view, size: Self.full, scheme: .dark, to: darkFile)
-        let light = try Data(contentsOf: file)
-        let dark = try Data(contentsOf: darkFile)
+        try LightAndDark.expectSame(file, darkFile, called: "clients")
         try FileManager.default.removeItem(at: darkFile)
-        #expect(light == dark, "the Clients screen takes a colour from the system in dark")
 
         try OffscreenShot.capture(view, size: Self.half, scheme: .light,
                                   to: directory.appending(path: "clients-half-screen.png"))
