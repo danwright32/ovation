@@ -41,8 +41,7 @@
 # to them. The ovation#N rule below is about a description meant to close an
 # issue and failing to, and a commit message is not where closing is decided.
 # The number of messages read is compared with the number of commits GitHub says
-# the pull request has, so a partial read is refused rather than passed (L288);
-# GitHub lists at most 250, which a pull request here has never come near.
+# the pull request has, so a partial read is refused rather than passed (L288).
 #
 # WHAT IT REFUSES is a closing keyword GitHub documents (close, closes, closed,
 # fix, fixes, fixed, resolve, resolves, resolved, in any case, with or without a
@@ -173,15 +172,16 @@ COMMITS_READ=""
 COMMIT_REF_COUNT=0
 commit_refused=0
 if [ -n "$PR_NUMBER" ]; then
-    if ! EXPECTED="$("$GH" api "repos/${REPO}/pulls/${PR_NUMBER}" --jq .commits 2>&1)" \
-        || ! grep -qE '^[0-9]+$' <<< "$EXPECTED"; then
+    if ! ABOUT="$("$GH" api "repos/${REPO}/pulls/${PR_NUMBER}" --jq '"\(.commits) \(.base.sha) \(.head.sha)"' 2>&1)" \
+        || ! grep -qE '^[0-9]+ [0-9a-z]+ [0-9a-z]+$' <<< "$ABOUT"; then
         echo "CANNOT MEASURE: GitHub did not say how many commits pull request ${PR_NUMBER} has:"
-        echo "    $(printf '%s' "$EXPECTED" | head -1)"
+        echo "    $(printf '%s' "$ABOUT" | head -1)"
         echo "    Its commit messages were not read, and that is not a pass (L98)."
         exit 2
     fi
-    if ! COMMITS="$("$GH" api --paginate "repos/${REPO}/pulls/${PR_NUMBER}/commits?per_page=100" \
-        --jq '.[] | .sha[0:7] + " " + (.commit.message | @base64)' 2>&1)"; then
+    read -r EXPECTED BASE HEAD <<< "$ABOUT"
+    if ! COMMITS="$("$GH" api --paginate "repos/${REPO}/compare/${BASE}...${HEAD}?per_page=100" \
+        --jq '.commits[] | .sha[0:7] + " " + (.commit.message | @base64)' 2>&1)"; then
         echo "CANNOT MEASURE: GitHub did not list the commits of pull request ${PR_NUMBER}:"
         echo "    $(printf '%s' "$COMMITS" | head -1)"
         echo "    Its commit messages were not read, and that is not a pass (L98)."
@@ -190,8 +190,7 @@ if [ -n "$PR_NUMBER" ]; then
     COMMITS_READ="$(printf '%s' "$COMMITS" | grep -c . || true)"
     if [ "$COMMITS_READ" != "$EXPECTED" ] || [ "$COMMITS_READ" -eq 0 ]; then
         echo "CANNOT MEASURE: read ${COMMITS_READ} commit message(s), but pull request ${PR_NUMBER}"
-        echo "    has ${EXPECTED} commit(s). A partial read is not a pass (L288). GitHub lists"
-        echo "    at most 250 commits of a pull request."
+        echo "    has ${EXPECTED} commit(s). A partial read is not a pass (L288)."
         exit 2
     fi
     while read -r sha encoded; do

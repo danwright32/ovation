@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "pull request closing keyword tests" 54
+harness_begin "pull request closing keyword tests" 57
 
 TARGET="scripts/check-pr-closing-keywords.sh"
 require_target "$TARGET"
@@ -208,8 +208,9 @@ cat > "$FAKE" <<'SH'
 echo "$*" >> "$FAKE_DIR/calls"
 [ -f "$FAKE_DIR/fail" ] && { echo "HTTP 502" >&2; exit 1; }
 case "$*" in
-  *"/commits"*) cat "$FAKE_DIR/commits" ;;
-  *"repos/danwright32/ovation/pulls/"*) cat "$FAKE_DIR/count" ;;
+  *"/commits"*) head -250 "$FAKE_DIR/commits" ;;
+  *"/compare/basebase...headhead"*) cat "$FAKE_DIR/commits" ;;
+  *"repos/danwright32/ovation/pulls/"*) printf '%s basebase headhead\n' "$(cat "$FAKE_DIR/count")" ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 SH
@@ -248,6 +249,17 @@ commits 'The booking for Hartwell at the Lyceum does not fix #12.'
 check_exit "a refused commit naming a client is refused" 1 run_pr "$CLEAN_BODY"
 check "and never prints the sentence around it (L222)" \
     "$(run_pr "$CLEAN_BODY" | grep -ciE 'Hartwell|Lyceum')" "0"
+
+longer_than_github_lists() {
+    rm -f "$WORK/fail"
+    awk -v said="$1" 'BEGIN { for (i = 1; i <= 288; i++) printf "abc%04d %s\n", i, (i == 288 ? said : "QWRkIHRoZSBleHBvcnQ=") }' > "$WORK/commits"
+    printf '288\n' > "$WORK/count"
+}
+longer_than_github_lists "QWRkIHRoZSBleHBvcnQ="
+check_exit "a pull request of more commits than GitHub lists on it is read" 0 run_pr "$CLEAN_BODY"
+check "and every one of its messages is counted" "$(says "$(run_pr "$CLEAN_BODY")" "288 commit message")" "yes"
+longer_than_github_lists "R2l0SHViIHJlYWRzICJkb2VzIG5vdCBjbG9zZSAjMTIiIGFzIGNsb3NpbmcgaXQu"
+check_exit "and a closing keyword in the last of them is refused" 1 run_pr "$CLEAN_BODY"
 
 # FEWER MESSAGES THAN COMMITS is a partial read, not a pass (L288).
 commits 'Add the export'; printf '3\n' > "$WORK/count"
