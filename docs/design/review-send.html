@@ -1058,7 +1058,7 @@ function finish(main, scrim, sheet) {
     [["works", "reaches Gmail"], ["fails", "is refused"]],
     function () { return OUTCOME; }, function (v) { OUTCOME = v; }));
   /* ovation#193. Each button names the day it moves to in `data-day`, which is
-     what scripts/check-design-sidebar-card.sh presses before comparing the four
+     what scripts/check-design-sidebar-card.sh presses before comparing the
      rails on a settled day. */
   var days = [["busy", "A day with work waiting"], ["quiet", "A settled day"]];
   var dayRow = row("The rail on", days,
