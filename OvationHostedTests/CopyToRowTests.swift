@@ -90,7 +90,10 @@ struct CopyToRowTests {
         let review = InvoiceReview(
             invoiceID: made.invoiceID, number: made.number, numberTakenHere: nil, presenter: made.presenter,
             subject: made.subject, message: made.message, destinationWarning: nil, goingTo: made.goingTo,
-            send: { pressed.copied.append($0.copyTo.copied) }, settle: { _ in nil },
+            send: { [made] sent in
+                withExtendedLifetime(made) { pressed.copied.append(sent.copyTo.copied) }
+            },
+            settle: { _ in nil },
             loadSignature: HostedSignatures.loads, clock: { .now }, everySecond: InvoiceReview.everyRealSecond)
         await review.signatureSettled()
         let window = RealClick.host(ReviewSheet(presenter: review.presenter, review: review, close: {}), size: size)

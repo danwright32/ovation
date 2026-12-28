@@ -2,19 +2,6 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#318, PR B of the plan on ovation#167. What the review sheet SAYS, decided
-/// once, where a test can read it.
-///
-/// PRD 52a to 52c. The sheet is the only place Dan sees what ships before it ships
-/// (L64), so every choice on it, which recipients are drawn, whether anyone was
-/// passed over, and how large the page is, belongs to a presenter rather than to a
-/// view: a decision made inside a view body can only be checked by rendering it,
-/// and the states that matter here are the ones no fixture happens to produce.
-///
-/// THE PAGE IS SCALED, NEVER RESTYLED (PRD 52b, 10c). The preview is the
-/// attachment, so the width the page is drawn at is derived from the one render's
-/// own page size, and a review screen that re-typeset the page to fit a column
-/// would be showing a different document from the one that is sent.
 @MainActor
 struct ReviewSheetPresenterTests {
 

@@ -353,9 +353,6 @@ struct ReviewSheetShotTests {
         let size: CGSize
         let fileName: String
 
-        /// BOTH SIZES, because a surface looked at in one is a surface half seen
-        /// (L606). The window sizes are Dan's smallest (1352 by 878) and a wide one.
-        /// One theme, for the reason in the header.
         static let all: [Shot] = [
             Shot(sample: .ordinary, scheme: .light,
                  size: CGSize(width: 1352, height: 878), fileName: "01-ordinary-light.png"),

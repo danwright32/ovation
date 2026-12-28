@@ -1205,6 +1205,7 @@ struct WritersReachTheScreenTests {
                                                    spying: false, reviewer: reviewer))
         let size = CGSize(width: width, height: OvationWindow.minimumHeight)
         let window = RealClick.host(shell, size: size)
+        let clients = try Self.placeOfClientsInTheSidebar(of: shell, in: window)
         let review = try await Self.pressReview(draft, in: shell)
         func pages(_ view: NSView?) -> [PDFView] {
             guard let view else { return [] }
@@ -1222,12 +1223,29 @@ struct WritersReachTheScreenTests {
             if byEscape {
                 #expect(RealKey.escape(in: window) != .notSent)
             } else {
-                try RealClick.click(at: NSPoint(x: 40, y: size.height / 2), in: window)
+                try RealClick.click(at: clients, in: window)
             }
             #expect(await RealKey.eventually { opened() == nil }, "\(RealClick.said)")
             #expect(try await Self.reviewSheetIsOpen(in: shell), "closing the page closed the review")
             #expect(shell.shell.selected == .invoices, "the press reached the sidebar under the page")
         }
+    }
+
+    private static func placeOfClientsInTheSidebar(of shell: ShellView, in window: NSWindow) throws -> NSPoint {
+        let height = try #require(window.contentView).bounds.height
+        for down in stride(from: ShellView.titleBarHeight, to: height, by: 12) {
+            let point = NSPoint(x: 40, y: height - down)
+            try RealClick.click(at: point, in: window)
+            if shell.shell.selected == .clients {
+                shell.shell.go(to: .invoices)
+                return point
+            }
+        }
+        throw NothingAnswered()
+    }
+
+    private struct NothingAnswered: Error, CustomStringConvertible {
+        let description = "no click down the sidebar opened Clients, so a click there proves nothing"
     }
 
     // MARK: what the shell holds about the invoice on screen (ovation#914)
@@ -1253,7 +1271,8 @@ struct WritersReachTheScreenTests {
          "deletion.isOpen": screen.deletion?.isOpen == true,
          "deletion.isDeleting": screen.deletion?.isDeleting == true,
          "deletion.refused": screen.deletion?.refused != nil,
-         "asking": screen.asking != nil]) { $1 }
+         "asking": screen.asking != nil,
+         "whichSend.asking": screen.whichSend?.asking != nil]) { $1 }
     }
 
     /// The panels the screen waits on, each by its refusal and its change out.

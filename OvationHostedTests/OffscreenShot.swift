@@ -16,15 +16,6 @@
 // it is a `HostedWindow`: AppKit pulled a plain one back to the display's corner
 // (ovation#1051).
 //
-// AND THE PDF PAGE IS STILL THE CAMERA'S DRAWING, NOT PDFKIT'S (ovation#374).
-// Ordering the window back did not make PDFKit draw into the cached display:
-// measured 2026-09-25, the page area of the review sheet held no ink at all. So
-// after the snapshot the camera draws each page a PDF view holds, from that view's
-// own document and geometry, and marks the whole area as its own drawing, so the
-// picture shows the page in place and cannot be read as the live view. Every
-// suite gets it, because a blank page in any picture reads as a layout fault
-// (L115), and the parity suite's two themes get the same drawing.
-//
 // THE THEME IS THE WINDOW'S, not only the SwiftUI environment's. Materials and the
 // standard control colours come from the window's appearance, so asking for light
 // while the Mac is dark produced dark chrome under light text (measured
@@ -146,18 +137,6 @@ enum OffscreenShot {
     /// knows the page area is the camera's drawing and not the app's.
     static let substituteLabel = "NOT THE LIVE VIEW: the test camera drew this page from the page view's PDF (ovation#374)"
 
-    /// DRAWS EACH PAGE A PDF VIEW IS SHOWING into the picture, where PDFKit left
-    /// the area empty, and marks the whole area as the camera's own drawing.
-    ///
-    /// THE PAGE COMES FROM THE VIEW, never from the test. It is the document the
-    /// PDF view was handed, which is the one render's bytes the sheet shows, so a
-    /// sheet showing nothing still photographs as nothing (L472). Its place and size
-    /// come from the view's own geometry, at the scale it was set to, clipped to what
-    /// the view can actually show inside its scroll view.
-    ///
-    /// MARKED, because a substitute that looks like the real thing is the camera
-    /// lying (L472): a magenta border round the area and a magenta band across its
-    /// foot, in a colour the app uses nowhere, carrying the sentence above.
     private static func substitutePages(in content: NSView, onlyTheFront: Bool, on bitmap: NSBitmapImageRep) -> [CGRect] {
         let every = pdfViews(in: content)
         let views = onlyTheFront ? every.suffix(1) : every[...]

@@ -1,10 +1,4 @@
 #!/bin/bash
-# Whether the one-action-word check can actually tell a second copy from none.
-#
-# ovation#450. Every case here drives the check over a STAGED tree rather than
-# this repository, because a guard verified only against the current tree passes
-# for as long as that tree happens to be clean and says nothing at all about what
-# it would catch (L1, L2).
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
