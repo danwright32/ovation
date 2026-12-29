@@ -230,7 +230,7 @@ score_with '["../page.swift"]' "design.html"
 check "a build file outside the root it is named from is still refused" \
     "$ST $(says 'it holds "../page.swift", which is not a path from the root of the repository')" "2 said"
 score_with '["app/page.swift"]' "../../docs/gone.html"
-check "a design that is not there is named by its path in the checkout" \
+check "the reason a missing design gives no score names it by its path in the checkout" \
     "$ST $(says 'NO SCORE: the design file docs/gone.html could not be read')" "2 said"
 score_with '["app/page.swift"]' "design.html" "something-else"
 check "a capture of another kind is named by its path in the checkout" \
