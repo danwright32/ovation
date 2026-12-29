@@ -225,7 +225,7 @@ struct OpenedInvoicePageTests {
         try #require(await RealKey.eventually { hosted.fitted?.document != nil })
         let fitted = try hosted.place(of: try #require(hosted.fitted)).shown
         let outsideTheOpened = NSPoint(x: fitted.minX + 10, y: fitted.midY)
-        #expect(outsideTheOpened.x < (hosted.size.width - 661) / 2, "the press lands on the opened page, so it proves nothing")
+        #expect(outsideTheOpened.x < (hosted.size.width - InvoicePageScale.opened.width) / 2, "the press lands on the opened page, so it proves nothing")
         try RealClick.click(at: outsideTheOpened, in: hosted.window)
         try #require(await RealKey.eventually { hosted.opened != nil })
 
