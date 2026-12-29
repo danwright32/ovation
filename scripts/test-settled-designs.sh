@@ -28,7 +28,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "settled design check tests" 106
+harness_begin "settled design check tests" 114
 
 TARGET="scripts/check-settled-designs.sh"
 require_target "$TARGET"
@@ -37,6 +37,7 @@ require_target "vendor/design-rounds/design_file.py"
 require_target "vendor/design-rounds/check-decision-map.py"
 require_target "vendor/design-rounds/score/design_score.py"
 require_target "vendor/design-rounds/score/pngio.py"
+require_target "scripts/lib/no-posting/score_github.py"
 HAND_DRAWN="docs/design/clients.html"
 require_target "$HAND_DRAWN"
 harness_temp_dir WORK
@@ -204,6 +205,39 @@ printf 'import sys\nsys.exit(2)\n' > "$SILENT/score/design_score.py"
 OUT="$(OVATION_VENDORED_DESIGN_ROUNDS="$SILENT" run_on "$GOOD")"; ST=$?
 check "a vendored score that writes no answer is a fault in the check, not a pass" \
     "$ST $(grep -c '^CHECK FAULT: ' <<< "$OUT")" "4 1"
+
+NAMED="$WORK/named-checkout"
+mkdir -p "$NAMED/captures/one" "$NAMED/app" "$WORK/no-checkout"
+git -C "$NAMED" init -q
+score_with() {
+    printf '{"format": "%s", "version": 1, "designFile": "%s", "reads": %s, "frames": []}\n' \
+        "${3:-design-capture}" "$2" "$1" > "$NAMED/captures/one/capture.json"
+    OUT="$(PYTHONPATH=scripts/lib/no-posting python3 vendor/design-rounds/score/design_score.py score "$NAMED/captures/one" 2>&1)"; ST=$?
+}
+says() { grep -cF -- "$1" <<< "$OUT" | sed 's/^[1-9][0-9]*$/said/'; }
+OWN="$(basename "$WORK")"
+score_with "[\"$NAMED/app/page.swift\"]" "design.html"
+check "a build file given by its full path is refused by its path in the checkout, never by this Mac's folders" \
+    "$ST $(says 'it holds the full path of app/page.swift, and each file is named by its path from the root') $(says "$OWN")" "2 said 0"
+score_with "[\"$WORK/no-checkout/page.swift\"]" "design.html"
+check "a build file in no checkout is named by its file name alone" \
+    "$ST $(says 'it holds the full path of page.swift,') $(says "$OWN")" "2 said 0"
+score_with '[{"path": "app/page.swift"}]' "design.html"
+check "a build file given as an object is refused as one" "$ST $(says 'it holds an object, which is not a path')" "2 said"
+score_with '[["app/page.swift"]]' "design.html"
+check "a build file given as a list is refused as one" "$ST $(says 'it holds a list, which is not a path')" "2 said"
+score_with '["../page.swift"]' "design.html"
+check "a build file outside the root it is named from is still refused" \
+    "$ST $(says 'it holds "../page.swift", which is not a path from the root of the repository')" "2 said"
+score_with '["app/page.swift"]' "../../docs/gone.html"
+check "a design that is not there is named by its path in the checkout" \
+    "$ST $(says 'NO SCORE: the design file docs/gone.html could not be read')" "2 said"
+score_with '["app/page.swift"]' "design.html" "something-else"
+check "a capture of another kind is named by its path in the checkout" \
+    "$ST $(says 'the capture captures/one/capture.json is not a design capture')" "2 said"
+OUT="$(PYTHONPATH=scripts/lib/no-posting python3 vendor/design-rounds/score/design_score.py score "$NAMED/captures/gone" 2>&1)"; ST=$?
+check "a capture folder that is not there is named by its path in the checkout" \
+    "$ST $(says 'the capture folder captures/gone is not there') $(says "$OWN")" "2 said 0"
 
 # A VENDORED TOOL THAT CRASHES on its seal check exits 1 as a refusal does, with a traceback in place
 # of a reason, so it must read as a fault here and never as a refused design.
