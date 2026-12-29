@@ -1,22 +1,3 @@
-// ovation#473, PRD 5.7. When this invoice is due, as a control rather than a
-// figure.
-//
-// THE DESIGN RECORD DRAWS IT AND THE APP PRINTED IT. `docs/design/invoice.html`
-// gives the foot "Dated 29 Aug 2026, due " followed by a button that opens a list
-// of four terms, each with the day it lands on beside it, and an "Another date..."
-// entry that opens a panel. Ovation drew the due date as text, so the one thing
-// PRD 5.7 says is overridable per invoice could not be overridden.
-//
-// THE LIST HANGS UPWARD, which is the design record's own `.poplist.up`: it is
-// opened from the foot of the screen and there is no room below it.
-//
-// THE THREE DOTS SAY A QUESTION IS COMING, which is the macOS convention and is
-// true here: that entry opens a panel rather than doing anything.
-//
-// IT IS NOT OFFERED AT ALL ON AN INVOICE THAT MAY NOT BE EDITED, rather than
-// offered and then refused, because a control that opens onto a refusal is a dead
-// control (L651, L109). `InvoiceDueDateWriter` refuses the same states, because a
-// screen gating a write is not the write being guarded (L196).
 import SwiftUI
 
 struct DueDateControl: View {
@@ -34,42 +15,50 @@ struct DueDateControl: View {
     var askAnotherDate: (() -> Void)?
 
     @State private var listIsOpen = false
+    @State private var isPointedAt = false
 
     static let dateStyle: OvationType = .figureDetail
+    static let boxCorner: CGFloat = 4
+    static let boxEdge: CGFloat = 1
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            Text(issuedAndDue)
+            Text(issued.isEmpty ? "Due " : "Dated \(issued), due ")
                 .typeFace(Self.dateStyle)
-                .foregroundStyle(OvationPalette.soft)
-            // THE PRODUCT'S ONE WORD THAT IS A CONTROL (ovation#450), rather
-            // than a second copy of the treatment. `check-one-action-word.sh`
-            // refuses an underline written anywhere else, which is what caught
-            // this one being hand rolled.
-            ActionWord(word: due.isEmpty ? "Set a date" : due, style: Self.dateStyle,
-                       press: canBeChanged ? { listIsOpen.toggle() } : nil,
-                       notYet: whyNot)
+                .foregroundStyle(OvationPalette.quiet)
+            if canBeChanged {
+                Button { listIsOpen.toggle() } label: { box }
+                    .buttonStyle(WholeTarget(RoundedRectangle(cornerRadius: Self.boxCorner)))
+                    .onHover { isPointedAt = $0 }
+            } else {
+                Text(word)
+                    .typeFace(Self.dateStyle)
+                    .foregroundStyle(OvationPalette.quiet)
+                    .accessibilityLabel(whyNot.map { "\(word), not yet: \($0)" } ?? word)
+            }
         }
         .popover(isPresented: $listIsOpen, arrowEdge: .top) { termList }
     }
 
-    /// Whether the date can be changed at all.
-    ///
-    /// TWO CONDITIONS READ ONCE, so whether the word is a control and what it
-    /// says when it is not come from one answer rather than two that can
-    /// disagree (L70).
-    private var canBeChanged: Bool { save != nil && !choices.isEmpty }
+    private var word: String { due.isEmpty ? "Set a date" : due }
 
-    /// Why it cannot, in a sentence rather than a silence.
-    private var whyNot: String? {
-        if save == nil { return "this invoice has been sent" }
-        if choices.isEmpty { return "the invoice has no date to count a term from" }
-        return nil
+    private var box: some View {
+        Text(word)
+            .typeFace(Self.dateStyle)
+            .foregroundStyle(isPointedAt ? OvationPalette.ink : OvationPalette.soft)
+            .padding(.horizontal, 5 + Self.boxEdge)
+            .padding(.vertical, Self.boxEdge)
+            .background {
+                RoundedRectangle(cornerRadius: Self.boxCorner)
+                    .fill(OvationPalette.background)
+                    .strokeBorder(OvationPalette.rule, lineWidth: Self.boxEdge)
+            }
     }
 
-    /// "Dated 12 Nov 2026, due " with the control after it.
-    private var issuedAndDue: String {
-        issued.isEmpty ? "Due " : "Dated \(issued), due "
+    private var canBeChanged: Bool { save != nil && !choices.isEmpty }
+
+    private var whyNot: String? {
+        save != nil && choices.isEmpty ? "the invoice has no date to count a term from" : nil
     }
 
     // MARK: the list of terms
@@ -259,6 +248,7 @@ struct AnotherDatePanel: View {
                         sentence(Self.words(naming: booking), OvationPalette.ink)
                             .designLine(.body)
                             .padding(.top, 10)
+                            .padding(.bottom, 2)
                     }
                 }
                 .frame(width: DateCalendar.width, alignment: .leading)

@@ -84,7 +84,7 @@ can say how often money was actually left over.
 The two are one option rather than two because PRD 46a says acting on a card line takes you to the
 groups it rolls up, so a count with nowhere to go was never a candidate. `To place` counts
 INVOICES, not clients, which is what keeps every line in that card counting one unit. The card is
-chrome, so the line is on all four screens that draw it, and `check-design-sidebar-card.sh` is what
+chrome, so the line is on every screen that draws it, and `check-design-sidebar-card.sh` is what
 holds them together.
 
 **Two faults reached Dan in the round itself, and both are recorded because the fix is the
@@ -416,7 +416,7 @@ recorded because a row in no line looks exactly like a row somebody forgot to ma
 
 ## The settled day is drawn on every screen that draws the rail (ovation#193)
 
-**All four files that draw the rail now carry a switch for a settled day**, and
+**Every file that draws the rail carries a switch for a settled day**, and
 `scripts/check-design-sidebar-card.sh` presses it in each one and compares the rails in both states.
 Until 2026-09-13 only `clients.html` could draw a settled day, so on three of the four screens it had
 never been drawn at all, and the comparison ran only in the state each file opens in. The rail is
@@ -431,7 +431,7 @@ in `invoice.html`, and a row of the sheet's switches in `review-send.html`. Only
 the invoice list, the invoice and the sheet look like on a day with nothing waiting was never
 designed, and a switch is not the place to design it.
 
-**The rule is judged before the rails are compared**, because four files agreeing on a held line
+**The rule is judged before the rails are compared**, because files agreeing on a held line
 drawn at zero agree perfectly. A settled card that says nothing at all is refused too, since a card
 drawing nothing reads as one that failed to draw. A file whose switch cannot reach a settled day is
 refused by name rather than passed over.
@@ -742,7 +742,7 @@ history pane, the same markup, the same stylesheet, the same embedded faces and 
 property identical measured 37.95px in one mode and 41.06px in the other.
 
 **It matters because these files are compared with each other and with themselves.** The rail is
-compared across four of them, the committed picture is compared with the layout its file draws, and
+compared across every one that draws it, the committed picture is compared with the layout its file draws, and
 a design round lifts a screen out of a file and has to prove the lift still draws the same screen.
 Every one of those was measuring the document mode as well as the design.
 
@@ -1427,8 +1427,8 @@ starts from the money and the sheet shows where it will go.
 
 - **On a client's page, Record a payment sits beside the client's name**, the same place on every
   client (PRD 14q).
-- **A deleted draft's booking is a row among that client's invoices, by the day it was booked for**, reading `draft`,
-  the shoot, the date, `deleted` and Draft again (PRD 14r). It has no chevron because it does not
+- **A deleted draft's booking is a row among that client's invoices, by the day it was booked for**,
+  reading `draft`, the shoot, the date, `deleted` and Draft again (PRD 14r). It has no chevron because it does not
   open, and its columns stay in line with the rows that do. Once drafted again it reads
   `Drafted again` with nothing to press.
   The sentence a tax correction opens with counts sent invoices only, so this row is never in it.
@@ -1640,7 +1640,7 @@ rounds REJECTED, which nothing drew any more.
 | Shape | The invoice takes the whole content area. The list gives way and the title bar carries the way back. |
 | Arriving | A push: the list stands aside to the left by 18% while the invoice comes in from the right, 280ms. |
 | The hours | Derived from the shoot's real start and end times, which sit beside the shoot. Never typed directly. |
-| Rounding | To the nearest quarter hour, with the one hour minimum, and always spelled out: `1h 32m, billed as 1.50 hours, rounded to the nearest quarter`. |
+| Rounding | To the nearest quarter hour, with the one hour minimum, and spelled out: `1h 32m, billed as 1.5 hours, rounded to the nearest quarter`. An invoice with several shoots says each one's without the reason. |
 | Unpriced | `Needs hours` where the amount goes. Never `$0.00`, which is a legitimate comped invoice. |
 | Refusals | One at a time, in order: the times first, then the tax status. A greyed Review shows a tip naming what it waits on only where the line above the foot does not already say it (Dan, 2026-12-24, ovation#1185). |
 | Tax | No figure and no total until the status is answered. Exempt draws the line at `0.00` and names the reason. |
@@ -1897,7 +1897,7 @@ rule it appeared to break is a rule about the COMPOSITION rather than about eith
 **PRD 46c carries the decision**, which matters more than usual here: what was settled is that no
 screen may suppress the line for what is on the page under it, and a rule of that shape is only
 enforceable if it is written down. `scripts/check-design-sidebar-card.sh` already asserts it, by
-requiring the four rails to agree, and until now that agreement was a fact about nobody having
+requiring every rail to agree, and until now that agreement was a fact about nobody having
 tried rather than a requirement.
 
 **The round was run against a harness lifted out of this file, and the lift was proved rather than

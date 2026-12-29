@@ -59,11 +59,6 @@ struct FootMoreWord: View {
     }
 }
 
-/// A quiet word in the invoice's foot, the design record's `.actsecond`: not the
-/// underlined word, which is kept for the action the foot is for (ovation#450).
-///
-/// NIL DRAWS THE WORD UNPRESSABLE rather than hiding it, so the foot does not
-/// change shape with what is wired.
 struct QuietFootWord: View {
     let word: String
     let press: (() -> Void)?

@@ -390,6 +390,21 @@ struct InvoiceScreenPresenterTests {
         #expect(shoot.derived == "1h 30m, billed as 1.5 hours, rounded to the nearest quarter")
     }
 
+    @Test("a shoot of more than 12 hours says it is too long, alone in the head and in its row beside another")
+    func ashootTooLongToPriceSaysSo() throws {
+        let invoice = try Self.invoice(try Self.store(), from: "09:00", until: "08:00", rate: nil)
+        let other = Shoot(name: "Matinee", when: .dayOnly(Self.today), venue: nil)
+        other.shotFrom = ClockTime("14:00")
+        other.shotUntil = ClockTime("16:00")
+        invoice.add(other)
+
+        let shoots = Self.present(invoice).shoots
+
+        let refusal = "Longer than a shoot"
+        #expect(shoots.map(\.billing.saidInARow) == [refusal, "2h, billed as 2.0 hours"])
+        #expect(shoots.first?.derived == refusal)
+    }
+
     /// THE HEAD SAYS NOTHING WHERE THE ROW ALREADY SAYS IT. An untimed shoot's row
     /// carries "Needs the end time", and repeating it in the head states one fact
     /// twice on one screen (L605).

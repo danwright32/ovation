@@ -106,7 +106,7 @@ function cases(Drawing) {
 
   const scratch = Drawing.screen({
     client: "No client", scratch: { choose: "Choose", words: ["Choose a kind", "Set the date of the work"] },
-    state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", dueBox: true, primary: "Review" },
+    state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", primary: "Review" },
   });
   same("a draft from scratch has no History and still has Back to the list",
     all(scratch, "hdright")[0].children.map(words), ["Draft", "Back to the list"]);
@@ -187,6 +187,23 @@ function cases(Drawing) {
   same("nor does it say anything is outstanding, which the same invoice does once it is sent",
     [moneyRows(Drawing.screen(Drawing.of(OWED, "unanswered"))), moneyRows(Drawing.screen(Drawing.of(OWED, "sent")))],
     [["Subtotal", "Sales tax, 8.875%", "Total"], ["Subtotal", "Sales tax, 8.875%", "Total", "Outstanding"]]);
+
+  const dated = Drawing.datePanel("When the shoot was", "Shoot date", { year: 2026, month: 8, day: 29 });
+  same("a date panel is titled, names its field, and holds the date in parts",
+    [words(all(dated, "calleft")[0].children[0]), words(all(dated, "calleft")[0].children[1]), all(dated, "tseg").map(words)],
+    ["When the shoot was", "Shoot date", ["08", "29", "2026"]]);
+  same("its calendar is headed by the month and picks the day the field holds, and no other",
+    [words(all(dated, "calmonth")[0]), all(dated, "pick").map(words)], ["August 2026", ["29"]]);
+  same("its calendar runs the month's own days in whole weeks, filled from the months either side",
+    [all(dated, "calday").length % 7, all(dated, "calday").filter((day) => !day.className.includes("out")).length,
+     all(dated, "out").map(words)],
+    [0, 31, ["26", "27", "28", "29", "30", "31", "1", "2", "3", "4", "5"]]);
+  const february = Drawing.datePanel("When the shoot was", "Shoot date", { year: 2026, month: 2, day: 1 });
+  same("a month that fills its weeks has no days from either side",
+    [words(all(february, "calmonth")[0]), all(february, "calday").length, all(february, "out").length],
+    ["February 2026", 28, 0]);
+  same("its words are Cancel and Save, under both halves",
+    all(dated, "panelacts").map((acts) => acts.children.map(words)), [["Cancel", "Save"]]);
 
   return { ran, failures };
 }

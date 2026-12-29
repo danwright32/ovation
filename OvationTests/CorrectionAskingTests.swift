@@ -186,6 +186,16 @@ struct CorrectionAskingTests {
             actions: [.init(id: "close", word: "Close", look: .quiet)]))
     }
 
+    @Test("Cancel and Delete test invoice stand their answers 16 under the question, as their own designs do, and every other question 12")
+    func howFarAQuestionStandsOff() throws {
+        let invoice = try Self.invoice()
+        #expect(CancelInvoiceAsking(invoice: invoice, number: 1_042, refusal: nil).panel.underTitle == 16)
+        #expect(DeleteTestInvoiceAsking(invoice: invoice, number: 1_042, refusal: nil).panel.underTitle == 16)
+        #expect(CancelInvoiceAsking(invoice: invoice, number: 1_042, refusal: "Not now.",
+                                    refusalKeepsTheQuestion: true).panel.underTitle == 12)
+        #expect(try Self.discarding().panel.underTitle == 12)
+    }
+
     private struct UnknownFailure: Error {}
 
     @Test("a failure no rule words names what was being changed: the correction by default, the draft from the draft's writer")

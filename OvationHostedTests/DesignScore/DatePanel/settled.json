@@ -34,8 +34,6 @@
    "title": "The shoot's own day picked",
    "width": 1112,
    "variant": {
-    "place": "beside",
-    "marks": true,
     "day": 29
    }
   },
@@ -44,10 +42,7 @@
    "title": "A day with no booking picked",
    "width": 1112,
    "variant": {
-    "place": "beside",
-    "marks": true,
-    "day": 30,
-    "none": "quiet"
+    "day": 30
    }
   }
  ],

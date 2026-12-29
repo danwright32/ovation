@@ -320,6 +320,10 @@ extension View {
         typeStyle(style)
     }
 
+    func typeStacked(_ style: OvationType) -> some View {
+        typeStyle(style).padding(.bottom, style.pitch - style.line)
+    }
+
     func typeRoot() -> some View {
         font(OvationType.body.font)
     }

@@ -2,7 +2,7 @@
 # The suite for scripts/check-design-sidebar-card.sh.
 #
 # ovation#188. The sidebar rail is chrome, the same panel on every screen, and
-# four files each build their own copy of it in their own script. On 2026-09-10
+# each design file builds its own copy of it in its own script. On 2026-09-10
 # two of them drew five lines and two drew four, and had done for three days,
 # with every check in the repository green: the shell stylesheet was identical in
 # all four the whole time, because what disagreed was MARKUP.
@@ -245,7 +245,7 @@ check_exit "and a browser that is not there answers cannot measure" \
 
 # ---------------------------------------------------------------------------
 # THE CARD IS A ROLLUP AND ITS FIGURES ARE COUNTED (ovation#198, PRD 46a). The
-# check above proves the four files draw the SAME card; nothing proved any of
+# check above proves the files draw the SAME card; nothing proved any of
 # those figures agreed with the screen it sits on. That is the fault Dan found on
 # 2026-09-10 in this very file: a band saying 2 above a list that did not hold 2.
 #

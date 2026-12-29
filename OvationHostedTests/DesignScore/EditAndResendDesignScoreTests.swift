@@ -463,7 +463,7 @@ struct EditAndResendDesignScoreTests {
             return [DesignScoreCheck(
                 "D8",
                 ok: words.besides.first == "When the shoot was" && words.besides.contains("Shoot date")
-                    && words.buttons.suffix(2) == ["Cancel", "Save"],
+                    && words.besides.contains("August 2026") && words.buttons.suffix(2) == ["Cancel", "Save"],
                 detail: "besides its buttons the panel reads \(words.besides); its buttons read \(words.buttons)")]
         case "discard":
             let panel = try #require(try asking(draws, now: now))

@@ -1212,6 +1212,25 @@ struct CorrectionScreenTests {
         #expect(asked.removed == 0)
     }
 
+    @Test("Return in any of the line panel's boxes saves the line once", arguments: ["Gallery prints", "Editing"])
+    func returnSavesTheLine(name: String) async throws {
+        let world = try Self.world(editing: true)
+        let asked = Asked()
+        let panel = try await Self.linePanel(world, asked, on: name)
+        ViewHosting.host(view: panel)
+        defer { ViewHosting.expel() }
+
+        try await panel.inspection.inspect { view in
+            let boxes = view.findAll(ViewType.TextField.self)
+            #expect(boxes.count == (name == "Editing" ? 2 : 1))
+            for (index, box) in boxes.enumerated() {
+                try box.callOnSubmit()
+                #expect(asked.saved.count == index + 1, "Return in box \(index + 1) saved \(asked.saved.count - index) times")
+            }
+        }
+        #expect(asked.closed == 0 && asked.removed == 0)
+    }
+
     @Test("an amount the panel cannot read leaves Save off, and Return saves nothing")
     func anUnreadableAmountSavesNothing() async throws {
         let world = try Self.world()
@@ -1518,13 +1537,11 @@ struct CorrectionScreenTests {
 
     // MARK: a correction Gmail accepted whose charges are not on (ovation#1018)
 
-    /// Invoice 1042 with its shoot corrected to end at nine, the correction accepted
-    /// by Gmail at noon and its apply never saved, and the total the apply gives it.
-    static func acceptedNotApplied(_ world: World) async throws -> Money {
+    static func acceptedNotApplied(_ world: World, document: DocumentReference? = nil) async throws -> Money {
         try await world.make(.open)
         let shoot = try #require(try world.corrections().first?.charges.shoots.first)
         try await world.make(.endTime(shoot: shoot.id, try #require(ClockTime("21:00"))))
-        return try accepted(world, at: noon)
+        return try accepted(world, at: noon, document: document)
     }
 
     static func accepted(_ world: World, at moment: Date, document: DocumentReference? = nil) throws -> Money {

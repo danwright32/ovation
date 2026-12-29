@@ -69,12 +69,18 @@ struct DigitsField<Part: DigitsPart>: View {
         .onDisappear { moved(nil) }
     }
 
+    private static func room(for characters: Int) -> CGFloat {
+        CGFloat(characters) * OvationType.figureRow.spaceWidth
+    }
+
     @ViewBuilder
     private func before(_ part: Part) -> some View {
         if part.fill == .byName {
             Color.clear.frame(width: 5, height: 1)
         } else if part.previous != nil {
             Text(mark)
+                .fixedSize()
+                .frame(width: Self.room(for: mark.count))
                 .foregroundStyle(OvationPalette.faint)
                 .padding(.horizontal, 1)
                 .accessibilityHidden(true)
@@ -86,6 +92,8 @@ struct DigitsField<Part: DigitsPart>: View {
         let hasKeyboard = keyboard == part
         return Button { choose(part) } label: {
             Text(String(repeating: " ", count: max(0, part.width - shown.count)) + shown)
+                .fixedSize()
+                .frame(width: Self.room(for: max(part.width, shown.count)))
                 .foregroundStyle(hasKeyboard ? OvationPalette.onInk : OvationPalette.ink)
                 .padding(.horizontal, 1)
                 .background(hasKeyboard ? OvationPalette.accent : Color.clear, in: RoundedRectangle(cornerRadius: 2))

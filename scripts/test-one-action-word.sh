@@ -8,13 +8,13 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "one action word tests" 23
+harness_begin "one action word tests" 27
 
 TARGET="scripts/check-one-action-word.sh"
 require_target "$TARGET"
 harness_temp_dir WORK
 
-OWNER_BODY='struct ActionWord: View { var body: some View { Text("x").underline(plain).textRenderer(Line()) } }'
+OWNER_BODY='struct ActionWord: View { static func heldBack(_ word: String) -> ActionWord { ActionWord(word: word, treatment: .heldBack) } var body: some View { Text("x").underline(plain).textRenderer(Line()) } }'
 
 # A STAGED TREE SHAPED LIKE THE REAL ONE: the component where the check expects
 # it, plus whatever a case adds.
@@ -101,6 +101,14 @@ half() {
 half 'Text("x").underline(plain)' "a held back word's line" "an underline"
 half 'Text("x").textRenderer(Line())' "an underline" "a held back word's line"
 
+ROOT="$(stage renamed)"
+printf '%s\n' "${OWNER_BODY/treatment: .heldBack/look: .quiet}" > "$ROOT/Ovation/Invoices/ActionWord.swift"
+printf 'ActionWord(word: "Change", look: .quiet)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "an owner whose held back word is spelled another way is refused, naming only that" \
+    "$STATUS $(says "$OUT" "no longer draws the held back word's one size, so")" "1 yes"
+
 letters() {
     local root out
     root="$(stage letters)"
@@ -121,6 +129,23 @@ printf 'let kind = MyTextRendererKind.plain\n' > "$ROOT/Ovation/Invoices/Invoice
 OUT="$(run_check "$ROOT")"
 STATUS=$?
 check "a longer name holding TextRenderer is not refused" "$STATUS $(says "$OUT" "InvoiceListView.swift")" "0 no"
+
+ROOT="$(stage heldback)"
+printf 'ActionWord(word: "Change", style: .body, press: change,\n           treatment: .heldBack)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "a held back word that picks its own size is refused, by its line, naming what to use" \
+    "$STATUS $(says "$OUT" "InvoiceLines.swift:2") $(says "$OUT" "ActionWord.heldBack(")" "1 yes yes"
+printf 'Text(action).underline()\n' > "$ROOT/Ovation/Invoices/InvoiceHead.swift"
+OUT="$(run_check "$ROOT")"
+rm "$ROOT/Ovation/Invoices/InvoiceHead.swift"
+check "with both faults there, each file is listed under its own" \
+    "$(grep -o 'REFUSED: a [a-z]*\|Invoice[A-Za-z]*\.swift:[0-9]*' <<< "$OUT" | tr '\n' ' ')" \
+    "REFUSED: a held InvoiceLines.swift:2 REFUSED: a second InvoiceHead.swift:1 "
+printf 'let held: Set<Entry> = [.heldBack]\nActionWord.heldBack("Change", press: change)\n' > "$ROOT/Ovation/Invoices/InvoiceLines.swift"
+OUT="$(run_check "$ROOT")"
+STATUS=$?
+check "and one that takes the shared size is not" "$STATUS" "0"
 
 # ---------------------------------------------------------------------------
 # 5. AND A TREE WITH NO COMPONENT AT ALL IS REFUSED, rather than passing because

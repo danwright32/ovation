@@ -68,6 +68,7 @@
    "when": "6 Oct",
    "what": "Corrected invoice sent",
    "more": "to office@cedarhillyo.example",
+   "was": "Was $555.26 total, nothing owed",
    "pdf": "kept"
   }
  ],

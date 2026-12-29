@@ -1,16 +1,3 @@
-// PRD 51i. The panel the invoice screen asks with before a rare, consequential
-// action, and says a refusal or an outcome in afterwards.
-//
-// ONE TREATMENT FOR EVERY QUESTION THE SCREEN PUTS, which is what
-// `docs/design/invoice.html` settles under "ASKING BEFORE A RARE, CONSEQUENTIAL
-// ACTION": a heading, at most one sentence, and a row of words at the right. What
-// a panel says is a value (`AskingPanelContent`), so each action builds its own
-// content and none draws its own panel.
-//
-// A DESTRUCTIVE WORD DOES NOT LOOK LIKE THE ORDINARY ONE BESIDE IT. The design
-// record measured that rule rather than assuming it, and `Look` is where it is
-// kept: the word that destroys is drawn in its own color, the word a panel is for
-// in the accent, and the way out quietly.
 import SwiftUI
 
 /// What an asking panel says: a value a test can read without drawing it.
@@ -40,6 +27,7 @@ struct AskingPanelContent: Equatable {
     var says: String?
     /// The words in the foot, left to right.
     var actions: [Action]
+    var underTitle: CGFloat = 12
 }
 
 struct AskingPanel: View {
@@ -52,10 +40,10 @@ struct AskingPanel: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let title = content.title { Heading(words: title) }
+            if let title = content.title { Heading(words: title, below: content.underTitle) }
             if let says = content.says {
                 Text(says)
-                    .typeStyle(.sentence)
+                    .typeStacked(.sentence)
                     .foregroundStyle(OvationPalette.soft)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 14)
@@ -66,11 +54,11 @@ struct AskingPanel: View {
 
     struct Heading: View {
         let words: String
-        var below: CGFloat = 16
+        let below: CGFloat
 
         var body: some View {
             Text(words)
-                .typeStyle(.panelTitle)
+                .typeStacked(.panelTitle)
                 .foregroundStyle(OvationPalette.ink)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, below)
