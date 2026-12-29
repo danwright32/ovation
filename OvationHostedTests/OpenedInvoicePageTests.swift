@@ -1,5 +1,4 @@
 import AppKit
-import PDFKit
 import SwiftUI
 import Testing
 import ViewInspector
@@ -37,25 +36,26 @@ struct OpenedInvoicePageTests {
             return ((view as? View).map { [$0] } ?? []) + view.subviews.flatMap { all(kind, in: $0) }
         }
 
-        private var pages: [PDFView] { all(PDFView.self, in: window.contentView) }
-        var opened: PDFView? { pages.first { $0.frame.width > 600 } }
-        var fitted: PDFView? { pages.first { $0.frame.width < 600 } }
+        func scrollBars(in page: NSView) -> [NSScroller] { all(NSScroller.self, in: page) }
+        private var pages: [DrawnInvoicePage] { all(DrawnInvoicePage.self, in: window.contentView) }
+        var opened: DrawnInvoicePage? { pages.first { $0.frame.width > 600 } }
+        var fitted: DrawnInvoicePage? { pages.first { $0.frame.width < 600 } }
         var message: NSTextView? {
             all(NSTextView.self, in: window.contentView).first { $0.isEditable && !$0.isFieldEditor }
         }
         var copyTo: NSTextField? { all(NSTextField.self, in: window.contentView).first { $0.isEditable } }
 
-        func place(of view: PDFView) throws -> (page: NSRect, shown: NSRect) {
-            let page = try #require(view.document?.page(at: 0), "the page view holds no page")
-            return (view.convert(view.convert(page.bounds(for: .mediaBox), from: page), to: nil),
+        func place(of view: DrawnInvoicePage) throws -> (page: NSRect, shown: NSRect) {
+            let page = try #require(view.place, "the page view holds no page")
+            return (view.convert(page, to: nil),
                     view.convert(view.visibleRect.intersection(view.bounds), to: nil))
         }
 
         func openPage() async throws {
-            try #require(await RealKey.eventually { fitted?.document != nil }, "the sheet shows no page to press")
+            try #require(await RealKey.eventually { fitted?.place != nil }, "the sheet shows no page to press")
             let page = try place(of: try #require(fitted)).shown
             try RealClick.click(at: NSPoint(x: page.midX, y: page.maxY + 17), in: window)
-            try #require(await RealKey.eventually { opened?.document != nil },
+            try #require(await RealKey.eventually { opened?.place != nil },
                          "pressing the words above the page did not open it. \(RealClick.said)")
         }
 
@@ -131,6 +131,16 @@ struct OpenedInvoicePageTests {
         #expect(abs(page.width - paper) <= 1, "the page is drawn \(page.width) wide")
         #expect(abs(page.midX - (size.width - scrollBars.room) / 2) <= 1, "the middle of the page stands at \(page.midX)")
         #expect(hosted.review.presenter.renderCount == 1, "the opened page was drawn a second time")
+    }
+
+    @Test("neither page has scroll bars of its own, which would cover its right and lower edges on a Mac that always shows them")
+    func noScrollBarCoversThePage() async throws {
+        let hosted = try await Self.hosted()
+        try await hosted.openPage()
+        for page in [try #require(hosted.fitted), try #require(hosted.opened)] {
+            let bars = hosted.scrollBars(in: page)
+            #expect(bars.isEmpty, "a page \(page.frame.width) wide holds \(bars.count) scroll bars of its own")
+        }
     }
 
     @Test("the page scrolls to its last line above a Close that has not moved",
@@ -223,16 +233,16 @@ struct OpenedInvoicePageTests {
     @Test("a real press on the small page opens it")
     func apressOnTheSmallPageOpensIt() async throws {
         let hosted = try await Self.hosted()
-        try #require(await RealKey.eventually { hosted.fitted?.document != nil })
+        try #require(await RealKey.eventually { hosted.fitted?.place != nil })
         let fitted = try hosted.place(of: try #require(hosted.fitted)).shown
         try RealClick.click(at: NSPoint(x: fitted.midX, y: fitted.midY), in: hosted.window)
-        #expect(await RealKey.eventually { hosted.opened?.document != nil }, "\(RealClick.said)")
+        #expect(await RealKey.eventually { hosted.opened?.place != nil }, "\(RealClick.said)")
     }
 
     @Test("the second press of a double click on the small page leaves the page open")
     func adoubleClickOpensAndStaysOpen() async throws {
         let hosted = try await Self.hosted()
-        try #require(await RealKey.eventually { hosted.fitted?.document != nil })
+        try #require(await RealKey.eventually { hosted.fitted?.place != nil })
         let fitted = try hosted.place(of: try #require(hosted.fitted)).shown
         let outsideTheOpened = NSPoint(x: fitted.minX + 10, y: fitted.midY)
         #expect(outsideTheOpened.x < (hosted.size.width - InvoicePageScale.opened.width) / 2, "the press lands on the opened page, so it proves nothing")

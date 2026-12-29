@@ -1,4 +1,3 @@
-import PDFKit
 import SwiftUI
 
 struct ReviewSheet: View {
@@ -255,25 +254,4 @@ final class InvoicePage: InvoicePageSink {
     private(set) var bytes: Data?
 
     func display(_ bytes: Data) { self.bytes = bytes }
-}
-
-private struct InvoicePageView: NSViewRepresentable {
-    let bytes: Data?
-    let scale: InvoicePageScale
-
-    func makeNSView(context: Context) -> PDFView {
-        let view = PDFView()
-        view.autoScales = false
-        view.displayMode = .singlePageContinuous
-        view.displaysPageBreaks = false
-        view.backgroundColor = .clear
-        return view
-    }
-
-    func updateNSView(_ view: PDFView, context: Context) {
-        if let bytes, view.document?.dataRepresentation() != bytes {
-            view.document = PDFDocument(data: bytes)
-        }
-        view.scaleFactor = scale.factor
-    }
 }

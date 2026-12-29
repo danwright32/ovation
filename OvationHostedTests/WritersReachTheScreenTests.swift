@@ -1,4 +1,3 @@
-import PDFKit
 import SwiftData
 import SwiftUI
 import Testing
@@ -1207,11 +1206,11 @@ struct WritersReachTheScreenTests {
         let window = RealClick.host(shell, size: size)
         let clients = try Self.placeOfClientsInTheSidebar(of: shell, in: window)
         let review = try await Self.pressReview(draft, in: shell)
-        func pages(_ view: NSView?) -> [PDFView] {
+        func pages(_ view: NSView?) -> [DrawnInvoicePage] {
             guard let view else { return [] }
-            return (view as? PDFView).map { [$0] } ?? view.subviews.flatMap(pages)
+            return (view as? DrawnInvoicePage).map { [$0] } ?? view.subviews.flatMap(pages)
         }
-        func opened() -> PDFView? { pages(window.contentView).first { $0.frame.width > 600 } }
+        func opened() -> DrawnInvoicePage? { pages(window.contentView).first { $0.frame.width > 600 } }
 
         for byEscape in [false, true] {
             try review.presenter.openPage()

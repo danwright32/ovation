@@ -14,7 +14,6 @@
 // while the Mac is dark produced dark chrome under light text (measured
 // 2026-09-16).
 import AppKit
-import PDFKit
 import SwiftUI
 import Testing
 @testable import Ovation
@@ -56,18 +55,6 @@ enum OffscreenShot {
         return bytes
     }
 
-    /// What a capture did beyond writing the picture.
-    struct Capture {
-        /// Where the camera drew a page in place of PDFKit, in the written PNG's
-        /// pixels with the origin at the top left, which is how a reader of it
-        /// addresses them.
-        let substitutedPages: [CGRect]
-    }
-
-    /// The substitute's mark, as sRGB components: magenta, which OvationPalette
-    /// uses nowhere.
-    static let substituteMark = (r: CGFloat(1), g: CGFloat(0), b: CGFloat(1))
-
     private final class NeverKey: HostedWindow {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
@@ -78,10 +65,9 @@ enum OffscreenShot {
                  backing: .buffered, defer: false)
     }
 
-    @discardableResult
     static func capture(_ view: some View, size: CGSize, scheme: ColorScheme,
                         pixelsToAPoint: CGFloat? = nil, scrollBars: NSScroller.Style? = nil,
-                        onlyTheFrontPage: Bool = false, to url: URL) throws -> Capture {
+                        to url: URL) throws {
         let framed = ZStack {
             Color(nsColor: .windowBackgroundColor)
             view
@@ -104,12 +90,10 @@ enum OffscreenShot {
             throw Failure.nothingToDraw
         }
         content.cacheDisplay(in: content.bounds, to: bitmap)
-        let pages = substitutePages(in: content, onlyTheFront: onlyTheFrontPage, on: bitmap)
         guard let data = bitmap.representation(using: .png, properties: [:]) else {
             throw Failure.couldNotEncode
         }
         try data.write(to: url)
-        return Capture(substitutedPages: pages)
     }
 
     static let measuring: CGFloat = 2
@@ -122,87 +106,6 @@ enum OffscreenShot {
             hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
         bitmap?.size = content.bounds.size
         return bitmap
-    }
-
-    // MARK: the page PDFKit does not draw (ovation#374)
-
-    /// What the mark says, inside the picture, so a reviewer given only the PNG
-    /// knows the page area is the camera's drawing and not the app's.
-    static let substituteLabel = "NOT THE LIVE VIEW: the test camera drew this page from the page view's PDF (ovation#374)"
-
-    private static func substitutePages(in content: NSView, onlyTheFront: Bool, on bitmap: NSBitmapImageRep) -> [CGRect] {
-        let every = pdfViews(in: content)
-        let views = onlyTheFront ? every.suffix(1) : every[...]
-        guard !views.isEmpty, content.bounds.width > 0,
-              let context = NSGraphicsContext(bitmapImageRep: bitmap) else { return [] }
-        let scale = CGFloat(bitmap.pixelsWide) / content.bounds.width
-        let height = content.bounds.height
-        /// A rect in the content view's points, as the bitmap's context addresses
-        /// it: bottom left origin, whether or not the content view is flipped.
-        func unflipped(_ rect: CGRect) -> CGRect {
-            content.isFlipped
-                ? CGRect(x: rect.minX, y: height - rect.maxY, width: rect.width, height: rect.height)
-                : rect
-        }
-        let mark = NSColor(srgbRed: substituteMark.r, green: substituteMark.g, blue: substituteMark.b, alpha: 1)
-
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        NSGraphicsContext.current = context
-        // POINTS IN, whatever the context already does. A context made over a
-        // bitmap whose size is set in points may map points to pixels itself, and
-        // scaling again would draw everything at twice the offset, outside the
-        // picture; so only the part of the scale it does not already apply is added.
-        let applied = context.cgContext.userSpaceToDeviceSpaceTransform.a
-        if applied > 0, abs(applied - scale) > 0.001 {
-            context.cgContext.scaleBy(x: scale / applied, y: scale / applied)
-        }
-
-        var drawn: [CGRect] = []
-        for view in views {
-            guard let document = view.document, document.pageCount > 0 else { continue }
-            let visible = unflipped(content.convert(view.visibleRect, from: view)).integral
-            guard visible.width > 1, visible.height > 1 else { continue }
-            NSGraphicsContext.saveGraphicsState()
-            NSBezierPath(rect: visible).setClip()
-            for index in 0..<document.pageCount {
-                guard let page = document.page(at: index) else { continue }
-                let media = page.bounds(for: .mediaBox)
-                let placed = unflipped(content.convert(view.convert(media, from: page), from: view))
-                guard placed.intersects(visible) else { continue }
-                NSColor.white.setFill()
-                placed.fill()
-                page.thumbnail(of: NSSize(width: placed.width * scale, height: placed.height * scale),
-                               for: .mediaBox)
-                    .draw(in: placed)
-            }
-            // AT THE FOOT OF THE AREA, not the head, because the head of an invoice
-            // is what a reviewer reads first and the foot of a fitted page is paper.
-            let band = CGRect(x: visible.minX, y: visible.minY, width: visible.width, height: 36)
-            mark.setFill()
-            band.fill()
-            let border = NSBezierPath(rect: visible.insetBy(dx: 2, dy: 2))
-            border.lineWidth = 4
-            mark.setStroke()
-            border.stroke()
-            let style = NSMutableParagraphStyle()
-            style.alignment = .center
-            NSAttributedString(string: substituteLabel, attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5, weight: .bold),
-                .foregroundColor: NSColor.white,
-                .paragraphStyle: style,
-            ]).draw(in: band.insetBy(dx: 8, dy: 5))
-            NSGraphicsContext.restoreGraphicsState()
-            drawn.append(CGRect(x: visible.minX * scale, y: (height - visible.maxY) * scale,
-                                width: visible.width * scale, height: visible.height * scale))
-        }
-        context.flushGraphics()
-        return drawn
-    }
-
-    private static func pdfViews(in view: NSView) -> [PDFView] {
-        if let pdf = view as? PDFView { return [pdf] }
-        return view.subviews.flatMap(pdfViews(in:))
     }
 }
 
