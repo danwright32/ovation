@@ -73,9 +73,14 @@ struct OpenedInvoicePageTests {
         var send: NSPoint { NSPoint(x: sheetEnds - 48, y: sheetFoot + 28) }
         var cancel: NSPoint { NSPoint(x: sheetEnds - ReviewSheet.size.width + 40, y: sheetFoot + 28) }
         var close: NSPoint {
-            let paper = (612 * InvoicePageScale.opened.factor).rounded() * 1.294
-            let underThePage = size.height - ShellView.titleBarHeight - 18 - paper - 14 - 15
-            return NSPoint(x: size.width / 2, y: max(18 + 15, underThePage))
+            let half: CGFloat = 15
+            let underThePage = size.height - ShellView.titleBarHeight - OpenedInvoicePage.edge
+                - InvoicePageScale.opened.height - OpenedInvoicePage.aboveClose - half
+            return NSPoint(x: size.width / 2, y: max(OpenedInvoicePage.edge + half, underThePage))
+        }
+
+        func pressWhereOnlyCloseAnswers(_ point: NSPoint) throws {
+            try RealClick.click(at: point, in: window, clickCount: 2)
         }
     }
 
@@ -146,7 +151,7 @@ struct OpenedInvoicePageTests {
         #expect(reached, "the page's foot is at \(page.minY), and it is shown down to \(shown.minY)")
         #expect(shown.minY >= hosted.close.y + 15, "the page's last line is under Close")
 
-        try RealClick.click(at: hosted.close, in: hosted.window)
+        try hosted.pressWhereOnlyCloseAnswers(hosted.close)
         #expect(await RealKey.eventually { hosted.opened == nil }, "Close moved with the page. \(RealClick.said)")
         #expect(hosted.heard.closed == 0)
     }
@@ -171,8 +176,13 @@ struct OpenedInvoicePageTests {
         let (page, shown) = try hosted.place(of: try #require(hosted.opened))
         #expect(shown.minY <= page.minY + 1, "the page does not fit, so this measured nothing")
 
-        try RealClick.click(at: hosted.close, in: hosted.window)
-        #expect(await RealKey.eventually { hosted.opened == nil }, "\(RealClick.said)")
+        for beside in [NSPoint(x: hosted.close.x + 60, y: hosted.close.y), NSPoint(x: hosted.close.x, y: hosted.close.y - 40)] {
+            try hosted.pressWhereOnlyCloseAnswers(beside)
+            await hosted.passATurn()
+            try #require(hosted.opened != nil, "the space at \(beside) answered as Close does, so the press below proves nothing")
+        }
+        try hosted.pressWhereOnlyCloseAnswers(hosted.close)
+        #expect(await RealKey.eventually { hosted.opened == nil }, "Close is not under the page. \(RealClick.said)")
         #expect(hosted.heard.closed == 0)
     }
 
