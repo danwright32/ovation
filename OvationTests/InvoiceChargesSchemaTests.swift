@@ -173,6 +173,9 @@ struct InvoiceChargesSchemaTests {
         }
     }
 
+    /// What a draft works out from its lines, so only a sent invoice reads what is stored.
+    static let readOnceSent: Set<String> = ["Invoice.kind"]
+
     @Test("changing any attribute the charges carry changes the charges")
     func everyCarriedAttributeIsRead() throws {
         let carried = Self.places.flatMap { entity, attributes in
@@ -188,6 +191,9 @@ struct InvoiceChargesSchemaTests {
             let change = try #require(Self.changes[attribute])
             let context = ModelContext(try OvationSchema.container(inMemory: true))
             let invoice = try Self.invoice(in: context)
+            if Self.readOnceSent.contains(attribute) {
+                invoice.recordSendState(.sent(route: .billedInQuickBooks, at: Date(timeIntervalSince1970: 1_794_531_600)))
+            }
             try context.save()
             let before = invoice.charges
 

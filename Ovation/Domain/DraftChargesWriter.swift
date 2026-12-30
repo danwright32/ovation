@@ -97,7 +97,7 @@ actor DraftChargesWriter {
         _ = try invoice.charges.removingShoot(shootID)
         guard shoot.bookingKey != nil else { throw InvoiceChargesRefusal.notWrittenHere }
 
-        let own = Invoice.draft(for: invoice.client, kind: invoice.kind, workDay: shoot.day,
+        let own = Invoice.draft(for: invoice.client, kind: invoice.kindCharged, workDay: shoot.day,
                                 at: invoice.hourlyRate, createdOn: day)
         context.insert(own)
         let lines = invoice.lineItems.filter { $0.shoot?.id == shootID }

@@ -105,11 +105,31 @@ function cases(Drawing) {
     all(waiting, "hdright")[0].children.map(words), ["Draft", "History", "Back to the list"]);
 
   const scratch = Drawing.screen({
-    client: "No client", scratch: { choose: "Choose", words: ["Choose a kind", "Set the date of the work"] },
+    client: "No client", scratch: { choose: "Choose", words: ["Set the date of the work"] },
     state: "Draft", addLine: true, foot: { dated: "Due ", due: "Set a date", primary: "Review" },
   });
   same("a draft from scratch has no History and still has Back to the list",
     all(scratch, "hdright")[0].children.map(words), ["Draft", "Back to the list"]);
+  same("and says nothing under the client but its date",
+    all(scratch, "invshoot").map(words), ["Set the date of the work"]);
+  same("with no line being added, Add a line is beneath the table",
+    [all(scratch, "newrow").length, all(scratch, "laddbtn").map(words)], [0, ["Add a line"]]);
+
+  function adding(line) { return Drawing.screen({ client: "Cedar Hill Youth Orchestra", state: "Draft", adding: line,
+    addLine: true, scratch: { choose: "Change", words: [] }, foot: { dated: "Due ", due: "Set a date", primary: "Review" } }); }
+  function fieldsOf(drawn) {
+    return all(drawn, "lamt").map((field) => [field.attributes["aria-label"], field.value]);
+  }
+  const hourly = adding({ type: "Photography", hours: "2", rate: "$250.00", workedOut: "$500.00" });
+  same("a Photography line being added types its hours and its rate and is told its amount",
+    [fieldsOf(hourly), words(all(all(hourly, "newrow")[0], "fig")[2])],
+    [[["Hours", "2"], ["Rate", "$250.00"]], "$500.00"]);
+  same("with Cancel in Add a line's place", all(hourly, "laddbtn").map(words), ["Cancel"]);
+  same("a flat type takes an amount and nothing else", fieldsOf(adding({ type: "Print sale", amount: "" })), [["Amount", ""]]);
+  const choosing = adding({ list: ["Photography", "Print sale"] });
+  same("before a type is chosen there is no figure to type, and the list ends with New type...",
+    [fieldsOf(choosing), all(choosing, "typebtn").map(words), all(choosing, "typelist")[0].children.map(words)],
+    [[], ["Choose a type"], ["Photography", "Print sale", "", "New type..."]]);
 
   function footWords(drawn) { return all(drawn, "acts")[0].children.map(words); }
   function footIsNarrow(drawn) { return all(drawn, "narrowfoot").length === 1; }

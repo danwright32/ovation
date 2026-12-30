@@ -59,10 +59,10 @@ struct FromScratchInvoiceTests {
         let workDay = try Self.day("2026-11-10")
 
         let id = try await FromScratchDrafter(modelContainer: container)
-            .draft(for: clientID, kind: .printSale, workDay: workDay, at: Self.rate, on: Self.madeOn)
+            .draft(for: clientID, workDay: workDay, at: Self.rate, on: Self.madeOn)
 
         let made = try #require(try Self.invoice(id, in: container))
-        #expect(made.kind == .printSale)
+        #expect(made.kindCharged == .fromScratchBeforeItHasALine)
         #expect(made.invoiceDate == workDay)
         #expect(made.hourlyRate == Self.rate)
         #expect(made.taxRate == .newYorkCity)
@@ -80,7 +80,7 @@ struct FromScratchInvoiceTests {
 
         await #expect(throws: FromScratchDraftRefusal.clientNotHeld) {
             _ = try await FromScratchDrafter(modelContainer: container)
-                .draft(for: foreignClient, kind: .licensing, workDay: nil,
+                .draft(for: foreignClient, workDay: nil,
                        at: Self.rate, on: Self.madeOn)
         }
         #expect(try container.mainContext.fetch(FetchDescriptor<Client>()).count == 1)
@@ -93,7 +93,7 @@ struct FromScratchInvoiceTests {
     func r1numberedSentAndPaidLikeABookedOne() async throws {
         let (container, clientID) = try Self.storeWithAClient()
         let id = try await FromScratchDrafter(modelContainer: container)
-            .draft(for: clientID, kind: .licensing, workDay: try Self.day("2026-11-10"),
+            .draft(for: clientID, workDay: try Self.day("2026-11-10"),
                    at: Self.rate, on: Self.madeOn)
         try await Self.addLine(Money(dollars: 400), to: id, in: container)
 
@@ -135,27 +135,6 @@ struct FromScratchInvoiceTests {
 
     // MARK: R2
 
-    @Test("R2: a draft from scratch with no kind is refused by name, offering every kind there is")
-    func r2nokindIsRefusedByName() async throws {
-        let (container, clientID) = try Self.storeWithAClient()
-        let id = try await FromScratchDrafter(modelContainer: container)
-            .draft(for: clientID, kind: nil, workDay: try Self.day("2026-11-10"),
-                   at: Self.rate, on: Self.madeOn)
-        try await Self.addLine(Money(dollars: 400), to: id, in: container)
-        let made = try #require(try Self.invoice(id, in: container))
-
-        #expect(made.refusals.contains(.kindNotChosen))
-        let said = try #require(ReviewGate.refusal(for: made, footer: .fixed, launch: .beforeAnyFixture))
-        #expect(said == ReviewGate.sentence(for: .kindNotChosen))
-        for kind in InvoiceKind.allCases where kind.wasRecorded {
-            #expect(said.contains(kind.exportLabel.lowercased()), "\(kind) is not offered")
-        }
-
-        made.kind = .printSale
-        #expect(!made.refusals.contains(.kindNotChosen))
-        #expect(ReviewGate.refusal(for: made, footer: .fixed, launch: .beforeAnyFixture) == nil)
-    }
-
     /// A QuickBooks invoice as the import writes one: kind not recorded, dated before
     /// launch day, and sent by the QuickBooks route.
     private static func imported(in container: ModelContainer) throws -> Invoice {
@@ -171,13 +150,14 @@ struct FromScratchInvoiceTests {
         return invoice
     }
 
-    @Test("R2: an imported invoice, whose kind was never recorded, is not refused for it")
+    @Test("R2: an imported invoice, whose kind was never recorded, is not refused for it, and stays not recorded")
     func r2animportedInvoiceIsNotRefusedForItsKind() throws {
         let container = try OvationSchema.container(inMemory: true)
         let imported = try Self.imported(in: container)
 
-        #expect(imported.kind == .notRecorded)
-        #expect(!imported.refusals.contains(.kindNotChosen))
+        imported.add(LineItem.hourly(hours: Hours(whole: 2), at: Self.rate, describedAs: "Photography"))
+        #expect(imported.kindCharged == .notRecorded)
+        #expect(imported.refusals.isEmpty)
     }
 
     // MARK: R3
@@ -186,13 +166,13 @@ struct FromScratchInvoiceTests {
     func r3nodateIsRefusedByName() async throws {
         let (container, clientID) = try Self.storeWithAClient()
         let id = try await FromScratchDrafter(modelContainer: container)
-            .draft(for: clientID, kind: .printSale, workDay: nil, at: Self.rate, on: Self.madeOn)
+            .draft(for: clientID, workDay: nil, at: Self.rate, on: Self.madeOn)
         try await Self.addLine(Money(dollars: 400), to: id, in: container)
         let made = try #require(try Self.invoice(id, in: container))
 
         #expect(made.refusals.contains(.workDateNotGiven))
         let said = try #require(ReviewGate.refusal(for: made, footer: .fixed, launch: .beforeAnyFixture))
-        #expect(said == "Waiting on the date of the work, which is this invoice's date.")
+        #expect(said == "Waiting on the date of the work.")
     }
 
     @Test("R3: the date of the work decides the tax year and the list group as a shoot date does")
@@ -200,7 +180,7 @@ struct FromScratchInvoiceTests {
         let (container, clientID) = try Self.storeWithAClient()
         let workDay = try Self.day("2026-11-10")
         let id = try await FromScratchDrafter(modelContainer: container)
-            .draft(for: clientID, kind: .printSale, workDay: workDay, at: Self.rate, on: Self.madeOn)
+            .draft(for: clientID, workDay: workDay, at: Self.rate, on: Self.madeOn)
         let fromScratch = try #require(try Self.invoice(id, in: container))
         let client = try #require(fromScratch.client)
         let booked = Invoice.draft(for: client, kind: .fromABooking, workDay: workDay,
@@ -226,10 +206,10 @@ struct FromScratchInvoiceTests {
         let (container, clientID) = try Self.storeWithAClient()
         let drafter = FromScratchDrafter(modelContainer: container)
         let before = try #require(try Self.invoice(
-            try await drafter.draft(for: clientID, kind: .printSale, workDay: try Self.day("2026-09-11"),
+            try await drafter.draft(for: clientID, workDay: try Self.day("2026-09-11"),
                                     at: Self.rate, on: Self.madeOn), in: container))
         let onTheDay = try #require(try Self.invoice(
-            try await drafter.draft(for: clientID, kind: .printSale, workDay: try Self.day("2026-09-12"),
+            try await drafter.draft(for: clientID, workDay: try Self.day("2026-09-12"),
                                     at: Self.rate, on: Self.madeOn), in: container))
         let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2026-09-12")))
 
@@ -243,7 +223,7 @@ struct FromScratchInvoiceTests {
         let (container, clientID) = try Self.storeWithAClient()
         let made = try #require(try Self.invoice(
             try await FromScratchDrafter(modelContainer: container)
-                .draft(for: clientID, kind: .printSale, workDay: try Self.day("2026-11-10"),
+                .draft(for: clientID, workDay: try Self.day("2026-11-10"),
                        at: Self.rate, on: Self.madeOn), in: container))
 
         #expect(LaunchCutoff.notConfirmed.refusals(for: made) == [.launchDayNotConfirmed])
@@ -261,11 +241,11 @@ struct FromScratchInvoiceTests {
 
     // MARK: R5
 
-    @Test("R5: a draft left without a client and with nothing on it is discarded, even with its kind and date chosen")
+    @Test("R5: a draft left without a client and with nothing on it is discarded, even with its date chosen")
     func r5adraftWithNoClientAndNothingOnItIsDiscarded() async throws {
         let (container, _) = try Self.storeWithAClient()
         let drafter = FromScratchDrafter(modelContainer: container)
-        let id = try await drafter.draft(for: nil, kind: .printSale, workDay: try Self.day("2026-11-10"),
+        let id = try await drafter.draft(for: nil, workDay: try Self.day("2026-11-10"),
                                          at: Self.rate, on: Self.madeOn)
 
         #expect(try await drafter.leave(id) == .discarded)
@@ -303,7 +283,7 @@ struct FromScratchInvoiceTests {
     func r5adraftWithNoClientAndSomethingOnItIsKept(typed: TypedOnIt) async throws {
         let (container, _) = try Self.storeWithAClient()
         let drafter = FromScratchDrafter(modelContainer: container)
-        let id = try await drafter.draft(for: nil, kind: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
+        let id = try await drafter.draft(for: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
         try await Self.put(typed, on: id, in: container)
 
         #expect(try await drafter.leave(id) == .keptBecauseItIsNoLongerBlank)
@@ -323,7 +303,7 @@ struct FromScratchInvoiceTests {
     func r5adraftEmptiedAgainIsDiscarded() async throws {
         let (container, _) = try Self.storeWithAClient()
         let drafter = FromScratchDrafter(modelContainer: container)
-        let id = try await drafter.draft(for: nil, kind: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
+        let id = try await drafter.draft(for: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
         try await Self.put(.aDiscount, on: id, in: container)
         #expect(try await drafter.leave(id) == .keptBecauseItIsNoLongerBlank)
 
@@ -336,7 +316,7 @@ struct FromScratchInvoiceTests {
     func r5adraftWithAClientStays() async throws {
         let (container, clientID) = try Self.storeWithAClient()
         let drafter = FromScratchDrafter(modelContainer: container)
-        let id = try await drafter.draft(for: clientID, kind: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
+        let id = try await drafter.draft(for: clientID, workDay: nil, at: Self.rate, on: Self.madeOn)
 
         #expect(try await drafter.leave(id) == .keptWithItsClient)
         #expect(try Self.invoice(id, in: container) != nil)
@@ -346,7 +326,7 @@ struct FromScratchInvoiceTests {
     func r5anumberedClientlessInvoiceIsKept() async throws {
         let (container, _) = try Self.storeWithAClient()
         let drafter = FromScratchDrafter(modelContainer: container)
-        let id = try await drafter.draft(for: nil, kind: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
+        let id = try await drafter.draft(for: nil, workDay: nil, at: Self.rate, on: Self.madeOn)
         try #require(try Self.invoice(id, in: container)).number = 913
         try container.mainContext.save()
 

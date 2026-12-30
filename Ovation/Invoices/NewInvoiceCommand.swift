@@ -60,10 +60,10 @@ final class NewInvoiceCommand {
         }
         return Task { @MainActor in
             do {
-                // NO CLIENT, KIND OR DATE YET: each is chosen on the screen the
-                // draft opens on, and the send refuses by name until it is.
+                // NO CLIENT OR DATE YET: each is chosen on the screen the draft opens
+                // on, and the send refuses by name until it is.
                 asked = try await FromScratchDrafter(modelContainer: container)
-                    .draft(for: nil, kind: nil, workDay: nil,
+                    .draft(for: nil, workDay: nil,
                            at: Pricing.standardHourlyRate, on: .stamping(now))
             } catch {
                 _ = problems.raise(kind: .newInvoiceNotMade, subject: nil,

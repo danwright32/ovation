@@ -18,12 +18,6 @@ import SwiftUI
 
 struct CorrectionLinePanel: View {
 
-    /// What Save charges the line: one amount, or hours at a rate.
-    enum Priced: Equatable {
-        case amount(Money)
-        case hours(Hours, rate: Money)
-    }
-
     /// The line as the panel opened on it.
     let line: InvoiceScreenPresenter.LineChange
     /// The types the line may be charged as.
@@ -32,7 +26,7 @@ struct CorrectionLinePanel: View {
     let refused: String?
     /// Save: the type chosen, or nil to leave what it is charged as alone, and what
     /// was typed.
-    let save: (PersistentIdentifier?, Priced) -> Void
+    let save: (PersistentIdentifier?, LinePrice) -> Void
     let remove: () -> Void
     let close: () -> Void
     /// Told each time what is typed or chosen changes. `refused` answers what was
@@ -50,7 +44,7 @@ struct CorrectionLinePanel: View {
 
     init(line: InvoiceScreenPresenter.LineChange, types: [InvoiceScreenPresenter.ServiceChoice],
          refused: String? = nil,
-         save: @escaping (PersistentIdentifier?, Priced) -> Void,
+         save: @escaping (PersistentIdentifier?, LinePrice) -> Void,
          remove: @escaping () -> Void, close: @escaping () -> Void,
          edited: @escaping () -> Void = {}) {
         self.line = line
@@ -69,8 +63,8 @@ struct CorrectionLinePanel: View {
     /// NOTHING IT CANNOT READ IS SAVED, never a line worth nothing, which would be
     /// indistinguishable from a comped one (PRD 5.1b), and never hours of zero or
     /// less, which the corrector refuses.
-    private var priced: Priced? {
-        guard line.hourly != nil else { return Money.read(typedAmount).map(Priced.amount) }
+    private var priced: LinePrice? {
+        guard line.hourly != nil else { return Money.read(typedAmount).map(LinePrice.amount) }
         guard let hundredths = Hundredths.read(typedHours), hundredths > 0,
               let rate = Money.read(typedRate) else { return nil }
         return .hours(Hours(hundredths: hundredths), rate: rate)

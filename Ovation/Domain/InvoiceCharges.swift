@@ -307,7 +307,7 @@ struct InvoicePrices: Equatable, Hashable, Sendable {
 extension InvoiceCharges {
     /// What `invoice` charges now, read from its stored fields and children.
     init(_ invoice: Invoice) {
-        kind = invoice.kind
+        kind = invoice.kindCharged
         invoiceDate = invoice.invoiceDate
         dueDate = invoice.dueDate
         hourlyRate = invoice.hourlyRate
@@ -450,18 +450,33 @@ extension InvoiceCharges {
         return changed
     }
 
-    /// One flat line more, after the lines already charged.
-    ///
-    /// FLAT, WITH NO SHOOT AND NO HOURS, as a line added to a draft is: a charge on
-    /// the invoice that hours must never multiply. No amount is refused.
-    func addingLine(_ id: UUID, summary: String, unitAmount: Money, serviceTypeID: UUID?) throws -> InvoiceCharges {
+    func addingLine(_ id: UUID, summary: String, hours: Hours? = nil, unitAmount: Money,
+                    serviceTypeID: UUID?) throws -> InvoiceCharges {
         let words = summary.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { throw InvoiceChargesRefusal.summaryIsBlank }
         guard !lines.contains(where: { $0.id == id }) else { throw InvoiceChargesRefusal.namesARowTwice }
         var changed = self
-        changed.lines.append(Line(id: id, summary: words, hours: nil, unitAmount: unitAmount,
+        changed.lines.append(Line(id: id, summary: words, hours: hours, unitAmount: unitAmount,
                                   serviceTypeID: serviceTypeID, shootID: nil))
         return changed
+    }
+
+    func withTheKindWorkedOut(since before: InvoiceCharges, roles: [UUID: ServiceRole]) -> InvoiceCharges {
+        guard kind.wasRecorded else { return self }
+        let now = workedOutKind(roles: roles)
+        guard now.wasRecorded, now != before.workedOutKind(roles: roles) else { return self }
+        var changed = self
+        changed.kind = now
+        return changed
+    }
+
+    private func workedOutKind(roles: [UUID: ServiceRole]) -> InvoiceKind {
+        InvoiceKind.workedOut(
+            from: lines.map {
+                InvoiceKind.ChargedAs(role: $0.serviceTypeID.flatMap { roles[$0] },
+                                      isByTheHour: billedHours(of: $0) != nil)
+            },
+            forAShoot: !shoots.isEmpty)
     }
 
     /// One line charged as another service type, at another amount, in the place
@@ -543,6 +558,9 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
     case summaryIsBlank
     /// Hours of zero or less charge for no time.
     case hoursNotAboveZero
+    case hoursLongerThanAShoot
+    case photographyTakesHours
+    case rateBelowZero
     /// A shoot's times decide its line's hours.
     case hoursComeFromTheShoot
     /// A flat charge given hours would be multiplied by them.
@@ -582,6 +600,12 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
             return "A line needs words, or it prints with nothing to say what it charges for."
         case .hoursNotAboveZero:
             return "Hours have to be more than zero. Clear them for a flat charge."
+        case .hoursLongerThanAShoot:
+            return "A shoot runs no longer than \(PDFText.hoursSaid(ShootDuration.cap)) hours, so nothing was added."
+        case .photographyTakesHours:
+            return "Photography is charged by the hour, so it needs hours and a rate."
+        case .rateBelowZero:
+            return "A rate cannot be below zero, so nothing was added."
         case .hoursComeFromTheShoot:
             return "This line's hours are worked out from the shoot's start and end times, so they change when those times do."
         case .flatChargeTakesNoHours:

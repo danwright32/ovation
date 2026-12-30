@@ -140,6 +140,40 @@ var InvoiceDrawing = (function () {
     return r;
   }
 
+  function lineField(cls, label, value) {
+    var field = el("input", cls);
+    field.type = "text"; field.value = value || ""; field.setAttribute("value", value || "");
+    field.setAttribute("aria-label", label);
+    return field;
+  }
+
+  function addingLine(adding) {
+    var row = part("div", "lrow", "newrow");
+    var desc = el("div", "ldesc"), wrap = el("span", "popwrap");
+    var chooser = button(null, adding.type ? "typebtn chosen" : "typebtn");
+    chooser.append(el("span", null, adding.type || "Choose a type"), el("span", "tri"));
+    wrap.append(chooser);
+    if (adding.list) wrap.append(typeList(adding.list));
+    desc.append(wrap);
+    var hoursAt = el("div", "fig"), rateAt = el("div", "fig"), amountAt = el("div", "fig");
+    if (adding.rate != null) {
+      hoursAt.append(lineField("lamt lhrs", "Hours", adding.hours));
+      rateAt.append(lineField("lamt lrate", "Rate", adding.rate));
+      amountAt.textContent = adding.workedOut || "";
+    } else if (adding.type) {
+      amountAt.append(lineField("lamt", "Amount", adding.amount));
+    }
+    row.append(desc, hoursAt, rateAt, amountAt);
+    return row;
+  }
+
+  function typeList(types) {
+    var list = el("div", "poplist typelist");
+    types.forEach(function (name) { list.append(button(name)); });
+    list.append(el("div", "tsep"), button("New type...", "plast"));
+    return list;
+  }
+
   function lines(m) {
     var box = part("div", "invlines");
     var hd = part("div", "lhd");
@@ -147,7 +181,8 @@ var InvoiceDrawing = (function () {
     box.append(hd);
     (m.shoots || []).forEach(function (shoot) { box.append(shootLine(shoot, m.needsHours)); });
     (m.written || []).forEach(function (line) { box.append(writtenLine(line)); });
-    if (m.addLine) box.append(button("Add a line", "laddbtn"));
+    if (m.adding) box.append(addingLine(m.adding), button("Cancel", "laddbtn"));
+    else if (m.addLine) box.append(button("Add a line", "laddbtn"));
     return box;
   }
 

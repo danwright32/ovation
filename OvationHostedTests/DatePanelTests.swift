@@ -368,7 +368,7 @@ struct DatePanelTests {
             let context = ModelContext(try OvationSchema.container(inMemory: true))
             let client = Client(name: "Gallery Nine", taxStatus: .notExempt)
             context.insert(client)
-            let invoice = Invoice.draft(for: client, kind: .fromScratchBeforeItIsChosen,
+            let invoice = Invoice.draft(for: client, kind: .fromScratchBeforeItHasALine,
                                         workDay: try day("2026-11-10"), at: Money(dollars: 250), createdOn: today)
             context.insert(invoice)
             try booking(context, for: client, on: "2026-11-21")

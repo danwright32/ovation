@@ -14,7 +14,7 @@
 // L157). The gate's own header says it serializes "every writer of money against
 // an invoice", and this is one.
 //
-// THE LINE IS FLAT, WITH NO SHOOT. PRD 4 puts rush turnaround and preview images
+// THE LINE HAS NO SHOOT. PRD 4 puts rush turnaround and preview images
 // on the invoice rather than on a shoot, and `LineItem.flat` takes no shoot so
 // that none can be assigned afterwards: a flat charge that reached a shoot was
 // priced as hours times its amount, and $150 of rush turnaround on a three hour
@@ -32,7 +32,7 @@ import SwiftData
 actor InvoiceLineWriter {
 
     func addLine(ofType typeID: PersistentIdentifier,
-                 amount: Money,
+                 price: LinePrice,
                  to invoiceID: PersistentIdentifier,
                  on day: BusinessDate,
                  foundNotRecorded: @escaping SendFound) async throws {
@@ -63,7 +63,11 @@ actor InvoiceLineWriter {
             // something untrue (L11).
             guard type.retiredOn == nil else { throw InvoiceLineRefusal.serviceTypeIsRetired }
 
-            let line = LineItem.flat(amount, describedAs: type.name)
+            try price.refuseUnlessItFits(type.role)
+            let line = switch price {
+            case .amount(let amount): LineItem.flat(amount, describedAs: type.name)
+            case .hours(let hours, let rate): LineItem.hourly(hours: hours, at: rate, describedAs: type.name)
+            }
             line.serviceType = type
             invoice.add(line)
             context.insert(line)

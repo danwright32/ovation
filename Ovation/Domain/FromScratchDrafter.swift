@@ -11,9 +11,9 @@
 // Ovation is added in Downbeat first, so a client this store does not hold is
 // refused rather than created.
 //
-// WHAT IT LACKS IS REFUSED AT THE SEND, BY NAME. A blank draft has no kind, no date
-// of the work and no lines, and `Invoice.refusals` names each one, so the draft can
-// exist half filled while Dan fills it and can never go out that way (R2, R3).
+// WHAT IT LACKS IS REFUSED AT THE SEND, BY NAME. A blank draft has no date of the
+// work and no lines, and `Invoice.refusals` names each one, so the draft can exist
+// half filled while Dan fills it and can never go out that way (R3).
 //
 // THE DATE OF THE WORK IS THE INVOICE DATE, the field a booked invoice's shoot day
 // fills, so it decides the tax year and the list group exactly as a shoot date does.
@@ -27,9 +27,9 @@
 // Leaving is Back to the list or a second New invoice. A quit is heard by no
 // writer, so the next launch removes what it left, by the same rule.
 //
-// ITS CLIENT, KIND AND DATE OF THE WORK ARE SET ON THE INVOICE SCREEN, one at a
-// time, by `apply`, and only while the draft is unsent and nothing stands behind
-// it. A booked draft takes all three from its booking and is refused here.
+// ITS CLIENT AND DATE OF THE WORK ARE SET ON THE INVOICE SCREEN, one at a time, by
+// `apply`, and only while the draft is unsent and nothing stands behind it. A
+// booked draft takes both from its booking and is refused here.
 import Foundation
 import SwiftData
 
@@ -67,8 +67,6 @@ enum FromScratchLeaving: Equatable, Sendable {
 enum FromScratchChange: Equatable, Sendable {
     /// The client it is for, one this store already holds.
     case client(PersistentIdentifier)
-    /// What it is for, one of the kinds `InvoiceKind.offered` lists.
-    case kind(InvoiceKind)
     /// The date of the work, which is the invoice date.
     case workDay(BusinessDate)
     /// He went back to the list or started another, so a draft with no client and
@@ -82,7 +80,6 @@ enum FromScratchChangeRefusal: Error, Equatable, Sendable {
     case clientNotHeld
     case notMadeFromScratch
     case alreadySent
-    case kindNotOffered
     case carriesTheClientsMoney
     case mayHaveGoneToTheClient
 
@@ -94,12 +91,10 @@ enum FromScratchChangeRefusal: Error, Equatable, Sendable {
             return "That client is no longer in Ovation, so the invoice was not changed."
         case .notMadeFromScratch:
             return "This invoice came from a booking or an import, which decides its "
-                + "client, its kind and its date."
+                + "client and its date."
         case .alreadySent:
-            return "This invoice has been sent, so its client, its kind and its date stay "
+            return "This invoice has been sent, so its client and its date stay "
                 + "as the client was told."
-        case .kindNotOffered:
-            return "That is not a kind an invoice can be given."
         case .carriesTheClientsMoney:
             return "This invoice has the current client's money or credit on it. Take "
                 + "that off before choosing another client."
@@ -113,13 +108,12 @@ enum FromScratchChangeRefusal: Error, Equatable, Sendable {
 @ModelActor
 actor FromScratchDrafter {
 
-    /// A blank draft from scratch, dated `workDay` and of `kind` where those are
-    /// known, for the held client `clientID` names, or for nobody yet.
+    /// A blank draft from scratch, dated `workDay` where that is known, for the held
+    /// client `clientID` names, or for nobody yet.
     ///
     /// `day` is the day it is made on, which the history opens with; `workDay` is
-    /// the date of the work, which is the invoice date. A `kind` of nil is the kind
-    /// not chosen yet, which the send refuses by name.
-    func draft(for clientID: PersistentIdentifier?, kind: InvoiceKind?,
+    /// the date of the work, which is the invoice date.
+    func draft(for clientID: PersistentIdentifier?,
                workDay: BusinessDate?, at rate: Money,
                on day: BusinessDate) throws -> PersistentIdentifier {
         try modelContainer.saveUndoingOnFailure { context in
@@ -133,7 +127,7 @@ actor FromScratchDrafter {
                 client = held
             }
             let invoice = Invoice.draft(for: client,
-                                        kind: kind ?? .fromScratchBeforeItIsChosen,
+                                        kind: .fromScratchBeforeItHasALine,
                                         workDay: workDay, at: rate, createdOn: day)
             context.insert(invoice)
             return { invoice.persistentModelID }
@@ -183,9 +177,9 @@ actor FromScratchDrafter {
               invoice.number == nil, invoice.allocations.isEmpty, invoice.refunds.isEmpty,
               invoice.closure == nil
         else { return .keptBecauseItIsNoLongerBlank }
-        // WHAT DAN TYPED IS NEVER THROWN AWAY FOR HIM. A kind or a date of the work
-        // alone is not counted as typed: each is one choice in the head, made again
-        // in a moment, and a draft holding only those is still an empty page.
+        // WHAT DAN TYPED IS NEVER THROWN AWAY FOR HIM. A date of the work alone is not
+        // counted as typed: it is one choice in the head, made again in a moment, and
+        // a draft holding only that is still an empty page.
         guard invoice.lineItems.isEmpty, invoice.discount == nil,
               invoice.referralCredit == nil
         else { return .keptBecauseItIsNoLongerBlank }
@@ -246,11 +240,6 @@ actor FromScratchDrafter {
                     }
                 }
                 invoice.client = held
-            case .kind(let kind):
-                guard InvoiceKind.offered.contains(kind) else {
-                    throw FromScratchChangeRefusal.kindNotOffered
-                }
-                invoice.kind = kind
             case .workDay(let day):
                 invoice.invoiceDate = day
             case .left:

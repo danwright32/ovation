@@ -66,6 +66,60 @@ struct InvoiceLineWriterTests {
         #expect(lines.first?.serviceType?.name == "Rush turnaround")
     }
 
+    private static func photography(in container: ModelContainer) throws -> PersistentIdentifier {
+        let context = ModelContext(container)
+        let type = ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil)
+        context.insert(type)
+        try context.save()
+        return type.persistentModelID
+    }
+
+    @Test("a Photography line is its hours at its rate, whatever the rate, and is for no shoot")
+    func anHourlyLineIsHoursTimesRate() async throws {
+        let (container, invoiceID, _) = try Self.draft()
+        let photography = try Self.photography(in: container)
+
+        try await InvoiceLineWriter(modelContainer: container)
+            .addLine(ofType: photography, price: .hours(Hours(hundredths: 150), rate: Money(dollars: 300)),
+                     to: invoiceID, on: .stamping(Self.noon))
+
+        let invoice = try Self.read(invoiceID, in: container)
+        let line = try #require(invoice.lineItems.first)
+        #expect(line.billedHours == Hours(hundredths: 150))
+        #expect(line.unitAmount == Money(dollars: 300))
+        #expect(line.amount == Money(dollars: 450))
+        #expect(line.shoot == nil)
+        #expect(invoice.subtotal.price == Money(dollars: 450))
+    }
+
+    @Test("Photography with no hours, hours that are not a shoot's, a rate below zero, and hours on a flat type are each refused and write nothing")
+    func whatDoesNotFitIsRefused() async throws {
+        let (container, invoiceID, rush) = try Self.draft()
+        let photography = try Self.photography(in: container)
+        let rate = Money(dollars: 250)
+        let cases: [(PersistentIdentifier, LinePrice, InvoiceChargesRefusal)] = [
+            (photography, .amount(Money(dollars: 500)), .photographyTakesHours),
+            (photography, .hours(.zero, rate: rate), .hoursNotAboveZero),
+            (photography, .hours(Hours(hundredths: -100), rate: rate), .hoursNotAboveZero),
+            (photography, .hours(ShootDuration.cap + Hours(hundredths: 1), rate: rate), .hoursLongerThanAShoot),
+            (photography, .hours(Hours(whole: 2), rate: Money(dollars: -1)), .rateBelowZero),
+            (rush, .hours(Hours(whole: 2), rate: rate), .flatChargeTakesNoHours),
+        ]
+
+        for (type, price, refusal) in cases {
+            await #expect(throws: refusal) {
+                try await InvoiceLineWriter(modelContainer: container)
+                    .addLine(ofType: type, price: price, to: invoiceID, on: .stamping(Self.noon))
+            }
+        }
+        #expect(try Self.read(invoiceID, in: container).lineItems.isEmpty)
+
+        try await InvoiceLineWriter(modelContainer: container)
+            .addLine(ofType: photography, price: .hours(ShootDuration.cap, rate: rate), to: invoiceID,
+                     on: .stamping(Self.noon))
+        #expect(try Self.read(invoiceID, in: container).lineItems.count == 1)
+    }
+
     /// A FLAT LINE HAS NO HOURS, and the whole charge is its unit amount, which
     /// is what `LineItem.flat` means by flat. The screen draws its hours and rate
     /// columns blank for exactly this reason: a quantity of nothing is not drawn.

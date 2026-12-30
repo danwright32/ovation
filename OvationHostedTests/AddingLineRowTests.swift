@@ -142,10 +142,48 @@ struct AddingLineRowTests {
         let view = Self.row(chosen: Self.chosen("Rush turnaround", nil), amount: "75",
                             listIsOpen: listIsOpen, commit: { committed += 1 })
 
-        try view.inspect().find(ViewType.TextField.self)
-            .callOnChange(oldValue: true, newValue: false)
+        try view.inspect().find(AddingLineRow.self).hStack()
+            .callOnChange(oldValue: AddingLineRow.Place?.some(.amount), newValue: AddingLineRow.Place?.none)
 
         #expect(committed == (listIsOpen ? 0 : 1))
+    }
+
+    @Test("going from the hours to the rate, from the chooser, or from a field the type no longer takes, commits nothing")
+    func goingWithinTheRowCommitsNothing() throws {
+        var committed = 0
+        let row = try Self.row(chosen: Self.photography, commit: { committed += 1 })
+            .inspect().find(AddingLineRow.self).hStack()
+
+        try row.callOnChange(oldValue: AddingLineRow.Place?.some(.hours), newValue: AddingLineRow.Place?.some(.rate))
+        try row.callOnChange(oldValue: AddingLineRow.Place?.some(.chooser), newValue: AddingLineRow.Place?.none)
+        try row.callOnChange(oldValue: AddingLineRow.Place?.some(.amount), newValue: AddingLineRow.Place?.none)
+
+        #expect(committed == 0)
+    }
+
+    private static let photography: InvoiceScreenPresenter.ServiceChoice = {
+        var type = chosen("Photography", Money(dollars: 250))
+        type.isByTheHour = true
+        return type
+    }()
+
+    @Test("a line charged by the hour has its hours and its rate as fields and its amount as words, never a field")
+    func anHourlyLineTypesHoursAndRate() throws {
+        var line = LineBeingAdded(chargedAs: Self.photography)
+        line.hours = "2"
+        let view = AddingLineRow(line: .constant(line), types: Self.types, askNewType: {}, choose: { _ in },
+                                 commit: {}, escape: {}, columns: Self.columns)
+
+        let fields = try view.inspect().findAll(ViewType.TextField.self)
+
+        #expect(try fields.map { try $0.accessibilityLabel().string() } == ["Hours", "Rate"])
+        #expect(try fields.map { try $0.input() } == ["2", "$250.00"])
+        #expect(try Self.text(in: view).contains("$500.00"))
+    }
+
+    @Test("before a type is chosen the row asks for no figure")
+    func noFigureBeforeAType() throws {
+        #expect(try Self.row().inspect().findAll(ViewType.TextField.self).isEmpty)
     }
 
     /// THE SHADING REACHES 8 PAST THE COLUMNS ON EACH SIDE and the chosen type
