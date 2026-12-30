@@ -187,10 +187,10 @@ every surface that draws money.
 
 ### What it does not answer
 
-Every outbound sentence on it owes its cold read, rendered, in the state that produces it (PRD 41a):
-the subject, the composed message, and all three sending sentences. None has had it. The wording was
-held identical across every option in every round precisely so that no sentence could be chosen for
-how it read, which means none of them has been chosen at all.
+The message is now Dan's own wording (PRD 52f1). The subject and all three sending sentences still
+owe their cold read, rendered, in the state that produces each (PRD 41a). None has had it. Their
+wording was held identical across every option in every round precisely so that no sentence could be
+chosen for how it read, which means none of them has been chosen at all.
 
 ## The Expenses screen and the receipts to file
 

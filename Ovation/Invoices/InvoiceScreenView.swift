@@ -76,9 +76,6 @@ struct InvoiceScreenView: View {
     /// where it is said, which is the design record's own rule for the tax status.
     var refused: String?
 
-    /// ovation#914. Choosing the client, the kind or the date of the work on a
-    /// draft made from scratch, or nil where the caller has nowhere to put them, in
-    /// which case the head says all three as text and offers no control.
     var changeFromScratch: ((FromScratchChange) -> Void)?
     /// ovation#937. Takes the window to the Clients screen, which the client list
     /// of a draft made from scratch offers when the store holds no client.

@@ -943,9 +943,6 @@ struct OvationApp: App {
                                          documentsRoot: DocumentStore.liveRoot(),
                                          clock: { Date() })
                      },
-                     // ovation#914. The client, the kind and the date of the work on
-                     // a draft made from scratch, and its leaving, through the one
-                     // actor that makes such a draft.
                      writeFromScratch: opened.map { container in
                          { invoice, change in
                              do {

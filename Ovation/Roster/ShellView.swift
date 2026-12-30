@@ -445,9 +445,7 @@ struct ShellView: View {
     /// Tells the writer the invoice on screen is being left, which removes a draft
     /// made from scratch that was never given a client and has nothing typed on
     /// it. Asked of every such draft with no client, and the writer decides from
-    /// the store whether it is kept, because this screen is a photograph of it. WHAT
-    /// IS STILL BEING TYPED IS SAVED FIRST, or a draft holding only that would be
-    /// removed as blank.
+    /// the store whether it is kept, because this screen is a photograph of it.
     private func tellTheWriterItWasLeft() {
         guard let held = onScreen, let writeFromScratch,
               held.presenter?.fromScratch?.clientIsChosen == false else { return }

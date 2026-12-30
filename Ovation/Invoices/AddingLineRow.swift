@@ -65,8 +65,6 @@ struct AddingLineRow: View {
             return type.isByTheHour ? .hours : .amount
         }
 
-        /// A FIELD THE NEW TYPE DOES NOT TAKE LOSES THE KEYBOARD BY GOING, which is
-        /// changing the type and not leaving the line.
         func isAField(of line: LineBeingAdded) -> Bool {
             guard let type = line.chosen else { return false }
             return self == .amount ? !type.isByTheHour : type.isByTheHour && self != .chooser

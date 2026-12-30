@@ -24,7 +24,6 @@ struct HoursAndRateTypedTests {
         return world
     }
 
-    /// The row's fields from left to right, so the hours are first.
     private static func fields(in world: World) -> [NSTextField] {
         func all(_ view: NSView) -> [NSTextField] {
             view.subviews.flatMap { sub -> [NSTextField] in

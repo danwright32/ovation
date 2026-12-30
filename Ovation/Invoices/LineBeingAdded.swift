@@ -104,9 +104,6 @@ struct LineBeingAdded: Equatable {
         Money.read(rate).flatMap { $0 < .zero ? nil : $0 }
     }
 
-    /// Whether the hours are what the line still waits for. TRUE UNTIL THE LINE IS
-    /// WRITTEN, so readable hours not yet committed keep the foot from saying the
-    /// invoice charges nothing.
     var waitsOnTheHours: Bool {
         guard chosen?.isByTheHour == true else { return false }
         return readableHours == nil || readableRate != nil

@@ -515,16 +515,10 @@ extension OvationSchemaV23 {
 
         var shootNamesInOrder: [String] { orderedShoots.map(\.name) }
 
-        /// Whether nothing stands behind this invoice: no booking, no import and no
-        /// shoot. Its client, kind and date of the work are then Dan's to set, where
-        /// a booked invoice takes them from its booking (ovation#914).
         var wasMadeFromScratch: Bool {
             bookingKey == nil && importKey == nil && importBatchID == nil && shoots.isEmpty
         }
 
-        /// Whether the invoice screen offers this invoice's client, kind and date of
-        /// the work to choose: nothing stands behind it and it has not gone out. The
-        /// one answer the screen's head and the list's `Add date` both read.
         var isADraftFromScratch: Bool { wasMadeFromScratch && sentStatus == .notSent }
 
         func add(_ item: LineItem) {

@@ -330,8 +330,6 @@ final class InvoiceScreenPresenter {
     /// `serviceTypes` empty although the store may hold some.
     let serviceTypesCouldNotBeRead: Bool
 
-    /// The Photography line a draft made from scratch opens with while it charges
-    /// nothing, so only its hours are left to type (Dan, 2026-12-29).
     var lineItOpensWith: LineBeingAdded? {
         guard fromScratch != nil, mayEdit, lines.isEmpty,
               let photography = serviceTypes.first(where: \.isByTheHour) else { return nil }

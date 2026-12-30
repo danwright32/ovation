@@ -44,7 +44,6 @@ var WAITING_CASES = [
 ];
 
 var WAITING_BEFORE_THE_TIMES_CASES = [
-  /* has a shoot, is dated, has hours, expected reason, why */
   [false, false, false, "work date", "a new invoice made by hand: the day comes first"],
   [false, false, true, "work date", "and still does once its hours are typed"],
   [false, true, false, "hours", "dated, so its hours are what is left"],

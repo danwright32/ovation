@@ -20,11 +20,6 @@
 // priced as hours times its amount, and $150 of rush turnaround on a three hour
 // shoot came to $450 on an invoice that totalled correctly against its own parts
 // (ovation#431).
-//
-// IT REFUSES NO AMOUNT IT IS GIVEN, including zero, which is a comped line and a
-// legitimate one (PRD 5.1b), and including a negative, which `LineItem.flat`
-// records as allowed. What refuses an amount is the control, and only for one
-// it cannot READ.
 import Foundation
 import SwiftData
 

@@ -4,7 +4,6 @@ import Testing
 import ViewInspector
 @testable import Ovation
 
-/// The round's committed data, the same file the settled design's builder draws.
 struct HoursAndRateFixture: Decodable {
     struct Written: Decodable {
         let name: String
@@ -49,7 +48,6 @@ struct HoursAndRateDesignScoreTests {
         var decisions: [String] { self == .done ? ["D3", "D4", "D5"] : ["D1", "D2", "D3", "D4"] }
     }
 
-    /// The fixture's invoice in a store of its own, which the presenter's types are read from.
     @MainActor
     struct Shown {
         let container: ModelContainer

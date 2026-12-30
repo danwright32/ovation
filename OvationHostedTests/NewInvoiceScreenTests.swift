@@ -63,8 +63,6 @@ struct NewInvoiceScreenTests {
     ///     picks is refused with this sentence in place of being written.
     ///   - holdingDates: where given, a date of the work is held unanswered until
     ///     the case answers it, and nothing is written.
-    ///   - writesLines: whether a line can be written, which is what opens a new draft
-    ///     on its Photography line.
     ///   - edits: where given, the window has the Edit menu and a writer for
     ///     Delete this draft, which is what the menu's entry opens the panel with.
     private static func world(clients names: [String] = ["Gallery Nine", "Larkspur Strings"],
