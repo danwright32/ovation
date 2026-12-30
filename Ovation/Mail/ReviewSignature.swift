@@ -136,7 +136,6 @@ extension OvationGmail {
                           pictures: @escaping Fetch = { try await SignaturePictures.session.data(for: $0) })
         async -> Result<ReviewSignature, SignatureUnavailable> {
         let result = await read(mayAskToSignIn: mayAskToSignIn, connection: make, gmail: gmail, pictures: pictures)
-        // The sheet says one sentence for every cause, so the cause is kept here.
         if case .failure(let unavailable) = result, unavailable.isLoggedAsFault {
             signatureLog.error("The Gmail signature did not load: \(unavailable.reason, privacy: .public)")
         }

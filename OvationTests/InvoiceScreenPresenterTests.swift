@@ -891,15 +891,6 @@ struct InvoiceScreenPresenterTests {
         let shape: (ModelContext, TaxStatus) throws -> Invoice
     }
 
-    /// EVERY REFUSAL AGAINST EVERY BODY REMEDY, which is ovation#483's proof that
-    /// turning the pairing into data changed nothing anybody sees. It was written
-    /// and passed against the condition it replaces, then kept unchanged.
-    ///
-    /// THE FIXTURE PROVES IT REACHED EACH STATE by asserting the gate's own answer
-    /// before the foot's, so a case that fell into a neighbouring refusal fails
-    /// rather than passing on the wrong one (L165). And the cases are checked to
-    /// cover `ReviewGate.order` whole, so a refusal added to the vocabulary is a
-    /// failure here rather than an untested row (L96).
     @Test("the foot stands down only for the refusal a body remedy answers, over every refusal")
     func thefootAgainstEveryRefusalAndRemedy() throws {
         let noPayment = InvoiceFooter(payment: "  ", note: "", contact: "dan@example.com")

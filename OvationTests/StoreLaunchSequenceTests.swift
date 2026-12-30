@@ -1480,6 +1480,22 @@ struct StoreLaunchSequenceTests {
         #expect(world.store.all.first { $0.kind == kind }?.resolvedAt != nil)
     }
 
+    @Test("a seed that fails again once a type was made by hand stops saying the list is empty")
+    func aSecondFailureReplacesTheFirst() async throws {
+        let launches = LaunchCounter()
+        let world = try World(seed: { _ in throw SeedFailure.refused },
+                              countServiceTypes: { _ in launches.next() == 1 ? 0 : 1 })
+
+        _ = await world.sequence.run(now: world.instant)
+        try #require(world.store.open.map(\.kind) == [.startingDataNotSeeded])
+        try #require(await world.waitUntilTheStoreIsLetGo() == .checkpointed)
+
+        let second = await world.sequence.run(now: world.instant.addingTimeInterval(86_400))
+
+        #expect(second == .opened)
+        #expect(world.store.open.map(\.kind) == [.laterServiceTypesNotAdded])
+    }
+
     @Test("a seed that failed on a store whose types cannot be counted does not say whether there are any")
     func aFailedSeedOnAStoreThatCannotBeCounted() async throws {
         let world = try World(seed: { _ in throw SeedFailure.refused },

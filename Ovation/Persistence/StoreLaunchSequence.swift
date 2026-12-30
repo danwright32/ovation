@@ -82,10 +82,6 @@ struct StoreLaunchSequence {
     let recheckArchives: @Sendable (Date, [String]) async -> [BackupService.Reverification]
     let openContainer: @Sendable (URL) throws -> ModelContainer
     let identify: @Sendable (URL) -> StoreSchemaGuard.Verdict
-    /// ovation#107. Puts PRD 5.4's starting service types into a store that has
-    /// none, or adds what the list has gained to one that has some, and answers how
-    /// many types it wrote or changed. Injected like every other step, so a
-    /// test can make it fail without damaging anything (L196).
     let seed: @Sendable (ModelContainer) throws -> Int
     let countServiceTypes: @Sendable (ModelContainer) throws -> Int
     /// ovation#116. Records the schema version that has just opened the store,
@@ -482,6 +478,9 @@ struct StoreLaunchSequence {
                     + "store: \(error.localizedDescription). It opened anyway, and the service "
                     + "type picker on a new invoice will be empty until a type is added."
             case _?:
+                for standing in problems.open where standing.kind == .startingDataNotSeeded {
+                    _ = problems.resolve(standing.id, because: "the store holds service types now", now: now)
+                }
                 kind = .laterServiceTypesNotAdded
                 sentence = "Ovation could not bring its service types up to date: "
                     + "\(error.localizedDescription). It opened anyway, and the types that were "
