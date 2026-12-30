@@ -747,6 +747,11 @@ enum InvoiceMail {
     /// because the Try again drawn beside it is the remedy.
     static let signatureDidNotLoad = "Your signature didn't load from Gmail."
 
+    static func signatureIsDamaged(_ octalEscape: String) -> String {
+        "Your signature in Gmail is damaged: it shows \(octalEscape) where a character should be. "
+            + "Write it again in Gmail's settings."
+    }
+
     /// Why Send is greyed while the signature is being asked of Gmail (PRD 52j).
     static let waitingOnSignature = "Waiting on your signature."
 

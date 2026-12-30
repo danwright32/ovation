@@ -315,7 +315,7 @@ final class InvoiceReviewer {
         // NOTHING GOES WITHOUT THE SIGNATURE THE SHEET SHOWED (PRD 52k), and what goes
         // is that value, never one read again here: Dan approved the one on screen.
         guard case .loaded(let signature) = review.signature else {
-            review.state = .refused(InvoiceMail.signatureDidNotLoad)
+            review.state = .refused(review.signature.refusal ?? InvoiceMail.signatureDidNotLoad)
             return
         }
         // THE FOOTER IS ASKED AGAIN AT THE PRESS (L567). The page was drawn with the one
@@ -488,8 +488,7 @@ final class InvoiceReview: Identifiable {
         if copyTo.isWaiting { return CopyTo.notAnAddress }
         switch signature {
         case .loading: return InvoiceMail.waitingOnSignature
-        case .didNotLoad: return InvoiceMail.signatureDidNotLoad
-        case .loaded: return nil
+        case .didNotLoad, .damaged, .loaded: return signature.refusal
         }
     }
 
@@ -529,7 +528,7 @@ final class InvoiceReview: Identifiable {
     /// Asks Gmail for the signature again after it did not load (PRD 52k). Dan
     /// pressed this, so this ask may open a browser to sign in.
     func tryLoadingSignatureAgain() {
-        guard signature == .didNotLoad else { return }
+        guard signature.refusal != nil else { return }
         askForSignature(mayAskToSignIn: true)
     }
 
@@ -568,6 +567,7 @@ final class InvoiceReview: Identifiable {
             guard let self, !Task.isCancelled else { return }
             switch result {
             case .success(let loaded): self.signature = .loaded(loaded)
+            case .failure(.gmail(.damaged(let octalEscape))): self.signature = .damaged(octalEscape: octalEscape)
             case .failure: self.signature = .didNotLoad
             }
         }
@@ -621,13 +621,19 @@ final class InvoiceReview: Identifiable {
     }
 }
 
-/// Where the asking of Gmail for the signature has got to (PRD 52i to 52k). Why it
-/// did not load is not kept: the sheet says one sentence for every cause, and the
-/// load writes the cause to the log.
 enum ReviewSignatureState: Equatable {
     case loading
     case loaded(ReviewSignature)
     case didNotLoad
+    case damaged(octalEscape: String)
+
+    var refusal: String? {
+        switch self {
+        case .loading, .loaded: return nil
+        case .didNotLoad: return InvoiceMail.signatureDidNotLoad
+        case .damaged(let octalEscape): return InvoiceMail.signatureIsDamaged(octalEscape)
+        }
+    }
 }
 
 /// Where the send has got to. Working, sent, refused and unsettled are visibly different

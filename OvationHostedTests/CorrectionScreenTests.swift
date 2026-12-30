@@ -634,7 +634,7 @@ struct CorrectionScreenTests {
 
         try await Self.press(spoken: "Change Gallery prints", in: shell)
         let panel = try #require(try await Self.wait(in: shell) { $0.linePanel != nil }.linePanel)
-        #expect(panel.types.map(\.name).contains("Framed prints"), "the panel was not given the store's types")
+        #expect(panel.line.types.map(\.name).contains("Framed prints"), "the panel was not given the store's types")
         panel.save(world.prints.persistentModelID, .amount(Money(dollars: 60)))
         let saved = try await Self.wait(in: shell) {
             $0.presenter?.lines.map(\.describes).contains("Framed prints") == true

@@ -34,7 +34,10 @@ struct ReviewSignaturePlace: View {
             switch review.signature {
             case .loading: bars
             case .loaded(let signature): drawn(signature)
-            case .didNotLoad: refusal
+            case .didNotLoad:
+                HStack(alignment: .firstTextBaseline, spacing: 4) { refusal }.padding(.top, 8).padding(.bottom, 10)
+            case .damaged:
+                VStack(alignment: .leading, spacing: 4) { refusal }.padding(.top, 8).padding(.bottom, 10)
             }
         }
         // The design's eleven inside the box's one point border, which here is
@@ -80,16 +83,13 @@ struct ReviewSignaturePlace: View {
         .accessibilityLabel(review.signatureStillLoading ?? InvoiceMail.waitingOnSignature)
     }
 
-    private var refusal: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            Text(InvoiceMail.signatureDidNotLoad)
-                .typeFace(.signature)
-                .foregroundStyle(OvationPalette.refusal)
-            ActionWord(word: "Try again", style: .signature,
-                       press: { review.tryLoadingSignatureAgain() }, treatment: .remedy)
-        }
-        .padding(.top, 8)
-        .padding(.bottom, 10)
+    @ViewBuilder private var refusal: some View {
+        Text(review.signature.refusal ?? InvoiceMail.signatureDidNotLoad)
+            .typeFace(.signature)
+            .foregroundStyle(OvationPalette.refusal)
+            .fixedSize(horizontal: false, vertical: true)
+        ActionWord(word: "Try again", style: .signature,
+                   press: { review.tryLoadingSignatureAgain() }, treatment: .remedy)
     }
 }
 

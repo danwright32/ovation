@@ -122,18 +122,20 @@ struct SentSignatureTests {
         #expect(why.isLoggedAsFault)
     }
 
-    @Test("a damaged signature leaves the sheet saying it did not load, and no email goes, with it or without it",
+    @Test("a damaged signature leaves the sheet saying it is damaged, and no email goes, with it or without it",
           arguments: Email.allCases)
     func nothingGoesWithADamagedSignature(email: Email) async throws {
         let posted = SeenRequests()
         let review = try await Self.review(email, signedWith: Self.damaged, posting: posted)
 
-        #expect(review.signature == .didNotLoad)
-        #expect(review.whySendIsWaiting == InvoiceMail.signatureDidNotLoad)
+        let sentence = #"Your signature in Gmail is damaged: it shows \240 where a character should be. "#
+            + "Write it again in Gmail's settings."
+        #expect(review.signature == .damaged(octalEscape: #"\240"#))
+        #expect(review.whySendIsWaiting == sentence)
 
         await review.send()
 
-        #expect(review.state == .refused(InvoiceMail.signatureDidNotLoad))
+        #expect(review.state == .refused(sentence))
         #expect(posted.all.isEmpty, "the \(email) was handed to Gmail")
     }
 }
