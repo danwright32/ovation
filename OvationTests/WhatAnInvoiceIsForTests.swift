@@ -161,6 +161,20 @@ struct TheLineANewInvoiceOpensWithTests {
         #expect(screen(draft()).lineItOpensWith == nil)
     }
 
+    @Test("the totals appear once a line is written, and until then only where the invoice holds something else to say")
+    func theTotalsAppearWithALine() {
+        #expect(screen(draft()).money.isEmpty)
+        let discounted = draft()
+        discounted.discount = InvoiceEditCommand.whatItAdds
+        #expect(!screen(discounted).money.isEmpty)
+        let charging = draft()
+        charging.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 250), describedAs: "Photography"))
+        #expect(screen(charging).money.map(\.value) == ["500.00", "44.38", "544.38"])
+        let booked = draft()
+        booked.add(Shoot(name: "Autumn Evensong", when: .dayOnly(Self.today), venue: "St Anne's"))
+        #expect(!screen(booked).money.isEmpty)
+    }
+
     @Test("the foot waits on the date of the work, then on the hours, and says each in its own few words")
     func theFootSaysWhatIsLeft() throws {
         let undated = screen(draft(dated: false))

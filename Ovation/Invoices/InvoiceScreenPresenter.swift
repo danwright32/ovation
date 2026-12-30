@@ -678,7 +678,9 @@ final class InvoiceScreenPresenter {
             money = charged + (totalHasAFigure ? Self.paidAndOwedOnceSent(waiting, on: invoice) : [])
             footAction = .correction
         } else {
-            let charged = Self.moneyRows(
+            let isStillEmpty = isADraft && invoice.isADraftFromScratch && drawn.charges.lines.isEmpty
+                && drawn.charges.shoots.isEmpty && drawn.charges.discount == nil && invoice.allocations.isEmpty
+            let charged = isStillEmpty ? [] : Self.moneyRows(
                 drawn.charges, totalCarriesTheWeight: !Self.outstandingIsDrawn(on: invoice))
             // HELD MONEY IS DRAWN ONLY BENEATH A TOTAL WITH A FIGURE, for the reason
             // the design record gives the Total itself: a figure taken off a price

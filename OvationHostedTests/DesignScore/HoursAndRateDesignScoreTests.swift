@@ -91,7 +91,8 @@ struct HoursAndRateDesignScoreTests {
     private static func view(_ shown: Shown) -> InvoiceScreenView {
         InvoiceScreenView(presenter: shown.presenter, close: {}, changeFromScratch: { _ in }, openClients: {},
                           addLine: { _, _ in }, createType: { _, _ in }, lineBeingAdded: shown.line,
-                          review: {}, history: .init(isOpen: false, marked: [], toggle: {}))
+                          review: {}, history: .init(isOpen: false, marked: [], toggle: {}),
+                          editingDraft: .init(change: { _ in }, askToRemoveShoot: { _, _ in }))
     }
 
     private static func texts(_ view: some View) throws -> [String] {
@@ -128,6 +129,7 @@ struct HoursAndRateDesignScoreTests {
             DesignScoreCheck("D4", ok: waits == expected, detail: "the foot waits on \(waits)"),
             DesignScoreCheck("D5", ok: line?.amount == fixture.written.amount && words.contains(fixture.written.rate)
                                  && words.contains("2.0") && words.contains("Add a line")
+                                 && line?.changes != nil
                                  && fixture.sums.rows.allSatisfy { words.contains($0.figure) },
                              detail: "the written row reads \(words)"),
         ]
