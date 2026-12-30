@@ -246,6 +246,27 @@ struct ReviewSheetDesignTests {
                 "the message is \(fields.message.whole) tall in a box showing \(fields.message.shown), and nothing says more is below")
     }
 
+    @Test("at the smallest window the longest message Ovation writes fits its box over a full signature, and the fields scroll above Cancel and Send",
+          arguments: [NSScroller.Style.overlay, .legacy])
+    func theLongestMessageFitsItsBoxOverAFullSignature(beside scrollBars: NSScroller.Style) async throws {
+        let review = try await Self.review(signature: HostedSignatures.loadsALongOne)
+        review.message = try #require(try SampleClientMessages.all().max {
+            ReviewMessage.height(of: $0.message, acrossEditor: 326) < ReviewMessage.height(of: $1.message, acrossEditor: 326)
+        }).message
+        let fields = try Self.scrolled(review, beside: scrollBars) {
+            $0.whole > $0.shown && $0.message.whole <= $0.message.shown + 0.5
+        }
+        #expect(fields.message.whole <= fields.message.shown + 0.5,
+                "the message is \(fields.message.whole) tall in a box showing \(fields.message.shown)")
+        #expect(fields.whole > fields.shown, "the fields are \(fields.whole) tall in \(fields.shown), so something was squeezed")
+        #expect(try Self.buttons(in: Self.sheet(review).foot) == ["Cancel", "Send"])
+        let drawn = try Picture(Self.sheet(review), size: Self.smallest, scrollBars: scrollBars)
+        let foot = Self.smallest.height - 28
+        #expect(try Self.near(OvationPalette.accent,
+                              drawn.at(Self.smallest.width - Self.sheetEdge - ReviewFoot.inset - 8, foot)), "Send is not drawn")
+        #expect(try Self.near(OvationPalette.chrome, drawn.at(400, foot)), "the fields run over the foot")
+    }
+
     @Test("a line typed at the end of a long message is in view, above the foot, under both bands, however many are copied",
           arguments: [0, 2, 12], [NSScroller.Style.overlay, .legacy])
     func typingALongMessageStaysInView(copied: Int, beside scrollBars: NSScroller.Style) async throws {
