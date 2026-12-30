@@ -97,19 +97,12 @@ struct HoursAndRateDesignScoreTests {
         try view.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
     }
 
-    private static func row(_ shown: Shown) -> AddingLineRow? {
-        shown.line.map { line in
-            AddingLineRow(line: .constant(line), types: InvoiceScreenView.typeRows(for: shown.presenter.serviceTypes),
-                          askNewType: {}, choose: { _ in }, commit: {}, escape: {},
-                          columns: (66, 92, 96, 14, 24))
-        }
-    }
-
     private static func checks(_ moment: Moment, _ shown: Shown,
                                _ fixture: HoursAndRateFixture) throws -> [DesignScoreCheck] {
         let screen = view(shown)
         let words = try texts(screen)
-        let fields = try row(shown).map { try $0.inspect().findAll(ViewType.TextField.self) } ?? []
+        let fields = shown.line == nil ? []
+            : try screen.inspect().find(AddingLineRow.self).findAll(ViewType.TextField.self)
         let labels = try fields.map { try $0.accessibilityLabel().string() }
         let typed = try fields.map { try $0.input() }
         let heading = try screen.inspect().find(FromScratchHeading.self).findAll(ViewType.Button.self)

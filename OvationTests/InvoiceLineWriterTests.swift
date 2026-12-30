@@ -130,7 +130,7 @@ struct InvoiceLineWriterTests {
     /// priced as hours times its amount, and $150 of rush turnaround on a three
     /// hour shoot came to $450 on an invoice that totalled correctly against its
     /// own parts (ovation#431).
-    @Test("an added line has no hours and belongs to no shoot")
+    @Test("an added flat line has no hours and belongs to no shoot")
     func anaddedLineHasNoHoursAndNoShoot() async throws {
         let (container, invoiceID, typeID) = try Self.draft()
 
