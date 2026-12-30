@@ -76,7 +76,7 @@ struct ClientPastAddressesWorld {
                                       hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
                 context.insert(invoice)
                 invoice.number = number
-                let message = SentMessage(kind: .invoice, recipients: [past.addr], sentAt: Self.noon,
+                let message = SentMessage(kind: .invoice, recipients: [past.addr], copied: [], sentAt: Self.noon,
                                           subject: "Invoice", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                           document: nil, figures: nil)
                 context.insert(message)

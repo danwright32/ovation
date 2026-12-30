@@ -539,7 +539,7 @@ struct InvoiceFootAndHistoryViewTests {
     /// A message Gmail accepted, recorded against the invoice as the sender records one.
     private static func record(_ kind: SentMessageKind, on invoice: Invoice, daysAgo: Int,
                                document: DocumentReference?, in context: ModelContext) {
-        let message = SentMessage(kind: kind, recipients: ["booker@example.com"],
+        let message = SentMessage(kind: kind, recipients: ["booker@example.com"], copied: [],
                                   sentAt: noon.addingTimeInterval(TimeInterval(-daysAgo) * 86_400),
                                   subject: "Invoice 1123", gmailThreadID: "thread-1",
                                   messageID: "<\(daysAgo)@messages.example>", gmailMessageID: nil, document: document, figures: nil)
@@ -713,7 +713,7 @@ struct InvoiceFootAndHistoryViewTests {
         let context = try Self.context()
         let invoice = Self.sent(context)
         let answer = UnsentAnswer(.invoice, clearing: SendAttempt(
-            destination: ["booker@example.com"], wasRedirected: false, renderSHA256: "a", startedAt: .now, document: nil))
+            destination: ["booker@example.com"], copied: [], wasRedirected: false, renderSHA256: "a", startedAt: .now, document: nil))
         answer.foundAt = .now
         context.insert(answer)
         answer.invoice = invoice

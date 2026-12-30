@@ -127,7 +127,7 @@ struct InvoicePaymentViewTests {
     func alostSendsFootSaysWhatHappened(isUnderWay: Bool) throws {
         let context = try Self.context()
         let invoice = Self.sent(context)
-        invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"], wasRedirected: false,
+        invoice.recordSendState(.attempting(SendAttempt(destination: ["booker@example.com"], copied: [], wasRedirected: false,
                                                         renderSHA256: "abc", startedAt: Self.noon, document: nil)))
         var controls = Asked().controls()
         controls.refusedClearing = "That check is not there."

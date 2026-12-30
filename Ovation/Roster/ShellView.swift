@@ -356,21 +356,9 @@ struct ShellView: View {
         // chosen rather than measured and wider than the half screen he uses.
         .frame(minWidth: OvationWindow.minimumWidth, minHeight: OvationWindow.minimumHeight, alignment: .topLeading)
         .ovationAppearance()
-        // THE SHEET BELONGS TO THE WINDOW (PRD 52a) AND FLOATS OVER IT (PRD 48a,
-        // ovation#547), centred below the title bar with every corner rounded, which a
-        // system sheet cannot be: it hangs from the title bar with its top flat. Every
-        // way it closes, Cancel, Close, Done or the Escape key, goes through the reviewer,
-        // which gives back a number the review took and nothing was sent under (Dan,
-        // 2026-09-14). A send in flight holds it open, so Escape does nothing then.
         .overlay {
             if let review = openReview {
-                FloatingSheet(below: Self.titleBarHeight, dim: .deep, reach: .container, place: .centered,
-                              lift: .sheet, escape: review.state.holdsTheSheetOpen
-                                  ? nil : { finishReview(review) }) {
-                    ReviewSheet(presenter: review.presenter, review: review,
-                                close: { finishReview(review) })
-                }
-                .ignoresSafeArea(.container, edges: .top)
+                ReviewOverWindow(presenter: review.presenter, review: review, close: { finishReview(review) })
             }
         }
         // THE OPEN INVOICE FOLLOWS EVERY WRITE, not only this screen's own

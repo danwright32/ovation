@@ -13,7 +13,7 @@ enum LostSendFixture {
                                         byteCount: 4)
 
     static func attempt(from begun: Date = begun, to recipients: [String] = recipients) -> SendAttempt {
-        SendAttempt(destination: recipients, wasRedirected: false, renderSHA256: "abc", startedAt: begun,
+        SendAttempt(destination: recipients, copied: [], wasRedirected: false, renderSHA256: "abc", startedAt: begun,
                     document: page)
     }
 

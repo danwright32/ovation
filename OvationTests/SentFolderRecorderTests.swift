@@ -21,7 +21,7 @@ struct SentFolderRecorderTests {
     private static func recordAMessage(_ id: PersistentIdentifier, gmailMessageID: String,
                                        in container: ModelContainer) throws {
         let context = ModelContext(container)
-        let row = SentMessage(kind: .reminder, recipients: Fixture.recipients, sentAt: Fixture.foundAt, subject: nil,
+        let row = SentMessage(kind: .reminder, recipients: Fixture.recipients, copied: [], sentAt: Fixture.foundAt, subject: nil,
                               gmailThreadID: nil, messageID: nil, gmailMessageID: gmailMessageID, document: nil,
                               figures: nil)
         context.insert(row)

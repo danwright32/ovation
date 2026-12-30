@@ -384,7 +384,7 @@ struct ReviewSheetDesignTests {
         let review = try await Self.review()
         for (state, ways) in [
             (ReviewSendState.working(since: Self.day), []),
-            (.sent(at: Self.day, to: ["booker@example.com"]), ["Done"]),
+            (.sent(at: Self.day, to: ["booker@example.com"], copied: []), ["Done"]),
             (.refused("Gmail refused it."), ["Close", "Try again"]),
             (.couldNotTell("Gmail did not answer."), ["Mark unsent", "Close"]),
         ] {
@@ -419,7 +419,7 @@ struct ReviewSheetDesignTests {
             (try? Self.sheet(review).inspect().find(text: words)) != nil
         }
         #expect(try says(due) && says(redirected))
-        for state in [ReviewSendState.working(since: Self.day), .sent(at: Self.day, to: ["booker@example.com"]),
+        for state in [ReviewSendState.working(since: Self.day), .sent(at: Self.day, to: ["booker@example.com"], copied: []),
                       .refused("Gmail refused it."), .couldNotTell("Gmail did not answer.")] {
             review.state = state
             #expect(try !says(due), "\(state) still warns about the due date")
@@ -455,7 +455,7 @@ struct ReviewSheetDesignTests {
         review.state = switch outcome {
         case "refused": .refused(Self.longAnswer)
         case "could not tell": .couldNotTell(Self.longAnswer)
-        default: .sent(at: Self.day, to: ["booker@example.com"], notRecorded: Self.longAnswer)
+        default: .sent(at: Self.day, to: ["booker@example.com"], copied: [], notRecorded: Self.longAnswer)
         }
         let host = NSHostingController(rootView: Self.sheet(review))
         #expect(host.sizeThatFits(in: Self.smallest).height <= Self.smallest.height)
@@ -476,17 +476,7 @@ struct ReviewSheetDesignTests {
         }
         review.state = .refused("Gmail refused it.")
         #expect(try heading("Not sent") == OvationPalette.refusal)
-        review.state = .sent(at: Self.day, to: ["booker@example.com"])
+        review.state = .sent(at: Self.day, to: ["booker@example.com"], copied: [])
         #expect(try heading(review.sentHeading) == OvationPalette.ink)
-    }
-
-    // MARK: the page
-
-    @Test("pressing the page opens it, as the words above it say")
-    func pressingThePageOpensIt() async throws {
-        let review = try await Self.review()
-        let page = try Self.sheet(review).inspect().find(viewWithAccessibilityLabel: "The invoice that ships, as it will be sent")
-        try page.callOnTapGesture()
-        #expect(review.presenter.scale == .opened)
     }
 }

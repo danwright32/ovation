@@ -43,7 +43,7 @@ struct UnconfirmedResendTests {
     private static func recordIssuingSend(_ id: PersistentIdentifier, in container: ModelContainer) throws {
         let context = ModelContext(container)
         let invoice = try Self.invoice(id, in: context)
-        let issuing = SentMessage(kind: .invoice, recipients: [client], sentAt: firstSent,
+        let issuing = SentMessage(kind: .invoice, recipients: [client], copied: [], sentAt: firstSent,
                                   subject: "Invoice 1123, Autumn Evensong", gmailThreadID: "thread-first",
                                   messageID: "<first@messages.example>", gmailMessageID: nil, document: nil, figures: nil)
         context.insert(issuing)
@@ -81,7 +81,7 @@ struct UnconfirmedResendTests {
             render: RenderedInvoice(bytes: page.bytes, sha256: page.sha256, fingerprint: "f",
                                     chargedUnder: charged, figures: page.figures),
             message: "Hello,\n\nA reminder.\n\nThank you,\nDan", settings: settings, footer: .fixed,
-            launch: .beforeAnyFixture, approvedRecipients: [client],
+            launch: .beforeAnyFixture, approvedRecipients: [client], copying: [], approvedCopied: [],
             kindHasPassed: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { at },
             savePending: savePending, saveRecord: saveRecord)
     }
@@ -164,7 +164,7 @@ struct UnconfirmedResendTests {
 
         let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail, documents: documents.root)
 
-        #expect(outcome == .sent(at: Self.begun, to: [Self.client]))
+        #expect(outcome == .sent(at: Self.begun, to: [Self.client], copied: []))
         let invoice = try Self.reread(id, in: container)
         #expect(invoice.everySentMessageRow.count == 2, "the reminder wrote a second row")
         let reminder = try #require(invoice.orderedSentMessages.last)
@@ -245,7 +245,7 @@ struct UnconfirmedResendTests {
 
         let outcome = await Self.resend(.reminder, id, in: container, gmail: gmail, documents: documents.root)
 
-        #expect(outcome == .sent(at: Self.begun, to: [Self.client]))
+        #expect(outcome == .sent(at: Self.begun, to: [Self.client], copied: []))
         let mail = try #require(gmail.sent.first)
         #expect(mail.threadId == "thread-first")
         #expect(mail.inReplyTo == "<first@messages.example>")

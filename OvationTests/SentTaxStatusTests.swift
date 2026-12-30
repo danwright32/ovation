@@ -35,7 +35,7 @@ struct SentTaxStatusTests {
     }
 
     private static let attempt = SentStatus.attempting(SendAttempt(
-        destination: ["box@calder.example"], wasRedirected: false, renderSHA256: "abc",
+        destination: ["box@calder.example"], copied: [], wasRedirected: false, renderSHA256: "abc",
         startedAt: noon, document: nil))
 
     private static func correct(_ invoice: Invoice, to status: TaxStatus) {

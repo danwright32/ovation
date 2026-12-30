@@ -71,7 +71,7 @@ struct LateGmailAnswerTests {
         let outcome = await Self.send(id, in: container, gmail: gmail)
 
         #expect(gmail.failure == nil)
-        #expect(outcome == .sent(at: Self.begun, to: Self.recipients))
+        #expect(outcome == .sent(at: Self.begun, to: Self.recipients, copied: []))
         let invoice = try Self.reread(id, in: container)
         #expect(invoice.sentStatus == .sent(route: .foundInTheMailbox, at: Self.foundAt))
         #expect(invoice.orderedSentMessages.map(\.gmailMessageID) == ["m1"])
@@ -153,7 +153,7 @@ struct LateGmailAnswerTests {
                                     subject: String? = nil, thread: String? = nil, in container: ModelContainer) async throws {
         let context = ModelContext(container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
-        let found = SentMessage(kind: .invoice, recipients: recipients, sentAt: foundAt, subject: subject,
+        let found = SentMessage(kind: .invoice, recipients: recipients, copied: [], sentAt: foundAt, subject: subject,
                                 gmailThreadID: thread, messageID: nil, gmailMessageID: gmailMessageID, document: nil,
                                 figures: nil)
         found.establishedBy = .foundInTheMailbox
@@ -189,7 +189,8 @@ struct LateGmailAnswerTests {
             id,
             render: page,
             message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings, footer: .fixed,
-            launch: .beforeAnyFixture, approvedRecipients: recipients, foundNotRecorded: { _, _ in nil },
+            launch: .beforeAnyFixture, approvedRecipients: recipients,
+            copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil },
             through: SendingRoute(sender: gmail, ready: { nil }),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { answeredAt })
     }

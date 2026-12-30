@@ -61,7 +61,7 @@ struct EditAndResendSent {
                                          resources: try InvoicePDFResources.bundled())
         let sentOn = try #require(BusinessCalendar.day(forKey: "2026-09-12"))
         let issued = SentMessage(
-            kind: .invoice, recipients: [recipient], sentAt: sentOn.instant, subject: "Invoice \(number)",
+            kind: .invoice, recipients: [recipient], copied: [], sentAt: sentOn.instant, subject: "Invoice \(number)",
             gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
             document: try documents?.keep(page), figures: SentFigures(of: invoice))
         sending.insert(issued)

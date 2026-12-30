@@ -16,7 +16,7 @@ struct LostFirstSendScreenTests {
         let context = ModelContext(world.container)
         let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
         invoice.recordSendState(.attempting(SendAttempt(
-            destination: ["office@cedarhillyo.example"], wasRedirected: false, renderSHA256: "abc", startedAt: begun,
+            destination: ["office@cedarhillyo.example"], copied: [], wasRedirected: false, renderSHA256: "abc", startedAt: begun,
             document: document)))
         try context.save()
     }

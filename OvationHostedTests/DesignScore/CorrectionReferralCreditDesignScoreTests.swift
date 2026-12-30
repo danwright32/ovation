@@ -122,7 +122,7 @@ struct CorrectionReferralCreditDesignScoreTests {
         let sending = ModelContext(container)
         let sent = try #require(try sending.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
         sent.recordSendState(.sent(route: .ovationSentIt, at: firstSentAt))
-        let issued = SentMessage(kind: .invoice, recipients: fixture.sheet.to, sentAt: firstSentAt,
+        let issued = SentMessage(kind: .invoice, recipients: fixture.sheet.to, copied: [], sentAt: firstSentAt,
                                  subject: "Invoice 1042, Side by Side concert", gmailThreadID: "thread-first",
                                  messageID: "<first@messages.example>", gmailMessageID: nil, document: nil, figures: SentFigures(of: sent))
         sending.insert(issued)
@@ -152,7 +152,7 @@ struct CorrectionReferralCreditDesignScoreTests {
         begun.autosaveEnabled = false
         let held = try #require(try begun.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
         try #require(held.correction).recordSendBegan(
-            SendAttempt(destination: fixture.sheet.to, wasRedirected: false, renderSHA256: "",
+            SendAttempt(destination: fixture.sheet.to, copied: [], wasRedirected: false, renderSHA256: "",
                         startedAt: now, document: nil),
             carrying: try #require(CorrectionSettlement(of: held)).figures)
         let unsettled = InvoiceScreenPresenter(

@@ -62,7 +62,7 @@ struct TwoSendsMarkedUnsent {
             let page = try documents.map {
                 try DocumentStore(root: $0).store(Data("%PDF-1.7 the \(send.at) send".utf8), extension: "pdf")
             }
-            let attempt = SendAttempt(destination: ["office@cedarhillyo.example"], wasRedirected: false,
+            let attempt = SendAttempt(destination: ["office@cedarhillyo.example"], copied: [], wasRedirected: false,
                                       renderSHA256: "abc", startedAt: midnight.addingTimeInterval(TimeInterval(minute * 60)),
                                       document: page)
             made.keepChargesOfTheSend(attempt, figures: try #require(SentFigures(of: made)), in: context)

@@ -265,7 +265,7 @@ struct InvoiceCancellationTests {
     }
 
     @Test("a send Ovation has not settled is refused, as delete refuses it",
-          arguments: [SentStatus.attempting(SendAttempt(destination: ["booker@example.com"], wasRedirected: false,
+          arguments: [SentStatus.attempting(SendAttempt(destination: ["booker@example.com"], copied: [], wasRedirected: false,
                                                          renderSHA256: "abc", startedAt: Date(timeIntervalSince1970: 1_780_000_000),
                                                          document: nil)),
                       .couldNotDetermine(checkedAt: Date(timeIntervalSince1970: 1_780_000_000))])
@@ -453,7 +453,7 @@ struct InvoiceCancellationTests {
         world.context.insert(correction)
         invoice.correction = correction
         correction.recordSendBegan(
-            SendAttempt(destination: ["a@b.example"], wasRedirected: false, renderSHA256: "",
+            SendAttempt(destination: ["a@b.example"], copied: [], wasRedirected: false, renderSHA256: "",
                         startedAt: World.now, document: nil),
             carrying: SentFigures(total: Money(dollars: 100), tax: .zero, discount: .zero, paid: .zero,
                                   owed: Money(dollars: 100), chargedUnder: .notExempt, taxRate: .newYorkCity))

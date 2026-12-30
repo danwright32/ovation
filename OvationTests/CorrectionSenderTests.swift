@@ -94,7 +94,7 @@ struct CorrectionSenderTests {
 
         let outcome = try await Self.send(invoice, in: world, gmail: gmail)
 
-        #expect(outcome == .sent(at: Self.later, to: Self.recipients))
+        #expect(outcome == .sent(at: Self.later, to: Self.recipients, copied: []))
         let read = try world.reread(invoice)
         #expect(read.charges == sheet.charges)
         #expect(read.correction == nil)
@@ -209,7 +209,7 @@ struct CorrectionSenderTests {
         #expect(correction.sendAttempt == nil)
 
         let again = try await Self.send(invoice, in: world, gmail: gmail, documents: documents.root)
-        #expect(again == .sent(at: Self.later, to: Self.recipients))
+        #expect(again == .sent(at: Self.later, to: Self.recipients, copied: []))
         #expect(try documents.store.allFiles().count == 1)
     }
 
@@ -248,7 +248,7 @@ struct CorrectionSenderTests {
         let outcome = try await Self.send(invoice, in: world, gmail: gmail, correctedOn: printedFor,
                                           clock: { gmail.sent.isEmpty ? before : after })
 
-        #expect(outcome == .sent(at: after, to: Self.recipients))
+        #expect(outcome == .sent(at: after, to: Self.recipients, copied: []))
         let read = try world.reread(invoice)
         #expect(read.correctedOn?.dayKey == printedFor.dayKey, "the invoice says another day than its page")
         let message = try #require(try Self.corrections(on: invoice, in: world).first)
@@ -421,7 +421,7 @@ struct CorrectionSenderTests {
     func alaunchSaysACorrectionHasNoInvoice() async throws {
         let world = try CorrectionWorld()
         let context = ModelContext(world.container)
-        let stray = SentMessage(kind: .correction, recipients: Self.recipients, sentAt: CorrectionWorld.now,
+        let stray = SentMessage(kind: .correction, recipients: Self.recipients, copied: [], sentAt: CorrectionWorld.now,
                                 subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                 document: nil, figures: nil)
         stray.establishedBy = .gmailAccepted
@@ -503,7 +503,7 @@ struct CorrectionSenderTests {
         // Back to unsent, it can be changed and sent again.
         try await world.corrector().change(invoice.persistentModelID) { $0 }
         let outcome = try await Self.send(invoice, in: world, gmail: FakeGmail())
-        #expect(outcome == .sent(at: Self.later, to: Self.recipients))
+        #expect(outcome == .sent(at: Self.later, to: Self.recipients, copied: []))
     }
 
     @Test("It went out records the correction on Dan's word, with what the attempt carried, and applies it once")
@@ -627,7 +627,7 @@ struct CorrectionSenderTests {
         let outcome = try await Self.send(invoice, in: world, gmail: gmail)
 
         #expect(gmail.failure == nil)
-        #expect(outcome == .sent(at: Self.later, to: Self.recipients))
+        #expect(outcome == .sent(at: Self.later, to: Self.recipients, copied: []))
         let read = try world.reread(invoice)
         #expect(read.charges == sheet.charges)
         #expect(read.correction == nil)
@@ -669,7 +669,7 @@ struct CorrectionSenderTests {
         let outcome = try await Self.send(invoice, in: world, gmail: secondGmail, reviewed: sheet)
 
         #expect(secondGmail.failure == nil)
-        #expect(outcome == .sent(at: Self.later, to: Self.recipients))
+        #expect(outcome == .sent(at: Self.later, to: Self.recipients, copied: []))
         let messages = try Self.corrections(on: invoice, in: world)
         let recorded: Set<String?> = Set(messages.map(\.gmailMessageID))
         let answered: Set<String?> = ["c1", gmailMessageID]
@@ -717,12 +717,12 @@ struct CorrectionSenderTests {
             let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
             let correction = try #require(read.correction)
             correction.recordSendBegan(
-                SendAttempt(destination: ["booker@client.example"], wasRedirected: false, renderSHA256: "second",
+                SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false, renderSHA256: "second",
                             startedAt: another, document: nil),
                 carrying: try #require(CorrectionSettlement(of: read)?.figures))
             if waiting == .acceptedNotApplied {
                 correction.recordSendState(.sent(route: .ovationSentIt, at: another))
-                let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: another,
+                let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], copied: [], sentAt: another,
                                            subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: "c2",
                                            document: nil, figures: nil)
                 accepted.establishedBy = .gmailAccepted
@@ -735,7 +735,7 @@ struct CorrectionSenderTests {
         let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet, clock: { hand.now })
 
         #expect(gmail.failure == nil)
-        #expect(outcome == .sent(at: answered, to: Self.recipients))
+        #expect(outcome == .sent(at: answered, to: Self.recipients, copied: []))
         let read = try world.reread(invoice)
         #expect(read.charges == sheet.charges)
         let correction = try #require(read.correction)
@@ -785,11 +785,11 @@ struct CorrectionSenderTests {
             let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
             let correction = try #require(read.correction)
             correction.recordSendBegan(
-                SendAttempt(destination: ["booker@client.example"], wasRedirected: false, renderSHA256: "second",
+                SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false, renderSHA256: "second",
                             startedAt: secondWent, document: nil),
                 carrying: try #require(CorrectionSettlement(of: read)?.figures))
             correction.recordSendState(.sent(route: .ovationSentIt, at: secondWent))
-            let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], sentAt: secondWent,
+            let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], copied: [], sentAt: secondWent,
                                        subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: "c2",
                                        document: nil, figures: nil)
             accepted.establishedBy = .gmailAccepted
@@ -806,7 +806,7 @@ struct CorrectionSenderTests {
         let outcome = try await Self.send(invoice, in: world, gmail: gmail, reviewed: sheet, clock: { hand.now })
 
         #expect(gmail.failure == nil)
-        #expect(outcome == .sent(at: answered, to: Self.recipients))
+        #expect(outcome == .sent(at: answered, to: Self.recipients, copied: []))
         let read = try world.reread(invoice)
         #expect(read.charges.lines.last?.summary == "Gallery prints, framed")
         let correction = try #require(read.correction)
@@ -929,7 +929,7 @@ struct CorrectionSenderTests {
         try await CorrectionSender(modelContainer: world.container).itDidNotGoOut(invoice.persistentModelID)
         let context = ModelContext(world.container)
         let again = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
-        again.recordSendState(.attempting(SendAttempt(destination: Self.recipients, wasRedirected: false,
+        again.recordSendState(.attempting(SendAttempt(destination: Self.recipients, copied: [], wasRedirected: false,
                                                       renderSHA256: "other", startedAt: Self.later.addingTimeInterval(1),
                                                       document: nil)))
         try context.save()

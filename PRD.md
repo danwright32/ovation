@@ -465,7 +465,11 @@ corrects 51 and the file committed under it.
 room. It is SCALED and never restyled, which is 10c's consequence for this screen: a review screen
 may not re-typeset the page to fit a column, because then the preview is a different document from
 the one that is sent. The way to open it is visible at rest and sits ABOVE the page, since the page
-is taller than the sheet's visible area and anything beneath it is below the fold.
+is taller than the sheet's visible area and anything beneath it is below the fold. **Opened, the page
+stands over the whole window below its title bar** (Dan, 2026-12-26, ovation#1236), centered at that 81%
+and never narrowed to fit: it scrolls to its last line above a `Close` that stays in reach, Escape and
+a press outside the page close it too, and the sheet under it takes no press and no key until then and
+is left exactly as it was.
 
 52c. **The recipients are stated, and WHY only when it is surprising** (Dan, 2026-09-09). The screen
 shows the address and nothing else, because going to whoever booked the shoot is the default and

@@ -109,7 +109,7 @@ struct NeverSentWayOutTests {
             case .sent: return .sent(route: .ovationSentIt, at: World.now)
             case .couldNotDetermine: return .couldNotDetermine(checkedAt: World.now)
             case .attempting:
-                return .attempting(SendAttempt(destination: ["client@example.invalid"], wasRedirected: false,
+                return .attempting(SendAttempt(destination: ["client@example.invalid"], copied: [], wasRedirected: false,
                                                renderSHA256: "", startedAt: World.now, document: nil))
             }
         }

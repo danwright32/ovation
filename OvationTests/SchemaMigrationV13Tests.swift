@@ -25,7 +25,7 @@ struct SchemaMigrationV13Tests {
     func therealStoreMigratesFromVersionTwelve() async throws {
         let reference = DocumentReference(relativePath: "ab/abc123.pdf", sha256: "abc123", byteCount: 4_096)
         let begunAt = Date(timeIntervalSince1970: 1_796_000_000)
-        let attempt = SendAttempt(destination: ["office@calder.example"], wasRedirected: false,
+        let attempt = SendAttempt(destination: ["office@calder.example"], copied: [], wasRedirected: false,
                                   renderSHA256: "def456", startedAt: begunAt, document: reference)
         try await ScratchStore.with("real-12") { url in
             try await EarlierVersionStore.write(OvationSchemaV12.self, at: url) { context in
@@ -96,13 +96,13 @@ struct SchemaMigrationV13Tests {
             taxRate: .newYorkCity)
         let appliedAt = Date(timeIntervalSince1970: 1_796_100_000)
         let attempt = SendAttempt(
-            destination: ["office@calder.example", "books@calder.example"], wasRedirected: false,
+            destination: ["office@calder.example", "books@calder.example"], copied: [], wasRedirected: false,
             renderSHA256: "abc", startedAt: appliedAt,
             document: DocumentReference(relativePath: "ab/abc123.pdf", sha256: "abc123", byteCount: 4_096))
         try await ScratchStore.with("thirteen") { url in
             do {
                 let context = ModelContext(try OvationSchema.container(at: url))
-                let message = SentMessage(kind: .correction, recipients: ["office@calder.example"],
+                let message = SentMessage(kind: .correction, recipients: ["office@calder.example"], copied: [],
                                           sentAt: Date(timeIntervalSince1970: 1_796_000_000),
                                           subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                           document: nil, figures: Self.told)

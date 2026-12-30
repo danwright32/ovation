@@ -298,7 +298,7 @@ struct InvoiceReviewerTests {
 
         await review.send()
 
-        #expect(review.state == .sent(at: Self.noon, to: ["booker@client.example"]))
+        #expect(review.state == .sent(at: Self.noon, to: ["booker@client.example"], copied: []))
     }
 
     /// THE FOOTER IS ASKED AGAIN AT THE PRESS (L567). A footer changed after the sheet

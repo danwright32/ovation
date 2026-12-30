@@ -170,7 +170,7 @@ struct ReviewHeldNumberTests {
 
         let writer = ModelContext(container)
         let row = try #require(try writer.fetch(FetchDescriptor<Invoice>()).first { $0.id == attempted.id })
-        row.recordSendState(.attempting(SendAttempt(destination: ["booker@client.example"], wasRedirected: false,
+        row.recordSendState(.attempting(SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false,
                                                     renderSHA256: "abc", startedAt: Self.noon, document: nil)))
         try writer.save()
         if how == "cleared by Dan" {
@@ -300,7 +300,7 @@ struct ReviewHeldNumberTests {
         // The one above went to Gmail and never came back, so it is not held.
         let writer = ModelContext(container)
         let aboveRow = try #require(try writer.fetch(FetchDescriptor<Invoice>()).first { $0.id == aboveID })
-        aboveRow.recordSendState(.attempting(SendAttempt(destination: ["booker@client.example"], wasRedirected: false,
+        aboveRow.recordSendState(.attempting(SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false,
                                                          renderSHA256: "abc", startedAt: Self.noon, document: nil)))
         try writer.save()
 

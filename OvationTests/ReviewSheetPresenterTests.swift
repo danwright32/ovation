@@ -2,57 +2,31 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#318, PR B of the plan on ovation#167. What the review sheet SAYS, decided
-/// once, where a test can read it.
-///
-/// PRD 52a to 52c. The sheet is the only place Dan sees what ships before it ships
-/// (L64), so every choice on it, which recipients are drawn, whether anyone was
-/// passed over, and how large the page is, belongs to a presenter rather than to a
-/// view: a decision made inside a view body can only be checked by rendering it,
-/// and the states that matter here are the ones no fixture happens to produce.
-///
-/// THE PAGE IS SCALED, NEVER RESTYLED (PRD 52b, 10c). The preview is the
-/// attachment, so the width the page is drawn at is derived from the one render's
-/// own page size, and a review screen that re-typeset the page to fit a column
-/// would be showing a different document from the one that is sent.
 @MainActor
 struct ReviewSheetPresenterTests {
 
     // MARK: how big the page is drawn
 
-    @Test("the page opens at 47% of the real page, which is 380 points of 612")
-    func thePageStartsFitted() throws {
-        let presenter = try Self.presenter()
-
-        #expect(presenter.scale == .fitted)
-        #expect(presenter.pageWidth == 380, "380pt of an 816px page in an 800pt sheet (PRD 52b)")
+    @Test("the page is drawn 380 points wide beside the fields and 661 opened, of the real page's 612")
+    func thePageHasItsTwoSizes() {
+        #expect(InvoicePageScale.fitted.width == 380)
+        #expect(InvoicePageScale.opened.width == 661)
     }
 
-    @Test("pressing the way to open it draws the page at 81%, from the same render")
-    func openingTheePageRedrawsTheSameRender() throws {
+    @Test("the page starts closed, opens as the page the sheet shows, from one render, and closes again")
+    func openingThePageIsTheSameRender() throws {
         let presenter = try Self.presenter()
         let page = RecordingPage()
         try presenter.show(on: page)
+        #expect(presenter.openedPage == nil)
 
-        try presenter.open(on: page)
-
-        #expect(presenter.scale == .opened)
-        #expect(presenter.pageWidth == 661, "1.08 of 612pt (PRD 52b)")
-        #expect(page.shown.map(\.scale) == [.fitted, .opened])
-        #expect(page.shown.map(\.bytes).allSatisfy { $0 == page.shown[0].bytes },
-                "the same bytes, because the preview IS the attachment (PRD 10c)")
-        #expect(presenter.renderCount == 1, "one render, whatever the scale")
-    }
-
-    @Test("and closing it again goes back to the fitted page, still from that render")
-    func closingReturnsToFitted() throws {
-        let presenter = try Self.presenter()
-        let page = RecordingPage()
-        try presenter.open(on: page)
-
-        try presenter.close(on: page)
-
-        #expect(presenter.scale == .fitted)
+        for _ in 0..<2 {
+            try presenter.openPage()
+            #expect(presenter.openedPage == page.shown.first)
+            presenter.closePage()
+            #expect(presenter.openedPage == nil)
+        }
+        #expect(try presenter.renderedBytes() == page.shown.first)
         #expect(presenter.renderCount == 1)
     }
 
@@ -157,17 +131,9 @@ struct ReviewSheetPresenterTests {
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
 }
 
-/// A page that records what it was handed, so a test reads the scale and the bytes
-/// rather than a screenshot (L146).
 @MainActor
 final class RecordingPage: InvoicePageSink {
-    struct Shown: Equatable {
-        let bytes: Data
-        let scale: InvoicePageScale
-    }
-    private(set) var shown: [Shown] = []
+    private(set) var shown: [Data] = []
 
-    func display(_ bytes: Data, at scale: InvoicePageScale) {
-        shown.append(Shown(bytes: bytes, scale: scale))
-    }
+    func display(_ bytes: Data) { shown.append(bytes) }
 }

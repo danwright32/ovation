@@ -178,7 +178,7 @@ struct OneSentMatchRuleTests {
     private static func recordOnAnotherInvoice(_ gmailMessageID: String, in container: ModelContainer) throws {
         let other = try LostSendFixture.add(.sent(route: .ovationSentIt, at: begun), number: 1_130, to: container)
         let context = ModelContext(container)
-        let row = SentMessage(kind: .invoice, recipients: client, sentAt: foundAt, subject: "Invoice 1130",
+        let row = SentMessage(kind: .invoice, recipients: client, copied: [], sentAt: foundAt, subject: "Invoice 1130",
                               gmailThreadID: "thread-other", messageID: "<elsewhere@messages.example>",
                               gmailMessageID: gmailMessageID, document: nil, figures: nil)
         context.insert(row)
@@ -232,7 +232,8 @@ struct OneSentMatchRuleTests {
         let moment = begun
         _ = await InvoiceSender(modelContainer: container).send(
             id, render: page, message: "Hello,\n\nThe invoice is attached.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: client, foundNotRecorded: { _, _ in nil },
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: client,
+            copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil },
             through: InvoiceSenderTests.Readiness().route(gmail),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
         return (container, id, try #require(gmail.sent.first))
@@ -252,7 +253,7 @@ struct OneSentMatchRuleTests {
         let moment = begun
         return await InvoiceSender(modelContainer: container).resend(
             id, as: kind, render: page, message: "Hello,\n\nThe invoice again.\n\nDan", settings: settings,
-            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: client,
+            footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: client, copying: [], approvedCopied: [],
             kindHasPassed: true, through: InvoiceSenderTests.Readiness().route(gmail),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { moment })
     }

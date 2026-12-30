@@ -580,7 +580,7 @@ struct NewInvoiceTests {
         let context = ModelContext(container)
         let sending = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
         sending.number = 1_042
-        sending.recordSendState(.attempting(SendAttempt(destination: ["office@gallerynine.example"], wasRedirected: false,
+        sending.recordSendState(.attempting(SendAttempt(destination: ["office@gallerynine.example"], copied: [], wasRedirected: false,
                                                         renderSHA256: "abc", startedAt: Self.noon, document: nil)))
         try context.save()
         await #expect(throws: FromScratchChangeRefusal.alreadySent) {

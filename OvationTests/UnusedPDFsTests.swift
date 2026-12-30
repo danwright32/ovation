@@ -122,7 +122,7 @@ struct UnusedPDFsTests {
         let awaiting = try world.keep("awaiting Gmail")
         let context = ModelContext(world.records)
         let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-        let row = SentMessage.awaitingGmail(kind, to: ["booker@client.example"], since: Self.anHourAgo,
+        let row = SentMessage.awaitingGmail(kind, to: ["booker@client.example"], copied: [], since: Self.anHourAgo,
                                             subject: "Invoice 1123", threadAskedFor: nil, document: awaiting,
                                             figures: InvoiceSenderTests.pageFigures)
         context.insert(row)

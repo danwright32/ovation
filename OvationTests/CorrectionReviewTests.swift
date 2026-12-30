@@ -151,9 +151,9 @@ struct CorrectionReviewTests {
 
         await review.send()
 
-        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"]))
+        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"], copied: []))
         #expect(review.sentHeading == "Corrected invoice sent")
-        #expect(review.sentLine(time: "3:04 PM", to: ["booker@client.example"])
+        #expect(review.sentLine(time: "3:04 PM", to: ["booker@client.example"], copied: [])
                 == "Corrected invoice 1042 sent at 3:04 PM to booker@client.example.")
         #expect(gmail.sent.first?.subject == "Corrected invoice 1042, Side by Side concert")
         #expect(gmail.sent.first?.attachments.first?.data == (try review.presenter.rendered().bytes))
@@ -293,7 +293,7 @@ struct CorrectionReviewTests {
         let review = try await Self.reviewer(world, gmail: gmail).openCorrection(invoice.persistentModelID).get()
 
         await review.send()
-        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"]))
+        #expect(review.state == .sent(at: CorrectionWorld.now, to: ["booker@client.example"], copied: []))
         await review.send()
 
         #expect(gmail.sent.count == 1)
@@ -601,7 +601,7 @@ struct CorrectionReviewTests {
         let context = ModelContext(world.container)
         let read = try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
         let correction = try #require(read.correction)
-        let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"],
+        let accepted = SentMessage(kind: .correction, recipients: ["booker@client.example"], copied: [],
                                    sentAt: CorrectionWorld.now, subject: "Corrected invoice 1042",
                                    gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil,
                                    figures: CorrectionSettlement(of: read)?.figures)

@@ -521,6 +521,7 @@ struct HeldAsSentTests {
                 id, render: page, message: "Hello,\n\nThe invoice is attached.\n\nDan",
                 settings: SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example", destination: .clients),
                 footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: ["booker@client.example"],
+                copying: [], approvedCopied: [],
                 foundNotRecorded: found, through: SendingRoute(sender: gmail, ready: { nil }),
                 keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { begun })
         }

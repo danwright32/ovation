@@ -165,7 +165,7 @@ struct TaxExportTests {
         let interrupted = world.invoice(dayKey: "2026-05-05", sent: false,
                                         total: Money(dollars: 250))
         interrupted.recordSendState(.attempting(
-            SendAttempt(destination: ["client@example.com"], wasRedirected: false,
+            SendAttempt(destination: ["client@example.com"], copied: [], wasRedirected: false,
                         renderSHA256: "abc",
                         startedAt: Date(timeIntervalSince1970: 1_800_000_000), document: nil)))
 

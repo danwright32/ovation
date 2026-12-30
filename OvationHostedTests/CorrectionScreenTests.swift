@@ -1445,7 +1445,7 @@ struct CorrectionScreenTests {
         let invoice = try #require(correction.invoice)
         let figures = try #require(CorrectionSettlement(of: invoice)?.figures)
         correction.recordSendBegan(
-            SendAttempt(destination: ["office@cedarhillyo.example"], wasRedirected: false,
+            SendAttempt(destination: ["office@cedarhillyo.example"], copied: [], wasRedirected: false,
                         renderSHA256: "abc123", startedAt: noon, document: nil),
             carrying: figures)
         correction.recordSendState(.couldNotDetermine(checkedAt: noon.addingTimeInterval(3_600)))
@@ -1549,7 +1549,7 @@ struct CorrectionScreenTests {
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
         let invoice = try #require(correction.invoice)
         let settlement = try #require(CorrectionSettlement(of: invoice))
-        let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: moment,
+        let accepted = SentMessage(kind: .correction, recipients: ["office@cedarhillyo.example"], copied: [], sentAt: moment,
                                    subject: "Corrected invoice 1042", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                    document: document, figures: settlement.figures)
         accepted.establishedBy = .gmailAccepted

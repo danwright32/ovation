@@ -59,7 +59,7 @@ struct SchemaMigrationV11Tests {
             #expect(cancelled.replacedBy != nil, "version 10's link was lost on the way")
             let unanswered = try #require(invoices.first { $0.number == 1_134 })
             #expect(unanswered.sentStatus == .attempting(SendAttempt(
-                destination: ["office@calder.example"], wasRedirected: false, renderSHA256: "abc123",
+                destination: ["office@calder.example"], copied: [], wasRedirected: false, renderSHA256: "abc123",
                 startedAt: Date(timeIntervalSince1970: 1_794_531_600), document: nil)),
                     "an unfinished send lost its attempt, or arrived naming a PDF nothing kept")
         }
@@ -73,11 +73,11 @@ struct SchemaMigrationV11Tests {
         let figures = SentFigures(total: Money(cents: 108_875), tax: Money(cents: 8_875),
                                   discount: Money(dollars: 50), paid: Money(dollars: 250),
                                   owed: Money(cents: 83_875), chargedUnder: .notExempt, taxRate: .newYorkCity)
-        let message = SentMessage(kind: .invoice, recipients: ["office@calder.example"],
+        let message = SentMessage(kind: .invoice, recipients: ["office@calder.example"], copied: [],
                                   sentAt: Date(timeIntervalSince1970: 1_794_531_600),
                                   subject: "Invoice 1133", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                   document: reference, figures: figures)
-        let bare = SentMessage(kind: .reminder, recipients: [], sentAt: Date(timeIntervalSince1970: 1_794_531_700),
+        let bare = SentMessage(kind: .reminder, recipients: [], copied: [], sentAt: Date(timeIntervalSince1970: 1_794_531_700),
                                subject: nil, gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                document: nil, figures: nil)
         context.insert(message)

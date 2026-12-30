@@ -124,7 +124,7 @@ struct GmailMessageIdentityTests {
                               documents: documents.root)
         let subject = try Self.subject(id, in: container)
         let context = ModelContext(container)
-        let earlier = SentMessage(kind: .copy, recipients: [Self.client], sentAt: Self.begun.addingTimeInterval(-30),
+        let earlier = SentMessage(kind: .copy, recipients: [Self.client], copied: [], sentAt: Self.begun.addingTimeInterval(-30),
                                   subject: subject, gmailThreadID: "thread-old", messageID: nil,
                                   gmailMessageID: holdsAnID ? "gm-old" : nil, document: nil, figures: nil)
         context.insert(earlier)
@@ -195,7 +195,7 @@ struct GmailMessageIdentityTests {
     func arecordedCorrectionIsNotSettled() async throws {
         let (world, invoice, _) = try await CorrectionSenderTests.unsettled()
         let context = ModelContext(world.container)
-        let held = SentMessage(kind: .reminder, recipients: CorrectionSenderTests.recipients,
+        let held = SentMessage(kind: .reminder, recipients: CorrectionSenderTests.recipients, copied: [],
                                sentAt: CorrectionWorld.firstSentAt.addingTimeInterval(86_400),
                                subject: "Re: Invoice 1042", gmailThreadID: "thread-r", messageID: nil,
                                gmailMessageID: "gm-held", document: nil, figures: nil)
@@ -252,7 +252,7 @@ struct GmailMessageIdentityTests {
         canceled.recordSendState(.sent(route: .ovationSentIt, at: earlierAt))
         canceled.closure = .cancelled(on: try #require(BusinessCalendar.day(forKey: "2026-11-13")), reason: "wrong client")
         context.insert(canceled)
-        let itsMessage = SentMessage(kind: .invoice, recipients: [Self.client], sentAt: earlierAt,
+        let itsMessage = SentMessage(kind: .invoice, recipients: [Self.client], copied: [], sentAt: earlierAt,
                                      subject: "Invoice 1123", gmailThreadID: "thread-old", messageID: nil,
                                      gmailMessageID: "gm-old", document: nil, figures: nil)
         context.insert(itsMessage)
@@ -261,7 +261,7 @@ struct GmailMessageIdentityTests {
                              invoiceDate: BusinessCalendar.day(forKey: "2026-11-14"),
                              hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
         lost.number = 1_123
-        lost.recordSendState(.attempting(SendAttempt(destination: [Self.client], wasRedirected: false, renderSHA256: "x",
+        lost.recordSendState(.attempting(SendAttempt(destination: [Self.client], copied: [], wasRedirected: false, renderSHA256: "x",
                                                        startedAt: laterAt.addingTimeInterval(-60), document: nil)))
         context.insert(lost)
         try context.save()
@@ -285,7 +285,7 @@ struct GmailMessageIdentityTests {
     func acorrectionIsNotAnotherRowsMessage() async throws {
         let (world, invoice, sheet) = try await CorrectionSenderTests.unsettled()
         let context = ModelContext(world.container)
-        let held = SentMessage(kind: .reminder, recipients: CorrectionSenderTests.recipients,
+        let held = SentMessage(kind: .reminder, recipients: CorrectionSenderTests.recipients, copied: [],
                                sentAt: CorrectionWorld.firstSentAt.addingTimeInterval(86_400),
                                subject: "Re: Invoice 1042", gmailThreadID: "thread-r", messageID: nil,
                                gmailMessageID: "gm-held", document: nil, figures: nil)
@@ -358,7 +358,7 @@ struct GmailMessageIdentityTests {
             render: RenderedInvoice(bytes: bytes, sha256: DocumentStore.hash(of: bytes), fingerprint: "f",
                                     chargedUnder: charged, figures: InvoiceSenderTests.pageFigures),
             message: "Hello,\n\nA copy.\n\nThank you,\nDan", settings: settings, footer: .fixed,
-            launch: .beforeAnyFixture, approvedRecipients: [client],
+            launch: .beforeAnyFixture, approvedRecipients: [client], copying: [], approvedCopied: [],
             kindHasPassed: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { moment })
     }
 

@@ -503,7 +503,12 @@ final class InvoiceReview: Identifiable {
         destinationWarning == nil || copyTo.copied.isEmpty ? nil : InvoiceMail.nobodyCopiedOnATest
     }
 
-    func finishCopyingTo() { copyTo.finish(goingTo: goingTo) }
+    var returnSends: Bool { copyTo.typed == nil && presenter.openedPage == nil }
+
+    func finishCopyingTo() {
+        guard presenter.openedPage == nil else { return }
+        copyTo.finish(goingTo: goingTo)
+    }
 
     /// What the sheet says under the signature's bars once the asking has gone on
     /// long enough to look stalled, or nil (PRD 52j).
@@ -516,15 +521,14 @@ final class InvoiceReview: Identifiable {
 
     func send() async {
         if case .working = state { return }
-        // SEND WAITS ON THE SIGNATURE (PRD 52j), one press at a time: a second
-        // press arriving during the wait is the first one again, never a second send.
-        guard !waitingToSend else { return }
+        guard !waitingToSend, presenter.openedPage == nil else { return }
         finishCopyingTo()
         guard !copyTo.isWaiting else { return }
         approvedCopied = destinationWarning == nil ? copyTo.copied : []
         waitingToSend = true
         await signatureSettled()
         waitingToSend = false
+        presenter.closePage()
         await performSend(self)
     }
 
@@ -599,7 +603,7 @@ final class InvoiceReview: Identifiable {
 
     /// What the sheet says beneath that heading. A reminder or a copy names no
     /// invoice number, because it issues nothing (ovation#548).
-    func sentLine(time: String, to recipients: [String], copied: [String] = []) -> String {
+    func sentLine(time: String, to recipients: [String], copied: [String]) -> String {
         if correcting != nil {
             return InvoiceMail.correctionSentLine(time: time, to: recipients, copied: copied, number: number)
         }
@@ -639,7 +643,7 @@ enum ReviewSendState: Equatable {
     case ready
     case working(since: Date)
     /// `notRecorded` is why the history will not show a reminder or a copy that went.
-    case sent(at: Date, to: [String], copied: [String] = [], notRecorded: String? = nil)
+    case sent(at: Date, to: [String], copied: [String], notRecorded: String? = nil)
     case refused(String)
     case couldNotTell(String)
 }

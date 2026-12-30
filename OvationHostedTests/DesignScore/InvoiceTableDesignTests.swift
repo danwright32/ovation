@@ -56,7 +56,7 @@ struct InvoiceTableDesignTests {
         #expect(before.allSatisfy { $0.lowerBound < 280 }, "words stand left of the totals at \(before)")
     }
 
-    @Test("a sent invoice says when the shoot ran as a person says a time, with the billed hours in bold")
+    @Test("a sent invoice says when the shoot ran as a person says a time, and what it was billed as")
     func theTimesReadAsWords() throws {
         let texts = try Self.sent().inspect().findAll(ViewType.Text.self)
         let said = texts.compactMap { try? $0.string() }

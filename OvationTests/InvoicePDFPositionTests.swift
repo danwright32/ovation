@@ -54,7 +54,7 @@ struct InvoicePDFPositionTests {
         if let correctedOn = drawn.correctedOn {
             let sent = try InvoiceFixtures.businessDate(correctedOn).instant
             let message = SentMessage(
-                kind: .correction, recipients: ["office@cedarhillyo.example"], sentAt: sent, subject: nil,
+                kind: .correction, recipients: ["office@cedarhillyo.example"], copied: [], sentAt: sent, subject: nil,
                 gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
             context.insert(message)
             message.invoice = invoice

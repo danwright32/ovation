@@ -14,7 +14,7 @@ struct TestInvoiceDeleterTests {
 
     private static let noon = Date(timeIntervalSince1970: 1_794_506_400)
     private static let dansOwn = "dan.own@icloud.example"
-    private static let attempt = SendAttempt(destination: ["booker@client.example"], wasRedirected: false,
+    private static let attempt = SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false,
                                              renderSHA256: "0f", startedAt: noon, document: nil)
 
     // MARK: which invoice is a test invoice
@@ -826,7 +826,7 @@ struct TestInvoiceDeleterTests {
         invoice.add(shoot)
         invoice.add(LineItem.flat(Money(dollars: 100), describedAs: "Photography"))
         for (index, recipients) in sends.enumerated() {
-            let message = SentMessage(kind: index == 0 ? .invoice : .reminder, recipients: recipients,
+            let message = SentMessage(kind: index == 0 ? .invoice : .reminder, recipients: recipients, copied: [],
                                       sentAt: noon.addingTimeInterval(TimeInterval(index) * 60),
                                       subject: "Invoice", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                       document: index < documents.count ? documents[index] : nil,
@@ -841,7 +841,7 @@ struct TestInvoiceDeleterTests {
     /// Dan's answer that a send of the invoice addressed to `destination` did not go.
     private static func answer(on invoice: Invoice, to destination: [String],
                                keeping document: DocumentReference? = nil, in context: ModelContext) {
-        UnsentAnswer.record(.correction, clearing: SendAttempt(destination: destination, wasRedirected: false,
+        UnsentAnswer.record(.correction, clearing: SendAttempt(destination: destination, copied: [], wasRedirected: false,
                                                                renderSHA256: document?.sha256 ?? "0f",
                                                                startedAt: noon, document: document),
                             on: invoice, in: context)

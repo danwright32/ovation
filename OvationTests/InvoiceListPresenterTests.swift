@@ -392,7 +392,7 @@ struct InvoiceListPresenterTests {
         let lost = Self.invoice(context, for: Self.client(context, "Alder Street Opera"), shoot: Self.day(-18),
                                 due: Self.day(-4), number: 1037)
         lost.recordSendState(.attempting(SendAttempt(
-            destination: ["office@alder.example"], wasRedirected: false, renderSHA256: "abc",
+            destination: ["office@alder.example"], copied: [], wasRedirected: false, renderSHA256: "abc",
             startedAt: Self.today.instant, document: nil)))
 
         let asked = Self.present([lost])
@@ -416,7 +416,7 @@ struct InvoiceListPresenterTests {
         let client = Self.client(context, "Alder Street Opera")
         let found = Self.invoice(context, for: client, shoot: Self.day(-18), due: Self.day(-4), number: 1037)
         let other = Self.invoice(context, for: client, shoot: Self.day(-3))
-        let attempt = SendAttempt(destination: ["office@alder.example"], wasRedirected: false, renderSHA256: "abc",
+        let attempt = SendAttempt(destination: ["office@alder.example"], copied: [], wasRedirected: false, renderSHA256: "abc",
                                   startedAt: Self.today.instant, document: nil)
         found.recordSendState(.attempting(attempt))
         if markedUnsent {
@@ -452,7 +452,7 @@ struct InvoiceListPresenterTests {
         let lost = Self.invoice(context, for: Self.client(context, "Linden Consort"), shoot: Self.day(-20), number: 1036)
         Self.invoice(context, for: client, shoot: Self.day(-3))
         for minutes in [0, 5] {
-            let attempt = SendAttempt(destination: ["office@alder.example"], wasRedirected: false, renderSHA256: "abc",
+            let attempt = SendAttempt(destination: ["office@alder.example"], copied: [], wasRedirected: false, renderSHA256: "abc",
                                       startedAt: Self.today.instant.addingTimeInterval(TimeInterval(minutes * 60)), document: nil)
             UnsentAnswer.record(.invoice, clearing: attempt, on: found, in: context)
             lost.recordSendState(.attempting(attempt))

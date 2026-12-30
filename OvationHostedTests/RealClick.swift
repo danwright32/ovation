@@ -244,7 +244,7 @@ enum RealClick {
     /// on the runner it was the names column's scroll bar (`NSScroller trackKnob:`,
     /// run 37028281459), which a sweep now keeps clear of.
     @discardableResult
-    static func click(at point: NSPoint, in window: NSWindow,
+    static func click(at point: NSPoint, in window: NSWindow, clickCount: Int = 1,
                       as conditions: Conditions = .current()) throws -> Outcome {
         inFlight += 1
         defer { inFlight -= 1 }
@@ -265,8 +265,8 @@ enum RealClick {
         }
         let lostBeforeReady = try waitUntilViewTakesPresses(window, as: conditions, at: at)
         let waitedToBeReady = ProcessInfo.processInfo.systemUptime - readyStarted
-        guard let down = mouseEvent(.leftMouseDown, at: point, in: window),
-              let up = mouseEvent(.leftMouseUp, at: point, in: window) else {
+        guard let down = mouseEvent(.leftMouseDown, at: point, in: window, clickCount: clickCount),
+              let up = mouseEvent(.leftMouseUp, at: point, in: window, clickCount: clickCount) else {
             throw NotDelivered(description: "the click at \(at) was not delivered: AppKit made no mouse event for it")
         }
         NSApp.postEvent(down, atStart: false)
@@ -434,7 +434,9 @@ enum RealClick {
         var readyWithin: TimeInterval = readyDeadline
         var notReady: @MainActor (NSWindow) -> String? = RealClick.notReady
         /// Makes each probe press and release, so a case can have AppKit make none.
-        var probeEvent: @MainActor (NSEvent.EventType, NSPoint, NSWindow) -> NSEvent? = RealClick.mouseEvent
+        var probeEvent: @MainActor (NSEvent.EventType, NSPoint, NSWindow) -> NSEvent? = {
+            RealClick.mouseEvent($0, at: $1, in: $2)
+        }
 
         static func current() -> Conditions {
             Conditions(screenLocked: screenIsLocked(), appActive: NSApp.isActive)
@@ -566,12 +568,13 @@ enum RealClick {
     private static var saidFirstProbe = false
 
     /// A press or release at `point` in `window`, as a real click makes it.
-    static func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) -> NSEvent? {
+    static func mouseEvent(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow,
+                           clickCount: Int = 1) -> NSEvent? {
         NSEvent.mouseEvent(
             with: type, location: point, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+            eventNumber: 0, clickCount: clickCount, pressure: type == .leftMouseDown ? 1 : 0)
     }
 
     /// One probe press and release at `point`, by the route a click takes.

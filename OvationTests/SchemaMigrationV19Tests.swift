@@ -54,7 +54,7 @@ struct SchemaMigrationV19Tests {
             do {
                 let context = ModelContext(try OvationSchema.container(at: url))
                 let invoice = try InvoiceFixtures.invoice("Ordinary", in: context)
-                let attempt = SendAttempt(destination: ["office@calderstreet.example"], wasRedirected: false,
+                let attempt = SendAttempt(destination: ["office@calderstreet.example"], copied: [], wasRedirected: false,
                                           renderSHA256: "b", startedAt: startedAt, document: kept)
                 UnsentAnswer.record(.correction, clearing: attempt, on: invoice, in: context)
                 try context.save()

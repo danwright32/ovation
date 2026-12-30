@@ -82,7 +82,7 @@ struct DepositTests {
     }
 
     private static func attempt() -> SendAttempt {
-        SendAttempt(destination: ["booker@example.com"], wasRedirected: false,
+        SendAttempt(destination: ["booker@example.com"], copied: [], wasRedirected: false,
                     renderSHA256: "x", startedAt: noon, document: nil)
     }
 

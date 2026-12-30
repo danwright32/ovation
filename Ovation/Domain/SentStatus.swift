@@ -101,7 +101,7 @@ struct SendAttempt: Equatable, Hashable, Codable, Sendable {
     private let byteCount: Int?
     private let copiedTo: [String]?
 
-    init(destination: [String], copied: [String] = [], wasRedirected: Bool, renderSHA256: String, startedAt: Date,
+    init(destination: [String], copied: [String], wasRedirected: Bool, renderSHA256: String, startedAt: Date,
          document: DocumentReference?) {
         self.destination = destination
         copiedTo = copied.isEmpty ? nil : copied

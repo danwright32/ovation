@@ -36,15 +36,15 @@ struct ReviewSheetViewTests {
         }
     }
 
-    @Test("pressing it opens the page, and the sheet then offers the way back")
-    func pressingItOpensAndOffersTheWayBack() throws {
+    @Test("pressing it opens the page, and the sheet under it goes on saying the same thing")
+    func pressingItOpensThePage() throws {
         let (sheet, presenter) = try Self.sheetAndPresenter()
 
         try sheet.inspect().find(button: "Press the page to read it at full size").tap()
 
-        #expect(presenter.scale == .opened)
+        #expect(try presenter.openedPage == presenter.renderedBytes())
         #expect(throws: Never.self) {
-            try sheet.inspect().find(button: "Press the page to read it at the size it fits")
+            try sheet.inspect().find(button: "Press the page to read it at full size")
         }
     }
 

@@ -622,7 +622,7 @@ struct YearEndExportTests {
         /// A message Gmail accepted, recorded against the invoice as the sender does.
         func message(_ kind: SentMessageKind, on invoice: Invoice, at dayKey: String,
                      hour: Int, minute: Int, second: Int = 0, document: DocumentReference?) {
-            let message = SentMessage(kind: kind, recipients: ["booker@example.com"],
+            let message = SentMessage(kind: kind, recipients: ["booker@example.com"], copied: [],
                                       sentAt: instant(dayKey, hour: hour, minute: minute, second: second),
                                       subject: "Invoice", gmailThreadID: nil, messageID: nil, gmailMessageID: nil,
                                       document: document, figures: nil)

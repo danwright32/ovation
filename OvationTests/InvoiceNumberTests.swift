@@ -416,7 +416,7 @@ struct InvoiceNumberTests {
 
         let allocator = InvoiceNumberAllocator(modelContainer: container)
         let number = try await allocator.allocate(to: invoice.persistentModelID)
-        let attempt = SendAttempt(destination: ["client@example.com"], wasRedirected: false,
+        let attempt = SendAttempt(destination: ["client@example.com"], copied: [], wasRedirected: false,
                                   renderSHA256: "abc", startedAt: Self.day, document: nil)
         try Self.change(invoice.id, in: container) { $0.recordSendState(.attempting(attempt)) }
 

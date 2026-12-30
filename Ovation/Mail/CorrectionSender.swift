@@ -76,7 +76,7 @@ actor CorrectionSender {
     func send(_ invoiceID: PersistentIdentifier, render: RenderedInvoice, charging approved: InvoiceCharges,
               correctedOn: BusinessDate,
               message: String, settings: SendingSettings, footer: InvoiceFooter, launch: LaunchCutoff,
-              approvedRecipients: [String], copying: [String] = [], approvedCopied: [String] = [],
+              approvedRecipients: [String], copying: [String], approvedCopied: [String],
               through route: SendingRoute, keepingIn documentsRoot: URL?,
               clock: @Sendable () -> Date,
               saveBegun: SettleSave? = nil,
@@ -673,7 +673,7 @@ extension InvoiceMail {
     /// What the sheet says once Gmail accepted a correction. It claims the send and
     /// nothing about the invoice, since the line beneath it says where the charges
     /// could not be put on the invoice yet.
-    static func correctionSentLine(time: String, to recipients: [String], copied: [String] = [],
+    static func correctionSentLine(time: String, to recipients: [String], copied: [String],
                                    number: Int64) -> String {
         "Corrected invoice \(String(number)) sent at \(time) \(whoItWentTo(recipients, copied: copied))."
     }

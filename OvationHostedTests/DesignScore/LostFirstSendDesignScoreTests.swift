@@ -109,7 +109,7 @@ struct LostFirstSendDesignScoreTests {
     private static let recipients = ["office@cedarhillyo.example"]
 
     private static func attempt(at begun: Date, document: DocumentReference? = nil) -> SendAttempt {
-        SendAttempt(destination: recipients, wasRedirected: false, renderSHA256: "abc", startedAt: begun,
+        SendAttempt(destination: recipients, copied: [], wasRedirected: false, renderSHA256: "abc", startedAt: begun,
                     document: document)
     }
 

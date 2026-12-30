@@ -343,7 +343,7 @@ struct WhichSendWentTests {
         let two = try await TwoSends()
         let told = try #require(try two.which().sends.first).id
         let context = ModelContext(two.world.container)
-        let nameless = SentMessage(kind: .invoice, recipients: ["booker@client.example"], sentAt: Self.foundAt, subject: nil,
+        let nameless = SentMessage(kind: .invoice, recipients: ["booker@client.example"], copied: [], sentAt: Self.foundAt, subject: nil,
                                    gmailThreadID: nil, messageID: nil, gmailMessageID: nil, document: nil, figures: nil)
         nameless.establishedBy = .gmailAccepted
         context.insert(nameless)
@@ -435,6 +435,7 @@ struct WhichSendWentTests {
             charging: settlement.charges, correctedOn: .stamping(Self.pressedAt), message: "A corrected invoice is attached.",
             settings: SendingSettings(fromName: "Dan Wright", fromEmail: "dan@studio.example", destination: .clients),
             footer: .fixed, launch: .beforeAnyFixture, approvedRecipients: ["booker@client.example"],
+            copying: [], approvedCopied: [],
             through: SendingRoute(sender: InvoiceSenderTests.FakeGmail(), ready: { nil }),
             keepingIn: InvoiceSenderTests.sharedDocuments.root, clock: { [pressed = Self.pressedAt] in pressed })
 

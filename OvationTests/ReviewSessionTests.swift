@@ -20,11 +20,7 @@ struct ReviewSessionTests {
     /// Stands in for the page view: records every set of bytes it was handed, in order.
     private final class RecordingPage: InvoicePageSink {
         private(set) var shown: [Data] = []
-        private(set) var scales: [InvoicePageScale] = []
-        func display(_ bytes: Data, at scale: InvoicePageScale) {
-            shown.append(bytes)
-            scales.append(scale)
-        }
+        func display(_ bytes: Data) { shown.append(bytes) }
     }
 
     private static func hash(_ bytes: Data) -> String {
@@ -88,14 +84,13 @@ struct ReviewSessionTests {
         #expect(Self.hash(shown) == Self.hash(attached))
     }
 
-    @Test("showing the page again, at another scale, hands over the same bytes and renders nothing new")
-    func zoomingDoesNotRenderAgain() throws {
+    @Test("showing the page again hands over the same bytes and renders nothing new")
+    func showingItAgainDoesNotRenderAgain() throws {
         let session = ReviewSession(document: try Self.document(), resources: try InvoicePDFResources.bundled())
         let page = RecordingPage()
         try session.show(on: page)
-        try session.zoom(to: .opened, on: page)
         try session.show(on: page)
-        #expect(page.scales == [.fitted, .opened, .opened], "the zoom was read back as having happened")
+        #expect(page.shown.count == 2)
         #expect(Set(page.shown.map(Self.hash)).count == 1, "every showing carried the same bytes")
         #expect(session.renderCount == 1)
         #expect(Self.hash(try session.attachment()) == Self.hash(try #require(page.shown.first)))

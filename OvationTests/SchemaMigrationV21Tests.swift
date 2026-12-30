@@ -10,7 +10,7 @@ struct SchemaMigrationV21Tests {
     @Test("a real version 20 store opens under version 21 with every row, no send's charges kept and no look recorded")
     func therealStoreMigrates() async throws {
         try await ScratchStore.with("real-20") { url in
-            let attempt = SendAttempt(destination: ["office@calderstreet.example"], wasRedirected: false,
+            let attempt = SendAttempt(destination: ["office@calderstreet.example"], copied: [], wasRedirected: false,
                                       renderSHA256: "b", startedAt: Self.startedAt, document: Self.page)
             try await EarlierVersionStore.write(OvationSchemaV20.self, at: url) { context in
                 let client = OvationSchemaV20.Client()

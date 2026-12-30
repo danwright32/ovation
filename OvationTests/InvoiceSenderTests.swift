@@ -105,7 +105,8 @@ struct InvoiceSenderTests {
         let shown = approved ?? settings.destination.recipients(forClient: ["booker@client.example"])
         return await InvoiceSender(modelContainer: container).send(
             id, render: rendered ?? renderAsStored(id, in: container), message: message, settings: settings, footer: footer,
-            launch: launch, approvedRecipients: shown, foundNotRecorded: { _, _ in nil }, through: readiness.route(gmail),
+            launch: launch, approvedRecipients: shown,
+            copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil }, through: readiness.route(gmail),
             keepingIn: documents, clock: { answeredAt })
     }
 
@@ -138,7 +139,7 @@ struct InvoiceSenderTests {
 
         let outcome = await Self.send(id, in: container, gmail: gmail)
 
-        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]))
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: []))
         #expect(try Self.status(id, in: container) == .sent(route: .ovationSentIt, at: Self.later))
     }
 
@@ -480,7 +481,8 @@ struct InvoiceSenderTests {
             return Task {
                 await sender.send(id, render: render, message: "Hello,\n\nThe invoice is attached.",
                                   settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-                                  approvedRecipients: ["booker@client.example"], foundNotRecorded: { _, _ in nil }, through: route,
+                                  approvedRecipients: ["booker@client.example"],
+                                  copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil }, through: route,
                                   keepingIn: Self.sharedDocuments.root, clock: { answeredAt })
             }
         }
@@ -488,7 +490,7 @@ struct InvoiceSenderTests {
         for press in presses { outcomes.append(await press.value) }
 
         #expect(gmail.sent.count == 1, "the invoice went to the client \(gmail.sent.count) times: \(outcomes)")
-        #expect(outcomes.contains(.sent(at: answeredAt, to: ["booker@client.example"])))
+        #expect(outcomes.contains(.sent(at: answeredAt, to: ["booker@client.example"], copied: [])))
         #expect(outcomes.contains(.refused("A send for this invoice has not settled, so it was not sent again."))
                 || outcomes.contains(.refused("This invoice has already been sent, so it was not sent again.")))
     }
@@ -520,7 +522,8 @@ struct InvoiceSenderTests {
             return Task {
                 await sender.send(id, render: render, message: "Hello,\n\nThe invoice is attached.",
                                   settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-                                  approvedRecipients: ["booker@client.example"], foundNotRecorded: { _, _ in nil }, through: route,
+                                  approvedRecipients: ["booker@client.example"],
+                                  copying: [], approvedCopied: [], foundNotRecorded: { _, _ in nil }, through: route,
                                   keepingIn: Self.sharedDocuments.root, clock: { answeredAt },
                                   beforeSavingAttempt: { await held.hold() })
             }
@@ -529,7 +532,7 @@ struct InvoiceSenderTests {
         for press in presses { outcomes.append(await press.value) }
 
         #expect(gmail.sent.count == 1, "the invoice went to the client \(gmail.sent.count) times: \(outcomes)")
-        #expect(outcomes.contains(.sent(at: answeredAt, to: ["booker@client.example"])))
+        #expect(outcomes.contains(.sent(at: answeredAt, to: ["booker@client.example"], copied: [])))
         #expect(outcomes.contains(.refused("A send for this invoice has not settled, so it was not sent again."))
                 || outcomes.contains(.refused("This invoice has already been sent, so it was not sent again.")))
     }
@@ -601,7 +604,7 @@ struct InvoiceSenderTests {
     /// number nobody issued.
     @Test("the sent line names the invoice number as issued, with no thousands separator")
     func theSentLineNamesTheNumberAsIssued() {
-        let line = InvoiceMail.sentLine(time: "10:13 AM", to: ["a@example.com", "b@example.com"],
+        let line = InvoiceMail.sentLine(time: "10:13 AM", to: ["a@example.com", "b@example.com"], copied: [],
                                         number: 1_123)
         #expect(line == "Sent at 10:13 AM to a@example.com, b@example.com, and recorded against invoice 1123.")
     }
@@ -660,7 +663,7 @@ struct InvoiceSenderTests {
 
         let outcome = await Self.send(id, in: container, gmail: gmail, documents: documents.root)
 
-        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"]))
+        #expect(outcome == .sent(at: Self.later, to: ["booker@client.example"], copied: []))
         #expect(keptWhileSending.verdict == .verified, "Gmail had the message before the PDF was kept")
         let issuing = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
             .first { $0.persistentModelID == id }?.issuingMessage)
@@ -775,7 +778,7 @@ struct InvoiceSenderTests {
         let laterBytes = Data("%PDF-1.7 as reminded, after a payment".utf8)
 
         let went = await Self.send(id, in: container, gmail: gmail, rendered: first, documents: documents.root)
-        try #require(went == .sent(at: Self.later, to: ["booker@client.example"]), "the invoice did not go: \(went)")
+        try #require(went == .sent(at: Self.later, to: ["booker@client.example"], copied: []), "the invoice did not go: \(went)")
         let reminded = RenderedInvoice(bytes: laterBytes, sha256: DocumentStore.hash(of: laterBytes), fingerprint: "f",
                                        chargedUnder: try Self.stored(id, in: container).taxStatusCharged,
                                        figures: laterFigures)
@@ -783,9 +786,10 @@ struct InvoiceSenderTests {
         let outcome = await InvoiceSender(modelContainer: container).resend(
             id, as: .reminder, render: reminded, message: "Hello,\n\nA reminder.\n\nThank you,\nDan",
             settings: Self.settings, footer: Self.footer, launch: .beforeAnyFixture,
-            approvedRecipients: ["booker@client.example"], kindHasPassed: true, through: Readiness().route(gmail),
+            approvedRecipients: ["booker@client.example"],
+            copying: [], approvedCopied: [], kindHasPassed: true, through: Readiness().route(gmail),
             keepingIn: documents.root, clock: { answeredAt })
-        try #require(outcome == .sent(at: answeredAt, to: ["booker@client.example"]), "the reminder did not go: \(outcome)")
+        try #require(outcome == .sent(at: answeredAt, to: ["booker@client.example"], copied: []), "the reminder did not go: \(outcome)")
         try #require(gmail.sent.count == 2)
 
         let carried = try gmail.sent.map { try #require($0.attachments.first).data }

@@ -45,7 +45,6 @@
 // the whole run and hosts every inspected view in, made by the first case that
 // inspects a view and never closed, by design.
 import AppKit
-import PDFKit
 import Testing
 @testable import Ovation
 
@@ -392,13 +391,8 @@ class HostedWindow: NSWindow {
         }
     }
 
-    /// Lets go of every PDF page it shows, closes the window, then takes off the
-    /// app's queue the events AppKit queued for it, putting every other one back in
-    /// the order it came.
-    ///
-    /// THE PAGES FIRST, because a page view released with its window still showing
-    /// its document had PDFKit's tile pool draw the page through a transform that is
-    /// not a number, which the push gate refuses (measured 2026-12-22).
+    /// Closes the window, then takes off the app's queue the events AppKit queued
+    /// for it, putting every other one back in the order it came.
     ///
     /// A WINDOW OFF EVERY DISPLAY GETS A WINDOW MOVED EVENT about a tenth of a
     /// second after it is placed there, and once the test host's own event loop has
@@ -408,7 +402,6 @@ class HostedWindow: NSWindow {
     /// may hold. Only AppKit's own kind of event is taken, so the presses and
     /// releases `RealClick` posts and takes itself stay queued.
     override func close() {
-        if let content = contentView { Self.letGoOfPages(in: content) }
         super.close()
         if let last = steps.last, case .closed = last {} else { steps.append(.closed) }
         var others: [NSEvent] = []
@@ -423,11 +416,6 @@ class HostedWindow: NSWindow {
             others.append(event)
         }
         for event in others { NSApp.postEvent(event, atStart: false) }
-    }
-
-    private static func letGoOfPages(in view: NSView) {
-        if let pages = view as? PDFView { pages.document = nil }
-        view.subviews.forEach(letGoOfPages(in:))
     }
 }
 

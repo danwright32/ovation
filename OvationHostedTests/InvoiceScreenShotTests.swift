@@ -295,7 +295,7 @@ struct InvoiceScreenShotTests {
                     (.copy, ["accounts@example.com"], -1, gone),
                 ]
                 for (kind, to, offset, document) in sends {
-                    let message = SentMessage(kind: kind, recipients: to, sentAt: day(offset),
+                    let message = SentMessage(kind: kind, recipients: to, copied: [], sentAt: day(offset),
                                               subject: "Invoice 1123, Autumn Evensong",
                                               gmailThreadID: "thread-1123",
                                               messageID: "<\(offset)@messages.example>", gmailMessageID: nil,

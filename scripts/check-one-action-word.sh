@@ -20,7 +20,8 @@
 #
 # HOW A COPY IS RECOGNISED. Not by its name, which is the thing a copy changes,
 # but by what it cannot do without: `.underline(`, or a text renderer, one of which
-# a hand rolled copy has to declare in order to look the same (ovation#969).
+# a copy of the underlined or the held back word has to declare to look the same
+# (ovation#969).
 #
 # ONE FILE IS ALLOWED ALL OF IT, `ActionWord.swift` itself, so the list is not
 # empty: a guard whose allowed list is empty is one nobody would notice had

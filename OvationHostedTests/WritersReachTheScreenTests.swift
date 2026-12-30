@@ -1190,6 +1190,63 @@ struct WritersReachTheScreenTests {
         #expect(try await Self.reviewSheet(becomes: false, in: shell), "a real Escape did not close the sheet once the send had answered")
     }
 
+    @Test("the opened invoice page covers the sidebar as well as the review, and a press there or Escape closes only the page",
+          arguments: [OvationWindow.minimumWidth, 1_180])
+    func theOpenedPageCoversTheWholeWindow(width: CGFloat) async throws {
+        let draft = try Self.draft()
+        let noon = Self.noon
+        let reviewer = InvoiceReviewer(container: draft.context.container, footer: { .fixed },
+                                       launch: { .beforeAnyFixture }, foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: nil,
+                                       makeSender: { _, _ in .failure(SenderUnavailable(sentence: "no")) },
+                                       loadSignature: HostedSignatures.loads,
+                                       documentsRoot: nil, clock: { noon })
+        let shell = try Self.shell(of: Self.window(draft, heard: Heard(), edits: InvoiceEditCommand(),
+                                                   spying: false, reviewer: reviewer))
+        let size = CGSize(width: width, height: OvationWindow.minimumHeight)
+        let window = RealClick.host(shell, size: size)
+        let clients = try Self.placeOfClientsInTheSidebar(of: shell, in: window)
+        let review = try await Self.pressReview(draft, in: shell)
+        func pages(_ view: NSView?) -> [DrawnInvoicePage] {
+            guard let view else { return [] }
+            return (view as? DrawnInvoicePage).map { [$0] } ?? view.subviews.flatMap(pages)
+        }
+        func opened() -> DrawnInvoicePage? { pages(window.contentView).first { $0.frame.width > 600 } }
+
+        for byEscape in [false, true] {
+            try review.presenter.openPage()
+            try #require(await RealKey.eventually { opened() != nil }, "the shell draws no opened page")
+            let page = try #require(opened())
+            let place = page.convert(page.bounds, to: nil)
+            #expect(place.minX >= 0 && place.maxX <= width && abs(place.midX - width / 2) <= 10,
+                    "the page stands from \(place.minX) to \(place.maxX) in a window \(width) wide")
+            if byEscape {
+                #expect(RealKey.escape(in: window) != .notSent)
+            } else {
+                try RealClick.click(at: clients, in: window)
+            }
+            #expect(await RealKey.eventually { opened() == nil }, "\(RealClick.said)")
+            #expect(try await Self.reviewSheetIsOpen(in: shell), "closing the page closed the review")
+            #expect(shell.shell.selected == .invoices, "the press reached the sidebar under the page")
+        }
+    }
+
+    private static func placeOfClientsInTheSidebar(of shell: ShellView, in window: NSWindow) throws -> NSPoint {
+        let height = try #require(window.contentView).bounds.height
+        for down in stride(from: ShellView.titleBarHeight, to: height, by: 12) {
+            let point = NSPoint(x: 40, y: height - down)
+            try RealClick.click(at: point, in: window)
+            if shell.shell.selected == .clients {
+                shell.shell.go(to: .invoices)
+                return point
+            }
+        }
+        throw NothingAnswered()
+    }
+
+    private struct NothingAnswered: Error, CustomStringConvertible {
+        let description = "no click down the sidebar opened Clients, so a click there proves nothing"
+    }
+
     // MARK: what the shell holds about the invoice on screen (ovation#914)
 
     /// Each thing the shell holds about the invoice on screen, by the name the
@@ -1213,7 +1270,8 @@ struct WritersReachTheScreenTests {
          "deletion.isOpen": screen.deletion?.isOpen == true,
          "deletion.isDeleting": screen.deletion?.isDeleting == true,
          "deletion.refused": screen.deletion?.refused != nil,
-         "asking": screen.asking != nil]) { $1 }
+         "asking": screen.asking != nil,
+         "whichSend.asking": screen.whichSend?.asking != nil]) { $1 }
     }
 
     /// The panels the screen waits on, each by its refusal and its change out.
@@ -1555,7 +1613,7 @@ struct WritersReachTheScreenTests {
         draft.invoice.number = 1_123
         draft.invoice.recordSendState(.sent(route: .ovationSentIt, at: Self.noon))
         let kept = try DocumentStore(root: root).store(bytes, extension: "pdf")
-        let message = SentMessage(kind: .invoice, recipients: ["booker@example.com"], sentAt: Self.noon,
+        let message = SentMessage(kind: .invoice, recipients: ["booker@example.com"], copied: [], sentAt: Self.noon,
                                   subject: "Invoice 1123", gmailThreadID: "thread-1",
                                   messageID: "<m1@messages.example>", gmailMessageID: nil, document: kept, figures: nil)
         draft.context.insert(message)

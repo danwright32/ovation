@@ -347,7 +347,7 @@ struct CorrectionScreenPresenterTests {
         let correction = try #require(try context.fetch(FetchDescriptor<InvoiceCorrection>()).first)
         let invoice = try #require(correction.invoice)
         correction.recordSendBegan(
-            SendAttempt(destination: ["office@cedarhillyo.example"], wasRedirected: false, renderSHA256: "",
+            SendAttempt(destination: ["office@cedarhillyo.example"], copied: [], wasRedirected: false, renderSHA256: "",
                         startedAt: world.today.instant, document: nil),
             carrying: try #require(CorrectionSettlement(of: invoice)?.figures))
         if accepted { correction.recordSendState(.sent(route: .ovationSentIt, at: world.today.instant)) }

@@ -29,7 +29,7 @@ struct WaitingCorrectionTests {
         let invoice = try #require(correction.invoice)
         let figures = try #require(CorrectionSettlement(of: invoice)?.figures)
         correction.recordSendBegan(
-            SendAttempt(destination: ["booker@client.example"], wasRedirected: false,
+            SendAttempt(destination: ["booker@client.example"], copied: [], wasRedirected: false,
                         renderSHA256: "abc123", startedAt: startedAt, document: nil),
             carrying: figures)
         if lookedFor { correction.recordSendState(.couldNotDetermine(checkedAt: startedAt.addingTimeInterval(60))) }

@@ -301,9 +301,10 @@ color: var(--faint); }
 
 .rs-full { position: absolute; inset: 38px 0 0; background: rgba(31,24,18,.55);
            z-index: 3; display: flex; flex-direction: column; align-items: center;
-           padding: 18px; overflow: auto; }
-.rs-full .rs-paper { --k: 0.809; cursor: default; }
-.rs-close { margin-top: 14px; font-family: "Archivo", sans-serif; font-size: 13.5px;
+           padding-bottom: 18px; }
+.rs-fullpage { flex: 0 1 auto; min-height: 0; width: 100%; overflow: auto; }
+.rs-full .rs-paper { --k: 0.809; cursor: default; margin: 18px auto 0; }
+.rs-close { flex: none; margin-top: 14px; font-family: "Archivo", sans-serif; font-size: 13.5px;
             color: var(--on-ink); background: rgba(0,0,0,.4);
             border: 1px solid rgba(255,255,255,.3);
             border-radius: 6px; padding: 7px 16px; cursor: pointer; }
@@ -996,7 +997,12 @@ function finish(main, scrim, sheet) {
   over.append(scrim, sheet);
   if (OPENED) {
     var full = rsEl("rs-full");
-    full.append(paper());
+    var shown = rsEl("rs-fullpage");
+    shown.append(paper());
+    full.append(shown);
+    full.addEventListener("click", function (e) {
+      if (e.target === full || e.target === shown) { OPENED = false; redraw(); }
+    });
     var close = rsEl("rs-close", "Close", "button");
     close.type = "button";
     close.addEventListener("click", function () { OPENED = false; redraw(); });
@@ -1052,7 +1058,7 @@ function finish(main, scrim, sheet) {
     [["works", "reaches Gmail"], ["fails", "is refused"]],
     function () { return OUTCOME; }, function (v) { OUTCOME = v; }));
   /* ovation#193. Each button names the day it moves to in `data-day`, which is
-     what scripts/check-design-sidebar-card.sh presses before comparing the four
+     what scripts/check-design-sidebar-card.sh presses before comparing the
      rails on a settled day. */
   var days = [["busy", "A day with work waiting"], ["quiet", "A settled day"]];
   var dayRow = row("The rail on", days,
