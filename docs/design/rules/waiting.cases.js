@@ -145,5 +145,6 @@ function runWaitingTests() {
     if (!seenBefore[r]) failures.push("the reason " + r + " has no case");
   });
 
-  return { ran: WAITING_CASES.length + WAITING_BEFORE_THE_TIMES_CASES.length + 5, failures: failures };
+  return { ran: WAITING_CASES.length + WAITING_BEFORE_THE_TIMES_CASES.length
+                + WAITING_LAST_CASES.length + 5, failures: failures };
 }

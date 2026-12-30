@@ -27,8 +27,7 @@ enum ReviewGate {
     ///
     /// NOT BOUND TO THE MAIN ACTOR (ovation#42). The send asks it again AT THE PRESS,
     /// from the actor that owns the send's context, rather than trusting what the sheet
-    /// was told when it opened (L567). It reads the invoice, the footer and the launch
-    /// day, and nothing that belongs to a screen.
+    /// was told when it opened (L567).
     ///
     /// IT TAKES THE LAUNCH DAY TOO, with no default, for the footer's reason: work
     /// dated before it is billed in QuickBooks, so a caller able to leave it out could

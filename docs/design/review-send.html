@@ -729,14 +729,15 @@ function recipients() {
 }
 
 /* The composed message, editable in place. Whatever is in the box is what
-   ships. The words drawn here are SUPERSEDED BY PRD 52f1, Dan's own.
+   ships.
 
    AN EMPTY MESSAGE REFUSES THE SEND (Dan, 2026-09-09). Editing in place is what
    makes an empty one reachable, so the freedom and the refusal arrived together.
    It follows 51b rather than inventing a second convention: the screen names the
    one thing it is waiting on, and the Send is greyed rather than absent. */
-var FULL = "Hello,\n\nThe invoice for the Side by Side concert on 29 August is "
-  + "attached. It comes to $762.13 and is due on 12 September.\n\nThank you,\nDan";
+var FULL = "Hello,\n\nThank you for having me on August 29. It was a fantastic concert!\n\n"
+  + "Your invoice is attached and is due by September 12, 2026.\n\n"
+  + "If you have any questions, please let me know. I'm looking forward to working together again soon!";
 var MESSAGE = FULL;
 
 function messageIsEmpty() { return MESSAGE.trim() === ""; }

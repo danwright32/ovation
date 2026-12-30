@@ -173,6 +173,7 @@ struct ReviewSheetShotTests {
             try OffscreenShot.capture(ReviewMessageField(review: review).padding(20).background(Color.white),
                                       size: CGSize(width: 396, height: 420), scheme: .light,
                                       to: directory.appending(path: "17c-message-box-signature-\(name).png"))
+            written += 1
         }
         print("REVIEW SEND SHOTS: wrote \(written) file(s) to \(directory.path)")
     }

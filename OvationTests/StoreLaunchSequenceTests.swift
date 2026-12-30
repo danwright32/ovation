@@ -1432,8 +1432,8 @@ struct StoreLaunchSequenceTests {
         #expect(problem.sentence.contains("will be empty until a type is added"))
     }
 
-    @Test("a store that already holds types and could not be given Print sale and Licensing says so, and that its own are there")
-    func aFailedTopUpNamesWhatIsMissing() async throws {
+    @Test("a store that already holds types and could not be topped up says so, and that its own are still there")
+    func aFailedTopUpSaysTheEarlierTypesRemain() async throws {
         let world = try World(seed: { container in
             let context = ModelContext(container)
             context.insert(ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil))

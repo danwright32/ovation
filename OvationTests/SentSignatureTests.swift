@@ -24,7 +24,7 @@ struct SentSignatureTests {
     private static let withoutThem = signature(outer: "", middle: "", inner: "")
     private static let damaged = #"<div dir="ltr"><b>Ada\240Marsh</b><div>Marsh Studio</div></div>"#
 
-    private static let settingsFile = Result {
+    private static func settingsFile() throws -> URL {
         let folder = URL.temporaryDirectory
             .appending(path: "ovation-sent-signature-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -42,7 +42,7 @@ struct SentSignatureTests {
             pictures: { _ in throw URLError(.badURL) })
     }
 
-    private static func review(_ email: Email, signedWith stored: String,
+    private static func review(_ email: Email, signedWith stored: String, settings: URL,
                                posting posted: SeenRequests) async throws -> InvoiceReview {
         let world = try CorrectionWorld()
         let invoice: Invoice
@@ -63,7 +63,7 @@ struct SentSignatureTests {
         let now = CorrectionWorld.now
         let reviewer = InvoiceReviewer(
             container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-            foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: try settingsFile.get(),
+            foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: settings,
             makeSender: { settings, signature in
                 OvationGmail.sender(for: settings, signature: signature, connection: { connection },
                                     fetch: { request in
@@ -89,7 +89,9 @@ struct SentSignatureTests {
           arguments: Email.allCases)
     func noWhiteBoxIsSent(email: Email) async throws {
         let posted = SeenRequests()
-        let review = try await Self.review(email, signedWith: Self.whiteBorders, posting: posted)
+        let settings = try Self.settingsFile()
+        defer { try? FileManager.default.removeItem(at: settings.deletingLastPathComponent()) }
+        let review = try await Self.review(email, signedWith: Self.whiteBorders, settings: settings, posting: posted)
         guard case .loaded(let shown) = review.signature else {
             Issue.record("the signature is \(review.signature)")
             return
@@ -126,7 +128,9 @@ struct SentSignatureTests {
           arguments: Email.allCases)
     func nothingGoesWithADamagedSignature(email: Email) async throws {
         let posted = SeenRequests()
-        let review = try await Self.review(email, signedWith: Self.damaged, posting: posted)
+        let settings = try Self.settingsFile()
+        defer { try? FileManager.default.removeItem(at: settings.deletingLastPathComponent()) }
+        let review = try await Self.review(email, signedWith: Self.damaged, settings: settings, posting: posted)
 
         let sentence = #"Your signature in Gmail is damaged: it shows \240 where a character should be. "#
             + "Write it again in Gmail's settings."

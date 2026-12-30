@@ -1619,9 +1619,10 @@ function checkSuitesAreIsolated() {
    ONE THING AT A TIME, IN A FIXED ORDER, which is round 4's settled rule and the
    reason this returns a single reason rather than a list. Dan's own argument for
    it: "what happens if I set the tax status before the hours? That line just
-   disappears and nothing takes its place." The order here is the date, then the
-   hours of an invoice with no shoot, then the times, then the duration they
-   produce, then the tax status.
+   disappears and nothing takes its place." The order here is the date
+   of the work, then the hours of a line that needs them, then the times, then
+   the duration they produce, then the tax status, and last a booked shoot's
+   missing date.
 
    THE TIMES BEING IN IS NOT THE SAME AS THE TIMES BEING USABLE. Both times can
    be present and still price nothing, because a span over the cap is a typo
@@ -1837,7 +1838,8 @@ function runWaitingTests() {
     if (!seenBefore[r]) failures.push("the reason " + r + " has no case");
   });
 
-  return { ran: WAITING_CASES.length + WAITING_BEFORE_THE_TIMES_CASES.length + 5, failures: failures };
+  return { ran: WAITING_CASES.length + WAITING_BEFORE_THE_TIMES_CASES.length
+                + WAITING_LAST_CASES.length + 5, failures: failures };
 }
 
 /* ============================================================
@@ -2165,11 +2167,6 @@ function historyFor(state, total) {
 
 /* ---- adding a line item (PRD 4, PRD 51f), settled 2026-09-08 ---- */
 
-/* SUPERSEDED BY settled/hours-and-rate.html AND PRD 4, which draw five types.
-   Rush turnaround and Preview images carry no default amount anywhere, so each
-   has an amount to type. A Photography line takes hours and a rate, and its
-   amount is worked out (PRD 51f). A NEW type cannot be created from
-   here yet, and that is the next round rather than an omission (ovation#111). */
 /* EACH CARRIES WHAT IT USUALLY CHARGES, because a ServiceType does
    (`defaultUnitAmount`), and all the starting ones carry none: Rush turnaround
    and Preview images have no recorded amount anywhere, and Photography's rate
@@ -2177,6 +2174,8 @@ function historyFor(state, total) {
    rather than a placeholder standing in for one. */
 var TYPES = [
   { name: "Photography", amount: null },
+  { name: "Print sale", amount: null },
+  { name: "Licensing", amount: null },
   { name: "Rush turnaround", amount: null },
   { name: "Preview images", amount: null }
 ];
