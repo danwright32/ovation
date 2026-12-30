@@ -3,10 +3,6 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#914, PRD 2 and 2a. An invoice made from scratch, with no booking behind it,
-/// held to the five rules decided with Dan on 2026-12-12 (R1 to R5).
-///
-/// ON THE MAIN ACTOR, because `ReviewGate.refusal` and the reviewer are: the cases ask
 /// what the screen and the send would say, and those are main actor isolated.
 @MainActor
 struct FromScratchInvoiceTests {
@@ -133,8 +129,6 @@ struct FromScratchInvoiceTests {
         #expect(try Self.invoice(id, in: container)?.isPaidInFull == true)
     }
 
-    // MARK: R2
-
     /// A QuickBooks invoice as the import writes one: kind not recorded, dated before
     /// launch day, and sent by the QuickBooks route.
     private static func imported(in container: ModelContainer) throws -> Invoice {
@@ -150,8 +144,8 @@ struct FromScratchInvoiceTests {
         return invoice
     }
 
-    @Test("R2: an imported invoice, whose kind was never recorded, is not refused for it, and stays not recorded")
-    func r2animportedInvoiceIsNotRefusedForItsKind() throws {
+    @Test("an imported invoice keeps its kind not recorded whatever lines it has, and is refused for nothing")
+    func animportedInvoiceKeepsItsKindNotRecorded() throws {
         let container = try OvationSchema.container(inMemory: true)
         let imported = try Self.imported(in: container)
 

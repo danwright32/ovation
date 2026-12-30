@@ -1657,7 +1657,7 @@ date uses, and `scripts/check-forbidden-constructs.sh` refuses a platform date c
 
 **Every rule behind this screen is executable, and the screen RUNS the rules rather than resembling
 them.** `rules/` holds them as functions with their cases, run by `scripts/test-design-rules.sh` as
-part of the ordinary suite: 150 cases across the duration, the time field and its typing, the tax
+part of the ordinary suite, across the duration, the time field and its typing, the tax
 line, the money, and what the invoice is waiting on. They exist so whoever ports this to Swift has something to port AGAINST rather
 than a description to interpret.
 
