@@ -3,7 +3,6 @@ import Foundation
 import SwiftData
 import Testing
 
-/// what the screen and the send would say, and those are main actor isolated.
 @MainActor
 struct FromScratchInvoiceTests {
 
