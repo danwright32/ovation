@@ -1935,7 +1935,7 @@ as the thing to create. It is the only option where making a type is a separate 
 and so the only one that can ask a second question.
 
 **It asks one: what the type usually charges.** That is a thing a `ServiceType` genuinely carries
-(`defaultUnitAmount`) and none of the three seeded ones has, and the answer is READ: it prefills the
+(`defaultUnitAmount`) and none of the starting ones has, and the answer is READ: it prefills the
 amount on the line the type is used for. A panel asking a question nothing reads would be a field
 with a writer and no reader, so the check now creates a type with a usual amount and asserts the
 line comes back carrying it.
@@ -1972,10 +1972,11 @@ carrying a discount, and half of those extra lines are a second event on one inv
 a second service on one event. That is `scripts/measure-invoice-history.py` against the FreshBooks
 history in `docs/CUSTODY.md`, run rather than remembered.
 
-**The types are `Ovation/Domain/LineItem.swift`'s `ServiceType`**, the three that `ServiceTypeSeed`
-puts into a new store (ovation#107). Neither Rush turnaround nor Preview images carries a default
-amount anywhere, so every added line has an amount to type whichever way it was added, and the field
-draws no placeholder reading `0.00`: a zero total is a legitimate comped invoice (PRD 5.1b), so a
+**The types are `Ovation/Domain/LineItem.swift`'s `ServiceType`**, the five that `ServiceTypeSeed`
+puts into a new store (ovation#107, ovation#1266): Photography, Print sale, Licensing, Rush turnaround
+and Preview images. A Photography line takes hours and a rate, and its amount is worked out and never
+typed (PRD 51f). None of the others carries a default amount anywhere, so each has an amount to type
+whichever way it was added, and the field draws no placeholder reading `0.00`: a zero total is a legitimate comped invoice (PRD 5.1b), so a
 figure the screen has not been given is never drawn as one. An amount it cannot read leaves the row
 where it is rather than committing a line worth nothing.
 

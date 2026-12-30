@@ -12,8 +12,9 @@
    ONE THING AT A TIME, IN A FIXED ORDER, which is round 4's settled rule and the
    reason this returns a single reason rather than a list. Dan's own argument for
    it: "what happens if I set the tax status before the hours? That line just
-   disappears and nothing takes its place." The order here is the times, then the
-   duration they produce, then the tax status.
+   disappears and nothing takes its place." The order here is the date, then the
+   hours of an invoice with no shoot, then the times, then the duration they
+   produce, then the tax status.
 
    THE TIMES BEING IN IS NOT THE SAME AS THE TIMES BEING USABLE. Both times can
    be present and still price nothing, because a span over the cap is a typo

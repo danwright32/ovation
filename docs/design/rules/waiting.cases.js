@@ -44,12 +44,17 @@ var WAITING_CASES = [
 ];
 
 var WAITING_BEFORE_THE_TIMES_CASES = [
-  [false, false, false, "work date", "a new invoice made by hand: the day comes first"],
-  [false, false, true, "work date", "and still does once its hours are typed"],
-  [false, true, false, "hours", "dated, so its hours are what is left"],
-  [false, true, true, null, "nothing left before the client's own questions"],
-  [true, false, false, "shoot date", "a booked shoot's day is the shoot's, not the work's"],
-  [true, true, false, null, "a booked shoot's hours come from its times, which the rule above asks for"]
+  [false, false, false, "work date", "Waiting on the date of the work.",
+   "a new invoice made by hand: the day comes first"],
+  [false, false, true, "work date", "Waiting on the date of the work.",
+   "and still does once its hours are typed"],
+  [false, true, false, "hours", "Waiting on the hours.",
+   "dated, so its hours are what is left"],
+  [false, true, true, null, null, "nothing left before the client's own questions"],
+  [true, false, false, "shoot date", "Waiting on the shoot's date.",
+   "a booked shoot's day is the shoot's, not the work's"],
+  [true, true, false, null, null,
+   "a booked shoot's hours come from its times, which the rule above asks for"]
 ];
 
 function runWaitingTests() {
@@ -58,7 +63,11 @@ function runWaitingTests() {
     var got = waitingOnBeforeTheTimes(c[0], c[1], c[2]);
     var reason = got === null ? null : got.reason;
     if (reason !== c[3]) {
-      failures.push(c[4] + ": reason " + JSON.stringify(reason) + ", expected " + JSON.stringify(c[3]));
+      failures.push(c[5] + ": reason " + JSON.stringify(reason) + ", expected " + JSON.stringify(c[3]));
+    }
+    var tip = got === null ? null : got.tip;
+    if (tip !== c[4]) {
+      failures.push(c[5] + ": tip " + JSON.stringify(tip) + ", expected " + JSON.stringify(c[4]));
     }
   });
   WAITING_CASES.forEach(function (c) {
@@ -112,6 +121,11 @@ function runWaitingTests() {
   WAITING_CASES.forEach(function (c) { if (c[3]) seen[c[3]] = true; });
   ["times", "start", "end", "duration", "status"].forEach(function (r) {
     if (!seen[r]) failures.push("the reason " + r + " has no case");
+  });
+  var seenBefore = {};
+  WAITING_BEFORE_THE_TIMES_CASES.forEach(function (c) { if (c[3]) seenBefore[c[3]] = true; });
+  ["work date", "shoot date", "hours"].forEach(function (r) {
+    if (!seenBefore[r]) failures.push("the reason " + r + " has no case");
   });
 
   return { ran: WAITING_CASES.length + WAITING_BEFORE_THE_TIMES_CASES.length + 5, failures: failures };
