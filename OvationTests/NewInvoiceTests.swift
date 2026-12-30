@@ -3,7 +3,7 @@ import SwiftData
 import Testing
 
 /// ovation#914, PRD 2 and 2a. File > New invoice, and what the invoice screen offers
-/// on the draft it makes: an existing client, a kind and the date of the work, each
+/// on the draft it makes: an existing client and the date of the work, each
 /// refused by the send gate's own sentence until it is set.
 @MainActor
 struct NewInvoiceTests {
@@ -521,7 +521,7 @@ struct NewInvoiceTests {
                 + "that off before choosing another client.")
     }
 
-    @Test("a draft whose first send may have gone out keeps its client, before Mark unsent and after, and still takes a kind")
+    @Test("a draft whose first send may have gone out keeps its client, before Mark unsent and after")
     func adraftThatMayHaveGoneKeepsItsClient() async throws {
         let (container, clients) = try Self.store(clients: ["Gallery Nine", "Larkspur Strings"])
         let id = try await Self.press(NewInvoiceCommand(), in: container, problems: Self.problems())

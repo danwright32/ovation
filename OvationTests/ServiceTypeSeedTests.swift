@@ -2,8 +2,9 @@ import Foundation
 import SwiftData
 import Testing
 
-/// ovation#107, PRD 5.4. A fresh installation gets the starting service types,
-/// once, and never again.
+/// ovation#107, PRD 5.4. An empty store gets the starting service types, and a store
+/// seeded earlier gains what the list has added since, once, with nothing renamed or
+/// retired put back.
 ///
 /// WHY ONCE MATTERS MORE THAN THE SEEDING. The name of a type is Dan's and he
 /// renames one from inside an invoice. A seeder that runs on every launch undoes
@@ -149,19 +150,16 @@ struct ServiceTypeSeedTests {
 
     @Test("a store on disk written with only the roles there used to be opens, and is topped up")
     func aStoreOnDiskIsToppedUp() throws {
-        let folder = URL.temporaryDirectory.appending(path: "ovation-types-\(UUID().uuidString)",
-                                                      directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let file = folder.appending(path: "types.store")
-        try Self.asSeededBefore(ModelContext(try OvationSchema.container(at: file)))
+        try ScratchStore.with("service-types") { file in
+            try Self.asSeededBefore(ModelContext(try OvationSchema.container(at: file)))
 
-        let reopened = try OvationSchema.container(at: file)
-        #expect(try ServiceTypeSeed.seedIfEmpty(reopened) == 4)
+            let reopened = try OvationSchema.container(at: file)
+            #expect(try ServiceTypeSeed.seedIfEmpty(reopened) == 4)
 
-        let again = try OvationSchema.container(at: file)
-        #expect(Set(try Self.types(ModelContext(again)).map(\.role))
-                == [.hourlyPhotography, .printSale, .licensing, .photographyExtra])
+            let again = try OvationSchema.container(at: file)
+            #expect(Set(try Self.types(ModelContext(again)).map(\.role))
+                    == [.hourlyPhotography, .printSale, .licensing, .photographyExtra])
+        }
     }
 
     @Test("a RETIRED type still counts as present, so retiring them all is not undone")

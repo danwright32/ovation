@@ -605,7 +605,7 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
         case .photographyTakesHours:
             return "Photography is charged by the hour, so it needs hours and a rate."
         case .rateBelowZero:
-            return "A rate cannot be below zero, so nothing was added."
+            return "A rate cannot be below zero, so nothing was saved."
         case .hoursComeFromTheShoot:
             return "This line's hours are worked out from the shoot's start and end times, so they change when those times do."
         case .flatChargeTakesNoHours:

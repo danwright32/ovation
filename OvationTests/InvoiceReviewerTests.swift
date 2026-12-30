@@ -451,6 +451,7 @@ struct InvoiceReviewerTests {
         let letters = (page.string ?? "").uppercased().filter { !$0.isWhitespace }
         #expect(!letters.contains("PAIDINFULL"))
         #expect(letters.contains("AMOUNTDUE"))
+        #expect(try review.presenter.rendered().figures.owed == .zero)
         #expect(review.message.contains("Your invoice is attached.\n\n"), "the message reads: \(review.message)")
         #expect(!review.message.contains("$"))
     }

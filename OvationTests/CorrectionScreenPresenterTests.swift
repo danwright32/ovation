@@ -87,12 +87,12 @@ struct CorrectionScreenPresenterTests {
 
         /// The screen as the app reads it: from the store, through a context of its
         /// own, on `today`.
-        func screen() throws -> InvoiceScreenPresenter {
+        func screen(serviceTypes: [ServiceType] = []) throws -> InvoiceScreenPresenter {
             let wanted = id
             let read = try #require(try ModelContext(container).fetch(FetchDescriptor<Invoice>())
                 .first { $0.persistentModelID == wanted })
             return InvoiceScreenPresenter(invoice: read, footer: .fixed, launch: .beforeAnyFixture,
-                                          today: today, documentsRoot: nil)
+                                          today: today, serviceTypes: serviceTypes, documentsRoot: nil)
         }
 
         /// The correction the design draws: the shoot ends at 9:00 PM.
@@ -233,6 +233,37 @@ struct CorrectionScreenPresenterTests {
         #expect(retouching.amount == "100.00")
         #expect(lines.first { $0.describes == "Gallery prints" }?.changes?.hourly == nil,
                 "a flat line was given hours to change")
+    }
+
+    @Test("Change offers a line only the types it can be charged as, and always the one it has")
+    func changeOffersOnlyTheTypesTheLineCanTake() async throws {
+        let world = try World()
+        let types = [ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil),
+                     ServiceType(name: "Print sale", role: .printSale, defaultUnitAmount: nil),
+                     ServiceType(name: "Rush turnaround", role: .photographyExtra, defaultUnitAmount: nil),
+                     ServiceType(name: "Album design", role: .ordinary, defaultUnitAmount: nil)]
+        for type in types { world.context.insert(type) }
+        func add(_ line: LineItem, as type: ServiceType?) {
+            line.serviceType = type
+            world.invoice.add(line)
+        }
+        let (two, rate) = (Hours(whole: 2), Money(dollars: 75))
+        add(.hourly(hours: two, at: rate, describedAs: "Editing"), as: nil)
+        add(.hourly(hours: two, at: rate, describedAs: "Prints by the hour"), as: types[1])
+        add(.flat(rate, describedAs: "Rush"), as: types[2])
+        add(.flat(rate, describedAs: "Shoot at a flat amount"), as: types[0])
+        try world.context.save()
+        try await world.make(.open)
+
+        let screen = try world.screen(serviceTypes: types)
+        func offered(_ line: String) throws -> [String] {
+            try #require(screen.lines.first { $0.describes == line }?.changes).types.map(\.name)
+        }
+        #expect(try offered("Editing") == ["Photography", "Album design"])
+        #expect(try offered("Prints by the hour") == ["Photography", "Print sale", "Album design"])
+        #expect(try offered("Rush") == ["Print sale", "Rush turnaround", "Album design"])
+        #expect(try offered("Shoot at a flat amount")
+                == ["Photography", "Print sale", "Rush turnaround", "Album design"])
     }
 
     @Test("the hourly panel works its amount out from the hours and the rate typed, and from nothing it cannot read",

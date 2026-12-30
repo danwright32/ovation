@@ -135,6 +135,7 @@ enum SampleClientMessages {
 }
 
 @MainActor
+@Suite(.leavesNoWindow)
 struct ClientMessageFitTests {
 
     @Test("every message Ovation writes is shown whole before its box scrolls, beside either kind of scroll bar",

@@ -119,9 +119,10 @@ struct LineBeingAdded: Equatable {
         let typedHours = Self.trimmed(hours), typedRate = Self.trimmed(rate)
         guard !typedHours.isEmpty else { return nil }
         guard readableHours != nil else {
-            guard let read = Hundredths.read(hours), read > ShootDuration.cap.hundredths else {
+            guard let read = Hundredths.read(hours) else {
                 return "\"\(typedHours)\" is not a number of hours, so the review did not open."
             }
+            guard read > 0 else { return "Hours have to be more than zero, so the review did not open." }
             return "\"\(typedHours)\" is more than \(PDFText.hoursSaid(ShootDuration.cap)) hours, "
                 + "so the review did not open."
         }

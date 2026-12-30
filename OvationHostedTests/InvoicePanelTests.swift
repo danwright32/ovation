@@ -91,7 +91,7 @@ struct InvoicePanelTests {
                 asking: WhichSendAsking(which), pdf: { _ in .openPDF }, open: { _ in }))
         case .line:
             return AnyView(InvoiceScreenView.lineSheet(.init(line: UUID(), name: "Gallery prints", amount: ""),
-                                                types: [], change: { _ in }, close: close))
+                                                change: { _ in }, close: close))
         case .date:
             return AnyView(InvoiceScreenView.dateSheet(AnotherDatePanel(
                 due: "", example: try day("2026-11-12"), booked: [], refused: nil,

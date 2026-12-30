@@ -264,7 +264,7 @@ struct EditAndResendDesignScoreTests {
     private static func lineSheet(on presenter: InvoiceScreenPresenter, named name: String) throws -> some View {
         let line = try #require(presenter.lines.compactMap(\.changes).first { $0.name == name },
                                 "the correction has no \(name) line to change")
-        return InvoiceScreenView.lineSheet(line, types: presenter.serviceTypes, change: { _ in }, close: {})
+        return InvoiceScreenView.lineSheet(line, change: { _ in }, close: {})
     }
 
     static let hourlyLine = "Editing"

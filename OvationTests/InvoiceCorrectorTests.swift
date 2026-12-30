@@ -357,6 +357,87 @@ struct InvoiceCorrectorTests {
         #expect(line.hours == ShootDuration.cap)
     }
 
+    @Test("a written line's rate is never changed to below zero, and a flat amount still may be")
+    func aRateIsNotChangedToBelowZero() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 75), describedAs: "Editing"))
+        try world.save()
+        let id = invoice.persistentModelID
+        try await world.corrector().make(.open, on: id, day: World.today)
+        let sent = try world.reread(invoice).charges
+        let editing = try #require(sent.lines.last)
+        let gallery = try #require(sent.lines.first { $0.summary == "Gallery prints" })
+
+        await #expect(throws: InvoiceChargesRefusal.rateBelowZero) {
+            try await world.corrector().make(.hourlyLine(editing.id, type: nil, hours: Hours(whole: 2),
+                                                         rate: Money(dollars: -75)), on: id, day: World.today)
+        }
+        #expect(try #require(try world.reread(invoice).correction).charges == sent)
+        #expect(InvoiceChargesRefusal.rateBelowZero.sentence
+            == "A rate cannot be below zero, so nothing was saved.")
+
+        try await world.corrector().make(.hourlyLine(editing.id, type: nil, hours: Hours(whole: 2), rate: .zero),
+                                         on: id, day: World.today)
+        try await world.corrector().make(.line(gallery.id, type: nil, amount: Money(dollars: -20)),
+                                         on: id, day: World.today)
+        let held = try #require(try world.reread(invoice).correction).charges
+        #expect(held.lines.last?.unitAmount == .zero)
+        #expect(held.lines.first { $0.id == gallery.id }?.unitAmount == Money(dollars: -20))
+    }
+
+    @Test("a line charged by its hours is never made one of the starting flat charges",
+          arguments: [ServiceRole.printSale, .licensing, .photographyExtra])
+    func anHourlyLineIsNotMadeAFlatCharge(role: ServiceRole) async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 75), describedAs: "Editing"))
+        let flat = ServiceType(name: "Starting charge", role: role, defaultUnitAmount: nil)
+        world.context.insert(flat)
+        try world.save()
+        let id = invoice.persistentModelID
+        try await world.corrector().make(.open, on: id, day: World.today)
+        let sent = try world.reread(invoice).charges
+        let editing = try #require(sent.lines.last)
+
+        await #expect(throws: InvoiceChargesRefusal.flatChargeTakesNoHours) {
+            try await world.corrector().make(.hourlyLine(editing.id, type: flat.persistentModelID,
+                                                         hours: Hours(whole: 2), rate: Money(dollars: 75)),
+                                             on: id, day: World.today)
+        }
+        #expect(try #require(try world.reread(invoice).correction).charges == sent)
+    }
+
+    @Test("a line keeps the type it is charged as, whatever that type is, while its figures change")
+    func aLineKeepsItsOwnType() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        let photography = ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil)
+        let print = ServiceType(name: "Print sale", role: .printSale, defaultUnitAmount: nil)
+        for type in [photography, print] { world.context.insert(type) }
+        let flat = LineItem.flat(Money(dollars: 400), describedAs: "Photography")
+        flat.serviceType = photography
+        invoice.add(flat)
+        let hourly = LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 75), describedAs: "Print sale")
+        hourly.serviceType = print
+        invoice.add(hourly)
+        try world.save()
+        let id = invoice.persistentModelID
+        try await world.corrector().make(.open, on: id, day: World.today)
+        let lines = try world.reread(invoice).charges.lines.suffix(2)
+        let (first, second) = (try #require(lines.first), try #require(lines.last))
+
+        try await world.corrector().make(.line(first.id, type: photography.persistentModelID,
+                                               amount: Money(dollars: 300)), on: id, day: World.today)
+        try await world.corrector().make(.hourlyLine(second.id, type: print.persistentModelID,
+                                                     hours: Hours(whole: 1), rate: Money(dollars: 75)),
+                                         on: id, day: World.today)
+
+        let held = try #require(try world.reread(invoice).correction).charges.lines.suffix(2)
+        #expect(held.first?.unitAmount == Money(dollars: 300))
+        #expect(held.last?.hours == Hours(whole: 1))
+    }
+
     // MARK: discarding
 
     @Test("discarding removes the correction and its rows, and the invoice stays as the client has it")

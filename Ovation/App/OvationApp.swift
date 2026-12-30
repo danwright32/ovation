@@ -327,6 +327,7 @@ struct OvationApp: App {
                         runningVersion: OvationSchema.versionedSchema.versionIdentifier)
                 },
                 seed: { try ServiceTypeSeed.seedIfEmpty($0) },
+                countServiceTypes: { try ServiceTypeSeed.count(in: $0) },
                 // ovation#116. Written after the open that established it, so the
                 // next launch can refuse a downgrade before opening anything.
                 recordVersion: {

@@ -20,8 +20,6 @@ struct CorrectionLinePanel: View {
 
     /// The line as the panel opened on it.
     let line: InvoiceScreenPresenter.LineChange
-    /// The types the line may be charged as.
-    let types: [InvoiceScreenPresenter.ServiceChoice]
     /// Why the last change asked for here was not made, said rather than swallowed.
     let refused: String?
     /// Save: the type chosen, or nil to leave what it is charged as alone, and what
@@ -42,13 +40,11 @@ struct CorrectionLinePanel: View {
     /// ViewInspector's way into the hosted panel, so a test can type into it (L442).
     let inspection = Inspection<Self>()
 
-    init(line: InvoiceScreenPresenter.LineChange, types: [InvoiceScreenPresenter.ServiceChoice],
-         refused: String? = nil,
+    init(line: InvoiceScreenPresenter.LineChange, refused: String? = nil,
          save: @escaping (PersistentIdentifier?, LinePrice) -> Void,
          remove: @escaping () -> Void, close: @escaping () -> Void,
          edited: @escaping () -> Void = {}) {
         self.line = line
-        self.types = types
         self.refused = refused
         self.save = save
         self.remove = remove
@@ -80,11 +76,11 @@ struct CorrectionLinePanel: View {
                 .accessibilityAddTraits(.isHeader)
             label("Type")
             TypeChooser(chosen: chosen?.name ?? line.name, listIsOpen: $listIsOpen,
-                        types: InvoiceScreenView.typeRows(for: types),
+                        types: InvoiceScreenView.typeRows(for: line.types),
                         choose: { row in
                             // FOUND BACK BY THE ROW'S OWN IDENTITY, and a row naming no
                             // type on offer chooses nothing rather than the nearest.
-                            if let type = types.first(where: { $0.name == row.id }) { chosen = type }
+                            if let type = line.types.first(where: { $0.name == row.id }) { chosen = type }
                             listIsOpen = false
                         })
                 .padding(.bottom, 12)

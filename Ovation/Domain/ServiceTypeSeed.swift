@@ -89,6 +89,10 @@ enum ServiceTypeSeed {
         }
     }
 
+    static func count(in container: ModelContainer) throws -> Int {
+        try container.reading { try $0.fetchCount(FetchDescriptor<ServiceType>()) }
+    }
+
     private static let addedSince: Set<ServiceRole> = [.printSale, .licensing]
 
     private static func topUp(_ held: [ServiceType], in context: ModelContext) -> Int {

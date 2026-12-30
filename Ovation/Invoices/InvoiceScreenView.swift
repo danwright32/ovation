@@ -364,7 +364,7 @@ struct InvoiceScreenView: View {
                     .onChange(of: typedName) { _, _ in drop(\.newType) }
                     .onChange(of: typedUsual) { _, _ in drop(\.newType) }
             } else if let line = lineBeingChanged, let change = changeTheLines {
-                Self.lineSheet(line, types: presenter.serviceTypes, refused: waiting.line.refused,
+                Self.lineSheet(line, refused: waiting.line.refused,
                                change: change, close: cancelTheLine,
                                edited: { drop(\.line) })
             } else if let day = shootDayBeingChanged, let change = changeTheLines {
@@ -572,14 +572,13 @@ struct InvoiceScreenView: View {
     }
 
     static func lineSheet(_ line: InvoiceScreenPresenter.LineChange,
-                          types: [InvoiceScreenPresenter.ServiceChoice],
                           refused: String? = nil,
                           change: @escaping (CorrectionChange) -> Void,
                           close: @escaping () -> Void,
                           edited: @escaping () -> Void = {}) -> some View {
         InvoicePanel(.asking, escape: close) {
             CorrectionLinePanel(
-                line: line, types: types, refused: refused,
+                line: line, refused: refused,
                 save: { type, priced in
                     switch priced {
                     case .amount(let amount):

@@ -62,12 +62,14 @@ final class InvoiceScreenPresenter {
         /// Its hours and rate where it is charged by its own hours, which its panel
         /// changes in place of the amount (ovation#995, PRD 11k). Nil on a flat line.
         let hourly: Hourly?
+        let types: [ServiceChoice]
 
-        init(line: UUID, name: String, amount: String, hourly: Hourly? = nil) {
+        init(line: UUID, name: String, amount: String, hourly: Hourly? = nil, types: [ServiceChoice] = []) {
             self.line = line
             self.name = name
             self.amount = amount
             self.hourly = hourly
+            self.types = types
         }
 
         struct Hourly: Equatable {
@@ -634,12 +636,13 @@ final class InvoiceScreenPresenter {
         // RETIRED RATHER THAN DELETED (PRD 5.30), so a retired type is still in
         // the store and is kept out here rather than found not to be there.
         let invoiceRate = invoice.hourlyRate > .zero ? invoice.hourlyRate : Pricing.standardHourlyRate
-        self.serviceTypes = ServiceType.inPickerOrder((serviceTypes ?? []).filter { $0.retiredOn == nil })
-            .map {
-                ServiceChoice(id: $0.persistentModelID, name: $0.name,
-                              usually: $0.defaultUnitAmount ?? ($0.role.isByTheHour ? invoiceRate : nil),
-                              isByTheHour: $0.role.isByTheHour)
-            }
+        let active = ServiceType.inPickerOrder((serviceTypes ?? []).filter { $0.retiredOn == nil })
+        func choice(_ type: ServiceType) -> ServiceChoice {
+            ServiceChoice(id: type.persistentModelID, name: type.name,
+                          usually: type.defaultUnitAmount ?? (type.role.isByTheHour ? invoiceRate : nil),
+                          isByTheHour: type.role.isByTheHour)
+        }
+        self.serviceTypes = active.map(choice)
         // Bound first rather than read as `invoice.client?.member`: that form trips a
         // compiler fault that depends on how files are batched (ovation#497).
         let invoiceClient = invoice.client
@@ -660,12 +663,14 @@ final class InvoiceScreenPresenter {
             // The figure's formatter writes no sign, and a field that dropped one
             // would turn an amount taken off into a charge on Save.
             func typed(_ money: Money) -> String { (money < .zero ? "-" : "") + PDFText.amount(money) }
+            let types = active.filter { line.refusal(chargedAs: $0) == nil }.map(choice)
             guard let hours = line.hours else {
-                return LineChange(line: line.id, name: line.summary, amount: typed(line.unitAmount))
+                return LineChange(line: line.id, name: line.summary, amount: typed(line.unitAmount), types: types)
             }
             return LineChange(line: line.id, name: line.summary,
                               amount: typed(drawn.charges.amount(of: line)),
-                              hourly: .init(hours: PDFText.hoursSaid(hours), rate: typed(line.unitAmount)))
+                              hourly: .init(hours: PDFText.hoursSaid(hours), rate: typed(line.unitAmount)),
+                              types: types)
         }
         // WHAT THE CLIENT HAS, asked of the invoice whether or not a correction
         // waits, because the band's action sends that version.

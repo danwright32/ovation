@@ -1096,7 +1096,7 @@ struct CorrectionScreenTests {
                                             documentsRoot: nil)
         let line = try #require(screen.lines.compactMap(\.changes).first { $0.name == name })
         return CorrectionLinePanel(
-            line: line, types: screen.serviceTypes, refused: refused,
+            line: line, refused: refused,
             save: { type, priced in
                 asked.saved.append(type)
                 switch priced {
@@ -1313,7 +1313,7 @@ struct CorrectionScreenTests {
         try OffscreenShot.capture(
             ZStack {
                 screen()
-                InvoiceScreenView.lineSheet(line, types: presenter.serviceTypes, change: { _ in }, close: {})
+                InvoiceScreenView.lineSheet(line, change: { _ in }, close: {})
             }, size: window, scheme: .light, to: directory.appending(path: "correction-line-panel.png"))
         written += 1
         try OffscreenShot.capture(

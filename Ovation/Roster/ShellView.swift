@@ -69,8 +69,8 @@ struct ShellView: View {
     /// the one question this screen asks about the client rather than the
     /// invoice. Nil where this launch has no store to write to.
     var writeTaxStatus: ((PersistentIdentifier, TaxStatus) async -> String?)?
-    /// ovation#457, PRD 5.4. Adding a line of a chosen type at a typed amount,
-    /// and making a service type from inside the invoice. Nil where this launch
+    /// ovation#457, PRD 5.4. Adding a line of a chosen type at a typed amount, or at
+    /// typed hours and a rate, and making a service type from inside the invoice. Nil where this launch
     /// has no store to write to.
     var writeLine: ((PersistentIdentifier, PersistentIdentifier, LinePrice) async -> String?)?
     var writeServiceType: ((String, Money?) async -> String?)?

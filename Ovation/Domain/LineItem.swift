@@ -176,6 +176,14 @@ enum LinePrice: Equatable, Sendable {
     }
 }
 
+extension InvoiceCharges.Line {
+    func refusal(chargedAs type: ServiceType) -> InvoiceChargesRefusal? {
+        if type.id == serviceTypeID { return nil }
+        if isFlat { return type.role.isByTheHour ? .photographyTakesHours : nil }
+        return type.role.isByTheHour || type.role == .ordinary ? nil : .flatChargeTakesNoHours
+    }
+}
+
 extension OvationSchemaV23 {
     @Model
     final class ServiceType {

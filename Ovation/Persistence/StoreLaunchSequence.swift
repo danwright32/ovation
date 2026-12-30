@@ -83,9 +83,11 @@ struct StoreLaunchSequence {
     let openContainer: @Sendable (URL) throws -> ModelContainer
     let identify: @Sendable (URL) -> StoreSchemaGuard.Verdict
     /// ovation#107. Puts PRD 5.4's starting service types into a store that has
-    /// none, and answers how many it wrote. Injected like every other step, so a
+    /// none, or adds what the list has gained to one that has some, and answers how
+    /// many types it wrote or changed. Injected like every other step, so a
     /// test can make it fail without damaging anything (L196).
     let seed: @Sendable (ModelContainer) throws -> Int
+    let countServiceTypes: @Sendable (ModelContainer) throws -> Int
     /// ovation#116. Records the schema version that has just opened the store,
     /// beside it, so the next launch can refuse a downgrade before opening
     /// anything. Injected like every other step.
@@ -461,18 +463,32 @@ struct StoreLaunchSequence {
         do {
             onStep?(.seeding)
             _ = try seed(container)
+            for standing in problems.open where Self.clearedByASeed.contains(standing.kind) {
+                _ = problems.resolve(standing.id, because: "a later launch wrote the service types", now: now)
+            }
         } catch {
-            let holdsTypes = ((try? ModelContext(container).fetchCount(FetchDescriptor<ServiceType>())) ?? 0) > 0
-            _ = problems.raise(
-                kind: holdsTypes ? .laterServiceTypesNotAdded : .startingDataNotSeeded, subject: storeURL.path,
-                sentence: holdsTypes
-                    ? "Ovation could not add Print sale and Licensing to its service types: "
-                        + "\(error.localizedDescription). It opened anyway, and the types that were "
-                        + "there before are still there. It tries again the next time it opens."
-                    : "Ovation could not write its starting service type list into a new "
-                        + "store: \(error.localizedDescription). It opened anyway, and the service "
-                        + "type picker on a new invoice will be empty until a type is added.",
-                now: now, ifOpenAndRead: .showAgain)
+            let kind: ProblemKind
+            let sentence: String
+            switch try? countServiceTypes(container) {
+            case nil:
+                kind = .laterServiceTypesNotAdded
+                sentence = "Ovation could not add its starting service types: "
+                    + "\(error.localizedDescription). It opened anyway, and could not check which types "
+                    + "it already has, so some may be missing from the list on an invoice. It tries "
+                    + "again the next time it opens."
+            case 0?:
+                kind = .startingDataNotSeeded
+                sentence = "Ovation could not write its starting service type list into a new "
+                    + "store: \(error.localizedDescription). It opened anyway, and the service "
+                    + "type picker on a new invoice will be empty until a type is added."
+            case _?:
+                kind = .laterServiceTypesNotAdded
+                sentence = "Ovation could not add Print sale and Licensing to its service types: "
+                    + "\(error.localizedDescription). It opened anyway, and the types that were "
+                    + "there before are still there. It tries again the next time it opens."
+            }
+            _ = problems.raise(kind: kind, subject: storeURL.path, sentence: sentence,
+                               now: now, ifOpenAndRead: .showAgain)
         }
 
         // 7. BRING THE CLIENT ROSTER ACROSS (ovation#208).
@@ -589,6 +605,8 @@ struct StoreLaunchSequence {
         .foreignStore, .storeIsNotADatabase, .unreadableStore, .unidentifiableStore,
         .storeFromANewerVersion, .storeVersionUnreadable,
     ]
+
+    static let clearedByASeed: Set<ProblemKind> = [.startingDataNotSeeded, .laterServiceTypesNotAdded]
 
     /// The kinds a backup TAKEN has disproved (ovation#503), beside the no folder
     /// notice, which was already cleared the same way.

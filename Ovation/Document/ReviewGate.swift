@@ -99,7 +99,8 @@ enum ReviewGate {
     ///   - the date of the work not given and the photography hours not typed,
     ///     which wait on a draft made from scratch, where no shoot stands behind the
     ///     invoice and so no figure's place exists to say them in. The screen's head
-    ///     says them itself, as the words that set them;
+    ///     says the date itself, as the words that set it, and the hours are typed in
+    ///     the line's row;
     ///   - the discount, the total and the empty invoice, which are about money
     ///     already typed or not yet charged;
     ///   - the footer's lines and the launch day's, which are settings and stop

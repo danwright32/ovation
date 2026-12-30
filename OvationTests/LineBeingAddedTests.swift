@@ -66,8 +66,8 @@ struct LineBeingAddedTests {
 
     @Test("hours or a rate that cannot be charged write nothing, work nothing out and hold the review with what is wrong", arguments: [
         ("two", "$250.00", "\"two\" is not a number of hours, so the review did not open."),
-        ("0", "$250.00", "\"0\" is not a number of hours, so the review did not open."),
-        ("-2", "$250.00", "\"-2\" is not a number of hours, so the review did not open."),
+        ("0", "$250.00", "Hours have to be more than zero, so the review did not open."),
+        ("-2", "$250.00", "Hours have to be more than zero, so the review did not open."),
         ("12.01", "$250.00", "\"12.01\" is more than 12 hours, so the review did not open."),
         ("2", "", "The line being added has no rate yet, so the review did not open."),
         ("2", "lots", "\"lots\" is not a rate, so the review did not open."),

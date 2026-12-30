@@ -1404,8 +1404,7 @@ struct StoreLaunchSequenceTests {
     @Test("a store that refuses at IDENTIFY is never seeded")
     func arefusedLaunchSeedsNothing() async throws {
         // Seeding is a WRITE, and the whole reason identify comes first is that
-        // every later step writes. A foreign file must not gain three service
-        // types.
+        // every later step writes. A foreign file must not gain any service types.
         let world = try World(foreignStore: true)
 
         _ = await world.sequence.run(now: world.instant)
@@ -1450,6 +1449,51 @@ struct StoreLaunchSequenceTests {
         #expect(problem.sentence.contains("could not add Print sale and Licensing to its service types"))
         #expect(problem.sentence.contains("It opened anyway, and the types that were there before are still there."))
         #expect(!problem.sentence.contains("empty"))
+    }
+
+    private final class FailsOnce: @unchecked Sendable {
+        private var hasFailed = false
+        func run() throws {
+            if hasFailed { return }
+            hasFailed = true
+            throw SeedFailure.refused
+        }
+    }
+
+    @Test("a launch that writes the service types clears what an earlier launch said about not writing them",
+          arguments: [(0, ProblemKind.startingDataNotSeeded), (3, .laterServiceTypesNotAdded)])
+    func aLaterSeedClearsTheProblem(held: Int, kind: ProblemKind) async throws {
+        let seed = FailsOnce()
+        let world = try World(seed: { container in
+            try seed.run()
+            return try ServiceTypeSeed.seedIfEmpty(container)
+        }, countServiceTypes: { _ in held })
+
+        _ = await world.sequence.run(now: world.instant)
+        try #require(world.store.open.map(\.kind) == [kind])
+        try #require(await world.waitUntilTheStoreIsLetGo() == .checkpointed)
+
+        let second = await world.sequence.run(now: world.instant.addingTimeInterval(86_400))
+
+        #expect(second == .opened)
+        #expect(world.store.open.isEmpty)
+        #expect(world.store.all.first { $0.kind == kind }?.resolvedAt != nil)
+    }
+
+    @Test("a seed that failed on a store whose types cannot be counted does not say whether there are any")
+    func aFailedSeedOnAStoreThatCannotBeCounted() async throws {
+        let world = try World(seed: { _ in throw SeedFailure.refused },
+                              countServiceTypes: { _ in throw SeedFailure.refused })
+
+        let outcome = await world.sequence.run(now: world.instant)
+
+        #expect(outcome == .opened)
+        let problem = try #require(world.store.open.first)
+        #expect(world.store.open.count == 1)
+        #expect(problem.kind == .laterServiceTypesNotAdded)
+        #expect(problem.sentence.hasPrefix("Ovation could not add its starting service types: "))
+        #expect(problem.sentence.hasSuffix(". It opened anyway, and could not check which types it already has, "
+            + "so some may be missing from the list on an invoice. It tries again the next time it opens."))
     }
 
     @Test("a launch that seeded nothing raises nothing, because that is the ordinary case")
@@ -1500,6 +1544,7 @@ struct StoreLaunchSequenceTests {
              reverify: (@Sendable (Date) -> BackupService.Reverification)? = nil,
              recheck: (@Sendable (Date, [String]) -> [BackupService.Reverification])? = nil,
              seed: (@Sendable (ModelContainer) throws -> Int)? = nil,
+             countServiceTypes: (@Sendable (ModelContainer) throws -> Int)? = nil,
              recordVersion: (@Sendable (URL) throws -> Void)? = nil,
              exportNotices: (@Sendable (ModelContainer, Date) -> [ExportNotice])? = nil,
              importClients: (@Sendable (ModelContainer) -> [ClientImportNotice])? = nil) throws {
@@ -1595,6 +1640,10 @@ struct StoreLaunchSequenceTests {
                     recorder.record("seed")
                     if let seed { return try seed(container) }
                     return try ServiceTypeSeed.seedIfEmpty(container)
+                },
+                countServiceTypes: { container in
+                    if let countServiceTypes { return try countServiceTypes(container) }
+                    return try ServiceTypeSeed.count(in: container)
                 },
                 recordVersion: { url in
                     recorder.record("version")
