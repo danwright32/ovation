@@ -37,25 +37,31 @@ struct TypedTimeThenReviewTests {
         let window: NSWindow
         var id: PersistentIdentifier { invoice.persistentModelID }
 
-        init(sent: Bool, ended: Bool = true, discount: Discount? = nil) async throws {
+        init(sent: Bool, ended: Bool = true, discount: Discount? = nil, byHand: Bool = false) async throws {
             let container = try OvationSchema.container(inMemory: true)
             let context = ModelContext(container)
             let client = Client(name: "Cedar Hill Youth Orchestra", taxStatus: .notExempt)
             client.setEmail("office@cedarhillyo.example")
             context.insert(client)
-            let invoice = Invoice(client: client, kind: .photography, invoiceDate: today,
-                                  hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
+            let invoice = byHand
+                ? Invoice.draft(for: client, kind: .fromScratchBeforeItHasALine, workDay: today,
+                                at: Money(dollars: 250), createdOn: today)
+                : Invoice(client: client, kind: .photography, invoiceDate: today,
+                          hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, createdOn: nil)
             invoice.dueDate = .stamping(noon.addingTimeInterval(14 * 86_400))
             context.insert(invoice)
-            let shoot = Shoot(name: "Autumn Evensong", when: .dayOnly(today), venue: "St Anne's")
-            shoot.shotFrom = ClockTime("19:00")
-            shoot.shotUntil = ended ? ClockTime("20:00") : nil
-            invoice.add(shoot)
-            let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
-                                       describedAs: "Photography", for: shoot)
-            if !ended { line.hours = nil }
-            invoice.add(line)
+            if !byHand {
+                let shoot = Shoot(name: "Autumn Evensong", when: .dayOnly(today), venue: "St Anne's")
+                shoot.shotFrom = ClockTime("19:00")
+                shoot.shotUntil = ended ? ClockTime("20:00") : nil
+                invoice.add(shoot)
+                let line = LineItem.hourly(hours: Hours(whole: 1), at: Money(dollars: 250),
+                                           describedAs: "Photography", for: shoot)
+                if !ended { line.hours = nil }
+                invoice.add(line)
+            }
             invoice.discount = discount
+            context.insert(ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil))
             context.insert(ServiceType(name: "Rush turnaround", role: .ordinary,
                                        defaultUnitAmount: Money(dollars: 150)))
             if sent {
@@ -99,11 +105,11 @@ struct TypedTimeThenReviewTests {
                         }
                     }
                 },
-                writeLine: { invoice, type, amount in
+                writeLine: { invoice, type, price in
                     await times.answered {
                         do {
                             try await InvoiceLineWriter(modelContainer: container)
-                                .addLine(ofType: type, amount: amount, to: invoice, on: today,
+                                .addLine(ofType: type, price: price, to: invoice, on: today,
                                          foundNotRecorded: { _, _ in nil })
                             return nil
                         } catch {
@@ -150,7 +156,7 @@ struct TypedTimeThenReviewTests {
                 quitting: quitting)
             shell = try root.inspect().find(ShellView.self).actualView()
             window = RealClick.host(shell, size: size)
-            try await open(offering: sent ? 0 : ended ? 2 : 1)
+            try await open(offering: sent || byHand ? 0 : ended ? 2 : 1)
         }
 
         private func open(offering count: Int) async throws {

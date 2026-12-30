@@ -727,7 +727,7 @@ struct CorrectionScreenTests {
 
         #expect(added.presenter?.lines.last?.describes == "Framed prints")
         #expect(added.presenter?.lines.last?.amount == "90.00")
-        #expect(heard.changes == [.open, .dueDate(later), .addLine(type: prints, amount: Money(dollars: 90))])
+        #expect(heard.changes == [.open, .dueDate(later), .addLine(type: prints, price: .amount(Money(dollars: 90)))])
         let stored = try world.stored()
         #expect(stored.dueDate?.dayKey == "2026-09-12")
         #expect(stored.lineItems.count == 3)

@@ -202,7 +202,7 @@ struct WritersReachTheScreenTests {
             ("answerTax", "writeTaxStatus",
              screen.answerTax.map { answer in { answer(draft.client.persistentModelID, .exempt) } }),
             ("addLine", "writeLine",
-             screen.addLine.map { add in { add(draft.type.persistentModelID, Money(dollars: 150)) } }),
+             screen.addLine.map { add in { add(draft.type.persistentModelID, .amount(Money(dollars: 150))) } }),
             ("createType", "writeServiceType", screen.createType.map { make in { make("Travel", nil) } }),
             ("setDiscount", "writeDiscount",
              screen.setDiscount.map { set in { set(InvoiceEditCommand.whatItAdds) } }),
@@ -221,7 +221,7 @@ struct WritersReachTheScreenTests {
                         screen.heldMoney.map { held in { held.remove(invoice) } }))
         // ovation#914. A choice made in the head of a draft made from scratch.
         presses.append(("changeFromScratch", "writeFromScratch",
-                        screen.changeFromScratch.map { change in { change(.kind(.printSale)) } }))
+                        screen.changeFromScratch.map { change in { change(.workDay(Self.today)) } }))
         presses.append(("Edit menu: add a discount", "writeDiscount",
                         edits.addDiscount.map { add in { add(invoice, InvoiceEditCommand.whatItAdds) } }))
         presses.append(("Edit menu: apply the referral credit", "writeReferralCredit",
@@ -1375,7 +1375,7 @@ struct WritersReachTheScreenTests {
         let answerTax = try #require(screen.answerTax)
         answerTax(draft.client.persistentModelID, .exempt)
         let addLine = try #require(screen.addLine)
-        addLine(draft.type.persistentModelID, Money(dollars: 150))
+        addLine(draft.type.persistentModelID, .amount(Money(dollars: 150)))
         let setDiscount = try #require(screen.setDiscount)
         setDiscount(InvoiceEditCommand.whatItAdds)
         try #require(try await Self.eventually(in: shell) {

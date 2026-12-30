@@ -6,17 +6,15 @@
 // docstring turns into a decision nobody revisits (L29, L346). It comes back
 // here, with the launch sequence that calls it, and not before.
 //
-// SEEDING RUNS ON AN EMPTY STORE AND NEVER AGAIN, and that is the part worth
-// getting right rather than the list. The NAME of a type is Dan's, and PRD 5.4
-// lets him rename one from inside an invoice. A seeder that ran on every launch
-// would undo that rename with no symptom except the name reverting.
+// THE WHOLE LIST GOES INTO AN EMPTY STORE AND NEVER AGAIN, and that is the part
+// worth getting right rather than the list. The NAME of a type is Dan's, and PRD 5.4
+// lets him rename one from inside an invoice. A seeder that put the list back on
+// every launch would undo that rename with no symptom except the name reverting.
 //
-// THE CONDITION IS "NO SERVICE TYPE AT ALL", not "these three are missing". A
-// store Dan has already shaped is his, and seeding into it would put back rows
-// he retired or add ones he never wanted. A RETIRED type still counts as
-// present, which is the case that makes the distinction real: PRD 5.30 retires
-// rather than deletes, so retiring all three leaves three rows, and a condition
-// written as "no ACTIVE type" would put back exactly what he had just retired.
+// A STORE HE HAS ALREADY SHAPED GETS ONLY WHAT THE LIST GAINED LATER, Print sale and
+// Licensing (ovation#1266), once each: a type already under that name, his own or a
+// RETIRED one, is kept and told what it is, and one he renamed or retired is found
+// by its role, so nothing is put back or doubled.
 //
 // IT IS ONE SAVE. Saving per type and failing halfway would leave rows in the
 // store, so the next launch would find the store non empty and never seed the
@@ -44,33 +42,69 @@ extension ServiceType {
     static func startingList() -> [ServiceType] {
         [
             ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil),
-            ServiceType(name: "Rush turnaround", role: .ordinary, defaultUnitAmount: nil),
-            ServiceType(name: "Preview images", role: .ordinary, defaultUnitAmount: nil),
+            ServiceType(name: "Print sale", role: .printSale, defaultUnitAmount: nil),
+            ServiceType(name: "Licensing", role: .licensing, defaultUnitAmount: nil),
+            ServiceType(name: "Rush turnaround", role: .photographyExtra, defaultUnitAmount: nil),
+            ServiceType(name: "Preview images", role: .photographyExtra, defaultUnitAmount: nil),
         ]
+    }
+
+    private static let startingNames = startingList().map(\.name)
+
+    static func inPickerOrder(_ types: [ServiceType]) -> [ServiceType] {
+        func place(_ type: ServiceType) -> Int {
+            startingNames.firstIndex { $0.caseInsensitiveCompare(type.name) == .orderedSame } ?? startingNames.count
+        }
+        return types.sorted {
+            let (first, second) = (place($0), place($1))
+            guard first == second else { return first < second }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
     }
 }
 
 enum ServiceTypeSeed {
 
-    /// Puts the starting list into a store that holds no service type at all.
+    /// Puts the starting list into a store that holds no service type at all, and
+    /// into any other only what the list gained since that store was seeded.
     ///
-    /// Returns how many were inserted, which is 0 on every launch after the
-    /// first. The count is returned rather than a Bool so a caller can say what
-    /// happened: "seeded 3" and "already had some" are different facts, and a
-    /// seeder that reports nothing is one nobody can tell ran (L98).
+    /// Returns how many were written, which is 0 once a store has them. The count is
+    /// returned rather than a Bool so a caller can say what happened: "seeded 5" and
+    /// "already had some" are different facts, and a seeder that reports nothing is
+    /// one nobody can tell ran (L98).
     ///
     /// The write is made in a context of its own, so a seed whose save fails
     /// leaves nothing for a later save to store.
     @discardableResult
     static func seedIfEmpty(_ container: ModelContainer) throws -> Int {
         try container.saveUndoingOnFailure { written in
-            var anyAtAll = FetchDescriptor<ServiceType>()
-            anyAtAll.fetchLimit = 1
-            guard try written.fetch(anyAtAll).isEmpty else { return { 0 } }
-
-            let list = ServiceType.startingList()
-            for type in list { written.insert(type) }
-            return { list.count }
+            let held = try written.fetch(FetchDescriptor<ServiceType>())
+            guard !held.isEmpty else {
+                let list = ServiceType.startingList()
+                for type in list { written.insert(type) }
+                return { list.count }
+            }
+            let changed = topUp(held, in: written)
+            return { changed }
         }
+    }
+
+    private static let addedSince: Set<ServiceRole> = [.printSale, .licensing]
+
+    private static func topUp(_ held: [ServiceType], in context: ModelContext) -> Int {
+        var changed = 0
+        for starting in ServiceType.startingList() where !starting.role.isByTheHour {
+            let named = held.first { $0.name.caseInsensitiveCompare(starting.name) == .orderedSame }
+            if let named {
+                guard named.role == .ordinary else { continue }
+                named.role = starting.role
+            } else {
+                guard addedSince.contains(starting.role),
+                      !held.contains(where: { $0.role == starting.role }) else { continue }
+                context.insert(starting)
+            }
+            changed += 1
+        }
+        return changed
     }
 }

@@ -401,7 +401,7 @@ struct InvoiceCorrectorTests {
                                          on: id, day: World.today)
         try await world.corrector().make(.startTime(shoot: concert.id, halfPastSix),
                                          on: id, day: World.today)
-        try await world.corrector().make(.addLine(type: album.persistentModelID, amount: Money(dollars: 75)),
+        try await world.corrector().make(.addLine(type: album.persistentModelID, price: .amount(Money(dollars: 75))),
                                          on: id, day: World.today)
         try await world.corrector().make(.line(prints.id, type: nil, amount: Money(dollars: 80)),
                                          on: id, day: World.today)
@@ -437,6 +437,82 @@ struct InvoiceCorrectorTests {
         #expect(try world.reread(invoice).charges == sent)
     }
 
+    @Test("a correction takes a Photography line at its hours and rate, and refuses it at an amount")
+    func aCorrectionTakesAnHourlyLine() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        let photography = ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil)
+        world.context.insert(photography)
+        try world.save()
+        let id = invoice.persistentModelID
+        try await world.corrector().make(.open, on: id, day: World.today)
+        let two = Hours(whole: 2)
+
+        await #expect(throws: InvoiceChargesRefusal.photographyTakesHours) {
+            try await world.corrector().make(
+                .addLine(type: photography.persistentModelID, price: .amount(Money(dollars: 600))), on: id, day: World.today)
+        }
+        try await world.corrector().make(
+            .addLine(type: photography.persistentModelID, price: .hours(two, rate: Money(dollars: 300))),
+            on: id, day: World.today)
+
+        let held = try #require(try world.reread(invoice).correction).charges
+        let added = try #require(held.lines.last)
+        #expect(added.hours == two)
+        #expect(added.shootID == nil)
+        #expect(held.amount(of: added) == Money(dollars: 600))
+    }
+
+    @Test("what an invoice made by hand is for follows its lines through a correction, and a change that leaves the answer alone keeps what was sent")
+    func theKindFollowsTheLinesThroughACorrection() async throws {
+        let world = try World()
+        let client = Client(name: "Gallery Nine", taxStatus: .notExempt)
+        world.context.insert(client)
+        let print = ServiceType(name: "Print sale", role: .printSale, defaultUnitAmount: nil)
+        let photography = ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil)
+        let travel = world.serviceType("Travel", usually: 40)
+        for type in [print, photography] { world.context.insert(type) }
+        func sent(as kind: InvoiceKind, number: Int64, _ type: ServiceType) -> Invoice {
+            let made = Invoice.draft(for: client, kind: kind, workDay: World.today, at: Money(dollars: 250),
+                                     createdOn: World.today)
+            world.context.insert(made)
+            let line = LineItem.flat(Money(dollars: 400), describedAs: type.name)
+            line.serviceType = type
+            made.add(line)
+            made.number = number
+            made.recordSendState(.sent(route: .billedInQuickBooks, at: World.now))
+            return made
+        }
+        let prints = sent(as: .fromScratchBeforeItHasALine, number: 2_001, print)
+        try world.save()
+        #expect(prints.kind == .printSale)
+        let id = prints.persistentModelID
+
+        try await world.corrector().make(.open, on: id, day: World.today)
+        try await world.corrector().make(
+            .addLine(type: photography.persistentModelID, price: .hours(Hours(whole: 1), rate: Money(dollars: 250))),
+            on: id, day: World.today)
+        var held = try #require(try world.reread(prints).correction).charges
+        #expect(held.kind == .photography)
+        try await world.corrector().make(.removeLine(try #require(held.lines.last).id), on: id, day: World.today)
+        held = try #require(try world.reread(prints).correction).charges
+        #expect(held.kind == .printSale)
+        let first = try #require(held.lines.first)
+        try await world.corrector().make(.line(first.id, type: travel.persistentModelID, amount: Money(dollars: 40)),
+                                         on: id, day: World.today)
+        held = try #require(try world.reread(prints).correction).charges
+        #expect(held.kind == .other)
+
+        let chosenByHand = sent(as: .fromScratchBeforeItHasALine, number: 2_002, travel)
+        chosenByHand.kind = .licensing
+        try world.save()
+        let kept = chosenByHand.persistentModelID
+        try await world.corrector().make(.open, on: kept, day: World.today)
+        let line = try #require(try world.reread(chosenByHand).correction?.charges.lines.first)
+        try await world.corrector().make(.line(line.id, type: nil, amount: Money(dollars: 50)), on: kept, day: World.today)
+        #expect(try #require(try world.reread(chosenByHand).correction).charges.kind == .licensing)
+    }
+
     @Test("a line is not charged as a type that is retired or gone, and the correction is left as it was")
     func atypeThatCannotBeChargedIsRefused() async throws {
         let world = try World()
@@ -454,7 +530,7 @@ struct InvoiceCorrectorTests {
         let prints = try #require(before.lines.last)
 
         await #expect(throws: InvoiceLineRefusal.serviceTypeIsRetired) {
-            try await world.corrector().make(.addLine(type: retired.persistentModelID, amount: Money(dollars: 40)),
+            try await world.corrector().make(.addLine(type: retired.persistentModelID, price: .amount(Money(dollars: 40))),
                                              on: id, day: World.today)
         }
         await #expect(throws: InvoiceLineRefusal.serviceTypeIsRetired) {
@@ -462,7 +538,7 @@ struct InvoiceCorrectorTests {
                                              on: id, day: World.today)
         }
         await #expect(throws: InvoiceLineRefusal.noSuchServiceType) {
-            try await world.corrector().make(.addLine(type: goneID, amount: Money(dollars: 200)),
+            try await world.corrector().make(.addLine(type: goneID, price: .amount(Money(dollars: 200))),
                                              on: id, day: World.today)
         }
 

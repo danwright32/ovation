@@ -43,8 +43,25 @@ var WAITING_CASES = [
    "identical times read as a whole day, which is also over the cap"]
 ];
 
+var WAITING_BEFORE_THE_TIMES_CASES = [
+  /* has a shoot, is dated, has hours, expected reason, why */
+  [false, false, false, "work date", "a new invoice made by hand: the day comes first"],
+  [false, false, true, "work date", "and still does once its hours are typed"],
+  [false, true, false, "hours", "dated, so its hours are what is left"],
+  [false, true, true, null, "nothing left before the client's own questions"],
+  [true, false, false, "shoot date", "a booked shoot's day is the shoot's, not the work's"],
+  [true, true, false, null, "a booked shoot's hours come from its times, which the rule above asks for"]
+];
+
 function runWaitingTests() {
   var failures = [];
+  WAITING_BEFORE_THE_TIMES_CASES.forEach(function (c) {
+    var got = waitingOnBeforeTheTimes(c[0], c[1], c[2]);
+    var reason = got === null ? null : got.reason;
+    if (reason !== c[3]) {
+      failures.push(c[4] + ": reason " + JSON.stringify(reason) + ", expected " + JSON.stringify(c[3]));
+    }
+  });
   WAITING_CASES.forEach(function (c) {
     var got = waitingOnFor(c[0], c[1], c[2]);
     var reason = got === null ? null : got.reason;
@@ -98,5 +115,5 @@ function runWaitingTests() {
     if (!seen[r]) failures.push("the reason " + r + " has no case");
   });
 
-  return { ran: WAITING_CASES.length + 5, failures: failures };
+  return { ran: WAITING_CASES.length + WAITING_BEFORE_THE_TIMES_CASES.length + 5, failures: failures };
 }

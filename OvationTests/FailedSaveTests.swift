@@ -130,7 +130,7 @@ struct FailedSaveTests {
         context.insert(type)
         try context.save()
         let blank = try await FromScratchDrafter(modelContainer: container)
-            .draft(for: nil, kind: .printSale, workDay: try day("2026-11-10"), at: rate, on: .stamping(noon))
+            .draft(for: nil, workDay: try day("2026-11-10"), at: rate, on: .stamping(noon))
         return World(container: container, client: client.persistentModelID, draft: draft.persistentModelID,
                      shoot: shoot.persistentModelID, line: line.persistentModelID,
                      serviceType: type.persistentModelID, unsettled: unsettled.persistentModelID, blank: blank)
@@ -189,10 +189,10 @@ struct FailedSaveTests {
                 try await recorder.recordLooks(foundNothing: lost, couldNotTell: [], at: FailedSaveTests.noon)
             case .draftFromScratch:
                 _ = try await FromScratchDrafter(modelContainer: container)
-                    .draft(for: world.client, kind: .photography, workDay: nil, at: FailedSaveTests.rate,
+                    .draft(for: world.client, workDay: nil, at: FailedSaveTests.rate,
                            on: .stamping(FailedSaveTests.noon))
             case .draftChange:
-                try await FromScratchDrafter(modelContainer: container).apply(.kind(.licensing), to: world.blank)
+                try await FromScratchDrafter(modelContainer: container).apply(.workDay(.stamping(FailedSaveTests.noon)), to: world.blank)
             case .leaveBlankDraft:
                 _ = try await FromScratchDrafter(modelContainer: container).leave(world.blank)
             case .discardBlankDrafts:

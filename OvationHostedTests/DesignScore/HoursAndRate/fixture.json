@@ -1,0 +1,20 @@
+{
+  "client": "Cedar Hill Youth Orchestra",
+  "choose": "Change",
+  "state": "Draft",
+  "askDate": "Set the date of the work",
+  "date": "15 Jan 2027",
+  "askDue": "Set a date",
+  "due": "31 Jan 2027",
+  "waitsOnDate": "Waiting on the date of the work.",
+  "waitsOnHours": "Waiting on the hours.",
+  "hourly": "Photography",
+  "rate": "$250.00",
+  "typed": "2",
+  "written": {"name": "Photography", "change": true, "hours": 2, "rate": "250.00", "amount": "500.00"},
+  "sums": {"rows": [
+    {"label": "Subtotal", "figure": "500.00"},
+    {"label": "Sales tax, 8.875%", "figure": "44.38"},
+    {"label": "Total", "figure": "544.38", "total": true}
+  ]}
+}

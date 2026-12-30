@@ -54,7 +54,7 @@ struct RootView: View {
     var writeTaxStatus: ((PersistentIdentifier, TaxStatus) async -> String?)?
     /// ovation#457, PRD 5.4. Adding a line and making a service type, passed
     /// through for the same reason: this view reaches no store of its own.
-    var writeLine: ((PersistentIdentifier, PersistentIdentifier, Money) async -> String?)?
+    var writeLine: ((PersistentIdentifier, PersistentIdentifier, LinePrice) async -> String?)?
     var writeServiceType: ((String, Money?) async -> String?)?
     /// ovation#457, PRD 5.4a. Changing an invoice's discount, and what the Edit
     /// menu is allowed to offer about the invoice on screen. Passed through for

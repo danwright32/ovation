@@ -45,7 +45,12 @@ extension InvoiceListSource {
 extension InvoiceLineWriter {
     func addLine(ofType typeID: PersistentIdentifier, amount: Money, to invoiceID: PersistentIdentifier,
                  on day: BusinessDate) async throws {
-        try await addLine(ofType: typeID, amount: amount, to: invoiceID, on: day, foundNotRecorded: { _, _ in nil })
+        try await addLine(ofType: typeID, price: .amount(amount), to: invoiceID, on: day)
+    }
+
+    func addLine(ofType typeID: PersistentIdentifier, price: LinePrice, to invoiceID: PersistentIdentifier,
+                 on day: BusinessDate) async throws {
+        try await addLine(ofType: typeID, price: price, to: invoiceID, on: day, foundNotRecorded: { _, _ in nil })
     }
 
     func editLine(_ lineID: PersistentIdentifier, summary: String, hours: Hours?, unitAmount: Money,

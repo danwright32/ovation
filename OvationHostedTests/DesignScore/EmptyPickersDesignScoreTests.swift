@@ -61,12 +61,13 @@ struct EmptyPickersDesignScoreTests {
         return CGPoint(x: CGFloat(corner[0]) - spec.slot.minX, y: CGFloat(corner[1]) - spec.slot.minY)
     }
 
-    /// A draft New invoice made over a store holding the fixture's clients.
+    /// A draft New invoice made over a store holding the fixture's clients and the starting types.
     private static func draft(_ fixture: EmptyPickersFixture) async throws -> InvoiceScreenPresenter {
         let container = try OvationSchema.container(inMemory: true)
         for name in fixture.clients {
             container.mainContext.insert(Client(name: name, taxStatus: .notExempt))
         }
+        for type in ServiceType.startingList() { container.mainContext.insert(type) }
         try container.mainContext.save()
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
         let source = InvoiceListSource(over: container, problems: problems, now: { noon })
@@ -94,6 +95,7 @@ struct EmptyPickersDesignScoreTests {
             ZStack(alignment: .topLeading) {
                 InvoiceScreenView(presenter: presenter, close: {}, changeFromScratch: { _ in },
                                   openClients: {}, addLine: { _, _ in }, createType: { _, _ in },
+                                  lineBeingAdded: presenter.lineItOpensWith,
                                   review: {}, history: .init(isOpen: false, marked: [], toggle: {}))
                 list.fixedSize().offset(x: corner.x, y: corner.y)
             }

@@ -35,8 +35,10 @@ enum ReviewGate {
     /// bill a client twice (ovation#914). It covers every unsent invoice, however it
     /// was made, and nothing already sent.
     nonisolated static func refusal(for invoice: Invoice, footer: InvoiceFooter,
-                                    launch: LaunchCutoff) -> String? {
+                                    launch: LaunchCutoff,
+                                    whileTyping onScreen: Set<InvoiceRefusal> = []) -> String? {
         let refusals = invoice.refusals.union(footer.refusals).union(launch.refusals(for: invoice))
+            .union(onScreen)
         // ASKED IN A WRITTEN ORDER, not over a Set, whose order is not a fact about
         // anything (L343). The two footer reasons come FIRST because they are not
         // about this invoice at all: they stop every invoice in the app, they are
@@ -94,9 +96,9 @@ enum ReviewGate {
     ///
     ///   - the tax status never recorded, which waits on a fact about the client,
     ///     and to which `waiting.js` gives a `tip` and a null `says`;
-    ///   - the kind not chosen and the date of the work not given, which wait on
-    ///     a draft made from scratch, where no shoot stands behind the invoice
-    ///     and so no figure's place exists to say them in. The screen's head
+    ///   - the date of the work not given and the photography hours not typed,
+    ///     which wait on a draft made from scratch, where no shoot stands behind the
+    ///     invoice and so no figure's place exists to say them in. The screen's head
     ///     says them itself, as the words that set them;
     ///   - the discount, the total and the empty invoice, which are about money
     ///     already typed or not yet charged;
@@ -112,7 +114,7 @@ enum ReviewGate {
         case .durationLongerThanAShoot: return "Longer than a shoot"
         case .taxStatusNeverRecorded, .discountExceedsSubtotal, .totalBelowZero,
              .paymentInstructionsNotSet, .contactDetailsNotSet, .nothingIsBeingCharged,
-             .kindNotChosen, .workDateNotGiven, .workBeforeLaunchDay,
+             .photographyHoursNotTyped, .workDateNotGiven, .workBeforeLaunchDay,
              .launchDayNotConfirmed, .launchDayUnreadable:
             return nil
         }
@@ -134,7 +136,7 @@ enum ReviewGate {
         // shoot would send Dan looking for a date field that is not what he has to
         // fill in (L399).
         case .noInvoiceDate:
-            return "Waiting on the shoot's date, which is this invoice's date."
+            return "Waiting on the shoot's date."
         case .noDueDate:
             return "Waiting on the date this invoice is due."
         case .noClient:
@@ -170,11 +172,11 @@ enum ReviewGate {
     /// THE LAUNCH DAY'S TWO SETTINGS SIT WITH THE FOOTER'S, for the footer's reason:
     /// they stop every draft at once and are fixed in Settings. Then the date of the
     /// work and whether it falls before launch day, because those decide whether the
-    /// invoice is Ovation's to send at all, and only then what it is for (ovation#914).
+    /// invoice is Ovation's to send at all (ovation#914).
     static let order: [InvoiceRefusal] = [
         .paymentInstructionsNotSet, .contactDetailsNotSet,
         .launchDayNotConfirmed, .launchDayUnreadable,
-        .workDateNotGiven, .workBeforeLaunchDay, .kindNotChosen,
+        .workDateNotGiven, .workBeforeLaunchDay, .photographyHoursNotTyped,
         .shootTimesNotGiven, .shootEndTimeNotGiven, .shootStartTimeNotGiven,
         .durationLongerThanAShoot,
         .taxStatusNeverRecorded, .nothingIsBeingCharged,
@@ -227,12 +229,10 @@ enum ReviewGate {
         case .durationLongerThanAShoot:
             return "That is more than \(ShootDuration.cap.hundredths / 100) hours, "
                 + "so it prices nothing. Check the times."
-        // ovation#914. THE KINDS ARE READ FROM THE VOCABULARY, never typed here, so a
-        // kind added later is offered in this sentence without anyone remembering to.
-        case .kindNotChosen:
-            return "Waiting on what this invoice is for: \(choosableKinds)."
+        case .photographyHoursNotTyped:
+            return "Waiting on the hours."
         case .workDateNotGiven:
-            return "Waiting on the date of the work, which is this invoice's date."
+            return "Waiting on the date of the work."
         case .workBeforeLaunchDay:
             return "Work dated before Ovation's launch day is billed in QuickBooks, "
                 + "so this invoice cannot be sent from here."
@@ -247,13 +247,5 @@ enum ReviewGate {
                 + "cannot tell whether QuickBooks bills this work. Confirm it again in "
                 + "Settings, under Bookings."
         }
-    }
-
-    /// "photography, print sale, licensing or other": every kind Dan can pick.
-    private static var choosableKinds: String {
-        let names = InvoiceKind.offered.map { $0.exportLabel.lowercased() }
-        guard let last = names.last else { return "" }
-        let rest = names.dropLast()
-        return rest.isEmpty ? last : rest.joined(separator: ", ") + " or " + last
     }
 }

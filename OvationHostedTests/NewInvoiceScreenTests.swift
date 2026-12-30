@@ -6,7 +6,7 @@ import ViewInspector
 @testable import Ovation
 
 /// ovation#914, PRD 2 and 2a. File > New invoice ON SCREEN: the draft it makes opens on
-/// the invoice screen, its head offers an existing client, a kind and the date of the
+/// the invoice screen, its head offers an existing client and the date of the
 /// work, each choice is written and read back, and leaving a draft nobody gave a
 /// client removes it.
 ///
@@ -63,6 +63,8 @@ struct NewInvoiceScreenTests {
     ///     picks is refused with this sentence in place of being written.
     ///   - holdingDates: where given, a date of the work is held unanswered until
     ///     the case answers it, and nothing is written.
+    ///   - writesLines: whether a line can be written, which is what opens a new draft
+    ///     on its Photography line.
     ///   - edits: where given, the window has the Edit menu and a writer for
     ///     Delete this draft, which is what the menu's entry opens the panel with.
     private static func world(clients names: [String] = ["Gallery Nine", "Larkspur Strings"],
@@ -71,6 +73,7 @@ struct NewInvoiceScreenTests {
                               refusingWhere: @escaping (FromScratchChange) -> Bool = { $0 != .left },
                               holdingDates: WritersReachTheScreenTests.HeldAnswers? = nil,
                               edits: InvoiceEditCommand? = nil,
+                              writesLines: Bool = false,
                               showing destination: Destination = .invoices) throws -> World {
         let (container, clients) = try stored ?? store(clients: names)
         let problems = ProblemsStore(journal: InMemoryProblemsJournal())
@@ -86,6 +89,15 @@ struct NewInvoiceScreenTests {
             shell: rail,
             invoices: source.list,
             openInvoice: { id in source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil) },
+            writeLine: !writesLines ? nil : { invoice, type, price in
+                do {
+                    try await InvoiceLineWriter(modelContainer: container)
+                        .addLine(ofType: type, price: price, to: invoice, on: today)
+                    return nil
+                } catch {
+                    return "\(error)"
+                }
+            },
             writePayment: { _, _ in nil },
             writeCleared: { _ in nil },
             writeDeletion: edits == nil ? nil : { _, _ in nil },
@@ -104,7 +116,8 @@ struct NewInvoiceScreenTests {
                     return "\(error)"
                 }
             },
-            newInvoice: command)
+            newInvoice: command,
+            quitting: SavesBeforeQuitting())
         let shell = try root.inspect().find(ShellView.self).actualView()
         return World(container: container, source: source, command: command, problems: problems,
                      rail: rail, shell: shell, clients: clients, writes: writes)
@@ -225,7 +238,7 @@ struct NewInvoiceScreenTests {
         #expect(screen.presenter.fromScratch?.clients?.map(\.name) == ["Gallery Nine", "Larkspur Strings"])
     }
 
-    @Test("New invoice opens the draft it made on the invoice screen, whatever screen was showing, with a client, a kind and a date to choose")
+    @Test("New invoice opens the draft it made on the invoice screen, whatever screen was showing, with a client and a date to choose")
     func newInvoiceOpensItsDraftOnTheInvoiceScreen() async throws {
         // ON THE CLIENTS SCREEN, so the case sees New invoice bring the invoices back.
         let world = try Self.world(showing: .clients)
@@ -242,11 +255,11 @@ struct NewInvoiceScreenTests {
         #expect(screen.presenter.shoots.isEmpty, "a draft from scratch was given shoot times")
         let head = try await Self.words(of: world.shell)
         #expect(head.words.contains("No client"))
-        #expect(head.buttons == ["Choose", "Choose a kind", "Set the date of the work"])
+        #expect(head.buttons == ["Choose", "Set the date of the work"])
         #expect(world.problems.open.isEmpty)
     }
 
-    @Test("a draft from scratch whose first send may have gone out shows its client as text, with the kind and the date still to choose")
+    @Test("a draft from scratch whose first send may have gone out shows its client as text, with the date still to choose")
     func adraftThatMayHaveGoneShowsItsClientAsText() async throws {
         let world = try Self.world()
         ViewHosting.host(view: world.shell)
@@ -258,7 +271,7 @@ struct NewInvoiceScreenTests {
         _ = try await Self.screen(in: world.shell, "the client never reached the screen") {
             $0.presenter.client == "Gallery Nine"
         }
-        #expect(try await Self.words(of: world.shell).buttons == ["Change", "Choose a kind", "Set the date of the work"])
+        #expect(try await Self.words(of: world.shell).buttons == ["Change", "Set the date of the work"])
 
         let context = ModelContext(world.container)
         let sending = try #require(try context.fetch(FetchDescriptor<Invoice>()).first { $0.persistentModelID == id })
@@ -269,15 +282,14 @@ struct NewInvoiceScreenTests {
         try context.save()
         try await SendSettler(modelContainer: world.container).markNotSent(id)
         let open = try #require(try await Self.current(in: world.shell))
-        try Self.choose(.kind(.licensing), on: open)
-        let kind = InvoiceKind.licensing.exportLabel
-        _ = try await Self.screen(in: world.shell, "the kind never reached the screen") {
-            $0.presenter.fromScratch?.kind == kind && $0.presenter.state.contains("1042")
+        try Self.choose(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), on: open)
+        _ = try await Self.screen(in: world.shell, "the date never reached the screen") {
+            $0.presenter.fromScratch?.workDay == "10 Nov 2026" && $0.presenter.state.contains("1042")
         }
 
         let head = try await Self.words(of: world.shell)
         #expect(head.words.contains("Gallery Nine"))
-        #expect(head.buttons == [kind, "Set the date of the work"])
+        #expect(head.buttons == ["10 Nov 2026"])
     }
 
     /// ovation#937. Through the shell the app builds, so the word in the empty
@@ -327,7 +339,7 @@ struct NewInvoiceScreenTests {
 
     // MARK: choosing from the head
 
-    @Test("a kind, a client and a date chosen in the head are written, and the head reads each back as its word")
+    @Test("a client and a date chosen in the head are written, and the head reads each back as its word")
     func whatTheHeadChoosesIsWrittenAndReadBack() async throws {
         let world = try Self.world()
         ViewHosting.host(view: world.shell)
@@ -335,10 +347,6 @@ struct NewInvoiceScreenTests {
         var screen = try await Self.pressNewInvoice(in: world)
         let id = try #require(world.command.asked)
 
-        try Self.choose(.kind(.printSale), on: screen)
-        screen = try await Self.screen(in: world.shell, "the kind never reached the head") {
-            $0.presenter.fromScratch?.kind == "Print sale"
-        }
         try Self.choose(.client(world.clients[1]), on: screen)
         screen = try await Self.screen(in: world.shell, "the client never reached the head") {
             $0.presenter.client == "Larkspur Strings"
@@ -351,12 +359,11 @@ struct NewInvoiceScreenTests {
 
         let written = try #require(try Self.invoices(in: world.container)
             .first { $0.persistentModelID == id })
-        #expect(written.kind == .printSale)
         #expect(written.client?.name == "Larkspur Strings")
         #expect(written.invoiceDate == workDay)
         let head = try await Self.words(of: world.shell)
         #expect(head.words.contains("Larkspur Strings"))
-        #expect(head.buttons == ["Change", "Print sale", "10 Nov 2026"])
+        #expect(head.buttons == ["Change", "10 Nov 2026"])
         #expect(screen.refused == nil)
     }
 
@@ -491,7 +498,7 @@ struct NewInvoiceScreenTests {
     func theDatePanelWaitsForItsAnswer() async throws {
         let container = try OvationSchema.container(inMemory: true)
         let workDay = try #require(BusinessCalendar.day(forKey: "2026-11-10"))
-        let invoice = Invoice.draft(for: nil, kind: .fromScratchBeforeItIsChosen, workDay: workDay,
+        let invoice = Invoice.draft(for: nil, kind: .fromScratchBeforeItHasALine, workDay: workDay,
                                     at: Money(dollars: 250), createdOn: Self.today)
         container.mainContext.insert(invoice)
         try container.mainContext.save()
@@ -667,23 +674,6 @@ struct NewInvoiceScreenTests {
         #expect(Set(clients.map(\.id)) == Set(world.clients))
     }
 
-    @Test("each kind becomes a row, and pressing one writes that kind")
-    func eachKindRowFindsItsOwnKindBack() async throws {
-        let (container, id) = try Self.draftFromScratch()
-        let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
-                                       now: { Self.noon })
-        defer { source.stop() }
-        let head = try #require(source.screen(for: id, footer: .fixed,
-                                              launch: .beforeAnyFixture, documentsRoot: nil)?.fromScratch)
-
-        let rows = FromScratchHeading.kindRows(for: head.kinds)
-
-        #expect(rows.map(\.says) == ["Photography", "Print sale", "Licensing", "Other"])
-        for (row, kind) in zip(rows, InvoiceKind.offered) {
-            #expect(FromScratchHeading.change(choosing: row, among: head.kinds) == .kind(kind))
-        }
-    }
-
     // MARK: leaving
 
     @Test("Back to the list on a new draft with no client removes the draft from the store")
@@ -692,13 +682,13 @@ struct NewInvoiceScreenTests {
         ViewHosting.host(view: world.shell)
         defer { ViewHosting.expel(); world.source.stop() }
         let screen = try await Self.pressNewInvoice(in: world)
-        try Self.choose(.kind(.licensing), on: screen)
-        let kinded = try await Self.screen(in: world.shell, "the kind never reached the head") {
-            $0.presenter.fromScratch?.kind == "Licensing"
+        try Self.choose(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), on: screen)
+        let dated = try await Self.screen(in: world.shell, "the date never reached the head") {
+            $0.presenter.fromScratch?.workDay == "10 Nov 2026"
         }
         #expect(try Self.invoices(in: world.container).count == 1)
 
-        kinded.close()
+        dated.close()
 
         try await Self.settle(world.container, at: 0)
         #expect(try Self.invoices(in: world.container).isEmpty, "the draft nobody gave a client is still there")
@@ -736,7 +726,7 @@ struct NewInvoiceScreenTests {
         context.insert(type)
         try context.save()
         try await InvoiceLineWriter(modelContainer: container)
-            .addLine(ofType: type.persistentModelID, amount: amount, to: id, on: .stamping(Self.noon))
+            .addLine(ofType: type.persistentModelID, price: .amount(amount), to: id, on: .stamping(Self.noon))
     }
 
     @Test("Back to the list on a new draft with no client and a line on it keeps the draft and its line")
@@ -757,6 +747,37 @@ struct NewInvoiceScreenTests {
         let kept = try Self.invoices(in: world.container)
         #expect(kept.map(\.persistentModelID) == [id], "a draft with a line on it was thrown away")
         #expect(kept.first?.lineItems.count == 1)
+    }
+
+    @Test("hours still in their field as a new draft with no client is left keep it, with its line, and no hours throw it away",
+          arguments: ["2", "", "two"])
+    func leavingKeepsTheHoursTyped(_ typed: String) async throws {
+        let stored = try Self.store(clients: ["Gallery Nine"])
+        for type in ServiceType.startingList() { stored.0.mainContext.insert(type) }
+        try stored.0.mainContext.save()
+        let world = try Self.world(over: stored, writesLines: true)
+        ViewHosting.host(view: world.shell)
+        defer { ViewHosting.expel(); world.source.stop() }
+        let screen = try await Self.pressNewInvoice(in: world)
+        try await world.shell.screenInspection.inspect { view in
+            let fields = try view.find(AddingLineRow.self).findAll(ViewType.TextField.self)
+            #expect(try fields.map { try $0.input() } == ["", "$250.00"], "the new draft opened with no Photography line")
+            try #require(fields.first).setInput(typed)
+        }
+
+        screen.close()
+
+        try await Self.closed(in: world.shell)
+        try #require(try await RealKey.eventually { world.writes.asked == 1 }, "the writer never heard the draft was left")
+        try await world.writes.settled()
+        let kept = try Self.invoices(in: world.container)
+        if typed == "2" {
+            #expect(kept.count == 1, "the hours typed were thrown away with the draft")
+            #expect(kept.first?.lineItems.map(\.billedHours) == [Hours(whole: 2)])
+            #expect(kept.first?.subtotal == .priced(Money(dollars: 500)))
+        } else {
+            #expect(kept.isEmpty, "a line with no hours kept a draft nobody gave a client")
+        }
     }
 
     @Test("a second New invoice over a draft with no client and a line on it keeps that draft")
@@ -783,7 +804,7 @@ struct NewInvoiceScreenTests {
     func chooseAClientOnAKeptDraftOpensIt() async throws {
         let stored = try Self.store(clients: ["Gallery Nine"])
         let id = try await FromScratchDrafter(modelContainer: stored.0)
-            .draft(for: nil, kind: .printSale, workDay: BusinessCalendar.day(forKey: "2026-11-10"),
+            .draft(for: nil, workDay: BusinessCalendar.day(forKey: "2026-11-10"),
                    at: Pricing.standardHourlyRate, on: Self.today)
         try await Self.addLine(Money(dollars: 400), to: id, in: stored.0)
         let world = try Self.world(over: stored)
@@ -817,7 +838,7 @@ struct NewInvoiceScreenTests {
     func addDateOnADraftFromScratchOpensItWhereTheDateIsSet() async throws {
         let stored = try Self.store(clients: ["Gallery Nine"])
         let id = try await FromScratchDrafter(modelContainer: stored.0)
-            .draft(for: stored.1[0], kind: nil, workDay: nil, at: Pricing.standardHourlyRate,
+            .draft(for: stored.1[0], workDay: nil, at: Pricing.standardHourlyRate,
                    on: Self.today)
         let world = try Self.world(over: stored)
         ViewHosting.host(view: world.shell)
@@ -840,7 +861,7 @@ struct NewInvoiceScreenTests {
     func addALineOnADraftWithNoLineOpensIt() async throws {
         let stored = try Self.store(clients: ["Gallery Nine"])
         let id = try await FromScratchDrafter(modelContainer: stored.0)
-            .draft(for: stored.1[0], kind: .printSale, workDay: BusinessCalendar.day(forKey: "2026-11-10"),
+            .draft(for: stored.1[0], workDay: BusinessCalendar.day(forKey: "2026-11-10"),
                    at: Pricing.standardHourlyRate, on: Self.today)
         let world = try Self.world(over: stored)
         ViewHosting.host(view: world.shell)
@@ -990,14 +1011,14 @@ struct NewInvoiceScreenTests {
         let context = container.mainContext
         let client = Client(name: "Gallery Nine", taxStatus: .notExempt)
         context.insert(client)
-        let invoice = Invoice.draft(for: nil, kind: .fromScratchBeforeItIsChosen, workDay: nil,
+        let invoice = Invoice.draft(for: nil, kind: .fromScratchBeforeItHasALine, workDay: nil,
                                     at: Money(dollars: 250), createdOn: today)
         context.insert(invoice)
         try context.save()
         return (container, invoice.persistentModelID)
     }
 
-    @Test("with nowhere to write, the head says the three as words and offers no control")
+    @Test("with nowhere to write, the head says the two as words and offers no control")
     func withNoWriterTheHeadOffersNoControl() throws {
         let (container, id) = try Self.draftFromScratch()
         let source = InvoiceListSource(over: container, problems: ProblemsStore(journal: InMemoryProblemsJournal()),
@@ -1010,7 +1031,7 @@ struct NewInvoiceScreenTests {
         #expect(throws: (any Error).self) { _ = try screen.inspect().find(FromScratchHeading.self) }
         let words = try screen.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
         #expect(words.contains("No client"))
-        #expect(words.contains("No kind chosen, no date given"))
+        #expect(words.contains("No date given"))
         let buttons = try screen.inspect().findAll(ViewType.Button.self)
             .compactMap { try? $0.labelView().text().string() }
         #expect(!buttons.contains("Choose"))
@@ -1034,7 +1055,7 @@ struct NewInvoiceScreenTests {
         return (words, buttons)
     }
 
-    @Test("where the clients could not be read the head says so and where to look, offers no client to choose, and still offers the kind and the date")
+    @Test("where the clients could not be read the head says so and where to look, offers no client to choose, and still offers the date")
     func clientsThatCouldNotBeReadAreSaidInTheHead() throws {
         let drawn = try Self.drawn(clients: nil)
 
@@ -1042,7 +1063,6 @@ struct NewInvoiceScreenTests {
                                      + "chosen or changed here. What went wrong is at the foot of the rail."))
         #expect(!drawn.buttons.contains("Choose"), "a list that was never read was offered to choose from")
         #expect(!drawn.buttons.contains("Change"))
-        #expect(drawn.buttons.contains("Choose a kind"))
         #expect(drawn.buttons.contains("Set the date of the work"))
     }
 
@@ -1089,7 +1109,6 @@ struct NewInvoiceScreenTests {
                                             today: Self.today, clients: nil, documentsRoot: nil)
         let drafter = FromScratchDrafter(modelContainer: world.container)
         try await drafter.apply(.client(try #require(world.clients.last)), to: id)
-        try await drafter.apply(.kind(.printSale), to: id)
         try await drafter.apply(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), to: id)
         let filled = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))
 
@@ -1174,10 +1193,10 @@ struct NewInvoiceScreenTests {
         let stored = try Self.store(clients: ["Gallery Nine"])
         let drafter = FromScratchDrafter(modelContainer: stored.0)
         let day = try #require(BusinessCalendar.day(forKey: "2026-11-10"))
-        let ready = try await drafter.draft(for: stored.1.first, kind: .printSale, workDay: day,
+        let ready = try await drafter.draft(for: stored.1.first, workDay: day,
                                             at: Pricing.standardHourlyRate, on: Self.today)
         try await Self.addLine(Money(dollars: 250), to: ready, in: stored.0)
-        let kept = try await drafter.draft(for: nil, kind: .printSale, workDay: day,
+        let kept = try await drafter.draft(for: nil, workDay: day,
                                            at: Pricing.standardHourlyRate, on: Self.today)
         try await Self.addLine(Money(dollars: 400), to: kept, in: stored.0)
         #expect(try await drafter.leave(kept) == .keptBecauseItIsNoLongerBlank)
@@ -1245,7 +1264,6 @@ struct NewInvoiceScreenTests {
         if filled {
             let drafter = FromScratchDrafter(modelContainer: world.container)
             try await drafter.apply(.client(try #require(world.clients.first)), to: id)
-            try await drafter.apply(.kind(.printSale), to: id)
             try await drafter.apply(.workDay(try #require(BusinessCalendar.day(forKey: "2026-11-10"))), to: id)
         }
         let presenter = try #require(world.source.screen(for: id, footer: .fixed, launch: .beforeAnyFixture, documentsRoot: nil))

@@ -21,7 +21,7 @@ function buildScreen(variant) {
     client: F.client,
     scratch: { choose: F.choose, list: emptyList(variant), words: F.words },
     state: F.state,
-    addLine: true,
+    adding: { type: F.hourly, hours: "", rate: F.rate },
     warning: F.waitsOn,
     foot: { dated: "Due ", due: "Set a date", primary: "Review" }
   });

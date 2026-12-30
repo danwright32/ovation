@@ -25,8 +25,8 @@ struct ServiceTypeSeedTests {
     func theListIsTheOneTheRequirementNames() {
         let list = ServiceType.startingList()
 
-        #expect(list.map(\.name) == ["Photography", "Rush turnaround", "Preview images"])
-        #expect(list.map(\.role) == [.hourlyPhotography, .ordinary, .ordinary])
+        #expect(list.map(\.name) == ["Photography", "Print sale", "Licensing", "Rush turnaround", "Preview images"])
+        #expect(list.map(\.role) == [.hourlyPhotography, .printSale, .licensing, .photographyExtra, .photographyExtra])
         // Round 6 of ovation#111 took the referral credit out of the line items,
         // so it is not a service type either: a picker entry no line can use
         // (ovation#126). PRD 5.4 was corrected in the same change.
@@ -55,14 +55,14 @@ struct ServiceTypeSeedTests {
 
         let inserted = try ServiceTypeSeed.seedIfEmpty(context.container)
 
-        #expect(inserted == 3)
-        #expect(try Self.types(context).count == 3)
+        #expect(inserted == 5)
+        #expect(try Self.types(context).count == 5)
     }
 
     @Test("a second launch seeds NOTHING, so a rename is not undone")
     func aSecondLaunchChangesNothing() throws {
         // The failure this exists to prevent, driven rather than argued: rename
-        // one, seed again, and assert the name survived and no fourth row
+        // one, seed again, and assert the name survived and no sixth row
         // appeared.
         let context = try Self.store()
         try ServiceTypeSeed.seedIfEmpty(context.container)
@@ -73,26 +73,98 @@ struct ServiceTypeSeedTests {
         let inserted = try ServiceTypeSeed.seedIfEmpty(context.container)
 
         #expect(inserted == 0)
-        #expect(try Self.types(context).count == 3)
+        #expect(try Self.types(context).count == 5)
         #expect(try Self.types(context).contains { $0.name == "Event coverage" })
         #expect(try !Self.types(context).contains { $0.name == "Photography" })
     }
 
-    @Test("a store holding ONE type of its own is not seeded either")
-    func anyExistingTypeStopsTheSeed() throws {
-        // The condition is that the store holds NO service type at all, not that
-        // it is missing one of these three. Seeding into a store Dan has already
-        // shaped would add rows he deleted or never wanted.
+    @Test("a store holding ONE type of its own gets Print sale and Licensing and nothing else of the list")
+    func anExistingStoreGetsOnlyWhatTheListGained() throws {
         let context = try Self.store()
         context.insert(ServiceType(name: "Second photographer", role: .ordinary,
                                    defaultUnitAmount: nil))
         try context.save()
 
-        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 0)
-        #expect(try Self.types(context).count == 1)
+        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 2)
+        #expect(try Self.types(context).map(\.name) == ["Licensing", "Print sale", "Second photographer"])
     }
 
-    @Test("a RETIRED type still counts as present, so retiring all three is not undone")
+    private static func asSeededBefore(_ context: ModelContext) throws {
+        context.insert(ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil))
+        context.insert(ServiceType(name: "Rush turnaround", role: .ordinary, defaultUnitAmount: Money(dollars: 150)))
+        context.insert(ServiceType(name: "Preview images", role: .ordinary, defaultUnitAmount: nil))
+        try context.save()
+    }
+
+    @Test("a store seeded before Print sale and Licensing gains them once, and its own types are told what they are")
+    func aStoreSeededEarlierIsToppedUpOnce() throws {
+        let context = try Self.store()
+        try Self.asSeededBefore(context)
+        let before = Set(try Self.types(context).map(\.id))
+
+        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 4)
+        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 0)
+
+        let after = try Self.types(ModelContext(context.container))
+        #expect(after.map(\.name) == ["Licensing", "Photography", "Preview images", "Print sale", "Rush turnaround"])
+        #expect(after.map(\.role) == [.licensing, .hourlyPhotography, .photographyExtra, .printSale, .photographyExtra])
+        #expect(before.isSubset(of: Set(after.map(\.id))))
+        #expect(after.last?.defaultUnitAmount == Money(dollars: 150))
+    }
+
+    @Test("a type Dan already made called Print sale is kept as it is and never doubled, retired or not",
+          arguments: ["Print sale", "print SALE"], [false, true])
+    func aTypeOfDansIsNotDoubled(name: String, isRetired: Bool) throws {
+        let context = try Self.store()
+        try Self.asSeededBefore(context)
+        let his = ServiceType(name: name, role: .ordinary, defaultUnitAmount: Money(dollars: 90))
+        if isRetired { his.retiredOn = .stamping(Date(timeIntervalSince1970: 1_794_531_600)) }
+        context.insert(his)
+        try context.save()
+
+        try ServiceTypeSeed.seedIfEmpty(context.container)
+
+        let prints = try Self.types(ModelContext(context.container)).filter { $0.role == .printSale }
+        #expect(prints.map(\.id) == [his.id])
+        #expect(prints.first?.name == name)
+        #expect(prints.first?.defaultUnitAmount == Money(dollars: 90))
+        #expect((prints.first?.retiredOn != nil) == isRetired)
+    }
+
+    @Test("Print sale renamed or retired is not put back")
+    func aRenamedPrintSaleIsNotPutBack() throws {
+        let context = try Self.store()
+        try Self.asSeededBefore(context)
+        try ServiceTypeSeed.seedIfEmpty(context.container)
+        let reading = ModelContext(context.container)
+        let print = try #require(try Self.types(reading).first { $0.role == .printSale })
+        print.name = "Prints"
+        let licensing = try #require(try Self.types(reading).first { $0.role == .licensing })
+        licensing.retiredOn = .stamping(Date(timeIntervalSince1970: 1_794_531_600))
+        try reading.save()
+
+        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 0)
+        #expect(try Self.types(ModelContext(context.container)).count == 5)
+    }
+
+    @Test("a store on disk written with only the roles there used to be opens, and is topped up")
+    func aStoreOnDiskIsToppedUp() throws {
+        let folder = URL.temporaryDirectory.appending(path: "ovation-types-\(UUID().uuidString)",
+                                                      directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "types.store")
+        try Self.asSeededBefore(ModelContext(try OvationSchema.container(at: file)))
+
+        let reopened = try OvationSchema.container(at: file)
+        #expect(try ServiceTypeSeed.seedIfEmpty(reopened) == 4)
+
+        let again = try OvationSchema.container(at: file)
+        #expect(Set(try Self.types(ModelContext(again)).map(\.role))
+                == [.hourlyPhotography, .printSale, .licensing, .photographyExtra])
+    }
+
+    @Test("a RETIRED type still counts as present, so retiring them all is not undone")
     func retiredTypesStillCount() throws {
         // PRD 5.30: a type is retired rather than deleted, because sent invoices
         // still refer to it. So a store where every type is retired still holds
@@ -105,7 +177,7 @@ struct ServiceTypeSeedTests {
         try context.save()
 
         #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 0)
-        #expect(try Self.types(context).count == 3)
+        #expect(try Self.types(context).count == 5)
     }
 
     @Test("the seed is one save, so a store can never hold part of the list")
@@ -113,13 +185,13 @@ struct ServiceTypeSeedTests {
         // If it saved per type and failed halfway, the next launch would find
         // rows already there and never seed the rest, so the missing one would
         // be missing forever. Asserted through the store rather than by reading
-        // the implementation: after one seed the count is three, and there is no
+        // the implementation: after one seed the count is five, and there is no
         // intermediate state any reader can observe.
         let context = try Self.store()
         try ServiceTypeSeed.seedIfEmpty(context.container)
         let fresh = ModelContext(context.container)
 
-        #expect(try fresh.fetch(FetchDescriptor<ServiceType>()).count == 3)
+        #expect(try fresh.fetch(FetchDescriptor<ServiceType>()).count == 5)
     }
 
     @Test("every seeded role is one code actually switches on")

@@ -5,6 +5,8 @@
   "emptyClientList": "There are no clients yet. Ovation brings them across from Downbeat.",
   "goToClients": "Go to Clients",
   "choose": "Choose",
-  "words": ["Choose a kind", "Set the date of the work"],
-  "waitsOn": "Waiting on the date of the work, which is this invoice's date."
+  "words": ["Set the date of the work"],
+  "hourly": "Photography",
+  "rate": "$250.00",
+  "waitsOn": "Waiting on the date of the work."
 }

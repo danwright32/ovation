@@ -572,11 +572,10 @@ final class InvoiceListPresenter {
             // card, like every other word this function answers.
             case .nothingIsBeingCharged:
                 return Action.addALine
-            // ovation#914. A MISSING KIND has no word in this column, so the row
-            // goes on to whatever else the draft waits for, and the missing date of
-            // the work is already `Add date` above. The launch day's three are
-            // settings, like the footer's two, and are not this row's to say.
-            case .kindNotChosen, .workDateNotGiven, .workBeforeLaunchDay,
+            // The missing date of the work is already `Add date` above. The launch
+            // day's three are settings, like the footer's two, and are not this
+            // row's to say.
+            case .photographyHoursNotTyped, .workDateNotGiven, .workBeforeLaunchDay,
                  .launchDayNotConfirmed, .launchDayUnreadable:
                 continue
             }

@@ -1,0 +1,32 @@
+{
+  "title": "Hours and rate on an invoice made by hand",
+  "intro": "For Dan, making an invoice by hand: a Photography line is ready when it opens, its hours and rate are typed in the row and its amount works itself out, and no kind is asked for anywhere (ovation#1266). Three moments of one design, drawn inside the settled invoice window. Settled by Dan over rounds on 2026-12-29. What this design did not decide is drawn as the screen already draws it: a date as 15 Jan 2027, both dates in the foot, and no dollar sign on a written line or in the totals.",
+  "requirements": [
+    {"number": "2a", "text": "The kind is worked out from what the invoice charges and is never asked for (ovation#1266)."},
+    {"number": "51f", "text": "A Photography line takes hours and a rate, each in its own column, and its amount works itself out and is never typed. An invoice made by hand opens with that line ready, so only its hours are left to type (ovation#1266)."}
+  ],
+  "chrome": {
+    "captured": "invoice-chrome.html",
+    "from": "docs/design/invoice.html at 9391a89, drawn headless at 1180 wide on 2026-12-14; the main area emptied (the round chrome #1010 used)",
+    "slot": "#mainslot",
+    "width": 1112
+  },
+  "builder": "builder.js",
+  "fixture": "fixture.json",
+  "howFar": {"offer": "toolu_01QhGVaVB6tYugg3i2yPA6Dt", "chose": "ambitious"},
+  "frames": [
+    {"id": "f1", "title": "Just opened: the client is chosen, and the date and the hours are left", "width": 1112, "variant": {"moment": "new"}},
+    {"id": "f2", "title": "The date is set, and the hours are left", "width": 1112, "variant": {"moment": "hours"}},
+    {"id": "f3", "title": "Done: 2 typed, and the line written", "width": 1112, "variant": {"moment": "done"}}
+  ],
+  "decisions": [
+    {"id": "D1", "decision": "The hours and the rate are typed in the row, each in its own column, and the amount is not a field", "why": "Round 1, 2026-12-29: Dan chose In the row. The amount is the one field that should not be editable, because it is the hours times the rate.", "requirement": "51f", "frames": ["f1", "f2"], "check": "The Photography row holds a field called Hours and a field called Rate, in that order, and no field for an amount."},
+    {"id": "D2", "decision": "A new invoice opens with a Photography line at the rate, its hours empty", "why": "Dan picked the bigger version, 2026-12-29: a Photography line already there at his rate, so only the hours are left to type.", "requirement": "51f", "frames": ["f1", "f2"], "check": "The row reads Photography, the Hours field is empty and the Rate field reads $250.00, with Cancel under the row."},
+    {"id": "D3", "decision": "The heading asks for no kind: under the client is the date alone", "why": "Round 2, 2026-12-29: Dan asked why not eliminate the type in the heading entirely.", "requirement": "2a", "frames": ["f1", "f2", "f3"], "check": "The line under the client's name is one word, the date, or Set the date of the work where there is none."},
+    {"id": "D4", "decision": "The foot says what is left in as few words as it takes", "why": "2026-12-29: Dan asked for it to say only waiting on the date of the work, and the hours follow the same way.", "requirement": "51f", "frames": ["f1", "f2", "f3"], "check": "The foot reads Waiting on the date of the work. with no date, Waiting on the hours. with a date and no hours, and nothing once the line is written."},
+    {"id": "D5", "decision": "Once written, the line is an ordinary one, with Change beside its name and Add a line beneath", "why": "Settled as the third moment, 2026-12-29.", "requirement": "51f", "frames": ["f3"], "check": "The written row reads Photography, 2.0, 250.00 and 500.00, and the total reads 544.38."},
+    {"id": "D6", "decision": "The type list reads Photography, Print sale, Licensing, Rush turnaround, Preview images, then New type", "why": "Round 3, 2026-12-29: with the kind gone, a print sale and a license are told by their own lines.", "requirement": "2a", "verify": "elsewhere", "provenBy": "InvoiceScreenPresenterTests, the order the types are offered in, and the hosted AddingALineTests, which open the list"},
+    {"id": "D7", "decision": "No loading state of its own", "why": "The row draws with the invoice, from the store, with nothing to wait for.", "noCode": "Nothing loads", "verify": "picture"}
+  ],
+  "exceptions": []
+}
