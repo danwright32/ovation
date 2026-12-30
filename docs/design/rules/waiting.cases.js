@@ -104,14 +104,14 @@ function runWaitingTests() {
     if (got.tip && got.tip.slice(-1) !== ".") {
       failures.push(c[4] + ": the tip is a sentence and needs its full stop");
     }
-    /* `says` is what is drawn BESIDE THE TIMES, and exactly one reason has none:
+    /* `says` is what is drawn BESIDE THE TIMES, and of the reasons `waitingOnFor` gives only the tax status has none:
        once both times are in, that space carries the duration the invoice is
        actually billing, and the tax status is asked in the totals block where
        the figure it changes appears. Asserted as an equivalence rather than
        skipped, so a second reason quietly losing its sentence is caught. */
     if ((got.says === null) !== (reason === "status")) {
       failures.push(c[4] + ": reason " + reason + " has says=" + JSON.stringify(got.says)
-                    + ", but only the tax status is answered away from the times");
+                    + ", but of the reasons waitingOnFor gives only the tax status is answered away from the times");
     }
   });
 
