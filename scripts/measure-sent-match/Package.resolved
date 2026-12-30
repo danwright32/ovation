@@ -1,13 +1,13 @@
 {
-  "originHash" : "fdff674701c1af788553a6055d3e88f653c2559666d09f9227ddf31f3b2439a0",
+  "originHash" : "687d5904f5d7a27065eb926169f25c0cd72bc5ffef8ba2b81d0220979e80ffe5",
   "pins" : [
     {
       "identity" : "backstage",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/danwright32/backstage",
       "state" : {
-        "revision" : "ea44e2e12af67979a6fa8c8c5a6de66624ba77a3",
-        "version" : "0.8.0"
+        "revision" : "d93f374615b02e97295b2bb0c67c8e88842b9925",
+        "version" : "0.9.0"
       }
     }
   ],

@@ -351,6 +351,7 @@ struct GmailRESTMailbox: GmailMailboxReading {
     private let token: @Sendable () async throws -> String
     private let fetch: Fetch
     private static let messages = URL(string: "https://gmail.googleapis.com/gmail/v1/users/me/messages")!
+    private static let nothingMatched = 204
 
     init(token: @escaping @Sendable () async throws -> String,
          fetch: @escaping Fetch = { try await URLSession.shared.data(for: $0) }) {
@@ -359,11 +360,16 @@ struct GmailRESTMailbox: GmailMailboxReading {
     }
 
     func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {
-        let data = try await get(Self.messages, [
-            URLQueryItem(name: "q", value: query),
-            URLQueryItem(name: "maxResults", value: String(maxResults)),
-            URLQueryItem(name: "fields", value: "messages/id,nextPageToken"),
-        ])
+        let data: Data
+        do {
+            data = try await get(Self.messages, [
+                URLQueryItem(name: "q", value: query),
+                URLQueryItem(name: "maxResults", value: String(maxResults)),
+                URLQueryItem(name: "fields", value: "messages/id,nextPageToken"),
+            ])
+        } catch GmailReadFailure.answered(status: Self.nothingMatched) {
+            return SentFolderSearchPage(messageIDs: [], hasMore: false)
+        }
         guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             throw GmailReadFailure.unreadable
         }

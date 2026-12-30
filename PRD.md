@@ -533,11 +533,11 @@ what is drawn beside the message and what the Send is waiting on cannot disagree
 
 52f3. **A client never gets the same "It was" sentence twice until it has had all twenty** (Dan, 2026-12-29, ovation#1269). The sentence is chosen from the invoice, so opening the same unsent review again shows the same one, and what is recorded on the invoice is read from the message that is sent: one Dan edited out was not had, and a send to the test address records none.
 
-52i. The review sheet shows the signature Gmail holds for the address Ovation sends from, as Gmail formats it, inside the message box under a dashed rule, read only; every email Ovation sends carries that signature under its message (ovation#1012).
+52i. The review sheet shows the signature Gmail holds for the address Ovation sends from, as Gmail formats it, inside the message box under a dashed rule, read only; every email Ovation sends carries that signature under its message (ovation#1012). Any border too near white to see on white is left out of both, because a mail app in dark mode draws it as a box around the signature; everything else is sent exactly as Gmail holds it (ovation#1267).
 
 52j. While the signature is being asked of Gmail, its lines are drawn as bars in its place and Send waits (ovation#1012). Once the asking has run about two seconds, a quiet line under the bars reads "Still loading your signature" and counts the seconds; the bars stay exactly as designed, Send goes on waiting, and a load that stalls still ends in the refusal of 52k with its Try again (Dan's decision of 2026-12-18).
 
-52k. When the signature does not load, its place reads "Your signature didn't load from Gmail." followed by Try again, and Send is greyed; nothing is sent without the signature (ovation#1012).
+52k. When the signature does not load, its place reads "Your signature didn't load from Gmail." followed by Try again, and Send is greyed; nothing is sent without the signature (ovation#1012). A signature that is damaged, holding a character's bytes typed out such as `\240`, counts as one that did not load, and the log says what it holds (ovation#1267).
 
 52l. The review sheet carries a Copy to row under Going to on every email it sends, a first send, a reminder, a sent copy and a correction alike; each opens with nobody copied, and nobody copied on one email is remembered for the next (ovation#1231).
 

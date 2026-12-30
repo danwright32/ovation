@@ -261,7 +261,7 @@ struct SignatureLoadTests {
         let loaded = try await Self.load(stored, network: network).get()
 
         #expect(loaded.message.html == stored, "what the mail carries is Gmail's HTML, byte for byte")
-        #expect(loaded.message == GmailSignature.messageSignature(fromHTML: stored))
+        #expect(try loaded.message == GmailSignature.messageSignature(fromHTML: stored))
         #expect(loaded.message.plainText.hasPrefix("Ada Marsh\nMarsh Studio\n"))
         #expect(loaded.drawn == SignatureMarkup(html: stored))
         #expect(network.gmail.all.map(\.url?.absoluteString)
@@ -498,7 +498,7 @@ struct SignatureLoadTests {
             .pictureDidNotLoad(source: "c", why: "d"), .pictureStopped(source: "c"),
             .gmail(.noAnswer("e")), .gmail(.canceled), .gmail(.authExpired), .gmail(.grantCannotRead("f")),
             .gmail(.refused(status: 500, detail: "g")), .gmail(.unreadable(reason: "h")),
-            .gmail(.noPrimaryAddress), .gmail(.noSignature),
+            .gmail(.noPrimaryAddress), .gmail(.noSignature), .gmail(.damaged(octalEscape: "i")),
         ]
         let reasons = causes.map(\.reason)
         #expect(Set(reasons).count == causes.count)
@@ -509,6 +509,7 @@ struct SignatureLoadTests {
     func aSignatureIsWhole() throws {
         #expect(ReviewSignature(html: SignatureFixtures.htmlWithMark) == nil)
         #expect(ReviewSignature(html: "<div><br></div>") == nil)
+        #expect(ReviewSignature(html: #"<div>Ada\240Marsh</div>"#) == nil)
         let picture = try #require(SignaturePicture(bytes: try SignatureFixtures.png()))
         #expect(ReviewSignature(html: SignatureFixtures.htmlWithMark,
                                 pictures: [SignatureFixtures.mark: picture]) != nil)
