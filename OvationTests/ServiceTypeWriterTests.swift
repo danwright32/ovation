@@ -11,7 +11,7 @@ import Testing
 ///
 /// THE PANEL ASKS ONE OTHER QUESTION, what the type usually charges, and the
 /// design record says why it is worth asking: a `ServiceType` genuinely carries
-/// it and none of the three seeded ones has one, so it is what makes the second
+/// it and none of the seeded ones has one, so it is what makes the second
 /// field earn its place.
 @MainActor
 struct ServiceTypeWriterTests {
@@ -40,7 +40,7 @@ struct ServiceTypeWriterTests {
     }
 
     /// A TYPE WITH NO USUAL AMOUNT IS THE ORDINARY CASE, and nil is the truth
-    /// rather than a placeholder standing in for one: none of the three seeded
+    /// rather than a placeholder standing in for one: none of the seeded
     /// types has an amount either (ServiceTypeSeed.swift, L548).
     @Test("a type with no usual amount records none, rather than nothing")
     func atypeWithNoAmountRecordsNone() async throws {

@@ -14,7 +14,8 @@
 // A STORE HE HAS ALREADY SHAPED GETS ONLY WHAT THE LIST GAINED LATER, Print sale and
 // Licensing (ovation#1266), once each: a type already under that name, his own or a
 // RETIRED one, is kept and told what it is, and one he renamed or retired is found
-// by its role, so nothing is put back or doubled.
+// by its role, so nothing is put back or doubled. A store holding types but no hourly
+// Photography, which is never deleted, never got the list, so it gains the whole of it.
 //
 // IT IS ONE SAVE. Saving per type and failing halfway would leave rows in the
 // store, so the next launch would find the store non empty and never seed the
@@ -97,14 +98,15 @@ enum ServiceTypeSeed {
 
     private static func topUp(_ held: [ServiceType], in context: ModelContext) -> Int {
         var changed = 0
-        for starting in ServiceType.startingList() where !starting.role.isByTheHour {
+        let listWasWritten = held.contains { $0.role.isByTheHour }
+        for starting in ServiceType.startingList() where !(listWasWritten && starting.role.isByTheHour) {
             let named = held.first { $0.name.caseInsensitiveCompare(starting.name) == .orderedSame }
             if let named {
                 guard named.role == .ordinary else { continue }
                 named.role = starting.role
             } else {
-                guard addedSince.contains(starting.role),
-                      !held.contains(where: { $0.role == starting.role }) else { continue }
+                guard !listWasWritten || (addedSince.contains(starting.role)
+                                          && !held.contains { $0.role == starting.role }) else { continue }
                 context.insert(starting)
             }
             changed += 1

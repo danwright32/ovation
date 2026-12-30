@@ -2015,7 +2015,8 @@ the type was chosen counts as his.
 person backs out of anything, the innermost thing first. The first field to fill, the hours on a
 Photography line and the amount on any other, takes focus when the row appears and whenever the list
 closes, which is where the next keystroke belongs and what lets Escape
-reach the row at all, since the chooser is a plain button that a click does not focus.
+reach the row at all, since the chooser is a plain button that a click does not focus. `invoice.html`
+draws the amount only; a Photography line's hours and rate are drawn in `settled/hours-and-rate.html`.
 
 **A chosen type stays the chooser.** Kept against plain text that reopens the list, which reads as a
 line already written with nothing at rest saying it can be pressed. Dan then objected to the bordered

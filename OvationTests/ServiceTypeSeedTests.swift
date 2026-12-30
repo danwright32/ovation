@@ -79,17 +79,6 @@ struct ServiceTypeSeedTests {
         #expect(try !Self.types(context).contains { $0.name == "Photography" })
     }
 
-    @Test("a store holding ONE type of its own gets Print sale and Licensing and nothing else of the list")
-    func anExistingStoreGetsOnlyWhatTheListGained() throws {
-        let context = try Self.store()
-        context.insert(ServiceType(name: "Second photographer", role: .ordinary,
-                                   defaultUnitAmount: nil))
-        try context.save()
-
-        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 2)
-        #expect(try Self.types(context).map(\.name) == ["Licensing", "Print sale", "Second photographer"])
-    }
-
     static func asSeededBefore(_ context: ModelContext) throws {
         context.insert(ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil))
         context.insert(ServiceType(name: "Rush turnaround", role: .ordinary, defaultUnitAmount: Money(dollars: 150)))
@@ -130,6 +119,23 @@ struct ServiceTypeSeedTests {
         #expect(prints.first?.name == name)
         #expect(prints.first?.defaultUnitAmount == Money(dollars: 90))
         #expect((prints.first?.retiredOn != nil) == isRetired)
+    }
+
+    @Test("a store whose starting list was never written gains all of it once, whatever types were made by hand meanwhile",
+          arguments: ["Framed prints", "Photography"])
+    func aListNeverWrittenIsCompleted(his: String) throws {
+        let context = try Self.store()
+        context.insert(ServiceType(name: his, role: .ordinary, defaultUnitAmount: Money(dollars: 90)))
+        try context.save()
+
+        try ServiceTypeSeed.seedIfEmpty(context.container)
+        #expect(try ServiceTypeSeed.seedIfEmpty(context.container) == 0)
+
+        let after = try Self.types(ModelContext(context.container))
+        #expect(Set(after.map(\.name)) == Set(ServiceType.startingList().map(\.name) + [his]))
+        #expect(after.count == Set(after.map(\.name)).count)
+        #expect(after.filter { $0.role.isByTheHour }.map(\.name) == ["Photography"])
+        #expect(after.first { $0.name == his }?.defaultUnitAmount == Money(dollars: 90))
     }
 
     @Test("Print sale renamed or retired is not put back")

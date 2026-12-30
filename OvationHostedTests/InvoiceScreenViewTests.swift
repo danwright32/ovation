@@ -19,8 +19,6 @@ struct InvoiceScreenViewTests {
 
     /// A draft: a shoot with a start and no end, and its line with no hours, which
     /// is the ordinary state of every invoice (PRD 3c).
-    /// The three PRD 5.4 seeds, so a case about adding a line has something to
-    /// choose from.
     private static func types(_ context: ModelContext) -> [ServiceType] {
         let made = [
             ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil),
