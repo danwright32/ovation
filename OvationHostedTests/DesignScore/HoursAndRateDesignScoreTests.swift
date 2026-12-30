@@ -101,8 +101,9 @@ struct HoursAndRateDesignScoreTests {
                                _ fixture: HoursAndRateFixture) throws -> [DesignScoreCheck] {
         let screen = view(shown)
         let words = try texts(screen)
-        let fields = shown.line == nil ? []
-            : try screen.inspect().find(AddingLineRow.self).findAll(ViewType.TextField.self)
+        let row = shown.line == nil ? nil : try screen.inspect().find(AddingLineRow.self)
+        let fields = row?.findAll(ViewType.TextField.self) ?? []
+        let rowWords = row?.findAll(ViewType.Text.self).compactMap { try? $0.string() } ?? []
         let labels = try fields.map { try $0.accessibilityLabel().string() }
         let typed = try fields.map { try $0.input() }
         let heading = try screen.inspect().find(FromScratchHeading.self).findAll(ViewType.Button.self)
@@ -113,9 +114,9 @@ struct HoursAndRateDesignScoreTests {
         let line = shown.presenter.lines.first
         let all = [
             DesignScoreCheck("D1", ok: labels == ["Hours", "Rate"], detail: "the row's fields are \(labels)"),
-            DesignScoreCheck("D2", ok: shown.line?.chosen?.name == fixture.hourly && typed == ["", fixture.rate]
+            DesignScoreCheck("D2", ok: rowWords.contains(fixture.hourly) && typed == ["", fixture.rate]
                                  && words.contains("Cancel"),
-                             detail: "the row reads \(shown.line?.chosen?.name ?? "nothing") with \(typed) in its fields"),
+                             detail: "the row reads \(rowWords) with \(typed) in its fields"),
             DesignScoreCheck("D3", ok: heading == [fixture.choose, date], detail: "the heading offers \(heading)"),
             DesignScoreCheck("D4", ok: waits == expected, detail: "the foot waits on \(waits)"),
             DesignScoreCheck("D5", ok: line?.describes == fixture.written.name && line?.amount == fixture.written.amount && words.contains(fixture.written.rate)

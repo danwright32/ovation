@@ -76,10 +76,6 @@ final class InvoiceScreenPresenter {
             let hours: String
             let rate: String
 
-            /// What `hours` at `rate` comes to, by the rule every hourly line is
-            /// priced by, or nil where either cannot be read or the hours are not
-            /// above zero: that is a line the corrector refuses, and the panel says
-            /// no figure for it rather than one it would not save.
             static func workedOut(hours: String, rate: String) -> Money? {
                 guard let typed = Hundredths.read(hours), typed > 0,
                       let rate = Money.read(rate) else { return nil }

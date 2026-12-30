@@ -735,10 +735,13 @@ function recipients() {
    makes an empty one reachable, so the freedom and the refusal arrived together.
    It follows 51b rather than inventing a second convention: the screen names the
    one thing it is waiting on, and the Send is greyed rather than absent. */
-var FULL = "Hello,\n\nThank you for having me on August 29. It was a fantastic concert! "
-  + "Your invoice is attached and is due by September 12, 2026.\n\n"
-  + "If you have any questions, please let me know.\n\nI'm looking forward to working together again soon!";
-var MESSAGE = FULL;
+function wholeMessage() {
+  var pastDue = WARNS === "due" || WARNS === "both";
+  return "Hello,\n\nThank you for having me on August 29. It was a fantastic concert! "
+    + "Your invoice is attached and " + (pastDue ? "was" : "is") + " due by September 12, 2026.\n\n"
+    + "If you have any questions, please let me know.\n\nI'm looking forward to working together again soon!";
+}
+var MESSAGE = wholeMessage();
 
 function messageIsEmpty() { return MESSAGE.trim() === ""; }
 
@@ -819,7 +822,7 @@ function resetSend() {
   SENDING = null;
   TICK = 0;
   OPENED = false;
-  MESSAGE = FULL;
+  MESSAGE = wholeMessage();
   redraw();
 }
 
@@ -1048,7 +1051,7 @@ function finish(main, scrim, sheet) {
      ["shared", "An address another client shares, 2 of 31"],
      ["both", "Both"]],
     function () { return WARNS; },
-    function (v) { WARNS = v; OKD = {}; }));
+    function (v) { WARNS = v; OKD = {}; MESSAGE = wholeMessage(); }));
   holder.append(row("Going to",
     [["ordinary", "Who booked it, 30 of 31"],
      ["override", "Somewhere else, 0 of 31 today"],
