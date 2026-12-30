@@ -122,8 +122,8 @@ struct ServiceTypeSeedTests {
     }
 
     @Test("a store whose starting list was never written gains all of it once, whatever types were made by hand meanwhile",
-          arguments: ["Framed prints", "Photography"])
-    func aListNeverWrittenIsCompleted(his: String) throws {
+          arguments: [("Framed prints", Money(dollars: 90)), ("Photography", nil)] as [(String, Money?)])
+    func aListNeverWrittenIsCompleted(his: String, usualAmountAfter: Money?) throws {
         let context = try Self.store()
         context.insert(ServiceType(name: his, role: .ordinary, defaultUnitAmount: Money(dollars: 90)))
         try context.save()
@@ -135,7 +135,7 @@ struct ServiceTypeSeedTests {
         #expect(Set(after.map(\.name)) == Set(ServiceType.startingList().map(\.name) + [his]))
         #expect(after.count == Set(after.map(\.name)).count)
         #expect(after.filter { $0.role.isByTheHour }.map(\.name) == ["Photography"])
-        #expect(after.first { $0.name == his }?.defaultUnitAmount == Money(dollars: 90))
+        #expect(try #require(after.first { $0.name == his }).defaultUnitAmount == usualAmountAfter)
     }
 
     @Test("Print sale renamed or retired is not put back")

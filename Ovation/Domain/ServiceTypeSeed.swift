@@ -104,6 +104,7 @@ enum ServiceTypeSeed {
             if let named {
                 guard named.role == .ordinary else { continue }
                 named.role = starting.role
+                if starting.role.isByTheHour { named.defaultUnitAmount = nil }
             } else {
                 guard !listWasWritten || (addedSince.contains(starting.role)
                                           && !held.contains { $0.role == starting.role }) else { continue }
