@@ -321,6 +321,42 @@ struct InvoiceCorrectorTests {
         #expect(try world.reread(invoice).charges == sent, "the sent invoice moved")
     }
 
+    @Test("a written line is never made Photography at a flat amount, or given more hours than a shoot can run")
+    func aWrittenLineKeepsTheRulesOfAnAddedOne() async throws {
+        let world = try World()
+        let invoice = world.sentInvoice()
+        invoice.add(LineItem.hourly(hours: Hours(whole: 2), at: Money(dollars: 75), describedAs: "Editing"))
+        let photography = ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil)
+        world.context.insert(photography)
+        try world.save()
+        let id = invoice.persistentModelID
+        try await world.corrector().make(.open, on: id, day: World.today)
+        let sent = try world.reread(invoice).charges
+        let editing = try #require(sent.lines.last)
+        let gallery = try #require(sent.lines.first { $0.summary == "Gallery prints" })
+
+        await #expect(throws: InvoiceChargesRefusal.photographyTakesHours) {
+            try await world.corrector().make(.line(gallery.id, type: photography.persistentModelID,
+                                                   amount: Money(dollars: 60)), on: id, day: World.today)
+        }
+        for type in [nil, photography.persistentModelID] {
+            await #expect(throws: InvoiceChargesRefusal.hoursLongerThanAShoot) {
+                try await world.corrector().make(
+                    .hourlyLine(editing.id, type: type, hours: ShootDuration.cap + Hours(hundredths: 1),
+                                rate: Money(dollars: 75)), on: id, day: World.today)
+            }
+        }
+        #expect(try #require(try world.reread(invoice).correction).charges == sent)
+
+        try await world.corrector().make(.hourlyLine(editing.id, type: photography.persistentModelID,
+                                                     hours: ShootDuration.cap, rate: Money(dollars: 75)),
+                                         on: id, day: World.today)
+        let held = try #require(try world.reread(invoice).correction).charges
+        let line = try #require(held.lines.last)
+        #expect(line.summary == "Photography")
+        #expect(line.hours == ShootDuration.cap)
+    }
+
     // MARK: discarding
 
     @Test("discarding removes the correction and its rows, and the invoice stays as the client has it")

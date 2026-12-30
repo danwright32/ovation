@@ -601,7 +601,7 @@ enum InvoiceChargesRefusal: Error, Equatable, CaseIterable {
         case .hoursNotAboveZero:
             return "Hours have to be more than zero. Clear them for a flat charge."
         case .hoursLongerThanAShoot:
-            return "A shoot runs no longer than \(PDFText.hoursSaid(ShootDuration.cap)) hours, so nothing was added."
+            return "A shoot runs no longer than \(PDFText.hoursSaid(ShootDuration.cap)) hours, so nothing was saved."
         case .photographyTakesHours:
             return "Photography is charged by the hour, so it needs hours and a rate."
         case .rateBelowZero:

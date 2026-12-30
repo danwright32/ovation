@@ -174,14 +174,17 @@ extension InvoiceCharges {
             }
         case .line(let line, _, let amount):
             guard let was = lines.first(where: { $0.id == line }) else { throw InvoiceChargesRefusal.noSuchLine }
+            if was.isFlat, let type, type.id != was.serviceTypeID {
+                try LinePrice.amount(amount).refuseUnlessItFits(type.role)
+            }
             return try chargingLine(line, as: type?.name ?? was.summary,
                                     serviceTypeID: type?.id ?? was.serviceTypeID, unitAmount: amount)
         case .hourlyLine(let line, _, let hours, let rate):
             guard let was = lines.first(where: { $0.id == line }) else { throw InvoiceChargesRefusal.noSuchLine }
             let summary = type?.name ?? was.summary
-            // CHARGED AS ITS TYPE FIRST AND GIVEN ITS HOURS SECOND, so the rules
-            // for what a line's hours may become are `editingLine`'s alone: a
-            // flat line handed hours is refused there, not turned hourly here.
+            if let own = was.hours, was.shootID == nil, hours != own, let refusal = LinePrice.refusal(ofHours: hours) {
+                throw refusal
+            }
             return try chargingLine(line, as: summary, serviceTypeID: type?.id ?? was.serviceTypeID,
                                     unitAmount: rate)
                 .editingLine(line, summary: summary, hours: hours, unitAmount: rate)
