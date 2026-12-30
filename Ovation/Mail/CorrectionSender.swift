@@ -677,57 +677,6 @@ extension InvoiceMail {
                                    number: Int64) -> String {
         "Corrected invoice \(String(number)) sent at \(time) \(whoItWentTo(recipients, copied: copied))."
     }
-
-    /// The message a correction's sheet starts from, which Dan edits in place. Built
-    /// from the corrected page's own wording of the figures, so the message and the
-    /// attachment cannot state two different ones.
-    ///
-    /// - Parameters:
-    ///   - replacing: the day the version the client holds went out, as written, or
-    ///     nil where Ovation does not know it.
-    ///   - total: what the corrected invoice comes to.
-    ///   - amountDue: the page's own figure: what is still owed, or the total where
-    ///     it is paid in full.
-    ///   - dueLine: the page's own line beside it, "by June 3, 2026" or
-    ///     "paid May 25, 2026", or empty where the page draws none.
-    ///   - alreadyPaid: whether money already on the invoice counts toward it.
-    ///   - comesToNothing: whether the corrected invoice comes to $0.00. With no
-    ///     money counted toward it, nothing is due, so the message gives no due
-    ///     date.
-    ///   - held: the payment beyond the corrected total, which is held for the
-    ///     client, or nil where there is none.
-    ///   - creditBack: where the corrected charges no longer hold the whole referral
-    ///     credit and hours go back to the client's bank, the hours the credit is
-    ///     now, nil where none of it stays, and the hours going back, each as a
-    ///     figure (ovation#1019). Nil where no hours go back.
-    static func correctionMessage(replacing: String?, total: String, amountDue: String, dueLine: String,
-                                  paidInFull: Bool, alreadyPaid: Bool, comesToNothing: Bool, held: String?,
-                                  creditBack: (now: String?, back: String)? = nil,
-                                  shoots: [String], signedBy: String?) -> String {
-        let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        let what = named.isEmpty ? "A corrected invoice" : "A corrected invoice for " + named.joined(separator: " and ")
-        let replaces = replacing.map { "It replaces the one sent on \($0)." } ?? "It replaces the one you have."
-        let figure: String
-        if paidInFull {
-            figure = "It now comes to \(total) and was \(dueLine)."
-        } else if alreadyPaid {
-            figure = "It now comes to \(total), and \(amountDue) is still outstanding, due \(dueLine)."
-        } else if comesToNothing {
-            // The page draws no due date here either (PRD 11t).
-            figure = "It now comes to \(total), so nothing is due."
-        } else {
-            figure = "It now comes to \(total) and is due \(dueLine)."
-        }
-        let kept = held.map { " The \($0) paid beyond that is being held for you." } ?? ""
-        let credit = creditBack.map { credit in
-            credit.now.map { " The referral credit on it is now \($0) hours, and the other \(credit.back) hours "
-                + "are back in your referral balance." }
-                ?? " The referral credit no longer applies to it, and its \(credit.back) hours are back in "
-                + "your referral balance."
-        } ?? ""
-        return "Hello,\n\n\(what) is attached. \(replaces) \(figure)\(kept)\(credit)\n\nThank you"
-            + (signedBy?.split(separator: " ").first.map { ",\n\($0)" } ?? "")
-    }
 }
 
 /// Why the charges of a correction Gmail accepted could not be put on its invoice,

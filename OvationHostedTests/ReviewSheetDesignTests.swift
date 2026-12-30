@@ -234,7 +234,7 @@ struct ReviewSheetDesignTests {
         return reading()
     }
 
-    @Test("an ordinary message is shown whole in its box at the smallest window, sign off included",
+    @Test("an ordinary message is shown whole in its box at the smallest window, its last line included",
           arguments: [NSScroller.Style.overlay, .legacy])
     func anOrdinaryMessageIsNotCutShort(beside scrollBars: NSScroller.Style) async throws {
         let fields = try Self.scrolled(try await Self.review(), beside: scrollBars) {

@@ -195,6 +195,7 @@ actor InvoiceSender {
                     }
                     written.keepChargesOfTheSend(attempt, figures: render.figures, in: context)
                     written.recordSendState(.attempting(attempt))
+                    written.itWas = attempt.wasRedirected ? nil : ItWas.said(in: message)?.phrase
                     if let beforeSavingAttempt { await beforeSavingAttempt() }
                     return {}
                 }

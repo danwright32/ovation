@@ -388,17 +388,7 @@ struct InvoiceReviewerTests {
 
     // MARK: what the sheet says
 
-    @Test("the message starts from a sentence naming the shoot, the amount and when it is due")
-    func thedefaultMessageNamesTheFacts() async throws {
-        let (container, id) = try Self.draft()
-        let review = try await Self.reviewer(container, settings: try Self.settingsFile(Self.clients)).open(id).get()
-
-        #expect(review.message.contains("$272.19"))
-        #expect(review.message.contains("November 8, 2026"))
-        #expect(review.message.hasSuffix("Dan"))
-    }
-
-    @Test("the first email, a reminder and a copy name the shoots in the order the invoice lists them, on the sheet and as sent")
+    @Test("a reminder's and a copy's message and every subject name the shoots in the order the invoice lists them, on the sheet and as sent")
     func theShootsAreNamedInTheInvoicesOrder() async throws {
         let (container, id) = try Self.draft()
         let context = container.mainContext
@@ -419,9 +409,10 @@ struct InvoiceReviewerTests {
         let gmail = InvoiceSenderTests.FakeGmail()
         let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.clients), gmail: gmail)
         let inOrder = "First and Second and Third and Fourth and Fifth and Sixth"
+        let saidInOrder = "the invoice for First, Second, Third, Fourth, Fifth, and Sixth (#1123)"
         func sendAndCheck(_ kind: InvoiceMailKind?) async throws {
             let review = try await reviewer.open(id, as: kind).get()
-            #expect(review.message.contains(inOrder), "the message reads: \(review.message)")
+            #expect(review.message.contains(saidInOrder) == (kind != nil), "the message reads: \(review.message)")
             #expect(review.subject.hasSuffix(", \(inOrder)"), "the sheet's subject reads: \(review.subject)")
             await review.send()
             #expect(gmail.sent.last?.subject == review.subject)
@@ -436,27 +427,6 @@ struct InvoiceReviewerTests {
 
         #expect(gmail.sent.count == 4)
         #expect(gmail.sent.last?.subject.hasPrefix("Reminder: ") == true)
-    }
-
-    @Test("the message on a draft a deposit was taken on says what is left of it, or that it was paid",
-          arguments: [(10_000, "It comes to $272.19, and $172.19 is still outstanding, due by November 8, 2026."),
-                      (27_219, "It comes to $272.19 and was paid November 12, 2026.")])
-    func thedepositIsInTheMessage(cents: Int, says: String) async throws {
-        let (container, id) = try Self.draft()
-        let context = container.mainContext
-        let invoice = try #require(try context.fetch(FetchDescriptor<Invoice>())
-            .first { $0.persistentModelID == id })
-        let deposit = Payment(client: invoice.client, amount: Money(cents: Int64(cents)), method: .zelle,
-                              receivedOn: .stamping(Self.noon))
-        context.insert(deposit)
-        context.insert(PaymentAllocation(payment: deposit, invoice: invoice, amount: Money(cents: Int64(cents)),
-                                         allocatedOn: .stamping(Self.noon), source: .recordedWithThePayment))
-        try context.save()
-
-        let review = try await Self.reviewer(container, settings: try Self.settingsFile(Self.clients)).open(id).get()
-
-        #expect(review.message.contains(says), "the message reads: \(review.message)")
-        #expect(!review.message.contains("due paid"))
     }
 
     @Test("a draft below zero with a deposit on it is reviewed as $0.00 due, never Paid in full")
@@ -481,8 +451,8 @@ struct InvoiceReviewerTests {
         let letters = (page.string ?? "").uppercased().filter { !$0.isWhitespace }
         #expect(!letters.contains("PAIDINFULL"))
         #expect(letters.contains("AMOUNTDUE"))
-        #expect(review.message.contains("It comes to $0.00"))
-        #expect(!review.message.contains("-$"))
+        #expect(review.message.contains("Your invoice is attached.\n\n"), "the message reads: \(review.message)")
+        #expect(!review.message.contains("$"))
     }
 
     @Test("an emptied message refuses the send with the settled sentence")

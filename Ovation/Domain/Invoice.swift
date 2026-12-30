@@ -199,7 +199,7 @@ enum InvoiceRefusal: String, CaseIterable, Codable, Hashable, Sendable {
 
 }
 
-extension OvationSchemaV22 {
+extension OvationSchemaV23 {
     @Model
     final class Invoice {
         /// Ovation's own identity, minted fresh and never derived from anything
@@ -476,6 +476,8 @@ extension OvationSchemaV22 {
 
         private(set) var lastLookedForTheSendAt: Date?
         private(set) var lastLookCouldNotTell: Bool = false
+
+        var itWas: String?
 
         var issuingMessage: SentMessage? {
             orderedSentMessages.last { $0.kind.issuesTheInvoice }
@@ -843,6 +845,6 @@ extension OvationSchemaV22 {
 // in force, so it says the bare name and this is what points that name at the
 // version in force. When a newer version exists, this line moves to it and
 // every call site is already correct.
-typealias Invoice = OvationSchemaV22.Invoice
+typealias Invoice = OvationSchemaV23.Invoice
 
-extension OvationSchemaV22.Invoice: SentTaxStamping {}
+extension OvationSchemaV23.Invoice: SentTaxStamping {}

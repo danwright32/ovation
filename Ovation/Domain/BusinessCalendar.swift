@@ -88,6 +88,11 @@ enum BusinessCalendar {
         return String(format: "%02d.%02d", parts.hour ?? 0, parts.minute ?? 0)
     }
 
+    static func clock(at instant: Date) -> ClockTime {
+        let parts = calendar.dateComponents([.hour, .minute], from: instant)
+        return ClockTime(hour: parts.hour ?? 0, minute: parts.minute ?? 0) ?? .midnight
+    }
+
     private static let timeOfDayFormatter = timeFormatter("h:mm a")
     private static let timeOfDayToTheSecondFormatter = timeFormatter("h:mm:ss a")
 

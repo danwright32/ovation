@@ -146,25 +146,25 @@ final class InvoiceReviewer {
             let settings = settingsFile.map { SendingSettings.read(from: $0) }
             let number = numbered.number ?? 0
             let shoots = numbered.shootNamesInOrder
-            let signedBy = (try? settings?.get())?.fromName
+            let named = InvoiceMail.named(number: numbered.number, shoots: shoots)
+            let now = clock()
             let subject: String
             let message: String
             switch kind {
             case nil:
                 subject = InvoiceMail.subject(number: number, shoots: shoots)
-                message = InvoiceMail.message(on: document, paidInFull: numbered.isPaidInFull,
-                                              shoots: shoots, signedBy: signedBy)
+                message = InvoiceMail.message(
+                    thanking: numbered.daysWorked,
+                    itWas: .next(for: numbered.id, had: client.itWasHad(besides: numbered)),
+                    on: document, at: now)
             case .reminder:
                 subject = InvoiceMailKind.reminder.subject(number: number, shoots: shoots,
                                                            onto: numbered.messageOfTheVersionHeld)
-                message = InvoiceMail.reminderMessage(amountDue: document.amountDue,
-                                                      dueLine: document.dueLine,
-                                                      shoots: shoots, signedBy: signedBy)
+                message = InvoiceMail.reminderMessage(about: named, on: document, at: now)
             case .copy:
                 subject = InvoiceMailKind.copy.subject(number: number, shoots: shoots,
                                                        onto: numbered.messageOfTheVersionHeld)
-                message = InvoiceMail.copyMessage(amountDue: document.amountDue, dueLine: document.dueLine,
-                                                  paidInFull: numbered.isPaidInFull, shoots: shoots, signedBy: signedBy)
+                message = InvoiceMail.copyMessage(of: named, on: document, at: now)
             }
             return .success(InvoiceReview(
                 invoiceID: invoiceID, number: number, numberTakenHere: taken, presenter: presenter,
@@ -220,8 +220,7 @@ final class InvoiceReviewer {
             // the corrected charges no longer hold the whole credit (ovation#1019).
             let fitting = settlement.charges.referralCredit
             let back = try invoice.referralHoursGivenBack(cuttingTo: fitting, in: context)
-            let creditBack = back > .zero
-                ? (now: fitting.map { PDFText.hoursFigure($0.hours) }, back: PDFText.hoursFigure(back)) : nil
+            let creditBack = back > .zero ? (now: fitting?.hours, back: back) : nil
             let correctedOn = BusinessDate.stamping(now)
             let document = try InvoiceDocument(correcting: invoice, settlement: settlement,
                                                correctedOn: correctedOn, footer: footer)
@@ -236,13 +235,8 @@ final class InvoiceReviewer {
                 invoiceID: invoiceID, number: number, numberTakenHere: nil, presenter: presenter,
                 subject: InvoiceMail.correctedSubject(number: number, shoots: shoots),
                 message: InvoiceMail.correctionMessage(
-                    replacing: invoice.versionHeldSentOn.flatMap(PDFText.date),
-                    total: PDFText.money(settlement.prices.total),
-                    amountDue: document.amountDue, dueLine: document.dueLine,
-                    paidInFull: settlement.isPaidInFull, alreadyPaid: settlement.paid > .zero,
-                    comesToNothing: settlement.prices.total == .zero,
-                    held: settlement.held > .zero ? PDFText.money(settlement.held) : nil,
-                    creditBack: creditBack, shoots: shoots, signedBy: (try? settings?.get())?.fromName),
+                    to: InvoiceMail.named(number: number, shoots: shoots), replacing: invoice.versionHeldSentOn,
+                    on: document, held: settlement.held, creditBack: creditBack, at: now),
                 destinationWarning: (try? settings?.get())?.destination.warning,
                 goingTo: (try? settings?.get())?.destination.recipients(forClient: presenter.recipients)
                     ?? presenter.recipients,
@@ -680,57 +674,4 @@ struct SenderUnavailable: Error, Equatable {
 
 extension InvoiceMail {
     static let nobodyCopiedOnATest = "Nobody copied here gets this email while sends go to your test address."
-
-    static func message(on page: InvoiceDocument, paidInFull: Bool, shoots: [String],
-                        signedBy: String?) -> String {
-        let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        let what = named.isEmpty ? "The invoice" : "The invoice for " + named.joined(separator: " and ")
-        let figure: String
-        if paidInFull {
-            figure = "It comes to \(page.amountDue) and was \(page.dueLine)."
-        } else if page.figures.paid > .zero && page.figures.owed > .zero {
-            figure = "It comes to \(PDFText.money(page.figures.total)), and \(page.amountDue) "
-                + "is still outstanding, due \(page.dueLine)."
-        } else {
-            figure = "It comes to \(page.amountDue)" + (page.dueLine.isEmpty ? "." : " and is due \(page.dueLine).")
-        }
-        return "Hello,\n\n\(what) is attached. \(figure)\n\nThank you" + signOff(signedBy)
-    }
-
-    /// ovation#548. The reminder the sheet starts from, which Dan edits in place and
-    /// which owes its cold read like every outbound sentence (PRD 41a). Built from the
-    /// page's own wording of what is outstanding and when it was due, so the message
-    /// and the attachment cannot state two different figures.
-    static func reminderMessage(amountDue: String, dueLine: String, shoots: [String],
-                                signedBy: String?) -> String {
-        let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        let what = named.isEmpty ? "the invoice" : "the invoice for " + named.joined(separator: " and ")
-        let due = dueLine.isEmpty ? "" : ", and was due \(dueLine)"
-        return "Hello,\n\nA reminder about \(what), attached again here. "
-            + "\(amountDue) is still outstanding\(due).\n\nThank you" + signOff(signedBy)
-    }
-
-    /// ovation#548. The copy the sheet starts from. A paid invoice says it was paid,
-    /// in the page's own words; anything else says what it comes to and when it is
-    /// due, which is the first send's sentence.
-    static func copyMessage(amountDue: String, dueLine: String, paidInFull: Bool, shoots: [String],
-                            signedBy: String?) -> String {
-        let named = shoots.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        let what = named.isEmpty ? "the invoice" : "the invoice for " + named.joined(separator: " and ")
-        let figure: String
-        if dueLine.isEmpty {
-            figure = paidInFull ? "It came to \(amountDue)." : "It comes to \(amountDue)."
-        } else {
-            figure = paidInFull ? "It came to \(amountDue) and was \(dueLine)."
-                                : "It comes to \(amountDue) and is due \(dueLine)."
-        }
-        return "Hello,\n\nA copy of \(what) is attached. \(figure)\n\nThank you" + signOff(signedBy)
-    }
-
-    /// ",\nDan", from the first word of the sending name, or nothing where there is none.
-    /// The message's own closing words, which Dan can edit: the signature Gmail holds
-    /// goes under the whole message and is not this (PRD 52i).
-    private static func signOff(_ signedBy: String?) -> String {
-        signedBy?.split(separator: " ").first.map { ",\n\($0)" } ?? ""
-    }
 }
