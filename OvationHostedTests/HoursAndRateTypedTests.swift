@@ -226,6 +226,27 @@ struct HoursAndRateTypedTests {
         #expect(world.times.asked == 0)
     }
 
+    @Test("Review clicked with a rate changed on a second line and no hours opens nothing and says the hours are missing")
+    func reviewAsksForTheHoursOfAChangedRate() async throws {
+        let world = try await Self.world()
+        try await Self.type("2", into: 0, in: world)
+        Self.press(Self.returnKey, in: world)
+        try #require(try await RealKey.eventually { try Self.lines(in: world).count == 1 && Self.fields(in: world).isEmpty })
+        try await world.shell.screenInspection.inspect { view in
+            let screen = try view.actualView()
+            let photography = try #require(screen.presenter.serviceTypes.first { $0.isByTheHour })
+            screen.lineBeingAdded = LineBeingAdded(chargedAs: photography)
+        }
+        try #require(try await RealKey.eventually { Self.fields(in: world).count == 2 })
+        try await Self.type("300", into: 1, in: world)
+        try world.clickTheFootsLastWord()
+
+        let says = "The line being added has no hours yet, so the review did not open."
+        #expect(try await RealKey.eventually { try await Self.words(in: world).contains(says) })
+        #expect(try await world.review() == nil)
+        #expect(try Self.lines(in: world).count == 1)
+    }
+
     @Test("quitting saves hours that can be read first, and hours left empty hold nothing back", arguments: ["2", "", "two"])
     func quitting(_ typed: String) async throws {
         let world = try await Self.world()

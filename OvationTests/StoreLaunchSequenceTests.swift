@@ -1446,7 +1446,7 @@ struct StoreLaunchSequenceTests {
         #expect(outcome == .opened)
         #expect(!world.store.open.contains { $0.kind == .startingDataNotSeeded })
         let problem = try #require(world.store.open.first { $0.kind == .laterServiceTypesNotAdded })
-        #expect(problem.sentence.contains("could not add Print sale and Licensing to its service types"))
+        #expect(problem.sentence.contains("could not bring its service types up to date"))
         #expect(problem.sentence.contains("It opened anyway, and the types that were there before are still there."))
         #expect(!problem.sentence.contains("empty"))
     }

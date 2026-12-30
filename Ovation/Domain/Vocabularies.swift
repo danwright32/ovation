@@ -39,8 +39,6 @@ enum InvoiceKind: String, CaseIterable, Codable, Hashable, Sendable {
     /// could not place.
     case notRecorded = "not-recorded"
 
-    /// The kind an invoice drafted from a Downbeat booking takes without being
-    /// asked, because that is the whole population where the answer is obvious.
     static let fromABooking = InvoiceKind.photography
 
     /// The kind an imported row takes. Separate from `fromABooking` so the two

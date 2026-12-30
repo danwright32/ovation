@@ -358,9 +358,6 @@ extension InvoiceCharges {
     /// A FLAT CHARGE TAKES NO HOURS, and a line charged by its own hours keeps
     /// some: either change would turn one kind of line into the other, and a flat
     /// amount given hours is multiplied by them (ovation#431).
-    ///
-    /// NO AMOUNT IS REFUSED, zero and below included, for the reasons adding a line
-    /// gives: a comped line is real, and a negative one is a recorded allowance.
     func editingLine(_ id: UUID, summary: String, hours: Hours?, unitAmount: Money) throws -> InvoiceCharges {
         guard let index = lines.firstIndex(where: { $0.id == id }) else { throw InvoiceChargesRefusal.noSuchLine }
         let line = lines[index]

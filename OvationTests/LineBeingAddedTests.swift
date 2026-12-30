@@ -71,7 +71,9 @@ struct LineBeingAddedTests {
         ("12.01", "$250.00", "\"12.01\" is more than 12 hours, so the review did not open."),
         ("2", "", "The line being added has no rate yet, so the review did not open."),
         ("2", "lots", "\"lots\" is not a rate, so the review did not open."),
-        ("2", "-250", "\"-250\" is not a rate, so the review did not open."),
+        ("2", "-250", "A rate cannot be below zero, so the review did not open."),
+        ("", "300", "The line being added has no hours yet, so the review did not open."),
+        (" ", "lots", "The line being added has no hours yet, so the review did not open."),
     ])
     func whatCannotBeCharged(hours: String, rate: String, says: String) {
         var line = LineBeingAdded(chargedAs: photography)
@@ -81,6 +83,14 @@ struct LineBeingAddedTests {
         #expect(line.written == nil)
         #expect(line.workedOut == nil)
         #expect(line.holdsReview == says)
+    }
+
+    @Test("a line with no hours holds nothing while its rate is the usual one or empty", arguments: ["$250.00", "250", ""])
+    func nothingTypedHoldsNothing(rate: String) {
+        var line = LineBeingAdded(chargedAs: photography)
+        line.rate = rate
+
+        #expect(line.holdsReview == nil)
     }
 
     @Test("the hours are waited on until the line is written, and not where it is the rate that is wrong or the type is flat")

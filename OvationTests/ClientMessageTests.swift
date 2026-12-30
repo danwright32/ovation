@@ -223,6 +223,12 @@ struct ClientMessageTests {
         } else {
             await review.send()
         }
+        let ended = switch (why, review.state) {
+        case (.closedUnsent, .ready), (.gmailRefused, .refused), (.markedUnsent, .couldNotTell),
+             (.editedAway, .sent), (.wentToTheTestAddress, .sent), (.anotherClients, .sent): true
+        default: false
+        }
+        #expect(ended, "\(why) ended \(review.state)")
         if why == .markedUnsent { await review.markNotSent() }
 
         #expect(Self.itWas(in: try await desk.message(probe, at: "2027-01-20 09:00")) == phrase)
@@ -403,6 +409,10 @@ final class MessageDesk {
         try Data(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":\#(destination)}"#.utf8)
             .write(to: settings)
         try container.mainContext.save()
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: settings.deletingLastPathComponent())
     }
 
     func anotherClient() throws -> Client {

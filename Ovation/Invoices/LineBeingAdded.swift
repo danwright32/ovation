@@ -117,7 +117,10 @@ struct LineBeingAdded: Equatable {
                 ? "\"\(typed)\" is not an amount, so the review did not open." : nil
         }
         let typedHours = Self.trimmed(hours), typedRate = Self.trimmed(rate)
-        guard !typedHours.isEmpty else { return nil }
+        guard !typedHours.isEmpty else {
+            return typedRate.isEmpty || Self.isStill(chosen?.usually, rate)
+                ? nil : "The line being added has no hours yet, so the review did not open."
+        }
         guard readableHours != nil else {
             guard let read = Hundredths.read(hours) else {
                 return "\"\(typedHours)\" is not a number of hours, so the review did not open."
@@ -129,10 +132,10 @@ struct LineBeingAdded: Equatable {
         guard !typedRate.isEmpty else {
             return "The line being added has no rate yet, so the review did not open."
         }
-        guard readableRate != nil else {
+        guard let read = Money.read(rate) else {
             return "\"\(typedRate)\" is not a rate, so the review did not open."
         }
-        return nil
+        return read < .zero ? "A rate cannot be below zero, so the review did not open." : nil
     }
 
     /// Whether leaving the row's fields commits the line.

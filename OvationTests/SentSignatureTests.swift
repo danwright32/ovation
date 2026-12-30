@@ -24,7 +24,7 @@ struct SentSignatureTests {
     private static let withoutThem = signature(outer: "", middle: "", inner: "")
     private static let damaged = #"<div dir="ltr"><b>Ada\240Marsh</b><div>Marsh Studio</div></div>"#
 
-    private static func settingsFile() throws -> URL {
+    private static let settingsFile = Result {
         let folder = URL.temporaryDirectory
             .appending(path: "ovation-sent-signature-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -63,7 +63,7 @@ struct SentSignatureTests {
         let now = CorrectionWorld.now
         let reviewer = InvoiceReviewer(
             container: world.container, footer: { .fixed }, launch: { .beforeAnyFixture },
-            foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: try settingsFile(),
+            foundNotRecorded: { _, _ in nil }, sentMatch: .allPassed, settingsFile: try settingsFile.get(),
             makeSender: { settings, signature in
                 OvationGmail.sender(for: settings, signature: signature, connection: { connection },
                                     fetch: { request in

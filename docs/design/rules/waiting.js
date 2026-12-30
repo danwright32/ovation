@@ -66,14 +66,19 @@ function waitingOnFor(start, end, status) {
   return null;
 }
 
-function waitingOnBeforeTheTimes(hasAShoot, isDated, hasHours) {
+function waitingOnBeforeTheTimes(hasAShoot, isDated, lineNeedsHours) {
+  if (hasAShoot) return null;
   if (!isDated) {
-    return hasAShoot
-      ? { reason: "shoot date", says: null, tip: "Waiting on the shoot's date." }
-      : { reason: "work date", says: null, tip: "Waiting on the date of the work." };
+    return { reason: "work date", says: null, tip: "Waiting on the date of the work." };
   }
-  if (!hasAShoot && !hasHours) {
+  if (lineNeedsHours) {
     return { reason: "hours", says: null, tip: "Waiting on the hours." };
   }
   return null;
+}
+
+function waitingOnLast(hasAShoot, isDated) {
+  return hasAShoot && !isDated
+    ? { reason: "shoot date", says: null, tip: "Waiting on the shoot's date." }
+    : null;
 }

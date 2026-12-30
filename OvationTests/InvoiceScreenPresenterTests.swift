@@ -67,8 +67,6 @@ struct InvoiceScreenPresenterTests {
                                serviceTypes: types, documentsRoot: nil)
     }
 
-    /// The three PRD 5.4 seeds, made in the seeder's own order so a test can see
-    /// what the screen does to it.
     private static func seeded(_ context: ModelContext) -> [ServiceType] {
         let made = [
             ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil),

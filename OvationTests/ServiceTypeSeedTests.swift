@@ -90,7 +90,7 @@ struct ServiceTypeSeedTests {
         #expect(try Self.types(context).map(\.name) == ["Licensing", "Print sale", "Second photographer"])
     }
 
-    private static func asSeededBefore(_ context: ModelContext) throws {
+    static func asSeededBefore(_ context: ModelContext) throws {
         context.insert(ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil))
         context.insert(ServiceType(name: "Rush turnaround", role: .ordinary, defaultUnitAmount: Money(dollars: 150)))
         context.insert(ServiceType(name: "Preview images", role: .ordinary, defaultUnitAmount: nil))

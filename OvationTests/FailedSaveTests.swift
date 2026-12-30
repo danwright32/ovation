@@ -227,8 +227,6 @@ struct FailedSaveTests {
         #expect(try Self.snapshot(of: world.container) != before)
     }
 
-    /// The seed runs at launch on a store with no service types, so it has a case of
-    /// its own.
     @Test("the default service types seeded by a failed save are not stored by the next save")
     func afailedSeedIsNotLeftBehind() async throws {
         let container = try OvationSchema.container(inMemory: true)
@@ -240,5 +238,23 @@ struct FailedSaveTests {
 
         #expect(try ModelContext(container).fetch(FetchDescriptor<ServiceType>()).isEmpty)
         #expect(try ServiceTypeSeed.seedIfEmpty(container) > 0, "a seed that writes nothing proves nothing here")
+    }
+
+    @Test("a store seeded earlier keeps its service types as they were when topping them up could not be saved")
+    func afailedTopUpIsNotLeftBehind() async throws {
+        let container = try OvationSchema.container(inMemory: true)
+        try ServiceTypeSeedTests.asSeededBefore(container.mainContext)
+        func types() throws -> [String] {
+            try ModelContext(container).fetch(FetchDescriptor<ServiceType>()).map { "\($0.name), \($0.role)" }.sorted()
+        }
+        let before = try types()
+
+        await Self.failing(container) {
+            _ = try ServiceTypeSeed.seedIfEmpty(container)
+        }
+        try Self.saveSomethingElse(in: container)
+
+        #expect(try types() == before)
+        #expect(try ServiceTypeSeed.seedIfEmpty(container) == 4, "a top up that writes nothing proves nothing here")
     }
 }

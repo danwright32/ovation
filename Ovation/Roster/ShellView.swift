@@ -139,9 +139,6 @@ struct ShellView: View {
     /// (ovation#485). Nil where this launch has no store, and then Review is not offered.
     var reviewer: InvoiceReviewer?
 
-    /// ovation#914. One change to a draft made from scratch: its client, its kind,
-    /// its date of the work, or that it was left. Nil where this launch has no store
-    /// to write to.
     var writeFromScratch: ((PersistentIdentifier, FromScratchChange) async -> String?)?
     /// File > New invoice, declared on the app outside every view. The shell opens
     /// the draft each press makes, and tells the menu when it cannot take one.

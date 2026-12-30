@@ -1642,7 +1642,7 @@ rounds REJECTED, which nothing drew any more.
 | The hours | Derived from the shoot's real start and end times, which sit beside the shoot. Never typed directly. |
 | Rounding | To the nearest quarter hour, with the one hour minimum, and spelled out: `1h 32m, billed as 1.5 hours, rounded to the nearest quarter`. An invoice with several shoots says each one's without the reason. |
 | Unpriced | `Needs hours` where the amount goes. Never `$0.00`, which is a legitimate comped invoice. |
-| Refusals | One at a time, in order: the times first, then the tax status. A greyed Review shows a tip naming what it waits on only where the line above the foot does not already say it (Dan, 2026-12-24, ovation#1185). |
+| Refusals | One at a time, in order: the date of the work, the hours of a Photography line that has none yet, the times, the tax status, and last a booked shoot's missing date. A greyed Review shows a tip naming what it waits on only where the line above the foot does not already say it (Dan, 2026-12-24, ovation#1185). |
 | Tax | No figure and no total until the status is answered. Exempt draws the line at `0.00` and names the reason. |
 | Discount | Reached from the Edit menu, never on the screen until there is one. Below the subtotal, dollars or percent. |
 | Referral credit | Its own block above the subtotal, out of the line items. Contradicts PRD 5.8, deliberately (ovation#126). |
@@ -2012,8 +2012,9 @@ still the usual `150.00`, and with no type yet the usual is an empty field, so a
 the type was chosen counts as his.
 
 **Escape with the type list open closes the list, and a second Escape cancels the line**, the order a
-person backs out of anything, the innermost thing first. The amount field takes focus when the row
-appears and whenever the list closes, which is where the next keystroke belongs and what lets Escape
+person backs out of anything, the innermost thing first. The first field to fill, the hours on a
+Photography line and the amount on any other, takes focus when the row appears and whenever the list
+closes, which is where the next keystroke belongs and what lets Escape
 reach the row at all, since the chooser is a plain button that a click does not focus.
 
 **A chosen type stays the chooser.** Kept against plain text that reopens the list, which reads as a

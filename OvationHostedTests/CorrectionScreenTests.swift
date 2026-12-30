@@ -713,10 +713,8 @@ struct CorrectionScreenTests {
         #expect(try await Self.look(at: shell).buttons.contains(InvoiceListPresenter.Action.addALine))
         try await Self.press(InvoiceListPresenter.Action.addALine, in: shell)
         try await Self.onScreen(shell) { view in
-            try view.find(AddingLineRow.self).find(ViewType.Button.self).tap()
-        }
-        try await Self.onScreen(shell) { view in
             let row = try view.find(AddingLineRow.self).actualView()
+            #expect(row.line.listIsOpen)
             let choice = try #require(row.types.first { $0.says == "Framed prints" })
             row.choose(choice)
         }

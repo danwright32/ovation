@@ -483,7 +483,7 @@ struct StoreLaunchSequence {
                     + "type picker on a new invoice will be empty until a type is added."
             case _?:
                 kind = .laterServiceTypesNotAdded
-                sentence = "Ovation could not add Print sale and Licensing to its service types: "
+                sentence = "Ovation could not bring its service types up to date: "
                     + "\(error.localizedDescription). It opened anyway, and the types that were "
                     + "there before are still there. It tries again the next time it opens."
             }

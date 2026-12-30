@@ -52,6 +52,7 @@ struct TypedFigureThenReviewTests {
             screen.lineBeingAdded = line
         }
         #expect(try await RealKey.eventually { fields(in: world.window).count == (ofAType ? 1 : 0) })
+        #expect(try await isWritten("Cancel", in: world), "the started line is not on screen")
     }
 
     private static func whatIsWritten(in world: World) async throws -> [String] {
