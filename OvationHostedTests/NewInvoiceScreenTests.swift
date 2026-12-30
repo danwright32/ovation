@@ -768,7 +768,7 @@ struct NewInvoiceScreenTests {
         screen.close()
 
         try await Self.closed(in: world.shell)
-        await Task { @MainActor in }.value
+        try #require(try await RealKey.eventually { world.writes.asked == 1 }, "the writer never heard the draft was left")
         try await world.writes.settled()
         let kept = try Self.invoices(in: world.container)
         if typed == "2" {
