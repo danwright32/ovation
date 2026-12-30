@@ -17,8 +17,6 @@ struct InvoiceScreenViewTests {
     private static let noon = Date(timeIntervalSince1970: 1_794_531_600)
     private static let today = BusinessDate.stamping(noon)
 
-    /// A draft: a shoot with a start and no end, and its line with no hours, which
-    /// is the ordinary state of every invoice (PRD 3c).
     private static func types(_ context: ModelContext) -> [ServiceType] {
         let made = [
             ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil),

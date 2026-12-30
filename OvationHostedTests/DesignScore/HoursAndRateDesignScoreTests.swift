@@ -125,7 +125,7 @@ struct HoursAndRateDesignScoreTests {
                              detail: "the row reads \(shown.line?.chosen?.name ?? "nothing") with \(typed) in its fields"),
             DesignScoreCheck("D3", ok: heading == [fixture.choose, date], detail: "the heading offers \(heading)"),
             DesignScoreCheck("D4", ok: waits == expected, detail: "the foot waits on \(waits)"),
-            DesignScoreCheck("D5", ok: line?.amount == fixture.written.amount && words.contains(fixture.written.rate)
+            DesignScoreCheck("D5", ok: line?.describes == fixture.written.name && line?.amount == fixture.written.amount && words.contains(fixture.written.rate)
                                  && words.contains("2.0") && words.contains("Add a line")
                                  && line?.changes != nil
                                  && fixture.sums.rows.allSatisfy { words.contains($0.figure) },
