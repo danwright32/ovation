@@ -78,15 +78,6 @@ struct ClientMessageTests {
         #expect(message == Self.whole("Thank you for having me \(moment.says). It was \(phrase)! " + Self.due))
     }
 
-    @Test("a shoot with no times typed is said from the start it was booked for")
-    func theBookedStart() async throws {
-        let desk = try MessageDesk()
-        let id = try desk.invoice([.init(booked: ("2027-01-15 19:00", "2027-01-15 20:00"))])
-
-        #expect(try await desk.message(id, at: "2027-01-15 21:30").contains("Thank you for having me tonight. It was "))
-        #expect(try await desk.message(id, at: "2027-01-15 18:59").contains("Thank you for working with me. Your "))
-    }
-
     @Test("an invoice sent before the work never says he was there", arguments: [
         ("2027-01-14 21:30", ["2027-01-15 19:00"]),
         ("2027-01-15 18:59", ["2027-01-15 19:00"]),
@@ -314,14 +305,16 @@ struct ClientMessageTests {
             + "it's being processed.\n\nPlease let me know if you have any questions."
     }
 
-    @Test("a reminder says it is due through its due date, and was due from the day after", arguments: [
-        ("2027-01-30 09:00", "It's due by January 31, 2027"),
-        ("2027-01-31 23:59", "It's due by January 31, 2027"),
-        ("2027-02-01 00:00", "It was due by January 31, 2027"),
+    @Test("a reminder says what is left to pay is due through its due date, and was due from the day after", arguments: [
+        (0, "2027-01-30 09:00", "It's due by January 31, 2027"),
+        (0, "2027-01-31 23:59", "It's due by January 31, 2027"),
+        (0, "2027-02-01 00:00", "It was due by January 31, 2027"),
+        (250, "2027-01-31 23:59", "You've already paid $250.00, and the remaining $300.00 is due by January 31, 2027"),
+        (250, "2027-02-01 00:00", "You've already paid $250.00, and the remaining $300.00 was due by January 31, 2027"),
     ])
-    func reminders(opened: String, owing: String) async throws {
+    func reminders(paid: Int64, opened: String, owing: String) async throws {
         let desk = try MessageDesk()
-        let id = try desk.invoice([.init()], sent: true)
+        let id = try desk.invoice([.init()], paid: paid, sent: true)
 
         #expect(try await desk.message(id, as: .reminder, at: opened)
                 == Self.reminder("the invoice for Autumn Evensong (#1042)", owing))
@@ -347,10 +340,12 @@ struct ClientMessageTests {
 
     // MARK: the copy
 
-    @Test("a copy says it was paid, or when it is or was due", arguments: [
+    @Test("a copy says it was paid, or what is left to pay and when it is or was due", arguments: [
         (550, 0, "2027-02-10 09:00", "It was paid on January 20, 2027."),
         (0, 0, "2027-01-31 23:59", "It's due by January 31, 2027."),
         (0, 0, "2027-02-01 00:00", "It was due by January 31, 2027."),
+        (250, 0, "2027-01-31 23:59", "You've already paid $250.00, and the remaining $300.00 is due by January 31, 2027."),
+        (250, 0, "2027-02-01 00:00", "You've already paid $250.00, and the remaining $300.00 was due by January 31, 2027."),
         (0, 100, "2027-02-01 00:00", "The total is $0.00, so nothing is due."),
     ])
     func copies(paid: Int64, percentOff: Int64, opened: String, says: String) async throws {
@@ -387,7 +382,6 @@ final class MessageDesk {
         var name = "Autumn Evensong"
         var day = "2027-01-15"
         var start: String? = "19:00"
-        var booked: (from: String, until: String)?
     }
 
     let container: ModelContainer
@@ -441,13 +435,9 @@ final class MessageDesk {
         invoice.number = numbers
         invoice.dueDate = BusinessCalendar.day(forKey: "2027-01-31")
         for booked in shoots {
-            let when: ShootWhen? = if let hours = booked.booked {
-                ShootWhen(startsAt: try Self.moment(hours.from), endsAt: try Self.moment(hours.until))
-            } else {
-                .dayOnly(try #require(BusinessCalendar.day(forKey: booked.day)))
-            }
+            let when = ShootWhen.dayOnly(try #require(BusinessCalendar.day(forKey: booked.day)))
             let shoot = Shoot(name: booked.name, when: when, venue: nil)
-            if booked.booked == nil, let start = booked.start {
+            if let start = booked.start {
                 let from = try #require(ClockTime(start))
                 shoot.shotFrom = from
                 shoot.shotUntil = ClockTime(hour: (from.minutesSinceMidnight / 60 + 2) % 24,

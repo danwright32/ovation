@@ -61,6 +61,7 @@ struct InvoiceChargesSchemaTests {
             "chargesOfTheSend": .identity("what the page of a send under way charged, kept beside the charges and written only by the send"),
             "lastLookedForTheSendAt": .identity("when Gmail was last read for the send, which belongs with the send"),
             "lastLookCouldNotTell": .identity("what that reading of Gmail showed, which belongs with the send"),
+            "itWas": .identity("the sentence the send that went out said, which belongs with the send"),
         ],
         "LineItem": [
             "id": .charges("Line.id"),
@@ -173,7 +174,6 @@ struct InvoiceChargesSchemaTests {
         }
     }
 
-    /// What a draft works out from its lines, so only a sent invoice reads what is stored.
     static let readOnceSent: Set<String> = ["Invoice.kind"]
 
     @Test("changing any attribute the charges carry changes the charges")

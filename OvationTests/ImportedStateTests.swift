@@ -79,6 +79,7 @@ struct ImportedStateTests {
             "chargesOfTheSend": "a record of its own, kept only while Ovation sends the invoice for the first time, which moves the stamped sentStatus and which an imported invoice, already sent, never does",
             "lastLookedForTheSendAt": "nil as imported, dated only by the hourly look for a first send that is lost (`Invoice.recordLookForTheSend`), which no imported invoice is, and cleared by any later send state (`Invoice.recordSendState`)",
             "lastLookCouldNotTell": "false as imported, written only with the time above, by the same look (`Invoice.recordLookForTheSend`), and cleared by any later send state (`Invoice.recordSendState`)",
+            "itWas": "nil as imported, written only as a first send begins (`InvoiceSender.sendOnce`), which moves the stamped sentStatus and which an imported invoice, already sent, never does",
         ],
         "LineItem": ["invoice": "the invoice that owns it, which is the row being stamped"],
         "Shoot": [
@@ -125,7 +126,7 @@ struct ImportedStateTests {
     /// reason and what the scan allows are one text.
     private static let writtenOnlyByTheirWriters: Set<String> = [
         "Invoice.replacedBy", "Invoice.replaces", "Invoice.notSentIsDansAnswer", "Invoice.lastLookedForTheSendAt",
-        "Invoice.lastLookCouldNotTell", "Shoot.bookedStartsAt", "Shoot.bookedEndsAt",
+        "Invoice.lastLookCouldNotTell", "Invoice.itWas", "Shoot.bookedStartsAt", "Shoot.bookedEndsAt",
     ]
 
     /// Each reason that names writers, as a claim. A relationship's claim covers
@@ -177,6 +178,7 @@ struct ImportedStateTests {
             func plantAnswer() { notSentIsDansAnswer = true }
             func plantLook() { lastLookedForTheSendAt = .now }
             func plantDoubt() { lastLookCouldNotTell = true }
+            func plantItWas() { itWas = "a fantastic concert" }
         }
         """
         let sources = try FieldWriterScan.appSources() + [(name: "Import/PlantedWriter.swift", text: planted)]
@@ -184,7 +186,7 @@ struct ImportedStateTests {
         // `replacedBy` and `replaces` are one relationship, so each planted end
         // fails both claims.
         let expected = ["Invoice.notSentIsDansAnswer": [8], "Invoice.lastLookedForTheSendAt": [9],
-                        "Invoice.lastLookCouldNotTell": [10],
+                        "Invoice.lastLookCouldNotTell": [10], "Invoice.itWas": [11],
                         "Invoice.replacedBy": [2, 3], "Invoice.replaces": [2, 3],
                         "Shoot.bookedEndsAt": [5], "Shoot.bookedStartsAt": [4]]
         for (claim, lines) in expected {
@@ -194,13 +196,13 @@ struct ImportedStateTests {
                 #expect(named.contains { $0.contains("Import/PlantedWriter.swift:\(line) ") }, "\(claim): \(named)")
             }
         }
-        #expect(problems.count == 9, "\(problems.joined(separator: "\n"))")
+        #expect(problems.count == 10, "\(problems.joined(separator: "\n"))")
     }
 
     @Test("a scan that finds no writer for a field fails rather than passing")
     func ascanFindingNoWriterFails() throws {
         let writers: Set<String> = ["Domain/InvoiceCloser.swift", "Booking/BookingDrafter.swift",
-                                    "Booking/DraftAgain.swift", "Domain/Invoice.swift"]
+                                    "Booking/DraftAgain.swift", "Domain/Invoice.swift", "Mail/InvoiceSender.swift"]
         let sources = try FieldWriterScan.appSources().filter { !writers.contains($0.name) }
         let problems = FieldWriterScan.problems(with: try Self.writerClaims(), in: sources)
         for claim in Self.writtenOnlyByTheirWriters {
@@ -256,6 +258,7 @@ struct ImportedStateTests {
         #expect(after.chargesOfTheSend == nil)
         #expect(after.lastLookedForTheSendAt == nil)
         #expect(!after.lastLookCouldNotTell)
+        #expect(after.itWas == nil)
         #expect(ImportedState.matches(after.importedFingerprint, after))
 
         let outcome = try await InvoiceNumberAllocator(modelContainer: container)

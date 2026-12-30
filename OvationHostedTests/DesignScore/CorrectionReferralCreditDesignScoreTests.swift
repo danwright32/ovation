@@ -378,9 +378,9 @@ struct CorrectionReferralCreditDesignScoreTests {
                 change(&said)
                 return said
             }
-            let hours = "The other \(fixture.credit.hoursBack) hours are back in your referral balance."
-            #expect(failing("f1", changed(sheet) { $0.sheet.append(hours) }) == ["D1"])
-            #expect(failing("f1", changed(sheet) { $0.page += " " + hours }) == ["D1"])
+            let theRest = "The rest is back in your balance for next time."
+            #expect(failing("f1", changed(sheet) { $0.sheet.append(theRest) }) == ["D1"])
+            #expect(failing("f1", changed(sheet) { $0.page += " " + theRest }) == ["D1"])
             #expect(failing("f1", changed(sheet) { $0.page = "" }) == ["D1"])
             #expect(failing("f1", changed(sheet) {
                 $0.message = $0.message.replacingOccurrences(of: fixture.message.credit, with: "")

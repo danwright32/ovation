@@ -65,13 +65,7 @@ extension Invoice {
 }
 
 extension Shoot {
-    var dayWorked: DayWorked? {
-        guard let when else { return nil }
-        guard shotFrom == nil, case .timed(let startsAt, _) = when else {
-            return DayWorked(day: when.day, start: shotFrom)
-        }
-        return DayWorked(day: startsAt, start: BusinessCalendar.clock(at: startsAt.instant))
-    }
+    var dayWorked: DayWorked? { when.map { DayWorked(day: $0.day, start: shotFrom) } }
 }
 
 extension InvoiceMail {
@@ -84,7 +78,7 @@ extension InvoiceMail {
         case .nothingDue:
             attached = "Your invoice is attached." + nothingDue(on: page, "is")
         case .owed(let due) where page.figures.paid > .zero:
-            attached = "Your invoice is attached. " + remaining(on: page, due, at: now)
+            attached = "Your invoice is attached. " + remaining(on: page, due, at: now) + "."
         case .owed(let due):
             attached = "Your invoice is attached and \(due.hasPassed(by: now) ? "was" : "is") due by \(due.written)."
         }
@@ -96,7 +90,7 @@ extension InvoiceMail {
     static func reminderMessage(about invoice: String, on page: InvoiceDocument, at now: Date) -> String {
         let owing: String
         switch page.standing {
-        case .owed(let due): owing = " " + itIsDue(due, at: now) + ", and I want to double check that it's being processed."
+        case .owed(let due): owing = " " + stillOwed(on: page, due, at: now) + ", and I want to double check that it's being processed."
         case .paidInFull, .nothingDue: owing = standing(on: page, at: now)
         }
         return "Hello,\n\nI'm checking in on \(invoice), attached again here.\(owing)" + anyQuestions
@@ -115,7 +109,7 @@ extension InvoiceMail {
         switch page.standing {
         case .paidInFull(let day): figure = " \(total), and it was paid on \(day)."
         case .nothingDue: figure = nothingDue(on: page, "is now")
-        case .owed(let due) where page.figures.paid > .zero: figure = " \(total). " + remaining(on: page, due, at: now)
+        case .owed(let due) where page.figures.paid > .zero: figure = " \(total). " + remaining(on: page, due, at: now) + "."
         case .owed(let due): figure = " \(total) and \(due.hasPassed(by: now) ? "it was" : "it's") due by \(due.written)."
         }
         let kept = held > .zero ? " You've paid \(PDFText.money(held)) more than that, and I'm holding it for you." : ""
@@ -161,17 +155,18 @@ extension InvoiceMail {
         switch page.standing {
         case .paidInFull(let day): return " It was paid on \(day)."
         case .nothingDue: return nothingDue(on: page, "is")
-        case .owed(let due): return " " + itIsDue(due, at: now) + "."
+        case .owed(let due): return " " + stillOwed(on: page, due, at: now) + "."
         }
     }
 
-    private static func itIsDue(_ due: InvoiceDocument.DueDay, at now: Date) -> String {
-        "\(due.hasPassed(by: now) ? "It was" : "It's") due by \(due.written)"
+    private static func stillOwed(on page: InvoiceDocument, _ due: InvoiceDocument.DueDay, at now: Date) -> String {
+        page.figures.paid > .zero ? remaining(on: page, due, at: now)
+            : "\(due.hasPassed(by: now) ? "It was" : "It's") due by \(due.written)"
     }
 
     private static func remaining(on page: InvoiceDocument, _ due: InvoiceDocument.DueDay, at now: Date) -> String {
         "You've already paid \(PDFText.money(page.figures.paid)), and the remaining "
-            + "\(PDFText.money(page.figures.owed)) \(due.hasPassed(by: now) ? "was" : "is") due by \(due.written)."
+            + "\(PDFText.money(page.figures.owed)) \(due.hasPassed(by: now) ? "was" : "is") due by \(due.written)"
     }
 
     private static func nothingDue(on page: InvoiceDocument, _ comes: String) -> String {

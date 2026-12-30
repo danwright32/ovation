@@ -462,11 +462,16 @@ struct StoreLaunchSequence {
             onStep?(.seeding)
             _ = try seed(container)
         } catch {
+            let holdsTypes = ((try? ModelContext(container).fetchCount(FetchDescriptor<ServiceType>())) ?? 0) > 0
             _ = problems.raise(
-                kind: .startingDataNotSeeded, subject: storeURL.path,
-                sentence: "Ovation could not write its starting service type list into a new "
-                    + "store: \(error.localizedDescription). It opened anyway, and the service "
-                    + "type picker on a new invoice will be empty until a type is added.",
+                kind: holdsTypes ? .laterServiceTypesNotAdded : .startingDataNotSeeded, subject: storeURL.path,
+                sentence: holdsTypes
+                    ? "Ovation could not add Print sale and Licensing to its service types: "
+                        + "\(error.localizedDescription). It opened anyway, and the types that were "
+                        + "there before are still there. It tries again the next time it opens."
+                    : "Ovation could not write its starting service type list into a new "
+                        + "store: \(error.localizedDescription). It opened anyway, and the service "
+                        + "type picker on a new invoice will be empty until a type is added.",
                 now: now, ifOpenAndRead: .showAgain)
         }
 

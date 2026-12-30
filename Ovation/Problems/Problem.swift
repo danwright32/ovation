@@ -130,6 +130,8 @@ extension ProblemKind {
     /// app is open and usable, and what is missing is three rows in a picker.
     static let startingDataNotSeeded = ProblemKind("seed.starting-data")
 
+    static let laterServiceTypesNotAdded = ProblemKind("seed.later-types")
+
     /// Downbeat's export is not at the path Ovation reads (ovation#208). Its own
     /// kind because the remedy is not about a file at all: Downbeat writes that
     /// file when it starts, so opening Downbeat once creates it.
@@ -203,6 +205,7 @@ extension ProblemKind {
         .archiveCouldNotBeRemoved: "Backup not deleted",
         .retentionCouldNotRun: "Backups not tidied",
         .startingDataNotSeeded: "No service types",
+        .laterServiceTypesNotAdded: "Types not added",
         .clientImportExportMissing: "No Downbeat file",
         .clientImportUnreadable: "Bad Downbeat file",
         .clientImportBroughtClientsAcross: "New clients added",

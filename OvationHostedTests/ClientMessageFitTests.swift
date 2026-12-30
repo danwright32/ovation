@@ -57,16 +57,19 @@ enum SampleClientMessages {
     }
 
     private static func reminders() throws -> [Sample] {
-        try [("on its due date", [concerts[0]], "2027-01-31 09:00"), ("after its due date", [concerts[0]], late),
-             ("three concerts", concerts, late), ("no concert named", [], late)].map { name, shoots, at in
+        try [("on its due date", [concerts[0]], Int64(0), "2027-01-31 09:00"), ("after its due date", [concerts[0]], 0, late),
+             ("three concerts", concerts, 0, late), ("no concert named", [], 0, late),
+             ("part paid, before its due date", [concerts[0]], 250, unpaid),
+             ("part paid, after its due date", [concerts[0]], 250, late)].map { name, shoots, paid, at in
             Sample(name: "Reminder, \(name)", message: InvoiceMail.reminderMessage(
-                about: InvoiceMail.named(number: 1_042, shoots: shoots), on: try page(), at: try moment(at)))
+                about: InvoiceMail.named(number: 1_042, shoots: shoots), on: try page(paid: paid), at: try moment(at)))
         }
     }
 
     private static func copies() throws -> [Sample] {
         try [("paid", try page(paid: 550), late), ("before its due date", try page(), unpaid),
-             ("after its due date", try page(), late), ("nothing to pay", try page(percentOff: 100), late)].map { name, page, at in
+             ("after its due date", try page(), late), ("part paid, before its due date", try page(paid: 250), unpaid),
+             ("part paid, after its due date", try page(paid: 250), late), ("nothing to pay", try page(percentOff: 100), late)].map { name, page, at in
             Sample(name: "Copy, \(name)", message: InvoiceMail.copyMessage(
                 of: InvoiceMail.named(number: 1_042, shoots: [concerts[0]]), on: page, at: try moment(at)))
         }

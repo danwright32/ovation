@@ -1428,8 +1428,28 @@ struct StoreLaunchSequenceTests {
         #expect(outcome == .opened)
         let problem = try #require(
             world.store.open.first { (p: Problem) in p.kind == ProblemKind.startingDataNotSeeded })
-        #expect(problem.sentence.contains("service type"))
+        #expect(problem.sentence.contains("starting service type list into a new store"))
         #expect(problem.sentence.contains("opened anyway"))
+        #expect(problem.sentence.contains("will be empty until a type is added"))
+    }
+
+    @Test("a store that already holds types and could not be given Print sale and Licensing says so, and that its own are there")
+    func aFailedTopUpNamesWhatIsMissing() async throws {
+        let world = try World(seed: { container in
+            let context = ModelContext(container)
+            context.insert(ServiceType(name: "Photography", role: .hourlyPhotography, defaultUnitAmount: nil))
+            try context.save()
+            throw SeedFailure.refused
+        })
+
+        let outcome = await world.sequence.run(now: world.instant)
+
+        #expect(outcome == .opened)
+        #expect(!world.store.open.contains { $0.kind == .startingDataNotSeeded })
+        let problem = try #require(world.store.open.first { $0.kind == .laterServiceTypesNotAdded })
+        #expect(problem.sentence.contains("could not add Print sale and Licensing to its service types"))
+        #expect(problem.sentence.contains("It opened anyway, and the types that were there before are still there."))
+        #expect(!problem.sentence.contains("empty"))
     }
 
     @Test("a launch that seeded nothing raises nothing, because that is the ordinary case")
