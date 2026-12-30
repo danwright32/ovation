@@ -50,6 +50,20 @@ struct GmailRESTMailboxTests {
         #expect(page == SentFolderSearchPage(messageIDs: [], hasMore: false))
     }
 
+    @Test("a search Gmail answers with no content, as the real mailbox does when nothing matches, is an empty page")
+    func anemptySearchWithNoContent() async throws {
+        let page = try await Self.mailbox(status: 204, body: "").search("q", maxResults: 10)
+
+        #expect(page == SentFolderSearchPage(messageIDs: [], hasMore: false))
+    }
+
+    @Test("a message Gmail answers with no content is still an answered failure, because one asked for by its id is there")
+    func amessageWithNoContentIsAFailure() async {
+        await #expect(throws: GmailReadFailure.answered(status: 204)) {
+            _ = try await Self.mailbox(status: 204, body: "").message("a")
+        }
+    }
+
     @Test("a message is asked for as metadata naming the five headers the match compares, restricted to them, its ids, its labels and its moment")
     func themessageRequest() async throws {
         let recorder = Recorder()
