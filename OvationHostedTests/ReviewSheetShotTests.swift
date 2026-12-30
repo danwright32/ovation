@@ -270,9 +270,6 @@ struct ReviewSheetShotTests {
             // will not reach the client is said first, above the due date.
             SendShot(fileName: "15-test-address-and-due-today-light.png", redirected: true,
                      dueToday: true, state: { _ in .ready }),
-            // THE SIGNATURE'S OTHER STATES (PRD 52i to 52k). Every picture above has
-            // one that loaded; these are it being asked for, not loading, drawn with
-            // its picture, and too long for its place.
             SendShot(fileName: "16-signature-loading-light.png", redirected: false,
                      signature: HostedSignatures.neverAnswers, signatureStillLoading: true,
                      state: { _ in .ready }),

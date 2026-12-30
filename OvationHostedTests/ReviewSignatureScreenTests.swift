@@ -62,8 +62,6 @@ enum HostedSignatures {
     }
 }
 
-/// ovation#1012, PRD 52i to 52k. The signature's place in the review sheet's message
-/// box, in each of its three states, read off the views the sheet draws.
 @MainActor
 @Suite(.timeLimit(.minutes(1)), .leavesNoWindow)
 struct ReviewSignatureScreenTests {
