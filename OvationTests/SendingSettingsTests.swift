@@ -145,9 +145,7 @@ struct SendingSettingsTests {
         #expect(Self.read(url).failure == .notAnAddress(field: "testAddress"))
     }
 
-    /// AN UNKNOWN DESTINATION IS REFUSED, never read as either known one. "client"
-    /// for "clients" is the typo that would otherwise send a test to a real client.
-    @Test("a destination that is neither test nor clients is refused")
+    @Test("a destination that is not test, clients or clientsFromLaunchDay is refused")
     func anunknownDestinationIsRefused() throws {
         let url = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"client"}"#)
 
