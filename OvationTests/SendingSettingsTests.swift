@@ -20,11 +20,70 @@ struct SendingSettingsTests {
         return url
     }
 
+    private static let launchDay = LaunchDay(dayKey: "2027-01-01")!
+    private static let launchMidnight = BusinessCalendar.startOfDay(forDayKey: "2027-01-01")!
+
+    private static func read(_ url: URL, launch: LaunchCutoff = .confirmed(launchDay),
+                             at now: Date = launchMidnight) -> Result<SendingSettings, SendingSettingsRefusal> {
+        SendingSettings.read(from: url, launch: launch, at: now)
+    }
+
+    private static let fromLaunchDay = #"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"clientsFromLaunchDay","testAddress":"second@elsewhere.example"}"#
+
+    @Test("clients from launch day goes to the test address until midnight in New York on that day, and to clients from then on")
+    func clientsFromLaunchDay() throws {
+        let url = try Self.file(Self.fromLaunchDay)
+        let test = SendDestination.testAddress("second@elsewhere.example")
+
+        for (seconds, expected) in [(-86_400.0, test), (-1, test), (0, .clients), (1, .clients), (40_000_000, .clients)] {
+            let now = Self.launchMidnight.addingTimeInterval(seconds)
+            #expect(try Self.read(url, at: now).get().destination == expected, "\(seconds) seconds from launch midnight")
+        }
+    }
+
+    @Test("clients from launch day follows a launch day moved later")
+    func aLaterLaunchDayIsFollowed() throws {
+        let url = try Self.file(Self.fromLaunchDay)
+        let later = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: "2027-01-02")))
+
+        #expect(try Self.read(url, launch: later).get().destination == .testAddress("second@elsewhere.example"))
+    }
+
+    @Test("clients from launch day sends nowhere while the launch day is not known", arguments: [
+        LaunchCutoff.notConfirmed, .unreadable(stored: "soon"),
+    ])
+    func withoutALaunchDayNothingGoes(launch: LaunchCutoff) throws {
+        let refusal = Self.read(try Self.file(Self.fromLaunchDay), launch: launch).failure
+
+        #expect(refusal == .launchDayNotKnown)
+        #expect(refusal?.sentence.contains("Settings, under Bookings") == true)
+    }
+
+    @Test("clients from launch day needs its test address, before launch day and after it", arguments: [-1.0, 1])
+    func fromLaunchDayNeedsATestAddress(seconds: Double) throws {
+        let now = Self.launchMidnight.addingTimeInterval(seconds)
+        let none = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"clientsFromLaunchDay"}"#)
+        let bad = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"clientsFromLaunchDay","testAddress":"second at elsewhere"}"#)
+
+        #expect(Self.read(none, at: now).failure == .missing(field: "testAddress"))
+        #expect(Self.read(bad, at: now).failure == .notAnAddress(field: "testAddress"))
+    }
+
+    @Test("test and clients never follow the launch day", arguments: [-1.0, 1])
+    func theOtherTwoStayAsWritten(seconds: Double) throws {
+        let now = Self.launchMidnight.addingTimeInterval(seconds)
+        let test = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"test","testAddress":"second@elsewhere.example"}"#)
+        let clients = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"clients"}"#)
+
+        #expect(try Self.read(test, at: now).get().destination == .testAddress("second@elsewhere.example"))
+        #expect(try Self.read(clients, launch: .notConfirmed, at: now).get().destination == .clients)
+    }
+
     @Test("a file naming a test address resolves to that address, and says it is redirected")
     func atestAddressResolves() throws {
         let url = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"test","testAddress":"second@elsewhere.example"}"#)
 
-        let settings = try SendingSettings.read(from: url).get()
+        let settings = try Self.read(url).get()
 
         #expect(settings.fromName == "Dan Wright")
         #expect(settings.fromEmail == "dan@studio.example")
@@ -38,7 +97,7 @@ struct SendingSettingsTests {
     func clientsResolve() throws {
         let url = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"clients"}"#)
 
-        let settings = try SendingSettings.read(from: url).get()
+        let settings = try Self.read(url).get()
 
         #expect(settings.destination == .clients)
         #expect(settings.destination.recipients(forClient: ["a@client.example", "b@client.example"])
@@ -52,7 +111,7 @@ struct SendingSettingsTests {
     func nofileRefuses() {
         let url = URL(fileURLWithPath: "/nonexistent/ovation-\(UUID().uuidString)/sending.json")
 
-        let refusal = SendingSettings.read(from: url).failure
+        let refusal = Self.read(url).failure
 
         #expect(refusal == .noFile(path: url.path))
         #expect(refusal?.sentence.contains(url.path) == true)
@@ -65,7 +124,7 @@ struct SendingSettingsTests {
         (#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"test"}"#, "testAddress"),
     ])
     func amissingFieldIsNamed(json: String, field: String) throws {
-        let refusal = SendingSettings.read(from: try Self.file(json)).failure
+        let refusal = Self.read(try Self.file(json)).failure
 
         #expect(refusal == .missing(field: field))
     }
@@ -76,31 +135,29 @@ struct SendingSettingsTests {
     func ablankFieldIsMissing() throws {
         let url = try Self.file(#"{"fromName":"  ","fromEmail":"dan@studio.example","destination":"clients"}"#)
 
-        #expect(SendingSettings.read(from: url).failure == .missing(field: "fromName"))
+        #expect(Self.read(url).failure == .missing(field: "fromName"))
     }
 
     @Test("an address that is not one address is refused, naming the field")
     func anaddressThatIsNotOneIsRefused() throws {
         let url = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"test","testAddress":"second at elsewhere"}"#)
 
-        #expect(SendingSettings.read(from: url).failure == .notAnAddress(field: "testAddress"))
+        #expect(Self.read(url).failure == .notAnAddress(field: "testAddress"))
     }
 
-    /// AN UNKNOWN DESTINATION IS REFUSED, never read as either known one. "client"
-    /// for "clients" is the typo that would otherwise send a test to a real client.
-    @Test("a destination that is neither test nor clients is refused")
+    @Test("a destination that is not test, clients or clientsFromLaunchDay is refused")
     func anunknownDestinationIsRefused() throws {
         let url = try Self.file(#"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"client"}"#)
 
-        #expect(SendingSettings.read(from: url).failure == .unknownDestination("client"))
+        #expect(Self.read(url).failure == .unknownDestination("client"))
     }
 
     @Test("a file that is not JSON is refused as unreadable, not as missing")
     func afileThatIsNotJSONIsUnreadable() throws {
         let url = try Self.file("destination = test")
 
-        guard case .unreadable = SendingSettings.read(from: url).failure else {
-            Issue.record("expected unreadable, got \(String(describing: SendingSettings.read(from: url)))")
+        guard case .unreadable = Self.read(url).failure else {
+            Issue.record("expected unreadable, got \(String(describing: Self.read(url)))")
             return
         }
     }
@@ -158,7 +215,7 @@ struct SendingSettingsTests {
                 == ["dan@studio.example", "second@elsewhere.example", "old@elsewhere.example",
                     "older@elsewhere.example"])
         #expect(try SendingSettings.yourAddresses(from: url).get().sending == "dan@studio.example")
-        #expect(try SendingSettings.read(from: url).get().destination == .clients,
+        #expect(try Self.read(url).get().destination == .clients,
                 "reading the test address for this redirected a send")
     }
 

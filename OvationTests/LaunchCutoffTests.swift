@@ -115,4 +115,11 @@ struct LaunchCutoffTests {
         #expect(said.hasPrefix("Shoots before this day"), "it said \(said)")
         #expect(!said.localizedCaseInsensitiveContains("committed"), "it said \(said)")
     }
+
+    @Test("what Settings says the launch day decides names when email starts reaching clients")
+    func settingsSaysWhenEmailReachesClients() {
+        let said = LaunchCutoff.whatTheDayDecides
+        #expect(said.hasSuffix("Email goes to your test address before this day, and to clients from it on."),
+                "it said \(said)")
+    }
 }

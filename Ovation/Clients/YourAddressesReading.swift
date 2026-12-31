@@ -79,7 +79,8 @@ final class YourAddressesReading {
         case .unreadable(let detail): return "could not be read (\(detail))"
         case .missing(let field): return "have no \(field)"
         case .notAnAddress(let field): return "have a \(field) that is not an email address"
-        case .unknownDestination: return "name a destination that is neither test nor clients"
+        case .unknownDestination: return "name a destination that is not test, clients or clientsFromLaunchDay"
+        case .launchDayNotKnown: return "wait on a launch day that is not confirmed"
         }
     }
 }
