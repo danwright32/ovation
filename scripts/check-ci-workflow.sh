@@ -29,6 +29,8 @@
 #   a verdict per merge      a pull request check that cancels or queues over its
 #                            own runs on main loses the verdict on the merge whose
 #                            run was dropped (ovation#662).
+#   no blocked event         GitHub refuses pull_request_target on a public
+#                            repository before any job starts (ovation#1037).
 #
 # It prints paths, job names and counts. There is nothing here to redact.
 set -uo pipefail
@@ -167,7 +169,7 @@ judges_each_merge_on_main() {
 
 # THE TWO WAYS A MAIN RUN IS DROPPED, and the one declared exception.
 #
-# cancel-in-progress true cancels the running run when the next merge queues.
+# cancel-in-progress cancels the running run when the next merge queues.
 # And a concurrency group holds one running and ONE pending run: a newly queued
 # run cancels the pending one whatever cancel-in-progress says, so with one
 # group for all of main, three merges in quick succession still lose the middle
@@ -186,6 +188,7 @@ judges_each_merge_on_main() {
 MAIN_SUPERSEDED_MARKER='# ovation-main-runs-superseded:'
 main_runs_dropped() {
   local file="$1" line value cancels=0 shared_group=0
+  CANCEL_RULE=""
   grep -qE "^${MAIN_SUPERSEDED_MARKER}[[:space:]]+[A-Za-z]" "$file" && return 1
   while IFS= read -r line; do
     [[ "$line" =~ ^[[:space:]]*# ]] && continue
@@ -193,8 +196,11 @@ main_runs_dropped() {
       *cancel-in-progress:*)
         value="${line#*cancel-in-progress:}"
         value="${value%%#*}"
-        value="${value//[[:space:]]/}"
-        [ "$value" = "true" ] && cancels=1
+        value="$(sed -E 's/^[[:space:]]+|[[:space:]]+$//g' <<< "$value")"
+        case "$value" in
+          false|"\${{ github.ref != 'refs/heads/main' }}") ;;
+          *) cancels=1; CANCEL_RULE="$value" ;;
+        esac
         ;;
       *" group:"*)
         case "$line" in
@@ -327,6 +333,15 @@ while IFS= read -r file; do
     fi
   done < <(grep -E '^[^#]*uses:[[:space:]]*[^[:space:]]+@[0-9a-f]{40}' "$file")
 
+  if [ "$(grep -cE '^[^#]*pull_request_target' "$file")" -gt 0 ]; then
+    echo "EVENT GITHUB BLOCKS: $(basename "$file") runs on pull_request_target"
+    echo "    GitHub refuses that event on a public repository by default, before any"
+    echo "    job starts, and nothing on the pull request says so: 233 runs in a row"
+    echo "    were refused here (ovation#1037). Run on push, which GitHub starts"
+    echo "    whether or not the pull request conflicts."
+    problems=$((problems+1))
+  fi
+
   if runs_twice_per_pull_request_commit "$file"; then
     echo "RUNS TWICE PER PULL REQUEST COMMIT: $(basename "$file")"
     echo "    it runs on pull requests and on push to branches other than main, so"
@@ -338,10 +353,12 @@ while IFS= read -r file; do
   if judges_each_merge_on_main "$file" && main_runs_dropped "$file"; then
     if [ "$DROPPED_BY_CANCEL" -eq 1 ]; then
       echo "MAIN RUNS CAN BE CANCELLED: $(basename "$file")"
-      echo "    it checks pull requests and runs again on main, and cancel-in-progress"
-      echo "    is true there, so the next merge cancels the run judging the one"
-      echo "    before and that merge gets no verdict (ovation#662). Cancel only off"
-      echo "    main: \${{ github.ref != 'refs/heads/main' }}"
+      echo "    it checks pull requests and runs again on main, and it has"
+      echo "    cancel-in-progress: $CANCEL_RULE"
+      echo "    which is true on main or cannot be shown to be false there, so the next"
+      echo "    merge can cancel the run judging the one before and that merge gets no"
+      echo "    verdict (ovation#662). Write false, or cancel only off main:"
+      echo "    \${{ github.ref != 'refs/heads/main' }}"
       problems=$((problems+1))
     fi
     if [ "$DROPPED_BY_SHARED_GROUP" -eq 1 ]; then
