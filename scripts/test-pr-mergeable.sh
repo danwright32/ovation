@@ -100,7 +100,7 @@ check "a pull request that could not be read outranks a conflict beside it" "$ST
 
 STEP="$WORK/step"; mkdir -p "$STEP/scripts"
 sed -n '/^        run: |$/,$p' .github/workflows/pr-mergeable.yml | sed -e 1d -e 's/^          //' > "$STEP/run.sh"
-job_after() { printf '%s\n' "$1" > "$STEP/scripts/check-pr-mergeable.sh"; (cd "$STEP" && bash -e run.sh > /dev/null 2>&1); echo $?; }
+job_after() { printf '%s\n' "$1" > "$STEP/scripts/check-pr-mergeable.sh"; local st=0; (cd "$STEP" && bash -e run.sh > said.txt 2>&1) || st=$?; echo "$st"; [ "$st" -le 1 ] || cat "$STEP/said.txt" >&2; }
 check "the job passes when every pull request merges" "$(job_after 'echo "OK: every one merges"; exit 0')" "0"
 check "the job passes when a conflict was said" "$(job_after 'echo "REFUSED: 1 pull request(s) conflict with main."; exit 1')" "0"
 check "the job fails when a check could not tell" "$(job_after 'echo "CANNOT MEASURE: 1"; exit 2')" "1"
