@@ -1,30 +1,3 @@
-// ovation#42. Where Ovation's own sends go, and who they are from.
-//
-// READ FROM A FILE ON DAN'S MAC, never from this repository. The repository is public
-// and `docs/PRIVACY-FLOOR.md` forbids a real address in the tree, so the sending
-// address and the address the first real send is redirected to cannot be constants,
-// fixtures or defaults in `project.yml`. They arrive at run time.
-//
-// THE DESTINATION FAILS CLOSED. The first draft of the plan had an environment variable
-// whose ABSENCE meant "send to the real client", which is the inverted default: a
-// forgotten setting produced the live outcome (L42, L72), and a variable does nothing
-// to an app already running. So the send refuses until a destination is written down,
-// and no missing or unreadable value can resolve to a client.
-//
-// THE FILE, which Dan edits and nothing in the app writes:
-//
-//     {"fromName": "...", "fromEmail": "...", "destination": "test", "testAddress": "..."}
-//     {"fromName": "...", "fromEmail": "...", "destination": "clients"}
-//
-// Either shape may also carry `"pastTestAddresses": ["...", ...]`, the test addresses
-// used before. The launch pass that fills clients' past addresses (ovation#1054) reads
-// it, with `fromEmail` and with `testAddress` WHATEVER the destination says, as
-// addresses that are Dan's and never a client's. That is a reading of its own: a send
-// under "clients" is still never redirected.
-//
-// ONE VALUE NAMES WHERE IT GOES. `SendDestination` is handed to both the review sheet
-// and the sender, so what Dan approves and where the message goes cannot disagree
-// (L64, L455), and a redirected send is recorded as one on the attempt (ovation#460).
 import Foundation
 
 struct SendingSettings: Equatable, Sendable {
@@ -32,11 +5,8 @@ struct SendingSettings: Equatable, Sendable {
     let fromEmail: String
     let destination: SendDestination
 
-    /// The settings in the file, or the reason there are none.
-    ///
-    /// Every field is required and a blank one is a missing one: a half-filled template
-    /// is what a present, empty field looks like (L67, L138, L688).
-    static func read(from url: URL) -> Result<SendingSettings, SendingSettingsRefusal> {
+    static func read(from url: URL, launch: LaunchCutoff,
+                     at now: Date) -> Result<SendingSettings, SendingSettingsRefusal> {
         let object: [String: Any]
         switch Self.object(at: url) {
         case .success(let read): object = read
@@ -51,22 +21,27 @@ struct SendingSettings: Equatable, Sendable {
             return .failure(.missing(field: "destination"))
         }
 
+        func testAddress() -> Result<SendDestination, SendingSettingsRefusal> {
+            guard let address = field("testAddress") else { return .failure(.missing(field: "testAddress")) }
+            guard ClientAddresses.isOneAddress(address) else { return .failure(.notAnAddress(field: "testAddress")) }
+            return .success(.testAddress(address))
+        }
+
+        let goesTo: Result<SendDestination, SendingSettingsRefusal>
         switch destination {
         case "clients":
-            return .success(SendingSettings(fromName: fromName, fromEmail: fromEmail,
-                                            destination: .clients))
+            goesTo = .success(.clients)
         case "test":
-            guard let address = field("testAddress") else {
-                return .failure(.missing(field: "testAddress"))
+            goesTo = testAddress()
+        case "clientsFromLaunchDay":
+            goesTo = testAddress().flatMap { test in
+                guard let launchDay = launch.confirmed else { return .failure(.launchDayNotKnown) }
+                return .success(launchDay.hasArrived(at: now) ? .clients : test)
             }
-            guard ClientAddresses.isOneAddress(address) else { return .failure(.notAnAddress(field: "testAddress")) }
-            return .success(SendingSettings(fromName: fromName, fromEmail: fromEmail,
-                                            destination: .testAddress(address)))
         default:
-            // AN UNKNOWN VALUE IS REFUSED, never read as either known one: "client" for
-            // "clients" is the typo that would otherwise send a test to a real client.
-            return .failure(.unknownDestination(destination))
+            goesTo = .failure(.unknownDestination(destination))
         }
+        return goesTo.map { SendingSettings(fromName: fromName, fromEmail: fromEmail, destination: $0) }
     }
 
     /// Every address in the file that is Dan's rather than a client's, normalized as
@@ -190,6 +165,7 @@ enum SendingSettingsRefusal: Error, Equatable, Sendable {
     case missing(field: String)
     case notAnAddress(field: String)
     case unknownDestination(String)
+    case launchDayNotKnown
 
     var sentence: String {
         switch self {
@@ -202,7 +178,10 @@ enum SendingSettingsRefusal: Error, Equatable, Sendable {
         case .notAnAddress(let field):
             return "The sending settings' \(field) is not one email address, so nothing can be sent."
         case .unknownDestination(let value):
-            return "The sending settings say to send to \"\(value)\", which is neither test nor clients, so nothing can be sent."
+            return "The sending settings say to send to \"\(value)\", which is not test, clients or clientsFromLaunchDay, so nothing can be sent."
+        case .launchDayNotKnown:
+            return "The sending settings send to clients from Ovation's launch day, and that day is not confirmed, "
+                + "so nothing can be sent. Confirm it in Settings, under Bookings."
         }
     }
 }

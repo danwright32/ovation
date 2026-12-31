@@ -81,6 +81,10 @@ struct LaunchDay: Equatable, Hashable, Sendable {
     func whoBills(shootOn shootDay: BusinessDate) -> WhoBills {
         shootDay.dayKey < dayKey ? .quickBooks(shootOn: shootDay.dayKey) : .ovation
     }
+
+    func hasArrived(at now: Date) -> Bool {
+        BusinessCalendar.dayKey(for: now) >= dayKey
+    }
 }
 
 /// Where the launch day stands.
@@ -104,7 +108,8 @@ enum LaunchCutoff: Equatable, Sendable {
     /// What the day decides, said under the launch day in Settings. It sits beside
     /// the rule so the two name the same thing.
     static let whatTheDayDecides = "Shoots before this day were invoiced in QuickBooks, "
-        + "so Ovation leaves them there and drafts only the ones from this day on."
+        + "so Ovation leaves them there and drafts only the ones from this day on. "
+        + "Email goes to your test address before this day, and to clients from it on."
 
     /// Why the booking queue may not be drafted from, naming where that is fixed,
     /// or nil once a day is confirmed (L111, L399).

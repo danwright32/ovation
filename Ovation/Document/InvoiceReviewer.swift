@@ -143,7 +143,7 @@ final class InvoiceReviewer {
             }
             let presenter = ReviewSheetPresenter(session: session, document: document, client: client,
                                                  dueDate: numbered.dueDate, now: clock)
-            let settings = settingsFile.map { SendingSettings.read(from: $0) }
+            let settings = settingsFile.map { SendingSettings.read(from: $0, launch: launch(), at: clock()) }
             let number = numbered.number ?? 0
             let shoots = numbered.shootNamesInOrder
             let named = InvoiceMail.named(number: numbered.number, shoots: shoots)
@@ -229,7 +229,7 @@ final class InvoiceReviewer {
                 session: session, document: document, client: client,
                 dueDate: settlement.charges.dueDate, isCorrection: true,
                 now: clock)
-            let settings = settingsFile.map { SendingSettings.read(from: $0) }
+            let settings = settingsFile.map { SendingSettings.read(from: $0, launch: launch(), at: clock()) }
             let shoots = settlement.charges.shoots.map(\.name)
             return .success(InvoiceReview(
                 invoiceID: invoiceID, number: number, numberTakenHere: nil, presenter: presenter,
@@ -332,7 +332,7 @@ final class InvoiceReviewer {
             return
         }
         let settings: SendingSettings
-        switch SendingSettings.read(from: settingsFile) {
+        switch SendingSettings.read(from: settingsFile, launch: launch(), at: clock()) {
         case .success(let read): settings = read
         case .failure(let refusal):
             review.state = .refused(refusal.sentence)
