@@ -42,7 +42,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: browser-restarts
+  group: browser-restarts-${{ github.event.workflow_run.id || github.run_id }}
   cancel-in-progress: false
 
 jobs:

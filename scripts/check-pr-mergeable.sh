@@ -9,10 +9,9 @@
 # trigger filters before `mergeable` was read (L476). Every branch that adds a suite
 # or a test conflicts on a committed count (ovation#346), so this recurs.
 #
-# RUN BY .github/workflows/pr-mergeable.yml on `pull_request_target`, which GitHub
-# DOES schedule for a conflicting pull request because it runs the base branch's
-# workflow, and on every push to main, because main moving is what makes an open
-# pull request start to conflict. It never checks out a pull request's code.
+# RUN BY .github/workflows/pr-mergeable.yml on every push to any branch, which GitHub
+# runs whether or not the branch conflicts (ovation#1037). It never checks out a pull
+# request's code.
 #
 #     scripts/check-pr-mergeable.sh [--comment] [<number>...]
 #
@@ -24,8 +23,9 @@
 # the answer is asked again a few times, through an injectable sleep (L524); one
 # that never settles is "could not tell", never a pass (L98).
 #
-# Exit codes: 0 none conflicts, 1 at least one conflicts, 2 at least one could not
-# be read or never settled (and none conflicts).
+# Exit codes: 0 none conflicts, 1 at least one conflicts and every one was read and
+# said, 2 at least one could not be read, never settled, or conflicts and could not
+# be told so.
 set -uo pipefail
 
 GH="${OVATION_GH:-gh}"
@@ -39,7 +39,7 @@ if [ "${1:-}" = "--comment" ]; then COMMENT=1; shift; fi
 
 NUMBERS="$*"
 if [ -z "${NUMBERS}" ]; then
-    if ! NUMBERS="$("${GH}" pr list --repo "${REPO}" --state open --json number --jq '.[].number' 2>&1)"; then
+    if ! NUMBERS="$("${GH}" pr list --repo "${REPO}" --state open --limit 1000 --json number --jq '.[].number' 2>&1)"; then
         echo "CANNOT MEASURE: the open pull requests could not be listed: ${NUMBERS}"
         exit 2
     fi
@@ -51,6 +51,7 @@ fi
 
 conflicts=0
 unmeasured=0
+unsaid=0
 for n in ${NUMBERS}; do
     state=""
     try=1
@@ -74,8 +75,10 @@ for n in ${NUMBERS}; do
             echo "                  Remedy: merge main into the branch, resolve, and push."
             conflicts=$((conflicts + 1))
             if [ -n "${COMMENT}" ]; then
-                already="$("${GH}" api "repos/${REPO}/issues/${n}/comments" --jq '.[].body' 2>/dev/null || true)"
-                if grep -qF -- "${MARKER}" <<< "${already}"; then
+                if ! already="$("${GH}" api "repos/${REPO}/issues/${n}/comments" --paginate --jq '.[].body' 2>/dev/null)"; then
+                    echo "  CANNOT SAY      #${n}: its comments could not be read, so whether it was told is unknown."
+                    unsaid=$((unsaid + 1))
+                elif grep -qF -- "${MARKER}" <<< "${already}"; then
                     echo "                  (already said on the pull request, so not said again)"
                 else
                     body="$(mktemp)"
@@ -85,8 +88,10 @@ for n in ${NUMBERS}; do
                         echo ""
                         echo "Remedy: merge main into the branch, resolve the conflict, and push. The checks start on that push."
                     } > "${body}"
-                    "${GH}" pr comment "${n}" --repo "${REPO}" --body-file "${body}" >/dev/null \
-                        || echo "                  (the comment could not be posted)"
+                    if ! "${GH}" pr comment "${n}" --repo "${REPO}" --body-file "${body}" >/dev/null; then
+                        echo "  CANNOT SAY      #${n}: the comment could not be posted, so nobody has been told."
+                        unsaid=$((unsaid + 1))
+                    fi
                     rm -f "${body}"
                 fi
             fi
@@ -101,13 +106,14 @@ for n in ${NUMBERS}; do
     esac
 done
 
+if [ $((unmeasured + unsaid)) -gt 0 ]; then
+    echo "CANNOT MEASURE: ${unmeasured} pull request(s) could not tell, which is not the same as merging cleanly,"
+    echo "and ${unsaid} that conflict could not be told so. ${conflicts} conflict with main."
+    exit 2
+fi
 if [ "${conflicts}" -gt 0 ]; then
     echo "REFUSED: ${conflicts} pull request(s) conflict with main."
     exit 1
-fi
-if [ "${unmeasured}" -gt 0 ]; then
-    echo "CANNOT MEASURE: ${unmeasured} pull request(s) could not tell, which is not the same as merging cleanly."
-    exit 2
 fi
 echo "OK: every pull request asked about merges cleanly with main."
 exit 0
