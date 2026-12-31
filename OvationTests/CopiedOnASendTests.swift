@@ -306,7 +306,7 @@ struct CopiedOnASendTests {
         let desk = try await Self.desk(email)
         let review = try await desk.open()
         let page = try review.presenter.rendered()
-        let settings = try SendingSettings.read(from: desk.settings).get()
+        let settings = try SendingSettings.read(from: desk.settings, launch: .beforeAnyFixture, at: desk.now).get()
         let route = SendingRoute(sender: desk.gmail, ready: { nil })
         let asked = [Self.first, Self.second]
         let documents = InvoiceSenderTests.sharedDocuments.root

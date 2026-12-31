@@ -1,5 +1,6 @@
 import BackstageGoogle
 import Foundation
+import os
 import PDFKit
 import SwiftData
 import Testing
@@ -53,6 +54,7 @@ struct InvoiceReviewerTests {
                                  launch: @escaping () -> LaunchCutoff = { .beforeAnyFixture },
                                  signature: @escaping SignatureLoad = SignatureFixtures.loads,
                                  hand: SecondHand? = nil,
+                                 at instant: OSAllocatedUnfairLock<Date>? = nil,
                                  foundNotRecorded: @escaping SendFound = { _, _ in nil },
                                  whyItCannotGo: @escaping InvoiceReviewer.WhyItCannotGo = {
                                      try await $0.whyItCannotGo(in: $1, readOn: $2, foundNotRecorded: $3)
@@ -64,6 +66,7 @@ struct InvoiceReviewerTests {
             everySecond = { try await hand.tick() }
             clock = hand.now
         }
+        if let instant { clock = { instant.withLock { $0 } } }
         return InvoiceReviewer(container: container, footer: footer, launch: launch, foundNotRecorded: foundNotRecorded,
                                sentMatch: .allPassed, settingsFile: settings,
                                makeSender: { _, signature in
@@ -369,6 +372,37 @@ struct InvoiceReviewerTests {
         #expect(review.state == .refused(InvoiceMail.recipientsChanged))
         #expect(gmail.sent.isEmpty)
         #expect(calls.readies == 0, "a refused send made Gmail ready, which can open a browser")
+    }
+
+    private static let fromLaunchDay = #"{"fromName":"Dan Wright","fromEmail":"dan@studio.example","destination":"clientsFromLaunchDay","testAddress":"second@elsewhere.example"}"#
+
+    @Test("a review opened before launch midnight and sent after it sends nothing, and opened again it goes to the client")
+    func aReviewOpenAcrossLaunchMidnightSendsNothing() async throws {
+        let (container, id) = try Self.draft()
+        let gmail = InvoiceSenderTests.FakeGmail()
+        let workDay = "2026-10-25"
+        let launch = LaunchCutoff.confirmed(try #require(LaunchDay(dayKey: workDay)))
+        let midnight = try #require(BusinessCalendar.startOfDay(forDayKey: workDay))
+        let instant = OSAllocatedUnfairLock(initialState: midnight.addingTimeInterval(-60))
+        let reviewer = Self.reviewer(container, settings: try Self.settingsFile(Self.fromLaunchDay), gmail: gmail,
+                                     launch: { launch }, at: instant)
+        let before = try await reviewer.open(id).get()
+        #expect(before.goingTo == ["second@elsewhere.example"])
+        #expect(before.destinationWarning?.contains("second@elsewhere.example") == true)
+
+        instant.withLock { $0 = midnight }
+        await before.send()
+
+        #expect(before.state == .refused(InvoiceMail.recipientsChanged))
+        #expect(gmail.sent.isEmpty)
+        await reviewer.close(before)
+
+        let after = try await reviewer.open(id).get()
+        #expect(after.goingTo == ["booker@client.example"])
+        #expect(after.destinationWarning == nil)
+        await after.send()
+
+        #expect(gmail.sent.map(\.to) == [["booker@client.example"]])
     }
 
     /// THE PREVIEW IS THE ATTACHMENT (PRD 10c): the bytes sent are the bytes the
