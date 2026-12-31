@@ -105,7 +105,7 @@ struct RefusedSendPDFTests {
             SaveStandIns.set(nil, for: container)
 
             switch (asked.ending, outcome) {
-            case (.refusalNotSaved, .couldNotTell), (_, .refused): break
+            case (.refusalNotSaved, .notSentNotRecorded), (_, .refused): break
             default: Issue.record("\(asked.testDescription) ended as \(outcome)")
             }
             try #require(Self.checkpointed(url), "the store could not be checkpointed, so it cannot be read")

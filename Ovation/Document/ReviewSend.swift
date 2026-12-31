@@ -141,25 +141,10 @@ struct ReviewOutcome: View {
                         .buttonStyle(FilledButton())
                         .keyboardShortcut(.defaultAction)
                 }
+            case .notSentNotRecorded(let sentence):
+                unsettled("Not sent", sentence)
             case .couldNotTell(let sentence):
-                big("Could not tell whether it went", OvationPalette.refusal)
-                said(sentence)
-                ways {
-                    if review.offersMarkUnsent {
-                        Button("Mark unsent") { askingToSettle = true }
-                            .buttonStyle(QuietButton())
-                    }
-                    Button("Close", action: close)
-                        .buttonStyle(QuietButton())
-                }
-                .confirmationDialog("Mark unsent?", isPresented: $askingToSettle) {
-                    Button("Mark unsent", role: .destructive) {
-                        Task { await review.markNotSent() }
-                    }
-                    Button("Cancel", role: .cancel) {}
-                } message: {
-                    Text(SendSettler.confirmation(number: review.number))
-                }
+                unsettled("Could not tell whether it went", sentence)
             }
         }
         .padding(.vertical, 54)
@@ -171,6 +156,28 @@ struct ReviewOutcome: View {
         Text(text)
             .typeStyle(.outcome)
             .foregroundStyle(color)
+    }
+
+    @ViewBuilder
+    private func unsettled(_ heading: String, _ sentence: String) -> some View {
+        big(heading, OvationPalette.refusal)
+        said(sentence)
+        ways {
+            if review.offersMarkUnsent {
+                Button("Mark unsent") { askingToSettle = true }
+                    .buttonStyle(QuietButton())
+            }
+            Button("Close", action: close)
+                .buttonStyle(QuietButton())
+        }
+        .confirmationDialog("Mark unsent?", isPresented: $askingToSettle) {
+            Button("Mark unsent", role: .destructive) {
+                Task { await review.markNotSent() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(SendSettler.confirmation(number: review.number))
+        }
     }
 
     private func said(_ first: String, _ second: String? = nil) -> some View {

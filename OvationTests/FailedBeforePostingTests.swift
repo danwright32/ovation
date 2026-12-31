@@ -197,6 +197,135 @@ struct FailedBeforePostingTests {
         #expect(posted.all.isEmpty)
     }
 
+    enum StopsAt: CaseIterable, CustomTestStringConvertible {
+        case fetchingAccess, gmailRefusing
+        var testDescription: String {
+            self == .fetchingAccess ? "access could not be fetched" : "Gmail refused"
+        }
+        var said: String {
+            switch self {
+            case .fetchingAccess: FailedBeforePostingTests.expired
+            case .gmailRefusing: "Gmail refused it: quota."
+            }
+        }
+    }
+
+    private static let diskFull = FailingSaves.DiskFull().localizedDescription
+
+    private static func unrecorded(_ kind: ReviewedEmail.Kind, _ stop: StopsAt) async throws -> (ReviewedEmail, URL) {
+        let connection = FakeConnection(connected: true, connectFails: false)
+        let store = Store()
+        let failEverySave: @Sendable () -> Void = {
+            guard let container = store.container else { return }
+            SaveStandIns.set({ _ in throw FailingSaves.DiskFull() }, for: container)
+        }
+        if stop == .fetchingAccess {
+            connection.beforeEachToken = failEverySave
+            connection.tokenThrows = GmailAuthManager.AuthError.authExpired
+        }
+        let (email, folder) = try await Self.open(kind, connection: connection) { request in
+            failEverySave()
+            return (Data(#"{"error": {"code": 403, "message": "quota"}}"#.utf8),
+                    try SignatureFixtures.answer(403, to: request))
+        }
+        store.container = email.world.container
+        await email.review.send()
+        return (email, folder)
+    }
+
+    private final class Store: @unchecked Sendable {
+        var container: ModelContainer?
+    }
+
+    @Test("a first send that stopped and could not be put back says nothing was sent, and offers Mark unsent as the way out",
+          arguments: StopsAt.allCases)
+    func aFirstSendNotRecordedAsUnsent(stop: StopsAt) async throws {
+        let (email, folder) = try await Self.unrecorded(.invoice, stop)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        #expect(email.review.state == .notSentNotRecorded(
+            "\(stop.said) Nothing was sent. Ovation could not record that (\(Self.diskFull)), "
+                + "so the invoice still says it may have gone out."))
+        #expect(try Stored(email).waiting == 1)
+        #expect(email.review.offersMarkUnsent)
+        #expect(!email.review.state.holdsTheSheetOpen)
+
+        let said = email.review.state
+        email.review.tryAgain()
+        #expect(email.review.state == said)
+
+        SaveStandIns.set(nil, for: email.world.container)
+        await email.review.markNotSent()
+
+        #expect(email.review.state == .ready)
+        #expect(try Stored(email).status == .notSent)
+    }
+
+    @Test("a correction that stopped and could not be put back says nothing was sent and where to answer, and offers no Mark unsent",
+          arguments: StopsAt.allCases)
+    func aCorrectionNotRecordedAsUnsent(stop: StopsAt) async throws {
+        let (email, folder) = try await Self.unrecorded(.correction, stop)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        #expect(email.review.state == .notSentNotRecorded(
+            "\(stop.said) Nothing was sent, and the correction is still waiting to be sent. "
+                + "Ovation could not record that (\(Self.diskFull)), so the invoice still says it may have gone out. "
+                + "Answer It did not go out there."))
+        #expect(try Stored(email).waiting == 1)
+        #expect(!email.review.offersMarkUnsent)
+
+        SaveStandIns.set(nil, for: email.world.container)
+        #expect(await email.reviewer.correctionDidNotGoOut(email.invoice.persistentModelID) == nil)
+        #expect(try Stored(email).correction == .notSent)
+    }
+
+    @Test("Mark unsent failing to save still says the email was not sent, and still offers Mark unsent")
+    func markUnsentThatCannotBeSaved() async throws {
+        let (email, folder) = try await Self.unrecorded(.invoice, .fetchingAccess)
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        await email.review.markNotSent()
+
+        #expect(email.review.state == .notSentNotRecorded(
+            "The invoice could not be changed, so it is still unsettled: \(Self.diskFull)"))
+        #expect(email.review.offersMarkUnsent)
+    }
+
+    @Test("Mark unsent refused because the invoice was sent never leaves the sheet saying it was not")
+    func markUnsentOfAnInvoiceSinceSent() async throws {
+        let (email, folder) = try await Self.unrecorded(.invoice, .fetchingAccess)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        SaveStandIns.set(nil, for: email.world.container)
+        let context = ModelContext(email.world.container)
+        try #require(try context.fetch(FetchDescriptor<Invoice>()).first)
+            .recordSendState(.sent(route: .ovationSentIt, at: CorrectionWorld.now))
+        try context.save()
+
+        await email.review.markNotSent()
+
+        #expect(email.review.state == .couldNotTell(SendSettleRefusal.invoiceWasSent.sentence))
+    }
+
+    @Test("an invoice removed while its send was stopping says nothing was sent, and never that the invoice still says otherwise")
+    func removedWhileStopping() async throws {
+        let connection = FakeConnection(connected: true, connectFails: false)
+        let store = Store()
+        connection.tokenThrows = GmailAuthManager.AuthError.authExpired
+        connection.beforeEachToken = {
+            let context = ModelContext(try #require(store.container))
+            for invoice in try context.fetch(FetchDescriptor<Invoice>()) { context.delete(invoice) }
+            try context.save()
+        }
+        let (email, folder) = try await Self.open(.invoice, connection: connection,
+                                                  gmail: Self.accepting(SeenRequests()))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        store.container = email.world.container
+
+        await email.review.send()
+
+        #expect(email.review.state == .refused("\(Self.expired) Nothing was sent."))
+    }
+
     private final class StoredSignIn: GmailSignIn {
         let manager: GmailAuthManager
         let signingIn: @MainActor () throws -> Void

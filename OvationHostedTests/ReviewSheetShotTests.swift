@@ -266,6 +266,8 @@ struct ReviewSheetShotTests {
                      state: { _ in .refused("Gmail refused it: invalid recipient. Nothing was sent, and this is still a draft.") }),
             SendShot(fileName: "14-could-not-tell-light.png", redirected: false,
                      state: { _ in .couldNotTell("Gmail did not answer (the request timed out), so Ovation cannot tell whether it went. It will not be sent again until that is settled.") }),
+            SendShot(fileName: "14b-not-sent-not-recorded-light.png", redirected: false,
+                     state: { _ in .notSentNotRecorded("Gmail access has expired, so connect Gmail again. Nothing was sent. Ovation could not record that (the disk is full), so the invoice still says it may have gone out.") }),
             // BOTH BANDS AT ONCE, so the order is judged by being seen: the send that
             // will not reach the client is said first, above the due date.
             SendShot(fileName: "15-test-address-and-due-today-light.png", redirected: true,

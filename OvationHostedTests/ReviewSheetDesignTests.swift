@@ -421,6 +421,7 @@ struct ReviewSheetDesignTests {
             (.sent(at: Self.day, to: ["booker@example.com"], copied: []), ["Done"]),
             (.refused("Gmail refused it."), ["Close", "Try again"]),
             (.couldNotTell("Gmail did not answer."), ["Mark unsent", "Close"]),
+            (.notSentNotRecorded("Nothing was sent."), ["Mark unsent", "Close"]),
         ] {
             review.state = state
             let words = try Self.buttons(in: Self.sheet(review))
@@ -454,7 +455,8 @@ struct ReviewSheetDesignTests {
         }
         #expect(try says(due) && says(redirected))
         for state in [ReviewSendState.working(since: Self.day), .sent(at: Self.day, to: ["booker@example.com"], copied: []),
-                      .refused("Gmail refused it."), .couldNotTell("Gmail did not answer.")] {
+                      .refused("Gmail refused it."), .notSentNotRecorded("Nothing was sent."),
+                      .couldNotTell("Gmail did not answer.")] {
             review.state = state
             #expect(try !says(due), "\(state) still warns about the due date")
             #expect(try says(redirected), "\(state) no longer says where the email goes")
@@ -512,5 +514,37 @@ struct ReviewSheetDesignTests {
         #expect(try heading("Not sent") == OvationPalette.refusal)
         review.state = .sent(at: Self.day, to: ["booker@example.com"], copied: [])
         #expect(try heading(review.sentHeading) == OvationPalette.ink)
+    }
+
+    @Test("a send that stopped and could not be put back is headed Not sent in the refusal's red, with the way out its kind has",
+          arguments: [false, true])
+    func notSentAndNotRecorded(correction: Bool) async throws {
+        let made = try await Self.review()
+        let review = correction ? Self.correction(over: made) : made
+        let sentence = "Nothing was sent. Ovation could not record that."
+        review.state = .notSentNotRecorded(sentence)
+        let sheet = Self.sheet(review)
+
+        #expect(try sheet.inspect().find(text: "Not sent").foregroundStyleShapeStyle(Color.self) == OvationPalette.refusal)
+        #expect(throws: (any Error).self) { try sheet.inspect().find(text: "Could not tell whether it went") }
+        #expect(throws: Never.self) { try sheet.inspect().find(text: sentence) }
+        #expect(try Self.buttons(in: sheet) == (correction ? ["Close"] : ["Mark unsent", "Close"]))
+
+        review.state = .couldNotTell("Gmail did not answer.")
+        #expect(throws: Never.self) { try Self.sheet(review).inspect().find(text: "Could not tell whether it went") }
+    }
+
+    private static func correction(over made: InvoiceReview) -> InvoiceReview {
+        let day = day
+        return InvoiceReview(
+            invoiceID: made.invoiceID, number: made.number, numberTakenHere: nil, presenter: made.presenter,
+            subject: made.subject, message: made.message, destinationWarning: nil, goingTo: made.goingTo,
+            send: { _ in }, settle: { _ in nil }, loadSignature: HostedSignatures.loads,
+            clock: { day }, everySecond: InvoiceReview.everyRealSecond,
+            correcting: .init(
+                charges: InvoiceCharges(kind: .photography, invoiceDate: nil, dueDate: nil,
+                                        hourlyRate: Money(dollars: 250), taxRate: .newYorkCity, taxStatus: nil,
+                                        discount: nil, referralCredit: nil, shoots: [], lines: []),
+                correctedOn: BusinessDate.stamping(day)))
     }
 }

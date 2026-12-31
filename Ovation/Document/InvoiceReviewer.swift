@@ -177,7 +177,7 @@ final class InvoiceReviewer {
                 // makes no cycle, and a weak reference let a review outlive the reviewer
                 // that made it and turned Send into a silent no-op.
                 send: { review in await self.send(review, footer: footer) },
-                settle: { review in await self.markNotSent(review.invoiceID) },
+                settle: { review in await self.settle(review.invoiceID) },
                 loadSignature: loadSignature,
                 clock: clock, everySecond: everySecond,
                 kind: kind))
@@ -283,16 +283,22 @@ final class InvoiceReviewer {
     /// Puts an unsettled send back to a draft that keeps its number, or says why not
     /// (ovation#471). Nil when it was done.
     func markNotSent(_ invoiceID: PersistentIdentifier) async -> String? {
+        await settle(invoiceID)?.sentence
+    }
+
+    func settle(_ invoiceID: PersistentIdentifier) async -> NotMarkedUnsent? {
         do {
             try await SendSettler(modelContainer: container)
                 .markNotSent(invoiceID, on: .stamping(clock()), foundNotRecorded: foundNotRecorded)
             return nil
         } catch let refusal as SendSettleRefusal {
-            return refusal.sentence
+            return NotMarkedUnsent(sentence: refusal.sentence, itWent: refusal == .invoiceWasSent)
         } catch let went as GmailShowsItWent {
-            return went.sentence
+            return NotMarkedUnsent(sentence: went.sentence, itWent: true)
         } catch {
-            return "The invoice could not be changed, so it is still unsettled: \(error.localizedDescription)"
+            return NotMarkedUnsent(
+                sentence: "The invoice could not be changed, so it is still unsettled: \(error.localizedDescription)",
+                itWent: false)
         }
     }
 
@@ -381,6 +387,7 @@ final class InvoiceReviewer {
         case .sent(let at, let to, let copied, let notRecorded):
             review.state = .sent(at: at, to: to, copied: copied, notRecorded: notRecorded)
         case .refused(let sentence): review.state = .refused(sentence)
+        case .notSentNotRecorded(let sentence): review.state = .notSentNotRecorded(sentence)
         case .couldNotTell(let sentence): review.state = .couldNotTell(sentence)
         }
     }
@@ -435,7 +442,7 @@ final class InvoiceReview: Identifiable {
     private var signatureCount: Task<Void, Never>?
     private var waitingToSend = false
     private let performSend: @MainActor (InvoiceReview) async -> Void
-    private let performSettle: @MainActor (InvoiceReview) async -> String?
+    private let performSettle: @MainActor (InvoiceReview) async -> NotMarkedUnsent?
 
     /// STORED, NOT THE REVIEW'S ADDRESS (ovation#685, L1019): an address is handed
     /// to the next object once this one is freed, so anything keyed on it, a
@@ -445,7 +452,7 @@ final class InvoiceReview: Identifiable {
     init(invoiceID: PersistentIdentifier, number: Int64, numberTakenHere: Int64?, presenter: ReviewSheetPresenter,
          subject: String, message: String, destinationWarning: String?, goingTo: [String],
          send: @escaping @MainActor (InvoiceReview) async -> Void,
-         settle: @escaping @MainActor (InvoiceReview) async -> String?,
+         settle: @escaping @MainActor (InvoiceReview) async -> NotMarkedUnsent?,
          loadSignature: @escaping SignatureLoad,
          clock: @escaping @Sendable () -> Date, everySecond: @escaping SignatureTick,
          kind: InvoiceMailKind? = nil, correcting: Correcting? = nil) {
@@ -577,8 +584,11 @@ final class InvoiceReview: Identifiable {
     }
 
     var offersMarkUnsent: Bool {
-        guard kind == nil, correcting == nil, case .couldNotTell = state else { return false }
-        return true
+        guard kind == nil, correcting == nil else { return false }
+        return switch state {
+        case .couldNotTell, .notSentNotRecorded: true
+        case .ready, .working, .sent, .refused: false
+        }
     }
 
     /// What the sheet's outcome is headed once Gmail accepted.
@@ -605,7 +615,11 @@ final class InvoiceReview: Identifiable {
         // allocator refuses to release either.
         numberTakenHere = nil
         if let refusal = await performSettle(self) {
-            state = .couldNotTell(refusal)
+            if case .notSentNotRecorded = state, !refusal.itWent {
+                state = .notSentNotRecorded(refusal.sentence)
+            } else {
+                state = .couldNotTell(refusal.sentence)
+            }
             return
         }
         state = .ready
@@ -636,7 +650,13 @@ enum ReviewSendState: Equatable {
     /// `notRecorded` is why the history will not show a reminder or a copy that went.
     case sent(at: Date, to: [String], copied: [String], notRecorded: String? = nil)
     case refused(String)
+    case notSentNotRecorded(String)
     case couldNotTell(String)
+}
+
+struct NotMarkedUnsent {
+    let sentence: String
+    let itWent: Bool
 }
 
 enum ReviewOpenRefusal: Error, Equatable {

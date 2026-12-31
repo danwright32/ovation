@@ -494,8 +494,8 @@ actor CorrectionSender {
         switch notSent {
         case .success(let said): return .refused(said)
         case .failure(let error):
-            return .couldNotTell("\(sentence) Ovation could not record that (\(error.localizedDescription)), "
-                + "so the invoice still says it may have gone out. Answer It did not go out there.")
+            return .notSentNotRecorded(
+                "\(InvoiceMail.stillSaysItMayHaveGone(sentence, error)) Answer It did not go out there.")
         }
     }
 
