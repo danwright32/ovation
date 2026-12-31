@@ -51,10 +51,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set +e
-          bash scripts/check-pr-mergeable.sh --comment
+          said="$(bash scripts/check-pr-mergeable.sh --comment 2>&1)"
           status=$?
           set -e
-          # 1 is a conflict, already said on the pull request. 2 is could not tell,
-          # which fails the job so it is seen, because silence would read as clean.
-          [ "${status}" -eq 2 ] && exit 1
-          exit 0
+          echo "${said}"
+          # 1 is a conflict already said on the pull request, and also what bash
+          # exits with when the check crashes, so it counts only beside the check's
+          # own last line. Anything else fails the job, because silence reads as clean.
+          [ "${status}" -eq 0 ] && exit 0
+          [ "${status}" -eq 1 ] && [[ "${said##*$'\n'}" == "REFUSED: "* ]] && exit 0
+          exit 1

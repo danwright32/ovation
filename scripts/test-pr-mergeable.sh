@@ -8,7 +8,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 . "$(dirname "$0")/lib/test-harness.sh"
-harness_begin "pull request mergeable tests" 14
+harness_begin "pull request mergeable tests" 24
 
 TARGET="scripts/check-pr-mergeable.sh"
 require_target "$TARGET"
@@ -28,8 +28,8 @@ case "$1 $2" in
     head -1 "$f"; sed -i.bak 1d "$f" 2>/dev/null; [ -s "$f" ] || head -1 "$f.bak" > "$f"
     ;;
   "pr list") cat "$FAKE_DIR/open" ;;
-  "pr comment") echo commented ;;
-  "api repos/"*) cat "$FAKE_DIR/comments-$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/comments.*|\1|')" 2>/dev/null ;;
+  "pr comment") [ -e "$FAKE_DIR/fail-comment" ] && { echo "HTTP 403" >&2; exit 1; }; echo commented ;;
+  "api repos/"*) [ -e "$FAKE_DIR/fail-read" ] && { echo "HTTP 502" >&2; exit 1; }; cat "$FAKE_DIR/comments-$(printf '%s' "$2" | sed -E 's|.*/issues/([0-9]+)/comments.*|\1|')" 2>/dev/null ;;
   *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 SH
@@ -81,6 +81,34 @@ check "with no number every open pull request is checked, and a conflict among t
 : > "$LOG"; rm -f "$WORK/mergeable-30"
 OUT="$(run_check 30)"; ST=$?
 check "a pull request that cannot be read cannot be measured" "$ST" "2"
+
+# 8. A CONFLICT THAT COULD NOT BE SAID on the pull request has told nobody.
+: > "$LOG"; answers 40 CONFLICTING; touch "$WORK/fail-comment"
+OUT="$(run_check --comment 40)"; ST=$?
+check "a conflict whose comment could not be posted is not counted as said" "$ST" "2"
+check "and it names the pull request nobody told" "$(says "$OUT" "CANNOT SAY      #40")" "yes"
+rm -f "$WORK/fail-comment"
+: > "$LOG"; answers 41 CONFLICTING; touch "$WORK/fail-read"
+OUT="$(run_check --comment 41)"; ST=$?
+check "whether it was already said could not be read, so nothing is posted twice" "$(comments_posted)" "0"
+check "and the run is not counted as having said it" "$ST" "2"
+rm -f "$WORK/fail-read"
+
+# 9. A CONFLICT BESIDE ONE THAT COULD NOT BE READ does not hide the second.
+: > "$LOG"; answers 20 CONFLICTING; answers 21 UNKNOWN; printf '20\n21\n' > "$WORK/open"
+OUT="$(run_check)"; ST=$?
+check "a pull request that could not be read outranks a conflict beside it" "$ST" "2"
+
+# 10. THE JOB'S OWN READING OF THE ANSWER, run as the workflow holds it.
+STEP="$WORK/step"; mkdir -p "$STEP/scripts"
+sed -n '/^        run: |$/,$p' .github/workflows/pr-mergeable.yml | sed -e 1d -e 's/^          //' > "$STEP/run.sh"
+job_after() { printf '%s\n' "$1" > "$STEP/scripts/check-pr-mergeable.sh"; (cd "$STEP" && bash -e run.sh > /dev/null 2>&1); echo $?; }
+check "the job passes when every pull request merges" "$(job_after 'echo "OK: every one merges"; exit 0')" "0"
+check "the job passes when a conflict was said" "$(job_after 'echo "REFUSED: 1 pull request(s) conflict with main."; exit 1')" "0"
+check "the job fails when a check could not tell" "$(job_after 'echo "CANNOT MEASURE: 1"; exit 2')" "1"
+check "the job fails when the check crashes with the code a conflict uses" \
+    "$(job_after 'echo "line 40: n: unbound variable"; exit 1')" "1"
+check "the job fails when the check cannot be run at all" "$(job_after 'exit 127')" "1"
 
 ON_BLOCK="$(sed -n '/^on:/,/^[a-z]*:$/p' .github/workflows/pr-mergeable.yml | grep -v '^ *#')"
 check "the workflow starts on a push to any branch, which GitHub runs for a conflicting pull request" \
