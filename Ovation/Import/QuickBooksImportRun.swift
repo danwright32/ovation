@@ -56,7 +56,7 @@ struct QuickBooksImportRun: Sendable {
     /// The report of a run that read and did not write, one line per string, in
     /// the privacy floor's vocabulary.
     var report: [String] {
-        readReport + [
+        readReport + dueDateReport(after: nil) + [
             "written: nothing, this run read and reconciled the files and did not write",
             "already imported: not checked, this run did not read the store",
         ]
@@ -71,7 +71,6 @@ struct QuickBooksImportRun: Sendable {
         out += Self.fileReport(QuickBooksCustodyFile.invoicesAndPayments.fileName, invoicesAndPayments)
         out += reconciliationReport
         out += paymentReconciliationReport
-        out += dueDateReport
         if payments.isAccepted {
             let unnumbered = payments.accepted.filter { $0.number == nil }.count
             out.append("payments not matched to invoices: \(unnumbered) of \(payments.accepted.count) "
@@ -106,6 +105,7 @@ struct QuickBooksImportRun: Sendable {
             out.append("written: nothing, \(already) were already imported and \(refused) refused")
         }
         if written > 0 { out += Self.taxReport(write.taxedUnlikeTheClient) }
+        out += dueDateReport(after: write)
         if !write.alreadyImported.isEmpty {
             out.append("already imported: " + Self.rows("invoice list", write.alreadyImported))
         }
@@ -168,21 +168,33 @@ struct QuickBooksImportRun: Sendable {
         return out
     }
 
-    private var dueDateReport: [String] {
+    private func dueDateReport(after write: QuickBooksImportWrite?) -> [String] {
         guard invoiceList.isAccepted else {
             return ["due before the invoice date: not checked, the invoice list was refused"]
         }
         let early = invoiceList.accepted.filter { InvoiceCharges.isDue($0.dueDate, before: $0.date) }
-        guard !early.isEmpty else { return ["due before the invoice date: none"] }
-        return ["due before the invoice date: \(Self.invoices(early.count)). An invoice comes in with the due date the "
-                + "file gives, and Edit and resend on it in Ovation can give it a new one"]
-            + early.map { "  invoice list row \($0.row): its due date is before its invoice date" }
+            .map(\.row)
+        guard !early.isEmpty else { return ["due before the invoice date: none of the accepted invoices"] }
+        func named(_ heading: String, _ rows: [Int]) -> [String] {
+            rows.isEmpty ? [] : [heading] + rows.map {
+                "  invoice list row \($0): its due date is before its invoice date"
+            }
+        }
+        guard let write else {
+            return named("due before the invoice date: \(early.count) of the accepted invoices", early)
+        }
+        let inOvation = Set(write.written + write.alreadyImported)
+        let imported = early.filter(inOvation.contains)
+        let left = early.filter { !inOvation.contains($0) }
+        return named("due before the invoice date: \(Self.invoices(imported.count)), imported with the due date the "
+                     + "file gives. Edit and resend on each in Ovation can give it a new one", imported)
+            + named("due before the invoice date and not imported: \(Self.invoices(left.count))", left)
     }
 
     private static func taxReport(_ unlike: [QuickBooksImportWrite.TaxUnlikeTheClient]) -> [String] {
-        guard !unlike.isEmpty else { return ["sales tax not matching the client's status now: none"] }
-        return ["sales tax not matching the client's status now: \(invoices(unlike.count)), each imported as "
-                + "QuickBooks billed it"]
+        let heading = "sales tax not matching the client's status now, of the invoices this run wrote: "
+        guard !unlike.isEmpty else { return [heading + "none"] }
+        return [heading + "\(invoices(unlike.count)), each imported as QuickBooks billed it"]
             + unlike.map {
                 let client = $0.clientNow == .neverRecorded ? "client's sales tax is not recorded"
                     : "client is marked \($0.clientNow.exportLabel)"
