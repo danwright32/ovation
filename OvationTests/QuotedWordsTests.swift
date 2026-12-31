@@ -30,11 +30,11 @@ struct QuotedWordsTests {
 
         await email.review.send()
 
-        guard case .couldNotTell(let sentence) = email.review.state else {
+        guard case .refused(let sentence) = email.review.state else {
             Issue.record("got \(email.review.state)")
             return
         }
-        #expect(sentence.hasPrefix("Gmail did not answer (\(Self.unread)), so Ovation cannot tell whether "))
+        #expect(sentence.hasPrefix("Gmail could not be connected (\(Self.unread)). Nothing was sent"))
     }
 
     @Test("a web page Google sent in place of a sign in is not quoted when Gmail could not be connected")

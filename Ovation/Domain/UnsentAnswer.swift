@@ -2,11 +2,6 @@
 // did not go: Mark unsent on an invoice's own send, It did not go out on a
 // correction's. Kept with what that send was and the PDF it kept.
 //
-// THE PDF STAYS NAMED BECAUSE HE CAN BE WRONG. Gmail never answered, so the page may
-// have reached the client, and the hourly look can still find it in the Sent folder.
-// Until this record existed, clearing the send cleared the only record naming its
-// PDF, and the launch tidy moved it to the Trash.
-//
 // ONE ROW PER ANSWER, never one field on the invoice, so a second answer on a later
 // send keeps the first one's PDF named as well: each send he cleared may have gone.
 // NOTHING ENDS ONE. A later send, a Gmail match and a could not determine all leave

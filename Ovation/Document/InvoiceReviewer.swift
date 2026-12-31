@@ -254,8 +254,6 @@ final class InvoiceReviewer {
         }
     }
 
-    /// Dan saying a correction Gmail never answered did not go out (PRD 11h): the
-    /// correction goes back to unsent and the invoice stays sent. Nil when done.
     func correctionDidNotGoOut(_ invoiceID: PersistentIdentifier) async -> String? {
         do {
             try await CorrectionSender(modelContainer: container)
@@ -266,8 +264,6 @@ final class InvoiceReviewer {
         }
     }
 
-    /// Dan saying a correction Gmail never answered did go out (PRD 11h): it is
-    /// recorded on his word and becomes the invoice. Nil when done.
     func correctionWentOut(_ invoiceID: PersistentIdentifier) async -> String? {
         do {
             try await CorrectionSender(modelContainer: container)
@@ -580,11 +576,6 @@ final class InvoiceReview: Identifiable {
         if case .refused = state { state = .ready }
     }
 
-    /// Whether Mark unsent is offered once Gmail never answered. Only on the FIRST
-    /// send: it says the invoice was not issued, and a reminder or a copy that may not
-    /// have gone says nothing about whether the invoice was (ovation#548).
-    /// Never for a correction, whose invoice stays sent whatever became of it
-    /// (Dan, 2026-12-15); its two answers are on the invoice.
     var offersMarkUnsent: Bool {
         guard kind == nil, correcting == nil, case .couldNotTell = state else { return false }
         return true

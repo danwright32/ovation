@@ -61,7 +61,6 @@ enum CorrectInvoice {
         number.map { "Send the correction to invoice \($0)?" } ?? "Send the correction to this invoice?"
     }
 
-    /// What It went out asks, of a correction Gmail never answered about.
     static func wentOutQuestion(number: Int64?) -> String {
         number.map { "Count the correction to invoice \($0)?" } ?? "Count the correction to this invoice?"
     }
@@ -129,9 +128,7 @@ struct CorrectionAsking: Equatable {
         case discarding
         /// Review of a correction that cannot be sent, which is only ever its refusal.
         case sending
-        /// It went out, of a send Gmail never answered.
         case countingItAsSent
-        /// It did not go out, of the same.
         case puttingItBackToUnsent
         case markingTheInvoiceUnsent
         /// Remove at the end of one shoot's row (D24, D25).

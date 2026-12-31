@@ -18,15 +18,6 @@
 // Then the attempt is written, BEFORE the call. An invoice left `notSent` across the
 // call let a timeout hand its number back, and the next review issued that number to an
 // invoice a client may already hold (ovation#460).
-//
-// Then Gmail, and the answer is recorded BY ITS CLASS rather than by its cause (L35):
-//
-//   accepted            sent, observed, at the moment Gmail answered
-//   Gmail said no       back to a draft: an answer came, and it was that nothing went,
-//                       so the PDF is taken back once that is saved (`SendPDF`)
-//   no clear answer     left attempting: the message may have gone, so it can neither
-//                       be sent again nor have its number handed back without a person
-//                       (Dan, 2026-09-21: he may clear it, never assert it)
 import BackstageGoogle
 import Foundation
 import SwiftData
@@ -153,12 +144,6 @@ actor InvoiceSender {
                 return .refused(unavailable.sentence)
             }
 
-            // 2. THE PDF IS KEPT, then the attempt is written, both before the call. Kept
-            // first, so an attempt never stands for a send whose PDF could not be kept,
-            // and kept at all, so the PDF the client gets is the one Ovation holds
-            // whatever happens to the record after Gmail answers (ovation#949). The
-            // attempt names it, so a send Gmail never answers still points at the page
-            // the client may hold. What becomes of it on a refusal is `SendPDF`'s rule.
             var pdf: SendPDF
             switch SendPDF.keep(render.bytes, in: documentsRoot, namedIn: modelContainer) {
             case .failure(let notKept): return .refused(notKept.sentence)
@@ -437,9 +422,6 @@ actor InvoiceSender {
         }
     }
 
-    /// Gmail refused a reminder or a copy: its row is removed and, once that is
-    /// saved, its PDF taken back. Where the removal cannot be saved the row stays
-    /// unconfirmed, naming the PDF, which is kept: no search removes it.
     private func withdraw(_ rowID: UUID, pdf: SendPDF, saying sentence: String,
                           using save: RecordSave?) async -> InvoiceSendOutcome {
         let gate = MoneyWriteGates.gate(for: modelContainer)

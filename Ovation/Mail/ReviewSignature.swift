@@ -86,7 +86,7 @@ enum SignatureUnavailable: Error, Equatable {
         case .thisBuildDoesNotReachGmail: return "This build of Ovation does not reach Gmail."
         case .couldNotSetUp(let detail): return "Gmail could not be set up (\(detail))."
         case .notSignedIn: return "Nobody is signed in to Gmail."
-        case .couldNotSignIn(let detail): return "Gmail could not be connected (\(detail.quotedWords))."
+        case .couldNotSignIn(let detail): return "\(OvationGmail.couldNotConnect(because: detail))."
         case .pictureDidNotLoad(_, let why): return "A picture in the signature did not load (\(why))."
         case .pictureStopped: return "A picture in the signature was stopped before it arrived."
         case .signInStopped: return "The load was stopped while Ovation signed in to Gmail."

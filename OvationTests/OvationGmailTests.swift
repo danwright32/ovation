@@ -267,9 +267,10 @@ final class FakeConnection: GmailSignIn {
         self.connectFails = connectFails
     }
 
-    /// Thrown by the next connect or token request in place of their own answer.
     var connectThrows: (any Error)?
     var tokenThrows: (any Error)?
+    var beforeEachToken: (@MainActor () async throws -> Void)?
+    private(set) var tokensAskedFor = 0
 
     func connectNow() async throws {
         connects += 1
@@ -279,6 +280,8 @@ final class FakeConnection: GmailSignIn {
     }
 
     func validAccessToken() async throws -> String {
+        tokensAskedFor += 1
+        try await beforeEachToken?()
         if let tokenThrows { throw tokenThrows }
         return "token"
     }
@@ -456,7 +459,7 @@ struct BackstageGrantTests {
     // length. Invented, and ASSEMBLED FROM PIECES as backstage's own fixture is,
     // because a literal of the real shape is what a secret scanner exists to
     // refuse and it cannot tell a made up value from a leaked one.
-    private static func usableClient() throws -> String {
+    static func usableClient() throws -> String {
         let client = GmailClient(clientId: "123456789012-" + "fixture" + ".apps.googleusercontent.com",
                                  clientSecret: "GOCSPX" + "-" + String(repeating: "f", count: 28))
         return String(decoding: try JSONEncoder().encode(client), as: UTF8.self)
@@ -482,7 +485,7 @@ struct BackstageGrantTests {
         try await body(folder)
     }
 
-    private static func saveToken(in folder: URL, accessToken: String?, granted: [String]) throws {
+    static func saveToken(in folder: URL, accessToken: String?, granted: [String]) throws {
         let now = Date()
         let tokens = StoredTokens(refreshToken: "refresh", accessToken: accessToken,
                                   accessTokenExpiry: accessToken == nil ? nil : now.addingTimeInterval(3600),
@@ -492,12 +495,12 @@ struct BackstageGrantTests {
 
     /// Ovation's own scopes over a fake network that answers `reply`, or fails the
     /// case by throwing when `reply` is nil and the network is reached at all.
-    private static func manager(in folder: URL, reply: String?) throws -> GmailAuthManager {
+    static func manager(in folder: URL, reply: String?, status: Int = 200) throws -> GmailAuthManager {
         try GmailAuthManager(credentialsDirectory: folder, scopes: OvationGmail.approvedScopes,
                              productName: "Ovation",
                              fetch: { request in
                                  guard let reply else { throw NetworkTouched.touched }
-                                 let response = HTTPURLResponse(url: request.url!, statusCode: 200,
+                                 let response = HTTPURLResponse(url: request.url!, statusCode: status,
                                                                 httpVersion: nil, headerFields: nil)!
                                  return (Data(reply.utf8), response)
                              })

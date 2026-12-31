@@ -1,6 +1,10 @@
 import BackstageGoogle
 import Foundation
 
+struct FailedBeforePosting: Error {
+    let cause: any Error
+}
+
 enum GmailAnswer: Sendable {
     case accepted(SentReceipt)
     case refused(why: String)
@@ -12,6 +16,8 @@ enum GmailAnswer: Sendable {
             return .accepted(try await sender.send(mail))
         } catch let error as GmailSendError {
             return reading(error, called: name)
+        } catch let failed as FailedBeforePosting {
+            return reading(failed)
         } catch let error as MailSenderError {
             return .refused(why: error.localizedDescription)
         } catch {
@@ -19,10 +25,17 @@ enum GmailAnswer: Sendable {
         }
     }
 
+    private static let accessExpired = GmailAnswer.refused(why: "Gmail access has expired, so connect Gmail again.")
+
+    private static func reading(_ failed: FailedBeforePosting) -> GmailAnswer {
+        if case .authExpired? = failed.cause as? GmailAuthManager.AuthError { return accessExpired }
+        return .refused(why: "\(OvationGmail.couldNotConnect(because: SigningIn.reason(for: failed.cause))).")
+    }
+
     private static func reading(_ error: GmailSendError, called name: String) -> GmailAnswer {
         switch error {
         case .authExpired:
-            return .refused(why: "Gmail access has expired, so connect Gmail again.")
+            return accessExpired
         case .tooLarge(let encoded, let limit):
             return .refused(why: "The invoice is too large for Gmail to send (\(encoded) bytes of \(limit)).")
         case .api(let detail):

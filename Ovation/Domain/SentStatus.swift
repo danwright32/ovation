@@ -116,13 +116,6 @@ struct SendAttempt: Equatable, Hashable, Codable, Sendable {
     var copied: [String] { copiedTo ?? [] }
     var everyoneItWentTo: [String] { destination + copied }
 
-    /// The PDF kept for this send, nil on an attempt written before schema version
-    /// 11 (ovation#949).
-    ///
-    /// ON THE ATTEMPT, not only on the message written once Gmail accepts, because
-    /// a send Gmail never answered may still have reached the client and records no
-    /// message. Without this the page the client may hold is a file nothing points
-    /// at, which every backup reports as spare.
     var document: DocumentReference? {
         guard let relativePath, let sha256, let byteCount else { return nil }
         return DocumentReference(relativePath: relativePath, sha256: sha256, byteCount: byteCount)
