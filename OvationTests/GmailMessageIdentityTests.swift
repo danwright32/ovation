@@ -109,6 +109,182 @@ struct GmailMessageIdentityTests {
         #expect(mail.inReplyTo == "<late@messages.example>")
     }
 
+    // MARK: a missing identifier is read as the reminder goes
+
+    private struct Mailbox: GmailMailboxReading {
+        let answer: @Sendable (String) async throws -> Data
+
+        func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {
+            Issue.record("a reminder searched Gmail")
+            return SentFolderSearchPage(messageIDs: [], hasMore: false)
+        }
+
+        func message(_ id: String) async throws -> Data { try await answer(id) }
+    }
+
+    @Test("a reminder sent before any look, the sign in having just come back, reads the message it answers and lands in its thread",
+          arguments: [("thread-1" as String?, nil as String?, "thread-1", "<late@messages.example>"),
+                      (nil, "<own@messages.example>", "thread-gmail", "<own@messages.example>"),
+                      (nil, nil, "thread-gmail", "<late@messages.example>")])
+    func areminderReadsTheMessageItAnswers(_ thread: String?, _ messageID: String?,
+                                           _ landsIn: String, _ answers: String) async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        let invoiced = try Self.accepted(.invoice, thread: thread, messageID: messageID, on: id, in: container)
+        _ = try Self.accepted(.copy, "gm-2", at: Self.firstSent.addingTimeInterval(60), on: id, in: container)
+        let mailbox = FakeMailbox(ids: [], messages: ["gm-1": Self.answer("gm-1", messageID: "<late@messages.example>")])
+        let gmail = InvoiceSenderTests.FakeGmail()
+        var signedIn = false
+
+        let outcome = await Self.resend(.reminder, id, at: Self.noon, in: container, gmail: gmail,
+                                        reading: { signedIn ? .readable(mailbox) : .notSignedIn },
+                                        ready: { signedIn = true; return nil }, documents: documents.root)
+
+        let mail = try #require(gmail.sent.first, "\(outcome)")
+        #expect(mail.threadId == landsIn)
+        #expect(mail.inReplyTo == answers)
+        #expect(await mailbox.messagesRead == ["gm-1"])
+        #expect(try Self.row(invoiced, in: container).messageID == answers)
+        #expect(try Self.row(invoiced, in: container).gmailThreadID == landsIn)
+    }
+
+    enum Unhelpful: CaseIterable, Sendable {
+        case timesOut, refuses, isGone, cannotBeRead, namesNothing
+
+        func fetch(_ request: URLRequest) throws -> (Data, URLResponse) {
+            func answered(_ status: Int, _ body: String) throws -> (Data, URLResponse) {
+                (Data(body.utf8), try SignatureFixtures.answer(status, to: request))
+            }
+            switch self {
+            case .timesOut: throw URLError(.timedOut)
+            case .refuses: return try answered(500, "")
+            case .isGone: return try answered(404, "")
+            case .cannotBeRead: return try answered(200, "not a message")
+            case .namesNothing: return try answered(200, #"{"id":"gm-1","payload":{"headers":[]}}"#)
+            }
+        }
+    }
+
+    @Test("a reminder still goes, as an email of its own, when the message it answers cannot be read or names nothing",
+          arguments: Unhelpful.allCases)
+    func areminderIsNeverStoppedByTheRead(_ unhelpful: Unhelpful) async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        _ = try Self.accepted(.invoice, on: id, in: container)
+        let asked = SeenRequests()
+        let mailbox = GmailRESTMailbox(token: { "a token" }, fetch: { request in
+            asked.record(request)
+            return try unhelpful.fetch(request)
+        })
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        let outcome = await Self.resend(.reminder, id, at: Self.noon, in: container, gmail: gmail,
+                                        reading: { .readable(mailbox) }, documents: documents.root)
+
+        #expect(outcome == .sent(at: Self.noon, to: [Self.client], copied: []))
+        #expect(asked.all.count == 1)
+        #expect(gmail.sent.count == 1)
+        #expect(gmail.sent.first?.threadId == nil)
+        #expect(gmail.sent.first?.inReplyTo == nil)
+    }
+
+    @Test("a copy reads nothing, and neither does a reminder whose message holds both identifiers or no Gmail id",
+          arguments: [(InvoiceMailKind.copy, "gm-1" as String?, nil as String?),
+                      (.reminder, "gm-1", "<own@messages.example>"), (.reminder, nil, nil)])
+    func nothingIsReadWithoutNeed(_ kind: InvoiceMailKind, _ gmailID: String?, _ messageID: String?) async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        _ = try Self.accepted(.invoice, gmailID, messageID: messageID, on: id, in: container)
+        let mailbox = FakeMailbox(ids: [], messages: ["gm-1": Self.answer("gm-1", messageID: "<late@messages.example>")])
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        _ = await Self.resend(kind, id, at: Self.noon, in: container, gmail: gmail,
+                              reading: { .readable(mailbox) }, documents: documents.root)
+
+        #expect(gmail.sent.count == 1)
+        #expect(await mailbox.messagesRead == [])
+    }
+
+    enum Meanwhile: CaseIterable, Sendable {
+        case paidInFull, addressChanged, removed
+
+        var refusal: String {
+            switch self {
+            case .paidInFull: return InvoiceMailKind.reminderPaidInFull
+            case .addressChanged: return InvoiceMail.recipientsChanged
+            case .removed: return "That invoice is no longer there, so nothing was sent."
+            }
+        }
+    }
+
+    private static func change(_ id: PersistentIdentifier, _ meanwhile: Meanwhile, in container: ModelContainer) throws {
+        let context = ModelContext(container)
+        let changed = try invoice(id, in: context)
+        switch meanwhile {
+        case .paidInFull:
+            let owed = try #require(changed.total.price)
+            let day = BusinessDate.stamping(noon)
+            let payment = Payment(client: changed.client, amount: owed, method: .zelle, receivedOn: day)
+            context.insert(payment)
+            context.insert(PaymentAllocation(payment: payment, invoice: changed, amount: owed, allocatedOn: day,
+                                             source: .recordedWithThePayment))
+        case .addressChanged: changed.client?.setEmail("somebody.else@client.example")
+        case .removed: context.delete(changed)
+        }
+        try context.save()
+    }
+
+    @Test("an invoice that changed while Gmail was being read is refused in the words it always is, and nothing goes",
+          arguments: Meanwhile.allCases, [true, false])
+    func achangeDuringTheReadIsRefused(_ meanwhile: Meanwhile, readAnswers: Bool) async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        _ = try Self.accepted(.invoice, on: id, in: container)
+        let mailbox = Mailbox { asked in
+            try await Self.change(id, meanwhile, in: container)
+            guard readAnswers else { throw GmailReadFailure.unreachable }
+            return Data(await Self.answer(asked, messageID: "<late@messages.example>").utf8)
+        }
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        let outcome = await Self.resend(.reminder, id, at: Self.noon, in: container, gmail: gmail,
+                                        reading: { .readable(mailbox) }, documents: documents.root)
+
+        #expect(outcome == .refused(meanwhile.refusal))
+        #expect(gmail.sent.isEmpty)
+        #expect(try SentMessages.awaitingGmail(in: ModelContext(container)).isEmpty)
+    }
+
+    @Test("a reminder whose task is canceled while Gmail is being read is still handed to Gmail, as one canceled before is")
+    func acanceledReadStopsNothing() async throws {
+        let (container, id) = try Self.sent()
+        let documents = InvoiceSenderTests.ScratchDocuments()
+        _ = try Self.accepted(.invoice, on: id, in: container)
+        let (reads, read) = AsyncStream.makeStream(of: Void.self)
+        let mailbox = Mailbox { _ in
+            read.yield()
+            try await Task.sleep(for: .seconds(3_600))
+            return Data()
+        }
+        let gmail = InvoiceSenderTests.FakeGmail()
+
+        let send = Task {
+            defer { read.finish() }
+            return await Self.resend(.reminder, id, at: Self.noon, in: container, gmail: gmail,
+                              reading: { .readable(mailbox) }, documents: documents.root)
+        }
+        var began = false
+        for await _ in reads {
+            began = true
+            break
+        }
+        send.cancel()
+
+        #expect(began, "nothing was read, so nothing was canceled during it")
+        #expect(await send.value == .sent(at: Self.noon, to: [Self.client], copied: []))
+        #expect(gmail.sent.count == 1)
+    }
+
     @Test("every kind of message has the identifier it is missing read, and one holding both is not asked about",
           arguments: [SentMessageKind.invoice, .correction, .reminder, .copy])
     func everyKindIsFilled(_ kind: SentMessageKind) async throws {
@@ -505,6 +681,8 @@ struct GmailMessageIdentityTests {
 
     private static func resend(_ kind: InvoiceMailKind, _ id: PersistentIdentifier, at moment: Date,
                                in container: ModelContainer, gmail: InvoiceSenderTests.FakeGmail,
+                               reading mailbox: @escaping SentFolderCheck.Mailbox = { .doesNotReachGmail },
+                               ready: @escaping @Sendable @MainActor () async -> SenderUnavailable? = { nil },
                                documents: URL) async -> InvoiceSendOutcome {
         let charged = (try? Self.reread(id, in: container))?.taxStatusCharged
         let bytes = Data("%PDF-1.7 the copy".utf8)
@@ -514,7 +692,8 @@ struct GmailMessageIdentityTests {
                                     chargedUnder: charged, figures: InvoiceSenderTests.pageFigures),
             message: "Hello,\n\nA copy.\n\nThank you,\nDan", settings: settings, footer: .fixed,
             launch: .beforeAnyFixture, approvedRecipients: [client], copying: [], approvedCopied: [],
-            kindHasPassed: true, through: InvoiceSenderTests.Readiness().route(gmail), keepingIn: documents, clock: { moment })
+            kindHasPassed: true, through: SendingRoute(sender: gmail, ready: ready, mailbox: { mailbox() }),
+            keepingIn: documents, clock: { moment })
     }
 
     /// One message as Gmail answers a reminder's or a copy's look.

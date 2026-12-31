@@ -270,7 +270,7 @@ actor InvoiceSender {
                 saveRecord: RecordSave? = nil,
                 findTarget: RecordFind = InvoiceSender.findingRecordTarget) async -> InvoiceSendOutcome {
         let sender = route.sender
-        return await modelContainer.readingAcrossAwaits { reading -> InvoiceSendOutcome in
+        func asked(in reading: ModelContext) -> AskedResend {
             guard let invoice = try? Self.invoice(invoiceID, in: reading) else {
                 return .refused("That invoice is no longer there, so nothing was sent.")
             }
@@ -289,23 +289,20 @@ actor InvoiceSender {
             guard recipients == approvedRecipients else {
                 return .refused(InvoiceMail.recipientsChanged)
             }
-            // THE PAGE IS THE ONE THE INVOICE WAS CHARGED UNDER, the first send's rule
-            // (ovation#600): a page drawn under another status is a different bill.
             guard render.chargedUnder == invoice.taxStatusCharged else {
                 return .refused(InvoiceMail.taxStatusChanged)
             }
             guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return .refused(InvoiceMail.emptyMessage)
             }
-            // A REMINDER REPLIES ONTO THE MESSAGE OF THE VERSION THE CLIENT HOLDS, where
-            // Ovation recorded it (ovation#596, ovation#1003); a copy starts its own thread.
-            let thread = Self.threading(kind, onto: invoice.messageOfTheVersionHeld)
+            let answered = invoice.messageOfTheVersionHeld
+            let thread = Self.threading(kind, onto: answered)
             guard let attachment = MailAttachment(filename: InvoiceMail.filename(number: number),
                                                   mimeType: "application/pdf", data: render.bytes),
                   let mail = OutgoingMail(to: recipients, cc: settings.destination.copied(copying),
                                           subject: kind.subject(number: number,
                                                                 shoots: invoice.shootNamesInOrder,
-                                                                onto: invoice.messageOfTheVersionHeld),
+                                                                onto: answered),
                                           body: message, attachments: [attachment],
                                           inReplyTo: thread?.inReplyTo, references: thread?.references,
                                           threadId: thread?.threadId)
@@ -321,9 +318,27 @@ actor InvoiceSender {
             } catch {
                 return .refused("The message could not be measured for sending, so nothing was sent: \(error.localizedDescription)")
             }
+            return .goes(mail, to: recipients,
+                         replyingTo: kind == .reminder ? answered.flatMap(MessageMissingAnIdentifier.init) : nil)
+        }
+        return await modelContainer.readingAcrossAwaits { reading -> InvoiceSendOutcome in
+            var mail: OutgoingMail
+            var recipients: [String]
+            let unread: MessageMissingAnIdentifier?
+            switch asked(in: reading) {
+            case .refused(let why): return .refused(why)
+            case .goes(let made, let to, let missing): (mail, recipients, unread) = (made, to, missing)
+            }
             guard let documentsRoot else { return .refused(InvoiceMail.noDocumentsFolder) }
             if let unavailable = await route.ready() {
                 return .refused(unavailable.sentence)
+            }
+            if let unread, case .readable(let gmail) = await route.mailbox() {
+                await fillBeforeReplying(unread, from: gmail)
+                switch modelContainer.reading({ asked(in: $0) }) {
+                case .refused(let why): return .refused(why)
+                case .goes(let made, let to, _): (mail, recipients) = (made, to)
+                }
             }
             var pdf: SendPDF
             switch SendPDF.keep(render.bytes, in: documentsRoot, namedIn: modelContainer) {
@@ -354,7 +369,7 @@ actor InvoiceSender {
                         }
                         let row = SentMessage.awaitingGmail(SentMessageKind(kind), to: recipients,
                                                             copied: mail.cc, since: begunAt,
-                                                            subject: mail.subject, threadAskedFor: thread?.threadId,
+                                                            subject: mail.subject, threadAskedFor: mail.threadId,
                                                             document: kept, figures: render.figures)
                         context.insert(row)
                         row.invoice = written
@@ -518,13 +533,10 @@ actor InvoiceSender {
     }
 }
 
-/// Gmail for one send, in two steps. Building it opens nothing, so the sender can
-/// measure the message while the refusals are asked; `ready` is the step that may open
-/// a browser, and the send calls it only once every refusal has been answered.
 struct SendingRoute: Sendable {
     let sender: any MailSender
-    /// Nil once Gmail is ready to send, or why it cannot be.
     let ready: @Sendable @MainActor () async -> SenderUnavailable?
+    let mailbox: @Sendable @MainActor () -> SentFolderMailbox
 }
 
 enum InvoiceSendOutcome: Equatable, Sendable {
@@ -731,7 +743,11 @@ enum InvoiceMail {
     }
 }
 
-/// Why the record of a send was not written, where that is not the save failing.
+private enum AskedResend {
+    case goes(OutgoingMail, to: [String], replyingTo: MessageMissingAnIdentifier?)
+    case refused(String)
+}
+
 private enum RecordNotWritten: LocalizedError {
     /// The invoice could not be read back.
     case unreadable(Error)

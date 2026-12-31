@@ -212,6 +212,30 @@ struct GmailSenderSetupTests {
         #expect(gmail.connects == 0)
     }
 
+    @Test("the route reads one message with the sign in and the fetch it sends with, once Gmail is ready")
+    func theRouteReadsWhatItSendsThrough() async throws {
+        let asked = SeenRequests()
+        let gmail = FakeConnection(connected: false, connectFails: false)
+        let route = try OvationGmail.sender(
+            for: Self.settings, signature: Self.signature, connection: { gmail },
+            fetch: { request in
+                asked.record(request)
+                return (Data("{}".utf8), try SignatureFixtures.answer(200, to: request))
+            }).get()
+        #expect(route.mailbox().isNotSignedIn)
+        #expect(await route.ready() == nil)
+        guard case .readable(let mailbox) = route.mailbox() else {
+            Issue.record("Gmail was made ready and could not be read")
+            return
+        }
+
+        _ = try await mailbox.message("gm-1")
+
+        #expect(asked.all.map { $0.url?.lastPathComponent } == ["gm-1"])
+        #expect(asked.all.first?.value(forHTTPHeaderField: "Authorization") == "Bearer token")
+        #expect(gmail.connects == 1)
+    }
+
     /// ovation#1012. The mail is read back from the request Gmail would have been
     /// posted, so this is about what a client's mail program is handed, not about
     /// a value the sender was given.

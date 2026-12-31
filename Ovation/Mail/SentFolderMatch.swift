@@ -381,9 +381,9 @@ struct GmailRESTMailbox: GmailMailboxReading {
     private static let nothingMatched = 204
 
     init(token: @escaping @Sendable () async throws -> String,
-         fetch: @escaping Fetch = { try await BoundedReads.session.data(for: $0) }) {
+         fetch: Fetch? = nil) {
         self.token = token
-        self.fetch = fetch
+        self.fetch = fetch ?? { try await BoundedReads.session.data(for: $0) }
     }
 
     func search(_ query: String, maxResults: Int) async throws -> SentFolderSearchPage {

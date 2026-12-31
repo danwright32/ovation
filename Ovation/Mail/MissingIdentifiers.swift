@@ -7,27 +7,41 @@ struct MessageMissingAnIdentifier: Equatable, Sendable {
     let gmailMessageID: String
     let held: SentMailIdentity
 
-    func gains(from read: SentMailIdentity) -> Bool {
-        (held.threadID == nil && read.threadID != nil) || (held.messageID == nil && read.messageID != nil)
+    init?(_ message: SentMessage) {
+        guard message.gmailThreadID == nil || message.messageID == nil,
+              let gmailMessageID = message.gmailMessageID else { return nil }
+        id = message.id
+        self.gmailMessageID = gmailMessageID
+        held = SentMailIdentity(threadID: message.gmailThreadID, messageID: message.messageID)
+    }
+
+    func whatGmailAdds(from gmail: any GmailMailboxReading) async throws -> SentMailIdentity? {
+        let read = try SentFolderMatch.identity(in: await gmail.message(gmailMessageID))
+        let adds = (held.threadID == nil && read.threadID != nil) || (held.messageID == nil && read.messageID != nil)
+        return adds ? read : nil
     }
 }
 
 extension SentMessages {
     static func missingAnIdentifier(in context: ModelContext) throws -> [MessageMissingAnIdentifier] {
         try confirmed(in: context)
-            .filter { $0.gmailThreadID == nil || $0.messageID == nil }
             .sorted { ($0.sentAt, $0.id.uuidString) > ($1.sentAt, $1.id.uuidString) }
-            .compactMap { message in
-                message.gmailMessageID.map {
-                    MessageMissingAnIdentifier(id: message.id, gmailMessageID: $0,
-                                               held: SentMailIdentity(threadID: message.gmailThreadID,
-                                                                      messageID: message.messageID))
-                }
-            }
+            .compactMap(MessageMissingAnIdentifier.init)
     }
 }
 
 extension InvoiceSender {
+    private static let log = Logger(subsystem: "com.danwright.ovation", category: "missing-identifiers")
+
+    func fillBeforeReplying(_ missing: MessageMissingAnIdentifier, from gmail: any GmailMailboxReading) async {
+        do {
+            guard let identity = try await missing.whatGmailAdds(from: gmail) else { return }
+            try await fill(missing, with: identity)
+        } catch {
+            Self.log.error("A reminder goes as its own email, because the message it answers could not be read or saved: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     func fill(_ missing: MessageMissingAnIdentifier, with identity: SentMailIdentity) async throws {
         let gate = MoneyWriteGates.gate(for: modelContainer)
         await gate.lock()
@@ -82,9 +96,9 @@ final class MissingIdentifierReads {
 
     private func read(_ message: MessageMissingAnIdentifier, from gmail: any GmailMailboxReading) async -> Bool {
         do {
-            let identity = try SentFolderMatch.identity(in: await gmail.message(message.gmailMessageID))
+            let added = try await message.whatGmailAdds(from: gmail)
             triedThisRound.insert(message.id)
-            guard message.gains(from: identity) else {
+            guard let identity = added else {
                 gmailHasNoMore.insert(message.id)
                 return true
             }

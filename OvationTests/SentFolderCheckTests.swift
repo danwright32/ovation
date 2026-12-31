@@ -526,7 +526,7 @@ struct SentFolderMailboxTests {
     }
 }
 
-private extension SentFolderMailbox {
+extension SentFolderMailbox {
     var isNotSignedIn: Bool {
         if case .notSignedIn = self { return true }
         return false
